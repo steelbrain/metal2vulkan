@@ -10,10 +10,6 @@
 //!   slot's `uvec4` view where the kernel binds its buffers (`DeviceProfile::binds_kernel_buffers`)
 //!   and at its device address elsewhere, beside the word stores of the other arm and of the
 //!   kernel's other ways.
-//! - Under the descriptor profiles, whose key orders lanes (`lower::simd::lockstep`), no store
-//!   moves into the ways of a branch, so `sst_split`'s stay words; `sst_block`'s four are one
-//!   16-byte store where its order puts no barrier between them, and words where it does: a quad
-//!   never moves a store past a barrier.
 //! - On the interpreter, which traps a device-address access its `Aligned` operand does not divide,
 //!   with `out` bound at offsets 0, 4, 8 and 12 and rows of 5 to 8 `float`s (so rows start at every
 //!   residue of 16), every word of `out` is the one the kernel's stores leave there, in each form.
@@ -22,7 +18,7 @@
 
 use std::collections::BTreeMap;
 
-use super::engine_access::{assemble_file, check_l3, eight_threads, kslot, profiles, views_of};
+use super::engine_access::{assemble_file, check_l3, eight_threads, kslot, views_of};
 use super::engine_word_phases::{
     bound_identity_profiles, bounds_word, identity_profiles, slot_word, ZERO_UNMAPPED,
 };
@@ -248,41 +244,6 @@ fn four_word_stores_of_one_block_are_one_sixteen_byte_store_where_aligned() {
     assert_eq!(seen.len(), 2, "both forms ran: {seen:?}");
 }
 
-/// Under the descriptor profiles, whose key orders lanes (`lower::simd::lockstep`), every word of
-/// `out` is each kernel's on the interpreter. No store moves into the ways of a branch there, so
-/// `sst_split`'s first word stays in its block and its seven stores stay words. Where `sst_block`'s
-/// lockstep order puts a barrier between its stores no store joins another; elsewhere its four are
-/// one 16-byte store, as under the identity domains.
-#[test]
-fn under_a_key_that_orders_no_store_moves_and_a_barrier_joins_none() {
-    let Some(bc) = assemble_file(FIXTURE) else {
-        return;
-    };
-    let mut ordered = 0;
-    for (what, p) in profiles() {
-        for k in KERNELS {
-            let what = format!("{what} {k}");
-            check_l3(&bc, k, &p, &what);
-            let (plan, m) = typed_module(&bc, k, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-            let barriers = m
-                .blocks()
-                .iter()
-                .flat_map(|b| &b.insts)
-                .any(|n| matches!(n.inst, Inst::ControlBarrier { .. }));
-            let (wide, words, views) = match (k, barriers) {
-                ("sst_split", _) => (0, 1 + 3 + 2 + 1, 1),
-                (_, true) => (0, 4, 1),
-                (_, false) => (1, 4, 2),
-            };
-            ordered += usize::from(barriers);
-            assert_eq!(stores(&m), (wide, words), "{what}: (vector, word) stores");
-            assert_eq!(views_of(&m, 1), views, "{what}: views of out");
-            check_values(&what, k, &plan, &m);
-        }
-    }
-    assert!(ordered > 0, "a profile orders the kernels' lanes");
-}
-
 /// `sst_lanes`, written by hand: thread `g` stores `g + 1` at word `4g` of `out`, then branches on
 /// its index in its simdgroup `t`. The lanes below 16 store zero at the next three words, which
 /// makes the store before the branch the first of four at consecutive words in that way, and read
@@ -364,15 +325,10 @@ fn lanes_entry(bc: &[u8], what: &str, p: &DeviceProfile) -> Entry {
         .unwrap_or_else(|e| panic!("{what}: the ordered entry: {e}"))
 }
 
-/// Under a key that orders lanes (the descriptor profiles, `lower::simd::lockstep`), the store
-/// before `sst_lanes`' branch stays in its block, where lockstep pairs it with the read of its
-/// word in one way of the branch and orders the two: moved into each way, the copy in the other
-/// way would reach the read on no path, and lockstep would leave that pair of the program's
-/// unordered. The ordered entry keeps the AIR's six stores beside an inserted barrier. Under the
-/// identity domains, which order nothing, it moves into both ways (seven stores) and no barrier is
-/// inserted.
+/// The identity domains order no lanes (`lower::simd::lockstep`): the store before `sst_lanes`'
+/// branch moves into both ways (seven stores) and no barrier is inserted.
 #[test]
-fn a_store_before_a_divergent_branch_stays_where_lockstep_orders_lanes() {
+fn a_store_before_a_divergent_branch_moves_into_both_ways() {
     let bc = match metal2vulkan_devtools::llvm_assemble_text(LANES) {
         Ok(b) => b,
         Err(AssembleError::Missing(why)) => {
@@ -381,18 +337,6 @@ fn a_store_before_a_divergent_branch_stays_where_lockstep_orders_lanes() {
         }
         Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected sst_lanes: {why}"),
     };
-    for (what, p) in profiles() {
-        let e = lanes_entry(&bc, &what, &p);
-        assert_eq!(
-            entry_stores(&e),
-            6,
-            "{what}: the store before the branch stays"
-        );
-        assert!(
-            !e.lockstep.barriers.is_empty(),
-            "{what}: lockstep orders the store with the other lanes' read"
-        );
-    }
     for (what, p) in identity_profiles() {
         let e = lanes_entry(&bc, &what, &p);
         assert_eq!(

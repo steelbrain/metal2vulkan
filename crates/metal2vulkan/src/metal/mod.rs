@@ -324,18 +324,6 @@ impl TextureSwizzleChannels {
         self == TextureSwizzleChannels::DEFAULT
     }
 
-    /// [`Self::word`] of [`Self::DEFAULT`].
-    pub(crate) const DEFAULT_WORD: u32 = TextureSwizzleChannels::DEFAULT.word();
-
-    /// The swizzle as one word, a texture buffer slot's `SpecKey::TextureSwizzle`: each channel's
-    /// `MTLTextureSwizzle` raw value in three bits, red's lowest.
-    pub(crate) const fn word(self) -> u32 {
-        self.red.as_raw()
-            | self.green.as_raw() << 3
-            | self.blue.as_raw() << 6
-            | self.alpha.as_raw() << 9
-    }
-
     /// The component mapping that gives this swizzle of the channels `format` presents (a view
     /// format's mapping, `FormatMapping::components`): each channel a swizzle names is the one
     /// `format` gives there, and `Zero` and `One` are constants. A channel from itself is

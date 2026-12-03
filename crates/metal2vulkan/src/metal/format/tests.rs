@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::*;
 use crate::device::description::{FormatProperties, FormatSupport};
 use crate::device::requirements::{ApiVersion, VkExtension, VkFeature};
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::Needs;
 
 /// Every committed profile's description (`validation/profiles/`, read-only), sorted by stem.
@@ -21,8 +21,7 @@ pub(crate) fn committed_devices() -> Vec<(String, Device)> {
     committed_descriptions()
         .into_iter()
         .map(|(stem, desc)| {
-            let device =
-                Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device derives");
+            let device = Device::from_queries(desc).expect("device derives");
             (stem, device)
         })
         .collect()
@@ -49,7 +48,7 @@ fn floor_with(formats: &[(vk::Format, vk::FormatFeatureFlags)]) -> DeviceDescrip
 }
 
 fn device(desc: DeviceDescription) -> Device {
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device derives")
+    Device::from_queries(desc).expect("device derives")
 }
 
 fn usages(list: &[FormatUsage]) -> BTreeSet<FormatUsage> {

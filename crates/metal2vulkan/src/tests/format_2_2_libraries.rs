@@ -12,7 +12,7 @@
 use metal2vulkan_devtools::metallib::{metallib, metallib_2_2, wrap, MtlbFunction};
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::library::{FunctionStage, Library};
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::testing::{fixtures_dir, llvm_assemble, AssembleError};
@@ -47,7 +47,7 @@ fn device() -> Device {
         .join("../metal2vulkan-validation/profiles/runtime-floor.json");
     let text = std::fs::read_to_string(path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 #[test]

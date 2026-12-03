@@ -11,8 +11,6 @@
 //! outside a `?:` arm and a `&&`/`||` operand.
 //!
 //! `llvm-as` and `spirv-cross` are external; without them the test skips visibly.
-
-use crate::device::DevicePolicy;
 use crate::pipeline::testing::{
     compile, fixtures_dir, link_and_validate, llvm_assemble, moltenvk_msl, profile, AssembleError,
 };
@@ -59,7 +57,7 @@ fn moltenvk_msl_evaluates_subgroup_operations_eagerly() {
     ) else {
         return;
     };
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let a = compile(&bc, "kernel_simd_variant_leftovers", &p).expect("compile");
     let (_, words) = link_and_validate(&a, &p).expect("L3");
     let Some(msl) = skip_missing(moltenvk_msl(&words), "spirv-cross") else {

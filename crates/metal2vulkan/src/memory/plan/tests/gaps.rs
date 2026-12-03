@@ -113,8 +113,7 @@ fn a_buffer_table_has_one_slot_per_accessed_element() {
 }
 
 /// A dynamic element index may read any element: the pointer's candidates are every element,
-/// each accessed element gets a slot with the access's window, and nothing is a dynamic root,
-/// so Profile F (no device addresses) accepts it.
+/// each accessed element gets a slot with the access's window, and nothing is a dynamic root.
 #[test]
 fn a_dynamic_element_index_reaches_every_element_and_stays_static() {
     let mut k = Kernel::new();
@@ -130,29 +129,28 @@ fn a_dynamic_element_index_reaches_every_element_and_stays_static() {
         store(fb, v, q);
         fb.ret(None);
     });
-    for p in [addressed(), floor()] {
-        let plan = plan(&e, &p).expect("analyze");
-        let want: Vec<Root> = (0..3)
-            .map(|element| Root::BufferElement { param: 0, element })
-            .collect();
-        assert_eq!(repr_roots(&plan, q), want);
-        let w = Some(Window::Bounded { start: 0, len: 4 });
-        assert_eq!(
-            slot_view(&plan),
-            vec![
-                (0, Some(0), AccessSet::WRITE, w),
-                (1, Some(1), AccessSet::WRITE, w),
-                (2, Some(2), AccessSet::WRITE, w),
-                (
-                    5,
-                    None,
-                    AccessSet::READ,
-                    Some(Window::Bounded { start: 0, len: 8 })
-                ),
-            ]
-        );
-        assert!(!plan.needs.dynamic_roots);
-    }
+    let p = addressed();
+    let plan = plan(&e, &p).expect("analyze");
+    let want: Vec<Root> = (0..3)
+        .map(|element| Root::BufferElement { param: 0, element })
+        .collect();
+    assert_eq!(repr_roots(&plan, q), want);
+    let w = Some(Window::Bounded { start: 0, len: 4 });
+    assert_eq!(
+        slot_view(&plan),
+        vec![
+            (0, Some(0), AccessSet::WRITE, w),
+            (1, Some(1), AccessSet::WRITE, w),
+            (2, Some(2), AccessSet::WRITE, w),
+            (
+                5,
+                None,
+                AccessSet::READ,
+                Some(Window::Bounded { start: 0, len: 8 })
+            ),
+        ]
+    );
+    assert!(!plan.needs.dynamic_roots);
 }
 
 /// A constant index outside the table reads no element (undefined in Metal): the null

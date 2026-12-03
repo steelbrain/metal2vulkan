@@ -1,7 +1,6 @@
-//! Render pipelines under the identity domains (`PointerDomain::Identity` with
-//! `HandleDomain::Identity`), over the owned fixture `examples/runtime_examples` (`colored_vertex`,
-//! which reads positions and colours from buffers 0 and 1 by vertex ID, and `colored_fragment`,
-//! which returns its flat colour):
+//! Render pipelines under the identity domains, over the owned fixture `examples/runtime_examples`
+//! (`colored_vertex`, which reads positions and colours from buffers 0 and 1 by vertex ID, and
+//! `colored_fragment`, which returns its flat colour):
 //!
 //! - On `Device::from_queries`' profile the pipeline compiles: the vertex function reaches each of
 //!   its buffer slots through its own device address, pushed (`SlotGuestBase`) in its window, with
@@ -40,7 +39,7 @@
 
 use crate::budget::Budget;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DevicePolicy, HandleDomain, PointerDomain};
+use crate::device::Device;
 use crate::error::{Capability, DescriptorError, Error, Feature, Needs};
 use crate::library::Library;
 use crate::metal::{PixelFormat, VertexFormat, VertexStepFunction};
@@ -59,14 +58,6 @@ use crate::vk;
 
 /// Profiles with `bufferDeviceAddress` and `shaderInt64`.
 const PROFILES: [&str; 2] = ["lavapipe", "moltenvk-m3"];
-
-fn identity() -> DevicePolicy {
-    DevicePolicy {
-        pointer_domain: PointerDomain::Identity,
-        handle_domain: HandleDomain::Identity,
-        ..DevicePolicy::RESIDENT_TABLES
-    }
-}
 
 /// The fixture's library, or `None` (printed) where `llvm-as` is missing.
 fn library() -> Option<Library> {
@@ -117,7 +108,7 @@ fn from_queries_pushes_the_pass_s_length_to_a_vertex_function_that_writes_its_sl
     d.fragment = Some(function("rt6_layered_fragment"));
     d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::R32Uint));
     let desc = description("lavapipe").unwrap_or_else(|e| panic!("{e}"));
-    let device = Device::from_queries(desc, identity()).unwrap_or_else(|e| panic!("{e}"));
+    let device = Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"));
     assert!(
         (device.profile().enabled().features).contains(&VkFeature::ShaderOutputLayer),
         "lavapipe's profile enables shaderOutputLayer"
@@ -156,7 +147,7 @@ fn from_queries_lowers_a_vertex_function_over_its_pushed_buffer_addresses() {
     let d = descriptor(&library);
     for stem in PROFILES {
         let desc = description(stem).unwrap_or_else(|e| panic!("{e}"));
-        let device = Device::from_queries(desc, identity()).unwrap_or_else(|e| panic!("{e}"));
+        let device = Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"));
         let p = (device.compile_render_pipeline(&d, &Budget::standard()))
             .unwrap_or_else(|e| panic!("{stem}: {e:?}"));
         let stages: Vec<Stage> = p.interface.push.iter().map(|s| s.stage).collect();
@@ -190,10 +181,6 @@ fn from_queries_lowers_a_vertex_function_over_its_pushed_buffer_addresses() {
             "{stem}: the fragment function pushes nothing"
         );
         assert!(
-            !p.interface.needs_pointer_translation && !p.interface.needs_handle_translation,
-            "{stem}: no root or handle table"
-        );
-        assert!(
             p.layout.sets.iter().all(|s| s.bindings.is_empty()),
             "{stem}: no descriptor"
         );
@@ -216,7 +203,7 @@ fn from_queries_pushes_a_render_pipeline_dense_by_link() {
     d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float));
     for stem in PROFILES {
         let desc = description(stem).unwrap_or_else(|e| panic!("{e}"));
-        let device = Device::from_queries(desc, identity()).unwrap_or_else(|e| panic!("{e}"));
+        let device = Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"));
         let budget = Budget::standard();
         let p = (device.compile_render_pipeline(&d, &budget))
             .unwrap_or_else(|e| panic!("{stem}: {e:?}"));
@@ -324,7 +311,7 @@ fn fixed_function_device(stem: &str) -> Device {
     let mut desc = description(stem).unwrap_or_else(|e| panic!("{e}"));
     desc.features
         .remove(&VkFeature::VertexAttributeInstanceRateDivisor);
-    Device::from_queries(desc, identity()).unwrap_or_else(|e| panic!("{e}"))
+    Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// `stem`'s profile under the identity domains, with
@@ -339,7 +326,7 @@ fn divisor_device(stem: &str, nonzero: bool) -> Device {
         .insert(VkExtension::KhrVertexAttributeDivisor);
     desc.limits.max_vertex_attrib_divisor = 4;
     desc.limits.supports_non_zero_first_instance = nonzero;
-    Device::from_queries(desc, identity()).unwrap_or_else(|e| panic!("{e}"))
+    Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// Under the identity domains with no buffer robustness, `ima_vertex`'s attributes are fetched in
@@ -627,7 +614,7 @@ fn from_queries_pushes_the_viewport_count_to_a_vertex_function_that_selects_its_
     d.fragment = Some(function("rt6_viewport_read"));
     d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
     let desc = description("lavapipe").unwrap_or_else(|e| panic!("{e}"));
-    let device = Device::from_queries(desc, identity()).unwrap_or_else(|e| panic!("{e}"));
+    let device = Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"));
     let enabled = &device.profile().enabled().features;
     assert!(
         enabled.contains(&VkFeature::MultiViewport)

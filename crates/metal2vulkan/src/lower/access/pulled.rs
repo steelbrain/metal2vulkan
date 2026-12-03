@@ -21,36 +21,28 @@
 //!   through a view or a device address).
 //! - **Own.** Otherwise the source buffer is a read-only `Whole` slot of its own.
 //!
-//! Either way it is a storage slot like any other: a `Whole` range is never provably within
-//! `maxStorageBufferRange`, so it declares `BufferRangeLimit`; a `BufferRangeLimit` variant
-//! (`LowerInputs.psb_slots`) or Profile A's per-stage descriptor-limit fallback moves it to its
-//! device address, and a shared slot takes the device address the argument's wide pointers or typed
-//! atomics need. A device-replay variant (`LowerInputs.replay_bindings`) reads it, as every other
-//! slot, through its root entry in the replayed command's slot table. The fetch reads a storage view at the bind residual plus its Metal displacement,
-//! checked in the shader, and a device address through the slot's root entry (`psb`,
-//! window start 0), always contained unless containment is off. Under the identity domains every
-//! source buffer is its device address, which the fetch reads from the slot's own pushed address
-//! (`SlotGuestBase`) plus its displacement, read as signed, checked against the slot's buffer
-//! (`SlotBounds`): outside its buffer a fetch reads zero at the zero range (`ZeroAddress`). Reads
-//! are plain: a vertex function has no barrier a coherence could order them with.
+//! Either way every source buffer is its device address, which the fetch reads from the slot's own
+//! pushed address (`SlotGuestBase`) plus its displacement, read as signed, checked against the
+//! slot's buffer (`SlotBounds`): outside its buffer a fetch reads zero at the zero range
+//! (`ZeroAddress`). A device-replay variant (`LowerInputs.replay_bindings`) reads its address, as
+//! every other slot's, from its root entry in the replayed command's slot table. Reads are plain:
+//! a vertex function has no barrier a coherence could order them with.
 
 use crate::error::{Error, Feature, LowerFamily, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::stage_io::fetch;
-use crate::memory::contain;
 use crate::memory::leaf::{self, k32, Leaf, WordMem};
-use crate::memory::views::{self, View};
 use crate::pipeline::interface::{
     AccessSet, BufferForm, BufferKind, BufferSlot, SlotInterface, Window,
 };
 use crate::pipeline::sym::{PushField, SlotRef};
-use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
+use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::BinOp;
 
 use super::psb::{self, PsbMem};
-use super::{slot_root, AccessPlan, SlotLowering};
+use super::{AccessPlan, SlotLowering};
 
 /// How the fetch reaches a pulled source buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -120,34 +112,13 @@ pub fn slot_interfaces(plan: &AccessPlan) -> impl Iterator<Item = (SlotRef, Slot
     })
 }
 
-/// Declare the storage view of every source buffer with a descriptor slot of its own.
-pub(super) fn declare(mb: &mut ModuleBuilder, plan: &AccessPlan) -> BResult<Vec<(u32, View)>> {
-    let mut out = Vec::new();
-    for p in &plan.pulled {
-        if let Reach::Own(SlotLowering::View) = p.reach {
-            out.push((p.slot.index, views::declare(mb, p.slot)?));
-        }
-    }
-    Ok(out)
-}
-
-/// The read-only word memory of a source buffer: a storage view, or the words at a device
-/// address.
+/// The read-only word memory of a source buffer: the words at its device address.
 #[derive(Clone, Copy, Debug)]
-pub struct SourceMem(Mem);
-
-#[derive(Clone, Copy, Debug)]
-enum Mem {
-    View(View),
-    Psb(PsbMem),
-}
+pub struct SourceMem(pub(crate) PsbMem);
 
 impl WordMem for SourceMem {
     fn read(&mut self, fb: &mut FunctionBuilder<'_>, word: SValue) -> BResult<SValue> {
-        match &mut self.0 {
-            Mem::View(v) => views::read_word(fb, *v, word),
-            Mem::Psb(m) => m.read(fb, word),
-        }
+        self.0.read(fb, word)
     }
 
     fn write(&mut self, _: &mut FunctionBuilder<'_>, _: SValue, value: SValue) -> BResult<()> {
@@ -155,10 +126,7 @@ impl WordMem for SourceMem {
     }
 
     fn whole(&self) -> bool {
-        match &self.0 {
-            Mem::View(_) => false,
-            Mem::Psb(m) => m.whole(),
-        }
+        self.0.whole()
     }
 
     fn read_whole(
@@ -169,10 +137,7 @@ impl WordMem for SourceMem {
         ty: crate::spirv::ids::TypeId,
         align: u32,
     ) -> BResult<SValue> {
-        match &mut self.0 {
-            Mem::View(v) => Err(BuildError::Dangling(Dangling::Global(v.global))),
-            Mem::Psb(m) => m.read_whole(fb, off, at, ty, align),
-        }
+        self.0.read_whole(fb, off, at, ty, align)
     }
 
     fn write_bits(
@@ -206,65 +171,11 @@ impl SourceRead {
     }
 }
 
-/// An `n`-byte read of storage view `view` at the bind residual `residual` plus the Metal
-/// displacement `m` (wrapping `u32`), checked in the shader: out of bounds it reads at offset 0 (a
-/// bound range is never empty and is padded to 16 bytes, so the at most 16 bytes of a vertex format
-/// exist there) and yields zero.
-pub fn view_read(
-    fb: &mut FunctionBuilder<'_>,
-    view: View,
-    residual: SValue,
-    m: SValue,
-    n: u32,
-) -> BResult<SourceRead> {
-    let off = fb.binary(BinOp::IAdd, residual, m)?;
-    view_read_at(fb, view, off, n)
-}
-
-/// [`view_read`] at the view's own byte offset `off`.
-fn view_read_at(
-    fb: &mut FunctionBuilder<'_>,
-    view: View,
-    off: SValue,
-    n: u32,
-) -> BResult<SourceRead> {
-    let size = views::storage_bytes(fb, view)?;
-    let inb = contain::in_bounds(fb, off, size, u64::from(n))?;
-    let zero = k32(fb, 0)?;
-    let off = fb.select(inb, off, zero)?;
-    Ok(SourceRead {
-        mem: SourceMem(Mem::View(view)),
-        off,
-        inb: Some(inb),
-    })
-}
-
-/// An `n`-byte read of `[[buffer(buffer)]]` by device address, at the `u32` Metal displacement `m`
-/// from its bind offset in a slot whose window starts at `start`, through the root table at
-/// `table` (a `u64`), contained when `contained` (the PSB leaf, `psb`).
-pub fn psb_read(
-    fb: &mut FunctionBuilder<'_>,
-    table: SValue,
-    buffer: u32,
-    m: SValue,
-    start: i64,
-    n: u32,
-    contained: bool,
-) -> BResult<SourceRead> {
-    let a = psb::prepare(fb, table, slot_root(buffer), m, start, n, contained)?;
-    Ok(SourceRead {
-        mem: SourceMem(Mem::Psb(a.mem)),
-        off: a.off,
-        inb: a.inb,
-    })
-}
-
-/// An `n`-byte read of a source buffer under the identity domains, at the `u32` Metal
-/// displacement `m` from its bind offset, read as signed: from `address` (a `u64`), the slot's own
-/// device address, the word below the read and the byte offset in it (`psb::prepare_at`). No
-/// table is read. Where `check` holds the checked slot and the `ZeroAddress` and `m` is not a
-/// constant, the read is checked as a load of the slot is (`emit::prepare`, `psb::in_buffer`):
-/// outside its buffer it reads zero at the zero range.
+/// An `n`-byte read of a source buffer, at the `u32` Metal displacement `m` from its bind offset,
+/// read as signed: from `address` (a `u64`), the slot's own device address, the word below the
+/// read and the byte offset in it (`psb::prepare_at`). Where `check` holds the checked slot and the
+/// `ZeroAddress` and `m` is not a constant, the read is checked as a load of the slot is
+/// (`emit::prepare`, `psb::in_buffer`): outside its buffer it reads zero at the zero range.
 fn address_read(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -282,14 +193,14 @@ fn address_read(
         _ => a.mem,
     };
     Ok(SourceRead {
-        mem: SourceMem(Mem::Psb(mem)),
+        mem: SourceMem(mem),
         off: a.off,
         inb: a.inb,
     })
 }
 
 /// Prepare an `n`-byte read of source buffer `buffer` at the `u32` Metal displacement `m` from
-/// its bind offset, in the form [`super::finish_slots`] chose; a view is checked in the shader.
+/// its bind offset, at its device address ([`super::finish_slots`]).
 pub fn prepare(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -297,25 +208,17 @@ pub fn prepare(
     m: SValue,
     n: u32,
 ) -> BResult<SourceRead> {
-    match source(cx, fb, buffer)? {
-        Source::View { view, residual } => view_read(fb, view, residual, m, n),
-        Source::Psb {
-            table,
-            start,
-            contained,
-        } => psb_read(fb, table, buffer, m, start, n, contained),
-        Source::Address { address, check } => address_read(cx, fb, address, m, (n, check)),
-    }
+    let Source { address, check } = source(cx, fb, buffer)?;
+    address_read(cx, fb, address, m, (n, check))
 }
 
 /// [`prepare`] of a read whose `u32` Metal displacement `m` is Metal's own only where `fits` (a
 /// bool) holds, the read's `n` bytes then lying in the first `2^32` bytes from the bind offset.
-/// Where it does not, and in a view where the bind residual plus `m` and its `n` bytes run past
-/// `2^32` (the view's own offset would wrap), the read lies past the first `2^32` bytes of the
-/// slot: outside every buffer a command that may read past them is not refused for (the
-/// runtime's `StageInFetchPast4GiB`), and outside every view's range. It then reads at the bind
-/// offset and yields zero bytes, Metal's answer for a fetch outside its buffer there, on every
-/// device, its robustness aside: a wrapped offset could land inside the buffer.
+/// Where it does not, the read lies past the first `2^32` bytes of the slot: outside every buffer
+/// a command that may read past them is not refused for (the runtime's `StageInFetchPast4GiB`). It
+/// then reads at the bind offset and yields zero bytes, Metal's answer for a fetch outside its
+/// buffer there, on every device, its robustness aside: a wrapped offset could land inside the
+/// buffer.
 pub fn prepare_within(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -324,33 +227,10 @@ pub fn prepare_within(
     fits: SValue,
     n: u32,
 ) -> BResult<SourceRead> {
-    let (read, fits) = match source(cx, fb, buffer)? {
-        Source::View { view, residual } => {
-            // `residual + m + n <= 2^32`: the sum did not wrap, and its end fits.
-            let off = fb.binary(BinOp::IAdd, residual, m)?;
-            let kept = fb.binary(BinOp::UGreaterThanEqual, off, residual)?;
-            let room = k32(fb, u32::MAX - n.saturating_sub(1))?;
-            let ends = fb.binary(BinOp::ULessThanEqual, off, room)?;
-            let view_fits = fb.binary(BinOp::LogicalAnd, kept, ends)?;
-            let fits = fb.binary(BinOp::LogicalAnd, fits, view_fits)?;
-            let off = fb.select(fits, off, residual)?;
-            (view_read_at(fb, view, off, n)?, fits)
-        }
-        Source::Psb {
-            table,
-            start,
-            contained,
-        } => {
-            let zero = k32(fb, 0)?;
-            let m = fb.select(fits, m, zero)?;
-            (psb_read(fb, table, buffer, m, start, n, contained)?, fits)
-        }
-        Source::Address { address, check } => {
-            let zero = k32(fb, 0)?;
-            let m = fb.select(fits, m, zero)?;
-            (address_read(cx, fb, address, m, (n, check))?, fits)
-        }
-    };
+    let Source { address, check } = source(cx, fb, buffer)?;
+    let zero = k32(fb, 0)?;
+    let m = fb.select(fits, m, zero)?;
+    let read = address_read(cx, fb, address, m, (n, check))?;
     let inb = match read.inb {
         Some(inb) => fb.binary(BinOp::LogicalAnd, inb, fits)?,
         None => fits,
@@ -361,76 +241,28 @@ pub fn prepare_within(
     })
 }
 
-/// Where source buffer `buffer` is read, in the form [`super::finish_slots`] chose.
-enum Source {
-    /// Its storage view, at the bind residual.
-    View { view: View, residual: SValue },
-    /// Its device address, through the root table at `table`, in a slot whose window starts at
-    /// `start`, contained when `contained`.
-    Psb {
-        table: SValue,
-        start: i64,
-        contained: bool,
-    },
-    /// Under the identity domains, its own device address (`SlotGuestBase`, a `u64`), with the
-    /// slot and the `ZeroAddress` where the access plan checks it (`AccessPlan::variable`).
-    Address {
-        address: SValue,
-        check: Option<(SlotRef, SValue)>,
-    },
+/// Where source buffer `buffer` is read: its own device address (`SlotGuestBase`, a `u64`), with
+/// the slot and the `ZeroAddress` where the access plan checks it (`AccessPlan::variable`).
+struct Source {
+    address: SValue,
+    check: Option<(SlotRef, SValue)>,
 }
 
 /// The form source buffer `buffer` is read in.
 fn source(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, buffer: u32) -> BResult<Source> {
     let access = &cx.plan.families.access;
     let slot = fetch::slot(cx.plan.stage, buffer);
-    let reach = access
-        .pulled
-        .iter()
-        .find(|p| p.slot == slot)
-        .map(|p| p.reach);
     // The form is `AccessPlan::source_lowering`'s, which the census reads too.
-    let lowering = access.source_lowering(slot);
-    let identity = access.identity;
-    let checked = access.variable.contains(&slot);
-    let view = match reach {
-        Some(Reach::Shared { slot }) => cx.decl.families.access.views.get(slot).copied().flatten(),
-        Some(Reach::Own(_)) => cx
-            .decl
-            .families
-            .access
-            .pulled
-            .iter()
-            .find(|(b, _)| *b == buffer)
-            .map(|(_, v)| *v),
-        None => return Err(cx.fail(format!("source buffer {slot:?} has no planned slot"))),
-    };
-    match (lowering, view) {
-        (Some(SlotLowering::View), Some(view)) => {
-            let residual = cx.push_field(fb, PushField::SlotBindOffset(slot))?;
-            Ok(Source::View { view, residual })
-        }
-        (Some(SlotLowering::Psb { .. }), _) if identity => {
-            let address = super::pointer::slot_address(cx, fb, slot)?;
-            let check = match checked {
-                true => Some((slot, cx.push_field(fb, PushField::ZeroAddress)?)),
-                false => None,
-            };
-            Ok(Source::Address { address, check })
-        }
-        (Some(SlotLowering::Psb { start }), _) => {
-            let table = cx.push_field(fb, PushField::RootTableAddress)?;
-            let contained = cx.plan.families.access.psb_contained;
-            Ok(Source::Psb {
-                table,
-                start,
-                contained,
-            })
-        }
-        _ => Err(cx.fail(format!(
-            "source buffer {slot:?} is neither a declared storage view nor a device address"
-        ))),
+    if !matches!(access.source_lowering(slot), Some(SlotLowering::Psb { .. })) {
+        return Err(cx.fail(format!("source buffer {slot:?} is no device address")));
     }
+    let checked = access.variable.contains(&slot);
+    let address = super::pointer::slot_address(cx, fb, slot)?;
+    let check = match checked {
+        true => Some((slot, cx.push_field(fb, PushField::ZeroAddress)?)),
+        false => None,
+    };
+    Ok(Source { address, check })
 }
 
 #[cfg(test)]

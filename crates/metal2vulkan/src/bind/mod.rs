@@ -42,9 +42,7 @@ pub(crate) mod pvrtc_decode;
 pub(crate) mod rate_map;
 pub(crate) mod replay;
 pub(crate) mod state;
-pub(crate) mod status;
 pub(crate) mod table;
-pub(crate) mod texel_parts;
 pub(crate) mod ycbcr_convert;
 
 pub use argument_buffer::{
@@ -68,5 +66,4 @@ pub use state::{SamplerDescriptor, StageInRegion};
 #[cfg(test)]
 pub(crate) use table::FunctionTableWords;
 pub use table::{function_table_entry_offset, function_table_header};
-pub(crate) use texel_parts::part_texels;
 pub(crate) use ycbcr_convert::{YCbCrCodes, YCbCrOutput};

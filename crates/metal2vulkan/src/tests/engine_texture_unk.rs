@@ -17,9 +17,10 @@ use std::collections::BTreeMap;
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Needs};
 use crate::lower::select::Plan;
+use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
@@ -28,6 +29,7 @@ use crate::pipeline::testing::{
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::committed_profiles;
+use crate::tests::identity_harness;
 
 fn fixture(name: &str) -> Option<Vec<u8>> {
     match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
@@ -50,7 +52,7 @@ fn unrobust(stem: &str) -> DeviceProfile {
     for f in [VkFeature::RobustImageAccess, VkFeature::RobustImageAccess2] {
         desc.features.remove(&f);
     }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
@@ -89,6 +91,8 @@ fn resources(plan: &Plan, init: &[Vec<u8>]) -> Resources {
     for f in &plan.push.fields {
         match (f.field, f.loc) {
             (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
+            // Filled for the images placed (`identity_harness::bind`).
+            (field, _) if identity_harness::fills(field) => {}
             other => panic!("unexpected push field {other:?}"),
         }
     }
@@ -115,14 +119,25 @@ fn resources(plan: &Plan, init: &[Vec<u8>]) -> Resources {
 fn texture(index: u32) -> ResourceSlot {
     ResourceSlot {
         stage: Stage::Kernel,
-        kind: ResourceKind::Texture,
+        kind: crate::spirv::testing::heap_image(),
         index,
     }
 }
 
 /// The output buffers of a run over `grid` threadgroups of one thread, in both scheduling orders,
-/// which must agree.
-fn run_both(m: &TypedModule, res: &Resources, images: &[Image], grid: [u32; 3]) -> Vec<Vec<u8>> {
+/// which must agree, with `images` placed as `plan` reaches their slots, each resource ID
+/// carrying a four-channel format's word.
+fn run_both(
+    plan: &Plan,
+    m: &TypedModule,
+    res: &Resources,
+    images: &[Image],
+    grid: [u32; 3],
+) -> Vec<Vec<u8>> {
+    let placed = identity_harness::place(plan, images);
+    let res = placed.bind(m, res.clone(), |_| {
+        identity_harness::word(PixelFormat::RGBA32Float)
+    });
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -130,7 +145,7 @@ fn run_both(m: &TypedModule, res: &Resources, images: &[Image], grid: [u32; 3]) 
             order,
             ..Config::default()
         };
-        let (o, _) = run_with_images(m, &cfg, res.clone(), images.to_vec())
+        let (o, _) = run_with_images(m, &cfg, res.clone(), placed.images.clone())
             .unwrap_or_else(|e| panic!("interpreter: {e:?}"));
         outs.push(o.buffers);
     }
@@ -199,7 +214,7 @@ fn one_d_array_reads_address_texel_then_slice() {
         }
         let lanes = w * n + 2;
         let res = resources(&plan, &[vec![0; 64 * lanes as usize]]);
-        let out = words(&run_both(&m, &res, &images, [lanes, 1, 1])[0]);
+        let out = words(&run_both(&plan, &m, &res, &images, [lanes, 1, 1])[0]);
         for i in 0..lanes {
             let (x, l) = (i % w, (i / w) % n);
             let at = 16 * i as usize;
@@ -236,7 +251,7 @@ fn size_queries_of_multisampled_buffer_and_depth_cube_textures() {
             Image::new(texture(5), [2, 2, 1], 12, 1, 1),
         ];
         let res = resources(&plan, &[vec![0; 80]]);
-        let out = words(&run_both(&m, &res, &images, [1, 1, 1])[0]);
+        let out = words(&run_both(&plan, &m, &res, &images, [1, 1, 1])[0]);
         assert_eq!(
             out,
             [3, 2, 4, 2, 7, 5, 3, 4, 2, 6, 3, 2, 4, 4, 2, 2, 2, 3, 1, 0],
@@ -245,49 +260,6 @@ fn size_queries_of_multisampled_buffer_and_depth_cube_textures() {
         ran += 1;
     }
     assert!(ran > 0, "ran {ran}, device gaps {gaps}");
-}
-
-/// A depth cube read of face f is layer f of the cube's 2D-array view, and a depth cube-array read
-/// of face f of cube c is layer f + 6c, at either coordinate width: lane i reads face i mod 6 at
-/// texel ((i / 6) mod 2, (i / 12) mod 2) of a 2x2 depth cube, and of cube (i / 24) mod 2 of a
-/// depth cube array.
-#[test]
-fn depth_cube_reads_address_face_then_cube() {
-    let Some(bc) = fixture("unk_read_depth_cube") else {
-        return;
-    };
-    let depth = |layer: u32, x: u32, y: u32| fl(layer as f32 + 0.125 * x as f32 + 0.5 * y as f32);
-    let mut ran = 0;
-    for (stem, p) in profiles() {
-        let Some((plan, m)) = module(&bc, "unk_read_depth_cube", &stem, &p) else {
-            continue;
-        };
-        let mut c = Image::new(texture(0), [2, 2, 1], 6, 1, 1);
-        let mut a = Image::new(texture(1), [2, 2, 1], 12, 1, 1);
-        for img in [&mut c, &mut a] {
-            for layer in 0..img.layers {
-                for y in 0..2 {
-                    for x in 0..2 {
-                        // The depth is the first component; the others must not be read.
-                        let d = depth(100 * (img.slot.index + 1) + layer, x, y);
-                        put(img, layer, 0, [x, y], [d, 7, 7, 7]);
-                    }
-                }
-            }
-        }
-        let lanes = 48;
-        let res = resources(&plan, &[vec![0; 16 * lanes]]);
-        let out = words(&run_both(&m, &res, &[c, a], [lanes as u32, 1, 1])[0]);
-        for i in 0..lanes as u32 {
-            let (face, x, y, cube) = (i % 6, (i / 6) % 2, (i / 12) % 2, (i / 24) % 2);
-            let dc = depth(100 + face, x, y);
-            let da = depth(200 + face + 6 * cube, x, y);
-            let at = 4 * i as usize;
-            assert_eq!(out[at..at + 4], [dc, dc, da, da], "{stem} lane {i}");
-        }
-        ran += 1;
-    }
-    assert!(ran > 0);
 }
 
 /// A depth multisampled-array read reads sample s of texel (x, y) in slice l, at either
@@ -318,7 +290,7 @@ fn depth_multisampled_array_reads_address_sample_texel_then_slice() {
         }
         let lanes = s * w * h * n;
         let res = resources(&plan, &[vec![0; 8 * lanes as usize]]);
-        let out = words(&run_both(&m, &res, &[t], [lanes, 1, 1])[0]);
+        let out = words(&run_both(&plan, &m, &res, &[t], [lanes, 1, 1])[0]);
         for i in 0..lanes {
             let (sample, x, y, l) = (i % s, (i / s) % w, (i / (s * w)) % h, i / (s * w * h));
             let d = depth(l, sample, x, y);

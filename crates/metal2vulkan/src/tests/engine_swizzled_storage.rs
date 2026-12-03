@@ -3,42 +3,26 @@
 //! plain Metal does through a storage binding of a swizzled view (an M4 under macOS 27.0.1; misuse,
 //! which Metal's validation stops: the view's usage is stripped of `ShaderWrite`).
 //!
-//! - The reference rules reproduce the probes' answers ([`the_rules_are_the_probes_answers`]).
-//! - On the CPU interpreter, a `read_write` read of each swizzle in [`swizzles`] is the converted
-//!   texel swizzled, a read outside the texture Metal's zero texel (alpha the format's) swizzled,
-//!   for `float`, `half` and `uint` results, through an identity storage view and through a
-//!   `SwizzleBgra` one (whose channel swap the swizzle follows); a write, `access::write` or
-//!   `read_write`, stores channel `c` from the first lane whose source is `c`, else lane `c`. An
-//!   atomic ignores the swizzle.
+//! - The reference rules reproduce the probes' answers ([`the_rules_are_the_probes_answers`]): a
+//!   read of each swizzle in [`swizzles`] is the texel swizzled, and a write stores channel `c`
+//!   from the first lane whose source is `c`, else lane `c`.
+//! - An atomic ignores the swizzle.
 //! - A `ulong` read under the variant is refused (`NotImplemented(TextureSwizzle)`).
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
-use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Feature};
-use crate::lower::select::{LowerInputs, Plan};
+use crate::lower::select::LowerInputs;
 use crate::metal::{TextureSwizzle as S, TextureSwizzleChannels as C};
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef};
-use crate::pipeline::sym::{SpecKey, Stage};
-use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, typed_module_with, AssembleError,
-};
-use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
-use crate::spirv::ir::TypedModule;
+use crate::pipeline::sym::Stage;
+use crate::pipeline::sym::{SlotClass, SlotRef};
+use crate::pipeline::testing::{engine_dir, llvm_assemble, typed_module_with, AssembleError};
 use crate::vk;
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
-/// The texture's width: a row of 4 texels, one thread each.
-const WIDTH: u32 = 4;
 
 const SLOT: SlotRef = SlotRef {
     stage: Stage::Kernel,
@@ -164,127 +148,6 @@ fn the_rules_are_the_probes_answers() {
 
 // ---- The kernels ------------------------------------------------------------------------------
 
-/// A texel type of the kernels.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Texel {
-    Float,
-    Half,
-    Uint,
-}
-
-impl Texel {
-    /// The AIR vector, the intrinsic suffix, the Metal type, its vector's name and its size.
-    fn air(self) -> (&'static str, &'static str, &'static str, &'static str, u32) {
-        match self {
-            Texel::Float => ("<4 x float>", "v4f32", "float", "float4", 16),
-            Texel::Half => ("<4 x half>", "v4f16", "half", "half4", 8),
-            Texel::Uint => ("<4 x i32>", "u.v4i32", "uint", "uint4", 16),
-        }
-    }
-
-    /// The bits of a lane's one as the image holds it (`f32` bits for a float image).
-    fn one(self) -> u32 {
-        match self {
-            Texel::Uint => 1,
-            _ => 1.0f32.to_bits(),
-        }
-    }
-
-    /// The image's format for a storage view of class `class`.
-    fn format(self, class: StorageImageClass) -> vk::Format {
-        match (self, class) {
-            (Texel::Uint, _) => vk::Format::R32G32B32A32_UINT,
-            (_, StorageImageClass::SwizzleBgra) => vk::Format::R8G8B8A8_UNORM,
-            _ => vk::Format::R32G32B32A32_SFLOAT,
-        }
-    }
-}
-
-/// Bitcode of the module `body` (after the AIR header), or `None` without `llvm-as`.
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-swizzled-storage-{}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed),
-        name.replace(' ', "-")
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, format!("{HEADER}{body}")).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(x) => Some(x),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("{name}: {why}"),
-    }
-}
-
-/// A kernel reading texture slot 0 (`access` `read` or `read_write`) at its thread's texel moved
-/// `dx` texels right, storing the texel to `out[gid.x]` (buffer 0).
-fn read_kernel(texel: Texel, access: &str, dx: u32) -> String {
-    let (vec4, suffix, ty, out_ty, size) = texel.air();
-    let code = if access == "read" { 1 } else { 3 };
-    format!(
-        r#"define void @k(ptr addrspace(1) %t, ptr addrspace(1) %out, <2 x i32> %gid) {{
-  %x = extractelement <2 x i32> %gid, i64 0
-  %i = zext i32 %x to i64
-  %rx = add i32 %x, {dx}
-  %at = insertelement <2 x i32> %gid, i32 %rx, i64 0
-  %rs = call ptr addrspace(2) @air.get_read_sampler()
-  %r = call {{ {vec4}, i8 }} @air.read_texture_2d.{suffix}(ptr addrspace(1) %t, ptr addrspace(2) %rs, <2 x i32> %at, <2 x i32> zeroinitializer, i32 0, i32 {code})
-  %v = extractvalue {{ {vec4}, i8 }} %r, 0
-  %q = getelementptr inbounds {vec4}, ptr addrspace(1) %out, i64 %i
-  store {vec4} %v, ptr addrspace(1) %q, align {size}
-  ret void
-}}
-
-declare ptr addrspace(2) @air.get_read_sampler()
-declare {{ {vec4}, i8 }} @air.read_texture_2d.{suffix}(ptr addrspace(1), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32)
-
-!air.kernel = !{{!0}}
-!0 = !{{ptr @k, !1, !2}}
-!1 = !{{}}
-!2 = !{{!3, !4, !5}}
-!3 = !{{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.{access}", !"air.arg_type_name", !"texture2d<{ty}, {access}>", !"air.arg_name", !"t"}}
-!4 = !{{i32 1, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 {size}, !"air.arg_type_align_size", i32 {size}, !"air.arg_type_name", !"{out_ty}", !"air.arg_name", !"out"}}
-!5 = !{{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint2", !"air.arg_name", !"gid"}}
-"#
-    )
-}
-
-/// A kernel writing `value[gid.x]` (buffer 0) to texture slot 0 (`access` `write` or
-/// `read_write`) at its thread's texel.
-fn write_kernel(texel: Texel, access: &str) -> String {
-    let (vec4, suffix, ty, out_ty, size) = texel.air();
-    let code = if access == "write" { 2 } else { 3 };
-    format!(
-        r#"define void @k(ptr addrspace(1) %t, ptr addrspace(2) %value, <2 x i32> %gid) {{
-  %x = extractelement <2 x i32> %gid, i64 0
-  %i = zext i32 %x to i64
-  %q = getelementptr inbounds {vec4}, ptr addrspace(2) %value, i64 %i
-  %v = load {vec4}, ptr addrspace(2) %q, align {size}
-  call void @air.write_texture_2d.{suffix}(ptr addrspace(1) %t, <2 x i32> %gid, {vec4} %v, i32 0, i32 {code})
-  ret void
-}}
-
-declare void @air.write_texture_2d.{suffix}(ptr addrspace(1), <2 x i32>, {vec4}, i32, i32)
-
-!air.kernel = !{{!0}}
-!0 = !{{ptr @k, !1, !2}}
-!1 = !{{}}
-!2 = !{{!3, !4, !5}}
-!3 = !{{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.{access}", !"air.arg_type_name", !"texture2d<{ty}, {access}>", !"air.arg_name", !"t"}}
-!4 = !{{i32 1, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 {size}, !"air.arg_type_align_size", i32 {size}, !"air.arg_type_name", !"{out_ty}", !"air.arg_name", !"value"}}
-!5 = !{{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint2", !"air.arg_name", !"gid"}}
-"#
-    )
-}
-
 // ---- The interpreter --------------------------------------------------------------------------
 
 /// Every committed profile, and `moltenvk-m3` and `lavapipe` without robustness, whose shader
@@ -301,290 +164,13 @@ fn profiles() -> Vec<(String, DeviceProfile)> {
         for f in &all {
             desc.features.remove(f);
         }
-        let p = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+        let p = Device::from_queries(desc)
             .expect("device")
             .profile()
             .clone();
         out.push((format!("{stem} unrobust"), p));
     }
     out
-}
-
-/// What the interpreter's image does outside itself on `p`: the device's texel, zero with the
-/// format's alpha (`alpha`, a lane's bits), where `robustImageAccess2` covers the access; a
-/// poisoned texel where the shader checks its reads under `robustImageAccess`; a trap where the
-/// shader contains every access.
-fn robust(p: &DeviceProfile, alpha: u32) -> Option<[u32; 4]> {
-    let f = p.fields();
-    if f.images.robust_image_access2 {
-        Some([0, 0, 0, alpha])
-    } else if f.images.robust_image_access {
-        Some([0xDEAD_BEEF; 4])
-    } else {
-        None
-    }
-}
-
-/// Lowering inputs viewing slot 0 in `class` (`texel`'s format), swizzled in the shader when
-/// `swizzled`.
-fn inputs(texel: Texel, class: StorageImageClass, swizzled: bool) -> LowerInputs {
-    let mut i = LowerInputs::new();
-    i.storage_images
-        .insert(SLOT, StorageImageChoice::new(texel.format(class), class));
-    if swizzled {
-        i.swizzled_storage.insert(SLOT);
-    }
-    i
-}
-
-/// The image of slot 0: a row of [`WIDTH`] texels, `texels(n)` at texel `n`.
-fn image(texels: impl Fn(u32) -> [u32; 4], robust: Option<[u32; 4]>) -> Image {
-    let slot = ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Texture,
-        index: 0,
-    };
-    let mut img = Image::new(slot, [WIDTH, 1, 1], 1, 1, 1);
-    for n in 0..WIDTH {
-        let at = img.index(0, 0, 0, [n, 0, 0]).expect("texel");
-        img.texels[at] = texels(n);
-    }
-    img.robust = robust;
-    img
-}
-
-/// Resources of a dispatch of one-thread threadgroups, buffer 0 holding `buffer`, with `spec`.
-fn resources(plan: &Plan, buffer: Vec<u8>, spec: &[(SpecKey, u64)]) -> Resources {
-    let mut map = BTreeMap::new();
-    map.extend(crate::pipeline::threadgroup_constants([1, 1, 1]));
-    map.extend(spec.iter().copied());
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
-    let buffer = Buffer {
-        slot: Some(ResourceSlot {
-            stage: Stage::Kernel,
-            kind: ResourceKind::Buffer,
-            index: 0,
-        }),
-        address: None,
-        bytes: buffer,
-    };
-    Resources {
-        buffers: vec![buffer],
-        push,
-        spec: map,
-    }
-}
-
-/// `m` over [`WIDTH`] threads with `img` bound, in both scheduling orders, which must agree:
-/// buffer 0 and the image's texels.
-fn run(m: &TypedModule, res: &Resources, img: &Image) -> (Vec<u8>, Vec<[u32; 4]>) {
-    let mut outs = Vec::new();
-    for order in [Order::Forward, Order::Reverse] {
-        let cfg = Config {
-            workgroups: [WIDTH, 1, 1],
-            order,
-            ..Config::default()
-        };
-        let (o, imgs) = run_with_images(m, &cfg, res.clone(), vec![img.clone()])
-            .unwrap_or_else(|e| panic!("interpreter: {e:?}"));
-        let texels = imgs.into_iter().next().expect("image").texels;
-        outs.push((o.buffers.into_iter().next().expect("buffer"), texels));
-    }
-    let second = outs.pop().expect("second");
-    let first = outs.pop().expect("first");
-    assert_eq!(first, second, "the scheduling orders disagree");
-    first
-}
-
-/// Exact `half` bits of `x`, a normal `half` or zero.
-fn half_bits(x: f32) -> u32 {
-    if x == 0.0 {
-        return 0;
-    }
-    let b = x.to_bits();
-    let exp = (b >> 23 & 0xff) as i32 - 127 + 15;
-    assert!(
-        exp > 0 && exp < 31 && b & 0x1fff == 0,
-        "{x} is no exact half"
-    );
-    (b >> 16 & 0x8000) | (exp as u32) << 10 | (b >> 13 & 0x3ff)
-}
-
-/// Lane `c` of texel `n` of `out`, as the kernel stored it: a `half`'s bits, or a word.
-fn lane(out: &[u8], texel: Texel, n: u32, c: usize) -> u32 {
-    if texel == Texel::Half {
-        let i = n as usize * 8 + 2 * c;
-        u32::from(u16::from_le_bytes([out[i], out[i + 1]]))
-    } else {
-        let i = n as usize * 16 + 4 * c;
-        u32::from_le_bytes([out[i], out[i + 1], out[i + 2], out[i + 3]])
-    }
-}
-
-/// Texel `n`'s lanes as the image holds them: `f32` bits of values a `half` holds exactly, or
-/// integers.
-fn texel_of(texel: Texel, n: u32) -> [u32; 4] {
-    match texel {
-        Texel::Uint => [100 + n, 200 + n, 300 + n, 400 + n],
-        _ => [0.25, 0.5, 0.75, 1.5].map(|x: f32| (x + n as f32).to_bits()),
-    }
-}
-
-/// The Metal channels of image lanes `lanes` read through a view of `class`: `SwizzleBgra`'s
-/// image holds blue in its first lane.
-fn channels(class: StorageImageClass, lanes: [u32; 4]) -> [u32; 4] {
-    match class {
-        StorageImageClass::SwizzleBgra => [lanes[2], lanes[1], lanes[0], lanes[3]],
-        _ => lanes,
-    }
-}
-
-/// `x`, a lane the image holds, as the kernel stores it.
-fn stored(texel: Texel, x: u32) -> u32 {
-    match texel {
-        Texel::Half => half_bits(f32::from_bits(x)),
-        _ => x,
-    }
-}
-
-/// A `read_write` read of each swizzle is Metal's: the converted texel swizzled, in bounds and
-/// past the texture (Metal's zero texel, alpha the format's: 1 for one without alpha, 0 for one
-/// with it), for `float`, `half` and `uint` results, through an identity view and a
-/// `SwizzleBgra` one. The function states `TextureSwizzle` for the slot; without the variant it
-/// states none and reads the texel unswizzled.
-#[test]
-fn a_storage_read_takes_the_bound_swizzle_out_of_bounds_too() {
-    let (mut ran, mut outside) = (0, 0);
-    for texel in [Texel::Float, Texel::Half, Texel::Uint] {
-        let classes: &[StorageImageClass] = match texel {
-            Texel::Uint => &[StorageImageClass::Identity],
-            _ => &[StorageImageClass::Identity, StorageImageClass::SwizzleBgra],
-        };
-        for dx in [0, WIDTH] {
-            let what = format!("{texel:?} dx {dx}");
-            let Some(bc) = assemble(&what, &read_kernel(texel, "read_write", dx)) else {
-                return;
-            };
-            for (stem, p) in profiles() {
-                for &class in classes {
-                    let what = format!("{what} {class:?} on {stem}");
-                    let plain = inputs(texel, class, false);
-                    let (plan, _) = typed_module_with(&bc, "k", &p, &plain)
-                        .unwrap_or_else(|e| panic!("{what}: {e}"));
-                    assert!(
-                        !plan
-                            .facts
-                            .contains(&RuntimeFact::TextureSwizzle { slot: SLOT }),
-                        "{what}"
-                    );
-                    let swizzled = inputs(texel, class, true);
-                    let (plan, m) = typed_module_with(&bc, "k", &p, &swizzled)
-                        .unwrap_or_else(|e| panic!("{what}: {e}"));
-                    assert!(
-                        plan.facts
-                            .contains(&RuntimeFact::TextureSwizzle { slot: SLOT }),
-                        "{what}"
-                    );
-                    let a = crate::pipeline::testing::compile_with(&bc, "k", &p, &swizzled)
-                        .unwrap_or_else(|e| panic!("{what}: {e}"));
-                    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-                    for alpha in [false, true] {
-                        let alpha_bits = if alpha { texel.one() } else { 0 };
-                        let img = image(|n| texel_of(texel, n), robust(&p, alpha_bits));
-                        let size = if texel == Texel::Half { 8 } else { 16 };
-                        for s in swizzles() {
-                            let spec = [
-                                (SpecKey::TextureSwizzle(SLOT), u64::from(s.word())),
-                                (SpecKey::OutOfBoundsAlpha(SLOT), u64::from(alpha)),
-                            ];
-                            let res = resources(&plan, vec![0xab; size * WIDTH as usize], &spec);
-                            let (out, _) = run(&m, &res, &img);
-                            for n in 0..WIDTH {
-                                let t = match dx {
-                                    0 => channels(class, texel_of(texel, n)),
-                                    _ => [0, 0, 0, alpha_bits],
-                                };
-                                let want = read_rule(s, t, texel.one()).map(|x| stored(texel, x));
-                                let got: Vec<u32> =
-                                    (0..4).map(|c| lane(&out, texel, n, c)).collect();
-                                assert_eq!(got, want, "{what} {s:?} alpha {alpha}: texel {n}");
-                            }
-                        }
-                        outside += usize::from(dx != 0);
-                    }
-                    ran += 1;
-                }
-            }
-        }
-    }
-    assert!(ran > 0 && outside > 0, "ran {ran}, outside {outside}");
-}
-
-/// A write of each swizzle, `access::write` and `read_write`, stores Metal's channels: channel
-/// `c` from the first lane whose source is `c`, else lane `c`, for `float`, `half` and `uint`
-/// values, through an identity view and a `SwizzleBgra` one (which then swaps the stored lanes).
-#[test]
-fn a_storage_write_undoes_the_bound_swizzle() {
-    let mut ran = 0;
-    for texel in [Texel::Float, Texel::Half, Texel::Uint] {
-        let classes: &[StorageImageClass] = match texel {
-            Texel::Uint => &[StorageImageClass::Identity],
-            _ => &[StorageImageClass::Identity, StorageImageClass::SwizzleBgra],
-        };
-        for access in ["write", "read_write"] {
-            let what = format!("{texel:?} {access}");
-            let Some(bc) = assemble(&what, &write_kernel(texel, access)) else {
-                return;
-            };
-            for (stem, p) in profiles() {
-                for &class in classes {
-                    let what = format!("{what} {class:?} on {stem}");
-                    let swizzled = inputs(texel, class, true);
-                    let (plan, m) = typed_module_with(&bc, "k", &p, &swizzled)
-                        .unwrap_or_else(|e| panic!("{what}: {e}"));
-                    assert!(
-                        plan.facts
-                            .contains(&RuntimeFact::TextureSwizzle { slot: SLOT }),
-                        "{what}"
-                    );
-                    let a = crate::pipeline::testing::compile_with(&bc, "k", &p, &swizzled)
-                        .unwrap_or_else(|e| panic!("{what}: {e}"));
-                    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-                    // Each thread's value as the kernel loads it, and as the image holds it.
-                    let held = |n: u32| texel_of(texel, 4 * n);
-                    let bytes: Vec<u8> = (0..WIDTH)
-                        .flat_map(held)
-                        .flat_map(|x| match texel {
-                            Texel::Half => {
-                                (half_bits(f32::from_bits(x)) as u16).to_le_bytes().to_vec()
-                            }
-                            _ => x.to_le_bytes().to_vec(),
-                        })
-                        .collect();
-                    let img = image(|_| [0; 4], robust(&p, 0));
-                    for s in swizzles() {
-                        let spec = [(SpecKey::TextureSwizzle(SLOT), u64::from(s.word()))];
-                        let res = resources(&plan, bytes.clone(), &spec);
-                        let (_, texels) = run(&m, &res, &img);
-                        for n in 0..WIDTH {
-                            // A `SwizzleBgra` view's image holds Metal's blue in its first lane.
-                            let want = channels(class, write_rule(s, held(n)));
-                            let at = img.index(0, 0, 0, [n, 0, 0]).expect("texel");
-                            assert_eq!(texels[at], want, "{what} {s:?}: texel {n}");
-                        }
-                    }
-                    ran += 1;
-                }
-            }
-        }
-    }
-    assert!(ran > 0);
 }
 
 /// An atomic ignores the swizzle (`atomic_fetch_add` through a swizzled

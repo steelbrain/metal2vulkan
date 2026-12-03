@@ -54,7 +54,7 @@ use std::path::{Path, PathBuf};
 
 use crate::air::container;
 use crate::budget::{Budget, Meter};
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::library::{Library, LibraryType};
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{
@@ -75,7 +75,7 @@ fn device() -> Device {
         .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
     let text = std::fs::read_to_string(path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 fn fixture(name: &str) -> Option<Vec<u8>> {

@@ -60,7 +60,7 @@ use crate::air::ir::{
 };
 use crate::air::Entry;
 use crate::budget::{tree_bytes, vec_bytes, Meter};
-use crate::device::profile::{BufferAccess, PointerDomain};
+use crate::device::profile::BufferAccess;
 use crate::device::DeviceProfile;
 use crate::error::{
     AccessCause, Error, Feature, ImageblockCause, InternalError, InternalKind, Limit, Unsupported,
@@ -705,8 +705,7 @@ pub fn analyze_memory(e: &Entry, p: &DeviceProfile, m: &mut Meter) -> Result<Mem
 
 fn analyze(e: &Entry, p: &DeviceProfile, m: &mut Meter) -> Result<MemoryPlan, Error> {
     let layouts = TypeLayouts::new(&e.layout, e.module.types(), m)?;
-    let words = p.fields().pointer_domain == PointerDomain::Identity;
-    let prov = provenance::analyze(e, &layouts, words, m)?;
+    let prov = provenance::analyze(e, &layouts, m)?;
     if let (Some((b, id)), BufferAccess::Floor) = (prov.dynamic_deref, p.fields().buffer_access) {
         let err: Error =
             Unsupported::needs_any_of(Feature::DereferenceLoadedPointer, vec![p.addressed_needs()])
@@ -869,8 +868,7 @@ impl Planner<'_> {
         let bytes = self.private_bytes(&arena, &typed, consts, m)?;
         let kernel = super::static_root::stage_of(self.e) == crate::pipeline::sym::Stage::Kernel;
         let floor = crate::device::function_storage::FLOOR;
-        let identity = crate::lower::access::identity(self.p);
-        if !kernel || !identity || self.e.call_stack.is_some() || bytes <= floor {
+        if !kernel || self.e.call_stack.is_some() || bytes <= floor {
             return Ok((arena, typed, values, bytes));
         }
         *room = start;
@@ -884,7 +882,7 @@ impl Planner<'_> {
     /// ([`MemoryPlan::private_bytes`]): the private arena's size where it is not in device memory,
     /// and the allocation size of each
     /// typed alloca and each `Private` constant some access indexes at run time, the blob among
-    /// them under the identity domains, where it is the module's `Private` words
+    /// them, which is the module's `Private` words
     /// (`memory::blob`), at their size. An alloca that holds simdgroup matrices as fragments
     /// holds each as its two elements ([`super::fragment::bytes`]).
     fn private_bytes(
@@ -928,7 +926,7 @@ impl Planner<'_> {
             u.indexed || u.merged || u.stored
         };
         let in_blob = |c: &&ConstGlobalPlan| matches!(c.form, ConstGlobalForm::Blob { .. });
-        if let Some(blob) = blob.filter(|_| crate::lower::access::identity(self.p)) {
+        if let Some(blob) = blob {
             if consts.iter().filter(in_blob).any(run_time) {
                 let size = super::blob::module_bytes(blob.bytes.len() as u64);
                 bytes = bytes.saturating_add(size);
@@ -987,27 +985,6 @@ impl Planner<'_> {
         })();
         m.release(n);
         result.map(|()| out)
-    }
-
-    /// Every buffer slot root (a parameter or a buffer-table element) whose pointer escapes,
-    /// paired with the dynamic root: the sets that join it to the dynamic component, on a profile
-    /// with root entries only. Profile F has none, and the identity domains no root table, where a
-    /// loaded pointer is the device address it holds: there an escaping root stays static, and its
-    /// stored or converted address is `SlotGuestBase` plus its displacement. A constant global's
-    /// address has no guest address to escape as (the blob is no resident allocation), so it stays
-    /// out and its stored pointer is refused. A working table charged to the ledger.
-    fn escaping_roots(&self, m: &mut Meter) -> Result<Vec<[Root; 2]>, Error> {
-        let mut out = Vec::new();
-        if !self.addressed || crate::lower::access::identity(self.p) {
-            return Ok(out);
-        }
-        for (r, u) in &self.prov.uses {
-            if u.escapes && matches!(r, Root::Param(_) | Root::BufferElement { .. }) {
-                grow(&mut out, 1, m)?;
-                out.push([*r, Root::Dynamic]);
-            }
-        }
-        Ok(out)
     }
 
     /// Whether some buffer (device or constant space, byte class) pointer has a dynamic root
@@ -2186,19 +2163,17 @@ impl Planner<'_> {
     ) -> Result<Reprs, Error> {
         // The wide roots: the component of the dynamic root over the buffer pointers' root sets, so
         // a pointer and every operand it is computed from share one width. A buffer root whose
-        // pointer escapes (stored as a value, or `ptrtoint`) joins it: its address can come back as
-        // a loaded pointer, and a wide pointer's guest address is exact.
+        // pointer escapes stays static: a loaded pointer is the device address it holds, and an
+        // escaping root's stored or converted address is `SlotGuestBase` plus its displacement.
         //
         // Each distinct set is joined once, so the union-find reads the roots of the interned
         // sets, not of every pointer.
-        let escaping = self.escaping_roots(m)?;
-        let wide_roots = if dynamic || !escaping.is_empty() {
+        let wide_roots = if dynamic {
             let mut charged = 0;
             let distinct = self.distinct_buffer_root_sets(&mut charged, m);
             let wide = distinct.and_then(|distinct| {
                 let sets = distinct.iter().map(|id| self.prov.sets.get(*id));
-                let joined = escaping.iter().map(|pair| pair.as_slice());
-                super::roots::wide_roots(sets.chain(joined), m)
+                super::roots::wide_roots(sets, m)
             });
             m.release(charged);
             wide?

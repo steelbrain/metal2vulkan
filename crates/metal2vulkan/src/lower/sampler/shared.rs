@@ -55,9 +55,8 @@ impl Candidates<'_> {
         dispatch(cx, fb, &self.sels, &self.arms, &leaf, null)
     }
 
-    /// The image of arm sampling `a`'s binding, loaded in the open block: its combined binding's,
-    /// or under the identity domains its texture slot's element of the set-1 array
-    /// (`emit::identity_image`).
+    /// The image of arm sampling `a`'s binding, loaded in the open block: its texture slot's
+    /// element of the set-1 array (`emit::identity_image`).
     pub(super) fn image(
         &self,
         cx: &mut EmitCx<'_>,
@@ -65,13 +64,7 @@ impl Candidates<'_> {
         a: &Sampling,
     ) -> BResult<SValue> {
         let key = key(cx, a)?;
-        if cx.plan.families.access.identity {
-            return Ok(super::emit::identity_image(cx, fb, key)?.0);
-        }
-        match cx.decl.families.sampler.combined.get(&key) {
-            Some(&(b, _)) => b.image(fb),
-            None => Err(cx.fail(format!("combined binding {key:?} is not declared"))),
-        }
+        Ok(super::emit::identity_image(cx, fb, key)?.0)
     }
 }
 
@@ -83,14 +76,10 @@ fn key(cx: &mut EmitCx<'_>, a: &Sampling) -> BResult<BindingKey> {
     }
 }
 
-/// The image facts of the binding sampling `a` reads: its combined binding's, or under the
-/// identity domains its identity sampling's.
+/// The image facts of the binding sampling `a` reads: its identity sampling's.
 fn image_facts(cx: &mut EmitCx<'_>, a: &Sampling) -> BResult<CombinedImage> {
     let key = key(cx, a)?;
-    let image = match cx.plan.families.access.identity {
-        true => (cx.plan.families.sampler.identity.get(&key)).map(|i| i.combined()),
-        false => (cx.decl.families.sampler.combined.get(&key)).map(|&(_, image)| image),
-    };
+    let image = (cx.plan.families.sampler.identity.get(&key)).map(|i| i.combined());
     image.ok_or_else(|| cx.fail(format!("combined binding {key:?} is not declared")))
 }
 
@@ -108,7 +97,7 @@ fn bits(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, a: &Sampling) -> BRes
     let Some(b) = bicubic(a) else {
         return Err(cx.fail("a shared switch's arm without its bicubic sample"));
     };
-    super::bicubic::format_bits(cx, fb, b.texture)?.value(fb)
+    Ok(super::bicubic::format_bits(cx, fb, b.texture)?.value())
 }
 
 /// The value of the shared switch over `c` (module docs): its sampling's value where a handle

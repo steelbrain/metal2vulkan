@@ -74,30 +74,28 @@ driver's identity. Three ways to get one:
 
 ```rust
 let description = DeviceDescription::from_khronos_json(&json, None)?;
-let device = Device::from_queries(description, DevicePolicy::default())?;
+let device = Device::from_queries(description)?;
 ```
 
 `Device::from_queries` needs no Vulkan device: it derives the profile from the description's
 queries alone, reading no vendor, device or driver identity. It refuses a device below Vulkan 1.2,
 a description whose `maxPushConstantsSize` is below 128 bytes, Vulkan's least and the least push
 window a stage is lowered for (`Unsupported{PushWindow}`, a `Limit` of `MaxPushConstantsSize`),
-and an inconsistent description or policy. The push window is the device's `maxPushConstantsSize`
+and an inconsistent description. The push window is the device's `maxPushConstantsSize`
 up to 256 bytes (`DeviceProfile::push_window`, section 5). A
 `Device` is cheap to clone; every compile takes it.
 
-The guide's examples are quoted from `examples/api_preview.rs`. Its tour device takes
-`DevicePolicy::default()`, the runtime's policy, which compiles under the identity domains; the
-consumer pushes their fields itself (a texture's or sampler's resource ID in
+The guide's examples are quoted from `examples/api_preview.rs`. Its tour device compiles under
+the identity domains, as every device does; the consumer pushes their fields itself (a texture's or sampler's resource ID in
 `PushField::SlotGuestBase`, `PushField::ConstexprSampler`, `PushField::FetchedColor`,
 `PushField::TessellationFactorAddress`, the indirect commands' `PushField::IndirectRange`,
 `IndirectSequence` and `IndirectBase`, and `ZeroAddress`, `BicubicTexels` and
 `PrivateArenaAddress`).
 
-### The policy
+### The forms
 
-`DevicePolicy` holds your product choices; together with the description they decide everything a
-compile does. `DevicePolicy::default()` is the one constructor: the runtime compiles under it,
-and so do the command line, the compile worker and every validation tool. It holds:
+The description decides everything a compile does; nothing else chooses a form. Every compile,
+the runtime's, the command line's, the compile worker's and every validation tool's, takes:
 
 - **Bounds on a buffer-slot access at a run-time offset.** Such an access stays inside the range
   the consumer supplied: the shader checks it on every device, whatever buffer robustness the
@@ -113,8 +111,7 @@ and so do the command line, the compile worker and every validation tool. It hol
   with no switch: the device's answer is the contract, recorded as `PrecisionNote::DeviceSampling`
   with its measured bound. The device's own `half` rounding and its blend of a `half` color have
   no switch either: each records its note.
-- **The identity domains** (`PointerDomain::Identity` with `HandleDomain::Identity`, taken
-  together; the default, the runtime's form): pointers are device addresses used directly and a
+- **The identity domains** (the only form): pointers are device addresses used directly and a
   texture's or sampler's handle is its `gpuResourceID` ([RESOURCE-ID.md](RESOURCE-ID.md)). They
   need `bufferDeviceAddress` and `shaderInt64`; `Device::from_queries` refuses a device without
   them (`Unsupported{IdentityDomains}`). Under
@@ -122,16 +119,15 @@ and so do the command line, the compile worker and every validation tool. It hol
   pushed less 2^31 as `PushField::SlotGuestBase` (section 5), with no root table and no
   descriptor. The constant blob (the program-scope constants whose address merges, escapes or is
   compared, or that are read through another type than their own) is the module's own there: a
-  `Private` array of its words, zero-padded to 16 bytes, which every load is checked against, and
-  no stage carries a `constant_blob`. A blob past 64 KiB is refused
+  `Private` array of its words, zero-padded to 16 bytes, which every load is checked against. A
+  blob past 64 KiB is refused
   (`Unsupported{IdentityDomains}`, naming the constant data's size). An access of the slot whose byte offset is not a
   translation-time constant is checked against the slot's buffer (`PushField::SlotBounds`), from
   the buffer's start to its end, as Metal's domain is the buffer: an offset before the bind
   offset reads and writes the buffer's bytes there. Outside the buffer, a load reads zero and a
   store or atomic does nothing (section 5). An access at a constant offset is not checked. A
   pointer loaded from memory or made from an integer, null included, is used as given: no binding
-  bounds its accesses, so the bounds the resident-table domains place on an access do not hold
-  for it. A slot
+  bounds its accesses. A slot
   whose argument states an alignment of at least 4 (`air.arg_type_align_size`) is reached from
   that address as it is: each access is at the pushed word plus its 32-bit byte offset plus 2^31,
   modulo 2^32, zero-extended, which is the address plus the offset read as signed, exact as the
@@ -221,11 +217,10 @@ and so do the command line, the compile worker and every validation tool. It hol
   bicubic filter treats the bound texture's texels (its inner taps, its clamp and its border
   texels) from the word the consumer pushes for that slot (`PushField::BicubicTexels`:
   `metal::format::bicubic_texels_word` of the bound texture's format and swizzle,
-  `metal::format::BICUBIC_TEXELS_UNBOUND` for a slot bound to nothing), the bits the resident-table
-  domains specialize `SpecKey::BicubicTexels` to. `bicubic_texels_word` has no word for a
+  `metal::format::BICUBIC_TEXELS_UNBOUND` for a slot bound to nothing). `bicubic_texels_word` has no word for a
   compressed, YUV, stencil, integer, extended-range or 8-bit sRGB format, so such a texture has
   no bicubic sample there (the runtime refuses the dispatch, `Gap::BicubicTexels`). Its
-  arithmetic is noted `PrecisionNote::BicubicFilterArithmetic`, as on the resident-table domains. A
+  arithmetic is noted `PrecisionNote::BicubicFilterArithmetic`. A
   fragment function under the pipeline's private alpha test
   (`PrivateRenderState::alpha_test_enabled`, a compare function other
   than `Never` or `Always`) compares its color 0's alpha with the code the consumer pushes
@@ -282,21 +277,18 @@ and so do the command line, the compile worker and every validation tool. It hol
   function is refused as `Unsupported{IdentityDomains}`, whose cause (`Cause::Identity`) names
   the family of the first such form the function holds and whose symbol names the form: one that samples through an argument buffer's sampler or samples an
   argument buffer's texture, emulates a sampler's anisotropy, samples a 1D
-  texture through a bicubic filter, uses a texture buffer's parts or rows
-  form, a slot's swizzle, a two-plane, extended-range or sRGB-twin form, reads an
+  texture through a bicubic filter, uses a slot's swizzle, a two-plane, extended-range or sRGB-twin form, reads an
   argument buffer's texture
   through another numeric type or as raw texels, or uses any other state of a texture or sampler
   beyond its ID.
   An argument buffer's texture reads the element at its ID's index masked to its low 16 bits,
   so a bad ID reads an element of the arrays ([RESOURCE-ID.md](RESOURCE-ID.md)); the change that
   first lowers an argument buffer's sampler masks its index the same way.
-  A function writes an indirect command buffer's render commands, under the identity domains
-  alone, through the `gpuResourceID` an argument buffer's `command_buffer` member holds: the
+  A function writes an indirect command buffer's render commands through the `gpuResourceID` an argument buffer's `command_buffer` member holds: the
   device address of the buffer's records, laid out as `pipeline::IndirectDrawLayout` states. Any
   other access that may reach the member's 8 bytes, such as an index past the structure that
   runs back into it, is a plain access of the argument buffer's memory there, reading or writing
-  that word, as Metal's Tier 2 argument buffer is laid out as the equivalent C structure; under
-  the resident-table domains it is `Unsupported{ArgumentBufferObjects}`. A
+  that word, as Metal's Tier 2 argument buffer is laid out as the equivalent C structure. A
   command's `set_vertex_buffer` and `set_fragment_buffer`, its `draw_primitives` and
   `draw_indexed_primitives` of triangles (a plain draw's arguments where an indexed draw's go),
   its `draw_patches` (a plain draw's arguments of patches, and the factors' and the patch
@@ -345,10 +337,6 @@ and so do the command line, the compile worker and every validation tool. It hol
   alignment (`LoweringInputs::word_bound_buffers`), as a view's `uvec4` and `uvec2` units take
   the bind offset to be a multiple of that alignment. Every render stage keeps addresses. Of the
   committed profiles, lavapipe's (a `maxStorageBufferRange` of 128 MiB) answers no.
-- **The resident-table domains** (`DevicePolicy::RESIDENT_TABLES`: `PointerDomain::ResidentTable`
-  with `HandleDomain::Table`) are built only by tests: the translator's own tests of that
-  lowering and some validation tests compile under them. The runtime, the command line, the
-  compile worker and the validation executor take the default.
 
 Loops run as written: no execution bound is translated in.
 
@@ -366,7 +354,7 @@ println!("  Metal properties: {:?}", device.metal_properties());
 - `required_enables()`: everything an artifact compiled for this device can need enabled.
 - `metal_properties()`: the answers to the guest's device queries (thread execution width,
   threadgroup limits, argument-buffer and read-write texture tiers, ...).
-- `profile().fingerprint()`: a hash of every profile field, the policy included. Every cache key
+- `profile().fingerprint()`: a hash of every profile field. Every cache key
   includes it, so an artifact never serves another device. Facts that follow the machine's memory
   (`DeviceDescription::allocation`: `maxMemoryAllocationSize`, `maxBufferSize`) are not profile
   fields, so two machines that differ only there share artifacts.
@@ -386,8 +374,7 @@ as a precision note, or, where the answer decides a capability, its emulation or
 was measured to give it.
 
 Metal semantics the translation keeps on every device, beyond Vulkan's: Metal's 32-lane
-simdgroups (and, under the resident-table domains alone, the order Apple's lockstep gives a
-simdgroup's threadgroup and device accesses within a barrier interval). `fneg` and
+simdgroups. `fneg` and
 `fabs` are the device's `OpFNegate` and `FAbs`, so a NaN's payload and a denormal are the
 device's (`native-nan-encoding`, `device-denormals`). A NaN's bits, the
 operand `fmin`, `fmax`, `min3`, `max3`, `clamp` and `saturate` pick beside a NaN or between two
@@ -1251,30 +1238,16 @@ for dependency in &pipeline.dependencies {
   `shaderStorageImageWriteWithoutFormat`, and where it is read `shaderStorageImageReadWithoutFormat`
   or, without it, the formats' own read bits, section 10). A heap set the consumer keeps for
   every command holds each live texture at its resource ID, texture buffers among them. Push
-  constants carry the values the runtime writes per command. A stage that writes the command
-  buffer's status (a
-  `seq_cst` fence, an argument buffer's cubic sampler) reaches it by device address, a push hole, where the device addresses buffers
-  (`bufferDeviceAddress` and `shaderInt64`), and through a set-0 storage buffer of its own
-  (`SyntheticBinding::ExecutionStatus`) where it does not. That binding counts against the
-  stage's storage-buffer limits: past one, an absent read or a fence is refused
-  (`DescriptorCount`), and a stage that would bind it only to test its argument samplers for a
-  cubic filter binds nothing.
+  constants carry the values the runtime writes per command.
 - A heap texture sampled through one of several constexpr samplers, the one a sampler handle names
-  at run time (a table of constexpr samplers read at a computed index), samples once through a
-  set-0 array of those samplers (`ResourceKind::SamplerArray`, `BindingSource::SamplerArray`),
-  at the element the handle names. The binding's `immutable_samplers` holds each element's sampler,
-  `count` of them, each made as a heap texture sampled through that sampler alone bakes it; it takes
-  no descriptor write, and a pushed set 0 pushes them. `StageInterface::sampler_arrays` lists each
-  array's constexpr samplers by its slot. The module takes this form where the candidates' handles
-  are consecutive, each candidate's sampling is the same but for its sampler, and the device indexes
-  a sampler array by a value that may differ between invocations
-  (`shaderSampledImageArrayNonUniformIndexing`, which heap textures already need); otherwise it
-  switches over the candidates, one sampling per candidate. Under the identity domains, whose
-  stages bind no set-0 sampler, the same form samples once through the set-1 sampler array of the
-  use, at the index the consumer pushes for the candidate the handle names (one
-  `PushField::ConstexprSampler` per candidate), where the sampling also reads a float class
-  without comparison and in normalized coordinates; otherwise it switches over the candidates,
-  each through the constexpr sampler the consumer pushes.
+  at run time (a table of constexpr samplers read at a computed index), samples once through the
+  set-1 sampler array of the use, at the index the consumer pushes for the candidate the handle
+  names (one `PushField::ConstexprSampler` per candidate), where the candidates' handles are
+  consecutive, each candidate's sampling is the same but for its sampler, the device indexes a
+  sampler array by a value that may differ between invocations
+  (`shaderSampledImageArrayNonUniformIndexing`, which heap textures already need), and the
+  sampling reads a float class without comparison and in normalized coordinates; otherwise it
+  switches over the candidates, each through the constexpr sampler the consumer pushes.
 - Each binding's `variables` is the most variables one stage's entry point uses at it (those its
   `OpEntryPoint` lists): a function that reaches a buffer through several types uses a variable of
   each type at the buffer's binding. A set-0 uniform or storage buffer binding may be created as its dynamic type
@@ -1307,18 +1280,6 @@ for dependency in &pipeline.dependencies {
   takes two pipelines. Other bound values (a slot's presence, a sampler's word) are
   specialization constants. A buffer slot's storage view reads at its residual, its range from
   the buffer's start, so the bytes before a bind offset stay reachable.
-- A texture-buffer slot compiled under `LoweringInputs::texel_buffer_parts` (its function only
-  reads the texture buffer, not through a sampler, writes it, updates it by an atomic or asks its
-  width, on a device that indexes an array of the slot's kind of texel buffer by a `NonUniform`
-  value: `RuntimeFact::TexelBufferParts`) is an array of that many texel buffers, each part but
-  the last of `P` texels, the device's `maxTexelBufferElements` rounded down to a multiple of
-  `minTexelBufferOffsetAlignment`. The function reads texel `i` as texel `i - k · P` of part
-  `k = min(⌊i / P⌋, parts - 1)`; a texel past the last lies past the last part's end, so its
-  read is Metal's out-of-bounds texel and its write is dropped, as through one view, and the
-  width is `(parts - 1) · P` plus the last part's. Each part is the device's own view in the
-  format one view takes, so a read converts its texel as that view does, and no precision note
-  is recorded. The runtime binds a texture buffer as one view and refuses a width past the limit
-  (`Limit::TextureSize`).
 - `interface.reaches_command_buffers` and `interface.texture_writing_stages` say, provably, which
   pipelines may touch an indirect command buffer and which stages may write a texture.
   `interface.command_writes` (`CommandWrites`) says what its functions may write into the
@@ -1416,11 +1377,10 @@ note's entry in the precision-note catalogue).
 ### Indirect command buffers
 
 An indirect command buffer's commands are records in ordinary buffer storage
-(`bind::indirect_commands`): one format whatever the descriptor, written by the CPU. Under the
-resident-table domains a function's encoder operations are refused,
-`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`; under the identity domains a function
+(`bind::indirect_commands`): one format whatever the descriptor, written by the CPU. A function
 writes the render commands section 1 names, into the records `pipeline::IndirectDrawLayout`
-states, and is refused the same way for any other operation.
+states, and is refused any other encoder operation,
+`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`.
 The translator replays no records. For a consumer that replays them, a render pipeline compiles
 as its replay variant (`VariantKey::replay_bindings`), whose vertex and fragment functions read
 each command's buffers from slot tables in memory, and as its merged variant
@@ -1560,11 +1520,7 @@ whether subgroup reconvergence after divergence matches Metal's
 stage holds a group operation or barrier that depends on it; a fragment function's derivative,
 implicit-LOD sample or LOD query, a threadgroup barrier, and a kernel's group operation in a block
 the translator proves uniform for the threadgroup depend on it only in a loop that a back edge
-re-enters from inside a selection). A
-note that holds only under some bound values is in `specialized_notes`;
-`stage.precision_notes_bound(&specialization, &|key| bound(key))` gives the notes a pipeline
-created under `specialization` reaches where a draw or dispatch binds the values `bound` gives.
-Section 9 lists every note.
+re-enters from inside a selection). Section 9 lists every note.
 
 **The runtime's errors** are its own type, `metal2vulkan_runtime::Error`;
 
@@ -1706,9 +1662,7 @@ category, and says what makes an operation carry the note and what may differ. E
   Metal Shading Language calls such a pair a data race, and the difference is an accepted one
   (section 10, "The threads of a SIMD-group run in no order between barriers"). It is the static
   note `PrecisionNote::SimdgroupAccessOrder` of every kernel in which the translator finds such a
-  pair, from the AIR's structure alone, on every device under the identity domains
-  (`metal2vulkan-runtime`). The resident-table domains order each pair with barriers of their own
-  and record none.
+  pair, from the AIR's structure alone, on every device.
 - `metal2vulkan-degrade-snorm-minimum-kept` (precision). `SnormMinimumKept`: A draw in a render pass
   that loads a single-sampled color attachment of a signed normalized format (`R8Snorm`, `RG8Snorm`,
   `RGBA8Snorm`, `R16Snorm`, `RG16Snorm`, `RGBA16Snorm`) and does not discard it at the store. Cost:
@@ -1814,9 +1768,8 @@ category, and says what makes an operation carry the note and what may differ. E
   reads it as the zero of its sign, texel 0 (an Apple M3 Max). An address mode that reads texel -1
   as texel 0 (clamp to edge, mirror clamp to edge, mirrored repeat) answers alike, so the sample
   records it only where its `s` or `t` mode is repeat, clamp to zero or clamp to the border: through
-  a constexpr sampler of such a mode; through a runtime sampler slot only under a pipeline made for
-  a nearest pixel state (`SpecKey::NearestPixelSampler`), never under a normalized one, and there
-  where the bound state is of such a mode (`SpecKey::BoundSamplerWord`); through an argument
+  a constexpr sampler of such a mode; through a runtime sampler slot wherever its word may state
+  pixel coordinates, the bound state's modes not known at the compile; through an argument
   buffer's sampler
   `argument-pixel-sampler-scaling` records it instead. A pixel fetch under an offset records it
   outright.
@@ -2073,8 +2026,7 @@ category, and says what makes an operation carry the note and what may differ. E
   format, or the sRGB form of a BC, PVRTC, ETC2, EAC or ASTC format, through the texture's or its
   decoded twin's sRGB view), so it holds where a command binds such a texture, at an argument
   buffer's texture access, and for a render pipeline that reads an sRGB color attachment as an
-  input attachment, on every device. Where the
-  device holds the format as its UNORM twin, or a storage texture holds it through its UNORM
+  input attachment, on every device. Where a storage texture holds the format through its UNORM
   alias (at a slot, or held by an argument buffer), the module decodes the codes (or the
   device's filter of them) by the MSL transfer through the device's `Pow`, at every such access on
   every device. A `float` read of a texture buffer held as words decodes an 8-bit sRGB colour code
@@ -2599,13 +2551,7 @@ category, and says what makes an operation carry the note and what may differ. E
   two below `0.0031308`, where Metal rounds the value to `2^-13` before its table, a step there
   spanning 1.6 codes), an sRGB twin's decoded value within half a `2^-13` step of Metal's table
   (`R10Unorm_X6_sRGB`'s and `RGB10A2Unorm_sRGB`'s colour 1.64 steps) beyond the `Pow`'s bound, a
-  `half` result within one `half` ulp. A texture a heap holds by its raw texels alone
-  (`BGR10_XR`, `BGRA10_XR`, `R10Unorm_X6`, `RG10Unorm_X12` and the bfloat formats), whose
-  `float` read, sample or gather through an argument buffer the
-  function decodes the same way: such a stage records the note as a specialized note, holding
-  where a texture its handles can name is one (`SpecKey::HeapRawTextures`, which a runtime gives
-  from the textures the command makes resident or binds), so a reading of the module alone
-  holds it, and so does a command that can name one. A texture buffer held as words converts its
+  `half` result within one `half` ulp. A texture buffer held as words converts its
   extended-range texels the same way, and encodes a write's 8-bit sRGB colour by
   `unorm4x8_srgb`'s pack; its `float` read and write record the note where the profile holds an
   extended-range format's texture buffers as words, and its write where it holds an 8-bit sRGB

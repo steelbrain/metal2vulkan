@@ -1,40 +1,20 @@
-//! The stage's `ArgumentTable` uniform buffer.
+//! The stage's `ArgumentTable`: the push fields past its window.
 //!
 //! Push placement (`lower::push`) puts every field from the first one that does not fit the
-//! stage's push window into the `ArgumentTable`, the uniform buffer bound at
-//! `ResourceSlot{stage, Synthetic(ArgumentTable), 0}`, at offsets fixed by the same order. The
-//! access family declares it as one `Uniform` block whose members are exactly the spilled
-//! fields, each with the push shape's SPIR-V type at its placed offset (std140: the shapes lay
-//! out identically under std140 and std430), and [`read`] loads a member exactly as
-//! `EmitCx::push_field` loads a push member, so a family reading a field never knows where it was
-//! placed. The table's descriptor counts in the per-stage limits (`access::finish_slots`).
-//!
-//! Under the identity domains no uniform buffer is declared: the spilled fields are a parameter
-//! block in memory at the device address `PushField::ArgumentTableAddress` holds, which the
-//! window always places. [`read_line`] loads it 16 bytes at a time, each line once where it
-//! dominates (`EmitCx::block_line`), and [`field_of_lines`] puts each field together from its
-//! lines' words.
+//! stage's push window into the `ArgumentTable`, at offsets fixed by the same order: a parameter
+//! block in memory at the device address `PushField::ArgumentTableAddress` holds, which the window
+//! always places. No descriptor binds it. [`read_line`] loads it 16 bytes at a time, each line once
+//! where it dominates (`EmitCx::block_line`), and [`field_of_lines`] puts each field together from
+//! its lines' words.
 
 use std::collections::BTreeSet;
 
 use crate::lower::push::{self, FieldShape};
-use crate::pipeline::interface::{PushLoc, PushPlacement};
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage, SyntheticBinding};
+use crate::pipeline::sym::{PushField, Stage};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::{BResult, BuildError, Dangling};
-use crate::spirv::ids::{GlobalId, TypeId, Value};
-use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ConvOp, LayoutRule, MemAccess, MemberLayout, StorageClass,
-    StructLayout, Type,
-};
-
-/// A declared `ArgumentTable`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Table {
-    pub global: GlobalId,
-    /// The spilled fields, in member order.
-    pub fields: Vec<PushField>,
-}
+use crate::spirv::ids::{TypeId, Value};
+use crate::spirv::ir::{BinOp, ConstBits, Constant, ConvOp, MemAccess, Type};
 
 /// Whether `stage`'s placement of `fields` spills into the `ArgumentTable` (`push::spills`), from
 /// its push base in a device window of `bytes`.
@@ -42,17 +22,8 @@ pub fn spills(stage: Stage, (base, bytes): (u32, u32), fields: &BTreeSet<PushFie
     push::spills(stage, base, bytes, fields)
 }
 
-/// The binding symbol of `stage`'s `ArgumentTable`.
-pub fn symbol(stage: Stage) -> ResourceSlot {
-    ResourceSlot {
-        stage,
-        kind: ResourceKind::Synthetic(SyntheticBinding::ArgumentTable),
-        index: 0,
-    }
-}
-
 /// The SPIR-V type of a push field of shape `sh` (the same type the push block gives it).
-pub fn shape_type(mb: &mut ModuleBuilder, sh: FieldShape) -> BResult<TypeId> {
+fn shape_type(mb: &mut ModuleBuilder, sh: FieldShape) -> BResult<TypeId> {
     let u32_ = mb.ty(Type::Int {
         width: 32,
         signed: false,
@@ -79,44 +50,6 @@ pub fn shape_type(mb: &mut ModuleBuilder, sh: FieldShape) -> BResult<TypeId> {
             })
         }
     }
-}
-
-/// Declare the `ArgumentTable` of `placement`, or `None` when nothing spilled.
-pub fn declare(mb: &mut ModuleBuilder, placement: &PushPlacement) -> BResult<Option<Table>> {
-    let spilled: Vec<(PushField, u32)> = placement
-        .fields
-        .iter()
-        .filter_map(|f| match f.loc {
-            PushLoc::ArgumentTable { offset } => Some((f.field, offset)),
-            PushLoc::Push { .. } => None,
-        })
-        .collect();
-    if spilled.is_empty() {
-        return Ok(None);
-    }
-    let mut members = Vec::with_capacity(spilled.len());
-    let mut layout = Vec::with_capacity(spilled.len());
-    for (field, offset) in &spilled {
-        members.push(shape_type(mb, push::shape(*field))?);
-        layout.push(MemberLayout {
-            offset: *offset,
-            matrix_stride: None,
-        });
-    }
-    let block = mb.ty(Type::Struct {
-        members: members.into(),
-        layout: Some(StructLayout {
-            rule: LayoutRule::Std140,
-            block: true,
-            non_writable: false,
-            members: layout.into(),
-        }),
-    })?;
-    let global = mb.resource(symbol(placement.stage), StorageClass::Uniform, block)?;
-    Ok(Some(Table {
-        global,
-        fields: spilled.into_iter().map(|(f, _)| f).collect(),
-    }))
 }
 
 /// The bytes of the parameter block one load reads: a line of 16 bytes at a multiple of 16. The
@@ -203,23 +136,4 @@ pub fn field_of_lines(
             fb.composite_construct(ty, &parts)
         }
     }
-}
-
-/// Load `field` from `table` in the open block, or `None` when the table does not hold it.
-pub fn read(
-    fb: &mut FunctionBuilder<'_>,
-    table: &Table,
-    field: PushField,
-) -> BResult<Option<Value>> {
-    let Some(i) = table.fields.iter().position(|f| *f == field) else {
-        return Ok(None);
-    };
-    let Ok(i) = u32::try_from(i) else {
-        return Ok(None);
-    };
-    let base = fb.module().global_value(table.global)?;
-    let index = fb.u32_const(i)?;
-    let index = fb.module().const_value(index)?;
-    let ptr = fb.access_chain(base, &[index])?;
-    Ok(Some(fb.load(ptr, MemAccess::default())?))
 }

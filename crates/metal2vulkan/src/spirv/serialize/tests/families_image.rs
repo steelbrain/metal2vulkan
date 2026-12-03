@@ -47,7 +47,7 @@ pub(super) fn image_ty(b: &mut ModuleBuilder, sampled_type: TypeId, i: Img) -> T
 
 pub(super) fn texture(b: &mut ModuleBuilder, index: u32, ty: TypeId) -> GlobalId {
     b.resource(
-        slot(ResourceKind::Texture, index),
+        slot(crate::spirv::testing::heap_image(), index),
         StorageClass::UniformConstant,
         ty,
     )
@@ -57,7 +57,7 @@ pub(super) fn texture(b: &mut ModuleBuilder, index: u32, ty: TypeId) -> GlobalId
 pub(super) fn sampler(b: &mut ModuleBuilder, index: u32) -> GlobalId {
     let ty = b.ty(Type::Sampler).expect("sampler");
     b.resource(
-        slot(ResourceKind::Sampler, index),
+        slot(crate::spirv::testing::heap_sampler(), index),
         StorageClass::UniformConstant,
         ty,
     )
@@ -632,7 +632,8 @@ fn non_uniform_descriptor_array_elements() {
         ),
     );
     let single_ty = image_ty(&mut b, t.f32_, SAMPLED_2D);
-    let single = texture(&mut b, 0, single_ty);
+    // Beside the sampled array, which is the class's symbol at index 0.
+    let single = texture(&mut b, 1, single_ty);
     let main = compute(&mut b, |f| {
         let h = super::gid_x(f);
         let coord = ivec(f, 2, 0);

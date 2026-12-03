@@ -14,7 +14,7 @@
 //! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
 use crate::budget::{Budget, SPIRV_WORDS};
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{DescriptorError, DiagName, Error, LinkProblem, RuntimeInput};
 use crate::library::{Function, FunctionConstantValue, FunctionConstantValues, Library};
 use crate::lower::select::LowerInputs;
@@ -56,7 +56,7 @@ fn device() -> Device {
         .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
     let text = std::fs::read_to_string(path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 /// `scale` set to `v`.
@@ -195,7 +195,7 @@ fn the_specialized_name_and_the_specialization_are_part_of_the_key() {
 /// resolved by one of them), on the CPU interpreter.
 fn words(caller: &[u8], linked: &[LinkedSource<'_>]) -> Vec<f32> {
     const N: u32 = 8;
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let (_, m) = typed_module_linked(caller, CALLER, &p, linked).unwrap_or_else(|e| panic!("{e}"));
     let res = Resources {
         buffers: vec![Buffer {
@@ -210,6 +210,8 @@ fn words(caller: &[u8], linked: &[LinkedSource<'_>]) -> Vec<f32> {
         push: vec![0; 128],
         spec: Default::default(),
     };
+    // Each buffer at its slot and at its device address, which the push block carries.
+    let res = super::identity_harness::bind(&m, res, &Default::default());
     let cfg = Config {
         workgroups: [N, 1, 1],
         ..Config::default()

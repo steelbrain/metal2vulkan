@@ -1,33 +1,31 @@
-//! Index words end to end (Profile F needs no `Int64` for index arithmetic).
+//! Index words end to end.
 //!
 //! - `i64` arithmetic (`add`, `sub`, `mul`, `shl` by a constant below 32, `and`, `or`, `xor`)
 //!   over index extensions and constants, whose only uses are index operands of GEPs on
-//!   `u32`-offset pointers, is held as its low word: kernels built on it compile on [`FLOOR_F`]
-//!   (no `shaderInt64`) and `moltenvk-m3`, pass L3, select `arith.index_word`, and read and write
+//!   `u32`-offset pointers, is held as its low word: kernels built on it compile on
+//!   `runtime-floor` and `moltenvk-m3`, pass L3, select `arith.index_word`, and read and write
 //!   exactly the element the 64-bit index names, including an index whose 64-bit computation
 //!   wraps through 2³².
 //! - An index word used in another block crosses it as a `u32`.
 //! - `i64` arithmetic with any other use, a shift right, or a shift by 32 or more keeps its
-//!   64-bit form: `moltenvk-m3` as a `u64`, [`FLOOR_F`] as two words.
-//! - An index of a wide pointer (a loaded pointer) keeps its 64-bit form on Profile A: its offset
-//!   is 64-bit, so the low word would not do.
+//!   64-bit form, a `u64`.
+//! - An index of a wide pointer (a loaded pointer) keeps its 64-bit form: its offset is 64-bit, so
+//!   the low word would not do.
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
-use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::air;
 use crate::air::ir::Value;
 use crate::budget::{Budget, Meter, LEDGER_BYTES};
-use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription, DevicePolicy, DeviceProfile};
-use crate::error::{Capability, Error, Feature, Limit, Needs};
+use crate::device::DeviceProfile;
+use crate::error::{Error, Limit};
 use crate::lower::access::index::index_values;
 use crate::lower::select::Plan;
 use crate::memory::static_root::analyze_memory;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, link_and_validate, llvm_assemble, meter, typed_module, AssembleError,
 };
@@ -36,36 +34,17 @@ use crate::spirv::interp::{run, Buffer, Config, Resources};
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
-/// `runtime-floor` without `bufferDeviceAddress` and `shaderInt64`: below the runtime's floor, a
-/// Profile F device that holds a 64-bit value as two words.
-const FLOOR_F: &str = "runtime-floor without bufferDeviceAddress and shaderInt64";
-
-/// Committed profile `stem` (or [`FLOOR_F`]'s device).
+/// Committed profile `stem`.
 fn profile_with(stem: &str) -> DeviceProfile {
-    let file = if stem == FLOOR_F {
-        "runtime-floor"
-    } else {
-        stem
-    };
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{file}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    if stem == FLOOR_F {
-        desc.features.remove(&VkFeature::BufferDeviceAddress);
-        desc.features.remove(&VkFeature::ShaderInt64);
-    }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
-        .expect("device")
-        .profile()
-        .clone()
+    crate::pipeline::testing::profile(stem).expect(stem)
 }
 
-/// A profile without ([`FLOOR_F`], Profile F) and one with `shaderInt64` (`moltenvk-m3`,
-/// Profile A).
+/// The runtime's floor and a device above it.
+const PROFILES: [&str; 2] = ["runtime-floor", "moltenvk-m3"];
+
+/// Every profile of [`PROFILES`].
 fn profiles() -> Vec<(String, DeviceProfile)> {
-    [FLOOR_F, "moltenvk-m3"]
+    PROFILES
         .into_iter()
         .map(|stem| (stem.to_owned(), profile_with(stem)))
         .collect()
@@ -130,17 +109,13 @@ fn bound(index: u32, data: &[u8]) -> Buffer {
     }
 }
 
-/// Push bytes of `plan` with zero residuals (every field is a bind residual in the push window).
+/// Zero push bytes of `plan` (every field is in the push window), which
+/// `identity_harness::bind` then fills.
 fn push_bytes(plan: &Plan) -> Vec<u8> {
     for f in &plan.push.fields {
         assert!(
             matches!(f.loc, PushLoc::Push { .. }),
             "{:?} in the argument table",
-            f.field
-        );
-        assert!(
-            matches!(f.field, PushField::SlotBindOffset(_)),
-            "{:?}",
             f.field
         );
     }
@@ -217,6 +192,7 @@ fn run_word(bc: &[u8], name: &str, p: &DeviceProfile, what: &str, o: i32, index:
         push: push_bytes(&plan),
         spec: Default::default(),
     };
+    let res = super::identity_harness::bind(&m, res, &Default::default());
     let out = run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{what} {o}: {e:?}"));
     let at = usize::try_from(64 + 4 * index).expect("in range");
     assert_eq!(out.buffers[1][..4], data[at..at + 4], "{what} o={o}");
@@ -225,10 +201,10 @@ fn run_word(bc: &[u8], name: &str, p: &DeviceProfile, what: &str, o: i32, index:
     assert_eq!(out.buffers[0][..128], want[..], "{what} o={o}");
 }
 
-/// Every index-word kernel compiles without `shaderInt64`, selects `arith.index_word`, passes L3,
-/// and reads and writes exactly the element its 64-bit index names.
+/// Every index-word kernel selects `arith.index_word`, passes L3, and reads and writes exactly the
+/// element its 64-bit index names.
 #[test]
-fn index_words_are_exact_without_int64() {
+fn index_words_are_exact() {
     for k in word_kernels() {
         let body = format!(
             "  %o = load i32, ptr addrspace(1) %2, align 4\n{}{TAIL}",
@@ -294,9 +270,8 @@ fn an_index_word_used_in_other_blocks_crosses_as_a_word() {
     }
 }
 
-/// `i64` arithmetic that is not an index word keeps its 64-bit form: `moltenvk-m3` compiles it as a
-/// native `u64`, and [`FLOOR_F`] (no `shaderInt64`) as two words; neither uses `arith.index_word`,
-/// and both pass L3.
+/// `i64` arithmetic that is not an index word keeps its 64-bit form, a native `u64`, on every
+/// profile; none uses `arith.index_word`, and each passes L3.
 #[test]
 fn index_arithmetic_with_other_uses_or_operators_keeps_64_bits() {
     let cases = [
@@ -326,7 +301,7 @@ fn index_arithmetic_with_other_uses_or_operators_keeps_64_bits() {
         let Some(bc) = assemble_text(name, &kernel(name, &body, ("long", 8))) else {
             return;
         };
-        for stem in [FLOOR_F, "moltenvk-m3"] {
+        for stem in PROFILES {
             let p = profile_with(stem);
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{name} {stem}: {e}"));
             assert!(
@@ -338,14 +313,14 @@ fn index_arithmetic_with_other_uses_or_operators_keeps_64_bits() {
                 .entries
                 .keys()
                 .any(|n| n.starts_with("arith.wide"));
-            assert_eq!(words, !p.fields().leaf.int64, "{name} {stem}");
+            assert!(!words, "{name} {stem}");
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{name} {stem}: L3: {e}"));
         }
     }
 }
 
 /// The index of a wide pointer (a pointer loaded from memory) is not an index word: its offset is
-/// 64-bit. Profile A computes it in 64 bits; Profile F refuses the dereference.
+/// 64-bit, and is computed in 64 bits.
 #[test]
 fn a_wide_pointer_index_keeps_its_64_bit_form() {
     let name = "wide_pointer_index";
@@ -355,23 +330,9 @@ fn a_wide_pointer_index_keeps_its_64_bit_form() {
     };
     let p = profile_with("moltenvk-m3");
     let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{e}"));
-    assert!(a.interface.needs_pointer_translation);
     assert!(!a.strategies.entries.contains_key("arith.index_word"));
     assert!(a.strategies.entries.contains_key("arith.int"));
     link_and_validate(&a, &p).unwrap_or_else(|e| panic!("L3: {e}"));
-    match compile(&bc, name, &profile_with(FLOOR_F)) {
-        Err(Error::Unsupported(u)) => {
-            assert_eq!(u.feature, Feature::DereferenceLoadedPointer);
-            assert_eq!(
-                u.needs,
-                Needs::AnyOf(vec![vec![
-                    Capability::Feature(VkFeature::BufferDeviceAddress),
-                    Capability::Feature(VkFeature::ShaderInt64),
-                ]])
-            );
-        }
-        other => panic!("expected DereferenceLoadedPointer, got {other:?}"),
-    }
 }
 
 /// The index-value scan is metered and linear. A kernel of `n` chains, each an index extension, an
@@ -381,7 +342,7 @@ fn a_wide_pointer_index_keeps_its_64_bit_form() {
 /// it with `LimitExceeded(WorkUnits)`.
 #[test]
 fn the_index_value_scan_is_metered_and_linear() {
-    let p = profile_with(FLOOR_F);
+    let p = profile_with("runtime-floor");
     for n in [16usize, 64, 256] {
         let name = format!("index_chains_{n}");
         let mut body = String::from("  %o = load i32, ptr addrspace(1) %2, align 4\n");

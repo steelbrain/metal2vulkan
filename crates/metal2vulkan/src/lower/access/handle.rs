@@ -79,16 +79,15 @@ use std::collections::BTreeMap;
 use crate::air::ir::{AddrSpace, CastOp, Inst, InstId, InstKind, Type, Value, ValueId};
 use crate::budget::{tree_bytes, Meter};
 use crate::error::{AccessCause, Error, Feature, LowerFamily, Unsupported};
-use crate::lower::arith::{legal, Form, Held};
+use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
-use crate::lower::select::{DescriptorCounts, Plan, SelectCx};
+use crate::lower::select::SelectCx;
 use crate::memory::handles::{self, Candidate, Domain, DomainKind, NULL_HANDLE};
 use crate::memory::leaf::{k32, Leaf, Path};
 use crate::memory::provenance::{HandleClass, OffsetRange, Repr};
-use crate::pipeline::sym::{ResourceKind, ResourceSlot, SyntheticBinding};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
-use crate::spirv::ids::{DemoteTy, FuncId, Value as SValue};
+use crate::spirv::ids::{DemoteTy, Value as SValue};
 use crate::spirv::ir::BinOp;
 
 use super::dynamic::WideAccess;
@@ -156,24 +155,24 @@ fn id_type(mb: &mut ModuleBuilder) -> BResult<crate::spirv::ids::TypeId> {
     mb.ty(SType::Vector { elem: u, len: 2 })
 }
 
-/// The representation of an argument buffer's sampler handle under the identity domains: its
-/// resource ID, a `uvec2` ([`emit_identity_sampler`]).
+/// The representation of an argument buffer's sampler handle: its resource ID, a `uvec2`
+/// ([`emit_identity_sampler`]).
 const IDENTITY_SAMPLER_ID: DemoteTy = DemoteTy::Vector {
     elem: crate::spirv::ids::ScalarTy::Int { bits: 32 },
     len: 2,
 };
 
-/// Whether handle value `v` is an argument buffer's sampler under the identity domains, held as
-/// its resource ID ([`IDENTITY_SAMPLER_ID`]).
+/// Whether handle value `v` is an argument buffer's sampler, held as its resource ID
+/// ([`IDENTITY_SAMPLER_ID`]).
 fn identity_sampler(cx: &SelectCx<'_>, v: Value) -> bool {
-    super::identity(cx.profile) && handles::heap_handle(cx.memory, v) == Some(HandleClass::Sampler)
+    handles::heap_handle(cx.memory, v) == Some(HandleClass::Sampler)
 }
 
 /// The representation of handle word `v` ([`is_word`]): an argument buffer's sampler's resource
-/// ID under the identity domains ([`IDENTITY_SAMPLER_ID`]), every other word's handle index.
+/// ID ([`IDENTITY_SAMPLER_ID`]), every other word's handle index.
 pub fn word_repr(cx: &SelectCx<'_>, v: Value) -> DemoteTy {
     match member_word(&cx.families.access, v) {
-        Some(HandleClass::Sampler) if super::identity(cx.profile) => IDENTITY_SAMPLER_ID,
+        Some(HandleClass::Sampler) => IDENTITY_SAMPLER_ID,
         _ => DemoteTy::HandleIndex,
     }
 }
@@ -303,8 +302,7 @@ impl HandleStrategy {
             HandleStrategy::Select { .. } => 6,
             HandleStrategy::Load(Element::Handle(_)) => 4,
             HandleStrategy::Load(Element::Dynamic { .. }) => 40,
-            // The id's load, its two words, and the call; the search is the module's routine,
-            // counted once ([`routine_words`]).
+            // The id's load, its two words, and their handle's arithmetic.
             HandleStrategy::Lookup(a) | HandleStrategy::SamplerLookup(a) => {
                 LOOKUP_CALL_WORDS.saturating_add(a.words())
             }
@@ -1097,8 +1095,10 @@ enum Table {
 }
 
 /// The resource-id load of a heap texture or sampler handle through buffer pointer `ptr` (the
-/// argument buffer's member): two words, contained like any leaf access of the slot. The function
-/// then reads the handle table or the sampler table (`table`), one more storage descriptor.
+/// argument buffer's member, a texture's or a sampler's by `table`): two words, contained like any
+/// leaf access of the slot. A texture's or a sampler's resource ID is its handle: its index is the
+/// element of the set-1 arrays (`emit_identity_handle`, `emit_identity_sampler`), and no table is
+/// searched.
 fn lookup(
     cx: &mut SelectCx<'_>,
     ptr: Value,
@@ -1147,108 +1147,19 @@ fn lookup(
             )?)
         }
     };
-    // Under the identity domains a texture's or a sampler's resource ID is its handle: its index
-    // is the element of the set-1 arrays (`emit_identity_handle`, `emit_identity_sampler`), and no
-    // table is searched.
-    if super::identity(cx.profile) {
-        return Ok(access);
-    }
-    let ids = if legal::holds_wide(cx.profile) {
-        HandleIds::Words
-    } else {
-        HandleIds::U64
-    };
-    let planned = match table {
-        Table::Handles => &mut cx.families.access.handle_table,
-        Table::Samplers => &mut cx.families.access.sampler_table,
-    };
-    if planned.is_none() {
-        *planned = Some(ids);
-        cx.descriptors = cx.descriptors.plus(&DescriptorCounts {
-            storage_buffers: 1,
-            ..DescriptorCounts::default()
-        });
-    }
     Ok(access)
 }
 
-/// The words of a heap handle load besides its id's access: the id's two words and the search's
-/// call (`OpCompositeExtract` of 5 words each, `OpFunctionCall` of 6).
+/// The words of a heap handle load besides its id's access: the id's two words and their
+/// handle's arithmetic (`OpCompositeExtract` of 5 words each, and the rest's).
 const LOOKUP_CALL_WORDS: u32 = 24;
 
-/// The words of the handle-table and sampler-table searches a function's heap handle loads call,
-/// with the census name of the strategy that calls each: counted once per module, not per load.
-pub fn routine_words(plan: &AccessPlan) -> impl Iterator<Item = (&'static str, u64)> {
-    let form = plan.lookup();
-    let handles = plan.handle_table.map(move |ids| {
-        let words = handles::lookup_routine_words(ids == HandleIds::U64, form);
-        ("access.handle.lookup", u64::from(words))
-    });
-    let samplers = plan.sampler_table.map(|ids| {
-        let words = handles::lookup_routine_words(ids == HandleIds::U64, handles::Lookup::Entry);
-        ("access.handle.sampler_lookup", u64::from(words))
-    });
-    handles.into_iter().chain(samplers)
-}
-
-/// How the handle-table search reads an entry's resource id: as one `u64` on a profile with
-/// `shaderInt64` (the table declared as an entry array), else as two words.
+/// How a function-table directory search reads an entry's resource id: as one `u64` on a profile
+/// with `shaderInt64`, else as two words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HandleIds {
     U64,
     Words,
-}
-
-/// The stage's handle table and the module's search of it.
-#[derive(Clone, Copy, Debug)]
-pub struct HandleTable {
-    /// `fn(lo: u32, hi: u32) -> u32`, the heap handle of a resource id
-    /// ([`handles::define_lookup`]): its element, with the entry's flags the plan's search carries;
-    /// for the sampler table, the index of its entry.
-    pub lookup: FuncId,
-    /// The table, whose entries a sampler handle's uses read ([`handles::entry_field`]).
-    pub table: handles::Table,
-}
-
-/// The binding symbol of the handle table of `stage`.
-pub fn table_symbol(stage: crate::pipeline::sym::Stage) -> ResourceSlot {
-    ResourceSlot {
-        stage,
-        kind: ResourceKind::Synthetic(SyntheticBinding::HandleTable),
-        index: 0,
-    }
-}
-
-/// The binding symbol of the sampler table of `stage`.
-pub fn sampler_table_symbol(stage: crate::pipeline::sym::Stage) -> ResourceSlot {
-    ResourceSlot {
-        stage,
-        kind: ResourceKind::Synthetic(SyntheticBinding::SamplerTable),
-        index: 0,
-    }
-}
-
-/// Declare the stage's handle table (an entry array, or a word view on a profile without
-/// `shaderInt64`) and the module's search of it, when the plan reads it.
-pub fn declare_table(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<Option<HandleTable>> {
-    let Some(ids) = plan.families.access.handle_table else {
-        return Ok(None);
-    };
-    let table = handles::declare_table(mb, table_symbol(plan.stage), ids == HandleIds::U64)?;
-    let lookup = handles::define_lookup(mb, table, plan.families.access.lookup())?;
-    Ok(Some(HandleTable { lookup, table }))
-}
-
-/// Declare the stage's sampler table and the module's search of it in its entry form, when the
-/// plan reads it.
-pub fn declare_sampler_table(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<Option<HandleTable>> {
-    let Some(ids) = plan.families.access.sampler_table else {
-        return Ok(None);
-    };
-    let sym = sampler_table_symbol(plan.stage);
-    let table = handles::declare_table(mb, sym, ids == HandleIds::U64)?;
-    let lookup = handles::define_lookup(mb, table, handles::Lookup::Entry)?;
-    Ok(Some(HandleTable { lookup, table }))
 }
 
 /// Emit handle strategy `s`, defining value `vid`.
@@ -1305,7 +1216,6 @@ pub fn emit(
             fb.binary(BinOp::IAdd, base, delta)?
         }
         HandleStrategy::Lookup(a) | HandleStrategy::SamplerLookup(a) => {
-            let identity = cx.plan.families.access.identity;
             let id = match a.as_ref() {
                 IdLoad::Static(a) => {
                     let p = cx.operand(fb, a.ptr)?;
@@ -1317,33 +1227,17 @@ pub fn emit(
             let Some(id) = id else {
                 return Err(cx.fail("a resource-id load without a value"));
             };
-            match s {
-                HandleStrategy::SamplerLookup(_) if identity => {
-                    return emit_identity_sampler(cx, fb, vid, id);
-                }
-                _ if identity => return emit_identity_handle(cx, fb, vid, id),
-                _ => {}
-            }
-            let table = match s {
-                HandleStrategy::SamplerLookup(_) => cx.decl.families.access.sampler_table,
-                _ => cx.decl.families.access.handle_table,
+            return match s {
+                HandleStrategy::SamplerLookup(_) => emit_identity_sampler(cx, fb, vid, id),
+                _ => emit_identity_handle(cx, fb, vid, id),
             };
-            let Some(table) = table else {
-                return Err(cx.fail("a handle lookup without its table"));
-            };
-            let lo = fb.composite_extract(id, &[0])?;
-            let hi = fb.composite_extract(id, &[1])?;
-            match fb.call(table.lookup, &[lo, hi])? {
-                Some(element) => element,
-                None => return Err(cx.fail("a handle lookup without a result")),
-            }
         }
     };
     cx.define(vid, r);
     Ok(())
 }
 
-/// Under the identity domains, the handle of a texture whose resource ID `id` (`uvec2`, low word
+/// The handle of a texture whose resource ID `id` (`uvec2`, low word
 /// first) an argument buffer holds (`docs/RESOURCE-ID.md`), defining `vid`: the id's index masked
 /// below the set-1 image arrays' length (`pipeline::link::IDENTITY_TEXTURES`, a power of two), the
 /// element of those arrays (0, nil, the null descriptor), with the word's missing-alpha bit
@@ -1402,7 +1296,7 @@ fn emit_identity_handle(
     Ok(())
 }
 
-/// Under the identity domains, the handle of a sampler whose resource ID `id` (`uvec2`, low word
+/// The handle of a sampler whose resource ID `id` (`uvec2`, low word
 /// first) an argument buffer holds (`docs/RESOURCE-ID.md`), defining `vid`: the ID itself, its index
 /// replaced by 0 (the default sampler) where it is not below the set-1 sampler arrays' length
 /// (`pipeline::link::IDENTITY_SAMPLERS`), and its word as the program wrote it. The program writes

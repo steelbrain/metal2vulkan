@@ -16,8 +16,8 @@ use std::path::Path;
 use crate::budget::Budget;
 use crate::device::requirements::VkFeature;
 use crate::device::subgroup::OpBits;
+use crate::device::DeviceProfile;
 use crate::device::{Device, DeviceDescription};
-use crate::device::{DevicePolicy, DeviceProfile};
 use crate::error::{Capability, Error, Feature, LowerFamily, Needs};
 use crate::library::Library;
 use crate::lower::fragment::DiscardForm;
@@ -26,9 +26,7 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::sym::ResourceKind;
 use crate::pipeline::testing::{
     compile, compile_with, engine_dir, interlocked_coherence, link_and_validate, llvm_assemble,
     moltenvk_msl_compile, profile, typed_module, AssembleError, Scratch,
@@ -36,7 +34,6 @@ use crate::pipeline::testing::{
 use crate::spirv::ids::FuncId;
 use crate::spirv::ir::{ExecMode, Inst, Terminator, TypedModule};
 use crate::spirv::testing::{committed_profiles, is_moltenvk_capture};
-use crate::vk;
 
 fn assemble(path: &Path) -> Option<Vec<u8>> {
     match llvm_assemble(path) {
@@ -127,7 +124,6 @@ fn no_demote() -> DeviceProfile {
     crate::pipeline::testing::profile_without(
         "runtime-floor",
         &[VkFeature::ShaderDemoteToHelperInvocation],
-        DevicePolicy::RESIDENT_TABLES,
     )
     .expect(NO_DEMOTE)
 }
@@ -315,7 +311,7 @@ fn a_predicated_discard_guards_each_later_store_atomic_and_image_write() {
         ("rch_guarded_copy", 1),
         ("rch_guarded_simd", 1),
     ];
-    let committed = |stem: &str| profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let committed = |stem: &str| profile(stem).expect("profile");
     for (stem, p) in [
         ("moltenvk-m3", committed("moltenvk-m3")),
         (NO_DEMOTE, no_demote()),
@@ -417,63 +413,6 @@ fn a_discard_without_a_language_version_is_refused() {
     );
 }
 
-/// The input attachments `a` declares, by color index, each an `INPUT_ATTACHMENT` descriptor.
-fn attachments(a: &crate::library::FunctionArtifact) -> Vec<u32> {
-    a.interface
-        .descriptors
-        .iter()
-        .filter_map(|d| match d.slot.kind {
-            ResourceKind::InputAttachment(c) => {
-                assert_eq!(d.ty, vk::DescriptorType::INPUT_ATTACHMENT, "{d:?}");
-                assert_eq!(d.slot.index, c, "{d:?}");
-                Some(c)
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-/// Each color index a function reads is one input attachment with a `FramebufferFetch` fact,
-/// ordered between draws alone and noted `UnorderedFetchWithinDraw` on every committed profile, a
-/// raster order group on it (`fetch_ordered`) taking no interlock. Every compiled module passes
-/// L3.
-#[test]
-fn framebuffer_fetch_reads_an_input_attachment_ordered_between_draws() {
-    let Some(bc) = fixture("fragment_fetch") else {
-        return;
-    };
-    // (entry, colors read): `fetch_blend` reads three colors of distinct classes and writes the
-    // first two; the others read and write color 0.
-    let entries: [(&str, &[u32]); 3] = [
-        ("fetch_blend", &[0, 1, 2]),
-        ("fetch_scalar", &[0]),
-        ("fetch_ordered", &[0]),
-    ];
-    let mut checked = 0;
-    for (stem, strict) in committed_profiles().expect("profiles") {
-        for (entry, colors) in entries {
-            let a = compile_with(&bc, entry, &strict, &LoweringInputs::new())
-                .unwrap_or_else(|e| panic!("{entry} on {stem}: {e}"));
-            link_and_validate(&a, &strict).unwrap_or_else(|e| panic!("{entry} on {stem}: L3: {e}"));
-            assert_eq!(attachments(&a), colors, "{entry} on {stem}");
-            for &color in colors {
-                assert!(
-                    a.facts.contains(&RuntimeFact::FramebufferFetch { color }),
-                    "{entry} on {stem}: {:?}",
-                    a.facts
-                );
-            }
-            assert!(
-                a.precision
-                    .contains(&PrecisionNote::UnorderedFetchWithinDraw),
-                "{entry} on {stem}: {:?}",
-                a.precision
-            );
-            checked += 1;
-        }
-    }
-    assert!(checked > 0, "no committed profile");
-}
 /// Whether module `words` holds a constant composite of 256 or more constituents: Metal's sRGB
 /// table (`lower::arith::srgb::declare`), which no other initializer of these fixtures reaches.
 pub(super) fn holds_srgb_table(words: &[u32]) -> bool {
@@ -487,97 +426,6 @@ pub(super) fn holds_srgb_table(words: &[u32]) -> bool {
         at += count.max(1);
     }
     false
-}
-
-/// On both lavapipes, an `RGBA8Unorm_sRGB` or `BGRA8Unorm_sRGB` color reads the device's own
-/// decode through its input attachment: the render pipeline's fragment module is the one an `RGBA8Unorm` attachment's
-/// pipeline takes, word for word, holding no Metal sRGB table; the interface records the `float`
-/// colors the device decodes (`StageIo::decoded_fetches`), and the pipeline notes
-/// `PrecisionNote::SrgbTexelDecode` for the sRGB attachment alone. A fragment compiled alone links
-/// into the sRGB pipeline exactly as into the `RGBA8Unorm` one. Every module passes L3.
-#[test]
-fn an_srgb_input_attachment_reads_the_devices_decode() {
-    let (Some(bc), Some(io)) = (fixture("fragment_fetch"), fixture("stage_io")) else {
-        return;
-    };
-    let mut checked = 0;
-    for (stem, p) in committed_profiles().expect("profiles") {
-        if !stem.contains("lavapipe") {
-            continue;
-        }
-        let plain = compile_with(&bc, "fetch_blend", &p, &LoweringInputs::new())
-            .unwrap_or_else(|e| panic!("{stem}: {e}"));
-        link_and_validate(&plain, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
-        assert_eq!(attachments(&plain), [0, 1, 2], "{stem}");
-        assert_eq!(
-            plain.interface.io.decoded_fetches,
-            std::collections::BTreeSet::from([0, 2]),
-            "{stem}"
-        );
-        assert!(!holds_srgb_table(&plain.module.words), "{stem}");
-        checked += 1;
-    }
-    assert!(checked > 0, "no profile reads through input attachments");
-    // The whole pipeline on `lavapipe`, and a fragment compiled alone in it.
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/lavapipe.json");
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    let dev = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device");
-    let function = |bc: &[u8], name: &str| {
-        FunctionDescriptor::new(
-            Library::from_air(bc)
-                .expect("library")
-                .function(name)
-                .expect("function"),
-        )
-    };
-    let pipeline = |first: PixelFormat, fragment: StageSource| {
-        let mut d = RenderPipelineDescriptor::new(StageSource::Function(function(
-            &io,
-            "stage_io_vertex_position",
-        )));
-        d.fragment = Some(fragment);
-        for (i, f) in [first, PixelFormat::RGBA32Uint, PixelFormat::RG16Float]
-            .into_iter()
-            .enumerate()
-        {
-            d.color_attachments[i] = Some(ColorAttachmentDescriptor::new(f));
-        }
-        dev.compile_render_pipeline(&d, &Budget::standard())
-    };
-    let fragment = || StageSource::Function(function(&bc, "fetch_blend"));
-    let linear = pipeline(PixelFormat::RGBA8Unorm, fragment()).expect("RGBA8Unorm");
-    let linear_stage = &linear.stages[1];
-    assert!(!linear_stage
-        .precision_notes
-        .contains(&PrecisionNote::SrgbTexelDecode));
-    for pf in [PixelFormat::BGRA8UnormSRGB, PixelFormat::RGBA8UnormSRGB] {
-        let srgb = pipeline(pf, fragment()).unwrap_or_else(|e| panic!("{pf:?}: {e}"));
-        let stage = &srgb.stages[1];
-        assert!(!holds_srgb_table(&stage.spirv), "{pf:?}");
-        assert_eq!(stage.spirv, linear_stage.spirv, "{pf:?}");
-        assert!(
-            stage
-                .precision_notes
-                .contains(&PrecisionNote::SrgbTexelDecode),
-            "{pf:?}: {:?}",
-            stage.precision_notes
-        );
-        let alone = dev
-            .compile_function(
-                &function(&bc, "fetch_blend"),
-                &LoweringInputs::new(),
-                &Budget::standard(),
-            )
-            .expect("the fragment alone");
-        // The sRGB attachment asks the fragment for nothing the `RGBA8Unorm` one does not.
-        assert_eq!(
-            pipeline(pf, StageSource::Compiled(alone.clone())).map(|_| ()),
-            pipeline(PixelFormat::RGBA8Unorm, StageSource::Compiled(alone)).map(|_| ()),
-            "{pf:?}"
-        );
-    }
 }
 
 /// In the shape of a pipeline a guest made: a function that reads color 0, an `RGB10A8_2P_XR10`
@@ -670,7 +518,7 @@ fn a_fetched_extended_range_attachment_is_refused() {
         .join(format!("{stem}.json"));
     let text = std::fs::read_to_string(path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    let dev = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device");
+    let dev = Device::from_queries(desc).expect("device");
     let mut d = RenderPipelineDescriptor::new(StageSource::Function(function(
         &io,
         "stage_io_vertex_position",
@@ -699,7 +547,7 @@ pub(super) fn moltenvk_without(features: &[VkFeature]) -> DeviceProfile {
     for f in features {
         assert!(desc.features.remove(f), "moltenvk-m3 has {f:?}");
     }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
@@ -881,7 +729,7 @@ fn a_sum_before_a_discard_takes_metals_placement() {
     ) else {
         return;
     };
-    let p = profile("amd-780m-radv", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("amd-780m-radv").expect("profile");
     let noted = |bc: &[u8], entry: &str| {
         compile(bc, entry, &p)
             .unwrap_or_else(|e| panic!("{entry}: {e}"))
@@ -1207,13 +1055,13 @@ struct Interlocked<'a> {
 }
 
 /// Every access of memory another invocation may write inside the interlock is coherent at device
-/// scope, on all three kinds of that memory: buffers, device addresses, and a texture's storage
-/// images. Under `GLSL450` the resources are `Coherent` (`rog_buffer`, `rog_texture`); a coherent
-/// access (`rog_texture_coherent`) or a device address, which no decoration covers
-/// (`a3_rog_argument_buffer`, `rog_texture_pointer`), selects the Vulkan
-/// model, whose accesses carry `MakePointer*`/`MakeTexel*` at `Device` scope, and a volatile
-/// texture's `VolatileTexel`. A device without that model refuses what needs it, naming the
-/// feature. Every module passes L3, and on `moltenvk-m3` compiles through SPIRV-Cross to Metal.
+/// scope, on both kinds of that memory a render stage reaches: device addresses (its buffers'
+/// form) and a texture's storage images. Under `GLSL450` the storage images are `Coherent`
+/// (`rog_texture`); a coherent access (`rog_texture_coherent`) or a device address, which no
+/// decoration covers (`rog_buffer`, `a3_rog_argument_buffer`, `rog_texture_pointer`), selects the
+/// Vulkan model, whose accesses carry `MakePointer*`/`MakeTexel*` at `Device` scope, and a
+/// volatile texture's `VolatileTexel`. A device without that model refuses what needs it, naming
+/// the feature. Every module passes L3, and on `moltenvk-m3` compiles through SPIRV-Cross to Metal.
 #[test]
 fn every_access_inside_the_interlock_is_coherent() {
     let (Some(rog), Some(dvp), Some(arg)) = (
@@ -1227,7 +1075,7 @@ fn every_access_inside_the_interlock_is_coherent() {
         Interlocked {
             bc: &rog,
             entry: "rog_buffer",
-            vulkan: false,
+            vulkan: true,
         },
         Interlocked {
             bc: &rog,
@@ -1286,29 +1134,33 @@ fn every_access_inside_the_interlock_is_coherent() {
         }
     }
     // Every kind is checked under each model that can hold it (`GLSL450` has no coherent device
-    // address).
+    // address, and a render stage no bound buffer).
     assert!(
-        seen[0][0] > 0 && seen[0][1] == 0 && seen[0][2] > 0,
+        seen[0][0] == 0 && seen[0][1] == 0 && seen[0][2] > 0,
         "{seen:?}"
     );
-    assert!(seen[1].iter().all(|&n| n > 0), "{seen:?}");
+    assert!(seen[1][1] > 0 && seen[1][2] > 0, "{seen:?}");
     // A texture the device may read back a dropped write from is volatile: under the Vulkan model,
     // which bans the decoration, its accesses carry `VolatileTexel`.
     assert!(volatile > 0, "no volatile texture under the Vulkan model");
-    // Without the Vulkan model, a device address inside the interlock is refused.
+    // Without the Vulkan model, a device address inside the interlock is refused; a storage image
+    // alone stays `Coherent` under `GLSL450`.
     let p = moltenvk_without(&[VkFeature::VulkanMemoryModel]);
-    assert_eq!(
-        refusal(&arg, "a3_rog_argument_buffer", &p),
-        (
-            Feature::CoherentMemory,
-            Needs::AnyOf(vec![vec![Capability::Feature(
-                VkFeature::VulkanMemoryModel
-            )]])
-        )
-    );
-    let a = compile(&rog, "rog_buffer", &p).expect("rog_buffer");
-    let (_, words) = link_and_validate(&a, &p).expect("rog_buffer: L3");
-    assert!(!interlocked_coherence(&words).expect("rog_buffer").vulkan);
+    for (bc, entry) in [(&arg, "a3_rog_argument_buffer"), (&rog, "rog_buffer")] {
+        assert_eq!(
+            refusal(bc, entry, &p),
+            (
+                Feature::CoherentMemory,
+                Needs::AnyOf(vec![vec![Capability::Feature(
+                    VkFeature::VulkanMemoryModel
+                )]])
+            ),
+            "{entry}"
+        );
+    }
+    let a = compile(&rog, "rog_texture", &p).expect("rog_texture");
+    let (_, words) = link_and_validate(&a, &p).expect("rog_texture: L3");
+    assert!(!interlocked_coherence(&words).expect("rog_texture").vulkan);
 }
 
 /// A fragment function `f` of a synthetic module: it reads the varying `v` (`float4`, qualified

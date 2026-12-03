@@ -4,7 +4,7 @@
 //! their values, and `device::mechanism(fact, profile)` is a total function with one [`Mechanism`]
 //! per (fact, profile).
 
-use crate::pipeline::sym::{ImageHandleClass, SlotRef, Stage};
+use crate::pipeline::sym::SlotRef;
 
 /// Translation-relevant state that Metal binds at pipeline or encode time.
 #[non_exhaustive]
@@ -27,14 +27,6 @@ pub enum RuntimeFact {
     ResourcePresence { slot: SlotRef },
     /// Rasterization sample count.
     SampleCount,
-    /// Format of the storage texture bound to the slot.
-    StorageTextureFormat { slot: SlotRef },
-    /// Coordinate mode of the runtime sampler bound to the slot, and, for a sample that may read
-    /// pixel coordinates, whether that pixel sampler filters nearest: the fields the function
-    /// reads of the slot's `SpecKey::SamplerState`.
-    SamplerCoordinates { slot: SlotRef },
-    /// Reduction mode of the runtime sampler bound to the slot.
-    SamplerReduction { slot: SlotRef },
     /// View shape of the texture bound to the slot (cube-as-2D-array).
     ImageViewShape { slot: SlotRef },
     /// How a vertex attribute is fetched (fixed-function or pulled, and the pulled format).
@@ -45,25 +37,8 @@ pub enum RuntimeFact {
     BaseVertexInstance,
     /// The slot needs a device address (`BufferForm::Psb`).
     DeviceAddresses { slot: SlotRef },
-    /// The slot's window may exceed the descriptor range limit.
-    BufferRangeLimit { slot: SlotRef },
-    /// The texel buffer bound to the slot must fit the texel-buffer limits.
-    TexelBufferRange { slot: SlotRef },
     /// Framebuffer fetch of this color index.
     FramebufferFetch { color: u32 },
-    /// The function writes the command buffer's `ExecutionStatus` buffer (resident-set misses,
-    /// absent reads, sequentially consistent fences, an argument buffer's cubic sampler): through
-    /// the buffer's device address (`PushField::ExecutionStatusAddress`), or, on a device that
-    /// does not address buffers, through the stage's binding of it
-    /// (`SyntheticBinding::ExecutionStatus`).
-    ExecutionStatus,
-    /// The set-1 heap array of `class` is declared with the default `Float` sampled type because
-    /// some heap group of that class is only queried: nothing structural types it (the
-    /// argument-buffer member's texture type is only its MSL type name). A resident texture that
-    /// matches the class in everything but its numeric type cannot be an element of the array, so a
-    /// query through such a handle answers the neutral's; the binder reports each such texture
-    /// (`PlanDiagnostic::IncompatibleHeapEntry`).
-    HeapNumericType { class: ImageHandleClass },
     /// The kernel's simdgroups are emulated through workgroup memory: beside its threadgroup arena
     /// it takes `bytes_per_simdgroup` for each of the `⌈N / 32⌉` simdgroups of a threadgroup of `N`
     /// threads, which every dispatch region must fit in `maxComputeSharedMemorySize`. `arena` is
@@ -134,12 +109,6 @@ pub enum RuntimeFact {
     /// so the shader takes that alpha from `SpecKey::OutOfBoundsAlpha`, which the binder sets from
     /// the bound texture's pixel format.
     OutOfBoundsAlpha { slot: SlotRef },
-    /// The texture bound to the slot is sampled through Metal's bicubic filter, which the
-    /// function emulates by fetches: how the filter treats the bound format's texels (bilinear
-    /// or Catmull-Rom, the clamp or rounding of the sum, the channels a border tap reads) is the
-    /// slot's `SpecKey::BicubicTexels` specialization (`metal::bicubic::texels`), and the planner
-    /// refuses a bound format of no measured family.
-    BicubicTexels { slot: SlotRef },
     /// The function reads the mipmap level count of the storage texture bound to the slot
     /// (`PushField::TextureLevels`): Metal's `get_num_mip_levels` on a `write` or `read_write`
     /// texture, which a storage image cannot query (`OpImageQueryLevels` needs a sampled image),
@@ -199,16 +168,6 @@ pub enum RuntimeFact {
     /// kernel in the emulated tier votes in its scratch instead
     /// (`RuntimeFact::SimdgroupEmulation`).
     PredicationVote,
-    /// The function reads, samples, or gathers the texture bound to the slot with a `half` or
-    /// `float` result, which an 8-bit sRGB format bound there would decode. Bound in such a
-    /// format that the device cannot sample, which the runtime holds as the format's UNORM twin
-    /// (`metal::format::srgb_raw_twin`, `metal::texel_format::srgb_twin_on`), the slot joins the
-    /// plan's variant (`VariantKey::srgb_textures`, `LoweringInputs::srgb_textures`), under which
-    /// the function decodes the codes its own binding reads by the MSL transfer through the
-    /// device's `Pow` (`PrecisionNote::SrgbTexelDecode`).
-    /// Bound in any other format, or unbound, the slot leaves the variant, and the function reads
-    /// the device's decode through the texture's own view.
-    SrgbTexture { slot: SlotRef },
     /// The vertex function writes `[[viewport_array_index]]`, which selects a viewport only below
     /// the render encoder's viewport count (`setViewports:count:`): Metal draws a primitive whose
     /// index is at or past the count through viewport 0, so the function stores `ViewportIndex`
@@ -264,17 +223,6 @@ pub enum RuntimeFact {
     /// call's threadgroups of one row, its invocations counting their threads in its simdgroups'
     /// lane order. Its plans state the variant.
     CallThreadgroups,
-    /// The function writes texture slot `slot` (a `write` or an imageblock slice's copy), or,
-    /// with `atomic`, updates it by a texture atomic. Metal drops every write a function makes to
-    /// a sparse texture, its mapped tiles' included: the texture keeps its contents for the
-    /// writing thread, the threadgroup's other threads, later work, and blits (Apple M4 on macOS
-    /// 27.0.1 and M3 Max on macOS 26.7; Metal's API validation stops the texture's `ShaderWrite`
-    /// usage instead). Under the slot's `SpecKey::SparseTexture` specialization, 1 where the bound
-    /// texture is sparse, the module drops the slot's writes. A texture atomic on a sparse texture
-    /// has no deterministic answer on Metal (the value it returns changes between processes, and it
-    /// zeroes texels it does not address), so with `atomic` the binder refuses a sparse texture at
-    /// the slot (`Unsupported { feature: SparseTexture { slot }, needs: NotRepresentable }`).
-    SparseTextureWrites { slot: SlotRef, atomic: bool },
     /// The tile function reads its threadgroup argument `index` (`[[threadgroup(index)]]`):
     /// memory of its tile that the render pass keeps across its tile dispatches, at the offset
     /// and in the tile memory the encoder sets (`setThreadgroupMemoryLength:offset:atIndex:` and
@@ -355,14 +303,6 @@ pub enum RuntimeFact {
     /// (`LoweringInputs::rotated_weights`) and reads `[[barycentric_coord]]`: it takes Metal's
     /// weights back from a triangle drawn with Metal's last vertex first.
     RotatedWeights,
-    /// The function reads, samples, gathers, or fetches through a sampler the color texture
-    /// bound to the slot, on a profile whose sparse textures are sparse images (it enables
-    /// `shaderResourceResidency`): where that texture is sparse, a block of it that holds no
-    /// mapped tile reads the device's value, which may differ from Metal's in the lanes the
-    /// format lacks (RADV's alpha 0), so the function sets the lanes Metal reads as constants
-    /// after the access, from `SpecKey::ConstantLanes`, which the binder sets from the bound
-    /// texture's `MTLTexture.pixelFormat` and `swizzle` (0 where `isSparse` is false).
-    ConstantLanes { slot: SlotRef },
     /// The function reads visible-function tables by their resource ids: the snapshot cannot hold
     /// a listed table whose words pass `maxStorageBufferRange`, so the plan of a shape whose tables
     /// may pass it
@@ -380,119 +320,6 @@ pub enum RuntimeFact {
     /// the threads per tile its workgroups; a tile pipeline whose descriptor gives the flag the
     /// other value is `InvalidDescriptor(TileThreadgroupSize)`.
     TileThreadgroup { tile_sized: bool },
-    /// The function samples the texture bound to the slot through a constexpr sampler of address
-    /// modes `modes` (on `s`, `t` and `r`, as Metal names them), whose state the pipeline holds
-    /// (its immutable sampler, and the modes its emulations read): a texture whose address-mode
-    /// map (`TextureFacts::address_modes`, the runtime's extension) changes one of them puts the
-    /// slot in the plan's variant with the map restricted to the modes the slot's constexpr
-    /// samplers state (`VariantKey::address_maps`, `LoweringInputs::address_maps`), under which the
-    /// constexpr samplers sample it with their modes mapped, as a runtime sampler is mapped at
-    /// bind. A texture whose map keeps every such mode, every ordinary texture's among them, leaves
-    /// the slot out, so it keeps every key.
-    ConstexprSampled {
-        slot: SlotRef,
-        modes: [crate::metal::SamplerAddressMode; 3],
-    },
-    /// The function samples, gathers, or queries a level of a texture through the runtime sampler
-    /// bound to the slot, whose min or mag filter may be Metal's `Cubic` (raw value 2): Metal then
-    /// samples through the sampler as through a constexpr bicubic sampler of the same state,
-    /// whatever the level. Bound to such a sampler, the slot joins the plan's
-    /// variant (`VariantKey::cubic_samplers`, `LoweringInputs::cubic_samplers`) with the bound
-    /// word's `SamplerWord::CUBIC_STATE` bits, under which the function emulates the bicubic
-    /// filter of that state (`lower::sampler::bicubic`) or refuses what it does not measure. Bound
-    /// to any other sampler, or to none, the slot leaves the variant.
-    CubicSampler { slot: SlotRef },
-    /// The `stage` function samples, gathers, or queries through samplers an argument buffer
-    /// holds, and tests each one's table entry for a cubic filter (`SamplerWord::CUBIC`): where
-    /// one runs through a sampler whose min or mag filter is `Cubic`, whose bicubic filter it does
-    /// not emulate there, it sets `StatusBits::CUBIC_ARGUMENT_SAMPLER` in the command buffer's
-    /// `ExecutionStatus` buffer (through the address the stage's `ExecutionStatus` fact asks
-    /// for), and a consumer that reads the bit reports the command buffer's execution as failed. A
-    /// run that never reaches such a sampler is Metal's exactly. A cubic argument sampler beside a
-    /// stage's sampler table is Metal's only where the stage states this fact (a device that
-    /// cannot write the buffer from the stage tests nothing). A fragment stage never
-    /// states it: the mark is a store, which costs a fragment function the device's hidden-surface
-    /// removal and early depth test although it never runs.
-    CubicArgumentSampler { stage: Stage },
-    /// The `stage` function samples, gathers, or queries a level of a heap texture of a sampled
-    /// float class of one sample, where for a texture a heap holds by its raw texels alone
-    /// (`lower::texture::heap_raw_form`) it reads the class's neutral (zero, or the neutral's level) where
-    /// Metal samples the texture. The function emulates Metal's sample or gather of such a
-    /// texture from its raw texels where the access is a 2D texture's sample or gather of a
-    /// `float` or `half` result (a `half` gather of a bfloat form alone) without comparison,
-    /// `min_lod_clamp`, a dynamic offset, or observed residency, through a constexpr sampler
-    /// with one filter for minification and magnification, no mip filter, and no anisotropy,
-    /// which states no fact; or through the runtime sampler in slot `sampler` of the stage, which
-    /// states the fact naming it: the emulation follows the slot's word, and reads the neutral
-    /// where the word states a mip filter, anisotropy, or two filters. Every other such access
-    /// states it with `sampler` `None`, an argument buffer's sampler's among them. The planner
-    /// refuses a texture a heap holds by its raw texels alone that the stage reaches (a member
-    /// of the plan it names, or one resident for the command) where the stage states the fact
-    /// with `None`, or naming a slot whose bound sampler states what the emulation does not
-    /// answer (`Unsupported(ArgumentBufferTextures)`).
-    HeapRawSamples { stage: Stage, sampler: Option<u32> },
-    /// The function reads, samples or gathers the sampled color texture (not a texture buffer,
-    /// a multisampled or a depth texture) bound to the slot only with `float`, `half` or 32-bit
-    /// integer results: bound to a texture of a color format whose numeric class is not the
-    /// slot's declared one (`metal::format::sampled_type`), the slot joins the plan's variant
-    /// (`VariantKey::cross_class`, `LoweringInputs::cross_class`), under which the function
-    /// declares the image of the bound class, takes each access's result of that class and
-    /// hands back its 32-bit words as the declared type (a `half` result each word's low 16
-    /// bits), as plain Metal answers. A slot without the fact (a `short` or `ushort` result,
-    /// say), or one bound to a format the variant does not take, binds the declared type's
-    /// neutral, and the plan says so (`PlanDiagnostic::CrossClassNeutral`).
-    CrossClassReads { slot: SlotRef },
-    /// The `stage` function reads members of the heap array of `class`, its group's own, and a
-    /// member of another numeric class than the class's reads the neutral there, where plain
-    /// Metal reads it in its own class: where `every_member`, every such member (an access has
-    /// no answer for any: a sample, gather or LOD query, a write or atomic, a storage or
-    /// multisampled group's read, a `short`, `ushort` or `ulong` read); else only one of a format
-    /// whose read in another class is not measured (`metal::texel_format::crosses_classes`: a
-    /// depth, stencil, extended-range or two-plane one), since the group's reads and queries
-    /// read every other one in its own class (`metal::texel_format::heap_numeric_base`). The
-    /// planner reports each such member the stage reaches there
-    /// (`PlanDiagnostic::CrossClassHeapNeutral`).
-    HeapCrossClassNeutral {
-        stage: Stage,
-        class: ImageHandleClass,
-        every_member: bool,
-    },
-    /// The `stage` function observes the residency of a read, sample, or gather of a texture it
-    /// reaches through an argument buffer (a heap element): bit 0 of the `{T, i8}` status word,
-    /// MSL's `sparse_color::resident()`. A texture that is not sparse is resident everywhere, and
-    /// the module compiles in the word Metal returns for it (0), exact on every device. It has no
-    /// form for a sparse texture, whose residency would need the member's tile map or sparse image
-    /// per handle-table entry: the planner refuses a sparse texture (`MTLTexture.isSparse`,
-    /// `bind::TextureFacts::sparse`) that the stage's handle tables reach (a member the plan
-    /// names, or one resident for the command), `Unsupported { feature: ArgumentBufferTextures,
-    /// needs: NotImplemented }`.
-    HeapResidency { stage: Stage },
-    /// The `stage` function reads members of the heap's storage array of `class` (a `read_write`
-    /// argument-buffer texture's read). Such an array holds a texture whose writes Metal drops
-    /// (`metal::format::writes_dropped`) as its neutral; Metal's read of one through such a
-    /// texture is not measured, as for a slot that reads one. The planner refuses such a texture
-    /// the stage reaches in that class (a member the plan names, or one resident for the
-    /// command), `Unsupported { feature: Format, needs: NotImplemented }`.
-    HeapStorageReads {
-        stage: Stage,
-        class: ImageHandleClass,
-    },
-    /// The function samples a texture through the runtime sampler bound to the slot where Metal's
-    /// anisotropic filter, emulated (`lower::sampler::anisotropic`), reaches the sample: bound to a
-    /// sampler whose word states anisotropy (`SamplerWord::ANISOTROPIC`, `maxAnisotropy` above 1),
-    /// the slot joins the plan's variant (`VariantKey::anisotropic_samplers`,
-    /// `LoweringInputs::anisotropic_samplers`), under which each such sample takes the emulation
-    /// where the slot's word states anisotropy and the plain sample elsewhere. Bound to any other
-    /// sampler, or to none, the slot leaves the variant, and the function samples there as the
-    /// word's other fields say, with no emulation in its module.
-    AnisotropicSampler { slot: SlotRef },
-    /// The function writes integer texels to the storage texture (or texture buffer) bound to the
-    /// slot, whose storage choice declares no format, and reads the width of each of its channels
-    /// (`PushField::TextureIntegerChannels`): Metal saturates each lane of an integer write to its
-    /// channel's range as the format's signedness reads it (`uint` 300 into `R8Uint` stores 255),
-    /// where a Vulkan write of a value the channel cannot represent is undefined. The binder
-    /// writes `metal::format::integer_channels_word` of the bound format, and 0 for a neutral.
-    StorageTextureIntegerChannels { slot: SlotRef },
     /// An object function's `[[threadgroup(n)]]` arguments, whose lengths the render encoder sets
     /// (`setObjectThreadgroupMemoryLength:atIndex:`), each a `ThreadgroupMemoryLength`: the
     /// static part of its threadgroup arena (`memory::arena::TgShape::static_bytes`) and its
@@ -540,15 +367,6 @@ pub enum RuntimeFact {
     /// threadgroups runs at the call's threadgroup size alone. Its plans state the variant, and
     /// plan such a dispatch so.
     PartialThreadgroups,
-    /// The function only reads, writes, updates by a texture atomic or asks the width of the
-    /// texture buffer bound to the slot (`bind::texel_parts`): `read` (not through a sampler),
-    /// `write`, an atomic, `get_width`, `is_null` and a texture fence, on a device that indexes an
-    /// array of the slot's kind of texel buffer by a `NonUniform` value. Where the consumer binds a
-    /// texture buffer of more texels than one view holds there, the slot takes the variant
-    /// (`VariantKey::texel_buffer_parts`, `LoweringInputs::texel_buffer_parts`), under which its
-    /// binding is an array of the texture buffer's parts, one texel buffer view each. Elsewhere the slot binds one view, which
-    /// `maxTexelBufferElements` bounds (`TexelBufferRange`).
-    TexelBufferParts { slot: SlotRef },
     /// Under the identity domains, the buffer slot's address, its buffer's `gpuAddress` plus the
     /// bind offset, is a multiple of `align` (2, 4, 8 or 16): its argument's alignment
     /// (`air.arg_type_align_size`, at most 16). Metal's API validation refuses a bind offset that
@@ -616,19 +434,12 @@ impl RuntimeFact {
             RuntimeFact::IndirectGroupCount => "IndirectGroupCount",
             RuntimeFact::ResourcePresence { .. } => "ResourcePresence",
             RuntimeFact::SampleCount => "SampleCount",
-            RuntimeFact::StorageTextureFormat { .. } => "StorageTextureFormat",
-            RuntimeFact::SamplerCoordinates { .. } => "SamplerCoordinates",
-            RuntimeFact::SamplerReduction { .. } => "SamplerReduction",
             RuntimeFact::ImageViewShape { .. } => "ImageViewShape",
             RuntimeFact::VertexFetch { .. } => "VertexFetch",
             RuntimeFact::VertexBufferStride { .. } => "VertexBufferStride",
             RuntimeFact::BaseVertexInstance => "BaseVertexInstance",
             RuntimeFact::DeviceAddresses { .. } => "DeviceAddresses",
-            RuntimeFact::BufferRangeLimit { .. } => "BufferRangeLimit",
-            RuntimeFact::TexelBufferRange { .. } => "TexelBufferRange",
             RuntimeFact::FramebufferFetch { .. } => "FramebufferFetch",
-            RuntimeFact::ExecutionStatus => "ExecutionStatus",
-            RuntimeFact::HeapNumericType { .. } => "HeapNumericType",
             RuntimeFact::SimdgroupEmulation { .. } => "SimdgroupEmulation",
             RuntimeFact::AmplificationCount => "AmplificationCount",
             RuntimeFact::EmulatedSimdgroups => "EmulatedSimdgroups",
@@ -640,7 +451,6 @@ impl RuntimeFact {
             RuntimeFact::TileAttachmentFormat { .. } => "TileAttachmentFormat",
             RuntimeFact::StorageTextureNumericType { .. } => "StorageTextureNumericType",
             RuntimeFact::OutOfBoundsAlpha { .. } => "OutOfBoundsAlpha",
-            RuntimeFact::BicubicTexels { .. } => "BicubicTexels",
             RuntimeFact::StorageTextureLevels { .. } => "StorageTextureLevels",
             RuntimeFact::StorageTextureLevelViews { .. } => "StorageTextureLevelViews",
             RuntimeFact::SparseTexture { .. } => "SparseTexture",
@@ -648,7 +458,6 @@ impl RuntimeFact {
                 "AccelerationStructureInstanceCount"
             }
             RuntimeFact::PredicationVote => "PredicationVote",
-            RuntimeFact::SrgbTexture { .. } => "SrgbTexture",
             RuntimeFact::ViewportCount => "ViewportCount",
             RuntimeFact::AliasedImageblock { .. } => "AliasedImageblock",
             RuntimeFact::CallStackDepth { .. } => "CallStackDepth",
@@ -657,7 +466,6 @@ impl RuntimeFact {
             RuntimeFact::RowLockstep => "RowLockstep",
             RuntimeFact::FlatGrid => "FlatGrid",
             RuntimeFact::CallThreadgroups => "CallThreadgroups",
-            RuntimeFact::SparseTextureWrites { .. } => "SparseTextureWrites",
             RuntimeFact::TileThreadgroupMemory { .. } => "TileThreadgroupMemory",
             RuntimeFact::TextureSwizzle { .. } => "TextureSwizzle",
             RuntimeFact::TileImageblock { .. } => "TileImageblock",
@@ -669,19 +477,8 @@ impl RuntimeFact {
             RuntimeFact::DroppedColor { .. } => "DroppedColor",
             RuntimeFact::DepthClampRange => "DepthClampRange",
             RuntimeFact::RotatedWeights => "RotatedWeights",
-            RuntimeFact::ConstantLanes { .. } => "ConstantLanes",
             RuntimeFact::FunctionTableRange { .. } => "FunctionTableRange",
             RuntimeFact::TileThreadgroup { .. } => "TileThreadgroup",
-            RuntimeFact::ConstexprSampled { .. } => "ConstexprSampled",
-            RuntimeFact::CubicSampler { .. } => "CubicSampler",
-            RuntimeFact::CubicArgumentSampler { .. } => "CubicArgumentSampler",
-            RuntimeFact::HeapRawSamples { .. } => "HeapRawSamples",
-            RuntimeFact::CrossClassReads { .. } => "CrossClassReads",
-            RuntimeFact::HeapCrossClassNeutral { .. } => "HeapCrossClassNeutral",
-            RuntimeFact::HeapResidency { .. } => "HeapResidency",
-            RuntimeFact::HeapStorageReads { .. } => "HeapStorageReads",
-            RuntimeFact::AnisotropicSampler { .. } => "AnisotropicSampler",
-            RuntimeFact::StorageTextureIntegerChannels { .. } => "StorageTextureIntegerChannels",
             RuntimeFact::ObjectThreadgroupArena { .. } => "ObjectThreadgroupArena",
             RuntimeFact::QuadPrimitiveIds => "QuadPrimitiveIds",
             RuntimeFact::PrivateList => "PrivateList",
@@ -689,7 +486,6 @@ impl RuntimeFact {
             RuntimeFact::BorderTexels { .. } => "BorderTexels",
             RuntimeFact::RegionViewports => "RegionViewports",
             RuntimeFact::PartialThreadgroups => "PartialThreadgroups",
-            RuntimeFact::TexelBufferParts { .. } => "TexelBufferParts",
             RuntimeFact::AddressAlignment { .. } => "AddressAlignment",
             RuntimeFact::GridTiles => "GridTiles",
             RuntimeFact::PrivateArena { .. } => "PrivateArena",
@@ -724,8 +520,6 @@ pub enum Mechanism {
     KeyProjection,
     /// `NumWorkgroups` for single-region dispatches, push fields for multi-region ones.
     RegionSelected,
-    /// A synthetic binding: the `ExecutionStatus` fact on a device that does not address buffers.
-    SyntheticBinding,
     /// Graphics state plus the render-pass contract.
     RenderPassContract,
     /// Nothing is needed on this profile.

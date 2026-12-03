@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Feature};
 use crate::library::Library;
 use crate::pipeline::testing::{llvm_assemble, typed_module_with, AssembleError};
@@ -40,8 +40,7 @@ fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// The device of the committed profile `stem`, its description changed by `tweak`, under the
-/// resident tables.
+/// The device of the committed profile `stem`, its description changed by `tweak`.
 fn device(stem: &str, tweak: impl FnOnce(&mut DeviceDescription)) -> Device {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/profiles")
@@ -49,7 +48,7 @@ fn device(stem: &str, tweak: impl FnOnce(&mut DeviceDescription)) -> Device {
     let text = std::fs::read_to_string(path).expect("profile");
     let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
     tweak(&mut desc);
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";

@@ -2,15 +2,14 @@
 //! refused by the builder, and its permitted neighbour serializes to a module `spirv-val` accepts.
 
 use super::families::{tys, Tys};
-use super::families_image::{image_ty, ivec_const, Img};
+use super::families_image::{image_ty, Img};
 use super::{assert_spirv_valid, cval, elem_ptr, slot, ssbo};
-use crate::pipeline::sym::ResourceKind;
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::{BResult, BuildError, EntryRule, GlobalRule, OperandRule};
 use crate::spirv::ids::GlobalId;
 use crate::spirv::ir::{
-    AtomicOp, Dim, ExecMode, ExecModel, ImageOperands, ImageUsage, MemAccess, MemoryOrder, Scope,
-    Semantics, StorageClass, TexelMemory, TypedModule,
+    AtomicOp, Dim, ExecMode, ExecModel, ImageUsage, MemoryOrder, Scope, Semantics, StorageClass,
+    TypedModule,
 };
 use crate::spv::{ImageFormat, Op};
 
@@ -173,66 +172,16 @@ const SUBPASS: Img = Img {
     format: ImageFormat::Unknown,
 };
 
-/// A module for `model` that reads input attachment 1.
-fn subpass_read(model: ExecModel) -> BResult<TypedModule> {
-    let mut b = ModuleBuilder::new();
-    let t = tys(&mut b);
-    let ty = image_ty(&mut b, t.f32_, SUBPASS);
-    let att = b.resource(
-        slot(ResourceKind::InputAttachment(1), 0),
-        StorageClass::UniformConstant,
-        ty,
-    )?;
-    let mut f = b.function(t.void)?;
-    let p = f.module().global_value(att)?;
-    let img = f.load(p, MemAccess::default())?;
-    let c = ivec_const(&mut f, 2, 0);
-    f.read(img, c, &ImageOperands::default(), TexelMemory::PRIVATE)?;
-    f.ret(None)?;
-    let main = f.finish()?;
-    let modes = match model {
-        ExecModel::GLCompute => vec![ExecMode::LocalSize { x: 1, y: 1, z: 1 }],
-        _ => vec![],
-    };
-    b.entry(model, main, modes)?;
-    b.finalize()
-}
-
+/// No resource is a subpass image: framebuffer fetch reads a pushed texture.
 #[test]
-fn subpass_reads_are_fragment_only() {
-    let words = assert_spirv_valid(subpass_read(ExecModel::Fragment).expect("fragment read"));
-    let text = crate::spirv::testing::spirv_dis(&words);
-    assert!(text.contains("InputAttachmentIndex 1"), "{text}");
-    for model in [ExecModel::GLCompute, ExecModel::Vertex] {
-        assert_eq!(subpass_read(model).err(), model_error(Op::ImageRead));
-    }
-}
-
-#[test]
-fn input_attachments_are_exactly_the_subpass_images() {
+fn no_resource_is_a_subpass_image() {
     let mut b = ModuleBuilder::new();
     let t = tys(&mut b);
     let subpass = image_ty(&mut b, t.f32_, SUBPASS);
-    let storage = image_ty(
-        &mut b,
-        t.f32_,
-        Img {
-            dim: Dim::D2,
-            format: ImageFormat::Rgba32f,
-            ..SUBPASS
-        },
-    );
-    let resource_type = Some(BuildError::Global(GlobalRule::ResourceType));
-    let texture = slot(ResourceKind::Texture, 0);
-    let attachment = slot(ResourceKind::InputAttachment(0), 0);
+    let texture = slot(crate::spirv::testing::heap_image(), 0);
     assert_eq!(
         b.resource(texture, StorageClass::UniformConstant, subpass)
             .err(),
-        resource_type
-    );
-    assert_eq!(
-        b.resource(attachment, StorageClass::UniformConstant, storage)
-            .err(),
-        resource_type
+        Some(BuildError::Global(GlobalRule::ResourceType))
     );
 }

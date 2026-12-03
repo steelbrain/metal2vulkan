@@ -227,7 +227,6 @@ surface! {
         struct MetalDeviceProperties N;
         struct SimdSupport N;
         struct StageSimd N;
-        struct DevicePolicy N;
         struct DeviceProfile O;
         const KERNEL_BUFFER_BINDINGS;
         const IDENTITY_BUFFER_BYTES;
@@ -237,11 +236,9 @@ surface! {
         struct ImageCaps N;
         struct FloatControls N;
         struct FloatWidthControls N;
-        enum HandleDomain N;
         enum Independence N;
         struct Limits N;
         struct MeshLimits N;
-        enum PointerDomain N;
         struct DescriptorCaps N;
         enum FunctionStorage N;
         enum SimdClass N;
@@ -335,10 +332,7 @@ surface! {
         struct RenderPipeline N;
         struct RuntimeDependency N;
         struct SpecConstant N;
-        struct SpecClause N;
-        struct SpecTest N;
         struct SpecializationLayout N;
-        struct SpecializedNote N;
         struct StageModule N;
         struct StrategyCensus N;
         struct StrategyUse N;
@@ -365,7 +359,6 @@ surface! {
         struct BlendState N;
         struct ColorAttachmentState N;
         struct GraphicsState N;
-        struct InputAttachmentUse N;
         struct LineBandState N;
         struct TessellationState N;
         struct AccessSet N;
@@ -380,7 +373,6 @@ surface! {
         struct PlacedField N;
         enum PushLoc N;
         struct PushPlacement N;
-        struct SamplerArray N;
         struct SamplerSlot N;
         enum SlotInterface N;
         struct TextureAccess N;
@@ -610,7 +602,6 @@ surface! {
     "metal::sampler" => metal2vulkan::metal::sampler {
         struct SamplerUse N;
         struct SamplerWord E;
-        struct AddressModeMap O;
         enum OpaqueBlackBorder N;
         enum DeviceLodBias N;
         const NOT_MIPMAPPED_MAX_LOD;
@@ -715,7 +706,7 @@ surface! {
 // ---- The consumer flow through the public paths (M5 "`CompiledFunction` round trip") ----
 
 use metal2vulkan::cache::{Hash256, PipelineArtifact, PipelineKey};
-use metal2vulkan::device::{Device, DeviceDescription, DevicePolicy, FloatWidth};
+use metal2vulkan::device::{Device, DeviceDescription, FloatWidth};
 use metal2vulkan::library::{CompiledFunction, Library};
 use metal2vulkan::metal::{PixelFormat, VertexFormat};
 use metal2vulkan::pipeline::{
@@ -759,17 +750,17 @@ fn fixture(stem: &str) -> Option<Vec<u8>> {
 
 /// Committed profile `stem` as a device with the resident-table domains.
 fn device(stem: &str) -> Device {
-    device_under(stem, DevicePolicy::RESIDENT_TABLES)
+    device_under(stem)
 }
 
 /// [`device`] under `policy`.
-fn device_under(stem: &str, policy: DevicePolicy) -> Device {
+fn device_under(stem: &str) -> Device {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/profiles")
         .join(format!("{stem}.json"));
     let text = std::fs::read_to_string(&path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, policy).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 /// `f` compiled on `dev`, encoded, and decoded: the decoded function equals the original and
@@ -890,7 +881,7 @@ fn the_precision_contract_names_each_float_operations_notes() {
             .expect("a float operator")
             .contains(&PrecisionNote::DeviceArithmetic)
     );
-    let native = device_under("lavapipe", DevicePolicy::RESIDENT_TABLES);
+    let native = device_under("lavapipe");
     assert_eq!(
         PrecisionNote::of_float_operator(
             BinOp::FDiv,

@@ -9,7 +9,7 @@
 //! module; without it each test skips visibly.
 
 use crate::air::{self, SpecRequest};
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::lower::emit::emit_module;
 use crate::lower::select::{select, LowerInputs};
 use crate::lower::simd::WidestPin;
@@ -145,6 +145,7 @@ fn interpret(bitcode: &[u8], entry: &str, p: &DeviceProfile) -> u32 {
         push: vec![0; 4],
         spec: Default::default(),
     };
+    let res = super::identity_harness::bind(&module, res, &Default::default());
     let out = run(&module, &Config::default(), res)
         .unwrap_or_else(|e| panic!("{entry}: interpreter: {e}"));
     let b = out.buffers.first().expect("buffer");
@@ -158,7 +159,7 @@ fn asks(entry: &str, control: &[u32]) {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let what = format!("{entry} on {stem}");
         let a = compile(&bitcode, entry, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));

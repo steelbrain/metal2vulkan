@@ -50,17 +50,15 @@
 //! alignment the shader can rely on: Metal's minimum alignment of a layout stride and an
 //! attribute offset is 1 byte on Apple5 and later (4 bytes only on Apple2-Apple4; Metal feature
 //! set tables), and the projection pulls the attributes whose offset or stride fixed-function input
-//! could not align (and every attribute outside the identity domains). They are contained like
-//! any descriptor access (the normative in-shader check, reading at offset 0 and yielding zero
-//! bytes out of bounds) and decoded
-//! ([`Encoding`]): integers zero- or sign-extended by the format's signedness, normalized integers
-//! by the device's product of the code and its maximum's reciprocal (`c · float(1 / (2^b - 1))`,
-//! signed `max(c · float(1 / (2^(b-1) - 1)), -1)`, within one `f32` ulp of Metal's correctly
-//! rounded quotient: `PrecisionNote::DeviceVertexConversion`), `half` bits by the device's
-//! widening (`narrow::from_bits`), and the packed 10:10:10:2, 11:11:10 float, and
-//! 9:9:9:5 shared-exponent formats by their layouts. Missing components read as `(0, 0, 0, 1)` and
-//! extra ones are dropped. A float format then rounds to a narrow float parameter; an integer
-//! format is masked to a narrow integer parameter. Across the classes ([`class_match`]): an
+//! could not align. They are checked against the slot's buffer, a read outside it reading zero at
+//! the zero range (`pulled`), and decoded ([`Encoding`]): integers zero- or sign-extended by the
+//! format's signedness, normalized integers by the device's product of the code and its maximum's
+//! reciprocal (`c · float(1 / (2^b - 1))`, signed `max(c · float(1 / (2^(b-1) - 1)), -1)`, within
+//! one `f32` ulp of Metal's correctly rounded quotient: `PrecisionNote::DeviceVertexConversion`),
+//! `half` bits by the device's widening (`narrow::from_bits`), and the packed 10:10:10:2, 11:11:10
+//! float, and 9:9:9:5 shared-exponent formats by their layouts. Missing components read as `(0, 0,
+//! 0, 1)` and extra ones are dropped. A float format then rounds to a narrow float parameter; an
+//! integer format is masked to a narrow integer parameter. Across the classes ([`class_match`]): an
 //! unnormalized 8- or 16-bit integer format read into a float parameter converts each extended
 //! component to its value as a float (exact) and rounds it to a narrow one, as Metal does; a 32-bit
 //! one is an invalid descriptor, as Metal refuses the pipeline; and a float-class format read into
@@ -86,10 +84,9 @@
 //! Metal binds one buffer at one offset per vertex-buffer index, so both reach the same memory. The
 //! argument may be written or reached by atomics: the fetch precedes every access of the body, so
 //! it reads what Metal's attribute holds. An argument window outside the first 2³² bytes above the
-//! bind offset is refused. Any source buffer may be reached by device address (a `BufferRangeLimit`
-//! variant, the per-stage descriptor-limit fallback, or a shared argument's wide pointers or typed
-//! atomics): the fetch then reads the Metal displacement `element · stride + offset` through the
-//! slot's root entry instead of adding the bind residual.
+//! bind offset is refused. Every source buffer is reached at its device address (`pulled`): the
+//! fetch reads the Metal displacement `element · stride + offset` from the slot's own pushed
+//! address, which holds the bind offset, checked against the slot's buffer.
 
 use crate::error::{DescriptorError, Error, Feature, LowerFamily, TessellationCause, Unsupported};
 use crate::lower::access::pulled::{self, SourceRead};
@@ -531,7 +528,8 @@ pub(super) fn select(
     if let (VertexStepFunction::PerVertex, Some(ty)) = (step_function, captured) {
         super::plan::captured_index(cx, ty)?;
     }
-    // A merged draw's vertex reads its corner's command's vertex and instance (`super::MergedRead`).
+    // A merged draw's vertex reads its corner's command's vertex and instance
+    // (`super::MergedRead`).
     let merged = cx.inputs.merged_draws;
     let sp = &mut cx.families.stage_io;
     let step = match step_function {

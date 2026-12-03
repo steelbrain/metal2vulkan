@@ -13,7 +13,7 @@ pub mod forwarding;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::OnceLock;
 
 #[cfg(test)]
 pub use metal2vulkan_devtools::spirv::{spirv_dis, L3Failure};
@@ -22,7 +22,7 @@ pub use metal2vulkan_devtools::spirv::{spirv_dis, L3Failure};
 use crate::budget::{Budget, Meter};
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::{ApiVersion, Requirements, VkFeature};
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::pipeline::sym::Symbol;
 #[cfg(test)]
 use crate::spirv::ir::TypedModule;
@@ -232,9 +232,21 @@ pub fn assert_valid(m: TypedModule, profile: &DeviceProfile) -> Vec<u32> {
 }
 
 /// Every committed device profile (`validation/profiles/*.json`, read-only), derived through
-/// `Device::from_queries` with the resident-table domains, sorted by file stem.
+/// `Device::from_queries`, sorted by file stem: derived once per test process, since deriving a
+/// device computes its fingerprint and a test may ask for the profiles once per case it checks (a
+/// sixth of such a test's time).
 pub fn committed_profiles() -> Result<Vec<(String, DeviceProfile)>, String> {
-    committed_profiles_under(DevicePolicy::RESIDENT_TABLES)
+    static DERIVED: OnceLock<Result<Vec<(String, DeviceProfile)>, String>> = OnceLock::new();
+    DERIVED
+        .get_or_init(|| {
+            let mut out = Vec::new();
+            for (stem, desc) in committed_descriptions()? {
+                let dev = Device::from_queries(desc.clone()).map_err(|e| format!("{stem}: {e}"))?;
+                out.push((stem.clone(), dev.profile().clone()));
+            }
+            Ok(out)
+        })
+        .clone()
 }
 
 /// [`committed_profiles`] that take threadgroup memory: those with
@@ -261,33 +273,6 @@ pub fn refuses_threadgroup_memory(e: &crate::error::Error, p: &DeviceProfile) ->
     let zeroed = crate::error::Feature::ZeroedThreadgroupMemory;
     matches!(e, crate::error::Error::Unsupported(u) if u.feature == zeroed)
         && !zeroes_threadgroup_memory(p)
-}
-
-/// [`committed_profiles`] under `policy`.
-pub fn committed_profiles_with(
-    policy: DevicePolicy,
-) -> Result<Vec<(String, DeviceProfile)>, String> {
-    committed_profiles_under(policy)
-}
-
-/// Every committed device profile, derived through `Device::from_queries` with `policy`, sorted by
-/// stem:
-/// derived once per policy per test process, since deriving a device computes its fingerprint
-/// and a test may ask for the profiles once per case it checks (a sixth of such a test's time).
-fn committed_profiles_under(policy: DevicePolicy) -> Result<Vec<(String, DeviceProfile)>, String> {
-    type Derived = Vec<(DevicePolicy, Vec<(String, DeviceProfile)>)>;
-    static DERIVED: Mutex<Derived> = Mutex::new(Vec::new());
-    let lock = || DERIVED.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((_, profiles)) = lock().iter().find(|(p, _)| *p == policy) {
-        return Ok(profiles.clone());
-    }
-    let mut out = Vec::new();
-    for (stem, desc) in committed_descriptions()? {
-        let dev = Device::from_queries(desc.clone(), policy).map_err(|e| format!("{stem}: {e}"))?;
-        out.push((stem.clone(), dev.profile().clone()));
-    }
-    lock().push((policy, out.clone()));
-    Ok(out)
 }
 
 /// Every committed device description (`validation/profiles/*.json`, read-only) with its file
@@ -331,4 +316,33 @@ pub const MOLTENVK_CAPTURES: [&str; 1] = ["moltenvk-m3"];
 /// Whether the committed profile `stem` is one of [`MOLTENVK_CAPTURES`].
 pub fn is_moltenvk_capture(stem: &str) -> bool {
     MOLTENVK_CAPTURES.contains(&stem)
+}
+
+/// The kind a hand-built module's image resource is bound under: a set-1 array's, as every
+/// texture's is under the identity domains. The builder and the serializer read the variable's
+/// type, not the class, so the 2D float sampled class serves any image.
+pub fn heap_image() -> crate::pipeline::sym::ResourceKind {
+    use crate::pipeline::sym::{
+        HandleClass, ImageAccess, ImageDim, ImageHandleClass, ResourceKind, SampledType,
+        StorageFormatClass,
+    };
+    ResourceKind::Heap(HandleClass::Image(ImageHandleClass {
+        dim: ImageDim::D2,
+        arrayed: false,
+        multisampled: false,
+        sampled_type: SampledType::Float,
+        depth_compare: false,
+        access: ImageAccess::Sampled,
+        format: StorageFormatClass::NotStorage,
+    }))
+}
+
+/// The kind a hand-built module's sampler resource is bound under: the set-1 sampler array's of
+/// samples without comparison, of a float texture.
+pub fn heap_sampler() -> crate::pipeline::sym::ResourceKind {
+    use crate::pipeline::sym::{HandleClass, ResourceKind};
+    ResourceKind::Heap(HandleClass::Sampler {
+        compare: false,
+        integer: false,
+    })
 }

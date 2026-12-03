@@ -695,9 +695,6 @@ fn thread_memory_is_contained_by_the_typed_arrays_check_only() {
             stage: SymStage::Kernel,
             slots: &slots,
             attributes: &BTreeMap::new(),
-            resident_roots: true,
-            handle_table: true,
-            policy: DevicePolicy::RESIDENT_TABLES,
             strategies: &strategies,
             robust_views: false,
         };
@@ -778,9 +775,6 @@ fn the_identity_domains_leave_a_loaded_pointer_unchecked_and_mask_a_resource_id(
         .find(|entry| entry.tier.stem == "lavapipe")
         .unwrap()
         .profile;
-    let mut identity = DevicePolicy::default();
-    identity.pointer_domain = PointerDomain::Identity;
-    identity.handle_domain = HandleDomain::Identity;
     let slots = BTreeMap::from([(
         SlotRef {
             stage: SymStage::Kernel,
@@ -808,13 +802,10 @@ fn the_identity_domains_leave_a_loaded_pointer_unchecked_and_mask_a_resource_id(
             .insert(name.into(), StrategyUse::default());
     }
     let attributes = BTreeMap::new();
-    let module = |policy| ModuleFacts {
+    let module = || ModuleFacts {
         stage: SymStage::Kernel,
         slots: &slots,
         attributes: &attributes,
-        resident_roots: false,
-        handle_table: false,
-        policy,
         strategies: &strategies,
         robust_views: false,
     };
@@ -838,7 +829,7 @@ fn the_identity_domains_leave_a_loaded_pointer_unchecked_and_mask_a_resource_id(
         },
         ContainmentForm::HandleArrayIndex,
     );
-    let loaded = containment(&pointer, &module(identity), profile).unwrap();
+    let loaded = containment(&pointer, &module(), profile).unwrap();
     assert_eq!(
         (loaded.form, loaded.mechanism.label(), loaded.written),
         (
@@ -847,7 +838,7 @@ fn the_identity_domains_leave_a_loaded_pointer_unchecked_and_mask_a_resource_id(
             false
         )
     );
-    let masked = containment(&handles, &module(identity), profile).unwrap();
+    let masked = containment(&handles, &module(), profile).unwrap();
     assert_eq!(
         (masked.form, masked.mechanism.label()),
         (
@@ -859,18 +850,8 @@ fn the_identity_domains_leave_a_loaded_pointer_unchecked_and_mask_a_resource_id(
         read_rule(ContainmentForm::HandleArrayIndex, masked.mechanism, false),
         ReadRule::ResidentTexels
     );
-    assert!(
-        containment(&pointer, &module(DevicePolicy::RESIDENT_TABLES), profile)
-            .unwrap_err()
-            .contains("no memory through a pointer loaded")
-    );
-    assert!(
-        containment(&handles, &module(DevicePolicy::RESIDENT_TABLES), profile)
-            .unwrap_err()
-            .contains("resolves no handle")
-    );
     // The unchecked target refuses the run, naming its form; the masked one runs.
-    match out_of_bounds_run(profile, &module(identity), &[pointer, handles.clone()]) {
+    match out_of_bounds_run(profile, &module(), &[pointer, handles.clone()]) {
         Err(ExecutorError::NotSupported(refused @ NotSupported::Uncontained { .. })) => {
             assert_eq!(
                 refused.outcome(),
@@ -883,7 +864,7 @@ fn the_identity_domains_leave_a_loaded_pointer_unchecked_and_mask_a_resource_id(
         }
         other => panic!("{other:?}"),
     }
-    let run = out_of_bounds_run(profile, &module(identity), &[handles])
+    let run = out_of_bounds_run(profile, &module(), &[handles])
         .unwrap()
         .unwrap();
     assert_eq!(run.targets[0].mechanism, masked.mechanism);
@@ -909,9 +890,6 @@ fn a_draws_targets_are_contained_by_their_fetch() {
             stage,
             slots: &slots,
             attributes,
-            resident_roots: false,
-            handle_table: false,
-            policy: DevicePolicy::RESIDENT_TABLES,
             strategies,
             robust_views: false,
         };
@@ -1054,17 +1032,11 @@ fn a_bound_kernel_s_storage_view_is_contained_by_robust_buffer_access_2() {
     )]);
     let strategies = StrategyCensus::default();
     let attributes = BTreeMap::new();
-    let mut identity = DevicePolicy::default();
-    identity.pointer_domain = PointerDomain::Identity;
-    identity.handle_domain = HandleDomain::Identity;
     let contained = |robust_views, form| {
         let module = ModuleFacts {
             stage: SymStage::Kernel,
             slots: &slots,
             attributes: &attributes,
-            resident_roots: false,
-            handle_table: false,
-            policy: identity,
             strategies: &strategies,
             robust_views,
         };
@@ -1111,9 +1083,6 @@ fn threadgroup_memory_is_checked_nowhere_and_its_case_is_refused() {
     let slots = BTreeMap::new();
     let attributes = BTreeMap::new();
     let strategies = StrategyCensus::default();
-    let mut identity = DevicePolicy::default();
-    identity.pointer_domain = PointerDomain::Identity;
-    identity.handle_domain = HandleDomain::Identity;
     let target = OutOfBoundsTarget {
         resource: OutOfBoundsResource::ThreadgroupMemory { binding: 0 },
         form: ContainmentForm::Threadgroup,
@@ -1122,15 +1091,12 @@ fn threadgroup_memory_is_checked_nowhere_and_its_case_is_refused() {
     };
     for committed in &profiles {
         let profile = &committed.profile;
-        for policy in [identity, DevicePolicy::RESIDENT_TABLES] {
-            let what = format!("{} under {policy:?}", committed.tier.label());
+        {
+            let what = committed.tier.label().to_string();
             let module = ModuleFacts {
                 stage: SymStage::Kernel,
                 slots: &slots,
                 attributes: &attributes,
-                resident_roots: false,
-                handle_table: false,
-                policy,
                 strategies: &strategies,
                 robust_views: false,
             };

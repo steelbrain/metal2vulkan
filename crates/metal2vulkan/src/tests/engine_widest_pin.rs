@@ -14,7 +14,7 @@
 //! (`metal2vulkan-validation`'s `widest_pin` under `--cfg m2v_gpu`).
 
 use crate::budget::Budget;
-use crate::device::{Device, DevicePolicy};
+use crate::device::Device;
 use crate::library::Library;
 use crate::lower::simd::WIDEST_PIN;
 use crate::pipeline::testing::{description, engine_dir, llvm_assemble, AssembleError};
@@ -63,11 +63,8 @@ fn the_widest_pin_rule_picks_each_shuffle_kernel_s_tier_per_profile() {
         ("runtime-floor", Stage::Neither),
         ("moltenvk-m3", Stage::Neither),
     ] {
-        let dev = Device::from_queries(
-            description(stem).expect("committed description"),
-            DevicePolicy::RESIDENT_TABLES,
-        )
-        .expect("device");
+        let dev = Device::from_queries(description(stem).expect("committed description"))
+            .expect("device");
         for form in ["float", "uint"] {
             for size in LARGE.into_iter().chain([SMALL]) {
                 let name = format!("wps_{form}_{size}");
@@ -112,11 +109,8 @@ fn the_widest_pin_s_emulated_kernels_take_the_partial_threadgroups_variant() {
         "intel-uhd770-rpls-anv",
         "intel-arl-anv",
     ] {
-        let dev = Device::from_queries(
-            description(stem).expect("committed description"),
-            DevicePolicy::RESIDENT_TABLES,
-        )
-        .expect("device");
+        let dev = Device::from_queries(description(stem).expect("committed description"))
+            .expect("device");
         for form in ["float", "uint"] {
             for size in LARGE {
                 let name = format!("wps_{form}_{size}");

@@ -10,7 +10,7 @@
 //! to coverage records no note.
 
 use crate::budget::Budget;
-use crate::device::{Device, DevicePolicy};
+use crate::device::Device;
 use crate::library::Library;
 use crate::metal::PixelFormat;
 use crate::pipeline::artifact::PrecisionNote;
@@ -48,11 +48,8 @@ fn a_pipeline_covering_by_alpha_notes_the_device_s_coverage() {
         "intel-irisxe-anv",
         "nvidia-rtx5080-laptop",
     ] {
-        let dev = Device::from_queries(
-            description(stem).expect("committed description"),
-            DevicePolicy::RESIDENT_TABLES,
-        )
-        .expect("device");
+        let dev = Device::from_queries(description(stem).expect("committed description"))
+            .expect("device");
         for samples in [1, 4] {
             for coverage in [false, true] {
                 let what = format!("{stem} {samples} samples, alpha to coverage {coverage}");

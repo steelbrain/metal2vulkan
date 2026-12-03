@@ -55,13 +55,13 @@ pub fn compile_kernel(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use metal2vulkan::device::{DeviceDescription, DevicePolicy};
+    use metal2vulkan::device::DeviceDescription;
 
     fn device(stem: &str) -> Device {
         let path = crate::engine::profiles_dir().join(format!("{stem}.json"));
         let text = std::fs::read_to_string(path).unwrap();
         let description = DeviceDescription::from_khronos_json(&text, None).unwrap();
-        Device::from_queries(description, DevicePolicy::default()).unwrap()
+        Device::from_queries(description).unwrap()
     }
 
     /// A dispatch whose threadgroup has a partial simdgroup runs the kernel's emulated-simdgroups

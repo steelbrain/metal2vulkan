@@ -196,13 +196,13 @@ pub fn images_after_their_index_steps() -> BResult<Kernel> {
         stride: None,
     })?;
     let textures = b.resource(
-        slot(ResourceKind::Texture, 0),
+        slot(crate::spirv::testing::heap_image(), 0),
         StorageClass::UniformConstant,
         images,
     )?;
     let sampler_ty = b.ty(Type::Sampler)?;
     let sampler = b.resource(
-        slot(ResourceKind::Sampler, 0),
+        slot(crate::spirv::testing::heap_sampler(), 0),
         StorageClass::UniformConstant,
         sampler_ty,
     )?;

@@ -13,13 +13,13 @@
 //! committed profile (one per fused multiply-add route) it shows what the device answers. `llvm-as` assembles the fixtures; without
 //! it the tests skip visibly.
 
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, link_and_validate, llvm_assemble, typed_module, AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
-use crate::spirv::testing::committed_profiles_with;
+use crate::spirv::testing::committed_profiles;
 
 /// Metal's words (`tiny_products_m3.txt`).
 const WORDS: &str = include_str!("tiny_products_m3.txt");
@@ -137,7 +137,7 @@ fn interpret(bc: &[u8], entry: &str, p: &DeviceProfile, threads: &[Thread]) -> V
 /// The first committed profile (every one's fused multiply-add is the device's `Fma`): each device
 /// may keep denormals, as the interpreter does.
 fn keeping() -> Vec<(String, DeviceProfile)> {
-    committed_profiles_with(DevicePolicy::RESIDENT_TABLES)
+    committed_profiles()
         .expect("profiles")
         .into_iter()
         .take(1)
@@ -161,7 +161,7 @@ fn a_tiny_product_is_the_device_s() {
         let Some(bc) = assemble(entry) else {
             return;
         };
-        for (stem, p) in committed_profiles_with(DevicePolicy::RESIDENT_TABLES).expect("profiles") {
+        for (stem, p) in committed_profiles().expect("profiles") {
             let what = format!("{entry} on {stem}");
             let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
@@ -210,7 +210,7 @@ fn the_fast_entry_keeps_no_zero_signs() {
     let Some(bc) = assemble(entry) else {
         return;
     };
-    for (stem, p) in committed_profiles_with(DevicePolicy::RESIDENT_TABLES).expect("profiles") {
+    for (stem, p) in committed_profiles().expect("profiles") {
         let what = format!("{entry} on {stem}");
         let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
         let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));

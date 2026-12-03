@@ -2,8 +2,7 @@
 
 use crate::error::{Error, InternalKind};
 use crate::pipeline::sym::{
-    AirUserKey, Axis, PushField, ResourceKind, ResourceSlot, SpecKey, Stage, SyntheticBinding,
-    VaryingKey,
+    AirUserKey, Axis, PushField, ResourceKind, ResourceSlot, SpecKey, Stage, VaryingKey,
 };
 use crate::spirv::builder::ModuleBuilder;
 use crate::spirv::error::{
@@ -771,7 +770,7 @@ fn resources_need_their_class_shape_and_a_unique_slot() {
     });
     let heap = ResourceSlot {
         stage: Stage::Kernel,
-        kind: ResourceKind::Synthetic(SyntheticBinding::HandleTable),
+        kind: crate::spirv::testing::heap_sampler(),
         index: 0,
     };
     t.b.resource(heap, StorageClass::UniformConstant, samplers)
@@ -786,7 +785,7 @@ fn resources_need_their_class_shape_and_a_unique_slot() {
 fn only_storage_images_are_volatile_and_never_under_the_vulkan_model() {
     let texture = |index| ResourceSlot {
         stage: Stage::Kernel,
-        kind: ResourceKind::Texture,
+        kind: crate::spirv::testing::heap_image(),
         index,
     };
     let image = |t: &mut T, usage, format| {
@@ -875,7 +874,7 @@ fn only_storage_images_are_volatile_and_never_under_the_vulkan_model() {
 fn coherent_resources_are_the_shared_ones_and_never_under_the_vulkan_model() {
     let texture = |index| ResourceSlot {
         stage: Stage::Fragment,
-        kind: ResourceKind::Texture,
+        kind: crate::spirv::testing::heap_image(),
         index,
     };
     let image = |t: &mut T, usage, format| {

@@ -1,7 +1,7 @@
 //! `Device::from_queries`: the only producer of a `DeviceProfile`.
 //!
-//! The profile is a pure function of the description's Vulkan queries and the policy: no driver or
-//! GPU identity decides anything. Memory's A/F split is the
+//! The profile is a pure function of the description's Vulkan queries: no driver or GPU identity
+//! decides anything. Memory's A/F split is the
 //! only field that selects a pointer model; every other field selects leaf encodings or feeds the
 //! requirement check.
 
@@ -13,22 +13,21 @@ use crate::device::description::{
 };
 use crate::device::function_storage;
 use crate::device::metal::MetalDeviceProperties;
-use crate::device::policy::DevicePolicy;
 use crate::device::profile::{
     BufferAccess, DescriptorCaps, DeviceProfile, EnabledCaps, FormatTable, FragmentCaps,
-    FunctionStorage, HandleDomain, ImageCaps, Independence, LeafCaps, PointerDomain, ProfileFields,
+    FunctionStorage, ImageCaps, Independence, LeafCaps, ProfileFields,
 };
 use crate::device::requirements::{
     ApiVersion, FloatControl, FloatWidth, FormatUsage, ResolveMode, SubgroupOp, VkExtension,
     VkFeature, VkLimit, VkProperty,
 };
 use crate::device::subgroup::{OpBits, StageSubgroup, SubgroupModel, SubgroupSizes};
-use crate::error::{Capability, DescriptorError, Error, Feature, Unsupported};
+use crate::error::{Capability, Error, Feature, Unsupported};
 use crate::pipeline::sym::Stage;
 use crate::vk;
 
-/// A device the core translates for: its profile, the Metal properties the consumer reports to
-/// the guest, and the policy it was created with. Cheap to clone; `Send + Sync`.
+/// A device the core translates for: its profile and the Metal properties the consumer reports to
+/// the guest. Cheap to clone; `Send + Sync`.
 #[derive(Clone, Debug)]
 pub struct Device(Arc<DeviceInner>);
 
@@ -38,7 +37,6 @@ struct DeviceInner {
     /// `profile`'s fingerprint, computed once: every key and artifact check takes it.
     fingerprint: crate::cache::Hash256,
     metal: MetalDeviceProperties,
-    policy: DevicePolicy,
     /// The description's `generated_commands`, which only the device replay reads. No translation
     /// reads it, so it is not a profile field: two devices that differ only in it share every
     /// artifact.
@@ -49,8 +47,9 @@ struct DeviceInner {
 }
 
 impl Device {
-    /// The device its Vulkan queries decide, under `policy`: the profile is a function of what
-    /// the description states the device supports and the consumer enabled, and of the policy.
+    /// The device its Vulkan queries decide: the profile is a function of what the description
+    /// states the device supports and the consumer enabled. A pointer is the device address it
+    /// holds and a texture's or sampler's handle is its `gpuResourceID` (the identity domains).
     /// The description need not come from a device: one read from a Khronos profiles JSON document
     /// ([`DeviceDescription::from_khronos_json`]) or built field by field
     /// ([`DeviceDescription::new`]) makes a device with no `VkDevice` behind it.
@@ -62,10 +61,8 @@ impl Device {
     /// a feature neither its version nor its listed extensions expose, a feature without the
     /// feature Vulkan requires enabled with it, or `shaderQuadControl` without
     /// `shaderMaximalReconvergence`, which every device with the one supports (`InvalidDescriptor`,
-    /// the invariants `device::enables` states), a policy that turns containment off while guest isolation
-    /// is on (`InvalidDescriptor`), a policy that takes one identity domain without the other
-    /// (`InvalidDescriptor`), and the identity domains on a device without `bufferDeviceAddress`
-    /// and `shaderInt64` (`Unsupported{IdentityDomains}`).
+    /// the invariants `device::enables` states), and a device without `bufferDeviceAddress` and
+    /// `shaderInt64`, which the identity domains need (`Unsupported{IdentityDomains}`).
     ///
     /// No identity decides anything: the description's `driver_id`, `driver_version`,
     /// `vendor_id`, `device_id` and `device_name` are not read. The rasterizer splits clipped
@@ -74,7 +71,7 @@ impl Device {
     /// `PrecisionNote::TessellationTriangleOrder`), `InterpolateAtOffset` reads from the pixel's center as GLSL.std.450 states, and a thread's
     /// Function storage is the 16 KiB floor. Every stage output is 32-bit: a `half` color output
     /// reaches the device widened to `float`, whatever `storageInputOutput16` says.
-    pub fn from_queries(desc: DeviceDescription, policy: DevicePolicy) -> Result<Device, Error> {
+    pub fn from_queries(desc: DeviceDescription) -> Result<Device, Error> {
         if desc.api_version < ApiVersion::V1_2 {
             return Err(Unsupported::needs(
                 Feature::VulkanVersion,
@@ -95,14 +92,13 @@ impl Device {
             .into());
         }
         crate::device::enables::check_invariants(&desc)?;
-        identity_domains(&desc, &policy)?;
-        let profile = DeviceProfile::of(derive_fields(&desc, &policy));
+        identity_domains(&desc)?;
+        let profile = DeviceProfile::of(derive_fields(&desc));
         let metal = MetalDeviceProperties::derive(&profile, &desc.allocation);
         Ok(Device(Arc::new(DeviceInner {
             fingerprint: profile.fingerprint(),
             profile,
             metal,
-            policy,
             generated_commands: desc.generated_commands,
             allocation: desc.allocation,
         })))
@@ -125,11 +121,6 @@ impl Device {
         &self.0.metal
     }
 
-    /// The policy the device was created with.
-    pub fn policy(&self) -> &DevicePolicy {
-        &self.0.policy
-    }
-
     /// `VK_EXT_device_generated_commands` as the description states the consumer enabled it: the
     /// limits and stages the device replay's generated-commands layout is held to. It is not part
     /// of [`Device::profile`], so it changes no artifact.
@@ -145,27 +136,18 @@ impl Device {
     }
 }
 
-/// The identity domains come as a pair, and need device addresses and 64-bit integers: a
-/// pointer is a 64-bit device address.
-fn identity_domains(desc: &DeviceDescription, policy: &DevicePolicy) -> Result<(), Error> {
-    let pointers = policy.pointer_domain == PointerDomain::Identity;
-    let handles = policy.handle_domain == HandleDomain::Identity;
-    if pointers != handles {
-        return Err(Error::InvalidDescriptor(
-            DescriptorError::DeviceDescription {
-                detail: "the identity pointer and handle domains are taken together".into(),
-            },
-        ));
-    }
+/// The identity domains need device addresses and 64-bit integers: a pointer is a 64-bit device
+/// address.
+fn identity_domains(desc: &DeviceDescription) -> Result<(), Error> {
     let needs = [VkFeature::BufferDeviceAddress, VkFeature::ShaderInt64];
-    if pointers && !needs.iter().all(|&f| desc.has(f)) {
+    if !needs.iter().all(|&f| desc.has(f)) {
         let all = needs.iter().map(|&f| Capability::Feature(f)).collect();
         return Err(Unsupported::needs_any_of(Feature::IdentityDomains, vec![all]).into());
     }
     Ok(())
 }
 
-fn derive_fields(desc: &DeviceDescription, policy: &DevicePolicy) -> ProfileFields {
+fn derive_fields(desc: &DeviceDescription) -> ProfileFields {
     let has = |f: VkFeature| desc.has(f);
     let ext = |e: VkExtension| desc.extensions.contains(&e);
     let api = desc.api_version;
@@ -258,8 +240,6 @@ fn derive_fields(desc: &DeviceDescription, policy: &DevicePolicy) -> ProfileFiel
     let (vertex_formats, storage_formats, image_formats) = format_tables(desc);
     ProfileFields {
         buffer_access,
-        pointer_domain: policy.pointer_domain,
-        handle_domain: policy.handle_domain,
         leaf,
         subgroup: subgroup_model(desc),
         images,

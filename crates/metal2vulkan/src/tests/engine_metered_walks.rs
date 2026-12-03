@@ -11,7 +11,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::budget::{Budget, Meter, LEDGER_BYTES, SPIRV_WORDS, WORK_UNITS};
 use crate::device::profile::DeviceProfile;
-use crate::device::DevicePolicy;
 use crate::error::Error;
 use crate::library::FunctionConstantValues;
 use crate::lower::select::LowerInputs;
@@ -21,7 +20,7 @@ use crate::pipeline::testing::{link_and_validate, llvm_assemble, profile, Assemb
 const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
 
 fn p(stem: &str) -> DeviceProfile {
-    profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile")
+    profile(stem).expect("profile")
 }
 
 fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
@@ -233,12 +232,8 @@ fn reads_body(accesses: u32) -> String {
 /// measured.
 #[test]
 fn slots_past_the_storage_limit_move_in_one_pass() {
-    let prof = crate::pipeline::testing::profile_with_storage_buffers(
-        "lavapipe",
-        DevicePolicy::RESIDENT_TABLES,
-        30,
-    )
-    .expect("profile");
+    let prof =
+        crate::pipeline::testing::profile_with_storage_buffers("lavapipe", 30).expect("profile");
     let work = |count: u32| {
         let bc = assemble(
             &format!("slots_{count}"),

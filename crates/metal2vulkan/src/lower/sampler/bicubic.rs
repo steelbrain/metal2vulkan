@@ -15,9 +15,8 @@
 //! `clamp_to_zero` reads the border color too). The level is always the base level (Metal's bicubic
 //! sampler has no mip filter, so the level, bias, gradients, and fragment derivatives select
 //! nothing), a 2D array's layer is clamped into the array, and what is done with the sum depends on
-//! the bound format: the [`SpecKey::BicubicTexels`] specialization of the texture slot (under the
-//! identity domains the same bits, read at run time from the slot's `PushField::BicubicTexels`)
-//! selects the bilinear inner 2x2 instead (32-bit float channels), clamps the sum into `[0, 1]` or
+//! the bound format: the bits the slot's `PushField::BicubicTexels` carries, read at run time,
+//! select the bilinear inner 2x2 instead (32-bit float channels), clamps the sum into `[0, 1]` or
 //! `[-1, 1]` (normalized channels), or rounds it to `half` (half and small-float channels). A 1D
 //! texture is filtered bilinearly over taps `i` and `i + 1` whatever its format, with the same
 //! fraction.
@@ -81,7 +80,6 @@
 //! on a texture slot is an ordinary gather (measured), through the immutable sampler
 //! [`constexpr_desc`] makes.
 //!
-//! [`SpecKey::BicubicTexels`]: crate::pipeline::sym::SpecKey::BicubicTexels
 //! [`constexpr_desc`]: super::constexpr_desc
 
 use crate::air::abi::{AddressMode, BorderColor, Filter, SamplerState};
@@ -139,10 +137,6 @@ pub struct Bicubic {
     pub pixel: bool,
     /// The constant texel offset Metal applies, per plane axis.
     pub offset: Option<Vec<i32>>,
-    /// The sample reads an 8-bit sRGB texture's raw codes, its slot in the `SrgbTexture`
-    /// variant: each tap's color lanes become the device's decode of their codes (`srgb_raw_tap`)
-    /// before the sum.
-    pub raw: bool,
 }
 
 impl Bicubic {
@@ -153,16 +147,15 @@ impl Bicubic {
 
     /// The census words: the footprint (each axis's position, which a pixel coordinate does not
     /// take), per tap its addressing and fetch, and the calls of the filter's routines, whose own
-    /// words the module counts once ([`routines::Routine::words`]), and a raw sample's tap
-    /// conversions; for a 2D texture the small level's test and linear sample ([`SMALL_WORDS`], its
-    /// four taps' conversions on a raw sample) and each mirrored axis's pinned footprint
+    /// words the module counts once ([`routines::Routine::words`]); for a 2D texture the small
+    /// level's test and linear sample ([`SMALL_WORDS`]) and each mirrored axis's pinned footprint
     /// ([`PINNED_WORDS`]), and Metal's offset rule on each axis a constant offset moves
     /// (`position::OFFSET_RULE_WORDS`).
     pub(super) fn words(&self) -> u32 {
-        let (base, taps) = if self.linear_only() {
-            (448, 2)
+        let base = if self.linear_only() {
+            448
         } else {
-            (768 + SMALL_WORDS, 20)
+            768 + SMALL_WORDS
         };
         let position = if self.pixel {
             0
@@ -180,14 +173,7 @@ impl Bicubic {
             .as_deref()
             .map_or(0, |o| o.iter().filter(|o| **o != 0).count() as u32)
             * super::position::OFFSET_RULE_WORDS;
-        base + position
-            + mirrored * PINNED_WORDS
-            + offset
-            + if self.raw {
-                taps * crate::lower::texture::SRGB_TAP_WORDS
-            } else {
-                0
-            }
+        base + position + mirrored * PINNED_WORDS + offset
     }
 }
 
@@ -206,65 +192,6 @@ pub(super) fn state(r: SamplerRef) -> Result<Option<SamplerState>, Error> {
     };
     let s = super::state_of(words)?;
     Ok((s.min_filter == Filter::Bicubic || s.mag_filter == Filter::Bicubic).then_some(s))
-}
-
-/// The state of a runtime sampler whose min or mag filter is Metal's `Cubic`, from its word's
-/// `SamplerWord::CUBIC_STATE` bits (`LoweringInputs::cubic_samplers`): Metal samples through such
-/// a sampler as through a constexpr bicubic sampler of the same address modes, border color, and
-/// coordinates, whatever its other filter and the level (990 runs of 8,192
-/// lanes, nine formats, every address mode and border color, normalized and pixel coordinates,
-/// min/mag pairs `(2, 2)`, `(2, 1)`, `(1, 2)`, `(2, 0)` and `(0, 2)`, implicit, explicit and
-/// gradient levels, bit for bit; through an argument buffer alike). `clamp_to_zero` reads the
-/// sampler's border color, as a runtime sampler's does. The state is both filters bicubic, without
-/// a mip filter, isotropic, under the weighted-average reduction: a word that states anything else
-/// is not measured (a mip filter, anisotropy, another reduction, an unnamed border color, or a
-/// `MirrorClampToEdge` axis, which no bicubic reading covers), and is refused here by the rule the
-/// binder refuses it by before it names the variant (`metal::bicubic::runtime_cubic_measured`).
-pub(super) fn cubic_state(word: u32) -> Result<SamplerState, Error> {
-    use crate::air::abi::{CompareFunction, Coordinates, Half, MipFilter, Reduction};
-    if !crate::metal::bicubic::runtime_cubic_measured(word) {
-        return Err(refuse());
-    }
-    let field = |shift: u32, mask: u32| (word & mask) >> shift;
-    let address = |shift: u32, mask: u32| -> Result<AddressMode, Error> {
-        match SamplerAddressMode::try_from(field(shift, mask)) {
-            Ok(SamplerAddressMode::ClampToEdge) => Ok(AddressMode::ClampToEdge),
-            Ok(SamplerAddressMode::Repeat) => Ok(AddressMode::Repeat),
-            Ok(SamplerAddressMode::MirrorRepeat) => Ok(AddressMode::MirroredRepeat),
-            Ok(SamplerAddressMode::ClampToZero) => Ok(AddressMode::ClampToZero),
-            Ok(SamplerAddressMode::ClampToBorderColor) => Ok(AddressMode::ClampToBorder),
-            _ => Err(refuse()),
-        }
-    };
-    let border_color =
-        match SamplerBorderColor::try_from(field(SamplerWord::BORDER_SHIFT, SamplerWord::BORDER)) {
-            Ok(SamplerBorderColor::TransparentBlack) => BorderColor::TransparentBlack,
-            Ok(SamplerBorderColor::OpaqueBlack) => BorderColor::OpaqueBlack,
-            Ok(SamplerBorderColor::OpaqueWhite) => BorderColor::OpaqueWhite,
-            _ => return Err(refuse()),
-        };
-    let [s_shift, t_shift, r_shift] = SamplerWord::ADDRESS_SHIFT;
-    let [s_mask, t_mask, r_mask] = SamplerWord::ADDRESS;
-    Ok(SamplerState {
-        address_s: address(s_shift, s_mask)?,
-        address_t: address(t_shift, t_mask)?,
-        address_r: address(r_shift, r_mask)?,
-        mag_filter: Filter::Bicubic,
-        min_filter: Filter::Bicubic,
-        mip_filter: MipFilter::None,
-        coordinates: if word & SamplerWord::PIXEL_COORDINATES != 0 {
-            Coordinates::Pixel
-        } else {
-            Coordinates::Normalized
-        },
-        compare: CompareFunction::Never,
-        max_anisotropy: 1,
-        lod_min_clamp: Half(0),
-        lod_max_clamp: Half(0),
-        border_color,
-        reduction: Reduction::WeightedAverage,
-        lod_bias: Half(0),
-    })
 }
 
 /// The checks every operation through bicubic sampler `s` passes, on a texture of dimension
@@ -346,7 +273,6 @@ pub(super) fn plan(
         border: s.border_color,
         pixel: s.coordinates == crate::air::abi::Coordinates::Pixel,
         offset,
-        raw: false,
     })
 }
 
@@ -403,51 +329,26 @@ fn i32_value(fb: &mut FunctionBuilder<'_>, t: &Tys, x: i32) -> BResult<SValue> {
     value(fb, c)
 }
 
-/// Whether bit `bit` of the specialization `spec` is set: `0 < (spec & bit)`, computed in the
-/// function, since a function reads the bound treatment's word as data
-/// (`PushField::BicubicTexels`).
-pub(super) fn flag(
-    fb: &mut FunctionBuilder<'_>,
-    t: &Tys,
-    spec: ConstId,
-    bit: u32,
-) -> BResult<SValue> {
-    let v = value(fb, spec)?;
-    Bits::Value(v).test(fb, t, bit)
-}
-
-/// A texture slot's format bits as an emulation reads them: the slot's specialization constant, or,
-/// in the shared emulation of a switch-at-use (SEMANTICS 1012), the bits of the candidate its
-/// handle names, which the switch's arms yield.
+/// A texture slot's format bits as an emulation reads them: the slot's pushed field
+/// (`PushField::BicubicTexels`), or, in the shared emulation of a switch-at-use (SEMANTICS 1012),
+/// the bits of the candidate its handle names, which the switch's arms yield.
 #[derive(Clone, Copy)]
-pub(super) enum Bits {
-    Spec(ConstId),
-    Value(SValue),
-}
+pub(super) struct Bits(pub(super) SValue);
 
 impl Bits {
     /// The bits as a `u32` value.
-    pub(super) fn value(self, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
-        match self {
-            Bits::Spec(c) => value(fb, c),
-            Bits::Value(v) => Ok(v),
-        }
+    pub(super) fn value(self) -> SValue {
+        self.0
     }
 
-    /// Whether any bit of `bit` is set: a specialization constant's [`flag`], or the test of the
-    /// value in the function.
+    /// Whether any bit of `bit` is set: `0 < (bits & bit)`, tested in the function.
     pub(super) fn test(self, fb: &mut FunctionBuilder<'_>, t: &Tys, bit: u32) -> BResult<SValue> {
-        match self {
-            Bits::Spec(c) => flag(fb, t, c, bit),
-            Bits::Value(v) => {
-                let mask = scalar(fb, t.u32_, u64::from(bit))?;
-                let mask = value(fb, mask)?;
-                let zero = scalar(fb, t.u32_, 0)?;
-                let zero = value(fb, zero)?;
-                let and = fb.binary(BinOp::BitwiseAnd, v, mask)?;
-                fb.binary(BinOp::ULessThan, zero, and)
-            }
-        }
+        let mask = scalar(fb, t.u32_, u64::from(bit))?;
+        let mask = value(fb, mask)?;
+        let zero = scalar(fb, t.u32_, 0)?;
+        let zero = value(fb, zero)?;
+        let and = fb.binary(BinOp::BitwiseAnd, self.0, mask)?;
+        fb.binary(BinOp::ULessThan, zero, and)
     }
 }
 
@@ -791,7 +692,7 @@ fn word_border_texel(
         SamplerWord::BORDER_SHIFT,
         SamplerWord::BORDER >> SamplerWord::BORDER_SHIFT,
     )?;
-    let all = bits.value(fb)?;
+    let all = bits.value();
     let low = scalar(fb, t.u32_, 1)?;
     let low = value(fb, low)?;
     let one = f32_value(fb, t, 1.0)?;
@@ -982,7 +883,7 @@ impl Texels<'_> {
             }
             Texels::Extended(tex) => {
                 for site in sites {
-                    let v = super::extended::texel(cx, fb, fp, tex, site.as_ref(), false)?;
+                    let v = super::extended::texel(fb, fp, tex, site.as_ref(), false)?;
                     out.push(post(cx, fb, v)?);
                 }
             }
@@ -1254,26 +1155,17 @@ pub(super) fn word_field(
     fb.binary(BinOp::BitwiseAnd, f, m)
 }
 
-/// The bound format's treatment of texture slot `texture` under the bicubic filter: the slot's
-/// `BicubicTexels` specialization, or under the identity domains its push field, which the
-/// consumer writes from the bound texture, read in the open block.
+/// The bound format's treatment of texture slot `texture` under the bicubic filter: its push
+/// field, which the consumer writes from the bound texture, read in the open block.
 pub(super) fn format_bits(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     texture: u32,
 ) -> BResult<Bits> {
-    if let Some(&spec) = cx.decl.families.sampler.bicubic.get(&texture) {
-        return Ok(Bits::Spec(spec));
-    }
-    if !cx.plan.families.access.identity {
-        return Err(cx.fail(format!(
-            "texture slot {texture} has no bicubic specialization"
-        )));
-    }
     let Some(slot) = cx.plan.families.texture.slots.get(&texture) else {
         return Err(cx.fail(format!("texture slot {texture} is not planned")));
     };
-    Ok(Bits::Value(
+    Ok(Bits(
         cx.push_field(fb, PushField::BicubicTexels(slot.slot))?,
     ))
 }
@@ -1318,7 +1210,7 @@ pub(super) fn emit_shared(
     let t = Tys::new(fb)?;
     let span = b.span();
     let taps = b.taps(span);
-    let bits = Bits::Value(bits);
+    let bits = Bits(bits);
     let fp = footprint_on(cx, fb, &t, s, (size, image), bits, &taps)?;
     let x = filter(cx, fb, (&t, &fp, size), b, bits, Texels::Candidates(c))?;
     narrowed(fb, x, half)
@@ -1391,15 +1283,8 @@ pub(super) fn filter(
     };
     let kx = *kx;
     let vertical = axes.next().map(|(k, row)| (*k, row));
-    // A raw sample's taps are the device's decode of their codes.
-    let post = |_: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, v: SValue| {
-        if b.raw {
-            crate::lower::texture::srgb_raw_tap(fb, v)
-        } else {
-            Ok(v)
-        }
-    };
-    let flags = bits.value(fb)?;
+    let post = |_: &mut EmitCx<'_>, _: &mut FunctionBuilder<'_>, v: SValue| Ok(v);
+    let flags = bits.value();
     let call = |fb: &mut FunctionBuilder<'_>, f, args: &[SValue]| -> BResult<SValue> {
         fb.call(f, args)?.ok_or_else(missing_routine)
     };

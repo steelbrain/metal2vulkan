@@ -6,7 +6,7 @@
 //! states it and its encoding keeps it. `llvm-as` assembles the module; without it the test skips
 //! visibly.
 
-use crate::device::{Device, DevicePolicy};
+use crate::device::Device;
 use crate::library::CompiledFunction;
 use crate::pipeline::testing::{
     compile, description, link_and_validate, llvm_assemble, AssembleError, Scratch,
@@ -141,11 +141,7 @@ fn a_kernel_is_inert_where_it_loops_nowhere_and_writes_only_its_threadgroups_mem
         return;
     };
     for stem in PROFILES {
-        let device = Device::from_queries(
-            description(stem).expect("description"),
-            DevicePolicy::RESIDENT_TABLES,
-        )
-        .expect("device");
+        let device = Device::from_queries(description(stem).expect("description")).expect("device");
         let p = device.profile();
         for (entry, inert) in KERNELS {
             let what = format!("{entry} on {stem}");

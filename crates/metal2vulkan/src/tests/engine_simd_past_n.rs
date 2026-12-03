@@ -27,7 +27,7 @@
 use std::collections::BTreeMap;
 
 use crate::device::subgroup::Tier;
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
@@ -210,10 +210,11 @@ fn run_all(
         assert!(matches!(f.loc, PushLoc::Push { .. }), "{f:?}");
         // Single-region dispatch: the region is not read. Zero residuals.
         assert!(
-            matches!(
-                f.field,
-                PushField::SlotBindOffset(_) | PushField::DispatchRegion
-            ),
+            super::identity_harness::fills(f.field)
+                || matches!(
+                    f.field,
+                    PushField::SlotBindOffset(_) | PushField::DispatchRegion
+                ),
             "unexpected push field {f:?}"
         );
     }
@@ -235,6 +236,7 @@ fn run_all(
         push,
         spec,
     };
+    let res = super::identity_harness::bind_plan(plan, res, &BTreeMap::new());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -316,7 +318,7 @@ const SIZES: [u32; 6] = [6, 8, 16, 32, 42, 48];
 #[test]
 fn the_emulated_tier_reads_the_active_lanes_of_a_partial_simdgroup() {
     for stem in PROFILES {
-        let p: DeviceProfile = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p: DeviceProfile = profile(stem).expect("profile");
         check_on(stem, &SIZES, &WIDTHS, &|bc, entry| {
             let (a, plan, m) =
                 compile_kept(bc, entry, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));
@@ -329,7 +331,7 @@ fn the_emulated_tier_reads_the_active_lanes_of_a_partial_simdgroup() {
 
 #[test]
 fn the_emulated_variant_reads_the_active_lanes_of_a_partial_simdgroup() {
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let mut inputs = LoweringInputs::new();
     inputs.emulated_simdgroups = true;
     check_on("moltenvk-m3 variant", &SIZES, &WIDTHS, &|bc, entry| {
@@ -346,7 +348,7 @@ fn the_emulated_variant_reads_the_active_lanes_of_a_partial_simdgroup() {
 
 #[test]
 fn the_direct_tier_gives_the_whole_simdgroup_control() {
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     check_on("moltenvk-m3", &[32], &[SubgroupSize::W32], &|bc, entry| {
         let (a, plan, m) = compile_kept(bc, entry, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));

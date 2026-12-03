@@ -5,17 +5,17 @@ use super::*;
 use crate::case::ScalarType;
 use crate::check::admission::NotSupported;
 use crate::requirement::ToolingRequirement;
-use metal2vulkan::device::{Device, DeviceDescription, DevicePolicy};
+use metal2vulkan::device::{Device, DeviceDescription};
 use metal2vulkan::metal::DataType;
 use metal2vulkan::pipeline::PrecisionNote;
 
 mod argument_buffer_members;
 
-fn device(stem: &str, policy: DevicePolicy) -> Device {
+fn device(stem: &str) -> Device {
     let path = crate::engine::profiles_dir().join(format!("{stem}.json"));
     let text = std::fs::read_to_string(path).unwrap();
     let description = DeviceDescription::from_khronos_json(&text, None).unwrap();
-    Device::from_queries(description, policy).unwrap()
+    Device::from_queries(description).unwrap()
 }
 
 /// A noted verdict is a noted difference unless the C3 reviewed list holds its case under an
@@ -923,8 +923,8 @@ fn texture_arrays_bind_each_element_at_its_slot() {
 
 #[test]
 fn identity_is_per_profile_and_per_engine_slot() {
-    let a = engine_fingerprint(device("lavapipe", DevicePolicy::RESIDENT_TABLES).profile());
-    let b = engine_fingerprint(device("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).profile());
+    let a = engine_fingerprint(device("lavapipe").profile());
+    let b = engine_fingerprint(device("moltenvk-m3").profile());
     assert_ne!(a, b);
     assert_eq!(a.len(), 64);
     assert_eq!(

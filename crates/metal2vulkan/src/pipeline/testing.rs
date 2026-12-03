@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use crate::budget::{Budget, Meter, SPIRV_WORDS};
 use crate::device::profile::DeviceProfile;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::Error;
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::lower::select::LowerInputs;
@@ -75,6 +75,12 @@ pub fn description(stem: &str) -> Result<DeviceDescription, String> {
     DeviceDescription::from_khronos_json(&text, None).map_err(|e| format!("{stem}: {e}"))
 }
 
+/// The device of committed profile `stem` ([`description`]).
+pub fn device(stem: &str) -> Device {
+    let desc = description(stem).unwrap_or_else(|e| panic!("{e}"));
+    Device::from_queries(desc).unwrap_or_else(|e| panic!("{stem}: {e}"))
+}
+
 /// The description of committed profile `stem` as a context at Vulkan 1.2, the runtime's instance
 /// version, reads the device (`DeviceDescription::query`'s rule), with
 /// `VK_KHR_format_feature_flags2` left out of what it enabled unless `flags2`: the version is the
@@ -102,86 +108,34 @@ pub fn description_at_1_2(stem: &str, flags2: bool) -> Result<DeviceDescription,
     Ok(desc)
 }
 
-/// Committed profile `stem` (`validation/profiles/<stem>.json`) derived under `policy`.
-pub fn profile(stem: &str, policy: DevicePolicy) -> Result<DeviceProfile, String> {
-    let dev =
-        Device::from_queries(description(stem)?, policy).map_err(|e| format!("{stem}: {e}"))?;
+/// Committed profile `stem` (`validation/profiles/<stem>.json`).
+pub fn profile(stem: &str) -> Result<DeviceProfile, String> {
+    let dev = Device::from_queries(description(stem)?).map_err(|e| format!("{stem}: {e}"))?;
     Ok(dev.profile().clone())
 }
 
-/// Committed profile `stem` derived under `policy` without `features`. Without a feature the
+/// Committed profile `stem` without `features`. Without a feature the
 /// runtime's floor requires (`runtime-floor` states each), the device is below that floor: a test
 /// of a form only such a device takes builds it so.
 pub fn profile_without(
     stem: &str,
     features: &[crate::device::requirements::VkFeature],
-    policy: DevicePolicy,
 ) -> Result<DeviceProfile, String> {
     let mut desc = description(stem)?;
     for feature in features {
         desc.features.remove(feature);
     }
-    let dev = Device::from_queries(desc, policy).map_err(|e| format!("{stem}: {e}"))?;
+    let dev = Device::from_queries(desc).map_err(|e| format!("{stem}: {e}"))?;
     Ok(dev.profile().clone())
 }
 
-/// The name a test's messages give [`device_f`]'s device.
-pub const PROFILE_F: &str = "runtime-floor without bufferDeviceAddress";
-
-/// `runtime-floor` without `bufferDeviceAddress`: a device below the runtime's floor whose buffers
-/// take the floor form (`BufferAccess::Floor`, Profile F), which no committed profile takes. A
-/// test of that form builds it so.
-pub fn description_f() -> Result<DeviceDescription, String> {
-    let mut desc = description("runtime-floor")?;
-    desc.features
-        .remove(&crate::device::requirements::VkFeature::BufferDeviceAddress);
-    Ok(desc)
-}
-
-/// [`description_f`]'s device, derived under `policy`.
-pub fn device_f(policy: DevicePolicy) -> Result<Device, String> {
-    Device::from_queries(description_f()?, policy).map_err(|e| format!("{PROFILE_F}: {e}"))
-}
-
-/// Committed profile `stem` derived under `policy`, with `storage` storage buffers a stage
+/// Committed profile `stem` with `storage` storage buffers a stage
 /// (`maxPerStageDescriptorStorageBuffers`).
-pub fn profile_with_storage_buffers(
-    stem: &str,
-    policy: DevicePolicy,
-    storage: u32,
-) -> Result<DeviceProfile, String> {
+pub fn profile_with_storage_buffers(stem: &str, storage: u32) -> Result<DeviceProfile, String> {
     let mut desc = description(stem)?;
     desc.limits.max_per_stage_descriptor_storage_buffers = storage;
-    let dev = Device::from_queries(desc, policy).map_err(|e| format!("{stem}: {e}"))?;
+    let dev = Device::from_queries(desc).map_err(|e| format!("{stem}: {e}"))?;
     Ok(dev.profile().clone())
-}
-
-/// The name [`formatless_floor`]'s profile goes by in a test's messages.
-pub const FORMATLESS_FLOOR: &str = "Profile F+formatless";
-
-/// [`description_f`]'s device derived under `policy` with `shaderStorageImageReadWithoutFormat`,
-/// the optional feature that, beside the floor's `shaderStorageImageWriteWithoutFormat`, lets a
-/// shader access a storage image without its format: Profile F beside a device that leaves a
-/// storage texture's format to the bound view.
-pub fn formatless_floor(policy: DevicePolicy) -> Result<DeviceProfile, String> {
-    use crate::device::requirements::VkFeature;
-    let mut desc = description_f()?;
-    desc.features.extend([
-        VkFeature::ShaderStorageImageReadWithoutFormat,
-        VkFeature::ShaderStorageImageWriteWithoutFormat,
-    ]);
-    let dev = Device::from_queries(desc, policy).map_err(|e| format!("{FORMATLESS_FLOOR}: {e}"))?;
-    Ok(dev.profile().clone())
-}
-
-/// The storage-buffer descriptors the stage of `a` declares.
-pub fn storage_buffers(a: &FunctionArtifact) -> u32 {
-    a.interface
-        .descriptors
-        .iter()
-        .filter(|d| d.ty == crate::vk::DescriptorType::STORAGE_BUFFER)
-        .map(|d| d.count)
-        .sum()
 }
 
 /// Whether artifact `a` leaves a NaN's bits to the device, which the interpreter does not model:
@@ -189,6 +143,20 @@ pub fn storage_buffers(a: &FunctionArtifact) -> u32 {
 pub fn device_nan_bits(a: &FunctionArtifact) -> bool {
     a.precision
         .contains(&crate::pipeline::artifact::PrecisionNote::NativeNanEncoding)
+}
+
+/// The colors the fragment stage of `pipe` fetches: the attachments whose element it pushes
+/// (`PushField::FetchedColor`), in push order.
+pub fn fetched_colors(pipe: &crate::pipeline::artifact::RenderPipeline) -> Vec<u32> {
+    use crate::pipeline::sym::{PushField, Stage};
+    (pipe.interface.push.iter())
+        .filter(|p| p.stage == Stage::Fragment)
+        .flat_map(|p| p.fields.iter().map(|f| f.field))
+        .filter_map(|f| match f {
+            PushField::FetchedColor { color, .. } => Some(color),
+            _ => None,
+        })
+        .collect()
 }
 
 /// A fresh per-attempt meter with the standard caps and no deadline.
@@ -323,8 +291,7 @@ pub fn typed_module(
     typed_module_with(bitcode, entry, p, &LowerInputs::new())
 }
 
-/// [`typed_module`] under lowering inputs `inputs` (a vertex fetch projection, a
-/// `BufferRangeLimit` variant).
+/// [`typed_module`] under lowering inputs `inputs` (a vertex fetch projection, say).
 pub fn typed_module_with(
     bitcode: &[u8],
     entry: &str,
@@ -1044,48 +1011,6 @@ pub fn moltenvk_msl_compile(words: &[u32]) -> Result<(), AssembleError> {
         .collect::<Vec<_>>();
     compile.extend([msl.as_os_str(), "-o".as_ref(), air.as_os_str()]);
     msl_tool("xcrun", &compile)
-}
-
-/// How a compiled stage reaches the command buffer's `ExecutionStatus` buffer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StatusReach {
-    /// It does not.
-    None,
-    /// By the device address in its push field (`PushField::ExecutionStatusAddress`).
-    Address,
-    /// Through its storage-buffer binding (`SyntheticBinding::ExecutionStatus`).
-    Binding,
-}
-
-/// How the stage of `a` reaches the `ExecutionStatus` buffer: by address or through its binding,
-/// never both (a stage with both panics).
-pub fn status_reach(a: &FunctionArtifact) -> StatusReach {
-    use crate::pipeline::sym::{PushField, ResourceKind, SyntheticBinding};
-    let address = a
-        .interface
-        .push
-        .fields
-        .iter()
-        .any(|f| f.field == PushField::ExecutionStatusAddress);
-    let binding = a.interface.descriptors.iter().any(|d| {
-        d.slot.kind == ResourceKind::Synthetic(SyntheticBinding::ExecutionStatus)
-            && d.ty == crate::vk::DescriptorType::STORAGE_BUFFER
-    });
-    match (address, binding) {
-        (false, false) => StatusReach::None,
-        (true, false) => StatusReach::Address,
-        (false, true) => StatusReach::Binding,
-        (true, true) => panic!("a stage reaches its status by address and through a binding"),
-    }
-}
-
-/// The reach of the `ExecutionStatus` buffer a stage that writes it has on `p`: by address where
-/// `p` addresses buffers, else through its binding.
-pub fn status_reach_on(p: &DeviceProfile) -> StatusReach {
-    match p.fields().buffer_access {
-        crate::device::profile::BufferAccess::Addressed => StatusReach::Address,
-        crate::device::profile::BufferAccess::Floor => StatusReach::Binding,
-    }
 }
 
 mod tests;

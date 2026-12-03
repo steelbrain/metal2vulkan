@@ -884,19 +884,14 @@ mod tests {
         replay_specialized(bitcode, entry, constants, &profile, None, None).attempt
     }
 
-    /// `description`'s profile under the resident-table domains: the inputs the binder supplies (a
-    /// storage texture's format, a tile function's member formats) are theirs, and the identity
-    /// domains refuse what needs them.
-    fn resident_tables(
+    /// `description`'s profile (`Device::from_queries`).
+    fn profile_of(
         description: metal2vulkan::device::DeviceDescription,
     ) -> metal2vulkan::device::DeviceProfile {
-        metal2vulkan::device::Device::from_queries(
-            description,
-            metal2vulkan::device::DevicePolicy::RESIDENT_TABLES,
-        )
-        .unwrap()
-        .profile()
-        .clone()
+        metal2vulkan::device::Device::from_queries(description)
+            .unwrap()
+            .profile()
+            .clone()
     }
 
     fn row_plan(bitcode: &[u8], entry: &str) -> RowPlan {
@@ -976,14 +971,15 @@ mod tests {
         assert_eq!(result.supplied, vec![Supplied::StageInputDescriptor]);
     }
 
-    /// A tile function is supplied each implicit imageblock member's format, under the
-    /// resident-table domains ([`resident_tables`]).
+    /// A tile function is supplied each implicit imageblock member's format, and its attempt is
+    /// refused, typed: the one form binds no resource through a descriptor beside a bound kernel's
+    /// storage views (`IdentityCause::Descriptor`).
     #[test]
     fn a_tile_function_is_supplied_its_members_formats() {
         let Some(bitcode) = bitcode(engine_dir().join("k10ts_tile_order.ll")) else {
             return;
         };
-        let profile = resident_tables(crate::engine::load_description("moltenvk-m3").unwrap());
+        let profile = profile_of(crate::engine::load_description("moltenvk-m3").unwrap());
         let result = replay_specialized(
             &bitcode,
             "k10ts_tile_order",
@@ -1000,7 +996,14 @@ mod tests {
             }],
             "{result:?}"
         );
-        assert_eq!(result.attempt.outcome, Outcome::Translated, "{result:?}");
+        assert_eq!(
+            result.attempt.detail.as_deref(),
+            Some(
+                "unsupported: IdentityDomains (a resource bound through a descriptor): \
+                 Descriptor; needs NotImplemented"
+            ),
+            "{result:?}"
+        );
     }
 
     /// Every derived input crosses the worker boundary and the index as JSON unchanged.
@@ -1071,10 +1074,11 @@ mod tests {
     }
 
     /// A storage texture on a profile without formatless storage access (`runtime-floor` without
-    /// `shaderStorageImageWriteWithoutFormat`, below the runtime's floor) is supplied the widest
-    /// format of its texel class, under the resident-table domains ([`resident_tables`]).
+    /// `shaderStorageImageWriteWithoutFormat`, below the runtime's floor) is supplied no format:
+    /// the one form holds formatless storage images alone, and the attempt is refused, typed
+    /// (`IdentityCause::StorageTextureFormat`).
     #[test]
-    fn a_storage_texture_is_supplied_the_widest_format_of_its_class() {
+    fn a_storage_texture_below_the_floor_is_refused_its_format() {
         let Some(bitcode) =
             bitcode(fixtures_dir().join("kernel_write_one_dimensional_textures.ll"))
         else {
@@ -1084,7 +1088,7 @@ mod tests {
         assert!(description
             .features
             .remove(&metal2vulkan::device::VkFeature::ShaderStorageImageWriteWithoutFormat));
-        let profile = resident_tables(description);
+        let profile = profile_of(description);
         let result = replay_specialized(
             &bitcode,
             "kernel_write_one_dimensional_textures",
@@ -1094,16 +1098,10 @@ mod tests {
             None,
         )
         .attempt;
-        assert!(
-            result
-                .supplied
-                .iter()
-                .any(|s| matches!(s, Supplied::StorageTextureFormat { .. })),
-            "{result:?}"
-        );
-        assert_ne!(
-            result.attempt.outcome.key(),
-            "StorageTextureFormat",
+        assert!(result.supplied.is_empty(), "{result:?}");
+        assert_eq!(
+            result.attempt.detail.as_deref(),
+            Some("unsupported: IdentityDomains: StorageTextureFormat; needs NotImplemented"),
             "{result:?}"
         );
     }

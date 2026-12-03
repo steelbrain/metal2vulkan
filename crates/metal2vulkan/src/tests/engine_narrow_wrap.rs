@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 
 use crate::air::ir::BinOp;
-use crate::device::{Device, DevicePolicy, DeviceProfile};
+use crate::device::{Device, DeviceProfile};
 use crate::lower::arith::ArithStrategy;
 use crate::lower::select::Plan;
 use crate::lower::strategy::Strategy;
@@ -226,7 +226,7 @@ fn bitcode() -> Option<Vec<u8>> {
 /// `Device::from_queries`' profile of committed description `stem`.
 fn queried(stem: &str) -> DeviceProfile {
     let desc = description(stem).expect("description");
-    let device = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device");
+    let device = Device::from_queries(desc).expect("device");
     device.profile().clone()
 }
 

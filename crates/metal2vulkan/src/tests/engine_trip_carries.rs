@@ -19,7 +19,6 @@ use std::collections::BTreeSet;
 use metal2vulkan_devtools::loop_kernels::{self, BOUNDS, NESTED_EXITS, TRIP_EXITS};
 
 use super::engine_divergent_barriers::{kernel, run_case, Case};
-use crate::device::DevicePolicy;
 use crate::pipeline::testing::{compile, link_and_validate, profile, typed_module};
 use crate::spirv::carry::dead_carries;
 use crate::spirv::interp::SubgroupSize;
@@ -64,7 +63,7 @@ fn a_value_no_later_trip_reads_is_ended_at_each_trips_top() {
             return;
         };
         for stem in PROFILES {
-            let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+            let p = profile(stem).expect("profile");
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{stem} {name}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {name}: {e}"));
             let (plan, m) =

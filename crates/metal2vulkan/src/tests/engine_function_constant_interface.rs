@@ -38,7 +38,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::budget::SPIRV_WORDS;
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::error::{DescriptorError, Error, RuntimeInput};
 use crate::library::{FunctionArtifact, FunctionConstantValue, FunctionConstantValues};
 use crate::metal::DataType;
@@ -52,8 +52,8 @@ use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::{IoRole, StageBuiltin};
 use crate::pipeline::sym::SlotClass;
 use crate::pipeline::testing::{
-    engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, meter, profile, status_reach,
-    AssembleError, Scratch, StatusReach,
+    engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, meter, profile, AssembleError,
+    Scratch,
 };
 use crate::spirv::testing::{check_words_valid, committed_profiles};
 
@@ -79,7 +79,7 @@ fn fixture() -> Option<Vec<u8>> {
 }
 
 fn prof(stem: &str) -> DeviceProfile {
-    profile(stem, DevicePolicy::RESIDENT_TABLES).expect("committed profile")
+    profile(stem).expect("committed profile")
 }
 
 /// `entry` compiled with the boolean constants `on` true and every other constant undefined.
@@ -271,12 +271,6 @@ fn absent_read(bc: &[u8], entry: &str, bools: &[(u32, bool)]) {
     for (stem, p) in committed_profiles().expect("profiles") {
         match compile_result(bc, entry, bools, &p) {
             Ok(a) => {
-                assert!(
-                    !a.facts.contains(&RuntimeFact::ExecutionStatus),
-                    "{stem}: {:?}",
-                    a.facts
-                );
-                assert_eq!(status_reach(&a), StatusReach::None, "{stem}: {entry}");
                 validate(&a, &p);
             }
             Err(Error::NeedsInput(_)) => {}
@@ -848,12 +842,6 @@ fn an_absent_read_takes_zero_and_marks_nothing() {
         for (stem, p) in committed_profiles().expect("profiles") {
             let a = compile_result(&bc, entry, &off, &p)
                 .unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
-            assert!(
-                !a.facts.contains(&RuntimeFact::ExecutionStatus),
-                "{stem} {entry}: {:?}",
-                a.facts
-            );
-            assert_eq!(status_reach(&a), StatusReach::None, "{stem} {entry}");
             assert_eq!(texture_slots(&a), Vec::<u32>::new(), "{stem} {entry}");
             validate(&a, &p);
         }

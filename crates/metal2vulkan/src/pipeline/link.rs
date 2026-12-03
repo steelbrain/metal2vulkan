@@ -12,20 +12,12 @@
 //!   sampler's, or a separate sampler's constexpr sampler is its binding's immutable sampler, made
 //!   for its use.
 //! - **The heap**. Set 1 exists exactly when some stage declares a heap array
-//!   (`ResourceKind::Heap`): one runtime array per heap class, numbered densely in class order and
-//!   shared by every stage that declares the class (its stage flags are theirs), `PARTIALLY_BOUND
-//!   | UPDATE_AFTER_BIND` in an `UPDATE_AFTER_BIND_POOL` set, and `UPDATE_UNUSED_WHILE_PENDING`
-//!   where the profile has `descriptorBindingUpdateUnusedWhilePending`
-//!   ([`heap_unused_while_pending`]), so one heap set can serve every command buffer. Every array has the pipeline's heap
-//!   capacity: the most elements the update-after-bind limits allow once set 0 is counted
-//!   (`maxDescriptorSetUpdateAfterBind*`, `maxPerStageDescriptorUpdateAfterBind*`,
-//!   `maxPerStageUpdateAfterBindResources`, each split evenly over the classes of its kind, with
-//!   a fragment stage's eight color attachments reserved), at most the handle table's reach
-//!   (`memory::handles::TABLE_CAPACITY`). The binder writes element 0 of each array with its
-//!   class's neutral and every resident texture at its own element. A texture buffer class's
-//!   array is a uniform texel buffer array (sampled) or a storage texel
-//!   buffer array (storage), which needs the type's update-after-bind feature and counts in the
-//!   sampled-image or the storage-image limits, as Vulkan counts texel buffers.
+//!   (`ResourceKind::Heap`): the same layout for every pipeline ([`identity_set`]), the sampled-
+//!   and storage-image arrays, the three sampler arrays and the two texel-buffer arrays, each
+//!   element the resource whose resource ID holds its index (`docs/RESOURCE-ID.md`), every class
+//!   a stage declares a variable of its descriptor type's binding, `PARTIALLY_BOUND |
+//!   UPDATE_AFTER_BIND | UPDATE_UNUSED_WHILE_PENDING` in an `UPDATE_AFTER_BIND_POOL` set, so one
+//!   heap set serves every command buffer.
 //! - **Specialization ids** are numbered densely in [`SpecKey`] order over the pipeline; a key two
 //!   stages declare gets one id.
 //! - **Locations** ([`varyings`]) from each stage's stage-IO contract: attributes densely by index,
@@ -36,7 +28,7 @@
 //!   a code change. Per-stage limits are `select`'s.
 //! - **Render state** ([`vertex`], [`graphics`]): `VertexInputState` and `GraphicsState` from the
 //!   descriptor, checked against the vertex stage's compiled fetch projection, with the fragment
-//!   stage's framebuffer fetch over input attachments, and the
+//!   stage's framebuffer fetch through pushed textures, and the
 //!   precision notes of the formats fixed-function vertex input converts for the vertex stage
 //!   (`vertex::fixed_function_notes`), which the module, shared by every such format, cannot
 //!   record, with the measured properties a conversion relies on in place of a note. A mesh
@@ -79,7 +71,7 @@ use crate::pipeline::layout::{
 };
 use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::sym::{
-    CombinedSampler, HandleClass, ResourceKind, ResourceSlot, SlotClass, SlotRef, SpecKey, Stage,
+    HandleClass, ResourceKind, ResourceSlot, SlotClass, SlotRef, SpecKey, Stage,
 };
 use crate::pipeline::sym::{Symbol, VaryingKey};
 use crate::pipeline::vertex::VertexInputState;
@@ -359,14 +351,7 @@ pub fn link(
         mesh::payload(&ifaces)?;
     }
     let mut table = LinkTable::default();
-    let synthesized: Vec<(ResourceSlot, vk::ShaderStageFlags)> = plan
-        .as_ref()
-        .map(tessellation::ControlPlan::slots)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|slot| (slot, vk::ShaderStageFlags::TESSELLATION_CONTROL))
-        .collect();
-    let mut layout = layout(&ifaces, &synthesized, &mut table, p)?;
+    let mut layout = layout(&ifaces, &mut table, p)?;
     count_variables(&mut layout, stages, &table);
     let control = match plan {
         Some(plan) => {
@@ -640,21 +625,10 @@ fn binding_source(slot: ResourceSlot) -> BindingSource {
     };
     match slot.kind {
         ResourceKind::Buffer => BindingSource::Buffer(metal(SlotClass::Buffer)),
-        ResourceKind::Texture => BindingSource::Texture(metal(SlotClass::Texture)),
-        ResourceKind::Sampler => BindingSource::Sampler(metal(SlotClass::Sampler)),
-        ResourceKind::Heap(class) => BindingSource::Heap(class),
+        ResourceKind::Heap(_) => BindingSource::IdentityArray,
         ResourceKind::Synthetic(binding) => BindingSource::Synthetic {
             stage: slot.stage,
             binding,
-        },
-        ResourceKind::InputAttachment(color) => BindingSource::InputAttachment(color),
-        ResourceKind::CombinedTextureSampler(sampler) => BindingSource::CombinedTextureSampler {
-            texture: metal(SlotClass::Texture),
-            sampler,
-        },
-        ResourceKind::HeapSampler(sampler) => BindingSource::HeapSampler {
-            stage: slot.stage,
-            sampler: CombinedSampler::from_heap_index(sampler, slot.index),
         },
         ResourceKind::AccelerationStructure(level) => BindingSource::AccelerationStructure {
             slot: metal(SlotClass::Buffer),
@@ -662,84 +636,7 @@ fn binding_source(slot: ResourceSlot) -> BindingSource {
         },
         ResourceKind::TileAttachment(color) => BindingSource::TileAttachment(color),
         ResourceKind::TileMap => BindingSource::TileMap(metal(SlotClass::Texture)),
-        ResourceKind::SeparateTexture(sampler) => {
-            // The use is above the texture slot in the index (`ResourceSlot::separate_texture`).
-            let (texture, sampler) = ResourceSlot::separate_texture_parts(sampler, slot.index);
-            BindingSource::SeparateTexture {
-                texture: SlotRef {
-                    stage: slot.stage,
-                    class: SlotClass::Texture,
-                    index: texture,
-                },
-                sampler,
-            }
-        }
-        ResourceKind::SeparateSampler(sampler) => BindingSource::SeparateSampler {
-            stage: slot.stage,
-            sampler: CombinedSampler::from_heap_index(sampler, slot.index),
-        },
-        ResourceKind::SamplerArray { compare, integer } => BindingSource::SamplerArray {
-            stage: slot.stage,
-            compare,
-            integer,
-        },
     }
-}
-
-/// The immutable samplers of constexpr sampler array `slot` (`ResourceKind::SamplerArray`),
-/// whose binding holds `count` of them: each element's constexpr sampler, as its stage's interface
-/// lists them, made for the kind's use. Empty for every other binding.
-fn immutable_samplers(
-    slot: ResourceSlot,
-    count: u32,
-    ifaces: &[&StageInterface],
-    p: &DeviceProfile,
-) -> Result<Vec<vk::SamplerDesc>, Error> {
-    let ResourceKind::SamplerArray { compare, integer } = slot.kind else {
-        return Ok(Vec::new());
-    };
-    let invariant = |detail: &str| {
-        Error::Internal(InternalError::new(
-            InternalKind::Invariant,
-            format!("sampler array {slot:?}: {detail}"),
-        ))
-    };
-    let array = ifaces
-        .iter()
-        .filter(|i| i.stage == slot.stage)
-        .flat_map(|i| &i.sampler_arrays)
-        .find(|a| a.slot == slot)
-        .ok_or_else(|| invariant("not in its stage's interface"))?;
-    if u32::try_from(array.samplers.len()).ok() != Some(count) {
-        return Err(invariant("its samplers do not fill its count"));
-    }
-    let use_ = crate::metal::sampler::SamplerUse::new(compare, integer);
-    array
-        .samplers
-        .iter()
-        .map(|s| match *s {
-            crate::pipeline::sym::SamplerRef::Constexpr(words) => {
-                crate::lower::sampler::constexpr_desc(words, use_, p)
-            }
-            crate::pipeline::sym::SamplerRef::Slot(_) => Err(invariant("a runtime sampler")),
-        })
-        .collect()
-}
-
-/// The immutable sampler of binding `slot`: a combined image sampler's, heap sampler's, or
-/// separate sampler's constexpr sampler, made for its use.
-fn immutable_sampler(
-    slot: ResourceSlot,
-    p: &DeviceProfile,
-) -> Result<Option<vk::SamplerDesc>, Error> {
-    let c = match slot.kind {
-        ResourceKind::CombinedTextureSampler(c) => c,
-        ResourceKind::HeapSampler(sampler) | ResourceKind::SeparateSampler(sampler) => {
-            CombinedSampler::from_heap_index(sampler, slot.index)
-        }
-        _ => return Ok(None),
-    };
-    c.constexpr_sampler(p)
 }
 
 /// Set each binding's `variables` (`DescriptorBinding::variables`): the most variables one of
@@ -821,22 +718,14 @@ struct HeapDecl {
 }
 
 /// Number every binding symbol densely in set 0 and every heap array in set 1, build the layout,
-/// and check the pipeline-wide limits. `synthesized` are the storage buffers the pipeline's
-/// synthesized stages read, with those stages: a tessellation pipeline's control-stage buffers.
+/// and check the pipeline-wide limits.
 fn layout(
     ifaces: &[&StageInterface],
-    synthesized: &[(ResourceSlot, vk::ShaderStageFlags)],
     table: &mut LinkTable,
     p: &DeviceProfile,
 ) -> Result<PipelineLayout, Error> {
     let mut decls: BTreeMap<ResourceSlot, (StageDescriptor, vk::ShaderStageFlags)> =
         BTreeMap::new();
-    // A tessellation pipeline's factor, patch index, and control-point index buffers are the
-    // control stage's.
-    for &(slot, stages) in synthesized {
-        let d = StageDescriptor::new(slot, vk::DescriptorType::STORAGE_BUFFER, 1);
-        decls.insert(d.slot, (d, stages));
-    }
     let mut heap: BTreeMap<HandleClass, HeapDecl> = BTreeMap::new();
     for i in ifaces {
         for d in &i.descriptors {
@@ -846,10 +735,7 @@ fn layout(
                     format!("{:?} declares a binding of {:?}", i.stage, d.slot.stage),
                 )));
             }
-            // A combined image sampler is exactly a `CombinedTextureSampler` symbol, which names
-            // its texture slot and its sampler.
-            let combined = matches!(d.slot.kind, ResourceKind::CombinedTextureSampler(_));
-            if combined != (d.ty == vk::DescriptorType::COMBINED_IMAGE_SAMPLER) {
+            if d.ty == vk::DescriptorType::COMBINED_IMAGE_SAMPLER {
                 return Err(Error::Internal(InternalError::new(
                     InternalKind::Invariant,
                     format!("binding {:?} declared as {:?}", d.slot, d.ty),
@@ -879,10 +765,7 @@ fn layout(
                 continue;
             }
             let stage = i.vk_stage().flags();
-            let shared = synthesized.iter().any(|(slot, _)| *slot == d.slot);
             match decls.get_mut(&d.slot) {
-                // A binding a synthesized stage reads too, of the same descriptor.
-                Some((known, stages)) if shared && known == d => *stages |= stage,
                 Some(_) => {
                     return Err(Error::Internal(InternalError::new(
                         InternalKind::Invariant,
@@ -906,14 +789,15 @@ fn layout(
             count: d.count,
             stages,
             source: binding_source(slot),
-            immutable_sampler: immutable_sampler(slot, p)?,
             flags: vk::DescriptorBindingFlags::empty(),
             variables: 0,
-            immutable_samplers: immutable_samplers(slot, d.count, ifaces, p)?,
         });
     }
     check_set_limits(&bindings, p)?;
-    let heap_set = heap_set(&heap, &bindings, ifaces, table, p)?;
+    let heap_set = match heap.is_empty() {
+        true => None,
+        false => Some(identity_set(&heap, table)?),
+    };
     let limits = &p.fields().limits;
     // One set, two with the heap: `maxBoundDescriptorSets` is at least 4 on every Vulkan device;
     // checked anyway.
@@ -955,83 +839,6 @@ fn layout(
         sets,
         push_constants,
     })
-}
-
-/// A fragment stage's color attachments count in `maxPerStageUpdateAfterBindResources` as in
-/// `maxPerStageResources`; link does not see them, so the heap reserves Metal's maximum.
-const RESERVED_COLOR_ATTACHMENTS: u64 = 8;
-
-/// Set 1, the heap (the module docs): one array per class of `heap`, numbered in class order,
-/// each of the pipeline's heap capacity. `set0` is set 0's bindings, which the update-after-bind
-/// limits count too.
-fn heap_set(
-    heap: &BTreeMap<HandleClass, HeapDecl>,
-    set0: &[DescriptorBinding],
-    ifaces: &[&StageInterface],
-    table: &mut LinkTable,
-    p: &DeviceProfile,
-) -> Result<Option<DescriptorSetLayout>, Error> {
-    if heap.is_empty() {
-        return Ok(None);
-    }
-    if crate::lower::access::identity(p) {
-        return identity_set(heap, table).map(Some);
-    }
-    // The layout's own features (the module states its indexing features); `select` refuses a
-    // function whose heap the profile cannot hold, so a miss here is a function compiled for
-    // another profile.
-    let mut missing = Vec::new();
-    // The feature a missing capability is refused as: the function tables' where only their array
-    // needs it, else the textures'.
-    let mut feature = Feature::DynamicCall;
-    for h in heap.values() {
-        if h.ty != vk::DescriptorType::STORAGE_BUFFER {
-            feature = Feature::ArgumentBufferTextures;
-        }
-        let Some(lacks) = heap_layout_lacks(p, h.ty) else {
-            return Err(Unsupported::not_implemented(Feature::ArgumentBufferTextures).into());
-        };
-        for f in lacks {
-            if !missing.contains(&Capability::Feature(f)) {
-                missing.push(Capability::Feature(f));
-            }
-        }
-    }
-    if !missing.is_empty() {
-        return Err(Unsupported::needs_any_of(feature, vec![missing]).into());
-    }
-    let capacity = heap_capacity(heap, set0, ifaces, p)?;
-    let mut flags =
-        vk::DescriptorBindingFlags::PARTIALLY_BOUND | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND;
-    // A device-wide heap writes an element (a texture made, or gone) while command buffers that
-    // read others are pending (`heap_unused_while_pending`).
-    if heap_unused_while_pending(p) {
-        flags |= vk::DescriptorBindingFlags::UPDATE_UNUSED_WHILE_PENDING;
-    }
-    let mut bindings = Vec::with_capacity(heap.len());
-    for (n, (class, h)) in heap.iter().enumerate() {
-        let binding = u32::try_from(n)
-            .map_err(|_| Error::from(crate::spirv::error::BuildError::IdSpaceExhausted))?;
-        for slot in &h.slots {
-            table.bindings.insert(*slot, (1, binding));
-        }
-        bindings.push(DescriptorBinding {
-            binding,
-            ty: h.ty,
-            count: capacity,
-            stages: h.stages,
-            source: BindingSource::Heap(*class),
-            immutable_sampler: None,
-            flags,
-            variables: 0,
-            immutable_samplers: Vec::new(),
-        });
-    }
-    Ok(Some(DescriptorSetLayout {
-        set: 1,
-        bindings,
-        flags: vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL,
-    }))
 }
 
 /// Each texture array of the identity domains' set 1, the sampled-image array (binding 0), the
@@ -1104,10 +911,8 @@ fn identity_set(
         count,
         stages: vk::ShaderStageFlags::ALL,
         source: BindingSource::IdentityArray,
-        immutable_sampler: None,
         flags,
         variables: 0,
-        immutable_samplers: Vec::new(),
     };
     Ok(DescriptorSetLayout {
         set: 1,
@@ -1213,93 +1018,7 @@ pub fn heap_unused_while_pending(p: &DeviceProfile) -> bool {
     p.fields().descriptors.update_unused_while_pending
 }
 
-/// The heap capacity: the most elements every heap array can have (the module docs), or the
-/// limit a heap of one element per array already breaches.
-fn heap_capacity(
-    heap: &BTreeMap<HandleClass, HeapDecl>,
-    set0: &[DescriptorBinding],
-    ifaces: &[&StageInterface],
-    p: &DeviceProfile,
-) -> Result<u32, Error> {
-    let l = &p.fields().limits;
-    // As Vulkan counts them ([`kind_counts`]): a uniform texel buffer array is sampled images, a
-    // storage texel buffer array storage images.
-    let kind = |ty: vk::DescriptorType| match ty {
-        vk::DescriptorType::SAMPLER => SAMPLERS,
-        vk::DescriptorType::STORAGE_IMAGE | vk::DescriptorType::STORAGE_TEXEL_BUFFER => IMAGES,
-        _ => SAMPLED,
-    };
-    let mut capacity = u64::from(crate::memory::handles::TABLE_CAPACITY);
-    // `limit` holds `used + arrays · capacity` ([`room`]).
-    let mut bound = |limit: VkLimit, available: u32, used: u64, arrays: u64| -> Result<(), Error> {
-        if arrays == 0 {
-            return Ok(());
-        }
-        let each = room(available, used, arrays);
-        if each == 0 {
-            return Err(limit_error(
-                limit,
-                used.saturating_add(arrays),
-                u64::from(available),
-            ));
-        }
-        capacity = capacity.min(each);
-        Ok(())
-    };
-    let all = kind_counts(set0.iter())?;
-    for k in HEAP_KINDS {
-        let [(set_limit, set_max), _] = heap_limits(l, k);
-        let arrays = heap.values().filter(|h| kind(h.ty) == k).count() as u64;
-        bound(set_limit, set_max, all[k], arrays)?;
-    }
-    for i in ifaces {
-        let flags = i.vk_stage().flags();
-        let own = kind_counts(set0.iter().filter(|b| b.stages.contains(flags)))?;
-        let in_stage = |h: &&HeapDecl| h.stages.contains(flags);
-        for k in HEAP_KINDS {
-            let [_, (stage_limit, stage_max)] = heap_limits(l, k);
-            let arrays = heap
-                .values()
-                .filter(in_stage)
-                .filter(|h| kind(h.ty) == k)
-                .count() as u64;
-            bound(stage_limit, stage_max, own[k], arrays)?;
-        }
-        let resources = own
-            .iter()
-            .enumerate()
-            .filter(|(k, _)| *k != SAMPLERS)
-            .map(|(_, n)| *n)
-            .sum::<u64>()
-            .saturating_add(if i.stage == Stage::Fragment {
-                RESERVED_COLOR_ATTACHMENTS
-            } else {
-                0
-            });
-        let arrays = heap
-            .values()
-            .filter(in_stage)
-            .filter(|h| kind(h.ty) != SAMPLERS)
-            .count() as u64;
-        bound(
-            VkLimit::MaxPerStageUpdateAfterBindResources,
-            l.max_per_stage_update_after_bind_resources,
-            resources,
-            arrays,
-        )?;
-    }
-    u32::try_from(capacity).map_err(|_| {
-        Error::Internal(InternalError::new(
-            InternalKind::Invariant,
-            "a heap capacity beyond u32",
-        ))
-    })
-}
-
-/// The kinds of heap arrays, in the order [`heap_capacity`] bounds them.
-const HEAP_KINDS: [usize; 3] = [SAMPLERS, SAMPLED, IMAGES];
-
-/// The update-after-bind limits on `l` of heap arrays of kind `k`, one of [`HEAP_KINDS`]: the
+/// The update-after-bind limits on `l` of heap arrays of kind `k`: the
 /// set's (`maxDescriptorSetUpdateAfterBind*`), then a stage's
 /// (`maxPerStageDescriptorUpdateAfterBind*`), each with its value.
 fn heap_limits(l: &crate::device::profile::Limits, k: usize) -> [(VkLimit, u32); 2] {
@@ -1360,16 +1079,15 @@ const UNIFORM: usize = 1;
 const STORAGE: usize = 2;
 const SAMPLED: usize = 3;
 const IMAGES: usize = 4;
-const INPUT: usize = 5;
 
 /// The descriptors of `bindings` per kind (samplers, uniform buffers, storage buffers, sampled
-/// images, storage images, input attachments), counted as Vulkan counts them: combined image
+/// images, storage images), counted as Vulkan counts them: combined image
 /// samplers count as samplers and sampled images, uniform texel buffers as sampled images,
 /// storage texel buffers as storage images.
 fn kind_counts<'a>(
     bindings: impl Iterator<Item = &'a DescriptorBinding>,
-) -> Result<[u64; 6], Error> {
-    let mut n = [0u64; 6];
+) -> Result<[u64; 5], Error> {
+    let mut n = [0u64; 5];
     for b in bindings {
         let c = u64::from(b.count);
         let kinds: &[usize] = match b.ty {
@@ -1387,7 +1105,6 @@ fn kind_counts<'a>(
             vk::DescriptorType::STORAGE_BUFFER | vk::DescriptorType::STORAGE_BUFFER_DYNAMIC => {
                 &[STORAGE]
             }
-            vk::DescriptorType::INPUT_ATTACHMENT => &[INPUT],
             // Counted by their own limits ([`check_set_limits`]), none of these.
             vk::DescriptorType::ACCELERATION_STRUCTURE_KHR => &[],
             other => {
@@ -1443,11 +1160,6 @@ fn check_set_limits(bindings: &[DescriptorBinding], p: &DeviceProfile) -> Result
             VkLimit::MaxDescriptorSetStorageImages,
             n[IMAGES],
             l.max_descriptor_set_storage_images,
-        ),
-        (
-            VkLimit::MaxDescriptorSetInputAttachments,
-            n[INPUT],
-            l.max_descriptor_set_input_attachments,
         ),
     ];
     match checks
@@ -1518,8 +1230,6 @@ fn pipeline_interface(ifaces: &[&StageInterface]) -> PipelineInterface {
                 out.threadgroup.push(*t);
             }
         }
-        out.needs_pointer_translation |= i.needs_pointer_translation;
-        out.needs_handle_translation |= i.needs_handle_translation;
         out.reaches_command_buffers |= i.reaches_command_buffers;
         out.command_writes = out.command_writes.union(i.command_writes);
         if i.writes_textures {

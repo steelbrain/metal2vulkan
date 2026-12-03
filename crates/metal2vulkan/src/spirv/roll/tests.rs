@@ -502,7 +502,7 @@ fn image_kernel() -> TypedModule {
     let images: Vec<GlobalId> = (0..2)
         .map(|i| {
             b.resource(
-                slot(ResourceKind::Texture, i),
+                slot(crate::spirv::testing::heap_image(), i),
                 StorageClass::UniformConstant,
                 ty,
             )
@@ -574,7 +574,15 @@ fn regions_writing_their_own_images_roll_through_a_switch() {
     assert_valid(m.clone(), &moltenvk());
     let images = || {
         (0..2)
-            .map(|i| Image::new(slot(ResourceKind::Texture, i), [2, 1, 1], 1, 1, 1))
+            .map(|i| {
+                Image::new(
+                    slot(crate::spirv::testing::heap_image(), i),
+                    [2, 1, 1],
+                    1,
+                    1,
+                    1,
+                )
+            })
             .collect::<Vec<_>>()
     };
     for seed in [0u32, 3, u32::MAX - 4] {
@@ -1156,7 +1164,7 @@ fn fetch_kernel(k: u32, how: Fetches) -> TypedModule {
     let images: Vec<GlobalId> = (0..k)
         .map(|i| {
             b.resource(
-                slot(ResourceKind::Texture, i),
+                slot(crate::spirv::testing::heap_image(), i),
                 StorageClass::UniformConstant,
                 ty,
             )
@@ -1243,7 +1251,13 @@ fn fetch_texel(i: u32, x: u32) -> u32 {
 fn fetch_images(n: u32) -> Vec<Image> {
     (0..n)
         .map(|i| {
-            let mut img = Image::new(slot(ResourceKind::Texture, i), [16, 1, 1], 1, 1, 1);
+            let mut img = Image::new(
+                slot(crate::spirv::testing::heap_image(), i),
+                [16, 1, 1],
+                1,
+                1,
+                1,
+            );
             for (x, t) in img.texels.iter_mut().enumerate() {
                 *t = [fetch_texel(i, x as u32), 7, 0, 1];
             }
@@ -1443,7 +1457,7 @@ fn sample_kernel(k: u32) -> TypedModule {
     let ty = sampled_image_ty(&mut b);
     let image = b
         .resource(
-            slot(ResourceKind::Texture, 0),
+            slot(crate::spirv::testing::heap_image(), 0),
             StorageClass::UniformConstant,
             ty,
         )
@@ -1451,7 +1465,7 @@ fn sample_kernel(k: u32) -> TypedModule {
     let sampler_ty = b.ty(Type::Sampler).expect("sampler type");
     let sampler = b
         .resource(
-            slot(ResourceKind::Sampler, 0),
+            slot(crate::spirv::testing::heap_sampler(), 0),
             StorageClass::UniformConstant,
             sampler_ty,
         )

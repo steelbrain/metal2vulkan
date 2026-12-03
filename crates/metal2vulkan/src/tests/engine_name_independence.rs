@@ -28,7 +28,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::Error;
 use crate::library::{FunctionStage, Library};
 use crate::pipeline::testing::{
@@ -216,8 +216,8 @@ fn devices() -> Vec<(&'static str, Device)> {
                 .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             let description = DeviceDescription::from_khronos_json(&text, None)
                 .unwrap_or_else(|e| panic!("{stem}: {e}"));
-            let device = Device::from_queries(description, DevicePolicy::RESIDENT_TABLES)
-                .unwrap_or_else(|e| panic!("{stem}: {e}"));
+            let device =
+                Device::from_queries(description).unwrap_or_else(|e| panic!("{stem}: {e}"));
             (stem, device)
         })
         .collect()

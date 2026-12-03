@@ -4,9 +4,10 @@
 //!   `discard::plan` (demote, predication, or a terminator, from the language version, forward
 //!   reachability, and the profile). A predicated site sets the `Private bool discarded` this
 //!   family declares, and [`emit_return`] kills a discarded invocation before `OpReturn`.
-//! - **Framebuffer fetch** (`[[color(n)]]` inputs): each color index is one input attachment
-//!   (`color`), read at every use. Compiled for a multisampled pipeline, it reads the invocation's
-//!   own sample at `SampleId`, which runs the function once per covered sample, as Metal does.
+//! - **Framebuffer fetch** (`[[color(n)]]` inputs): each color index is read through the element
+//!   of the sampled-texture array the consumer pushes for it (`color`), at every use. Compiled for
+//!   a multisampled pipeline, it reads the invocation's own sample at `SampleId`, which runs the
+//!   function once per covered sample, as Metal does.
 //! - **Raster order groups** (`rog`): a function that names a group runs its body as a function
 //!   called from `main` between `Begin/EndInvocationInterlockEXT` ([`wrap_entry`], the
 //!   entry-wrapper hook of `lower::emit`); inside it a discard only records `discarded`, and `main`
@@ -289,8 +290,6 @@ pub struct Declared {
     /// The `HelperInvocation` input the whole-quad exits and helper queries where no discard
     /// demotes read.
     pub helper: Option<GlobalId>,
-    /// The input attachment of each color index read.
-    pub attachments: BTreeMap<u32, GlobalId>,
     /// The `Private u32` holding the sample of the loop's pass over the covered samples.
     pub loop_sample: Option<GlobalId>,
     /// The `Private u32` copy of the `SampleMask` input's word, which the entry stores before it
@@ -298,8 +297,8 @@ pub struct Declared {
     pub coverage_copy: Option<GlobalId>,
 }
 
-/// Declare the fragment family's module-scope objects and modes: the discard predicate, the
-/// input attachments, and the interlock mode of a function in a raster order group.
+/// Declare the fragment family's module-scope objects and modes: the discard predicate and the
+/// interlock mode of a function in a raster order group.
 pub fn declare(
     mb: &mut ModuleBuilder,
     plan: &Plan,
@@ -322,12 +321,6 @@ pub fn declare(
         let bool_ = mb.ty(SType::Bool)?;
         d.helper = Some(mb.builtin(crate::spv::BuiltIn::HelperInvocation, IoDir::Input, bool_)?);
     }
-    d.attachments = color::declare(
-        mb,
-        &fp.colors,
-        fp.fetch_sample.is_some(),
-        &fp.texture_fetches,
-    )?;
     d.loop_sample = coverage::declare(mb, plan)?;
     if wraps_body(fp) && sample_mask_input(plan).is_some() {
         let u32_ = mb.ty(SType::Int {

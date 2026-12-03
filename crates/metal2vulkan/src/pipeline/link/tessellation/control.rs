@@ -38,21 +38,20 @@
 //! **The patch index**. Metal's patch index (`[[patch_id]]`, the element of the patch's control
 //! points and per-patch attributes) is the patch's position, or, for a draw with a patch index
 //! buffer, the `uint` at the position in that buffer (`patchIndexBuffer[patchStart + i]`), while
-//! the factors stay at the position (Metal probes on an M4). The control stage reads that word from
-//! the patch index buffer (`SyntheticBinding::PatchIndices`, bound from an aligned base below its
-//! offset, a multiple of 4, as the factor buffer is) where the pushed `PatchIndexBound` is nonzero;
-//! a word outside the bound range reads 0. Metal's validation stops a direct draw there; without
-//! it, Metal drew patch 0 there (probes 14b, 14d).
+//! the factors stay at the position (Metal probes on an M4). The control stage reads that word at
+//! the pushed `PatchIndexAddress` (the patch index buffer's address plus the draw's offset) plus
+//! `4 · position`, unchecked, where that address is not 0 (a draw without a patch index buffer,
+//! whose patch index is the position). Metal's validation stops a direct draw whose word lies past
+//! the buffer; without it, Metal drew patch 0 there (probes 14b, 14d).
 //!
 //! **Control points**. Control point `k` of the patch whose index is `p` is element `p · N + k` of
 //! its `PerPatchControlPoint` vertex buffers (wrapping `u32`), or, for a pipeline with a
 //! control-point index type (`tessellationControlPointIndexType` `UInt16` or `UInt32`), the index
-//! at that position in the draw's control-point index buffer
-//! (`SyntheticBinding::ControlPointIndices`, bound from an aligned base below its offset, a
-//! multiple of the index size; the pushed `ControlPointIndexOffset` is the residual): Metal probes
-//! on an M4, with and without a patch index buffer, direct and indirect. The control stage hands
-//! each element to the evaluation stage, which fetches the control point's attributes there
-//! (`lower::tessellation`). An index outside the bound range reads 0. Metal's validation stops a
+//! at that position in the draw's control-point index buffer: the `ushort` or `uint` at the pushed
+//! `ControlPointIndexAddress` plus `(p · N + k) · size`, unchecked, a `ushort` from the word that
+//! holds it (Metal probes on an M4, with and without a patch index buffer, direct and indirect).
+//! The control stage hands each element to the evaluation stage, which fetches the control point's
+//! attributes there (`lower::tessellation`). Metal's validation stops a
 //! direct draw whose `(patchStart + patchCount) · N` indices pass the buffer; a patch index
 //! buffer's patch indices are not checked against it, and an indirect draw is not checked (probe
 //! 14e).
@@ -60,17 +59,18 @@
 //! **Factors.** A patch's `MTLTriangleTessellationFactorsHalf` (three edge factors and an inside
 //! one, 8 bytes) or `MTLQuadTessellationFactorsHalf` (four and two, 12 bytes) sits at byte
 //! `offset + position · size` (per-patch step functions) `+ instance · instanceStride`
-//! (per-instance ones) of the factor buffer (`MTLTessellationFactorStepFunction`). Metal's
-//! validation requires the offset and the instance stride to be multiples of 4, but plain Metal
-//! reads an offset of 2 at that byte (Metal probe case `factor_offset_2` on an M4), so the stage
-//! reads the `half`s from an even byte: the words from the one that holds it, each holding two
-//! `half`s, low half first, the first `half` that word's high one where the address is 2 past a
-//! multiple of 4. The binder refuses an odd offset or stride. The descriptor binds the buffer from
-//! an aligned base below the bind offset, as a buffer slot's: the address adds the pushed residual.
-//! A word outside the bound range reads 0 (contained), which culls. Edge `k` is Vulkan's outer
-//! level `k` and inside factor `k` its inner level `k` (Metal's edge 0 is the edge `u = 0`, 1 `v =
-//! 0`, 2 `u = 1` or `w = 0`, 3 `v = 1`, as Vulkan's outer levels; SPIRV-Cross maps them lane for
-//! lane too). Then, as Metal states:
+//! (per-instance ones) of the factor buffer (`MTLTessellationFactorStepFunction`). The stage reads
+//! them through the pushed `PushField::TessellationFactorAddress` (the factor buffer's address plus
+//! the encoder's offset, a `u64`). Metal's validation requires the offset and the instance stride
+//! to be multiples of 4, but plain Metal reads an offset of 2 at that byte (Metal probe case
+//! `factor_offset_2` on an M4), so the stage reads the `half`s from an even byte: the words from
+//! the one that holds it to the one that holds the last factor's byte, each holding two `half`s,
+//! low half first, the first `half` that word's high one where the address is 2 past a multiple of
+//! 4. The binder refuses an odd offset or stride. Nothing contains the read: as Metal's own, a
+//! read past the buffer reads whatever memory is there. Edge `k` is Vulkan's outer
+//! level `k` and inside factor `k` its inner level `k` (Metal's edge 0 is the edge `u = 0`, 1
+//! `v = 0`, 2 `u = 1` or `w = 0`, 3 `v = 1`, as Vulkan's outer levels; SPIRV-Cross maps them lane
+//! for lane too). Then, as Metal states:
 //!
 //! 1. an edge factor that is negative, zero, or NaN culls the patch: every outer level is written
 //!    0, and Vulkan discards a patch with an outer level at or below zero;
@@ -111,23 +111,12 @@
 //! (NaN, zero, negative) or upper end (`+∞`). The pushed scale is a positive `half` or 2^32, so
 //! the scaled product lies in `[2^-48, 2^48)`: every float the stage computes is finite.
 //!
-//! **The address form.** Under the identity domains (`Device::from_queries`' profile) the control
-//! stage binds nothing: it reads the factors through their device address, the pushed
-//! `PushField::TessellationFactorAddress` (the factor buffer's address plus the encoder's offset, a
-//! `u64`), at the same bytes and with the same rules as above, from the word that holds the even
-//! byte the address names, and no word past the one that holds the last factor's byte. Nothing
-//! contains the read: as Metal's own, a read past the buffer reads whatever memory is there. The
-//! patch indices and the control-point indices are read the same way, through their addresses
-//! and unchecked: the patch index is the word at the pushed `PatchIndexAddress` (the patch index
-//! buffer's address plus the draw's offset) plus `4 · position`, read only where that address is
-//! not 0 (a draw without a patch index buffer, whose patch index is the position); control point
-//! `k`'s element is the `ushort` or `uint` at the pushed `ControlPointIndexAddress` plus
-//! `(p · N + k) · size`, a `ushort` from the word that holds it. Its push fields
-//! ([`address_fields`]) are the factors' address, the patch indices' address and either the
-//! control-point indices' address (a control-point index type) or, where read, the instance
-//! stride and the scale, within [`PUSH_BYTES`]; a control-point index type with a per-instance
-//! step or a scale is not implemented in it ([`address_fits`], [`super::control_plan`]). The
-//! pipeline's interface places them as its vertex stage's (`PipelineInterface::push`).
+//! **Push fields** ([`address_fields`]): the factors' address, the patch indices' address and
+//! either the control-point indices' address (a control-point index type) or, where read, the
+//! instance stride and the scale, within [`PUSH_BYTES`]; a control-point index type with a
+//! per-instance step or a scale is not implemented ([`address_fits`], [`super::control_plan`]).
+//! The pipeline's interface places them as its vertex stage's (`PipelineInterface::push`), and the
+//! stage binds nothing.
 //!
 //! Noted on the pipeline's evaluation stage ([`Control::notes`]): the output winding's vertex
 //! order, measured on four drivers (above) and not on the rest; and, read from Metal's
@@ -139,64 +128,27 @@
 //! `[[instance_id]]` does). These are A-track readings.
 
 use crate::lower::tessellation::element_array;
-use crate::lower::tessellation::factors::{self, factor_halves, word};
+use crate::lower::tessellation::factors;
 use crate::metal::{
     TessellationControlPointIndexType as IndexType, TessellationFactorStepFunction as Step,
     TessellationPartitionMode as Partition, Winding,
 };
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::interface::{PatchDomain, TessellationStage};
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage, SyntheticBinding};
+use crate::pipeline::sym::PushField;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{GlobalId, TypeId, Value};
 use crate::spirv::ir::{
-    natural_layout, BinOp, ConstBits, Constant, ConvOp, ExecMode, ExecModel, GlslOp, IoDir,
-    LayoutRule, MemAccess, StorageClass, Type, TypedModule,
+    BinOp, ConstBits, Constant, ConvOp, ExecMode, ExecModel, GlslOp, IoDir, MemAccess, Type,
+    TypedModule,
 };
-
-/// The factor buffer's binding symbol: a synthetic binding declared with the vertex stage's
-/// symbols (the control stage belongs to Metal's vertex stage).
-pub const FACTOR_SLOT: ResourceSlot = ResourceSlot {
-    stage: Stage::Vertex,
-    kind: ResourceKind::Synthetic(SyntheticBinding::TessellationFactors),
-    index: 0,
-};
-
-/// The patch index buffer's binding symbol, declared with the vertex stage's symbols as the
-/// factor buffer's is.
-pub const PATCH_INDEX_SLOT: ResourceSlot = ResourceSlot {
-    stage: Stage::Vertex,
-    kind: ResourceKind::Synthetic(SyntheticBinding::PatchIndices),
-    index: 0,
-};
-
-/// The control-point index buffer's binding symbol, declared with the vertex stage's symbols as
-/// the factor buffer's is, by a pipeline with a control-point index type only.
-pub const CONTROL_POINT_INDEX_SLOT: ResourceSlot = ResourceSlot {
-    stage: Stage::Vertex,
-    kind: ResourceKind::Synthetic(SyntheticBinding::ControlPointIndices),
-    index: 0,
-};
-
-/// The control stage's push fields, in their order in its push range, 4 bytes each: the factor
-/// buffer's residual bind offset and instance stride (`u32`), the scale (`float`), the patch
-/// index buffer's residual bind offset, whether the draw binds one, and the control-point index
-/// buffer's residual bind offset (`u32`, read by a pipeline with a control-point index type).
-pub const PUSH_FIELDS: [PushField; 6] = [
-    PushField::TessellationFactorOffset,
-    PushField::TessellationFactorInstanceStride,
-    PushField::TessellationFactorScale,
-    PushField::PatchIndexOffset,
-    PushField::PatchIndexBound,
-    PushField::ControlPointIndexOffset,
-];
 
 /// Bytes of the control stage's push range.
 pub const PUSH_BYTES: u32 = 24;
 
-/// The address form's push fields (the module docs), for step function `step`, a scale enabled
+/// The stage's push fields (the module docs), for step function `step`, a scale enabled
 /// or not and control-point index type `index_type`: each with its byte offset from the stage's
 /// push offset. The factors' address (`u64`) at 0; then, without an index type, where the stage
 /// reads them, the instance stride (`u32`, a per-instance step) at 8 and the scale (`float`) at
@@ -222,7 +174,7 @@ pub fn address_fields(
     fields
 }
 
-/// Whether the address form's fields fit their [`PUSH_BYTES`]: the control-point indices'
+/// Whether the stage's fields fit their [`PUSH_BYTES`]: the control-point indices'
 /// address takes the place of the instance stride and the scale, so a control-point index type
 /// goes with neither a per-instance step nor a scale there.
 pub fn address_fits(step: Step, scale_enabled: bool, index_type: IndexType) -> bool {
@@ -256,9 +208,6 @@ pub struct Control {
     pub control_points: u32,
     /// `tessellationControlPointIndexType`.
     pub index_type: IndexType,
-    /// Whether the stage reads the factors through their address (the module docs' address
-    /// form, under the identity domains) rather than through a bound factor buffer.
-    pub addressed: bool,
     /// Whether the vertex stage reads `BaseInstance` and the stage hands it on (a profile with
     /// `shaderDrawParameters`).
     pub base_instance: bool,
@@ -273,24 +222,14 @@ impl Control {
         }
     }
 
-    /// Bytes and alignment of the stage's push range: [`PUSH_BYTES`] of words, or the address
-    /// form's fields ([`address_fields`]), 8-aligned for the addresses.
-    pub fn push_bytes(
-        addressed: bool,
-        step: Step,
-        scale_enabled: bool,
-        index_type: IndexType,
-    ) -> (u32, u32) {
-        match addressed {
-            false => (PUSH_BYTES, 4),
-            true => {
-                let end = (address_fields(step, scale_enabled, index_type).iter())
-                    .map(|&(field, at)| at + crate::lower::push::shape(field).size())
-                    .max()
-                    .unwrap_or(0);
-                (end, 8)
-            }
-        }
+    /// Bytes and alignment of the stage's push range: its fields ([`address_fields`]), 8-aligned
+    /// for the addresses.
+    pub fn push_bytes(step: Step, scale_enabled: bool, index_type: IndexType) -> (u32, u32) {
+        let end = (address_fields(step, scale_enabled, index_type).iter())
+            .map(|&(field, at)| at + crate::lower::push::shape(field).size())
+            .max()
+            .unwrap_or(0);
+        (end, 8)
     }
 
     /// Bytes of one patch's factors (`tessellationFactorStride`).
@@ -343,87 +282,40 @@ impl Control {
     }
 }
 
-/// Where the control stage reads what a draw binds: the factor buffer, the patch index buffer,
-/// and, for a pipeline with a control-point index type, the control-point index buffer (each a
-/// `Block { uint[] }` storage buffer), and the push block with [`PUSH_FIELDS`] at member indices
-/// `members`. In the address form (`addressed`) no buffer is bound, and `members` holds the member
-/// of each of [`address_fields`] at its field's place in [`PUSH_FIELDS`] (each address at its
-/// buffer's offset's).
+/// Where the control stage reads what a draw pushes: the push block, with the member of each of
+/// [`address_fields`] at its field's place in `members` (the factors' address at 0, the instance
+/// stride at 1, the scale at 2, the patch indices' address at 3 and the control-point indices'
+/// at 5).
 #[derive(Clone, Copy, Debug)]
 pub struct Sources {
-    pub addressed: bool,
-    pub factors: Option<GlobalId>,
-    pub patch_indices: Option<GlobalId>,
-    pub control_point_indices: Option<GlobalId>,
     pub push: GlobalId,
     pub members: [u32; 6],
 }
 
-/// Declare the factor, patch index, and (for `c`'s control-point index type) control-point
-/// index buffers, the push fields at `c.push_offset`, and the push block; in the address form, the
-/// push fields of [`address_fields`] and the push block alone.
+/// Declare the push fields of [`address_fields`] at `c.push_offset`, and the push block.
 pub fn declare_sources(mb: &mut ModuleBuilder, c: &Control) -> BResult<Sources> {
     let u32_ = mb.ty(Type::Int {
         width: 32,
         signed: false,
     })?;
     let f32_ = mb.ty(Type::Float { width: 32 })?;
-    if c.addressed {
-        let u64_ = mb.ty(Type::Int {
-            width: 64,
-            signed: false,
-        })?;
-        let mut members = [0; 6];
-        for (field, at) in address_fields(c.step, c.scale_enabled, c.index_type) {
-            let (k, ty) = match field {
-                PushField::TessellationFactorInstanceStride => (1, u32_),
-                PushField::TessellationFactorScale => (2, f32_),
-                PushField::PatchIndexAddress => (3, u64_),
-                PushField::ControlPointIndexAddress => (5, u64_),
-                _ => (0, u64_),
-            };
-            members[k] = mb.push_member(field, ty, c.push_offset + at)?.index;
-        }
-        let push = mb.push_global()?;
-        return Ok(Sources {
-            addressed: true,
-            factors: None,
-            patch_indices: None,
-            control_point_indices: None,
-            push,
-            members,
-        });
-    }
-    let words = mb.ty(Type::RuntimeArray {
-        elem: u32_,
-        stride: Some(4),
+    let u64_ = mb.ty(Type::Int {
+        width: 64,
+        signed: false,
     })?;
-    let layout = natural_layout(mb.types(), LayoutRule::Std430, true, &[words])?;
-    let block = mb.ty(Type::Struct {
-        members: [words].into(),
-        layout: Some(layout),
-    })?;
-    let factors = mb.resource(FACTOR_SLOT, StorageClass::StorageBuffer, block)?;
-    let patch_indices = mb.resource(PATCH_INDEX_SLOT, StorageClass::StorageBuffer, block)?;
-    let control_point_indices = match c.index_type {
-        IndexType::None => None,
-        _ => Some(mb.resource(CONTROL_POINT_INDEX_SLOT, StorageClass::StorageBuffer, block)?),
-    };
     let mut members = [0; 6];
-    let types = [u32_, u32_, f32_, u32_, u32_, u32_];
-    for (k, (field, ty)) in PUSH_FIELDS.iter().zip(types).enumerate() {
-        let offset = c.push_offset + 4 * k as u32;
-        members[k] = mb.push_member(*field, ty, offset)?.index;
+    for (field, at) in address_fields(c.step, c.scale_enabled, c.index_type) {
+        let (k, ty) = match field {
+            PushField::TessellationFactorInstanceStride => (1, u32_),
+            PushField::TessellationFactorScale => (2, f32_),
+            PushField::PatchIndexAddress => (3, u64_),
+            PushField::ControlPointIndexAddress => (5, u64_),
+            _ => (0, u64_),
+        };
+        members[k] = mb.push_member(field, ty, c.push_offset + at)?.index;
     }
     let push = mb.push_global()?;
-    Ok(Sources {
-        addressed: false,
-        factors: Some(factors),
-        patch_indices: Some(patch_indices),
-        control_point_indices,
-        push,
-        members,
-    })
+    Ok(Sources { push, members })
 }
 
 fn uint(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
@@ -490,7 +382,7 @@ fn scaled_address(
 }
 
 /// The word at device address `at` (a `u64`, a multiple of 4), loaded through a read-only
-/// `PhysicalStorageBuffer` pointer, unchecked, as the address form's factors are.
+/// `PhysicalStorageBuffer` pointer, unchecked, as the factors are.
 fn address_word(fb: &mut FunctionBuilder<'_>, at: Value) -> BResult<Value> {
     let u32_ = uint(fb)?;
     let ptr = fb.device_place_read_only(at, u32_)?;
@@ -562,48 +454,25 @@ fn pow2(fb: &mut FunctionBuilder<'_>, x: Value) -> BResult<Value> {
 }
 
 /// Metal's patch index of the patch at `position` (a `uint`, the draw's `patchStart` plus the
-/// patch's index in the draw): the patch index buffer's word at byte `residual + 4 · position`
-/// of its bound range (wrapping `u32`; the pushed residual bind offset is a multiple of 4 modulo
-/// `2^32`), 0 where the range does not hold it, when the pushed `PatchIndexBound` is nonzero;
-/// `position` otherwise. In the address form, the word at the pushed `PatchIndexAddress` plus
-/// `4 · position`, read only where that address is not 0, and `position` where it is (the
-/// module docs).
+/// patch's index in the draw): the word at the pushed `PatchIndexAddress` plus `4 · position`,
+/// read only where that address is not 0, and `position` where it is (the module docs).
 pub fn patch_index(fb: &mut FunctionBuilder<'_>, src: &Sources, position: Value) -> BResult<Value> {
-    if src.addressed {
-        let base = push_word(fb, src.push, src.members[3])?;
-        let zero = k64(fb, 0)?;
-        let bound = fb.binary(BinOp::INotEqual, base, zero)?;
-        let read: ArmFn<'_, ()> = Box::new(move |fb, _| {
-            let at = scaled_address(fb, base, position, 4)?;
-            Ok(ArmEnd::FallThrough(vec![address_word(fb, at)?]))
-        });
-        let keep: ArmFn<'_, ()> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![position])));
-        let merged = fb.if_(&mut (), bound, read, Some(keep))?;
-        return Ok(merged.0[0]);
-    }
-    let Some(patch_indices) = src.patch_indices else {
-        return Ok(position);
-    };
-    let residual = push_word(fb, src.push, src.members[3])?;
-    let four = ku(fb, 4)?;
-    let bytes = fb.binary(BinOp::IMul, position, four)?;
-    let address = fb.binary(BinOp::IAdd, residual, bytes)?;
-    let two = ku(fb, 2)?;
-    let at = fb.binary(BinOp::ShiftRightLogical, address, two)?;
-    let indexed = word(fb, patch_indices, at)?;
-    let bound = push_word(fb, src.push, src.members[4])?;
-    let zero = ku(fb, 0)?;
-    let bound = fb.binary(BinOp::INotEqual, bound, zero)?;
-    fb.select(bound, indexed, position)
+    let base = push_word(fb, src.push, src.members[3])?;
+    let zero = k64(fb, 0)?;
+    let bound = fb.binary(BinOp::INotEqual, base, zero)?;
+    let read: ArmFn<'_, ()> = Box::new(move |fb, _| {
+        let at = scaled_address(fb, base, position, 4)?;
+        Ok(ArmEnd::FallThrough(vec![address_word(fb, at)?]))
+    });
+    let keep: ArmFn<'_, ()> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![position])));
+    let merged = fb.if_(&mut (), bound, read, Some(keep))?;
+    Ok(merged.0[0])
 }
 
 /// The elements of the `c.control_points` control points of the patch whose index is `patch`
 /// (the module docs): control point `k`'s is `patch · N + k` (wrapping `u32`), or, with a
-/// control-point index type, the index there in the control-point index buffer: the `uint` or
-/// `ushort` at byte `residual + e · size` of its bound range (wrapping `u32`, the pushed residual
-/// a multiple of the size modulo `2^32`), 0 where the range does not hold it. In the address
-/// form, the index at the pushed `ControlPointIndexAddress` plus `e · size`, unchecked: a
-/// `ushort` from the word that holds it.
+/// control-point index type, the index at the pushed `ControlPointIndexAddress` plus `e · size`,
+/// unchecked: a `ushort` from the word that holds it.
 pub fn elements(
     fb: &mut FunctionBuilder<'_>,
     c: &Control,
@@ -612,7 +481,7 @@ pub fn elements(
 ) -> BResult<Vec<Value>> {
     let n = ku(fb, c.control_points)?;
     let first = fb.binary(BinOp::IMul, patch, n)?;
-    if src.addressed && c.index_type != IndexType::None {
+    if c.index_type != IndexType::None {
         let base = push_word(fb, src.push, src.members[5])?;
         let size = match c.index_type {
             IndexType::UInt16 => 2,
@@ -643,39 +512,10 @@ pub fn elements(
         }
         return Ok(out);
     }
-    let residual = match src.control_point_indices {
-        Some(_) => Some(push_word(fb, src.push, src.members[5])?),
-        None => None,
-    };
     let mut out = Vec::with_capacity(c.control_points as usize);
     for k in 0..c.control_points {
         let k = ku(fb, k)?;
-        let e = fb.binary(BinOp::IAdd, first, k)?;
-        let (Some(buffer), Some(residual)) = (src.control_point_indices, residual) else {
-            out.push(e);
-            continue;
-        };
-        let size = match c.index_type {
-            IndexType::UInt16 => 2,
-            _ => 4,
-        };
-        let size_ = ku(fb, size)?;
-        let bytes = fb.binary(BinOp::IMul, e, size_)?;
-        let address = fb.binary(BinOp::IAdd, residual, bytes)?;
-        let two = ku(fb, 2)?;
-        let at = fb.binary(BinOp::ShiftRightLogical, address, two)?;
-        let w = word(fb, buffer, at)?;
-        out.push(if size == 2 {
-            // The `ushort` in the word's low half at a multiple of 4, its high half otherwise.
-            let half = fb.binary(BinOp::BitwiseAnd, address, two)?;
-            let three = ku(fb, 3)?;
-            let shift = fb.binary(BinOp::ShiftLeftLogical, half, three)?;
-            let w = fb.binary(BinOp::ShiftRightLogical, w, shift)?;
-            let mask = ku(fb, 0xffff)?;
-            fb.binary(BinOp::BitwiseAnd, w, mask)?
-        } else {
-            w
-        });
+        out.push(fb.binary(BinOp::IAdd, first, k)?);
     }
     Ok(out)
 }
@@ -692,26 +532,8 @@ pub fn levels(
     instance: Value,
 ) -> BResult<(Vec<Value>, Vec<Value>)> {
     let (edges, insides) = c.counts();
-    let halves = match src.factors {
-        Some(factors) => {
-            let mut address = push_word(fb, src.push, src.members[0])?;
-            if matches!(c.step, Step::PerPatch | Step::PerPatchAndPerInstance) {
-                let size = ku(fb, Control::factor_bytes(c.domain))?;
-                let at = fb.binary(BinOp::IMul, position, size)?;
-                address = fb.binary(BinOp::IAdd, address, at)?;
-            }
-            if per_instance(c.step) {
-                let stride = push_word(fb, src.push, src.members[1])?;
-                let at = fb.binary(BinOp::IMul, instance, stride)?;
-                address = fb.binary(BinOp::IAdd, address, at)?;
-            }
-            factor_halves(fb, factors, address, edges + insides)?
-        }
-        None => {
-            let address = factor_address(fb, c, src, position, instance)?;
-            address_halves(fb, address, edges + insides)?
-        }
-    };
+    let address = factor_address(fb, c, src, position, instance)?;
+    let halves = address_halves(fb, address, edges + insides)?;
     // Each factor is classified on its bits (the module docs).
     // 1. An edge factor that is not above zero (negative, zero, or NaN: bits outside
     //    `[0x0001, 0x7c00]`) culls the patch.
@@ -774,7 +596,7 @@ pub fn levels(
     Ok((outer, inner))
 }
 
-/// The address form's address of the factors of the patch at `position` of instance `instance`:
+/// The address of the factors of the patch at `position` of instance `instance`:
 /// the pushed address plus `position · size` (per-patch steps) and `instance · instanceStride`
 /// (per-instance ones), the two terms summed as Metal's offset is, in `u32`.
 fn factor_address(
@@ -810,7 +632,7 @@ fn factor_address(
 }
 
 /// The `count` factors' `half` bits (each a `uint`) at the even device address `address` (a
-/// `u64`), as [`factor_halves`] reads them from a bound buffer: the words from the one that holds
+/// `u64`): the words from the one that holds
 /// the address to the one that holds the last factor's byte, each loaded through a read-only
 /// `PhysicalStorageBuffer` pointer, unpacked low half first, from that word's high half where the
 /// address is 2 past a multiple of 4.

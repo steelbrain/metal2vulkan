@@ -5,20 +5,17 @@
 //! `<2 x i64>`: it translates on every committed profile with no precision note, and runs on the
 //! CPU interpreter against the middle one of the three operands over 64 threads of edge words
 //! (every order of a width's `INT_MIN`, `INT_MAX` and all ones, ties, all three alike) and mixed
-//! ones, on `moltenvk-m3` with `shaderInt64` (64-bit containers) and without it (two 32-bit
-//! words), the two lowerings a 64-bit operand takes. The authored cases `integer-median3-*` run
+//! ones, on `moltenvk-m3` (64-bit containers). The authored cases `integer-median3-*` run
 //! the same kernel on Metal and on Vulkan devices over the same words. `llvm-as` and `xcrun
 //! metal-as` assemble; a missing tool skips visibly. No GPU is used.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
-use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription, DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, metal_assemble, typed_module,
+    compile, engine_dir, link_and_validate, llvm_assemble, metal_assemble, profile, typed_module,
     AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
@@ -30,24 +27,11 @@ const ENTRY: &str = "median3_ops";
 const THREADS: usize = 64;
 const WORDS: usize = 32;
 
-/// The committed `moltenvk-m3` description with `shaderInt64` (64-bit containers), and without
-/// it (two 32-bit words).
-fn profiles() -> [(&'static str, DeviceProfile); 2] {
-    [("int64", true), ("two-word", false)].map(|(label, int64)| {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-        let text = std::fs::read_to_string(path).expect("profile");
-        let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-        if !int64 {
-            assert!(desc.features.remove(&VkFeature::ShaderInt64));
-        }
-        let p = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
-            .expect("device")
-            .profile()
-            .clone();
-        assert_eq!(p.fields().leaf.int64, int64);
-        (label, p)
-    })
+/// The committed `moltenvk-m3` profile: 64-bit operands in 64-bit containers.
+fn m3() -> DeviceProfile {
+    let p = profile("moltenvk-m3").expect("profile");
+    assert!(p.fields().leaf.int64);
+    p
 }
 
 /// splitmix64's output for `x`.
@@ -183,6 +167,7 @@ fn run_kernel(
         push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
         spec,
     };
+    let res = super::identity_harness::bind(m, res, &Default::default());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -233,8 +218,7 @@ fn the_integer_median3_fixture_translates_everywhere() {
 }
 
 /// `median3_ops` over its 64 threads' words answers the middle one of the three operands in
-/// every word, signed and unsigned, at every width and lane, with and without `shaderInt64`, in
-/// both spellings.
+/// every word, signed and unsigned, at every width and lane, in both spellings.
 #[test]
 fn the_integer_median3_fixture_answers_the_middle_one() {
     let x: Vec<u8> = (0..THREADS)
@@ -245,32 +229,31 @@ fn the_integer_median3_fixture_answers_the_middle_one() {
         .flat_map(|t| median3_words(triple(t)))
         .collect();
     for (what, bc) in spellings() {
-        for (stem, p) in profiles() {
-            let (plan, m) =
-                typed_module(&bc, ENTRY, &p).unwrap_or_else(|e| panic!("{what} {stem}: {e:?}"));
-            let out = run_kernel(
-                &format!("{what} {stem}"),
-                &plan,
-                &m,
-                THREADS as u32,
-                &[x.clone(), vec![0xAB; THREADS * WORDS * 4]],
+        let (stem, p) = ("moltenvk-m3", m3());
+        let (plan, m) =
+            typed_module(&bc, ENTRY, &p).unwrap_or_else(|e| panic!("{what} {stem}: {e:?}"));
+        let out = run_kernel(
+            &format!("{what} {stem}"),
+            &plan,
+            &m,
+            THREADS as u32,
+            &[x.clone(), vec![0xAB; THREADS * WORDS * 4]],
+        );
+        let got: Vec<u32> = out[1]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|w| u32::from_le_bytes(*w))
+            .collect();
+        for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+            assert_eq!(
+                g,
+                w,
+                "{what} {stem}: thread {} word {} ({:#x?})",
+                i / WORDS,
+                i % WORDS,
+                triple(i / WORDS)
             );
-            let got: Vec<u32> = out[1]
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|w| u32::from_le_bytes(*w))
-                .collect();
-            for (i, (g, w)) in got.iter().zip(&want).enumerate() {
-                assert_eq!(
-                    g,
-                    w,
-                    "{what} {stem}: thread {} word {} ({:#x?})",
-                    i / WORDS,
-                    i % WORDS,
-                    triple(i / WORDS)
-                );
-            }
         }
     }
 }

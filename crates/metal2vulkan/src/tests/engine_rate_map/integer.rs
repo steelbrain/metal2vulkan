@@ -97,6 +97,8 @@ fn the_integer_maps_answer_as_metal() {
                     push: push_bytes(&plan),
                     spec: Default::default(),
                 };
+                let res = crate::tests::identity_harness::bind(&m, res, &Default::default());
+                let res = crate::tests::identity_harness::with_zero(&plan, res);
                 let cfg = Config {
                     workgroups: [pts.len() as u32, 1, 1],
                     ..Config::default()
@@ -202,6 +204,8 @@ fn the_translated_integer_maps_answer_metals_recorded_answers() {
                 push: push_bytes(&plan),
                 spec: Default::default(),
             };
+            let res = crate::tests::identity_harness::bind(&m, res, &Default::default());
+            let res = crate::tests::identity_harness::with_zero(&plan, res);
             let cfg = Config {
                 workgroups: [coordinates.len() as u32, 1, 1],
                 ..Config::default()

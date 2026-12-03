@@ -1,25 +1,17 @@
 //! Indirect-command objects and the encoder operations that take them (`lower::access::object`).
 //!
-//! A kernel's encoder operation through its argument buffer's command-buffer member (a buffer
-//! setter, a pipeline state, a dispatch, a barrier, a reset, a copy of another command; a render
-//! command's buffer setter, draw, mesh draw and render state setter) is refused under the
-//! resident-table domains on every committed profile and on Profile F,
-//! `Unsupported{GpuEncodedIndirectCommands, NotImplemented}` (the identity domains' forms are
-//! `tests::engine_identity_icb`'s), and a command's pipeline setter is refused under the identity
-//! domains too. A kernel
-//! whose argument buffer holds a `depth_stencil_state` compiles with it unread and is refused
+//! A command's pipeline setter through a kernel's argument buffer's command-buffer member is
+//! refused on every committed profile, `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`
+//! (the other encoder operations' forms are `tests::engine_identity_icb`'s). A kernel whose
+//! argument buffer holds a `depth_stencil_state` compiles with it unread and is refused
 //! `NotImplemented(IndirectRenderState)` where it reads it.
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::device::profile::DeviceProfile;
-use crate::device::DevicePolicy;
 use crate::error::{Error, Feature, Needs};
-use crate::pipeline::testing::{
-    compile, device_f, llvm_assemble, profile, AssembleError, PROFILE_F,
-};
+use crate::pipeline::testing::{compile, llvm_assemble, profile, AssembleError};
 use crate::spirv::testing::committed_profiles;
 
 const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
@@ -47,14 +39,6 @@ fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
         }
         Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}\n{text}"),
     }
-}
-
-/// The committed profiles and Profile F, by stem.
-fn profiles() -> Vec<(String, DeviceProfile)> {
-    let mut all = committed_profiles().expect("profiles");
-    let f = device_f(DevicePolicy::RESIDENT_TABLES).expect(PROFILE_F);
-    all.push((PROFILE_F.into(), f.profile().clone()));
-    all
 }
 
 /// The argument buffer `{command_buffer commands; compute_pipeline_state pipeline;}` at Metal
@@ -103,95 +87,6 @@ entry:
 declare void @air.{op}(ptr addrspace(1), i32{types})
 {meta}"#
     )
-}
-
-/// On every committed profile and Profile F, each encoder operation of a compute or a render
-/// command is `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`: no device lowers one.
-#[test]
-fn every_encoder_operation_is_refused_on_every_profile() {
-    let render = COMPUTE_META.replace("compute_pipeline_state", "render_pipeline_state");
-    let grid = "<3 x i32> <i32 1, i32 1, i32 1>";
-    let groups = format!(", {grid}, <3 x i32> <i32 32, i32 1, i32 1>");
-    let mesh = format!(", {grid}, {grid}, {grid}");
-    let vec3 = ", <3 x i32>, <3 x i32>";
-    let vec3s = ", <3 x i32>, <3 x i32>, <3 x i32>";
-    let ops: [(&str, &str, &str, bool, &str); 10] = [
-        ("set_barrier_compute_command", "", "", false, COMPUTE_META),
-        (
-            "concurrent_dispatch_threadgroups_compute_command",
-            &groups,
-            vec3,
-            false,
-            COMPUTE_META,
-        ),
-        (
-            "set_kernel_buffer_compute_command.p1i8",
-            ", ptr addrspace(1) %data, i64 -1, i32 0",
-            ", ptr addrspace(1), i64, i32",
-            false,
-            COMPUTE_META,
-        ),
-        (
-            "set_pipeline_state_compute_command",
-            ", ptr addrspace(1) %pso",
-            ", ptr addrspace(1)",
-            true,
-            COMPUTE_META,
-        ),
-        ("reset_compute_command", "", "", false, COMPUTE_META),
-        (
-            "copy_compute_command",
-            ", ptr addrspace(1) %cmd, i32 0",
-            ", ptr addrspace(1), i32",
-            false,
-            COMPUTE_META,
-        ),
-        (
-            "set_vertex_buffer_render_command.p1i8",
-            ", ptr addrspace(1) %data, i64 -1, i32 0",
-            ", ptr addrspace(1), i64, i32",
-            false,
-            &render,
-        ),
-        (
-            "draw_primitives_render_command",
-            ", i32 3, i32 0, i32 3, i32 1, i32 0",
-            ", i32, i32, i32, i32, i32",
-            false,
-            &render,
-        ),
-        (
-            "draw_mesh_threadgroups_render_command",
-            &mesh,
-            vec3s,
-            false,
-            &render,
-        ),
-        (
-            "set_cull_mode_render_command",
-            ", i32 2",
-            ", i32",
-            false,
-            &render,
-        ),
-    ];
-    let all = profiles();
-    assert!(!all.is_empty());
-    for (op, args, types, pipeline, meta) in ops {
-        let Some(bc) = assemble(op, &encoder_kernel(op, args, types, pipeline, meta)) else {
-            return;
-        };
-        for (stem, p) in &all {
-            let Error::Unsupported(u) = compile(&bc, "encode", p).expect_err(stem) else {
-                panic!("{op} on {stem}: not Unsupported");
-            };
-            assert_eq!(
-                (u.feature, u.needs),
-                (Feature::GpuEncodedIndirectCommands, Needs::NotImplemented),
-                "{op} on {stem}"
-            );
-        }
-    }
 }
 
 /// A kernel whose argument buffer holds a `depth_stencil_state` it never reads compiles on every
@@ -263,7 +158,7 @@ fn a_commands_pipeline_setter_is_refused_under_the_identity_domains() {
             return;
         };
         for stem in ["lavapipe", "moltenvk-m3"] {
-            let p = profile(stem, DevicePolicy::default()).unwrap_or_else(|e| panic!("{e}"));
+            let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
             match compile(&bc, "encode", &p) {
                 Err(Error::Unsupported(u)) => assert_eq!(
                     (u.feature, u.needs),

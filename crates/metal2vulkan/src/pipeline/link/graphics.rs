@@ -51,13 +51,14 @@
 //!   scissor, depth bias, blend constants, and the stencil reference and masks; with extended
 //!   dynamic state also cull mode, front face, topology, the depth/stencil test state, and the
 //!   vertex strides of `PerBind` layouts.
-//! - **Input attachments**: one per framebuffer-fetch binding of the fragment stage. Metal orders
-//!   each fetch after the earlier fragments of the draw that cover the pixel; a fragment stage reads
-//!   an input attachment ordered between draws alone (`lower::fragment::color`), whose consumer
-//!   orders the draws by barriers. In a multisampled pipeline
+//! - **Framebuffer fetch**: each fetched color of the fragment stage is read through the element
+//!   the consumer pushes for it (`PushField::FetchedColor`). Metal orders each fetch after the
+//!   earlier fragments of the draw that cover the pixel; a fragment stage reads the attachment
+//!   ordered between draws alone (`lower::fragment::color`), whose consumer orders the draws by
+//!   barriers. In a multisampled pipeline
 //!   (`rasterSampleCount` above 1) Metal runs a function that reads a color attachment once per
 //!   covered sample, each invocation reading its own sample (measured), so the stage, compiled for
-//!   the pipeline (`LoweringInputs::multisampled`), reads a multisampled `SubpassData` image at
+//!   the pipeline (`LoweringInputs::multisampled`), reads a multisampled image at
 //!   its `SampleId`, whose input runs it once
 //!   per covered sample: it is a per-sample function under the sample invocations below. A fetching
 //!   stage compiled for the other kind of pipeline (one sample against more, or the reverse)
@@ -184,16 +185,14 @@ use crate::metal::state::{
 use crate::metal::PrimitiveTopologyClass;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::color_writes;
-use crate::pipeline::graphics::{
-    ColorAttachmentState, GraphicsState, InputAttachmentUse, TessellationState,
-};
+use crate::pipeline::graphics::{ColorAttachmentState, GraphicsState, TessellationState};
 use crate::pipeline::interface::StageInterface;
 use crate::pipeline::link::RenderLinkInputs;
 use crate::pipeline::rotated_blend::{alpha_in_red_blend, rotated_blend, RotatedBlend};
 use crate::pipeline::stage_io::{
     CoverageLoop, Interpolation, IoNumeric, IoRole, Sampling, StageBuiltin, StageIo,
 };
-use crate::pipeline::sym::{PushField, ResourceKind, SampledType, Stage};
+use crate::pipeline::sym::{PushField, SampledType, Stage};
 use crate::pipeline::vertex::{VertexInputState, VertexStride};
 use crate::vk;
 
@@ -548,49 +547,6 @@ pub fn graphics_state(
         ),
         None => None,
     };
-    let mut input_attachments = Vec::new();
-    for d in fs.map(|f| f.descriptors.as_slice()).unwrap_or_default() {
-        if let ResourceKind::InputAttachment(color) = d.slot.kind {
-            let attachment = r
-                .color_attachments
-                .get(color as usize)
-                .copied()
-                .flatten()
-                .ok_or(Error::InvalidDescriptor(DescriptorError::ColorAttachment {
-                    index: color,
-                    metal: MetalAnswer::NilWithError,
-                }))?;
-            // An input attachment of an image holding Metal's channels rotated reads them so: a
-            // color input of one is not modelled, which a stage compiled for the attachment refuses
-            // (`lower::fragment::color`), so one is a stage's compiled for another pipeline. (One
-            // holding Metal's alpha in red is read as Metal's alpha by a stage compiled for it,
-            // `StageIo::alpha_in_red_colors`, which `color_writes::check` holds to the pipeline's.)
-            // Nor is a two-plane YCbCr attachment's, whose texels Metal holds as halves and the
-            // attachment as the function's floats.
-            if metal::format::rotated_channels(attachment.pixel_format)
-                || metal::format::ycbcr_renders(attachment.pixel_format)
-                || metal::format::ycbcr_pass_refused(attachment.pixel_format)
-            {
-                let refused = Unsupported::not_implemented(Feature::Format);
-                return Err(refused.at_attachment(Attachment::Color(color)).into());
-            }
-            // An extended-range attachment's input reads its raw texels, the raw format's
-            // `uint`s, which a stage compiled for the attachment decodes (`color_writes::check`);
-            // a word attachment's reads its word (`color_writes::word_color`).
-            let word =
-                color_writes::word_color(color, &attachment, r.alpha_to_coverage, p).is_some();
-            let format_class = match ExtendedRange::of(attachment.pixel_format) {
-                Some(_) => SampledType::Uint,
-                None if word => SampledType::Uint,
-                None => sampled_type(attachment.pixel_format).unwrap_or(SampledType::Float),
-            };
-            input_attachments.push(InputAttachmentUse {
-                color_index: color,
-                input_attachment_index: color,
-                format_class,
-            });
-        }
-    }
     let textured = textured_fetches(r, fs)?;
     let rasterization_samples = samples(r.raster_sample_count)?;
     // A fetched attachment is read at the invocation's own
@@ -598,8 +554,7 @@ pub fn graphics_state(
     // for one sample (see the module docs): a stage compiled for the other kind declares an image
     // of the wrong sample count.
     if let Some(fs) = fs {
-        let fetches = !input_attachments.is_empty() || textured;
-        if fetches && fs.io.multisampled != (r.raster_sample_count > 1) {
+        if textured && fs.io.multisampled != (r.raster_sample_count > 1) {
             return Err(Error::NeedsInput(RuntimeInput::Multisampled));
         }
     }
@@ -666,7 +621,6 @@ pub fn graphics_state(
         alpha_to_one: r.alpha_to_one,
         rasterizer_discard: !r.rasterization_enabled,
         dynamic_states,
-        input_attachments,
         max_vertex_amplification_count,
         declares_layer,
         tessellation,

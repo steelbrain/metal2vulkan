@@ -13,11 +13,11 @@
 //!   write-access write;
 //! - the interface states each slot's `ulong` texel, and the module declares no 64-bit image.
 //!
-//! A profile without `shaderInt64` holds the texels as their low and high words, and one without
-//! `shaderStorageImageExtendedFormats` declares the storage images without a format, so no profile
-//! needs a 64-bit integer for them. Previously each kernel was refused `UnknownIntrinsic`, so these
-//! tests fail without it. A profile without a capability a kernel needs (six storage images, a
-//! storage format) refuses it with the typed device gap, which the tests accept and count.
+//! A profile without `shaderStorageImageExtendedFormats` declares the storage images without a
+//! format, so no profile needs a 64-bit integer for them. Previously each kernel was refused
+//! `UnknownIntrinsic`, so these tests fail without it. A profile without a capability a kernel
+//! needs (six storage images, a storage format) refuses it with the typed device gap, which the
+//! tests accept and count.
 //!
 //! Metal's `ulong` `atomic_{min,max}` (the owned fixture `unk_ulong_atomics`) compare the texel's
 //! unsigned 64-bit value and return nothing. Their one exact form is a 64-bit image atomic, which
@@ -30,9 +30,10 @@ use std::collections::BTreeMap;
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Feature, Needs, Unsupported};
 use crate::lower::select::Plan;
+use crate::metal::PixelFormat;
 use crate::pipeline::interface::{PushLoc, SlotInterface};
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SampledType, SlotClass, Stage};
 use crate::pipeline::testing::{
@@ -41,6 +42,8 @@ use crate::pipeline::testing::{
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::committed_profiles;
+
+use super::identity_harness;
 
 const OP_TYPE_INT: u16 = 21;
 const OP_TYPE_IMAGE: u16 = 25;
@@ -71,7 +74,7 @@ fn without(stem: &str, drop: &[VkFeature]) -> DeviceProfile {
     for f in drop {
         desc.features.remove(f);
     }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
@@ -89,11 +92,6 @@ fn profiles() -> Vec<(String, DeviceProfile)> {
     for stem in ["moltenvk-m3", "lavapipe"] {
         out.push((format!("{stem} unrobust"), without(stem, &all)));
     }
-    // A device that holds 64-bit values as two words (below the runtime's floor).
-    out.push((
-        "lavapipe without shaderInt64".into(),
-        without("lavapipe", &[VkFeature::ShaderInt64]),
-    ));
     out
 }
 
@@ -137,6 +135,7 @@ fn resources(plan: &Plan, out: usize) -> Resources {
     for f in &plan.push.fields {
         match (f.field, f.loc) {
             (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
+            (field, PushLoc::Push { .. }) if identity_harness::fills(field) => {}
             other => panic!("unexpected push field {other:?}"),
         }
     }
@@ -155,22 +154,28 @@ fn resources(plan: &Plan, out: usize) -> Resources {
     }
 }
 
+/// Texture slot `index`'s image before [`identity_harness::place`] places it.
 fn texture(index: u32) -> ResourceSlot {
     ResourceSlot {
         stage: Stage::Kernel,
-        kind: ResourceKind::Texture,
+        kind: crate::spirv::testing::heap_image(),
         index,
     }
 }
 
 /// The output buffer and the images after a run over `lanes` threadgroups of one thread, in both
-/// scheduling orders, which must agree.
+/// scheduling orders, which must agree. Each image of `images` names its texture slot; the run
+/// places them in their set-1 arrays (`RG32Uint` textures) and gives them back in their order.
 fn run_both(
+    plan: &Plan,
     m: &TypedModule,
     res: &Resources,
     images: &[Image],
     lanes: u32,
 ) -> (Vec<u64>, Vec<Image>) {
+    let placed = identity_harness::place(plan, images);
+    let rg32 = identity_harness::word(PixelFormat::RG32Uint);
+    let res = placed.bind(m, res.clone(), |_| rg32);
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -178,7 +183,7 @@ fn run_both(
             order,
             ..Config::default()
         };
-        let (o, imgs) = run_with_images(m, &cfg, res.clone(), images.to_vec())
+        let (o, imgs) = run_with_images(m, &cfg, res.clone(), placed.images.clone())
             .unwrap_or_else(|e| panic!("interpreter: {e:?}"));
         let words: Vec<u64> = o.buffers[0]
             .as_chunks::<8>()
@@ -192,7 +197,7 @@ fn run_both(
     assert_eq!(outs[0].0, outs[1].0, "scheduling orders disagree");
     assert_eq!(outs[0].1, outs[1].1, "scheduling orders disagree");
     let (words, _, imgs) = outs.swap_remove(0);
-    (words, imgs)
+    (words, placed.unplace(imgs))
 }
 
 /// The `RG32Uint` words of texel `n` of slot `s` and its `ulong` (low word first).
@@ -270,14 +275,12 @@ fn ulong_reads_join_the_two_words_and_writes_split_them() {
     let Some(bc) = fixture("unk_ulong_rw") else {
         return;
     };
-    let (mut ran, mut wide, mut gaps) = (0, 0, Vec::new());
+    let (mut ran, mut gaps) = (0, Vec::new());
     for (stem, p) in profiles() {
         let Some((plan, m)) = module(&bc, "unk_ulong_rw", &stem, &p) else {
             gaps.push(stem);
             continue;
         };
-        // Without `shaderInt64` the texels are held as their low and high words.
-        wide += usize::from(!p.fields().leaf.int64);
         let mut images = Vec::new();
         for (s, shape) in shapes().iter().enumerate() {
             let s = s as u32;
@@ -290,7 +293,7 @@ fn ulong_reads_join_the_two_words_and_writes_split_them() {
         }
         let lanes = 12;
         let res = resources(&plan, 6 * 32 * lanes as usize);
-        let (out, after) = run_both(&m, &res, &images, lanes);
+        let (out, after) = run_both(&plan, &m, &res, &images, lanes);
         let mut written = vec![Vec::new(); 6];
         for t in 0..lanes {
             for (s, shape) in shapes().iter().enumerate() {
@@ -325,10 +328,7 @@ fn ulong_reads_join_the_two_words_and_writes_split_them() {
     }
     // Only `runtime-floor` (six storage images, four allowed; no declared `Rg32ui` and no
     // formatless access) refuses it.
-    assert!(
-        ran > 0 && wide > 0,
-        "ran {ran}, wide {wide}, device gaps {gaps:?}"
-    );
+    assert!(ran > 0, "ran {ran}, device gaps {gaps:?}");
     assert!(gaps.iter().all(|g| g == "runtime-floor"), "{gaps:?}");
 }
 
@@ -357,7 +357,7 @@ fn ulong_sampled_reads_and_write_only_writes() {
         }
         let lanes = 20;
         let res = resources(&plan, 2 * 32 * lanes as usize);
-        let (out, after) = run_both(&m, &res, &images, lanes);
+        let (out, after) = run_both(&plan, &m, &res, &images, lanes);
         for t in 0..lanes {
             let n = (t & 7) + 8 * ((t >> 3) & 1);
             let at = 4 * 2 * t as usize;

@@ -32,21 +32,19 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::device::requirements::VkFeature as F;
-use crate::device::{Device, DeviceDescription, DevicePolicy, DeviceProfile};
+use crate::device::{Device, DeviceDescription, DeviceProfile};
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::FunctionArtifact;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::link::{link, LinkInputs};
-use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::StageBuiltin;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
     compile, engine_dir, fixtures_dir, llvm_assemble, moltenvk_msl_compile, profile, typed_module,
-    typed_module_with, AssembleError,
+    AssembleError,
 };
-use crate::pipeline::AmplificationDraws;
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::testing::check_words_valid;
 
@@ -67,7 +65,7 @@ fn fixture() -> Option<Vec<u8>> {
 }
 
 fn prof(stem: &str) -> DeviceProfile {
-    profile(stem, DevicePolicy::RESIDENT_TABLES).expect("committed profile")
+    profile(stem).expect("committed profile")
 }
 
 fn description(stem: &str) -> DeviceDescription {
@@ -85,7 +83,7 @@ fn nvidia_without(features: &[F]) -> Device {
     for f in features {
         assert!(desc.features.remove(f), "nvidia-rtx50-linux has {f:?}");
     }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 /// Link `a` alone, relocate it, and run L3; the specialization constants link declared.
@@ -289,6 +287,8 @@ fn each_view_reads_its_amplification_id_and_the_specialized_count() {
             push: push.clone(),
             spec: BTreeMap::from([(SpecKey::AmplificationCount, u64::from(count))]),
         };
+        // The buffer at its slot and at its device address, which the push block carries.
+        let res = super::identity_harness::bind_plan(&plan, res, &BTreeMap::new());
         for order in [Order::Forward, Order::Reverse] {
             let cfg = Config {
                 workgroups: [vertices, 1, expected_views],
@@ -307,66 +307,4 @@ fn each_view_reads_its_amplification_id_and_the_specialized_count() {
             assert_eq!(got, want, "count {count}, {order:?}");
         }
     }
-}
-
-#[test]
-fn each_amplification_draw_reads_its_pushed_id() {
-    let Some(bc) = fixture() else { return };
-    let p = prof("moltenvk-m3");
-    let mut inputs = LoweringInputs::new();
-    inputs.amplification_draws = Some(AmplificationDraws::new(true, true));
-    let (plan, m) =
-        typed_module_with(&bc, "amp_vertex_store", &p, &inputs).expect("amp_vertex_store");
-    let (vertices, count) = (3u32, 3u32);
-    let mut out = vec![0u8; 32 * 4];
-    for a in 0..count {
-        let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-        let mut read_id = false;
-        for f in &plan.push.fields {
-            let PushLoc::Push { offset } = f.loc else {
-                panic!("unexpected push field {:?} at {:?}", f.field, f.loc);
-            };
-            let value: u32 = match f.field {
-                PushField::AmplificationId => {
-                    read_id = true;
-                    a
-                }
-                PushField::AmplificationLayerOffset => a,
-                PushField::RenderTargetArrayLength => 4,
-                PushField::AmplificationViewportOffset | PushField::ViewportCount => 1,
-                _ => 0,
-            };
-            if value != 0 {
-                push[offset as usize..offset as usize + 4].copy_from_slice(&value.to_le_bytes());
-            }
-        }
-        assert!(read_id, "{:?}", plan.push.fields);
-        let res = Resources {
-            buffers: vec![Buffer {
-                slot: Some(ResourceSlot {
-                    stage: Stage::Vertex,
-                    kind: ResourceKind::Buffer,
-                    index: 0,
-                }),
-                address: None,
-                bytes: out.clone(),
-            }],
-            push,
-            spec: BTreeMap::from([(SpecKey::AmplificationCount, u64::from(count))]),
-        };
-        let cfg = Config {
-            workgroups: [vertices, 1, 1],
-            subgroup: SubgroupSize::W32,
-            order: Order::Forward,
-            ..Config::default()
-        };
-        out = run(&m, &cfg, res).expect("run").buffers[0].clone();
-    }
-    let mut want = vec![0u32; 32];
-    for v in 0..vertices {
-        for a in 0..count {
-            want[(v * 8 + a) as usize] = (count << 16) | (a + 1);
-        }
-    }
-    assert_eq!(words(&out), want);
 }

@@ -81,7 +81,7 @@ rest is `crates/metal2vulkan/src/`.
 | `spirv/` | The typed SPIR-V IR and interners, the module and function builders, dead-value removal, the roll pass, the move of loop-invariant loads of uniform views out of their loops (`hoist`), the stores of an undefined value at each loop trip's top that end the structurizer variables no later trip reads (`carry`), the 16-bit holding of `half` values under the 16-bit float controls (`half_hold`), the verifier, requirement derivation and the serializer. `spirv::interp` is a CPU interpreter used only by tests |
 | `spv.rs` | The SPIR-V grammar's opcodes and enumerants the translator names, generated from Khronos's grammar (`scripts/regen-spirv-grammar/`) |
 | `spirv_binary/` | A reader of SPIR-V's binary form over the grammar's instruction table, used only by tests |
-| `device/` | `DeviceDescription` (from a Khronos profile, or from `ash`), `DevicePolicy`, and the derived `DeviceProfile` every decision reads |
+| `device/` | `DeviceDescription` (from a Khronos profile, or from `ash`) and the derived `DeviceProfile` every decision reads |
 | `library/` | `Library`, `Function`, `CompiledFunction`, `FunctionCompileKey` |
 | `reflection/` | Metal-shaped reflection of functions and pipelines |
 | `pipeline/` | Descriptors, compile entry points, link and relocate, `PipelineInterface`, the pipeline layout, vertex input and fixed-function state, runtime facts, precision notes |

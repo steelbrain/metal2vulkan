@@ -13,25 +13,19 @@
 //!    `InvalidDescriptor(VertexAttribute)`, as Metal refuses the pipeline. A float-class format
 //!    (float, half, normalized, packed) read into an integer attribute is refused
 //!    (`Unsupported{Lowering(StageIo), NotImplemented}`): Metal's meaning for that conversion is
-//!    not established, so neither fetch path guesses one. A signed-integer format feeds a `uint`
-//!    variable, which fixed-function input may not (Vulkan's numeric-type match), so it is pulled
-//!    and sign-extended in the shader; under the identity domains it is fetched in fixed function
-//!    into a variable declared `int` (`VertexFetch::SignedFixedFunction`), the device's `SINT`
-//!    fetch sign-extending each component as Metal's does;
+//!    not established, so neither fetch path guesses one. A signed-integer format is fetched in
+//!    fixed function into a variable declared `int` (`VertexFetch::SignedFixedFunction`), the
+//!    device's `SINT` fetch sign-extending each component as Metal's does;
 //! 2. the per-attribute choice of `metal::vertex::attribute_fetch` (format, step, profile), in
-//!    item 1's Vulkan format. It
-//!    pulls every attribute outside the identity domains: Vulkan bounds fixed-function input only
-//!    under robust buffer access (`VUID-vkCmdDraw-None-02721`), which no profile enables, and a
-//!    Metal draw may fetch past its buffer, so the fetch moves into the shader behind the check.
-//!    Every later item then finds no fixed-function attribute there.
-//!    A layout of Metal's **constant step** is answered there under the identity domains at
-//!    vertex rate (pulled outside them), and this module emits its binding with a **stride of 0**
+//!    item 1's Vulkan format, which fetches every attribute in fixed function or refuses it.
+//!    A layout of Metal's **constant step** is answered there at vertex rate, and this module
+//!    emits its binding with a **stride of 0**
 //!    ([`binding_stride`]): a vertex-rate binding fetches element `vertexIndex`, Metal's constant
 //!    step the first element whatever the vertex, instance and base instance, and a stride of 0
 //!    is what makes those the same bytes for every draw. Items 3, 4 and 6 read the stride the binding
 //!    carries and not the layout's, so such a binding meets their limits as a stride of 0 does --
-//!    including the portability subset's, which a stride of 0 fails, so the constant step stays
-//!    pulled there, and under the identity domains is refused there;
+//!    including the portability subset's, which a stride of 0 fails, so the constant step is
+//!    refused there;
 //! 3. **alignment**: Metal lets a stride and an attribute offset be any byte multiple on Apple5 and
 //!    later, while Vulkan's fixed-function attribute address must be a multiple of the format's
 //!    component size (of the whole format for a packed one). A fixed-function attribute whose
@@ -58,10 +52,9 @@
 //!    input would fetch at the stream position, where the function reads the vertex its index
 //!    names, and a command binds its vertex buffers by address alone.
 //!
-//! Only the identity domains (`Device::from_queries`' profile) fetch in fixed function, and items 2
-//! to 6 pull nothing there: item 2's cases are `metal::vertex::attribute_fetch`'s refusals, and
+//! Items 2 to 6 pull nothing: item 2's cases are `metal::vertex::attribute_fetch`'s refusals, and
 //! items 3 to 6 refuse as `Feature::VertexInputLayout`. What item 7 pulls is read through
-//! the source buffer's device address, as every slot is read there, at the layout's pushed stride
+//! the source buffer's device address, as every slot is read, at the layout's pushed stride
 //! (`PushField::VertexBufferStride`).
 //!
 //! A fixed-function entry keeps nothing of the format (`VertexFetch::FixedFunction`): no
@@ -75,8 +68,7 @@
 //!
 //! The projection is part of the vertex function's compile key; link recomputes it from the
 //! function's stage-IO contract and refuses a stage compiled under another one
-//! ([`vertex_input_state`]), so a stage compiled with fixed-function input under the identity
-//! domains never links against a vertex descriptor outside them.
+//! ([`vertex_input_state`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -107,8 +99,7 @@ use crate::vk;
 /// How attribute `attribute` of `format` meets a variable of class `declared` (item 1 of the
 /// module docs): the Vulkan format fixed-function input would deliver it in, and whether that
 /// format is an unnormalized signed-integer one, which Vulkan's numeric-type match lets feed only
-/// a variable declared `int` (pulled and sign-extended in the shader where the module declares it
-/// `uint`, as every integer attribute is but under the identity domains), or the class refusals
+/// a variable declared `int`, or the class refusals
 /// of `fetch::class_match`.
 ///
 /// A signed **normalized** format is not that case: it is a float-class format (`Encoding`'s
@@ -150,8 +141,8 @@ fn class_format(
 ///
 /// Metal's constant step fetches the layout's first element for every vertex and instance,
 /// whatever the base instance. `metal::vertex::fetch_as` answers it with an instance-rate binding
-/// of divisor 0, which fetches element `firstInstance`, or under the identity domains with a
-/// vertex-rate binding, which fetches element `vertexIndex` ("Vertex Input Address
+/// of divisor 0, which fetches element `firstInstance`, or with a vertex-rate binding, which
+/// fetches element `vertexIndex` ("Vertex Input Address
 /// Calculation"); at a stride of 0 both read the first element. The layout's own stride is not
 /// key data of a fetch that reads one element, and every limit below reads the stride the binding
 /// carries rather than the layout's, so a constant-step binding meets them as a stride of 0 does.
@@ -188,9 +179,8 @@ fn resolve<'a>(
     pull_every: bool,
 ) -> Result<BTreeMap<u32, Resolved<'a>>, Error> {
     let l = &p.fields().limits;
-    // Only the identity domains fetch in fixed function (item 2), and they pull nothing: what a
-    // fixed-function attribute cannot take is refused (the module docs).
-    let identity = crate::lower::access::identity(p);
+    // Every attribute is fetched in fixed function (item 2): what a fixed-function attribute
+    // cannot take is refused (the module docs).
     if let Some(d) = desc {
         d.check_layouts()?;
     }
@@ -243,13 +233,11 @@ fn resolve<'a>(
                 )
             })
         });
-        if identity && matches!(fetch, AttributeFetch::FixedFunction { .. }) {
-            if let Some(limit) = limit {
-                return Err(Unsupported::needs(Feature::VertexInputLayout, limit).into());
-            }
-            if unaligned {
-                return Err(Unsupported::not_implemented(Feature::VertexInputLayout).into());
-            }
+        if let Some(limit) = limit {
+            return Err(Unsupported::needs(Feature::VertexInputLayout, limit).into());
+        }
+        if unaligned {
+            return Err(Unsupported::not_implemented(Feature::VertexInputLayout).into());
         }
         out.insert(
             a,

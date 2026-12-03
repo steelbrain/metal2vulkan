@@ -29,7 +29,6 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
-use crate::device::DevicePolicy;
 use crate::library::FunctionArtifact;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::testing::{
@@ -123,7 +122,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
 }
 
 fn p(stem: &str) -> DeviceProfile {
-    profile(stem, DevicePolicy::RESIDENT_TABLES).expect(stem)
+    profile(stem).expect(stem)
 }
 
 fn max_bias(p: &DeviceProfile) -> f32 {
@@ -134,33 +133,6 @@ fn ok(bc: &[u8], entry: &str, p: &DeviceProfile) -> std::sync::Arc<FunctionArtif
     let a = compile(bc, entry, p).unwrap_or_else(|e| panic!("{entry}: compile: {e}"));
     link_and_validate(&a, p).unwrap_or_else(|e| panic!("{entry}: L3: {e}"));
     a
-}
-
-/// [`ok`] under lowering inputs `inputs`.
-fn ok_with(
-    bc: &[u8],
-    entry: &str,
-    p: &DeviceProfile,
-    inputs: &crate::pipeline::LoweringInputs,
-) -> std::sync::Arc<FunctionArtifact> {
-    let a = crate::pipeline::testing::compile_with(bc, entry, p, inputs)
-        .unwrap_or_else(|e| panic!("{entry}: compile: {e}"));
-    link_and_validate(&a, p).unwrap_or_else(|e| panic!("{entry}: L3: {e}"));
-    a
-}
-
-/// The variant whose fragment function takes Metal's anisotropic filter, emulated, through
-/// runtime sampler slot 0 (`LoweringInputs::anisotropic_samplers`): a draw binding an
-/// anisotropic sampler there runs on it.
-fn anisotropic_slot_0() -> crate::pipeline::LoweringInputs {
-    use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
-    let mut inputs = crate::pipeline::LoweringInputs::new();
-    inputs.anisotropic_samplers.insert(SlotRef {
-        stage: Stage::Fragment,
-        class: SlotClass::Sampler,
-        index: 0,
-    });
-    inputs
 }
 
 /// One instruction: its opcode and its words after the first.
@@ -246,20 +218,9 @@ impl Shape {
     /// (A runtime sampler's gather clamps its block index between bounds the texture's size
     /// gives, which are not constants.)
     fn scales_finitely(&self, n: usize, exp2: usize, what: &str) {
-        self.scales_finitely_beside(n, exp2, 0, what);
-    }
-
-    /// [`Shape::scales_finitely`] beside `emulations` of Metal's anisotropic filter, each of whose
-    /// spacings takes two `Exp2`s of its own (the log ratio's power and the level's scale,
-    /// `anisotropic::footprint`) and no `Ldexp`.
-    fn scales_finitely_beside(&self, n: usize, exp2: usize, emulations: usize, what: &str) {
         assert_eq!(self.glsl_count(GLSL_FREXP_STRUCT), n, "{what}: Frexp");
         assert_eq!(self.glsl_count(GLSL_LDEXP), 2 * n, "{what}: Ldexp");
-        assert_eq!(
-            self.glsl_count(GLSL_EXP2),
-            n + exp2 + 2 * emulations,
-            "{what}: Exp2"
-        );
+        assert_eq!(self.glsl_count(GLSL_EXP2), n + exp2, "{what}: Exp2");
         let clamps = self.constant_clamps();
         let exponent: Vec<u32> = clamps
             .iter()
@@ -276,16 +237,13 @@ impl Shape {
             );
         }
         for (_, bounds) in clamps {
-            // An emulation's level is held in `[0, last level]`, its upper bound queried.
-            let level = emulations > 0 && bounds == (Some(0.0), None);
             assert!(
-                level
-                    || [
-                        (Some(-150.0), Some(126.0)),
-                        (Some(-64.0), Some(64.0)),
-                        (Some(-32.0), Some(31.984375)),
-                    ]
-                    .contains(&bounds),
+                [
+                    (Some(-150.0), Some(126.0)),
+                    (Some(-64.0), Some(64.0)),
+                    (Some(-32.0), Some(31.984375)),
+                ]
+                .contains(&bounds),
                 "{what}: FClamp bounds {bounds:?}"
             );
         }
@@ -416,48 +374,25 @@ fn a_constant_bias_is_decided_at_compile_time_with_the_samplers_own() {
 /// The hoisted derivatives (`fragment_mixed_samplers`, a sampler selected per fragment,
 /// `bias(0.5)`) are scaled by the whole bias through the same finite scaling: no clamp of the bias
 /// to `maxSamplerLodBias` (formerly `FClamp(bias, ±max)` before `Exp2`). The runtime slot among the
-/// candidates takes them into Metal's anisotropic filter, emulated where its word states anisotropy
-/// on a device without `samplerAnisotropy` (the runtime's floor without it, below that floor).
+/// candidates takes them into the device's own filter, anisotropic where its sampler is.
 #[test]
 fn hoisted_derivatives_take_the_whole_bias() {
     let Some(bc) = assemble_file("sampling_completion.ll") else {
         return;
     };
-    let without = crate::pipeline::testing::profile_without(
-        "runtime-floor",
-        &[crate::device::requirements::VkFeature::SamplerAnisotropy],
-        crate::device::DevicePolicy::RESIDENT_TABLES,
-    )
-    .expect("profile");
-    for (stem, profile, emulations) in [
-        ("moltenvk-m3", p("moltenvk-m3"), 0),
-        ("runtime-floor without samplerAnisotropy", without, 1),
-    ] {
-        let a = ok_with(
-            &bc,
-            "fragment_mixed_samplers",
-            &profile,
-            &anisotropic_slot_0(),
-        );
-        let s = shape(&a);
-        assert_eq!(
-            a.strategies
-                .entries
-                .get("sampler.sample_hoisted_grad.switch")
-                .map(|u| u.uses),
-            Some(1)
-        );
-        assert_eq!((s.count(OP_DPDX), s.count(OP_DPDY)), (1, 1), "{stem}");
-        s.scales_finitely_beside(1, 0, emulations, stem);
-        s.reads_metals_bias(1, stem);
-        assert_eq!(
-            a.specialized
-                .iter()
-                .any(|n| n.note == PrecisionNote::AnisotropicFilter),
-            emulations > 0,
-            "{stem}"
-        );
-    }
+    let stem = "moltenvk-m3";
+    let a = ok(&bc, "fragment_mixed_samplers", &p(stem));
+    let s = shape(&a);
+    assert_eq!(
+        a.strategies
+            .entries
+            .get("sampler.sample_hoisted_grad.switch")
+            .map(|u| u.uses),
+        Some(1)
+    );
+    assert_eq!((s.count(OP_DPDX), s.count(OP_DPDY)), (1, 1), "{stem}");
+    s.scales_finitely(1, 0, stem);
+    s.reads_metals_bias(1, stem);
 }
 
 /// Outside a fragment function the bias is the explicit level unclamped: no `FClamp` at all in
@@ -479,62 +414,37 @@ fn a_base_level_takes_the_whole_bias() {
 /// anisotropy less one).
 const ANISOTROPIC_WORDS: u64 = (SAMPLER_WORDS & !(0xf << 20)) | (15 << 20);
 
-/// The taps Metal's anisotropic filter, emulated, holds in its code, whatever its degree: tap 0
-/// and its loop's one (one explicit-level sample each, the device blending the levels).
-const WRITTEN_TAPS: u32 = 2;
-
 /// Through an anisotropic constexpr sampler of a 2D texture with a bias of its own, Metal's bias
 /// shifts the footprint's minor axis alone, which neither the `Bias` operand nor `2^B` derivatives
 /// give: a fragment bias, within the device's limit or past it, samples with the axis gradients
 /// alone (the coordinate's derivatives, their lengths in texels of the level-0 size, and `Exp2` of
-/// Metal's reading of the bias), with `PrecisionNote::GradFromBias`. With `samplerAnisotropy` the
-/// device's anisotropic filter samples at them; without it they are the footprint of Metal's
-/// anisotropic filter, emulated: its taps' samples at explicit levels, one a tap (the device
-/// blending the sampler's linear mip filter's two levels), `AnisotropicFilter` recorded.
+/// Metal's reading of the bias), with `PrecisionNote::GradFromBias`; the device's anisotropic
+/// filter samples at them.
 #[test]
 fn an_anisotropic_sampler_takes_the_axis_gradients() {
     for stem in ["amd-780m-radv", "lavapipe"] {
-        for withheld in [false, true] {
-            let prof = {
-                let mut desc = crate::pipeline::testing::description(stem).expect(stem);
-                if withheld {
-                    assert!(desc
-                        .features
-                        .remove(&crate::device::requirements::VkFeature::SamplerAnisotropy));
-                }
-                crate::device::Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
-                    .expect(stem)
-                    .profile()
-                    .clone()
+        let prof = p(stem);
+        // Half 10.0 is 0x4900: the sampler's own bias.
+        for (what, bias) in [("within", "2.000000e+00"), ("past", "-3.000000e+01")] {
+            let what = format!("{stem}, {what}");
+            let Some(bc) = assemble(&what, &biased_fragment_of(ANISOTROPIC_WORDS, bias, 0x4900))
+            else {
+                return;
             };
-            // Half 10.0 is 0x4900: the sampler's own bias.
-            for (what, bias) in [("within", "2.000000e+00"), ("past", "-3.000000e+01")] {
-                let what = format!("{stem}, samplerAnisotropy withheld {withheld}, {what}");
-                let Some(bc) =
-                    assemble(&what, &biased_fragment_of(ANISOTROPIC_WORDS, bias, 0x4900))
-                else {
-                    return;
-                };
-                let a = ok(&bc, "k", &prof);
-                let s = shape(&a);
-                let uses = |name: &str| a.strategies.entries.get(name).map_or(0, |u| u.uses);
-                assert_eq!(uses("sampler.sample_bias_gradients"), 1, "{what}");
-                assert_eq!(s.count(OP_IMAGE_SAMPLE_IMPLICIT_LOD), 0, "{what}");
-                let explicit = match withheld {
-                    true => WRITTEN_TAPS as usize,
-                    false => 1,
-                };
-                assert_eq!(s.count(OP_IMAGE_SAMPLE_EXPLICIT_LOD), explicit, "{what}");
-                assert_eq!((s.count(OP_DPDX), s.count(OP_DPDY)), (1, 1), "{what}");
-                assert_eq!(s.glsl_count(GLSL_LENGTH), 2, "{what}");
-                s.reads_metals_bias(1, &what);
-                assert!(a.precision.contains(&PrecisionNote::GradFromBias), "{what}");
-                assert_eq!(
-                    a.precision.contains(&PrecisionNote::AnisotropicFilter),
-                    withheld,
-                    "{what}"
-                );
-            }
+            let a = ok(&bc, "k", &prof);
+            let s = shape(&a);
+            let uses = |name: &str| a.strategies.entries.get(name).map_or(0, |u| u.uses);
+            assert_eq!(uses("sampler.sample_bias_gradients"), 1, "{what}");
+            assert_eq!(s.count(OP_IMAGE_SAMPLE_IMPLICIT_LOD), 0, "{what}");
+            assert_eq!(s.count(OP_IMAGE_SAMPLE_EXPLICIT_LOD), 1, "{what}");
+            assert_eq!((s.count(OP_DPDX), s.count(OP_DPDY)), (1, 1), "{what}");
+            assert_eq!(s.glsl_count(GLSL_LENGTH), 2, "{what}");
+            s.reads_metals_bias(1, &what);
+            assert!(a.precision.contains(&PrecisionNote::GradFromBias), "{what}");
+            assert!(
+                !a.precision.contains(&PrecisionNote::AnisotropicFilter),
+                "{what}"
+            );
         }
     }
 }

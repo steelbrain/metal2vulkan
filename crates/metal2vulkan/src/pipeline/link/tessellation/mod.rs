@@ -25,31 +25,26 @@
 //!   `maxTessellationGenerationLevel` (`Unsupported{Tessellation; Limit}`);
 //! - a pipeline of vertex amplification above 1 (multiview) with tessellation stages needs
 //!   `multiviewTessellationShader` (`Unsupported{VertexAmplification; Feature}` without it);
-//! - under the identity domains, whose control stage reads the factors and the indices through
-//!   their addresses ([`control`]'s address form), a control-point index type with a per-instance
-//!   factor step or an enabled factor scale is not implemented
-//!   (`Unsupported{Tessellation; NotImplemented}`): the indices' address takes the place of the
-//!   step's stride and the scale in the stage's push range ([`control::address_fits`]).
+//! - the control stage reads the factors and the indices through their addresses ([`control`]),
+//!   so a control-point index type with a per-instance factor step or an enabled factor scale is
+//!   not implemented (`Unsupported{Tessellation; NotImplemented}`): the indices' address takes the
+//!   place of the step's stride and the scale in the stage's push range
+//!   ([`control::address_fits`]).
 //!
-//! Link numbers the factor buffer (`SyntheticBinding::TessellationFactors`), the patch index
-//! buffer (`SyntheticBinding::PatchIndices`), and, for a pipeline with a control-point index
-//! type, the control-point index buffer (`SyntheticBinding::ControlPointIndices`), storage
-//! buffers of the control stage ([`ControlPlan::slots`]), among set 0's bindings and places the control stage's push range
-//! ([`control::PUSH_BYTES`]) at the first 4-byte-aligned offset no other stage's range covers
-//! ([`push_offset`]), within `maxPushConstantsSize` (`Unsupported{Tessellation; Limit}`
-//! otherwise): 0, as the post-tessellation vertex function's window starts past those bytes
-//! (`push::TESSELLATION_BASE`) and its fragment function's behind it, so the range fits beside
-//! theirs on every device the floor admits. A fragment function that reads `[[primitive_id]]`
-//! behind the evaluation stage reads the varying the evaluation stage writes, the patch's
-//! position (`lower::tessellation`): Vulkan's `PrimitiveId` there counts the draw's patches from
-//! 0 and restarts in each instance, where Metal's is the patch's position, patch start included,
-//! in every instance, with or without a patch index buffer. One compiled to read Vulkan's is
-//! `NeedsInput(PrimitiveId)` ([`check_fragment`]).
+//! The control stage binds no buffer. Link places its push range
+//! ([`control::Control::push_bytes`]), 8-aligned for the addresses, at the first offset no other
+//! stage's range covers ([`push_offset`]), within `maxPushConstantsSize`
+//! (`Unsupported{Tessellation; Limit}` otherwise): 0, as the post-tessellation vertex function's
+//! window starts past those bytes (`push::TESSELLATION_BASE`) and its fragment function's behind
+//! it, so the range fits beside theirs on every device the floor admits. A fragment function that
+//! reads `[[primitive_id]]` behind the evaluation stage reads the varying the evaluation stage
+//! writes, the patch's position (`lower::tessellation`): Vulkan's `PrimitiveId` there counts the
+//! draw's patches from 0 and restarts in each instance, where Metal's is the patch's position,
+//! patch start included, in every instance, with or without a patch index buffer. One compiled to
+//! read Vulkan's is `NeedsInput(PrimitiveId)` ([`check_fragment`]).
 //!
-//! In the address form the control stage binds no buffer: link numbers none for it, places its
-//! push range ([`control::Control::push_bytes`]) 8-aligned for the address, and states its push
-//! fields in the pipeline's interface as a vertex-stage placement ([`ControlPlan::placement`]), as
-//! a function's own fields are stated.
+//! Link states the control stage's push fields in the pipeline's interface as a vertex-stage
+//! placement ([`ControlPlan::placement`]), as a function's own fields are stated.
 
 pub mod control;
 
@@ -66,7 +61,7 @@ use crate::error::{
     Unsupported,
 };
 use crate::lower::stage_io::fetch::encoding;
-use crate::metal::{TessellationControlPointIndexType, TessellationPartitionMode as Partition};
+use crate::metal::TessellationPartitionMode as Partition;
 use crate::pipeline::artifact::{
     PrecisionNote, Reconvergence, SpecializationLayout, StageModule, StrategyCensus,
 };
@@ -78,7 +73,7 @@ use crate::pipeline::interface::{
 use crate::pipeline::layout::PushConstantRange;
 use crate::pipeline::lower_inputs::{VertexFetch, VertexFetchProjection};
 use crate::pipeline::stage_io::{IoNumeric, StageBuiltin};
-use crate::pipeline::sym::{ResourceSlot, Stage};
+use crate::pipeline::sym::Stage;
 use crate::pipeline::vertex::{PulledAttribute, VertexInputState, VertexStride};
 use crate::spirv::serialize::{SymbolTable, ENTRY_NAME};
 use crate::vk;
@@ -172,9 +167,6 @@ pub fn vertex_input_state(
 pub struct ControlPlan {
     pub desc: TessellationDescriptor,
     pub stage: TessellationStage,
-    /// Whether the control stage reads the factors through their address (the identity
-    /// domains' form).
-    pub addressed: bool,
     /// Whether the synthesized stages hand the evaluation stage the draw's base instance (a
     /// profile with `shaderDrawParameters`, whose evaluation stage reads `[[base_instance]]`
     /// there).
@@ -194,7 +186,6 @@ impl ControlPlan {
             push_offset,
             control_points: self.stage.control_points,
             index_type: self.desc.control_point_index_type,
-            addressed: self.addressed,
             base_instance: self.base_instance,
         }
     }
@@ -202,20 +193,15 @@ impl ControlPlan {
     /// Bytes and alignment of the control stage's push range.
     pub fn push_bytes(&self) -> (u32, u32) {
         Control::push_bytes(
-            self.addressed,
             self.desc.factor_step_function,
             self.desc.factor_scale_enabled,
             self.desc.control_point_index_type,
         )
     }
 
-    /// The address form's push fields at `push_offset`, as the pipeline interface's placement of
-    /// a vertex-stage range (the control stage belongs to Metal's vertex stage); `None` in the
-    /// bound form, whose fields its consumer writes from the pipeline's `TessellationState`.
+    /// The control stage's push fields at `push_offset`, as the pipeline interface's placement of
+    /// a vertex-stage range (the control stage belongs to Metal's vertex stage).
     pub fn placement(&self, push_offset: u32) -> Option<PushPlacement> {
-        if !self.addressed {
-            return None;
-        }
         let fields = control::address_fields(
             self.desc.factor_step_function,
             self.desc.factor_scale_enabled,
@@ -236,19 +222,6 @@ impl ControlPlan {
             argument_table_size: 0,
             tail_word: None,
         })
-    }
-
-    /// The control stage's binding symbols: the factor and patch index buffers, and the
-    /// control-point index buffer for a control-point index type; none in the address form.
-    pub fn slots(&self) -> Vec<ResourceSlot> {
-        if self.addressed {
-            return Vec::new();
-        }
-        let mut slots = vec![control::FACTOR_SLOT, control::PATCH_INDEX_SLOT];
-        if self.desc.control_point_index_type != TessellationControlPointIndexType::None {
-            slots.push(control::CONTROL_POINT_INDEX_SLOT);
-        }
-        slots
     }
 
     /// The pipeline's `TessellationState` with the control stage's push fields at `push_offset`.
@@ -274,13 +247,12 @@ pub fn control_plan(
     p: &DeviceProfile,
 ) -> Result<ControlPlan, Error> {
     let desc = checked(desc)?;
-    let addressed = crate::lower::access::identity(p);
     let fits = control::address_fits(
         desc.factor_step_function,
         desc.factor_scale_enabled,
         desc.control_point_index_type,
     );
-    if addressed && !fits {
+    if !fits {
         return Err(Unsupported::tessellation(TessellationCause::IndexedPatchFactors).into());
     }
     let max = desc.max_tessellation_factor;
@@ -312,7 +284,6 @@ pub fn control_plan(
     Ok(ControlPlan {
         desc,
         stage,
-        addressed,
         base_instance: f.draw_parameters,
     })
 }
@@ -400,8 +371,6 @@ pub fn note_evaluation_stage(c: &Control, modules: &mut [StageModule]) {
         .iter_mut()
         .filter(|m| m.stage == vk::ShaderStage::TESSELLATION_EVALUATION)
     {
-        // Unconditional on the stage: no specialization removes them.
-        m.specialized_notes.retain(|s| !notes.contains(&s.note));
         m.precision_notes.extend(notes.iter().copied());
         m.precision_notes.sort_unstable();
         m.precision_notes.dedup();
@@ -440,9 +409,7 @@ pub fn synthesized_stages(
                 reconvergence: Reconvergence::Guaranteed,
                 precision_notes: Vec::new(),
                 strategies: StrategyCensus::default(),
-                constant_blob: None,
                 rounded_colors: Vec::new(),
-                specialized_notes: Vec::new(),
                 own_pixel_textures: Vec::new(),
                 private_bytes: 0,
                 stats,

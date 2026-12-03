@@ -79,7 +79,7 @@ fn fixture() -> Option<Vec<u8>> {
 }
 
 fn venue(stem: &str) -> crate::device::profile::DeviceProfile {
-    profile(stem, DevicePolicy::RESIDENT_TABLES).expect("committed profile")
+    profile(stem).expect("committed profile")
 }
 
 /// A render pipeline of one color attachment, `pf`, written under `mask` and blended where
@@ -518,8 +518,9 @@ fn unmodelled_extended_range_targets_are_refused() {
         }
     }
     // A framebuffer fetch of such an attachment (`exf_fetch_blend` reads `float4 [[color(0)]]`
-    // and writes color 0 unblended), on lavapipe, which reads it through an input attachment: refused,
-    // as on every device; compiled without the pipeline's attachments, it does not link.
+    // and writes color 0 unblended), on lavapipe, which reads it through a pushed texture
+    // (`lower::fragment::color`): refused, as on every device; compiled without the pipeline's
+    // attachments, link refuses the attachment's format the same way.
     let Ok(fetch) = llvm_assemble(&engine_dir().join("exf_fetch_blend.ll")) else {
         return;
     };
@@ -534,9 +535,6 @@ fn unmodelled_extended_range_targets_are_refused() {
         }
         let f = compile(&fetch, "exf_fetch_blend", &p).expect("fragment");
         let e = link(&[&v, &f], &render(&r), &p).expect_err(&what);
-        assert!(
-            matches!(e, Error::NeedsInput(RuntimeInput::ColorWrites)),
-            "{what} standalone: {e}"
-        );
+        assert!(is_format_refusal(&e), "{what} standalone: {e}");
     }
 }

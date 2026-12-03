@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::library::Library;
 use crate::metal::{PixelFormat, VertexFormat};
 use crate::pipeline::descriptor::{
@@ -42,10 +42,7 @@ fn devices() -> Vec<(String, Device)> {
             .unwrap_or_default();
         let text = std::fs::read_to_string(&path).expect("profile");
         let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-        out.push((
-            stem,
-            Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device"),
-        ));
+        out.push((stem, Device::from_queries(desc).expect("device")));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out

@@ -1,4 +1,4 @@
-//! The device a pipeline is compiled for: what the consumer enabled, and its policy.
+//! The device a pipeline is compiled for: what the consumer enabled.
 //!
 //! A [`DeviceDescription`] states one Vulkan physical device as the consumer creates it: its API
 //! version, the features and extensions it enables, its limits, subgroup and float-controls
@@ -12,18 +12,18 @@
 //! what is enabled. Translation uses only what the description enables.
 //!
 //! [`Device::from_queries`] derives an opaque [`DeviceProfile`] from the description's Vulkan
-//! queries and a [`DevicePolicy`], the consumer's product choices (the pointer and handle
-//! domains; the default is the runtime's, the identity domains); no
-//! driver or GPU identity decides anything, and no `VkDevice` is needed. It refuses a device below Vulkan
-//! 1.2 and an inconsistent description or policy. A [`Device`] is cheap to clone, and every
-//! compile and plan takes one:
+//! queries; no driver or GPU identity decides anything, and no `VkDevice` is needed. A pointer is
+//! the device address it holds and a texture's or sampler's handle is its `gpuResourceID` (the
+//! identity domains), so it refuses a device without `bufferDeviceAddress` and `shaderInt64`,
+//! as it refuses a device below Vulkan 1.2 and an inconsistent description. A [`Device`] is cheap
+//! to clone, and every compile and plan takes one:
 //!
 //! - [`Device::compile_function`], [`Device::compile_compute_pipeline`],
 //!   [`Device::compile_render_pipeline`], and their keys (see [`pipeline`](crate::pipeline));
 //! - [`Device::required_enables`]: everything an artifact compiled for the device can need
 //!   enabled;
 //! - [`Device::metal_properties`]: the Metal device properties to report to the guest;
-//! - [`DeviceProfile::fingerprint`]: a hash over every profile field, policy included, which
+//! - [`DeviceProfile::fingerprint`]: a hash over every profile field, which
 //!   every cache key includes, so an artifact never serves another device.
 //!
 //! A consumer that creates its own `VkDevice` sets each feature of an [`EnableSet`] in the
@@ -47,7 +47,6 @@ pub(crate) mod function_storage;
 pub(crate) mod khronos;
 pub(crate) mod mechanism;
 pub(crate) mod metal;
-pub(crate) mod policy;
 pub(crate) mod profile;
 pub(crate) mod requirements;
 pub(crate) mod subgroup;
@@ -61,14 +60,13 @@ pub use enables::{EnableSet, Exposure};
 // The mechanism derivation: internal; a pipeline states each mechanism in its `dependencies`.
 pub(crate) use mechanism::mechanism;
 pub use metal::{MetalDeviceProperties, SimdSupport, StageSimd};
-pub use policy::DevicePolicy;
 pub(crate) use profile::whole_point_size;
 pub use profile::{DeviceProfile, SpirvValidation, IDENTITY_BUFFER_BYTES, KERNEL_BUFFER_BINDINGS};
-// The vocabulary the device surface reaches: description and policy inputs, and the requirement
+// The vocabulary the device surface reaches: description inputs, and the requirement
 // vocabulary of `Requirements`, `Capability`, and `DeviceDescription`.
 pub use profile::{
-    EnabledCaps, FloatControls, FloatWidthControls, FragmentCaps, HandleDomain, ImageCaps,
-    Independence, Limits, MeshLimits, PointerDomain,
+    EnabledCaps, FloatControls, FloatWidthControls, FragmentCaps, ImageCaps, Independence, Limits,
+    MeshLimits,
 };
 // The profile's facts a consumer or a validation tool reads: its descriptor capabilities, its
 // subgroup model and simdgroup tiers, and the Function storage a thread holds.

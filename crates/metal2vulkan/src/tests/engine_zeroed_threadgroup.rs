@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DevicePolicy};
+use crate::device::Device;
 use crate::error::{Error, Feature};
 use crate::lower::access::local::Home;
 use crate::lower::select::{LowerInputs, Plan};
@@ -154,7 +154,7 @@ attributes #0 = { convergent mustprogress nounwind willreturn }
 /// `stem` through `Device::from_queries`.
 fn queried(stem: &str) -> DeviceProfile {
     let desc = description(stem).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
@@ -189,29 +189,34 @@ fn resources(plan: &Plan, words: usize, spec: &[(SpecKey, u64)]) -> Resources {
     let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
     for f in &plan.push.fields {
         assert!(
-            matches!(
-                (f.field, f.loc),
-                (
-                    PushField::SlotBindOffset(_) | PushField::DispatchRegion,
-                    PushLoc::Push { .. }
-                )
-            ),
+            super::identity_harness::fills(f.field)
+                || matches!(
+                    (f.field, f.loc),
+                    (
+                        PushField::SlotBindOffset(_) | PushField::DispatchRegion,
+                        PushLoc::Push { .. }
+                    )
+                ),
             "unexpected push field {f:?}"
         );
     }
-    Resources {
-        buffers: vec![Buffer {
-            slot: Some(ResourceSlot {
-                stage: Stage::Kernel,
-                kind: ResourceKind::Buffer,
-                index: 0,
-            }),
-            address: None,
-            bytes: vec![0; words * 4],
-        }],
-        push,
-        spec: s,
-    }
+    super::identity_harness::bind_plan(
+        plan,
+        Resources {
+            buffers: vec![Buffer {
+                slot: Some(ResourceSlot {
+                    stage: Stage::Kernel,
+                    kind: ResourceKind::Buffer,
+                    index: 0,
+                }),
+                address: None,
+                bytes: vec![0; words * 4],
+            }],
+            push,
+            spec: s,
+        },
+        &BTreeMap::new(),
+    )
 }
 
 /// Two threadgroups' run of `m`, in `order`.
@@ -327,7 +332,7 @@ fn a_profile_without_zeroed_workgroup_memory_refuses_threadgroup_memory_through_
     let mut desc = description("runtime-floor").expect("description");
     desc.features
         .remove(&VkFeature::ShaderZeroInitializeWorkgroupMemory);
-    let prof = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    let prof = Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone();

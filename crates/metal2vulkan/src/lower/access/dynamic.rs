@@ -37,13 +37,9 @@
 //! **Accesses** through a wide pointer compute from the fields it carries (no switch: every
 //! candidate, static or resident, is one code path): the leaf's words at `host + (at & ~3)`, and
 //! the sink's address, read once in the function's first block. Every such access is bounded
-//! (robustness does not cover device addresses): the normative check `size ≥ n ∧ at ≤ size − n` in `u64`, the access at `select(inb,
-//! address, sink)`, and a load's value `select(inb, v, 0)`; an out-of-bounds store lands in the
-//! write-only sink. An access through root 0 (a null pointer or a resident-set miss) is
-//! counted: word 4 of the `ExecutionStatus` buffer
-//! (`StatusWord::ResidentMisses`) is incremented and `StatusBits::RESIDENT_MISS` set, both relaxed
-//! `Device` atomics, the buffer reached by `PushField::ExecutionStatusAddress` (a function with
-//! device-address slots carries the status by address). Every static slot a wide access may reach
+//! (robustness does not cover device addresses): the normative check `size ≥ n ∧ at ≤ size − n` in
+//! `u64`, the access at `select(inb, address, sink)`, and a load's value `select(inb, v, 0)`; an
+//! out-of-bounds store lands in the write-only sink. Every static slot a wide access may reach
 //! becomes `BufferForm::Psb` (`access::finish_slots`), so the binder writes its root entry.
 //!
 //! **Under the identity domains** there is no root table: a pointer is the device address of the
@@ -51,18 +47,19 @@
 //! A wide pointer there is its address `a` alone, a `u64` (`DemoteTy::Address`): the `at` of a
 //! miss's fields `(0, a, 0, 0)`, whose Metal address is `at` and whose accesses are at `host + at`,
 //! with no field but `at` held, extracted or rebuilt (a GEP is the address's own arithmetic). A
-//! wide buffer parameter is its slot's address (`SlotGuestBase`, the bias added back). No access through a wide pointer is contained
-//! or counted: a stored address is used as it is, unchecked, and no resident set exists to miss.
-//! No root table is read and no `RootTableAddress` pushed. An escaping slot root stays static
-//! there (`memory::plan`), so a converted or stored slot pointer is `access::pointer`'s.
+//! wide buffer parameter is its slot's address (`SlotGuestBase`, the bias added back). No access
+//! through a wide pointer is contained or counted: a stored address is used as it is, unchecked,
+//! and no resident set exists to miss. No root table is read and no `RootTableAddress` pushed. An
+//! escaping slot root stays static there (`memory::plan`), so a converted or stored slot pointer is
+//! `access::pointer`'s.
 //!
 //! **Compares.** `icmp` of wide pointers, or of a wide pointer and the null constant, compares
 //! their Metal addresses: `guest + at` of each pointer's root entry, the null root's fields being
 //! 0 (so a miss `(0, i, 0, 0)` is address `i`, and null is 0). A compare of a wide
 //! pointer with a static one is `access::pointer`'s.
 //!
-//! **Null constants** (`null`, `undef`, `poison`) are the null root: `(0, 0, 0, 0)` as a `select` side
-//! or a phi's incoming value.
+//! **Null constants** (`null`, `undef`, `poison`) are the null root: `(0, 0, 0, 0)` as a `select`
+//! side or a phi's incoming value.
 //!
 //! **Coherent accesses** (`air.{load,store}.{device,system}_coherent`) through a wide pointer are
 //! the wide leaf access with `NonPrivatePointer` and `MakePointerVisible` (a load) or
@@ -96,7 +93,6 @@ use crate::air::ir::{
     AddrSpace, Align, Call, Callee, CastOp, Inst, InstId, InstKind, IntPredicate, Type, Value,
     ValueId,
 };
-use crate::bind::status::{StatusBits, StatusWord};
 use crate::budget::Meter;
 use crate::device::profile::BufferAccess;
 use crate::device::requirements::VkFeature;
@@ -107,20 +103,18 @@ use crate::lower::select::SelectCx;
 use crate::memory::contain;
 use crate::memory::leaf::{self, k32, Coherence, Leaf, Path, Units, WordOps};
 use crate::memory::provenance::{Repr, RootSetId};
-use crate::memory::roots::{self, k64};
-use crate::pipeline::facts::RuntimeFact;
+use crate::memory::roots::k64;
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
-use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, TypeId, Value as SValue};
-use crate::spirv::ir::{AtomicOp, BinOp, ConvOp, Scope, Semantics, Type as SType};
+use crate::spirv::ir::{BinOp, ConvOp, Type as SType};
 
 use super::local::{self, Home, LocalAccess};
 use super::psb::PsbMem;
 use super::{
-    is_ptr_ty, not_lowered, operand, refuse, slot_root, static_roots, Access, AccessPlan,
-    BufferReach, IndexForm, SideReach, Target, WideGepTerms,
+    is_ptr_ty, not_lowered, operand, refuse, static_roots, Access, AccessPlan, BufferReach,
+    IndexForm, SideReach, Target, WideGepTerms,
 };
 
 /// The access family's dynamic-root plan.
@@ -131,13 +125,6 @@ pub struct DynamicPlan {
     pub slots: BTreeSet<usize>,
     /// Buffer parameters whose value is a wide pointer.
     pub params: BTreeSet<u32>,
-    /// The function reads the root table for a wide pointer (a search or a wide access).
-    pub used: bool,
-    /// The resident-set searches of the function (a loaded pointer or `inttoptr` each): the
-    /// module defines the search once when there are several ([`roots::define_resolve`]).
-    pub resolves: u32,
-    /// Accesses through root 0 are counted in the `ExecutionStatus` buffer.
-    pub misses: bool,
 }
 
 /// A leaf access through a wide pointer.
@@ -245,13 +232,6 @@ pub enum Side {
     Null,
 }
 
-/// SPIR-V words of the module's resident-set search ([`roots::define_resolve`], once per module):
-/// the table's and the set's conversions, the hit test, and a function's frame (216); its two loops,
-/// each with its two variables' stores and loads and the loop's and its exit's blocks (96 each);
-/// three steps (the halving, the entry's access chain and load, a compare, and a select, about 40
-/// words each: one in the 64-bit narrowing, two in the 32-bit loop); and the window between them,
-/// its two conversions and the root's second addition (48).
-pub const SEARCH_WORDS: u32 = 3 * 44 + 216 + 2 * 96 + 48;
 /// SPIR-V words of one use of the search: the root table's address and the call.
 const CALL_WORDS: u32 = 24;
 /// SPIR-V words of one wide access before its leaf: the pointer's fields, the check, the sink
@@ -376,33 +356,12 @@ fn wide_operand(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     operand(cx, v)
 }
 
-/// The function reads the root table for a wide pointer; under the identity domains, which have
-/// none, nothing is read.
-fn use_table(cx: &mut SelectCx<'_>) {
-    if super::identity(cx.profile) {
-        return;
-    }
-    cx.families.access.dynamic.used = true;
-    cx.push.insert(PushField::RootTableAddress);
-}
-
-/// Plan one resident-set search of a guest address (a loaded pointer, an `inttoptr` operand, an
-/// encoder's record address): the function reads the root table and searches it once more. Under
-/// the identity domains the address is the pointer, with no search.
-fn plan_resolve(cx: &mut SelectCx<'_>) {
-    if super::identity(cx.profile) {
-        return;
-    }
-    use_table(cx);
-    cx.families.access.dynamic.resolves += 1;
-}
-
 /// Plan a read of wide pointer `v`'s root entry: its static slots go through the root table, so
 /// the binder writes their entries. The slots are its root set's (`root_sets::SetFacts`), each
 /// with a window; a root that is neither null, dynamic, nor an accessed buffer slot (the constant
 /// blob, an arena, a slot the function never accesses and therefore has no root entry for) is
 /// refused. A set's slots join the plan's once, at its first such read. Under the identity domains
-/// the pointer carries its address, and no entry is read ([`use_table`]).
+/// the pointer carries its address, and no entry is read.
 pub(super) fn plan_entry(cx: &mut SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     require_addresses(cx)?;
     let roots = wide(cx, v).ok_or_else(|| refuse(AccessCause::PointerForm))?;
@@ -421,41 +380,18 @@ pub(super) fn plan_entry(cx: &mut SelectCx<'_>, v: Value) -> Result<ValueId, Err
             .extend(slots.iter().copied());
         set.merged = true;
     }
-    use_table(cx);
     operand(cx, v)
 }
 
-/// Plan a dereference of wide pointer `v` ([`plan_entry`]); under isolation an access through
-/// root 0 is counted, which needs the stage's store feature for the counter's atomics.
+/// Plan a dereference of wide pointer `v` ([`plan_entry`]): the pointer is the address it holds,
+/// used as it is, unchecked and uncounted.
 pub(super) fn plan_deref(cx: &mut SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     plan_entry(cx, v)?;
-    plan_misses(cx)?;
     operand(cx, v)
 }
 
-/// Plan the counting of an access through root 0, which needs the stage's store
-/// feature for the counter's atomics. The identity domains have no resident set to miss: every
-/// wide pointer there is root 0, and nothing is counted.
-fn plan_misses(cx: &mut SelectCx<'_>) -> Result<(), Error> {
-    if !super::identity(cx.profile) {
-        let enabled = &cx.profile.fields().enabled.features;
-        if let Some(f) = stage_stores(cx.stage).find(|f| !enabled.contains(f)) {
-            return Err(Unsupported::needs(
-                Feature::DereferenceLoadedPointer,
-                Capability::Feature(f),
-            )
-            .into());
-        }
-        cx.families.access.dynamic.misses = true;
-        cx.push.insert(PushField::ExecutionStatusAddress);
-        cx.facts.insert(RuntimeFact::ExecutionStatus);
-    }
-    Ok(())
-}
-
-/// The feature the `ExecutionStatus` counter's atomics, and any other store of the product's
-/// (a vertex function's capture records), need in `stage` besides what any module needs: stage
-/// stores and atomics outside compute.
+/// The feature the product's own stores (a vertex function's capture records) need in `stage`
+/// besides what any module needs: stage stores and atomics outside compute.
 pub(crate) fn stage_stores(stage: Stage) -> impl Iterator<Item = VkFeature> {
     match stage {
         Stage::Vertex => Some(VkFeature::VertexPipelineStoresAndAtomics),
@@ -477,20 +413,7 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, 
     if super::phis::incoming(cx, v)?.is_some_and(|i| i.not_wide) {
         return Err(refuse(AccessCause::PointerJoin));
     }
-    Ok(Some(match super::identity(cx.profile) {
-        true => DemoteTy::Address,
-        false => DemoteTy::FatPtr { wide: true },
-    }))
-}
-
-/// The SPIR-V type of a wide pointer off the identity domains: `u64vec4(root, at, host, size)`.
-/// Under them a wide pointer is its device address, a `u64` ([`DemoteTy::Address`]).
-pub fn wide_type(mb: &mut crate::spirv::builder::ModuleBuilder) -> BResult<TypeId> {
-    let u = mb.ty(SType::Int {
-        width: 64,
-        signed: false,
-    })?;
-    mb.ty(SType::Vector { elem: u, len: 4 })
+    Ok(Some(DemoteTy::Address))
 }
 
 /// Whether buffer parameter `b`'s value is a wide pointer.
@@ -498,14 +421,12 @@ pub fn is_wide_param(cx: &SelectCx<'_>, b: &ParamBinding) -> bool {
     wide(cx, Value::Arg(crate::air::ir::ArgIdx::new(b.param))).is_some()
 }
 
-/// Plan a buffer parameter whose value is a wide pointer: under the identity domains its slot's
-/// address is read from its `SlotGuestBase`.
+/// Plan a buffer parameter whose value is a wide pointer: its slot's address is read from its
+/// `SlotGuestBase`.
 pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
     require_addresses(cx)?;
-    if super::identity(cx.profile) {
-        let slot = param_slot(cx.entry, b).ok_or_else(|| refuse(AccessCause::Parameter))?;
-        cx.push.insert(PushField::SlotGuestBase(slot));
-    }
+    let slot = param_slot(cx.entry, b).ok_or_else(|| refuse(AccessCause::Parameter))?;
+    cx.push.insert(PushField::SlotGuestBase(slot));
     cx.families.access.dynamic.params.insert(b.param);
     Ok(())
 }
@@ -541,51 +462,7 @@ pub fn param_value(
     let Some(slot) = param_slot(cx.entry, b) else {
         return Err(cx.fail(format!("parameter {} is no buffer slot", b.param)));
     };
-    if cx.plan.families.access.identity {
-        return super::pointer::slot_address(cx, fb, slot).map(Some);
-    }
-    let root = k64(fb, u64::from(slot_root(slot.index)))?;
-    let table = cx.push_field(fb, PushField::RootTableAddress)?;
-    let at = roots::entry_field(fb, table, root, roots::BIND_OFFSET)?;
-    let host = roots::entry_field(fb, table, root, roots::HOST)?;
-    let size = roots::entry_field(fb, table, root, roots::SIZE)?;
-    Ok(Some(fat(fb, [root, at, host, size])?))
-}
-
-/// The work before the body (the entry hook): at entry, in a block that dominates every block of
-/// the body (the function's first, or the merge of a merged vertex's search, which
-/// `stage_io::emit_draw_entry` emits before it, as the slot table it reads is its command's), read
-/// the sink's address and each wide buffer parameter's root entry once, so no access reads the
-/// root table again. The table is read-only to the dispatch: the binder writes
-/// it before submission and no lowering stores to it.
-pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
-    let dynamic = &cx.plan.families.access.dynamic;
-    if !dynamic.used {
-        return Ok(());
-    }
-    let params: Vec<u32> = dynamic.params.iter().copied().collect();
-    if cx.plan.families.access.psb_contained {
-        cx.sink_host(fb)?;
-    }
-    for p in params {
-        let Some(v) = cx
-            .plan
-            .values
-            .id(crate::air::ir::Value::Arg(crate::air::ir::ArgIdx::new(p)))
-        else {
-            continue;
-        };
-        let x = cx.operand(fb, v)?;
-        cx.hold(v, x);
-    }
-    Ok(())
-}
-
-/// The sink's address (`host` of the sink's root entry), read in the open block.
-pub(crate) fn read_sink_host(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
-    let table = cx.push_field(fb, PushField::RootTableAddress)?;
-    let sink = k64(fb, roots::SINK_ROOT)?;
-    roots::entry_field(fb, table, sink, roots::HOST)
+    super::pointer::slot_address(cx, fb, slot).map(Some)
 }
 
 /// The 8-byte leaf of a stored pointer (its guest address, a `u64`).
@@ -740,7 +617,6 @@ pub fn select(
             ) {
                 return Err(refuse(AccessCause::PointerInteger));
             }
-            plan_resolve(cx);
             DynStrategy::FromInt {
                 of: operand(cx, *v)?,
             }
@@ -754,7 +630,6 @@ pub fn select(
         } if result_wide => {
             require_addresses(cx)?;
             let leaf = pointer_leaf(cx, inst.ty, *align)?;
-            plan_resolve(cx);
             let source = match cx.memory.repr(*ptr) {
                 Some(Repr::BufPtr { wide: false, .. }) => {
                     Source::Static(static_access(cx, *ptr, leaf, false, m)?)
@@ -1066,34 +941,17 @@ fn index_u64(fb: &mut FunctionBuilder<'_>, x: SValue, form: IndexForm) -> BResul
     }
 }
 
-/// The wide pointer `[root, at, host, size]`.
-fn fat(fb: &mut FunctionBuilder<'_>, parts: [SValue; 4]) -> BResult<SValue> {
-    let ty = wide_type(fb.module())?;
-    fb.composite_construct(ty, &parts)
+/// The wide pointer of fields `parts` (`[root, at, host, size]`): a pointer has no root entry
+/// (every field but `at` is 0), so it is the address `at` alone.
+fn wide_of(parts: [SValue; 4]) -> SValue {
+    parts[1]
 }
 
-/// The wide pointer of fields `parts` (`[root, at, host, size]`): under the identity domains, whose
-/// pointers have no root entry (every field but `at` is 0), the address `at` alone.
-fn wide_of(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>, parts: [SValue; 4]) -> BResult<SValue> {
-    match cx.plan.families.access.identity {
-        true => Ok(parts[1]),
-        false => fat(fb, parts),
-    }
-}
-
-/// The fields of wide pointer value `p`: `[root, at, host, size]`; under the identity domains
-/// `[0, p, 0, 0]`, the constant zeros folding where they are used ([`add64`]).
-fn fields(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>, p: SValue) -> BResult<[SValue; 4]> {
-    if cx.plan.families.access.identity {
-        let zero = k64(fb, 0)?;
-        return Ok([zero, p, zero, zero]);
-    }
-    Ok([
-        fb.composite_extract(p, &[0])?,
-        fb.composite_extract(p, &[1])?,
-        fb.composite_extract(p, &[2])?,
-        fb.composite_extract(p, &[3])?,
-    ])
+/// The fields of wide pointer value `p`, the address it holds: `[0, p, 0, 0]`, the constant zeros
+/// folding where they are used ([`add64`]).
+fn fields(fb: &mut FunctionBuilder<'_>, p: SValue) -> BResult<[SValue; 4]> {
+    let zero = k64(fb, 0)?;
+    Ok([zero, p, zero, zero])
 }
 
 /// `a + b` in `u64`: the other operand where one is the constant 0 (the `host` of an identity
@@ -1108,49 +966,6 @@ fn add64(fb: &mut FunctionBuilder<'_>, a: SValue, b: SValue) -> BResult<SValue> 
     fb.binary(BinOp::IAdd, a, b)
 }
 
-/// Count an access through root 0 when `live` holds (always without it): `ResidentMisses += 1`,
-/// `RESIDENT_MISS` set.
-fn count_miss(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    root: SValue,
-    live: Option<SValue>,
-) -> BResult<()> {
-    let status = cx.push_field(fb, PushField::ExecutionStatusAddress)?;
-    let null = k64(fb, roots::NULL_ROOT)?;
-    let miss = fb.binary(BinOp::IEqual, root, null)?;
-    let miss = match live {
-        Some(l) => fb.binary(BinOp::LogicalAnd, miss, l)?,
-        None => miss,
-    };
-    let then: ArmFn<'_, ()> = Box::new(move |fb, _| {
-        let u32_ = fb.module().ty(SType::Int {
-            width: 32,
-            signed: false,
-        })?;
-        let word = |fb: &mut FunctionBuilder<'_>, w: StatusWord| -> BResult<SValue> {
-            let off = k64(fb, u64::from(w.byte_offset()))?;
-            let a = fb.binary(BinOp::IAdd, status, off)?;
-            fb.device_place(a, u32_)
-        };
-        let count = word(fb, StatusWord::ResidentMisses)?;
-        let one = k32(fb, 1)?;
-        fb.atomic(
-            AtomicOp::IAdd,
-            count,
-            Scope::Device,
-            Semantics::RELAXED,
-            one,
-        )?;
-        let bits = word(fb, StatusWord::Status)?;
-        let bit = k32(fb, StatusBits::RESIDENT_MISS.0)?;
-        fb.atomic(AtomicOp::Or, bits, Scope::Device, Semantics::RELAXED, bit)?;
-        Ok(ArmEnd::FallThrough(Vec::new()))
-    });
-    fb.if_(&mut (), miss, then, None)?;
-    Ok(())
-}
-
 /// The access `a` through its wide pointer: the loaded value, or the stored value's store.
 pub(super) fn wide_access(
     cx: &mut EmitCx<'_>,
@@ -1159,7 +974,7 @@ pub(super) fn wide_access(
     stored: Option<SValue>,
 ) -> BResult<Option<SValue>> {
     let p = cx.operand(fb, a.ptr)?;
-    let b = wide_base(cx, fb, p, a, None)?;
+    let b = wide_base(cx, fb, p, a)?;
     wide_at(fb, b, None, &a.leaf, stored)
 }
 
@@ -1179,17 +994,15 @@ pub struct WideBase {
     units: Units,
 }
 
-/// Resolve wide pointer value `p` (a `u64vec4`, or an identity `u64`) for the accesses of `a`: with its coherence (a
-/// `*_coherent` access's, or the function's own) and volatility. Under isolation an access
-/// through root 0 is counted here, once, when `live` holds (always without it).
+/// Resolve wide pointer value `p` (a `u64vec4`, or an identity `u64`) for the accesses of `a`: with
+/// its coherence (a `*_coherent` access's, or the function's own) and volatility.
 pub(super) fn wide_base(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     p: SValue,
     a: &WideAccess,
-    live: Option<SValue>,
 ) -> BResult<WideBase> {
-    base_with(cx, fb, p, (a.coherence, a.volatile), live)
+    base_with(cx, fb, p, (a.coherence, a.volatile))
 }
 
 /// [`wide_base`] with the coherence (`None`: the function's own) and volatility `ops`.
@@ -1198,21 +1011,12 @@ fn base_with(
     fb: &mut FunctionBuilder<'_>,
     p: SValue,
     ops: (Option<Coherence>, bool),
-    live: Option<SValue>,
 ) -> BResult<WideBase> {
-    let [root, at, host, size] = fields(cx, fb, p)?;
-    if cx.plan.families.access.dynamic.misses {
-        count_miss(cx, fb, root, live)?;
-    }
-    let bounds = if cx.plan.families.access.psb_contained {
-        Some((size, cx.sink_host(fb)?))
-    } else {
-        None
-    };
+    let [_, at, host, _] = fields(fb, p)?;
     Ok(WideBase {
         host,
         at,
-        bounds,
+        bounds: None,
         units: cx.plan.families.access.psb_units,
         ops: WordOps {
             coherence: ops
@@ -1291,10 +1095,7 @@ pub(super) fn atomic_address(
     n: u32,
 ) -> BResult<AtomicAddress> {
     let p = cx.operand(fb, ptr)?;
-    let [root, at, host, size] = fields(cx, fb, p)?;
-    if cx.plan.families.access.dynamic.misses {
-        count_miss(cx, fb, root, None)?;
-    }
+    let [_, at, host, _] = fields(fb, p)?;
     let word = u64::from(n.max(4));
     let mask = k64(fb, !(word - 1))?;
     let aligned = fb.binary(BinOp::BitwiseAnd, at, mask)?;
@@ -1310,20 +1111,10 @@ pub(super) fn atomic_address(
     } else {
         None
     };
-    if !cx.plan.families.access.psb_contained {
-        return Ok(AtomicAddress {
-            addr,
-            byte,
-            inb: None,
-        });
-    }
-    let inb = contain::in_bounds(fb, at, size, u64::from(n))?;
-    let sink = cx.sink_host(fb)?;
-    let addr = fb.select(inb, addr, sink)?;
     Ok(AtomicAddress {
         addr,
         byte,
-        inb: Some(inb),
+        inb: None,
     })
 }
 
@@ -1364,36 +1155,19 @@ fn wide_side(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, side: Side) -> B
         Side::Ptr(p) => cx.operand(fb, p),
         Side::Null => {
             let zero = k64(fb, 0)?;
-            wide_of(cx, fb, [zero; 4])
+            Ok(wide_of([zero; 4]))
         }
     }
 }
 
-/// The Metal address of wide pointer `side` ([`guest_address`]; 0 for the null constant).
+/// The Metal address of wide pointer `side`, the address it holds (0 for the null constant).
 fn metal_address(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, side: Side) -> BResult<SValue> {
     let p = match side {
         Side::Null => return k64(fb, 0),
         Side::Ptr(p) => cx.operand(fb, p)?,
     };
-    guest_address(cx, fb, p)
-}
-
-/// The Metal (guest) address of wide pointer value `p` (a `u64vec4`): `guest + at` of its root
-/// entry (the null root's fields are 0, so a miss `[0, i, 0, 0]` is `i`). Under the identity
-/// domains, which have no root table, it is the pointer itself.
-pub(super) fn guest_address(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    p: SValue,
-) -> BResult<SValue> {
-    if cx.plan.families.access.identity {
-        return Ok(p);
-    }
-    let root = fb.composite_extract(p, &[0])?;
-    let at = fb.composite_extract(p, &[1])?;
-    let table = cx.push_field(fb, PushField::RootTableAddress)?;
-    let guest = roots::entry_field(fb, table, root, roots::GUEST)?;
-    fb.binary(BinOp::IAdd, guest, at)
+    // A wide pointer is the address it holds.
+    Ok(p)
 }
 
 /// The Metal (guest) address of static-root fat pointer `fat` whose candidates are `targets`: for
@@ -1455,40 +1229,6 @@ pub(super) fn plan_static_guest(
     Ok(())
 }
 
-/// The wide pointer of guest address `guest` (a `u64`): a call of the module's resident-set
-/// search ([`roots::define_resolve`]), or the search in place when it is the module's only one.
-/// Under the identity domains the address is the pointer, with no search.
-fn resolve(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, guest: SValue) -> BResult<SValue> {
-    if cx.plan.families.access.identity {
-        return Ok(guest);
-    }
-    let table = cx.push_field(fb, PushField::RootTableAddress)?;
-    match cx.decl.families.access.resolve {
-        Some(search) => fb
-            .call(search, &[table, guest])?
-            .ok_or_else(|| cx.fail("a resident-set search without a result")),
-        None => {
-            let r = roots::resolve_wide(fb, table, guest)?;
-            fat(fb, r)
-        }
-    }
-}
-
-/// Whether the module defines the resident-set search as a function: a function with more than
-/// one search calls it, one with a single search emits it in place (a function's frame and call
-/// would only add words).
-pub fn defines_search(plan: &DynamicPlan) -> bool {
-    plan.resolves > 1
-}
-
-/// The module's routines the dynamic strategies use, charged once to the census: the resident-set
-/// search, `access.dynamic.resolve`, whether called or in place.
-pub fn routine_words(plan: &DynamicPlan) -> impl Iterator<Item = (&'static str, u64)> {
-    (plan.resolves > 0)
-        .then_some(("access.dynamic.resolve", u64::from(SEARCH_WORDS)))
-        .into_iter()
-}
-
 /// Emit dynamic strategy `s`, defining value `vid`.
 pub fn emit(
     cx: &mut EmitCx<'_>,
@@ -1499,7 +1239,7 @@ pub fn emit(
     let r = match s {
         DynStrategy::Gep { base, konst, terms } => {
             let p = cx.operand(fb, *base)?;
-            let [root, mut off, host, size] = fields(cx, fb, p)?;
+            let [root, mut off, host, size] = fields(fb, p)?;
             if *konst != 0 {
                 let c = k64(fb, *konst)?;
                 off = fb.binary(BinOp::IAdd, off, c)?;
@@ -1513,7 +1253,7 @@ pub fn emit(
                 }
                 off = fb.binary(BinOp::IAdd, off, x)?;
             }
-            wide_of(cx, fb, [root, off, host, size])?
+            wide_of([root, off, host, size])
         }
         DynStrategy::Copy { of } => cx.operand(fb, *of)?,
         DynStrategy::Select { c, t, f } => {
@@ -1523,8 +1263,8 @@ pub fn emit(
             fb.select(c, t, f)?
         }
         DynStrategy::FromInt { of } => {
-            let x = cx.operand(fb, *of)?;
-            resolve(cx, fb, x)?
+            // The address is the pointer, with no search.
+            cx.operand(fb, *of)?
         }
         DynStrategy::LoadPointer(Source::Static(a)) => {
             let p = cx.operand(fb, a.ptr)?;
@@ -1532,19 +1272,19 @@ pub fn emit(
             let Some(guest) = super::emit::access_at(cx, fb, a, p, m, None)? else {
                 return Err(cx.fail("a pointer load without a value"));
             };
-            resolve(cx, fb, guest)?
+            guest
         }
         DynStrategy::LoadPointer(Source::Wide(a)) => {
             let Some(guest) = wide_access(cx, fb, a, None)? else {
                 return Err(cx.fail("a pointer load without a value"));
             };
-            resolve(cx, fb, guest)?
+            guest
         }
         DynStrategy::LoadPointer(Source::Arena(a)) => {
             let Some(guest) = local::emit_access(cx, fb, a, None)? else {
                 return Err(cx.fail("a pointer load without a value"));
             };
-            resolve(cx, fb, guest)?
+            guest
         }
         DynStrategy::StorePointer { to, value } => {
             let guest = metal_address(cx, fb, *value)?;

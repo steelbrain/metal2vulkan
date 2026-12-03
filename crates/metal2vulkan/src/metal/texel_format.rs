@@ -3,8 +3,8 @@
 //!
 //! A `half` texture (`texture2d<half>` and the like) reads or samples whatever format is bound
 //! to it, and Metal's conversion of the texel to `half` depends on the format, which only the
-//! binder knows. The bound format's treatment is its class, which [`texel_format`] computes, and
-//! which a specialized note's test reads (`SpecKey::BoundTexelFormat`): the bits of
+//! binder knows. The bound format's treatment is its class, which [`texel_format`] computes: the
+//! bits of
 //! [`BicubicTexels`] (its family flags and channels) for a format whose conversion is measured,
 //! an 8-bit sRGB format's own bits (below), a cube gather's corner alone for some other formats
 //! (below), else [`TexelFormat::OTHER`].
@@ -120,10 +120,8 @@
 //! A device that cannot sample an 8-bit sRGB format holds a sampled texture of it as the format's
 //! UNORM twin (`metal::format::srgb_raw_twin`: `R8Unorm_sRGB` and
 //! `RG8Unorm_sRGB` on lavapipe, `RG8Unorm_sRGB` on ANV and NVIDIA among the committed profiles),
-//! whose views read the codes as `c / 255`. Having no sRGB decode there, the slot's
-//! `RuntimeFact::SrgbTexture` variant decodes what the view reads (one texel's codes, or the
-//! device's filter of them) by the MSL transfer through the device's `Pow`
-//! (`PrecisionNote::SrgbTexelDecode`).
+//! whose views read the codes as `c / 255`. The translator builds no decode of a sampled texture
+//! held so.
 //!
 //! **Depth formats**. A depth texture has no `half` result, and no linear filter is emulated on
 //! one, so its class is read by a read, plain gather or sample of one texel with a `float` result
@@ -152,8 +150,8 @@
 use crate::metal::bicubic::{texels, BicubicTexels};
 use crate::metal::{PixelFormat, TextureSwizzleChannels};
 
-/// The treatment of a bound format's texels with a `half` result: the value a specialized note's
-/// test of `SpecKey::BoundTexelFormat` reads, the bits of [`BicubicTexels`] for a measured format.
+/// The treatment of a bound format's texels with a `half` result: the bits of [`BicubicTexels`]
+/// for a measured format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TexelFormat(pub u32);
 
@@ -173,21 +171,6 @@ impl TexelFormat {
     /// texture whose swizzle does not read as none takes [`OTHER`](Self::OTHER) instead
     /// ([`heap_class`]).
     pub const PACKED: u32 = 28;
-
-    /// The [`PACKED`](Self::PACKED) field's mask, in place.
-    pub const PACKED_MASK: u32 = 0xF << TexelFormat::PACKED;
-
-    /// The families whose texels decode to no NaN: normalized channels, signed or not
-    /// ([`BicubicTexels::UNORM`], [`BicubicTexels::SNORM`]), 8-bit sRGB codes
-    /// ([`BicubicTexels::SRGB`]) and Apple's extended-range codes ([`BicubicTexels::EXTENDED`]).
-    /// A `half` read, sample or gather of a texture of a class with any of them hands back no
-    /// NaN, on Metal or a device, so the device's encoding of a NaN texel cannot show there.
-    /// Every other class may hold one: the half-float, small-float and 32-bit float formats, and
-    /// those outside the families. Plain Metal on an Apple M4 (macOS 27.0.1)
-    /// hands back a 16-bit float texel's own NaN bits, and `0x7e00` for every NaN of a 32-bit
-    /// float or `RG11B10Float` texel; `RGB9E5Float` decodes its every code to a finite value.
-    pub const NAN_FREE: u32 =
-        BicubicTexels::UNORM | BicubicTexels::SNORM | BicubicTexels::SRGB | BicubicTexels::EXTENDED;
 
     /// Whether the class states channels ([`BicubicTexels::PRESENT`]): a measured family's does,
     /// a [`CubeCorner`] alone does not, so the binder states no border texel for it.
@@ -550,11 +533,11 @@ pub fn reads_unswizzled(pf: PixelFormat, swizzle: TextureSwizzleChannels) -> boo
 /// The binder and the function come from one build, whose `SEMANTICS_VERSION` changes with any
 /// class.
 ///
-/// After them, from [`heap_extended_base`], one [`TexelFormat::OTHER`] per form of
+/// After them, from the extended base, one [`TexelFormat::OTHER`] per form of
 /// `ExtendedRange::HEAP_READ` in its order: the index of a heap texture of that form, whose texels
 /// a function decodes from its raw codes where the index names it.
 ///
-/// After those, from [`heap_numeric_base`], two more `OTHER` entries: the index of a heap texture
+/// After those, from the numeric base, two more `OTHER` entries: the index of a heap texture
 /// of a signed and of an unsigned integer color format ([`heap_numeric`]), which a read of another
 /// numeric class tests to read the texture in its own class; then, from the own-only base, the
 /// classes of the formats such a read does not take ([`crosses_classes`]: depth, stencil,
@@ -607,18 +590,6 @@ fn heap_layout() -> &'static HeapLayout {
     })
 }
 
-/// The heap class index ([`heap_class_index`]) of the first form of `ExtendedRange::HEAP_READ`: a
-/// heap texture's class index at or past it names the form `index - base` of that list.
-pub fn heap_extended_base() -> u32 {
-    heap_layout().extended
-}
-
-/// The heap class index ([`heap_class_index`]) of a texture of a signed integer color format; the
-/// next one is an unsigned integer color format's ([`heap_numeric`]).
-pub fn heap_numeric_base() -> u32 {
-    heap_layout().numeric
-}
-
 /// Whether Metal's read of a texture of `pf` in another numeric class than its format's is
 /// measured: a color format of the float, signed or unsigned integer class, not a depth, stencil,
 /// extended-range (bfloat included) or two-plane YCbCr one. A slot of another class takes such a
@@ -636,7 +607,7 @@ pub fn crosses_classes(pf: PixelFormat) -> bool {
 }
 
 /// The numeric class of `pf` where a heap texture of it carries a numeric marker
-/// ([`heap_numeric_base`]): `Sint` or `Uint` for an integer format a read of another class takes
+/// (at the numeric base): `Sint` or `Uint` for an integer format a read of another class takes
 /// ([`crosses_classes`]), whatever its swizzle; `None` for every other format.
 pub fn heap_numeric(pf: PixelFormat) -> Option<crate::pipeline::sym::SampledType> {
     use crate::pipeline::sym::SampledType;
@@ -658,8 +629,8 @@ pub fn heap_alpha_in_red_index() -> u32 {
 
 /// The index among the heap's classes of the class a heap texture of pixel format `pf` made with
 /// `swizzle` carries ([`heap_class`]); for an unswizzled texture of a form of
-/// `ExtendedRange::HEAP_READ`, that form's index past [`heap_extended_base`]; for an integer color
-/// format, its numeric marker ([`heap_numeric_base`]), and for a format a read of another class
+/// `ExtendedRange::HEAP_READ`, that form's index past the extended base; for an integer color
+/// format, its numeric marker (past the numeric base), and for a format a read of another class
 /// does not take, its class among those past the own-only base.
 pub fn heap_class_index(pf: PixelFormat, swizzle: TextureSwizzleChannels) -> u32 {
     let layout = heap_layout();
@@ -922,10 +893,10 @@ mod tests {
         use crate::memory::handles::FLAG_TEXEL_CLASS;
         use crate::metal::format::ExtendedRange;
         let classes = &heap_layout().classes;
-        let base = heap_extended_base() as usize;
+        let base = heap_layout().extended as usize;
         assert_eq!(classes.first(), Some(&TexelFormat::OTHER.0));
         assert!(classes[..base].windows(2).all(|w| w[0] < w[1]));
-        let numeric = heap_numeric_base() as usize;
+        let numeric = heap_layout().numeric as usize;
         assert_eq!(numeric, base + ExtendedRange::HEAP_READ.len());
         let own_only = heap_layout().own_only as usize;
         assert_eq!(own_only, numeric + 2);
@@ -1038,7 +1009,7 @@ mod tests {
             .iter()
             .enumerate()
             .filter(|(_, &c)| {
-                c & (BicubicTexels::HALF | TexelFormat::PACKED_MASK) == BicubicTexels::HALF
+                c & (BicubicTexels::HALF | 0xF << TexelFormat::PACKED) == BicubicTexels::HALF
             })
             .filter_map(|(i, _)| u32::try_from(i).ok())
             .collect();

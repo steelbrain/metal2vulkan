@@ -774,17 +774,6 @@ pub fn base<'a>(
     fb: &mut FunctionBuilder<'_>,
     e: &'a Endpoint,
 ) -> BResult<Base<'a>> {
-    base_live(cx, fb, e, None)
-}
-
-/// [`base`] of an intrinsic that accesses memory only when `live` holds (a dynamic length's
-/// nonzero one): a wide endpoint through root 0 counts a miss only then.
-fn base_live<'a>(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    e: &'a Endpoint,
-    live: Option<SValue>,
-) -> BResult<Base<'a>> {
     Ok(match e {
         Endpoint::Buffer(a) => {
             let fat = cx.operand(fb, a.ptr)?;
@@ -805,7 +794,7 @@ fn base_live<'a>(
             let p = cx.operand(fb, a.ptr)?;
             Base::Wide {
                 p,
-                b: dynamic::wide_base(cx, fb, p, a, live)?,
+                b: dynamic::wide_base(cx, fb, p, a)?,
             }
         }
     })
@@ -1246,7 +1235,7 @@ fn position(
         (Overlap::Addressed, Base::Buffer { a, fat, .. }) => {
             dynamic::static_guest_address(cx, fb, &a.targets, fat)
         }
-        (Overlap::Addressed, Base::Wide { p, .. }) => dynamic::guest_address(cx, fb, p),
+        (Overlap::Addressed, Base::Wide { p, .. }) => Ok(p),
         _ => Err(cx.fail("a directed memmove between endpoints it cannot compare")),
     }
 }
@@ -1262,37 +1251,9 @@ pub fn emit<'c>(
         return Ok(());
     }
     let (n, tail) = span(cx, fb, op)?;
-    // A dynamic length may be 0: a wide endpoint then accesses nothing (and counts no miss).
-    let wide = matches!(op.dst, Endpoint::Wide(_))
-        || matches!(
-            &op.src,
-            Source::Copy {
-                from: Endpoint::Wide(_),
-                ..
-            }
-        );
-    let nonzero = |fb: &mut FunctionBuilder<'_>, v: SValue, wide: bool| -> BResult<SValue> {
-        let zero = konst(fb, wide, 0)?;
-        fb.binary(BinOp::INotEqual, v, zero)
-    };
-    let live = match (wide, n, tail) {
-        (true, Count::Value(n), Count::Const(0)) => Some(nonzero(fb, n, false)?),
-        (true, Count::Value(n), Count::Value(t)) => {
-            let bytes = fb.binary(BinOp::IAdd, n, t)?;
-            Some(nonzero(fb, bytes, false)?)
-        }
-        // A `u64` unit count: live when it or the tail is nonzero.
-        (true, Count::Wide(n), Count::Const(0)) => Some(nonzero(fb, n, true)?),
-        (true, Count::Wide(n), Count::Value(t)) => {
-            let units = nonzero(fb, n, true)?;
-            let bytes = nonzero(fb, t, false)?;
-            Some(fb.binary(BinOp::LogicalOr, units, bytes)?)
-        }
-        _ => None,
-    };
-    let dst = base_live(cx, fb, &op.dst, live)?;
+    let dst = base(cx, fb, &op.dst)?;
     let (from, overlap) = match &op.src {
-        Source::Copy { from, overlap } => (Feed::Base(base_live(cx, fb, from, live)?), *overlap),
+        Source::Copy { from, overlap } => (Feed::Base(base(cx, fb, from)?), *overlap),
         Source::Fill { value: Some(v), .. } => (Feed::Fill(cx.operand(fb, *v)?), Overlap::Disjoint),
         Source::Fill { value: None, konst } => {
             (Feed::Fill(k32(fb, u32::from(*konst))?), Overlap::Disjoint)

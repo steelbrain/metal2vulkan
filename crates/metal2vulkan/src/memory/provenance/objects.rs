@@ -55,10 +55,10 @@ pub(super) fn is_object(h: AbiHandle) -> bool {
 }
 
 /// Whether the field of an object of handle `h` holds no value a translation defines, so that
-/// only its handle load reads it: a pipeline state's, and a command buffer's unless its field
-/// holds its word (`words`, the identity domains).
-fn opaque(h: AbiHandle, words: bool) -> bool {
-    is_object(h) && !(words && matches!(h, AbiHandle::CommandBuffer))
+/// only its handle load reads it: a pipeline state's. A command buffer's field holds its word,
+/// plain data.
+fn opaque(h: AbiHandle) -> bool {
+    is_object(h) && !matches!(h, AbiHandle::CommandBuffer)
 }
 
 /// The most offsets (or residues) one access is checked at; an access that may take more is
@@ -96,8 +96,6 @@ fn edge(mem: &Member, n: usize) -> Option<(u32, bool)> {
 /// Which layouts hold an indirect-command object whose field is opaque.
 #[derive(Debug, Default)]
 pub(super) struct ObjectLayouts {
-    /// A command buffer's field holds its word, plain data (the identity domains).
-    words: bool,
     /// By value, at any nesting depth.
     holds: Vec<bool>,
     /// Behind a pointer member at any nesting depth, whose pointee holds an object or is itself
@@ -106,14 +104,10 @@ pub(super) struct ObjectLayouts {
 }
 
 impl ObjectLayouts {
-    /// Both tables for `structs`, with a command buffer's field its word where `words`: one pass
-    /// up the reverse nesting and pointer edges from the layouts that hold an object directly.
-    /// Each member and edge is a unit of work, and the edge table is charged to the ledger.
-    pub(super) fn of(
-        structs: &[StructInfo],
-        words: bool,
-        m: &mut Meter,
-    ) -> Result<ObjectLayouts, Error> {
+    /// Both tables for `structs`, a command buffer's field its word: one pass up the reverse
+    /// nesting and pointer edges from the layouts that hold an object directly. Each member and
+    /// edge is a unit of work, and the edge table is charged to the ledger.
+    pub(super) fn of(structs: &[StructInfo], m: &mut Meter) -> Result<ObjectLayouts, Error> {
         let n = structs.len();
         let work = |units: usize, m: &mut Meter| m.tick(u32::try_from(units).unwrap_or(u32::MAX));
         // Reverse edges, sorted by the layout they lead to: `(child or pointee, the layout that
@@ -150,7 +144,7 @@ impl ObjectLayouts {
         holds.extend(structs.iter().map(|info| {
             info.members
                 .iter()
-                .any(|mem| mem.handle().is_some_and(|h| opaque(h, words)))
+                .any(|mem| mem.handle().is_some_and(opaque))
         }));
         let mut queue: Vec<u32> = Vec::new();
         m.reserve(&mut queue, n)?;
@@ -191,11 +185,7 @@ impl ObjectLayouts {
         }
         // The edge table and the worklist are dropped here; the two tables stay charged.
         m.release(count * std::mem::size_of::<(u32, u32, bool)>() + n * std::mem::size_of::<u32>());
-        Ok(ObjectLayouts {
-            words,
-            holds,
-            behind,
-        })
+        Ok(ObjectLayouts { holds, behind })
     }
 
     fn holds(&self, s: StructRef) -> bool {
@@ -208,7 +198,7 @@ impl ObjectLayouts {
 
     /// Whether member `mem` is an object whose field is opaque.
     fn opaque(&self, mem: &Member) -> bool {
-        mem.handle().is_some_and(|h| opaque(h, self.words))
+        mem.handle().is_some_and(opaque)
     }
 
     /// Whether a pointer member loads the address of an object's memory.

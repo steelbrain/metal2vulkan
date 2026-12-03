@@ -1,22 +1,18 @@
 //! LOD queries outside a fragment function over the owned fixture `engine/rfs_kernel_lod`.
 //!
 //! Metal answers `calculate_unclamped_lod` there with 0 and `calculate_clamped_lod` with the
-//! sampler's minimum level bounded by the texture's last level. A runtime sampler's minimum is its
-//! slot's `SpecKey::SamplerMinLevel` specialization; a constexpr sampler's is a constant, in
+//! sampler's minimum level bounded by the texture's last level. A runtime sampler's minimum is read
+//! from the word of the resource ID its slot pushes (`PushField::SlotGuestBase`): 0 where the word
+//! states no mip filter, else the level a nearest mip filter reads at `lodMinClamp`
+//! (`SamplerWord::LEVEL_MIN`), with no specialization; a constexpr sampler's is a constant, in
 //! sixty-fourths of its `half` clamp. No query asks the device (`OpImageQueryLod`). A depth
 //! texture's query was not measured and is refused.
-//!
-//! Under the identity domains a runtime sampler's minimum is read from the word of the resource ID
-//! its slot pushes (`PushField::SlotGuestBase`): 0 where the word states no mip filter, else the
-//! level a nearest mip filter reads at `lodMinClamp` (`SamplerWord::LEVEL_MIN`), with no
-//! specialization.
 //!
 //! The values are checked by the fixture's authored cases on Metal; here the structure. `llvm-as`
 //! assembles the fixture; without it the tests skip visibly.
 
-use crate::device::profile::{DeviceProfile, HandleDomain, PointerDomain};
+use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::DevicePolicy;
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::FunctionArtifact;
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef, SpecKey, Stage};
@@ -52,20 +48,11 @@ fn fixture() -> Option<Vec<u8>> {
 }
 
 fn m3() -> DeviceProfile {
-    profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile")
+    profile("moltenvk-m3").expect("profile")
 }
 
-/// The runtime's policy: the identity domains.
-fn identity() -> DevicePolicy {
-    DevicePolicy {
-        pointer_domain: PointerDomain::Identity,
-        handle_domain: HandleDomain::Identity,
-        ..DevicePolicy::RESIDENT_TABLES
-    }
-}
-
-/// Profiles with `bufferDeviceAddress` and `shaderInt64`, which the identity domains need.
-const IDENTITY_PROFILES: [&str; 2] = ["lavapipe", "moltenvk-m3"];
+/// The profiles the runtime sampler's query is checked on.
+const QUERY_PROFILES: [&str; 2] = ["lavapipe", "moltenvk-m3"];
 
 /// The entries that query through runtime sampler slot 0, and their stages.
 const RUNTIME_SAMPLER_ENTRIES: [(&str, Stage); 5] = [
@@ -159,44 +146,6 @@ fn every_query_compiles_and_a_depth_query_is_refused_on_every_profile() {
     }
 }
 
-/// A runtime sampler's clamped query reads its slot's `SamplerMinLevel` specialization against
-/// the texture's level count, in kernels over every measured texture type and in a vertex
-/// function; it reads no `SamplerState` word.
-#[test]
-fn a_runtime_samplers_query_reads_its_minimum_level_specialization() {
-    let Some(bc) = fixture() else {
-        return;
-    };
-    let p = m3();
-    for (entry, stage) in [
-        ("lod_2d", Stage::Kernel),
-        ("lod_2d_array", Stage::Kernel),
-        ("lod_3d", Stage::Kernel),
-        ("lod_cube", Stage::Kernel),
-        ("lod_vertex", Stage::Vertex),
-    ] {
-        let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));
-        let slot = SlotRef {
-            stage,
-            class: SlotClass::Sampler,
-            index: 0,
-        };
-        let keys = spec_keys(&a);
-        assert!(
-            keys.contains(&SpecKey::SamplerMinLevel(slot)),
-            "{entry}: {keys:?}"
-        );
-        assert!(
-            !keys
-                .iter()
-                .any(|k| matches!(k, SpecKey::SamplerState { .. })),
-            "{entry}: {keys:?}"
-        );
-        assert_eq!(uses(&a, "sampler.query_level"), 2, "{entry}");
-        assert_eq!(count(&a, OP_IMAGE_QUERY_LEVELS), 1, "{entry}");
-    }
-}
-
 /// A constexpr sampler's clamped query is its minimum level as a constant, in sixty-fourths of
 /// its `half` clamp (0.3 reads 19/64; 1.1 reads 70/64; a nearest 2.7 reads level 3; a nearest
 /// 1.5 level 1; 10 is bounded by the last level on the device), with no specialization; without
@@ -234,18 +183,17 @@ fn a_constexpr_samplers_query_is_its_minimum_level() {
     }
 }
 
-/// Under the identity domains a runtime sampler's clamped query compiles and passes L3 on every
-/// identity profile, in kernels over every measured texture type and in a vertex function: it
-/// reads the word of the resource ID its sampler slot pushes, with no `SamplerMinLevel` or
-/// `SamplerState` specialization, against the texture's level count, and asks the device for no
-/// level of detail.
+/// A runtime sampler's clamped query compiles and passes L3, in kernels over every measured
+/// texture type and in a vertex function: it reads the word of the resource ID its sampler slot
+/// pushes, with no `SamplerMinLevel` specialization, against the texture's level
+/// count, and asks the device for no level of detail.
 #[test]
-fn under_the_identity_domains_a_runtime_samplers_query_reads_its_pushed_word() {
+fn a_runtime_samplers_query_reads_its_pushed_word() {
     let Some(bc) = fixture() else {
         return;
     };
-    for stem in IDENTITY_PROFILES {
-        let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{stem}: {e}"));
+    for stem in QUERY_PROFILES {
+        let p = profile(stem).unwrap_or_else(|e| panic!("{stem}: {e}"));
         for (entry, stage) in RUNTIME_SAMPLER_ENTRIES {
             let what = format!("{entry} on {stem}");
             let (a, plan, _) =
@@ -258,10 +206,7 @@ fn under_the_identity_domains_a_runtime_samplers_query_reads_its_pushed_word() {
             };
             let keys = spec_keys(&a);
             assert!(
-                !keys.iter().any(|k| matches!(
-                    k,
-                    SpecKey::SamplerMinLevel(_) | SpecKey::SamplerState { .. }
-                )),
+                !(keys.iter()).any(|k| matches!(k, SpecKey::SamplerMinLevel(_))),
                 "{what}: {keys:?}"
             );
             assert!(

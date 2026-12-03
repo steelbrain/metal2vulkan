@@ -27,8 +27,7 @@
 //! dispatch with a partial simdgroup asks for the kernel's emulated-simdgroups variant, which gives
 //! the same reading at 1 to 32 threads. Every run takes Vulkan's barrier rule
 //! (`BarrierRule::Vulkan`): an invocation that returned while others wait at a workgroup barrier
-//! traps. Under the identity domains every one of those kernels gives the same readings, with one
-//! scratch region and as many barriers as under the resident-table domains. No GPU is used.
+//! traps. No GPU is used.
 //!
 //! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
@@ -36,9 +35,9 @@ use std::collections::BTreeMap;
 
 use crate::budget::Budget;
 use crate::cache::VariantKey;
-use crate::device::profile::{DeviceProfile, HandleDomain, PointerDomain};
-use crate::device::subgroup::{OpBits, SimdClass, SubgroupRequirement, Tier};
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::profile::DeviceProfile;
+use crate::device::subgroup::{SimdClass, SubgroupRequirement, Tier};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Feature};
 use crate::library::Library;
 use crate::lower::dispatch::{region_bytes, LocalSizeForm};
@@ -105,15 +104,6 @@ fn assemble_text(tag: &str, text: &str) -> Option<Vec<u8>> {
     assemble_file(&path, tag)
 }
 
-/// The policy of the identity domains: the guest's own addresses and handles.
-fn identity() -> DevicePolicy {
-    DevicePolicy {
-        pointer_domain: PointerDomain::Identity,
-        handle_domain: HandleDomain::Identity,
-        ..DevicePolicy::RESIDENT_TABLES
-    }
-}
-
 /// The device address of buffer `index` under the identity domains.
 fn guest_base(index: u32) -> u64 {
     (u64::from(index) + 1) << 32
@@ -134,7 +124,6 @@ fn run_all(
     spec.extend(crate::pipeline::threadgroup_constants(local));
     let n: u32 = local.iter().product();
     let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    let mut addressed = false;
     for f in &plan.push.fields {
         let PushLoc::Push { offset } = f.loc else {
             panic!("{f:?} spilled");
@@ -144,12 +133,8 @@ fn run_all(
             // Zero residuals: each buffer is bound at its start.
             PushField::SlotBindOffset(_) => {}
             PushField::SlotGuestBase(s) => {
-                let word = match plan.families.access.identity {
-                    true => super::engine_word_phases::slot_word(guest_base(s.index)),
-                    false => guest_base(s.index),
-                };
+                let word = super::engine_word_phases::slot_word(guest_base(s.index));
                 push[o..o + 8].copy_from_slice(&word.to_le_bytes());
-                addressed = true;
             }
             // The output's word per thread, and the constant's one word.
             PushField::SlotBounds(s) => {
@@ -167,13 +152,15 @@ fn run_all(
             _ => panic!("unexpected push field {f:?}"),
         }
     }
+    // Bound at its slot, for a slot the kernel binds, and at its address, for one it reaches
+    // there.
     let buffer = |index, bytes| Buffer {
-        slot: (!addressed).then_some(ResourceSlot {
+        slot: Some(ResourceSlot {
             stage: Stage::Kernel,
             kind: ResourceKind::Buffer,
             index,
         }),
-        address: addressed.then(|| guest_base(index)),
+        address: Some(guest_base(index)),
         bytes,
     };
     let mut buffers = vec![buffer(0, vec![0; n as usize * 4])];
@@ -691,12 +678,7 @@ const SIMD_UNIFORM: [(&str, u32); 9] = [
 /// Plan `kernel` of `bc` on profile `stem`, check its emulated tier, and check the expectation
 /// at every width and local size.
 fn run_kernel(stem: &str, bc: &[u8], kernel: &str, words: Option<u32>) {
-    run_kernel_under(stem, DevicePolicy::RESIDENT_TABLES, bc, kernel, words);
-}
-
-/// [`run_kernel`] on profile `stem` under `policy`.
-fn run_kernel_under(stem: &str, policy: DevicePolicy, bc: &[u8], kernel: &str, words: Option<u32>) {
-    let p = profile(stem, policy).expect("profile");
+    let p = profile(stem).expect("profile");
     let inputs = emulating_inputs(stem, &p, bc, kernel);
     let (plan, m) = typed_module_with(bc, kernel, &p, &inputs)
         .unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
@@ -778,7 +760,7 @@ fn run_expected(stem: &str, kernel: &str, plan: &Plan, m: &TypedModule, locals: 
 /// L3: the kernel links, relocates, and passes `spirv-val` under the profile, and uses no
 /// subgroup instruction or capability.
 fn validate(stem: &str, bc: &[u8], kernel: &str) {
-    let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile(stem).expect("profile");
     let inputs = emulating_inputs(stem, &p, bc, kernel);
     let a =
         compile_with(bc, kernel, &p, &inputs).unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
@@ -806,7 +788,7 @@ fn half_simd_sums_and_products_are_metals_trees_emulated() {
     let cases: [(&str, u32, fn(u32) -> u32); 2] =
         [(FULL, THREADS, h::full), (MASKED, 3 * THREADS, h::masked)];
     for stem in PROFILES {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         assert_eq!(half_controls(&p), stem == "lavapipe", "{stem}");
         for (kernel, n, want) in cases {
             let (plan, m) = typed_module(&bc, kernel, &p).expect("typed module");
@@ -919,7 +901,7 @@ fn emulated_reductions_scans_and_votes_stay_compact() {
     ];
     let mut over = Vec::new();
     for stem in PROFILES {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for (bc, kernel) in kernels {
             let emulated = compile(bc, kernel, &p).expect("compile").module.words.len();
             let whole = compile(bc, kernel, &direct)
@@ -954,7 +936,7 @@ fn whole_subgroups_without_the_nan_fact() -> DeviceProfile {
         .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
     let text = std::fs::read_to_string(&path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
@@ -1146,7 +1128,7 @@ fn no_nan_reaches_an_emulated_float_min_or_max() {
             return;
         };
         for stem in PROFILES {
-            let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+            let p = profile(stem).expect("profile");
             for kernel in ["simd_minmax_k", "simd_float_prefix_k"] {
                 validate(stem, &bc, kernel);
                 let a = compile(&bc, kernel, &p).unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
@@ -1185,7 +1167,7 @@ fn emulated_float_reductions_and_scans_take_exactly_the_active_lanes() {
             return;
         };
         for stem in PROFILES {
-            let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+            let p = profile(stem).expect("profile");
             for kernel in ["simd_minmax_k", "simd_float_prefix_k"] {
                 let divergent = kernel == "simd_float_prefix_k";
                 let (plan, m) = typed_module(&bc, kernel, &p)
@@ -1265,7 +1247,7 @@ fn an_emulated_float_exclusive_sum_keeps_the_sign_of_zero() {
     };
     let neg = (-0.0f32).to_bits();
     for stem in PROFILES {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for (bc, kernel) in [
             (&uniform, "float_prefix_k"),
             (&divergent, "simd_float_prefix_k"),
@@ -1306,7 +1288,7 @@ fn emulated_barriers_are_workgroup_barriers() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kernel in ["barrier_k", "vote_k"] {
             let a = compile(&bc, kernel, &p).expect("compile");
             let (_, words) = link_and_validate(&a, &p).expect("valid");
@@ -1379,51 +1361,6 @@ fn simd_divergent_runs_predicated_on_roadmap_2022() {
     simd_divergent_runs_predicated("runtime-floor");
 }
 
-/// The `OpControlBarrier`s of `kernel` of `bc` compiled emulated on profile `stem` under `policy`
-/// ([`emulating_inputs`]).
-fn barriers(stem: &str, policy: DevicePolicy, bc: &[u8], kernel: &str) -> usize {
-    let p = profile(stem, policy).expect("profile");
-    let inputs = emulating_inputs(stem, &p, bc, kernel);
-    let a =
-        compile_with(bc, kernel, &p, &inputs).unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
-    let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
-    spirv_dis(&words).matches("OpControlBarrier").count()
-}
-
-/// Under the identity domains the emulated tier's exchanges and votes use one scratch region and
-/// each closes with a barrier, as under the resident-table domains: every kernel of `simd_ops`,
-/// `simd_uniform` and `simd_divergent` (shuffles, reductions, prefix sums, votes, ballots, quad
-/// operations, vector and `half` values, exchanges in uniform and per-thread loops, after early
-/// returns and in branch arms) gives the same expectation at every subgroup width in both
-/// scheduling orders, in full and partial threadgroups, plans the scratch of one region, and has as
-/// many barriers as under the resident-table domains.
-#[test]
-fn identity_exchanges_keep_one_scratch_region() {
-    const STEM: &str = "lavapipe";
-    let (Some(ops), Some(uniform), Some(divergent)) = (
-        assemble("simd_ops"),
-        assemble("simd_uniform"),
-        assemble("simd_divergent"),
-    ) else {
-        return;
-    };
-    let kernels = SIMD_OPS
-        .iter()
-        .chain(&SIMD_OPS_DIVERGENT)
-        .map(|k| (&ops, *k, None))
-        .chain(SIMD_UNIFORM.iter().map(|(k, w)| (&uniform, *k, Some(*w))))
-        .chain([(&uniform, "divergent_k", None)])
-        .chain(SIMD_DIVERGENT.iter().map(|k| (&divergent, *k, None)));
-    for (bc, kernel, words) in kernels {
-        run_kernel_under(STEM, identity(), bc, kernel, words);
-        assert_eq!(
-            barriers(STEM, identity(), bc, kernel),
-            barriers(STEM, DevicePolicy::RESIDENT_TABLES, bc, kernel),
-            "{kernel}: barriers under the identity domains"
-        );
-    }
-}
-
 /// The tail of `a3_multi_level_break_tail`'s two-level break runs after the inner loop, once per
 /// outer iteration, with every lane that left the inner loop through it in that iteration, when the
 /// simdgroup is emulated, at every subgroup width. The fixture's 32 lanes stop at flat iteration
@@ -1460,7 +1397,7 @@ fn a_multi_level_break_tail_runs_once_per_outer_iteration_emulated() {
     let bytes = |w: &[u32]| -> Vec<u8> { w.iter().flat_map(|x| x.to_le_bytes()).collect() };
     for stem in PROFILES {
         validate(stem, &bc, kernel);
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let (plan, m) = typed_module(&bc, kernel, &p).expect("plan");
         assert_eq!(plan.simd.1, Tier::Emulated, "{stem}");
         let slot = |kind, index| {
@@ -1481,11 +1418,16 @@ fn a_multi_level_break_tail_runs_once_per_outer_iteration_emulated() {
             .collect();
         let mut spec = BTreeMap::new();
         spec.extend(crate::pipeline::threadgroup_constants([LANES, 1, 1]));
-        let res = Resources {
-            buffers,
-            push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
-            spec,
-        };
+        // Each buffer at its slot and at its device address, which the push block carries.
+        let res = super::identity_harness::bind_plan(
+            &plan,
+            Resources {
+                buffers,
+                push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
+                spec,
+            },
+            &BTreeMap::new(),
+        );
         for lanes in WIDTHS {
             let out = run_orders(&m, lanes, &res);
             assert_eq!(words(&out[2]), want, "{stem} {lanes:?}");
@@ -1515,7 +1457,7 @@ fn a_divergent_matrix_multiply_add_compiles_on_every_emulating_profile() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let a =
             compile(&bc, "matrix_thread_elements", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
@@ -1525,7 +1467,6 @@ fn a_divergent_matrix_multiply_add_compiles_on_every_emulating_profile() {
                 .any(|f| matches!(f, RuntimeFact::SimdgroupEmulation { .. })),
             "{stem}"
         );
-        assert!(!a.facts.contains(&RuntimeFact::ExecutionStatus), "{stem}");
     }
 }
 
@@ -1571,7 +1512,7 @@ fn the_scratch_must_fit_beside_the_threadgroup_memory() {
     let Some(full) = arena_kernel(4096) else {
         return;
     };
-    let floor = profile("runtime-floor", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let floor = profile("runtime-floor").expect("profile");
     match compile(&full, "barrier_k", &floor) {
         Err(Error::Unsupported(u)) => {
             assert_eq!(u.feature, Feature::ThreadgroupMemorySize);
@@ -1623,7 +1564,7 @@ fn emulated_operations_do_not_depend_on_reconvergence() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kernel in ["vote_k", "prefix_k", "quad_vote_k", "barrier_k"] {
             let a = compile(&bc, kernel, &p).unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
             assert_eq!(
@@ -1633,7 +1574,7 @@ fn emulated_operations_do_not_depend_on_reconvergence() {
             );
         }
     }
-    let floor = profile("runtime-floor", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let floor = profile("runtime-floor").expect("profile");
     assert!(!floor.fields().subgroup.maximal_reconvergence);
     let a = compile(&bc, "region_k", &floor).expect("region_k");
     assert_eq!(
@@ -1673,7 +1614,7 @@ fn emulated_shuffles_keep_metals_reconvergence_without_maximal_reconvergence() {
         "the description names shaderMaximalReconvergence"
     );
     let desc = DeviceDescription::from_khronos_json(&cleared, None).expect("description");
-    let dev = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device");
+    let dev = Device::from_queries(desc).expect("device");
     let p = dev.profile();
     assert!(!p.fields().subgroup.maximal_reconvergence);
     let a = compile(&bc, "dsm2_shuffle_past_n", p).expect("compile");
@@ -1694,7 +1635,7 @@ fn lavapipe() -> Device {
     let text = std::fs::read_to_string(path).expect("profile");
     let desc =
         crate::device::DeviceDescription::from_khronos_json(&text, None).expect("description");
-    let dev = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device");
+    let dev = Device::from_queries(desc).expect("device");
     assert_eq!(
         dev.profile().fields().limits.max_compute_shared_memory_size,
         32 * 1024
@@ -1832,7 +1773,7 @@ fn device(name: &str) -> Device {
     let text = std::fs::read_to_string(path).expect("profile");
     let desc =
         crate::device::DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 /// `quad_ballot` and `simd_active_threads_mask` on emulated simdgroups, uniform and divergent (run
@@ -1877,7 +1818,7 @@ fn an_emulated_exchange_reaches_a_word_with_one_access_chain() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let words = compile(&bc, "guard_shuffle_k", &p)
             .expect("compile")
             .module
@@ -1916,453 +1857,6 @@ fn an_emulated_exchange_reaches_a_word_with_one_access_chain() {
                 "{stem}: a scratch word addressed through a product: {c:?}"
             );
         }
-    }
-}
-
-/// `kernel void name(device uint *b [[buffer(0)]], constant uint &n [[buffer(1)]], uint gid
-/// [[thread_position_in_grid]], uint lane [[thread_index_in_simdgroup]])`: `if (gid < n)
-/// b[index] = b[index] * 3 + extra`, `index` and `extra` the instructions `index` and `extra`
-/// compute (`%x`, an `i64`, and `%e`, an `i32`) from `%gid` and `%lane`. The read and the write
-/// of one word stand where only some threads of a simdgroup run, so the lockstep pass orders
-/// them with a simdgroup barrier, a tangle barrier on the RTX 5080's maximal reconvergence.
-fn row_kernel(name: &str, index: &str, extra: &str) -> String {
-    format!(
-        r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
-target triple = "air64_v28-apple-macosx26.0.0"
-
-define void @{name}(ptr addrspace(1) %b, ptr addrspace(2) %np, i32 %gid, i32 %lane) #0 {{
-entry:
-  %n = load i32, ptr addrspace(2) %np, align 4
-  %in = icmp ult i32 %gid, %n
-  br i1 %in, label %then, label %end
-then:
-  {index}
-  {extra}
-  %p = getelementptr inbounds i32, ptr addrspace(1) %b, i64 %x
-  %v = load i32, ptr addrspace(1) %p, align 4
-  %m = mul i32 %v, 3
-  %w = add i32 %m, %e
-  store i32 %w, ptr addrspace(1) %p, align 4
-  br label %end
-end:
-  ret void
-}}
-
-attributes #0 = {{ convergent mustprogress nounwind willreturn }}
-
-!air.kernel = !{{!0}}
-!air.version = !{{!7}}
-!air.language_version = !{{!8}}
-
-!0 = !{{ptr @{name}, !1, !2}}
-!1 = !{{}}
-!2 = !{{!3, !4, !5, !6}}
-!3 = !{{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"b"}}
-!4 = !{{i32 1, !"air.buffer", !"air.buffer_size", i32 4, !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"n"}}
-!5 = !{{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}}
-!6 = !{{i32 3, !"air.thread_index_in_simdgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"lane"}}
-!7 = !{{i32 2, i32 8, i32 0}}
-!8 = !{{!"Metal", i32 4, i32 0, i32 0}}
-"#
-    )
-}
-
-/// A kernel whose only simdgroup semantics are the barrier its lockstep order took, between a
-/// read and a write of `b[gid]` that two threads of one simdgroup meet at only where the
-/// simdgroup spans two rows of its threadgroup (the shape of OpenCL C's `if (i < n) b[i] *= k`),
-/// keeps the RTX 5080's `Direct` tier and records `RowLockstep`. The same kernel at `b[gid >> 1]`
-/// (two threads of a row meet) or reading its simdgroup lane does not record it.
-#[test]
-fn a_row_of_a_lockstep_only_kernel_records_its_row_lockstep() {
-    let x = "%x = zext i32 %gid to i64";
-    let none = "%e = add i32 0, 0";
-    let kernels = [
-        ("row_scale", x, none, true),
-        (
-            "row_scale_pairs",
-            "%h = lshr i32 %gid, 1\n  %x = zext i32 %h to i64",
-            none,
-            false,
-        ),
-        ("row_scale_lane", x, "%e = add i32 %lane, 0", false),
-    ];
-    let dev = device("nvidia-rtx5080-laptop");
-    let p = dev.profile();
-    for (name, index, extra, rows) in kernels {
-        let Some(bc) = assemble_text(name, &row_kernel(name, index, extra)) else {
-            return;
-        };
-        let (own, _) = typed_module(&bc, name, p).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!(own.simd.1, Tier::Direct, "{name}");
-        assert!(
-            own.facts
-                .contains(&RuntimeFact::LocalSizeConstraint { multiple: 32 }),
-            "{name}"
-        );
-        assert_eq!(
-            own.facts.contains(&RuntimeFact::RowLockstep),
-            rows,
-            "{name}"
-        );
-    }
-}
-
-/// `kernel void name(device uint *out [[buffer(0)]], uint2 tid [[thread_position_in_threadgroup]],
-/// uint t [[thread_index_in_threadgroup]])`, a tile's shape as a compiler spells it:
-///
-/// - every thread stores `t` at word `t` of `@nb`, and after a barrier reads word `t ^ 8` and
-///   overwrites its own with 100 in the same interval, in workgroup-uniform flow (a pair the
-///   lockstep pass orders with a threadgroup barrier, in every threadgroup shape);
-/// - then, where `run` holds (`x >= 32` in row 0, `x < 16` in row 1, where only some threads of a
-///   simdgroup run), it stores `t << 4 | k` at word `(x & 31) + 4 (x & -32) + 32 k` of `@grid`
-///   and `t << 4 | 8 | k` 512 words on, `k` below 4. Two threads' anchors differ by a multiple of
-///   128 words plus at most 31: the rows `k` never meet, and the halves meet only where two
-///   threads of one simdgroup share a lane and lie 128 apart in `x`, as in a threadgroup 144 wide
-///   and 2 tall (row 0's `x` 128 to 143 and row 1's 0 to 15 are simdgroup 4), a pair a simdgroup
-///   barrier orders and no row of a threadgroup holds;
-/// - after a barrier, `out[t]` is its own word `k = 0` of the tile where it ran (0 elsewhere),
-///   with what it read from `@nb` 20 bits up.
-///
-/// `extra` and `decl` add an instruction to the entry and its declaration.
-fn row_tile_kernel(name: &str, extra: &str, decl: &str) -> String {
-    format!(
-        r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
-target triple = "air64_v28-apple-macosx26.0.0"
-
-@grid = internal unnamed_addr addrspace(3) global [2048 x i32] undef, align 4
-@nb = internal unnamed_addr addrspace(3) global [512 x i32] undef, align 4
-
-define void @{name}(ptr addrspace(1) %out, <2 x i32> %tid, i32 %t) #0 {{
-entry:
-  {extra}
-  %tz = zext i32 %t to i64
-  %own = getelementptr inbounds [512 x i32], ptr addrspace(3) @nb, i64 0, i64 %tz
-  store i32 %t, ptr addrspace(3) %own, align 4
-  tail call void @air.wg.barrier(i32 2, i32 1)
-  %t8 = xor i32 %t, 8
-  %t8z = zext i32 %t8 to i64
-  %other = getelementptr inbounds [512 x i32], ptr addrspace(3) @nb, i64 0, i64 %t8z
-  %nv = load i32, ptr addrspace(3) %other, align 4
-  store i32 100, ptr addrspace(3) %own, align 4
-  %x = extractelement <2 x i32> %tid, i64 0
-  %y = extractelement <2 x i32> %tid, i64 1
-  %lane = and i32 %x, 31
-  %high = and i32 %x, -32
-  %l = zext i32 %lane to i64
-  %h4 = shl nuw nsw i32 %high, 2
-  %h = zext i32 %h4 to i64
-  %col = getelementptr inbounds i32, ptr addrspace(3) @grid, i64 %l
-  %at = getelementptr inbounds i32, ptr addrspace(3) %col, i64 %h
-  %row0 = icmp eq i32 %y, 0
-  %right = icmp uge i32 %x, 32
-  %left = icmp ult i32 %x, 16
-  %run = select i1 %row0, i1 %right, i1 %left
-  br i1 %run, label %fill, label %done
-fill:
-  %v0 = shl i32 %t, 4
-  store i32 %v0, ptr addrspace(3) %at, align 4
-  %a1 = getelementptr inbounds i32, ptr addrspace(3) %at, i64 32
-  %v1 = or i32 %v0, 1
-  store i32 %v1, ptr addrspace(3) %a1, align 4
-  %a2 = getelementptr inbounds i32, ptr addrspace(3) %at, i64 64
-  %v2 = or i32 %v0, 2
-  store i32 %v2, ptr addrspace(3) %a2, align 4
-  %a3 = getelementptr inbounds i32, ptr addrspace(3) %at, i64 96
-  %v3 = or i32 %v0, 3
-  store i32 %v3, ptr addrspace(3) %a3, align 4
-  %b0 = getelementptr inbounds i32, ptr addrspace(3) %at, i64 512
-  %w0 = or i32 %v0, 8
-  store i32 %w0, ptr addrspace(3) %b0, align 4
-  %b1 = getelementptr inbounds i32, ptr addrspace(3) %at, i64 544
-  %w1 = or i32 %v0, 9
-  store i32 %w1, ptr addrspace(3) %b1, align 4
-  %b2 = getelementptr inbounds i32, ptr addrspace(3) %at, i64 576
-  %w2 = or i32 %v0, 10
-  store i32 %w2, ptr addrspace(3) %b2, align 4
-  %b3 = getelementptr inbounds i32, ptr addrspace(3) %at, i64 608
-  %w3 = or i32 %v0, 11
-  store i32 %w3, ptr addrspace(3) %b3, align 4
-  br label %done
-done:
-  tail call void @air.wg.barrier(i32 2, i32 1)
-  br i1 %run, label %read, label %write
-read:
-  %got = load i32, ptr addrspace(3) %at, align 4
-  br label %write
-write:
-  %word = phi i32 [ %got, %read ], [ 0, %done ]
-  %up = shl i32 %nv, 20
-  %both = or i32 %word, %up
-  %o = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %tz
-  store i32 %both, ptr addrspace(1) %o, align 4
-  ret void
-}}
-
-declare void @air.wg.barrier(i32, i32) #1
-{decl}
-
-attributes #0 = {{ convergent mustprogress nounwind willreturn }}
-attributes #1 = {{ convergent mustprogress nounwind willreturn }}
-
-!air.kernel = !{{!0}}
-!air.version = !{{!6}}
-!air.language_version = !{{!7}}
-
-!0 = !{{ptr @{name}, !1, !2}}
-!1 = !{{}}
-!2 = !{{!3, !4, !5}}
-!3 = !{{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}}
-!4 = !{{i32 1, !"air.thread_position_in_threadgroup", !"air.arg_type_name", !"uint2", !"air.arg_name", !"tid"}}
-!5 = !{{i32 2, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}}
-!6 = !{{i32 2, i32 8, i32 0}}
-!7 = !{{!"Metal", i32 4, i32 0, i32 0}}
-"#
-    )
-}
-
-/// The words [`row_tile_kernel`] leaves in one threadgroup of `local` threads, as an Apple M3
-/// Max runs it: a thread where it ran reads its own tile word, but in row 0 at `x` 128 to 143 of
-/// a threadgroup of two rows, where row 1's thread `x - 128` (one simdgroup with it) stores its
-/// second half there one instruction later, which lockstep leaves; each reads `t ^ 8` from
-/// `@nb` before its neighbour overwrites it.
-fn row_tile_words(local: [u32; 3]) -> Vec<u32> {
-    let w = local[0];
-    (0..local[0] * local[1])
-        .map(|t| {
-            let (x, y) = (t % w, t / w);
-            let run = if y == 0 { x >= 32 } else { x < 16 };
-            let word = if !run {
-                0
-            } else if y == 0 && local[1] > 1 && (128..144).contains(&x) {
-                ((w + x - 128) << 4) | 8
-            } else {
-                t << 4
-            };
-            word | ((t ^ 8) << 20)
-        })
-        .collect()
-}
-
-/// Every word of buffer 0 after one threadgroup of `local` threads ran `m` (planned as `plan`)
-/// with `lanes`-wide subgroups, in both scheduling orders, its local size also flattened (the
-/// pinned tiers' Vulkan workgroup).
-fn run_local(plan: &Plan, m: &TypedModule, local: [u32; 3], lanes: SubgroupSize) -> Vec<u32> {
-    let mut spec = BTreeMap::new();
-    spec.extend(crate::pipeline::threadgroup_constants(local));
-    let n: u32 = local.iter().product();
-    let res = Resources {
-        buffers: vec![Buffer {
-            slot: Some(ResourceSlot {
-                stage: Stage::Kernel,
-                kind: ResourceKind::Buffer,
-                index: 0,
-            }),
-            address: None,
-            bytes: vec![0; n as usize * 4],
-        }],
-        push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
-        spec,
-    };
-    words(&run_orders(m, lanes, &res)[0])
-}
-
-/// A tile whose halves meet only across rows ([`row_tile_kernel`], on the Iris Xe, whose maximal
-/// reconvergence on 32-lane subgroups makes its lockstep simdgroup barrier a tangle barrier) keeps
-/// that barrier and the threadgroup barrier the `@nb` pair takes, takes `CrossLane(BASIC)` and
-/// `Direct` (32 lanes pinned), records `RowLockstep`, and leaves Metal's words in a threadgroup
-/// 144 wide and 2 tall, the shared lane's word included. The same kernel with a simdgroup sum keeps
-/// its pinned pipeline and records no `RowLockstep`.
-#[test]
-fn a_row_tile_keeps_its_lockstep_barriers_and_records_row_lockstep() {
-    let dev = device("intel-irisxe-rplp-anv");
-    let p = dev.profile();
-    let name = "row_tile";
-    let Some(bc) = assemble_text(name, &row_tile_kernel(name, "", "")) else {
-        return;
-    };
-    let wide = [144, 2, 1];
-
-    // The kernel's own pipeline.
-    let (own, m) = typed_module(&bc, name, p).unwrap_or_else(|e| panic!("{name}: {e}"));
-    let uses = |plan: &Plan, k: &str| plan.census().get(k).map_or(0, |u| u.0);
-    assert!(
-        uses(&own, "barrier.lockstep.simdgroup") > 0,
-        "{:?}",
-        own.census()
-    );
-    assert_eq!(
-        uses(&own, "barrier.lockstep.threadgroup"),
-        1,
-        "{:?}",
-        own.census()
-    );
-    assert_eq!(
-        own.simd,
-        (SimdClass::CrossLane(OpBits::BASIC), Tier::Direct)
-    );
-    assert!(own.facts.contains(&RuntimeFact::RowLockstep));
-    assert_eq!(
-        run_local(&own, &m, wide, SubgroupSize::W32),
-        row_tile_words(wide)
-    );
-
-    // With a simdgroup operation of its own the kernel keeps its pinned pipeline.
-    let summed = "row_tile_sum";
-    let Some(bc) = assemble_text(
-        summed,
-        &row_tile_kernel(
-            summed,
-            "%s = tail call i32 @air.simd_sum.u.i32(i32 %t)",
-            "declare i32 @air.simd_sum.u.i32(i32) #1",
-        ),
-    ) else {
-        return;
-    };
-    let (own, _) = typed_module(&bc, summed, p).unwrap_or_else(|e| panic!("{summed}: {e}"));
-    assert_eq!(own.simd.1, Tier::Direct);
-    assert!(!own.facts.contains(&RuntimeFact::RowLockstep));
-}
-
-/// A wave64-only device: the committed RDNA3 description, which reconverges maximally, with its
-/// subgroup size range narrowed to 64, where a simdgroup is half a subgroup (`Cluster32`).
-fn wave64() -> Device {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/amd-780m-radv.json");
-    let text = std::fs::read_to_string(path).expect("profile");
-    let narrowed = text.replace("\"minSubgroupSize\": 32", "\"minSubgroupSize\": 64");
-    assert_ne!(narrowed, text, "the description names minSubgroupSize");
-    let desc = DeviceDescription::from_khronos_json(&narrowed, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
-}
-
-/// `kernel void name(texture2d_ms<uint> t [[texture(0)]], device uint *out [[buffer(0)]], uint2
-/// g [[thread_position_in_grid]])`, `wsm_samples`'s `wsm_read_u` as the Metal compiler emits it:
-/// `n = t.get_num_samples()`, and where `g` is inside the texture and `guard` holds (`%iny`, `g.y`
-/// inside, and `%some`, `n != 0`), `for (s = 0; ; s++) { out[s + q] = t.read(g, s).r; if (tested
-/// == n) break; }` with `q = (g.y * width + g.x) * mult`. The compiler's own spelling is `guard`
-/// `select i1 %iny, i1 %some, i1 false`, `mult` `%n` and `tested` `%next` (`s + 1`).
-fn cells_kernel(name: &str, guard: &str, mult: &str, tested: &str) -> String {
-    format!(
-        r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
-target triple = "air64_v28-apple-macosx26.0.0"
-
-define void @{name}(ptr addrspace(1) %t, ptr addrspace(1) %out, <2 x i32> %g) #0 {{
-entry:
-  %n = tail call i32 @air.get_num_samples_texture_2d_ms(ptr addrspace(1) %t)
-  %x = extractelement <2 x i32> %g, i64 0
-  %w = tail call i32 @air.get_width_texture_2d_ms(ptr addrspace(1) %t)
-  %inx = icmp ult i32 %x, %w
-  br i1 %inx, label %row, label %end
-row:
-  %y = extractelement <2 x i32> %g, i64 1
-  %h = tail call i32 @air.get_height_texture_2d_ms(ptr addrspace(1) %t)
-  %iny = icmp ult i32 %y, %h
-  %some = icmp ne i32 %n, 0
-  %go = {guard}
-  br i1 %go, label %pre, label %end
-pre:
-  %yw = mul i32 %w, %y
-  %p = add i32 %yw, %x
-  %q = mul i32 %p, {mult}
-  br label %loop
-loop:
-  %s = phi i32 [ 0, %pre ], [ %next, %loop ]
-  %smp = tail call ptr addrspace(2) @air.get_read_sampler()
-  %r = tail call {{ <4 x i32>, i8 }} @air.read_texture_2d_ms.u.v4i32(ptr addrspace(1) %t, ptr addrspace(2) %smp, <2 x i32> %g, i32 %s, i32 1)
-  %rv = extractvalue {{ <4 x i32>, i8 }} %r, 0
-  %v = extractelement <4 x i32> %rv, i64 0
-  %i = add i32 %s, %q
-  %iz = zext i32 %i to i64
-  %at = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %iz
-  store i32 %v, ptr addrspace(1) %at, align 4
-  %next = add nuw i32 %s, 1
-  %done = icmp eq i32 {tested}, %n
-  br i1 %done, label %end, label %loop
-end:
-  ret void
-}}
-
-declare i32 @air.get_num_samples_texture_2d_ms(ptr addrspace(1))
-declare i32 @air.get_width_texture_2d_ms(ptr addrspace(1))
-declare i32 @air.get_height_texture_2d_ms(ptr addrspace(1))
-declare ptr addrspace(2) @air.get_read_sampler()
-declare {{ <4 x i32>, i8 }} @air.read_texture_2d_ms.u.v4i32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, i32, i32)
-
-attributes #0 = {{ convergent mustprogress nounwind willreturn }}
-
-!air.kernel = !{{!0}}
-!air.version = !{{!6}}
-!air.language_version = !{{!7}}
-
-!0 = !{{ptr @{name}, !1, !2}}
-!1 = !{{}}
-!2 = !{{!3, !4, !5}}
-!3 = !{{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read", !"air.arg_type_name", !"texture2d_ms<uint, read>", !"air.arg_name", !"t"}}
-!4 = !{{i32 1, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}}
-!5 = !{{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint2", !"air.arg_name", !"g"}}
-!6 = !{{i32 2, i32 8, i32 0}}
-!7 = !{{!"Metal", i32 4, i32 0, i32 0}}
-"#
-    )
-}
-
-/// A texel's samples read into a buffer, `out[(y * w + x) * n + s]` over `s < n` with `n` the
-/// texture's sample count (`wsm_samples`'s kernels, as the Metal compiler emits them): the store
-/// meets itself in a later iteration only where two threads of a simdgroup share a pixel, which
-/// the analysis cannot rule out where a simdgroup spans two rows of its threadgroup (a grid deeper
-/// than one gives two threads one `(x, y)`), so on a wave64 device the kernel keeps its barrier, a
-/// `Cluster32` tier, and a multiple of 64 threads. In a row its threads' `x` differ and their `y`
-/// are equal, and each thread's cells `(y * w + x) * n + s` lie below the next pixel's, `s` a
-/// counter that starts at 0 below `n` (the branch before the loop tested `n != 0`, as a `select`
-/// or an `and`) and leaves the loop on reaching it: the kernel records `RowLockstep`. Negative
-/// controls do not: the row scaled by the width rather than by `n` (cells of two pixels may meet),
-/// the latch testing the counter rather than the next value (the body runs at `s == n`, the next
-/// pixel's first cell), and the loop entered without the `n != 0` test (at `n == 0` every pixel
-/// writes cell 0).
-#[test]
-fn a_texel_s_samples_in_a_row_need_no_emulated_simdgroups_on_wave64() {
-    let compiler = "select i1 %iny, i1 %some, i1 false";
-    let mut kernels: Vec<(String, Vec<u8>, bool)> = Vec::new();
-    let Some(fixture) = assemble("wsm_samples") else {
-        return;
-    };
-    for name in ["wsm_read_f", "wsm_read_u"] {
-        kernels.push((name.into(), fixture.clone(), true));
-    }
-    for (name, guard, mult, tested, rows) in [
-        ("cells", compiler, "%n", "%next", true),
-        ("cells_and", "and i1 %iny, %some", "%n", "%next", true),
-        ("cells_by_width", compiler, "%w", "%next", false),
-        ("cells_through_n", compiler, "%n", "%s", false),
-        (
-            "cells_unguarded",
-            "select i1 %iny, i1 true, i1 false",
-            "%n",
-            "%next",
-            false,
-        ),
-    ] {
-        let Some(bc) = assemble_text(name, &cells_kernel(name, guard, mult, tested)) else {
-            return;
-        };
-        kernels.push((name.into(), bc, rows));
-    }
-    let dev = wave64();
-    let p = dev.profile();
-    for (name, bc, rows) in kernels {
-        let (own, _) = typed_module(&bc, &name, p).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!(own.simd.1, Tier::Cluster32, "{name}");
-        assert!(
-            own.facts
-                .contains(&RuntimeFact::LocalSizeConstraint { multiple: 64 }),
-            "{name}: {:?}",
-            own.facts
-        );
-        assert_eq!(
-            own.facts.contains(&RuntimeFact::RowLockstep),
-            rows,
-            "{name}"
-        );
     }
 }
 
@@ -2458,19 +1952,15 @@ define void @{name}(ptr addrspace(1) %src, ptr addrspace(1) %dst, ptr addrspace(
     )
 }
 
-/// On lavapipe's `Device::from_queries` profile the lockstep order gives the stores of every
-/// [`row_store_kernel`] barriers under the resident-table domains, and none under the identity
-/// domains (the runtime's), whose kernels take no order: there each kernel's module has no lockstep
-/// barrier, states no `RowLockstep` and takes no simd class, it does not observe its threadgroup
-/// partition with partial threadgroups, and that variant's pipeline runs its grid in tiles
-/// (`GridTiles`). The identity domains' module records the pair it leaves unordered
-/// (`PrecisionNote::SimdgroupAccessOrder`); the ordered one records none.
+/// On lavapipe's `Device::from_queries` profile no [`row_store_kernel`] takes the lockstep order:
+/// each kernel's module has no lockstep barrier, states no `RowLockstep` and takes no simd class,
+/// it does not observe its threadgroup partition with partial threadgroups, and that variant's
+/// pipeline runs its grid in tiles (`GridTiles`). The module records the pair it leaves unordered
+/// (`PrecisionNote::SimdgroupAccessOrder`).
 #[test]
 fn the_identity_domains_order_no_lockstep_pair() {
     let desc = crate::pipeline::testing::description("lavapipe").unwrap_or_else(|e| panic!("{e}"));
-    let resident = Device::from_queries(desc.clone(), DevicePolicy::RESIDENT_TABLES)
-        .unwrap_or_else(|e| panic!("{e}"));
-    let dev = Device::from_queries(desc, identity()).unwrap_or_else(|e| panic!("{e}"));
+    let dev = Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"));
     let budget = Budget::standard();
     let lockstep = |plan: &Plan| {
         (plan.census().keys())
@@ -2488,9 +1978,6 @@ fn the_identity_domains_order_no_lockstep_pair() {
         let Some(bc) = assemble_text(name, &row_store_kernel(name, stores, guarded)) else {
             return;
         };
-        let (ordered, _) =
-            typed_module(&bc, name, resident.profile()).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert!(lockstep(&ordered) > 0, "{name}: {:?}", ordered.census());
         let (plain, _) =
             typed_module(&bc, name, dev.profile()).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(lockstep(&plain), 0, "{name}: {:?}", plain.census());
@@ -2499,11 +1986,6 @@ fn the_identity_domains_order_no_lockstep_pair() {
             plain.precision.contains(&note),
             "{name}: {:?}",
             plain.precision
-        );
-        assert!(
-            !ordered.precision.contains(&note),
-            "{name}: {:?}",
-            ordered.precision
         );
         assert!(!plain.facts.contains(&RuntimeFact::RowLockstep), "{name}");
         assert_eq!(plain.simd, (SimdClass::None, Tier::NoSubgroup), "{name}");
@@ -2568,34 +2050,24 @@ define void @NAME(ptr addrspace(1) %dst, i32 %tid) {
     .replace("NAME", name)
 }
 
-/// A kernel without a pair only lockstep orders ([`own_word_kernel`]) takes no lockstep barrier
-/// under the resident-table domains on lavapipe's profile, and records no
-/// `PrecisionNote::SimdgroupAccessOrder` under either domains.
+/// A kernel without a pair only lockstep orders ([`own_word_kernel`]) takes no lockstep barrier on
+/// lavapipe's profile and records no `PrecisionNote::SimdgroupAccessOrder`.
 #[test]
 fn a_kernel_without_a_lockstep_pair_records_no_access_order_note() {
     let desc = crate::pipeline::testing::description("lavapipe").unwrap_or_else(|e| panic!("{e}"));
-    let resident = Device::from_queries(desc.clone(), DevicePolicy::RESIDENT_TABLES)
-        .unwrap_or_else(|e| panic!("{e}"));
-    let dev = Device::from_queries(desc, identity()).unwrap_or_else(|e| panic!("{e}"));
+    let dev = Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"));
     let name = "own_word";
     let Some(bc) = assemble_text(name, &own_word_kernel(name)) else {
         return;
     };
-    let (ordered, _) =
-        typed_module(&bc, name, resident.profile()).unwrap_or_else(|e| panic!("{name}: {e}"));
-    let lockstep = (ordered.census().keys())
-        .filter(|name| name.starts_with("barrier.lockstep"))
-        .count();
-    assert_eq!(lockstep, 0, "{:?}", ordered.census());
     let (plain, _) =
         typed_module(&bc, name, dev.profile()).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let lockstep = (plain.census().keys())
+        .filter(|name| name.starts_with("barrier.lockstep"))
+        .count();
+    assert_eq!(lockstep, 0, "{:?}", plain.census());
     let note = PrecisionNote::SimdgroupAccessOrder;
     assert!(!plain.precision.contains(&note), "{:?}", plain.precision);
-    assert!(
-        !ordered.precision.contains(&note),
-        "{:?}",
-        ordered.precision
-    );
 }
 
 /// Through the public API on `DIRECT`, a kernel whose simdgroups run on whole subgroups compiled

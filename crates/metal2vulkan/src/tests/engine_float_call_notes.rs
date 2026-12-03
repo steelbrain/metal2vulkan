@@ -29,7 +29,7 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::testing::{
     compile, llvm_assemble, meter, typed_module, AssembleError, Scratch,
 };
-use crate::spirv::testing::committed_profiles_with;
+use crate::spirv::testing::committed_profiles;
 use std::collections::BTreeSet;
 
 /// The float elements: the type token an `air` name spells, the LLVM type, and the format.
@@ -285,7 +285,7 @@ fn assemble(token: &str, chunk: usize, text: &str) -> Option<Vec<u8>> {
 
 /// The first committed profile by name.
 fn first_profile() -> Vec<(String, DeviceProfile)> {
-    committed_profiles_with(crate::device::DevicePolicy::RESIDENT_TABLES)
+    committed_profiles()
         .expect("profiles")
         .into_iter()
         .take(1)
@@ -316,6 +316,9 @@ fn exported_float_notes_are_the_ones_a_compile_records() {
                         Op::Binop { op, fmt, fmf } => float_binop_notes(*op, *fmt, *fmf, p),
                     };
                     let mut want = want.unwrap_or_else(|| panic!("{what}: no exported notes"));
+                    // Every thread stores its result to the same word of `out`, a pair no barrier
+                    // orders: the kernel's accesses take the device's order, on every profile.
+                    want.insert(PrecisionNote::SimdgroupAccessOrder);
                     let a =
                         compile(&bitcode, &k.name, p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
                     let mut got: BTreeSet<PrecisionNote> = a.precision.iter().copied().collect();

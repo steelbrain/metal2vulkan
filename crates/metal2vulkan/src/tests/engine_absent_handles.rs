@@ -38,14 +38,11 @@ use crate::error::Error;
 use crate::library::{FunctionArtifact, FunctionConstantValue, FunctionConstantValues};
 use crate::metal::DataType;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
 use crate::pipeline::sym::SlotClass;
-use crate::pipeline::testing::{
-    llvm_assemble, meter, status_reach, AssembleError, Scratch, StatusReach,
-};
+use crate::pipeline::testing::{llvm_assemble, meter, AssembleError, Scratch};
 use crate::spirv::testing::{check_words_valid, committed_profiles};
 
 /// The kernels (module docs). Argument 0 is the removed texture `t` (a table `ts` in
@@ -335,12 +332,6 @@ fn a_removed_handle_reached_through_any_shape_is_an_absent_read() {
         for entry in KERNELS {
             let a =
                 compile(&bc, entry, false, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
-            assert!(
-                !a.facts.contains(&RuntimeFact::ExecutionStatus),
-                "{stem} {entry}: {:?}",
-                a.facts
-            );
-            assert_eq!(status_reach(&a), StatusReach::None, "{stem} {entry}");
             // A merge may still choose `p`; a sample through the removed sampler is the
             // absent read whatever it samples, so it reads no texture.
             let present: &[u32] = match entry {

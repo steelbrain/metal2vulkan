@@ -1,8 +1,7 @@
 //! The bits of each specialization constant a module can read.
 //!
-//! A binder sets some constants from words of which a module reads only part: a texture slot's
-//! `SpecKey::BicubicTexels` word holds its format's family, channels and border texels, of which a
-//! module may test only some. Two values that agree on
+//! A binder sets some constants from words of which a module reads only part. Two values that
+//! agree on
 //! every bit the module can read give the same program, so a binder that clears the other bits
 //! makes one pipeline of them, and the driver (and Metal's own caches under MoltenVK) sees one
 //! specialization.
@@ -32,7 +31,6 @@ use std::collections::BTreeMap;
 
 use crate::budget::Meter;
 use crate::error::{Error, InternalError, InternalKind};
-use crate::pipeline::artifact::SpecializedNote;
 use crate::pipeline::interface::StageSpec;
 use crate::pipeline::sym::SpecKey;
 use crate::spirv::ids::{ConstId, Value};
@@ -52,12 +50,11 @@ fn invariant(detail: &str) -> Error {
 }
 
 /// Set each of `spec`'s [`StageSpec::unread_bits`]: the bits of its `size` that no instruction
-/// of `m` can read (module docs) and no clause of `notes` tests, so a binder may clear them.
+/// of `m` can read (module docs), so a binder may clear them.
 /// A constant `m` does not declare keeps every bit.
 pub fn mark_unread(
     m: &TypedModule,
     spec: &mut [StageSpec],
-    notes: &[SpecializedNote],
     meter: &mut Meter,
 ) -> Result<(), Error> {
     let n = m.values().len();
@@ -78,17 +75,11 @@ pub fn mark_unread(
             (Some(bits), Some(v)) => bits.get(v.index()).copied().unwrap_or(ALL),
             _ => ALL,
         };
-        let tested = notes
-            .iter()
-            .flat_map(|note| &note.when)
-            .flat_map(|clause| &clause.all)
-            .filter(|test| test.key == s.key)
-            .fold(0u64, |acc, test| acc | u64::from(test.mask));
         let size = match s.size {
             0..=7 => (1u64 << (8 * s.size)) - 1,
             _ => ALL,
         };
-        s.unread_bits = size & !(read | tested);
+        s.unread_bits = size & !read;
     }
     Ok(())
 }

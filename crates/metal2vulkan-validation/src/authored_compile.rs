@@ -59,7 +59,7 @@ use crate::store::CorpusStore;
 use crate::translation_audit::CensusKey;
 use crate::worker::compile::{CompileWorker, NotCompiled, WorkerDevice};
 use crate::worker::{run_json_within, Measured};
-use metal2vulkan::device::{DeviceDescription, DevicePolicy};
+use metal2vulkan::device::DeviceDescription;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -147,11 +147,10 @@ pub struct CensusProfile {
 }
 
 impl CensusProfile {
-    /// The committed profile `profile` as the runtime's device describes it, under the default
-    /// policy.
+    /// The committed profile `profile` as the runtime's device describes it.
     pub fn load(profile: &ProfileStem) -> Result<CensusProfile, String> {
         let description = crate::engine::runtime_description(&profile.stem)?;
-        let device = WorkerDevice::new(description, DevicePolicy::default())
+        let device = WorkerDevice::new(description)
             .map_err(|error| format!("{}: {error}", profile.label()))?;
         let key = profile_key(&CensusKey::engine(
             &profile.label(),
@@ -500,7 +499,7 @@ struct CaseInput<'a> {
     root: &'a Path,
     index: &'a Path,
     case: &'a AuthoredCase,
-    profiles: Vec<(&'a DeviceDescription, &'a DevicePolicy)>,
+    profiles: Vec<&'a DeviceDescription>,
 }
 
 /// A case worker's input, as it reads it.
@@ -509,7 +508,7 @@ struct CaseInputOwned {
     root: PathBuf,
     index: PathBuf,
     case: AuthoredCase,
-    profiles: Vec<(DeviceDescription, DevicePolicy)>,
+    profiles: Vec<DeviceDescription>,
 }
 
 /// A case worker's report: its cells, and how it found the private sources it read.
@@ -529,7 +528,7 @@ impl CaseCompiler for CaseWorkers {
             case,
             profiles: profiles
                 .iter()
-                .map(|profile| (profile.device.description(), profile.device.policy()))
+                .map(|profile| profile.device.description())
                 .collect(),
         };
         let run = run_json_within::<CaseOutput>(
@@ -604,8 +603,8 @@ pub fn serve_if_requested() {
             let devices = input
                 .profiles
                 .into_iter()
-                .map(|(description, policy)| {
-                    WorkerDevice::new(description, policy).map_err(|error| error.to_string())
+                .map(|description| {
+                    WorkerDevice::new(description).map_err(|error| error.to_string())
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let devices = devices.iter().collect::<Vec<_>>();

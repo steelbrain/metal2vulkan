@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::air::canon::rate_map_data as format;
 use crate::bind::{RasterizationRateMap, RateMapAxis, RateMapDescriptor, RateMapLayerDescriptor};
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
@@ -104,8 +104,7 @@ fn assemble(text: &str) -> Option<Vec<u8>> {
 
 /// Committed profile `stem`, under the resident-table domains.
 fn profile_with(stem: &str) -> DeviceProfile {
-    crate::pipeline::testing::profile(stem, DevicePolicy::RESIDENT_TABLES)
-        .expect("committed profile")
+    crate::pipeline::testing::profile(stem).expect("committed profile")
 }
 
 /// A shader's map of `c` over parameter data `words` in layer `layer`, to physical coordinates
@@ -300,6 +299,8 @@ fn the_decoder_answers_as_the_map() {
                     push: push_bytes(&plan),
                     spec: Default::default(),
                 };
+                let res = super::identity_harness::bind(&m, res, &Default::default());
+                let res = super::identity_harness::with_zero(&plan, res);
                 let cfg = Config {
                     workgroups: [pts.len() as u32, 1, 1],
                     ..Config::default()
@@ -371,6 +372,8 @@ fn stray_words_decode_without_a_fault() {
                 push: push_bytes(&plan),
                 spec: Default::default(),
             };
+            let res = super::identity_harness::bind(&m, res, &Default::default());
+            let res = super::identity_harness::with_zero(&plan, res);
             let cfg = Config {
                 workgroups: [pts.len() as u32, 1, 1],
                 ..Config::default()

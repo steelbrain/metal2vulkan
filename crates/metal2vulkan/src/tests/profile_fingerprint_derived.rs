@@ -37,7 +37,7 @@
 
 use crate::budget::{Budget, Meter};
 use crate::device::profile::fingerprints_derived;
-use crate::device::{Device, DeviceDescription, DevicePolicy, HandleDomain, PointerDomain};
+use crate::device::{Device, DeviceDescription};
 use crate::library::FunctionConstantValues;
 use crate::library::Library;
 use crate::pipeline::compile::{compile_stage, InputsFrom};
@@ -81,8 +81,7 @@ fn library() -> Option<Library> {
 fn a_run_of_compiles_derives_no_profile_fingerprint() {
     let Some(library) = library() else { return };
     let start = fingerprints_derived();
-    let device = Device::from_queries(description("moltenvk-m3"), DevicePolicy::RESIDENT_TABLES)
-        .expect("device");
+    let device = Device::from_queries(description("moltenvk-m3")).expect("device");
     let made = fingerprints_derived() - start;
     // The fingerprint every compile takes, read as often as anything reads it.
     for _ in 0..RUN {
@@ -130,10 +129,8 @@ fn a_run_of_compiles_derives_no_profile_fingerprint() {
 /// fingerprints, and an edited profile carries the edit's.
 #[test]
 fn profiles_that_differ_carry_their_own_fingerprints() {
-    let m3 = Device::from_queries(description("moltenvk-m3"), DevicePolicy::RESIDENT_TABLES)
-        .expect("device");
-    let pipe = Device::from_queries(description("lavapipe"), DevicePolicy::RESIDENT_TABLES)
-        .expect("device");
+    let m3 = Device::from_queries(description("moltenvk-m3")).expect("device");
+    let pipe = Device::from_queries(description("lavapipe")).expect("device");
     assert_ne!(
         m3.profile_fingerprint(),
         pipe.profile_fingerprint(),
@@ -141,16 +138,11 @@ fn profiles_that_differ_carry_their_own_fingerprints() {
          each read the other's cache entries"
     );
     // The derivation is of the fields the profile holds, whatever built them.
-    let identity = DevicePolicy {
-        pointer_domain: PointerDomain::Identity,
-        handle_domain: HandleDomain::Identity,
-    };
-    let identity = Device::from_queries(description("moltenvk-m3"), identity)
-        .expect("device under the identity domains");
-    assert_ne!(
+    let again = Device::from_queries(description("moltenvk-m3")).expect("device");
+    assert_eq!(
         m3.profile_fingerprint(),
-        identity.profile_fingerprint(),
-        "the policy is part of the profile's fields, so it is part of the fingerprint"
+        again.profile_fingerprint(),
+        "two devices of one description hold equal fields, so equal fingerprints"
     );
     let mut edited = m3.profile().clone();
     edited.edit(|x| x.dynamic_vertex_stride = !x.dynamic_vertex_stride);

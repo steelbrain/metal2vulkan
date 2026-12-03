@@ -486,10 +486,9 @@ pub(crate) fn alpha_in_red_colors(
 
 /// The attachments holding Metal's alpha in red that the fragment stage `fragment` writes or reads
 /// in a render pipeline whose color attachments are `colors` on `p`: [`alpha_in_red_colors`]'s,
-/// for the attachments it writes through output variables of either dual-source index or reads
-/// through an input attachment, the set it must have compiled under
-/// (`StageIo::alpha_in_red_colors`). A read through the element pushed for the attachment under
-/// the identity domains (`PushField::FetchedColor`) is none of them: the element's view presents
+/// for the attachments it writes through output variables of either dual-source index, the set it
+/// must have compiled under (`StageIo::alpha_in_red_colors`). A read through the element pushed
+/// for the attachment (`PushField::FetchedColor`) is none of them: the element's view presents
 /// Metal's alpha, which the function reads with no conversion and records nowhere.
 pub(crate) fn wanted_alpha_in_red(
     fragment: &FunctionArtifact,
@@ -505,15 +504,7 @@ pub(crate) fn wanted_alpha_in_red(
             IoRole::Color { attachment, .. } => Some(attachment),
             _ => None,
         });
-    let inputs = fragment
-        .interface
-        .descriptors
-        .iter()
-        .filter_map(|d| match d.slot.kind {
-            crate::pipeline::sym::ResourceKind::InputAttachment(color) => Some(color),
-            _ => None,
-        });
-    let used: BTreeSet<u32> = written.chain(inputs).collect();
+    let used: BTreeSet<u32> = written.collect();
     let mut out = alpha_in_red_colors(colors, p);
     out.retain(|a| used.contains(a));
     out
@@ -653,10 +644,9 @@ pub(crate) fn wanted_rotated_blends(
 /// The extended-range writes and reads the fragment stage `fragment` compiles under in a render
 /// pipeline whose color attachments are `colors` and whose `textureWriteRoundingMode` is
 /// `rounding`: [`extended_range_colors`]'s, for the attachments it writes through output
-/// variables of dual-source index 0 or reads through input attachments. A read through the element
-/// pushed for the attachment under the identity domains (`PushField::FetchedColor`) is none of
-/// them: such a read of an extended-range attachment is refused, by the lowering
-/// (`lower::fragment::color`) and by link.
+/// variables of dual-source index 0. A read through the element pushed for the attachment
+/// (`PushField::FetchedColor`) is none of them: such a read of an extended-range attachment is
+/// refused, by the lowering (`lower::fragment::color`) and by link.
 pub(crate) fn wanted_extended_range(
     fragment: &FunctionArtifact,
     colors: &[Option<ColorAttachmentDescriptor>],
@@ -674,15 +664,6 @@ pub(crate) fn wanted_extended_range(
             } => Some(attachment),
             _ => None,
         })
-        .chain(
-            interface
-                .descriptors
-                .iter()
-                .filter_map(|d| match d.slot.kind {
-                    crate::pipeline::sym::ResourceKind::InputAttachment(color) => Some(color),
-                    _ => None,
-                }),
-        )
         .collect();
     let mut out = extended_range_colors(colors, rounding);
     out.retain(|a, _| written.contains(a));

@@ -21,11 +21,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
-use crate::device::DevicePolicy;
 use crate::library::FunctionConstantValues;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
     atomic_place_scan_steps, atomics_on_places, fixtures_dir, link_and_validate, llvm_assemble,
     meter, moltenvk_msl_compile, profile, AssembleError,
@@ -148,7 +146,7 @@ fn the_atomic_fixture_compiles_as_moltenvk_msl() {
     let Some(bc) = fixture() else {
         return;
     };
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let words = final_words(
         &bc,
         "kernel_atomic_xor_and_subtract",
@@ -190,13 +188,8 @@ fn a_psb_leaf_compiles_as_moltenvk_msl() {
     let Some(bc) = assemble("psb_leaf", &format!("{HEADER}{PSB_LEAF}")) else {
         return;
     };
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
-    let mut inputs = LowerInputs::new();
-    inputs.psb_slots.insert(SlotRef {
-        stage: Stage::Kernel,
-        class: SlotClass::Buffer,
-        index: 0,
-    });
+    let p = profile("moltenvk-m3").expect("profile");
+    let inputs = LowerInputs::new();
     let words = final_words(&bc, "psb_leaf", &p, &inputs);
     // The add; the byte store is a narrow store.
     compiles_as_moltenvk_msl(&words, "psb_leaf", 1);
@@ -230,7 +223,7 @@ fn a_dynamic_root_compiles_as_moltenvk_msl() {
     let Some(bc) = assemble("dynamic_store", &format!("{HEADER}{DYNAMIC_STORE}")) else {
         return;
     };
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let words = final_words(&bc, "dynamic_store", &p, &LowerInputs::new());
     // The miss count and bit, and the halfword store's clear and set (of one or two words).
     compiles_as_moltenvk_msl(&words, "dynamic_store", 4);

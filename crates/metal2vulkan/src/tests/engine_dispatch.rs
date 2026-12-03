@@ -15,16 +15,15 @@ use std::collections::BTreeMap;
 
 use crate::device::requirements::VkFeature;
 use crate::device::subgroup::{self, OpBits, SimdClass, SubgroupRequirement, Tier};
-use crate::device::DevicePolicy;
-use crate::error::{Capability, Error, Feature, Needs};
+use crate::error::{Capability, Cause, Error, Feature, IdentityCause, Needs};
 use crate::lower::dispatch::{region_bytes, LocalSizeForm};
 use crate::lower::select::Plan;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile, device_f, engine_dir, link_and_validate, llvm_assemble, profile, status_reach,
-    status_reach_on, typed_module, AssembleError, Scratch, StatusReach, PROFILE_F,
+    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+    Scratch,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize, TrapKind};
 use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule};
@@ -68,13 +67,6 @@ fn single(local: [u32; 3], groups: [u32; 3]) -> Dispatch {
     }
 }
 
-/// The device address of the command buffer's `ExecutionStatus` buffer in [`run_word0`].
-const STATUS_AT: u64 = 0x0000_0042_0000_0000;
-
-/// The `ExecutionStatus` buffer's bytes: through its last word.
-const STATUS_BYTES: usize =
-    crate::bind::status::StatusWord::SeqCstFences.byte_offset() as usize + 4;
-
 /// Run `m` (planned as `plan`) once in each scheduling order with the planner's values and return
 /// word 0 of buffer 0.
 fn run_word0(plan: &Plan, m: &TypedModule, d: &Dispatch) -> u32 {
@@ -95,10 +87,8 @@ fn run_word0(plan: &Plan, m: &TypedModule, d: &Dispatch) -> u32 {
             }
             // A zero residual: buffer 0 is bound at its start.
             PushField::SlotBindOffset(_) => {}
-            // The `seq_cst` fence's status word.
-            PushField::ExecutionStatusAddress => {
-                push[o..o + 8].copy_from_slice(&STATUS_AT.to_le_bytes())
-            }
+            // Buffer 0's address and length (`identity_harness::bind`).
+            other if super::identity_harness::fills(other) => {}
             other => panic!("unexpected push field {other:?}"),
         }
     }
@@ -106,27 +96,19 @@ fn run_word0(plan: &Plan, m: &TypedModule, d: &Dispatch) -> u32 {
         spec.insert(SpecKey::MultiRegion, 1);
     }
     let res = Resources {
-        buffers: vec![
-            Buffer {
-                slot: Some(ResourceSlot {
-                    stage: Stage::Kernel,
-                    kind: ResourceKind::Buffer,
-                    index: 0,
-                }),
-                address: None,
-                bytes: vec![0; 16],
-            },
-            // At its address, and at the kernel's binding of it where the device does not
-            // address buffers.
-            Buffer {
-                slot: Some(crate::lower::access::absent::symbol(Stage::Kernel)),
-                address: Some(STATUS_AT),
-                bytes: vec![0; STATUS_BYTES],
-            },
-        ],
+        buffers: vec![Buffer {
+            slot: Some(ResourceSlot {
+                stage: Stage::Kernel,
+                kind: ResourceKind::Buffer,
+                index: 0,
+            }),
+            address: None,
+            bytes: vec![0; 16],
+        }],
         push,
         spec,
     };
+    let res = super::identity_harness::bind(m, res, &BTreeMap::new());
     let mut words = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -145,25 +127,27 @@ fn run_word0(plan: &Plan, m: &TypedModule, d: &Dispatch) -> u32 {
 
 /// Every kernel compiles on every M1 profile where its simd tier exists, links, relocates, and
 /// passes L3; the artifact carries the dispatch facts and the specialization symbols of its
-/// local-size form.
+/// local-size form. `device_fence_store`'s device-scope `seq_cst` fence is the identity domains'
+/// typed refusal naming it (a known gap of the runtime).
 #[test]
 fn dispatch_kernels_compile_link_and_validate() {
     let Some(bc) = fixture() else { return };
     for stem in PROFILES {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect(stem);
-        for entry in MARKERS
-            .iter()
-            .chain(&["threadgroup_barrier_store", "device_fence_store"])
-        {
+        let p = profile(stem).expect(stem);
+        match compile(&bc, "device_fence_store", &p) {
+            Err(Error::Unsupported(u)) => {
+                assert_eq!(u.feature, Feature::IdentityDomains, "{stem}");
+                assert_eq!(
+                    u.cause,
+                    Some(Cause::Identity(IdentityCause::SeqCstFence)),
+                    "{stem}"
+                );
+            }
+            other => panic!("{stem} device_fence_store: {:?}", other.map(|a| a.key)),
+        }
+        for entry in MARKERS.iter().chain(&["threadgroup_barrier_store"]) {
             let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
-            // The `seq_cst` fence reaches the status word by address, or through the kernel's
-            // binding of it where the device does not address buffers.
-            let reach = match *entry == "device_fence_store" {
-                true => status_reach_on(&p),
-                false => StatusReach::None,
-            };
-            assert_eq!(status_reach(&a), reach, "{stem} {entry}");
             for f in [
                 RuntimeFact::ThreadsPerThreadgroup,
                 RuntimeFact::LocalSizeLimits,
@@ -256,7 +240,7 @@ fn a_simdgroup_barrier_flattens_or_is_emulated_with_the_tier() {
 #[test]
 fn single_region_builtins_run_on_the_interpreter() {
     let Some(bc) = fixture() else { return };
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let cases: [(&str, Dispatch, u32); 12] = [
         ("thread_index_marker", single([8, 1, 1], [1, 1, 1]), 105),
         ("thread_index_marker", single([4, 1, 1], [2, 1, 1]), 0),
@@ -287,7 +271,7 @@ fn single_region_builtins_run_on_the_interpreter() {
 #[test]
 fn edge_region_builtins_run_on_the_interpreter() {
     let Some(bc) = fixture() else { return };
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let (t, l) = ([40, 1, 1], [16, 1, 1]);
     let interior = || Dispatch {
         local: [16, 1, 1],
@@ -314,13 +298,13 @@ fn edge_region_builtins_run_on_the_interpreter() {
     }
 }
 
-/// Barriers and fences run on the interpreter (a workgroup barrier is a rendezvous of every
-/// invocation, and a subgroup barrier of the whole subgroup); the simdgroup barrier's kernel is
+/// Barriers run on the interpreter (a workgroup barrier is a rendezvous of every invocation, and a
+/// subgroup barrier of the whole subgroup); the simdgroup barrier's kernel is
 /// flattened on `moltenvk-m3`, so thread 37 comes from the subgroup partition.
 #[test]
 fn barrier_kernels_run_on_the_interpreter() {
     let Some(bc) = fixture() else { return };
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     for (entry, local, want, form) in [
         (
             "threadgroup_barrier_store",
@@ -328,7 +312,6 @@ fn barrier_kernels_run_on_the_interpreter() {
             42,
             LocalSizeForm::Spec,
         ),
-        ("device_fence_store", [16, 1, 1], 42, LocalSizeForm::Spec),
         (
             "simdgroup_barrier_marker",
             [64, 1, 1],
@@ -349,23 +332,8 @@ fn barrier_kernels_run_on_the_interpreter() {
             want,
             "{entry}"
         );
-        let tangled = usize::from(entry != "device_fence_store");
-        assert_eq!(
-            plan.tangled.len(),
-            tangled,
-            "{entry}: barriers are tangled, fences not"
-        );
+        assert_eq!(plan.tangled.len(), 1, "{entry}: barriers are tangled");
     }
-    // The `seq_cst` fence orders through the kernel's binding of the status word where the device
-    // does not address buffers (below the runtime's floor).
-    let floor = device_f(DevicePolicy::RESIDENT_TABLES).expect(PROFILE_F);
-    let (plan, m) =
-        typed_module(&bc, "device_fence_store", floor.profile()).expect("device_fence_store");
-    assert_eq!(
-        plan.families.access.status_binding,
-        Some(crate::lower::access::absent::StatusBinding::Required)
-    );
-    assert_eq!(run_word0(&plan, &m, &single([16, 1, 1], [2, 1, 1])), 42);
 }
 
 /// `store_const` with extra calls before its return (a synthetic kernel: Metal does not expose
@@ -541,10 +509,9 @@ fn run_derivatives(
     let n: u32 = local.iter().product();
     for f in &plan.push.fields {
         assert!(
-            matches!(
-                (f.field, f.loc),
-                (PushField::SlotBindOffset(_), PushLoc::Push { .. })
-            ),
+            matches!(f.loc, PushLoc::Push { .. })
+                && (matches!(f.field, PushField::SlotBindOffset(_))
+                    || super::identity_harness::fills(f.field)),
             "{f:?}"
         );
     }
@@ -561,6 +528,7 @@ fn run_derivatives(
         push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
         spec,
     };
+    let res = super::identity_harness::bind(m, res, &BTreeMap::new());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -768,7 +736,7 @@ fn a_position_first_used_in_sibling_arms_is_derived_once() {
             assert!(loads.values().all(|&n| n == 1), "{stem} {what}: {loads:?}");
         }
     }
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let (plan, m) = typed_module(&arms, "k", &p).expect("compile");
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([4, 1, 1]));
@@ -786,6 +754,7 @@ fn a_position_first_used_in_sibling_arms_is_derived_once() {
         push,
         spec,
     };
+    let res = super::identity_harness::bind(&m, res, &BTreeMap::new());
     let cfg = Config {
         workgroups: [2, 1, 1],
         subgroup: SubgroupSize::W32,
@@ -869,7 +838,7 @@ done:
         assert!(loads.values().all(|&n| n == 1), "{stem}: {loads:?}");
     }
     assert!(read > 0, "no profile reads a push field");
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let (plan, m) = typed_module(&bc, "k", &p).expect("compile");
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([4, 1, 1]));
@@ -887,6 +856,7 @@ done:
         push,
         spec,
     };
+    let res = super::identity_harness::bind(&m, res, &BTreeMap::new());
     let cfg = Config {
         workgroups: [2, 1, 1],
         subgroup: SubgroupSize::W32,

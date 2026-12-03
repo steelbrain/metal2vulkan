@@ -24,7 +24,7 @@ use std::path::Path;
 
 use crate::budget::Budget;
 use crate::device::requirements::VkFeature as F;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::Library;
 use crate::metal::PixelFormat;
@@ -59,7 +59,7 @@ fn device(stem: &str, withheld: &[F]) -> Device {
     for f in withheld {
         desc.features.remove(f);
     }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 /// A render pipeline of `vertex` and `fragment` from `bc`, drawing into one color of `format`.

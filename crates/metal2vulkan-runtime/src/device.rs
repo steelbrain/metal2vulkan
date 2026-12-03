@@ -30,7 +30,7 @@ use crate::submit_calls::SubmitCalls;
 use crate::times::{StampPools, Ticks};
 use crate::visibility::OcclusionPools;
 use ash::vk;
-use metal2vulkan::device::{ApiVersion, DeviceDescription, DevicePolicy};
+use metal2vulkan::device::{ApiVersion, DeviceDescription};
 use metal2vulkan::metal::{ArgumentBuffersTier, ReadWriteTextureTier};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -51,11 +51,11 @@ use std::time::{Duration, Instant};
 ///
 /// The runtime runs four threads: the block-maker, which makes the pool's allocations ahead of need
 /// and the runtime's fixed-size internals (the zero source, the parameter ring's blocks and the
-/// staging region) off every caller's thread, and frees device memory; the submit thread, which runs every scheduled
-/// handler; the completion thread, which runs every completed handler and listener; and the
-/// reaper, which frees the semaphores and command pools the others give up, one at a time, so no
-/// driver free runs on the completion thread. The device is torn down when the last handle is
-/// dropped: the submit thread submits what is ready and ends what it holds with
+/// staging region) off every caller's thread, and frees device memory; the submit thread, which
+/// runs every scheduled handler; the completion thread, which runs every completed handler and
+/// listener; and the reaper, which frees the semaphores and command pools the others give up, one
+/// at a time, so no driver free runs on the completion thread. The device is torn down when the
+/// last handle is dropped: the submit thread submits what is ready and ends what it holds with
 /// [`CommandBufferError::NotRun`](crate::CommandBufferError::NotRun); the completion thread
 /// retires the rest as the GPU completes it; the threads are joined; then every allocation is
 /// freed, after [`BlockMappings::unmap`] for each the consumer mapped, and the
@@ -65,8 +65,8 @@ use std::time::{Duration, Instant};
 /// whose value is reached before the threads end, and every [`BlockMappings`] hook or import
 /// release the block-maker thread runs, to return: a handler, listener or hook that waits for a
 /// lock the dropping thread holds never lets the drop return. Where the last handle drops in a
-/// handler or a listener, the reaper runs the teardown once the handler returns, and the consumer calls
-/// [`Instance::wait_until_devices_torn_down`](crate::Instance::wait_until_devices_torn_down)
+/// handler or a listener, the reaper runs the teardown once the handler returns, and the consumer
+/// calls [`Instance::wait_until_devices_torn_down`](crate::Instance::wait_until_devices_torn_down)
 /// before it drops its instance or exits. Nothing relies on a static destructor or an `atexit`
 /// handler: the consumer drops every handle before the process exits, or, where a handle is still
 /// out, calls [`quiesce`](Device::quiesce) and ends with `_exit`. `exit()` with a live device is
@@ -395,7 +395,8 @@ pub(crate) struct Core {
     pub(crate) constexprs: Mutex<HashMap<(u32, [u64; 2]), Constexpr>>,
     /// [`Device::minimum_linear_texture_alignment`]'s answers, one per pixel format asked.
     pub(crate) linear_alignments: Mutex<HashMap<metal2vulkan::metal::PixelFormat, u64>>,
-    /// What a texture buffer's offset and width take ([`Device::minimum_texture_buffer_alignment`]).
+    /// What a texture buffer's offset and width take
+    /// ([`Device::minimum_texture_buffer_alignment`]).
     pub(crate) texels: crate::texture::TexelLimits,
     /// The live textures over a buffer in an image of their own (`crate::over`): while there are
     /// any, the commands track what they write.
@@ -552,13 +553,13 @@ impl Device {
     /// `MTLCreateSystemDefaultDevice`, for the physical device the consumer chose.
     ///
     /// Checks the floor ([`PhysicalDevice::check`]), then makes one `VkDevice` with the floor's
-    /// features and extensions, each of the optional features and extensions the device has, and each
-    /// of the consumer's extensions ([`DeviceOptions::extensions`]) the device offers with the
-    /// features the consumer needs, and chooses its memory types on it. It takes one queue of the floor's queue
-    /// family for the runtime and, where that family has a second queue, a queue for presenting;
-    /// where it has one, presenting shares the runtime's queue and its lock. It makes one
-    /// allocation of each memory class for blocks, then starts the block-maker thread, the submit
-    /// thread and the completion thread. The block-maker thread's first work, after the call
+    /// features and extensions, each of the optional features and extensions the device has, and
+    /// each of the consumer's extensions ([`DeviceOptions::extensions`]) the device offers with the
+    /// features the consumer needs, and chooses its memory types on it. It takes one queue of the
+    /// floor's queue family for the runtime and, where that family has a second queue, a queue for
+    /// presenting; where it has one, presenting shares the runtime's queue and its lock. It makes
+    /// one allocation of each memory class for blocks, then starts the block-maker thread, the
+    /// submit thread and the completion thread. The block-maker thread's first work, after the call
     /// returns, is the runtime's fixed-size internals: the zero source (64 KiB), the parameter
     /// ring's first block (2 MiB) and the staging region (16 MiB). A call that needs one before it
     /// is made waits for that make, counted in
@@ -607,9 +608,8 @@ impl Device {
             Some(described) => described(description),
             None => description,
         };
-        let translator =
-            (metal2vulkan::device::Device::from_queries(description, DevicePolicy::default()))
-                .map_err(Error::translation)?;
+        let translator = (metal2vulkan::device::Device::from_queries(description))
+            .map_err(Error::translation)?;
         let family = capabilities.queue_family;
         // SAFETY: as above.
         let families = unsafe { vk_instance.get_physical_device_queue_family_properties(raw) };
@@ -1099,12 +1099,13 @@ impl Device {
     /// `getDefaultSamplePositions:count:`: where the samples of a pass of `count` samples lie when
     /// it sets no positions, sample `i` at `i`: Vulkan's standard sample locations, which the
     /// floor's `standardSampleLocations` makes every pass that sets none rasterize at. At 1, 2, 4
-    /// and 8 samples, the counts [`supports_texture_sample_count`](Device::supports_texture_sample_count)
-    /// can answer, they are Metal's own (an Apple M3 Max, macOS 27.0.1: (0.5, 0.5); (0.75, 0.75),
-    /// (0.25, 0.25); (0.375, 0.125), (0.875, 0.375), (0.125, 0.625), (0.625, 0.875); and an AMD
-    /// Radeon Pro 5300M, macOS 26.7.1, at 8: (0.5625, 0.3125), (0.4375, 0.6875), (0.8125, 0.5625),
-    /// (0.3125, 0.1875), (0.1875, 0.8125), (0.0625, 0.4375), (0.6875, 0.9375), (0.9375, 0.0625)).
-    /// Metal writes the positions into the caller's array; this returns them.
+    /// and 8 samples, the counts
+    /// [`supports_texture_sample_count`](Device::supports_texture_sample_count) can answer, they
+    /// are Metal's own (an Apple M3 Max, macOS 27.0.1: (0.5, 0.5); (0.75, 0.75), (0.25, 0.25);
+    /// (0.375, 0.125), (0.875, 0.375), (0.125, 0.625), (0.625, 0.875); and an AMD Radeon Pro 5300M,
+    /// macOS 26.7.1, at 8: (0.5625, 0.3125), (0.4375, 0.6875), (0.8125, 0.5625), (0.3125, 0.1875),
+    /// (0.1875, 0.8125), (0.0625, 0.4375), (0.6875, 0.9375), (0.9375, 0.0625)). Metal writes the
+    /// positions into the caller's array; this returns them.
     ///
     /// Err: [`Refusal::DefaultSamplePositions`] for a count the device does not render, where plain
     /// Metal ends the process.
@@ -1181,8 +1182,9 @@ impl Device {
     /// the runtime for its length. A present in `f` waits only on semaphores whose signal is
     /// already submitted: the command buffer that presents the image
     /// ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)) is
-    /// scheduled ([`CommandBuffer::wait_until_scheduled`](crate::CommandBuffer::wait_until_scheduled)
-    /// has returned for it, or `f` runs in its scheduled handler).
+    /// scheduled
+    /// ([`CommandBuffer::wait_until_scheduled`](crate::CommandBuffer::wait_until_scheduled) has
+    /// returned for it, or `f` runs in its scheduled handler).
     pub fn with_present_queue<R>(&self, f: impl FnOnce(vk::Queue) -> R) -> R {
         let queue = lock(&self.shared.core.queues.present);
         f(*queue)
@@ -1254,11 +1256,12 @@ impl Device {
     /// Err: [`Limit::BlockLen`](crate::Limit::BlockLen) past the device's largest allocation or
     /// buffer; [`Limit::BlockIds`](crate::Limit::BlockIds);
     /// [`Limit::MemoryAllocations`](crate::Limit::MemoryAllocations) where the block takes an
-    /// allocation past the device's count; [`Limit::AllocationNotMapped`](crate::Limit::AllocationNotMapped)
-    /// where the consumer did not map the allocation the take made;
+    /// allocation past the device's count;
+    /// [`Limit::AllocationNotMapped`](crate::Limit::AllocationNotMapped) where the consumer did not
+    /// map the allocation the take made;
     /// [`Limit::AllocationAddress`](crate::Limit::AllocationAddress) where the device placed the
-    /// allocation the take made off a multiple of 16; [`Error::Vulkan`] where the
-    /// device is out of memory or lost; [`Error::Quiesced`].
+    /// allocation the take made off a multiple of 16; [`Error::Vulkan`] where the device is out of
+    /// memory or lost; [`Error::Quiesced`].
     pub fn take_block(&self, class: MemoryClass, len: u64) -> Result<Block, Error> {
         let core = &self.shared.core;
         if core.closed() {
@@ -1271,10 +1274,10 @@ impl Device {
     }
 
     /// No Metal counterpart: stops the runtime's threads and its GPU work, for a process that must
-    /// end while a handle of the device is still out. True once the GPU went idle and every thread ended
-    /// within `timeout`; false where the timeout passed first, or the call ran in a handler or a
-    /// listener (the submit thread, which runs the scheduled handlers, and the completion thread,
-    /// which runs the completed handlers and listeners, cannot wait for themselves).
+    /// end while a handle of the device is still out. True once the GPU went idle and every thread
+    /// ended within `timeout`; false where the timeout passed first, or the call ran in a handler
+    /// or a listener (the submit thread, which runs the scheduled handlers, and the completion
+    /// thread, which runs the completed handlers and listeners, cannot wait for themselves).
     ///
     /// In order, each wait bounded by `timeout`: the submit thread submits what is ready, ends
     /// every command buffer it holds or has not yet submitted with
@@ -1290,8 +1293,9 @@ impl Device {
     /// it leaves the blob as it was. After it, no runtime thread touches a block,
     /// unless the call answered false. A thread past the timeout ends alone: the completion
     /// thread once the GPU completed what was submitted and it retired that, running its
-    /// completed handlers, so what the work held goes then. Such a thread is not joined here; the device's last handle joins
-    /// it, with no deadline, before it destroys anything the thread can reach.
+    /// completed handlers, so what the work held goes then. Such a thread is not joined here; the
+    /// device's last handle joins it, with no deadline, before it destroys anything the thread can
+    /// reach.
     ///
     /// It frees nothing: every allocation's memory and mapping stays valid until the process ends,
     /// or until the device's last handle drops, which then frees it without the hook. Later calls
@@ -1583,9 +1587,8 @@ fn join(core: &Arc<Core>, threads: Threads) {
 
 /// The description of `raw` the translator is made of, with what device creation enables of
 /// `capabilities`: its Vulkan queries alone, so no driver or GPU identity, and no fact measured on
-/// one, applies. `Device::from_queries` makes the translator of it under the identity domains: a
-/// buffer argument is the guest's address of the buffer, a push field, and a texture or a sampler
-/// its resource ID.
+/// one, applies. `Device::from_queries` makes the translator of it: a buffer argument is the
+/// guest's address of the buffer, a push field, and a texture or a sampler its resource ID.
 ///
 /// # Safety
 ///
@@ -1896,9 +1899,9 @@ impl Drop for Shared {
             join(core, left);
             // The blocks the consumer still holds handles of go back to the pool once the threads
             // have stopped and the consumer's unmap hook has returned for each allocation
-            // (`halt`), for the core to free; a handle dropped later finds its claim empty. No buffer
-            // of them is left: the consumer's each hold a handle of the device, and the command
-            // buffers that kept one have retired.
+            // (`halt`), for the core to free; a handle dropped later finds its claim empty. No
+            // buffer of them is left: the consumer's each hold a handle of the device, and the
+            // command buffers that kept one have retired.
             let claims: Vec<Weak<Claim>> = lock(&core.claims).drain().map(|(_, c)| c).collect();
             let blocks: Vec<Arc<memory::Block>> = (claims.iter())
                 .filter_map(Weak::upgrade)

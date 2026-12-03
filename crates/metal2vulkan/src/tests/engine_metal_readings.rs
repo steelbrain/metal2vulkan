@@ -20,19 +20,17 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
-use crate::device::DevicePolicy;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::layout::BindingSource;
-use crate::pipeline::link::{link, LinkInputs};
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
     compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
 };
 use crate::spirv::interp::{
     run as interp_run, run_with_images, Buffer, Config, Image, Order, Resources,
 };
-use crate::spirv::ir::{GlobalKind, TypedModule};
+use crate::spirv::ir::TypedModule;
+use crate::tests::identity_harness;
 use crate::vk;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
@@ -65,7 +63,7 @@ fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
 }
 
 fn m3() -> DeviceProfile {
-    profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile")
+    profile("moltenvk-m3").expect("profile")
 }
 
 /// The offset Metal applies for component `x`: its low four bits as a two's-complement value.
@@ -185,35 +183,13 @@ fn dynamic_offsets_are_read_as_their_low_four_bits() {
         .any(|(o, i)| *o == OP_EXT_INST && i.get(4) == Some(&GLSL_SCLAMP)));
 }
 
-/// The combined image-sampler binding a module declares for texture slot 0.
-fn combined_slot(m: &TypedModule) -> ResourceSlot {
-    m.globals()
-        .iter()
-        .find_map(|g| match g.kind {
-            GlobalKind::Resource(
-                s @ ResourceSlot {
-                    kind: ResourceKind::CombinedTextureSampler(_),
-                    ..
-                },
-            ) => Some(s),
-            _ => None,
-        })
-        .expect("a combined binding")
-}
-
-/// Resources of a dispatch of one-thread threadgroups: `[[buffer(i)]]` holding `init[i]`, and the
-/// execution status.
+/// Resources of a dispatch of one-thread threadgroups: `[[buffer(i)]]` holding `init[i]`, and
+/// texture slot 0's resource ID naming element 0 with a four-channel format's word (the reads
+/// here stay inside the texture, so no lane takes the word's alpha).
 fn resources(plan: &Plan, init: &[Vec<u8>]) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([1, 1, 1]));
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
-    let buffers: Vec<Buffer> = init
+    let mut buffers: Vec<Buffer> = init
         .iter()
         .enumerate()
         .map(|(i, b)| Buffer {
@@ -226,6 +202,29 @@ fn resources(plan: &Plan, init: &[Vec<u8>]) -> Resources {
             bytes: b.clone(),
         })
         .collect();
+    identity_harness::address(&mut buffers);
+    let texture = SlotRef {
+        stage: Stage::Kernel,
+        class: SlotClass::Texture,
+        index: 0,
+    };
+    let word = identity_harness::word(crate::metal::PixelFormat::RGBA32Float);
+    let ids = BTreeMap::from([(texture, identity_harness::resource_id(0, word))]);
+    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
+    for f in &plan.push.fields {
+        let PushLoc::Push { offset } = f.loc else {
+            panic!("{f:?} past the push window");
+        };
+        let o = offset as usize;
+        match f.field {
+            field if identity_harness::fills(field) => {
+                let bytes = identity_harness::field(field, &buffers, &ids).expect("filled");
+                push[o..o + bytes.len()].copy_from_slice(&bytes);
+            }
+            PushField::DispatchRegion => {}
+            other => panic!("unexpected push field {other:?}"),
+        }
+    }
     Resources {
         buffers,
         push,
@@ -319,7 +318,13 @@ fn a_pixel_fetch_adds_the_offset_metal_applies() {
         Some(1)
     );
     let (plan, m) = typed_module(&bc, "k", &p).expect("typed module");
-    let mut image = Image::new(combined_slot(&m), [64, 64, 1], 1, 1, 1);
+    let mut image = Image::new(
+        identity_harness::texture_slot(&plan, 0),
+        [64, 64, 1],
+        1,
+        1,
+        1,
+    );
     for y in 0..64 {
         for x in 0..64 {
             let at = image.index(0, 0, 0, [x, y, 0]).expect("texel");
@@ -385,8 +390,9 @@ declare {{ <4 x i16>, i8 }} @air.sample_texture_2d.u.v4i16(ptr addrspace(1), ptr
 
 /// An integer texture is never filtered. Through a linear pixel sampler (the authored case
 /// `subsample_quarter_luma`'s, whose Metal words are the nearest texels) an integer texture is
-/// fetched exactly like through a nearest one, with no scaling note, and the layout's immutable
-/// sampler is `NEAREST`, so no Vulkan sampler asks the integer view for linear filtering. On the
+/// fetched exactly like through a nearest one, with no scaling note, and the device sampler of its
+/// `PushField::ConstexprSampler` is `NEAREST`, so no Vulkan sampler asks the integer view for
+/// linear filtering. On the
 /// interpreter every thread reads texel `(2x, 2y)` of a 4x4 image of distinct texels, the
 /// corner a linear filter would blend with three neighbours.
 #[test]
@@ -413,13 +419,15 @@ fn an_integer_texture_samples_nearest_through_a_linear_sampler() {
         assert!(ops.contains(&OP_IMAGE_FETCH), "{name}");
         assert!(!ops.contains(&OP_IMAGE_SAMPLE_EXPLICIT_LOD), "{name}");
         assert!(a.precision.is_empty(), "{name}: {:?}", a.precision);
-        let l = link(&[&a], &LinkInputs::compute(), &p).expect("link");
-        let b = l.layout.sets[0]
-            .bindings
-            .iter()
-            .find(|b| matches!(b.source, BindingSource::CombinedTextureSampler { .. }))
-            .expect("combined binding");
-        let baked = b.immutable_sampler.expect("immutable sampler");
+        let baked = (a.interface.push.fields.iter())
+            .find_map(|f| match f.field {
+                PushField::ConstexprSampler(c) => Some(c),
+                _ => None,
+            })
+            .expect("a constexpr sampler")
+            .constexpr_sampler(&p)
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .expect("a device sampler");
         assert_eq!(
             (baked.min_filter, baked.mag_filter, baked.mipmap_mode),
             (
@@ -431,7 +439,7 @@ fn an_integer_texture_samples_nearest_through_a_linear_sampler() {
         );
 
         let (plan, m) = typed_module(&bc, "k", &p).expect("typed module");
-        let mut image = Image::new(combined_slot(&m), [4, 4, 1], 1, 1, 1);
+        let mut image = Image::new(identity_harness::texture_slot(&plan, 0), [4, 4, 1], 1, 1, 1);
         let texel = |x: u32, y: u32| [10 * x + y, 100 + x, 200 + y, 300 + x + y];
         for y in 0..4 {
             for x in 0..4 {

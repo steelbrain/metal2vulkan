@@ -14,7 +14,6 @@ use metal2vulkan_devtools::linked_signatures::{Answer, CASES, STITCHED_PAIR};
 use metal2vulkan_devtools::stitched;
 
 use crate::budget::SPIRV_WORDS;
-use crate::device::DevicePolicy;
 use crate::error::{DiagName, Error, Feature};
 use crate::library::FunctionConstantValues;
 use crate::lower::select::LowerInputs;
@@ -74,7 +73,7 @@ fn words(
     case: &metal2vulkan_devtools::linked_signatures::Case,
 ) -> Result<[u32; 2], Error> {
     let none = FunctionConstantValues::defaults();
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let kernel = format!("k_{}", case.name);
     let (_, m) = typed_module_linked(&modules[0], &kernel, &p, &[linked(modules, case, &none)])?;
     let slot = |index| {
@@ -104,6 +103,7 @@ fn words(
         push: vec![0; 128],
         spec: Default::default(),
     };
+    let res = super::identity_harness::bind(&m, res, &Default::default());
     let out = run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{}: {e:?}", case.name));
     let word = |i: usize| u32::from_le_bytes(out.buffers[0][4 * i..4 * i + 4].try_into().unwrap());
     Ok([word(0), word(1)])

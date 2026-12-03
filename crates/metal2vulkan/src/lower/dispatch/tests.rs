@@ -5,7 +5,6 @@
 //! must be indistinguishable from the single dispatch.
 
 use super::*;
-use crate::device::DevicePolicy;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::{natural_layout, ExecModel, LayoutRule, StorageClass, TypedModule};
@@ -38,7 +37,6 @@ fn plan(form: LocalSizeForm, multi_region: bool) -> DispatchPlan {
         object_grid: false,
         partial_groups: false,
         grid_edge: false,
-        identity: false,
         pinned_subgroup_size: None,
         deep: false,
         private_arena: false,
@@ -743,7 +741,7 @@ fn builtin_facts_and_projections() {
 #[test]
 fn derivation_modules_are_valid() {
     for stem in ["moltenvk-m3", "runtime-floor"] {
-        let p = crate::pipeline::testing::profile(stem, DevicePolicy::RESIDENT_TABLES).expect(stem);
+        let p = crate::pipeline::testing::profile(stem).expect(stem);
         for form in [LocalSizeForm::Spec, LocalSizeForm::Flat] {
             for mr in [false, true] {
                 assert_valid(module(&plan(form, mr)), &p);
@@ -864,8 +862,7 @@ fn the_flat_variant_s_64_bit_division_is_exact() {
     )
     .expect("entry");
     let m = mb.finalize().expect("finalize");
-    let p = crate::pipeline::testing::profile("intel-arl-anv", DevicePolicy::RESIDENT_TABLES)
-        .expect("profile");
+    let p = crate::pipeline::testing::profile("intel-arl-anv").expect("profile");
     assert_valid(m.clone(), &p);
     let bytes: Vec<u8> = cases
         .iter()

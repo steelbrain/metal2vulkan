@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Feature, Needs};
 use crate::library::FunctionArtifact;
 use crate::pipeline::testing::{
@@ -107,7 +107,7 @@ fn unrobust(stem: &str) -> DeviceProfile {
     for f in [VkFeature::RobustImageAccess, VkFeature::RobustImageAccess2] {
         desc.features.remove(&f);
     }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()

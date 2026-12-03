@@ -58,8 +58,8 @@ pub(in crate::lower::texture) struct State {
 }
 
 /// The state of `s` in the function: a constexpr sampler's as constants, a runtime one's read from
-/// its word (`SamplerWord::READ_STATE`'s fields), a slot's `SamplerState` specialization or an
-/// argument buffer's sampler table entry.
+/// its word (`SamplerWord::READ_STATE`'s fields), a slot's pushed resource ID's or an argument
+/// buffer's sampler's.
 pub(in crate::lower::texture) fn state(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -343,19 +343,18 @@ pub(super) fn finish(
 }
 
 /// The border texels of `image` (a `u32`, bit `3c + b` set where channel `c` of Metal's border
-/// texel for border color `b` reads 1): a slot's `BorderTexels` specialization, under the identity
-/// domains bits 0-11 of its resource ID's word (`TextureWord::BORDER_TEXELS`), but for a texture
-/// buffer of a format with a word layout, whose word holds its fields there
-/// (`TextureWord::TEXEL_BUFFER_LAYOUT`), its format's from its code; or a heap element's
-/// handle-table entry's (`memory::handles::FLAG_BORDER_TEXELS`), which the entry index its handle
-/// carries names.
+/// texel for border color `b` reads 1): a slot's bits 0-11 of its resource ID's word
+/// (`TextureWord::BORDER_TEXELS`), but for a texture buffer of a format with a word layout, whose
+/// word holds its fields there (`TextureWord::TEXEL_BUFFER_LAYOUT`), its format's from its code; or
+/// a heap element's handle-table entry's (`memory::handles::FLAG_BORDER_TEXELS`), which the entry
+/// index its handle carries names.
 fn border_bits(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     image: ImageRef,
 ) -> BResult<SValue> {
     match image {
-        ImageRef::Slot(index) if cx.plan.families.access.identity => {
+        ImageRef::Slot(index) => {
             let (_, word) = super::identity_id(cx, fb, index)?;
             let mask = u32s(
                 fb,
@@ -368,14 +367,6 @@ fn border_bits(
                 Some(Dim::Buffer) => super::super::words::slot_border_texels(fb, word, bits),
                 _ => Ok(bits),
             }
-        }
-        ImageRef::Slot(index) => {
-            let bits = cx.decl.families.texture.border_texels.get(&index).copied();
-            bits.ok_or_else(|| {
-                cx.fail(format!(
-                    "texture slot {index} has no border texels constant"
-                ))
-            })
         }
         ImageRef::Heap { handle, .. } => {
             let h = cx.operand(fb, handle)?;

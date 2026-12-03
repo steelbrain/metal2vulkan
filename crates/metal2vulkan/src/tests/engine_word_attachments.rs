@@ -29,7 +29,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Feature, Needs, RuntimeInput};
 use crate::library::Library;
 use crate::lower::select::LowerInputs;
@@ -67,7 +67,7 @@ fn fixture() -> Option<Vec<u8>> {
 }
 
 fn venue(stem: &str) -> crate::device::profile::DeviceProfile {
-    profile(stem, DevicePolicy::RESIDENT_TABLES).expect("committed profile")
+    profile(stem).expect("committed profile")
 }
 
 /// A render pipeline of one color attachment, `pf`, written under `mask` and blended where
@@ -201,7 +201,7 @@ fn device(stem: &str) -> Device {
         .join(format!("{stem}.json"));
     let text = std::fs::read_to_string(path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 /// A word attachment written under a mask of some of its channels, or blended, is the device's

@@ -17,7 +17,6 @@
 use std::path::{Path, PathBuf};
 
 use crate::budget::SPIRV_WORDS;
-use crate::device::DevicePolicy;
 use crate::library::FunctionConstantValues;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
@@ -38,12 +37,7 @@ fn ll_files(dir: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn a_second_compile_of_every_public_fixture_is_charged_the_same() {
-    let profiles = ["runtime-floor", "moltenvk-m3"].map(|stem| {
-        (
-            stem,
-            profile(stem, DevicePolicy::RESIDENT_TABLES).expect(stem),
-        )
-    });
+    let profiles = ["runtime-floor", "moltenvk-m3"].map(|stem| (stem, profile(stem).expect(stem)));
     let (mut compared, mut skipped) = (0usize, 0usize);
     for path in ll_files(&fixtures_dir())
         .into_iter()

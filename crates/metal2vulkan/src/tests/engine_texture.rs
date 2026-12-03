@@ -7,11 +7,8 @@
 //!
 //! - The storage-image format follows the slot's `StorageImageChoice`: without one, a formatless
 //!   profile declares `Unknown` and every other profile needs the input.
-//! - The bgra8/rgba8 storage-texture pair compiles to distinct keys and modules wherever bgra8 is
-//!   not storage-capable, the bgra8 one swizzling (the golden hashes check the other half).
-//! - Texel buffers are buffer images with their range fact; cube reads use the 2D-array view
-//!   (`ImageViewShape`), and under the identity domains sample the cube element;
-//!   `is_null_texture` reads a presence constant, and the census counts the code only a nil
+//! - Texel buffers are buffer images; cube reads by face sample the cube element;
+//!   `is_null_texture` reads the slot's resource ID, and the census counts the code only a nil
 //!   texture's arm runs apart.
 //! - Writes are guarded exactly when `robustImageAccess` is missing; reads clamp exactly under
 //!   containment without it.
@@ -26,8 +23,8 @@ use super::engine_word_phases::identity_profiles;
 use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
-use crate::error::{Error, Feature, LowerFamily, RuntimeInput, Unsupported};
+use crate::device::{Device, DeviceDescription};
+use crate::error::{Cause, Error, Feature, IdentityCause, LowerFamily, RuntimeInput, Unsupported};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::lower::select::LowerInputs;
 use crate::lower::strategy::FamilyStrategy;
@@ -41,13 +38,13 @@ use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::StorageImageClass;
 use crate::pipeline::sym::{
     HandleClass, ImageAccess, ImageDim, ImageHandleClass, ResourceKind, SampledType, SlotClass,
-    SlotRef, SpecKey, Stage, StorageFormatClass,
+    SlotRef, Stage, StorageFormatClass,
 };
 use crate::pipeline::testing::{
     compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, meter, profile,
     AssembleError,
 };
-use crate::spirv::testing::{committed_profiles, committed_profiles_with};
+use crate::spirv::testing::committed_profiles;
 
 const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
 
@@ -134,7 +131,6 @@ fn opcodes(words: &[u32]) -> Vec<u16> {
     out
 }
 
-const OP_VECTOR_SHUFFLE: u16 = 79;
 const OP_IMAGE_QUERY_SIZE: u16 = 104;
 const OP_IMAGE_QUERY_LEVELS: u16 = 106;
 const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = 88;
@@ -146,25 +142,22 @@ fn uses(a: &FunctionArtifact, name: &str) -> u32 {
     a.strategies.entries.get(name).map_or(0, |u| u.uses)
 }
 
-/// Without a choice, a formatless profile declares the storage image `Unknown`, and any other
-/// profile needs the slot's format; with the planner's choice every profile compiles.
+/// Without a choice, a profile that writes storage images without a format (every committed one)
+/// declares the write-only storage image `Unknown`, and any other needs the slot's format. With
+/// the planner's rgba8 choice, a formatless choice compiles, and a declared format is refused: the
+/// identity arrays hold formatless storage images only.
 #[test]
 fn storage_format_follows_the_choice_and_the_profile() {
     let Some(bc) = fixture("storage_texture_write") else {
         return;
     };
     let slot = texture_slot(0);
-    let mut declared = 0;
+    let (mut formatless, mut declared) = (0, 0);
     for (stem, p) in committed_profiles().expect("profiles") {
         let images = &p.fields().images;
         let r = compile(&bc, "storage_texture_write", &p);
         if images.storage_write_without_format {
-            let a = ok(r, &p, &stem);
-            assert!(
-                a.facts
-                    .contains(&RuntimeFact::StorageTextureFormat { slot }),
-                "{stem}"
-            );
+            ok(r, &p, &stem);
         } else {
             assert_eq!(
                 r.err(),
@@ -178,16 +171,25 @@ fn storage_format_follows_the_choice_and_the_profile() {
         let Ok(choice) = storage_image_choice(PixelFormat::RGBA8Unorm, &p) else {
             continue;
         };
-        if choice.vk_format != crate::vk::Format::UNDEFINED {
-            declared += 1;
-        }
+        let declares = choice.vk_format != crate::vk::Format::UNDEFINED;
         let mut inputs = LowerInputs::new();
         inputs.storage_images.insert(slot, choice);
-        let a = ok(
-            with_inputs(&bc, "storage_texture_write", &p, &inputs),
-            &p,
-            &format!("{stem} rgba8"),
-        );
+        let what = format!("{stem} rgba8");
+        let r = with_inputs(&bc, "storage_texture_write", &p, &inputs);
+        if declares {
+            declared += 1;
+            match r {
+                Err(Error::Unsupported(u)) => assert_eq!(
+                    u.cause,
+                    Some(Cause::Identity(IdentityCause::TextureState)),
+                    "{what}: {u}"
+                ),
+                other => panic!("{what}: {:?}", other.map(|_| ())),
+            }
+            continue;
+        }
+        formatless += 1;
+        let a = ok(r, &p, &what);
         assert_eq!(
             uses(&a, "texture.write") + uses(&a, "texture.write_guarded"),
             1
@@ -200,111 +202,20 @@ fn storage_format_follows_the_choice_and_the_profile() {
             other => panic!("{stem}: slot 0 interface {other:?}"),
         }
     }
-    assert!(
-        declared > 0,
-        "no committed profile declares a storage format"
-    );
+    // The read-and-write choice declares rgba8 where the device reads no storage image without a
+    // format, and is formatless elsewhere.
+    assert!(formatless > 0 && declared > 0, "{formatless} {declared}");
 }
 
-/// The required pair: on every profile where bgra8 is not storage-capable, a bgra8 and an rgba8
-/// storage texture give distinct compile keys and modules, and only the bgra8 one swizzles. The
-/// sRGB class encodes in the shader by the device's conversion (the MSL transfer through its
-/// `Pow`), declaring no Metal table and recording `DevicePackConversion`.
-#[test]
-fn bgra8_and_rgba8_storage_textures_compile_to_distinct_modules() {
-    let Some(bc) = fixture("storage_texture_write") else {
-        return;
-    };
-    let slot = texture_slot(0);
-    let (mut swizzled, mut srgb, mut srgb_bgra) = (0, 0, 0);
-    for (stem, p) in committed_profiles().expect("profiles") {
-        let variant = |pf: PixelFormat| {
-            let choice = storage_image_choice(pf, &p).ok()?;
-            let mut inputs = LowerInputs::new();
-            inputs.storage_images.insert(slot, choice);
-            let a = ok(
-                with_inputs(&bc, "storage_texture_write", &p, &inputs),
-                &p,
-                &format!("{stem} {pf:?}"),
-            );
-            Some((choice, a))
-        };
-        let Some((rgba_choice, rgba)) = variant(PixelFormat::RGBA8Unorm) else {
-            continue;
-        };
-        assert_eq!(rgba_choice.class, StorageImageClass::Identity, "{stem}");
-        let count = |a: &FunctionArtifact, op: u16| {
-            opcodes(&a.module.words)
-                .iter()
-                .filter(|o| **o == op)
-                .count()
-        };
-        if let Some((choice, bgra)) = variant(PixelFormat::BGRA8Unorm) {
-            if choice.class == StorageImageClass::SwizzleBgra {
-                swizzled += 1;
-                assert_ne!(bgra.key, rgba.key, "{stem}");
-                assert_ne!(bgra.module.words, rgba.module.words, "{stem}");
-                assert!(
-                    count(&bgra, OP_VECTOR_SHUFFLE) > count(&rgba, OP_VECTOR_SHUFFLE),
-                    "{stem}"
-                );
-            }
-        }
-        let table =
-            |a: &FunctionArtifact| super::engine_fragment::holds_srgb_table(&a.module.words);
-        let srgb_rgba = variant(PixelFormat::RGBA8UnormSRGB);
-        if let Some((choice, s)) = &srgb_rgba {
-            if choice.class == StorageImageClass::SrgbEncode {
-                srgb += 1;
-                assert!(!s.precision.contains(&PrecisionNote::DeviceTranscendentals));
-                assert!(
-                    s.precision.contains(&PrecisionNote::DevicePackConversion),
-                    "{stem}"
-                );
-                assert_ne!(s.key, rgba.key, "{stem}");
-                // No Metal table: the encode is the device's.
-                assert!(!table(s) && !table(&rgba), "{stem}");
-            }
-        }
-        // bgra8 sRGB through rgba8: the device's encode, and red and blue exchanged after it.
-        if let Some((choice, b)) = variant(PixelFormat::BGRA8UnormSRGB) {
-            if choice.class == StorageImageClass::SrgbEncodeBgra {
-                srgb_bgra += 1;
-                assert!(!table(&b), "{stem}");
-                assert_ne!(b.key, rgba.key, "{stem}");
-                if let Some((c, s)) = &srgb_rgba {
-                    if c.class == StorageImageClass::SrgbEncode {
-                        assert_ne!(b.key, s.key, "{stem}");
-                        assert!(
-                            count(&b, OP_VECTOR_SHUFFLE) > count(s, OP_VECTOR_SHUFFLE),
-                            "{stem}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-    assert!(swizzled > 0, "no committed profile exercises SwizzleBgra");
-    assert!(srgb > 0, "no committed profile exercises SrgbEncode");
-    assert!(
-        srgb_bgra > 0,
-        "no committed profile exercises SrgbEncodeBgra"
-    );
-}
-
-/// A texture buffer is a buffer image; both slots carry the texel-buffer range fact and the storage
-/// one its format fact.
+/// A texture buffer is a buffer image, read by a fetch and written by an image write.
 #[test]
 fn texel_buffers_are_buffer_images() {
     let Some(bc) = fixture("texture_ops") else {
         return;
     };
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let a = ok(compile(&bc, "texel_buffers", &p), &p, "texel_buffers");
     for i in [0, 1] {
-        assert!(a.facts.contains(&RuntimeFact::TexelBufferRange {
-            slot: texture_slot(i)
-        }));
         match a.interface.slots.get(&texture_slot(i)) {
             Some(SlotInterface::Texture(t)) => {
                 assert_eq!(t.texture_type, TextureType::TextureBuffer)
@@ -312,12 +223,6 @@ fn texel_buffers_are_buffer_images() {
             other => panic!("slot {i}: {other:?}"),
         }
     }
-    assert!(a.facts.contains(&RuntimeFact::StorageTextureFormat {
-        slot: texture_slot(1)
-    }));
-    assert!(!a.facts.contains(&RuntimeFact::StorageTextureFormat {
-        slot: texture_slot(0)
-    }));
     let ops = opcodes(&a.module.words);
     assert!(ops.contains(&OP_IMAGE_FETCH) && ops.contains(&OP_IMAGE_WRITE));
 }
@@ -355,248 +260,66 @@ fn a_half_texel_read_records_the_device_nan_encoding() {
     );
 }
 
-/// A `half` read of a color texture slot records `DeviceNanEncoding` only where the format bound
-/// there may hold a NaN: `short_texels`' read of texture 2, its one `half` source, which no
-/// arithmetic follows, specializes the note on tests of the class of the format bound at that
-/// slot (`SpecKey::BoundTexelFormat`), which no pipeline's key carries. It holds of a half-float or
-/// unknown format, and of a 32-bit float or small-float one (an Apple M4 hands back their NaNs),
-/// on every profile; and not of a normalized or sRGB one, whose texels decode to no NaN.
-#[test]
-fn a_half_texel_read_notes_the_device_nan_encoding_where_the_bound_format_may_hold_one() {
-    use crate::metal::format::bound_texel_format;
-    let Some(bc) = fixture("texture_ops") else {
-        return;
-    };
-    let mut half = 0;
-    for (stem, p) in committed_profiles().expect("profiles") {
-        if !p.fields().images.storage_write_without_format {
-            continue;
-        }
-        let h = ok(compile(&bc, "short_texels", &p), &p, &stem);
-        let entries: Vec<_> = h
-            .specialized
-            .iter()
-            .filter(|s| s.note == PrecisionNote::DeviceNanEncoding)
-            .collect();
-        assert_eq!(entries.len(), 1, "{stem}: {:?}", h.specialized);
-        let when = &entries[0].when;
-        assert_eq!(when.len(), 1, "{stem}: {when:?}");
-        for clause in when {
-            for test in &clause.all {
-                assert_eq!(test.key, SpecKey::BoundTexelFormat(texture_slot(2)));
-            }
-        }
-        let holds = |pf: Option<PixelFormat>| {
-            when.iter().any(|clause| {
-                clause.all.iter().all(|t| match (t.key, pf) {
-                    (SpecKey::BoundTexelFormat(slot), Some(pf)) => {
-                        assert_eq!(slot, texture_slot(2));
-                        (bound_texel_format(pf) & t.mask == t.bits) == t.equal
-                    }
-                    _ => true,
-                })
-            })
-        };
-        for pf in [
-            PixelFormat::RGBA16Float,
-            PixelFormat::R16Float,
-            PixelFormat::RGBA32Float,
-            PixelFormat::R32Float,
-            PixelFormat::RG11B10Float,
-            PixelFormat::RGB9E5Float,
-        ] {
-            assert!(holds(Some(pf)), "{stem}: {pf:?}");
-        }
-        assert!(holds(None), "{stem}: no format known");
-        for pf in [
-            PixelFormat::RGBA8Unorm,
-            PixelFormat::R16Unorm,
-            PixelFormat::RGBA8Snorm,
-            PixelFormat::RGBA8UnormSRGB,
-        ] {
-            assert!(!holds(Some(pf)), "{stem}: {pf:?}");
-        }
-        half += 1;
-    }
-    assert!(
-        half > 0,
-        "no committed profile compiles short_texels without inputs"
-    );
-}
-
 /// OpIsNan.
 const OP_IS_NAN: u16 = 156;
 
 /// A `half` written to a storage texture stores a NaN as the device converts the half widened,
 /// noted where that need not be Metal's (the half's own bits in a 16-bit float channel,
-/// `0x7fc00000` in a 32-bit one). `txt_level_write` writes halves no arithmetic makes. Bound in
-/// `RGBA32Float` (where the choice declares it) its write tests no NaN and records
-/// `DeviceNanEncoding`; bound in `RGBA16Float` it records the note too; bound in `RGBA8Unorm` it
-/// records none. Where the choice declares no format and no class, the write records the note
-/// under the format bound there. A choice declaring `RGBA16Float` records the note on every
-/// profile.
+/// `0x7fc00000` in a 32-bit one). `txt_level_write` writes halves no arithmetic makes. Under the
+/// identity domains its slot declares no format, so the format bound there may hold a NaN: the
+/// write tests no NaN and records `DeviceNanEncoding` statically, unspecialized, on every
+/// committed profile that compiles it.
 #[test]
 fn a_half_texel_write_records_the_device_nan_encoding_where_it_may_not_be_metal_s() {
     let Some(bc) = fixture("txt_level_write") else {
         return;
     };
-    let slot = texture_slot(0);
-    let (mut float, mut formatless, mut device) = (0, 0, 0);
+    let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
-        let compiled = |pf: PixelFormat| {
-            let choice = storage_image_choice(pf, &p).ok()?;
-            let mut inputs = LowerInputs::new();
-            inputs.storage_images.insert(slot, choice);
-            match with_inputs(&bc, "txt_level_write", &p, &inputs) {
-                // A profile that cannot index the level views (or asks for more) has no module.
-                Err(Error::NeedsInput(_) | Error::Unsupported(_)) => None,
-                // A choice of no format and no class: one module for every float format.
-                a => Some((
-                    ok(a, &p, &format!("{stem} {pf:?}")),
-                    choice.vk_format == crate::vk::Format::UNDEFINED
-                        && choice.class == StorageImageClass::Identity,
-                )),
-            }
+        let a = match compile(&bc, "txt_level_write", &p) {
+            // A profile that cannot index the level views (or asks for more) has no module.
+            Err(Error::NeedsInput(_) | Error::Unsupported(_)) => continue,
+            a => ok(a, &p, &stem),
         };
-        let noted = |a: &FunctionArtifact| a.precision.contains(&PrecisionNote::DeviceNanEncoding);
-        let tests = |a: &FunctionArtifact| opcodes(&a.module.words).contains(&OP_IS_NAN);
-        for pf in [
-            PixelFormat::RGBA8Unorm,
-            PixelFormat::RGBA16Float,
-            PixelFormat::RGBX16Float,
-            PixelFormat::RGBA32Float,
-        ] {
-            let Some((a, undeclared)) = compiled(pf) else {
-                continue;
-            };
-            let what = format!("{stem}: {pf:?}: tests {}, noted {}", tests(&a), noted(&a));
-            if undeclared {
-                // Noted under the bound format: a class of no family always may hold a NaN.
-                let specialized = a
-                    .specialized
-                    .iter()
-                    .any(|n| n.note == PrecisionNote::DeviceNanEncoding);
-                assert!(noted(&a) && specialized, "{what}");
-                formatless += 1;
-                continue;
-            }
-            match pf {
-                PixelFormat::RGBA16Float | PixelFormat::RGBX16Float => {
-                    assert!(noted(&a), "{what}");
-                }
-                PixelFormat::RGBA32Float => {
-                    // The widened `half`'s bits as written: the device's.
-                    assert!(!tests(&a) && noted(&a), "{what}");
-                    float += 1;
-                }
-                _ => assert!(!noted(&a), "{what}"),
-            }
-        }
-        // A choice that declares `RGBA16Float` stores the device's NaN there.
-        {
-            let declared = crate::pipeline::lower_inputs::StorageImageChoice::new(
-                crate::vk::Format::R16G16B16A16_SFLOAT,
-                StorageImageClass::Identity,
-            );
-            let mut inputs = LowerInputs::new();
-            inputs.storage_images.insert(slot, declared);
-            let what = format!("{stem}: a declared RGBA16Float choice");
-            match with_inputs(&bc, "txt_level_write", &p, &inputs) {
-                Err(Error::NeedsInput(_) | Error::Unsupported(_)) => {}
-                a => {
-                    let a = ok(a, &p, &what);
-                    assert!(noted(&a), "{what}");
-                    device += 1;
-                }
-            }
-        }
+        let tests = opcodes(&a.module.words).contains(&OP_IS_NAN);
+        assert!(!tests, "{stem}: tests a NaN");
+        assert!(
+            a.precision.contains(&PrecisionNote::DeviceNanEncoding),
+            "{stem}: {:?}",
+            a.precision
+        );
+        compiled += 1;
     }
     assert!(
-        float > 0 && formatless > 0 && device > 0,
-        "the committed profiles cover a declared float format ({float}), a formatless choice \
-         ({formatless}) and a declared half-float one ({device})"
+        compiled > 0,
+        "no committed profile compiles txt_level_write"
     );
 }
 
 /// The NaN of a `half` texel a kernel loads from a buffer and writes (`fpv_srgb_write_half`): the
 /// write's own `DeviceNanEncoding` accounts for it, and the module records `NativeNanEncoding` for
-/// the texel it stores, on `moltenvk-m3` and on `lavapipe`. The write records `DeviceNanEncoding`
-/// under a choice declaring a 32-bit float format, the packed small float one or a 16-bit float
-/// one; under a formatless choice it records the note under the bound format's class for each of
-/// those families, and not for a normalized class.
+/// the texel it stores, on `moltenvk-m3` and on `lavapipe`. Under the identity domains the slot
+/// declares no format, so the write records `DeviceNanEncoding` statically, unspecialized: it holds
+/// of every family the bound format may be (a 32-bit float, the packed small float, a 16-bit
+/// float).
 #[test]
 fn a_half_texel_write_s_nan_into_wide_and_small_float_images_is_the_device_s() {
-    use crate::metal::texel_format::texel_format;
-    use crate::pipeline::lower_inputs::StorageImageChoice;
-    use crate::vk::Format as F;
     let Some(bc) = fixture("fpv_srgb_storage") else {
         return;
     };
-    let slot = texture_slot(0);
-    let committed = |stem: &str| {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../metal2vulkan-validation/profiles")
-            .join(format!("{stem}.json"));
-        let text = std::fs::read_to_string(&path).expect("profile");
-        let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-        Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
-            .expect("device")
-            .profile()
-            .clone()
-    };
-    // Whether the specialized note of `a` holds of a texture of `pf` bound at the slot.
-    let holds = |a: &FunctionArtifact, pf: PixelFormat| {
-        a.specialized
-            .iter()
-            .filter(|n| n.note == PrecisionNote::DeviceNanEncoding)
-            .flat_map(|n| &n.when)
-            .any(|c| {
-                c.all
-                    .iter()
-                    .all(|t| (texel_format(pf).0 & t.mask == t.bits) == t.equal)
-            })
-    };
-    let families = [
-        (PixelFormat::RGBA32Float, F::R32G32B32A32_SFLOAT),
-        (PixelFormat::RG11B10Float, F::B10G11R11_UFLOAT_PACK32),
-        (PixelFormat::RGBA16Float, F::R16G16B16A16_SFLOAT),
-    ];
     for stem in ["moltenvk-m3", "lavapipe"] {
-        let p = committed(stem);
-        let compiled = |format: F| {
-            let mut inputs = LowerInputs::new();
-            inputs.storage_images.insert(
-                slot,
-                StorageImageChoice::new(format, StorageImageClass::Identity),
-            );
-            let what = format!("{stem}: {format:?}");
-            let a = ok(
-                with_inputs(&bc, "fpv_srgb_write_half", &p, &inputs),
-                &p,
-                &what,
-            );
-            // The stored texel's moves are the write's to account for.
+        let p = profile(stem).expect(stem);
+        let a = ok(compile(&bc, "fpv_srgb_write_half", &p), &p, stem);
+        for note in [
+            PrecisionNote::NativeNanEncoding,
+            PrecisionNote::DeviceNanEncoding,
+        ] {
             assert!(
-                a.precision.contains(&PrecisionNote::NativeNanEncoding),
-                "{what}: {:?}",
+                a.precision.contains(&note),
+                "{stem}: {note:?}: {:?}",
                 a.precision
             );
-            (a, what)
-        };
-        for (_, format) in families {
-            let (a, what) = compiled(format);
-            assert!(
-                a.precision.contains(&PrecisionNote::DeviceNanEncoding),
-                "{what}: {:?}",
-                a.precision
-            );
-            assert!(a.specialized.is_empty(), "{what}: {:?}", a.specialized);
         }
-        let (a, what) = compiled(F::UNDEFINED);
-        for (pf, _) in families {
-            assert!(holds(&a, pf), "{what}: bound as {pf:?}");
-        }
-        assert!(!holds(&a, PixelFormat::RGBA8Unorm), "{what}: RGBA8Unorm");
     }
 }
 
@@ -660,10 +383,7 @@ fn a_constant_texel_without_a_nan_records_no_nan_encoding() {
                     Err(Error::NeedsInput(_) | Error::Unsupported(_)) => continue,
                     a => ok(a, &p, &what),
                 };
-                let noted = a.precision.contains(&PrecisionNote::DeviceNanEncoding)
-                    || a.specialized
-                        .iter()
-                        .any(|n| n.note == PrecisionNote::DeviceNanEncoding);
+                let noted = a.precision.contains(&PrecisionNote::DeviceNanEncoding);
                 if constant {
                     assert!(!noted, "{what}: {:?}", a.precision);
                 } else if format == F::UNDEFINED && entry == "txt_level_write" {
@@ -674,23 +394,6 @@ fn a_constant_texel_without_a_nan_records_no_nan_encoding() {
         }
     }
     assert!(formatless > 0, "no profile compiled the formatless writes");
-}
-
-/// Cube reads by face use the binder's 2D-array view (`ImageViewShape`), and a cube array's
-/// array size is its layer count over six.
-#[test]
-fn cube_reads_use_the_array_view() {
-    let Some(bc) = fixture("texture_ops") else {
-        return;
-    };
-    for (stem, p) in committed_profiles().expect("profiles") {
-        let a = ok(compile(&bc, "cube_faces", &p), &p, &stem);
-        for i in [0, 1] {
-            assert!(a.facts.contains(&RuntimeFact::ImageViewShape {
-                slot: texture_slot(i)
-            }));
-        }
-    }
 }
 
 /// Under the identity domains a sampled cube or cube array read by face is its cube element, the
@@ -758,9 +461,8 @@ fn an_identity_cube_read_by_face_samples_its_cube_element() {
     }
 }
 
-/// `is_null_texture` reads the slot's presence constant, a `ResourcePresence` fact; a storage
-/// slot only queried needs no format feature; a size query at a nonzero level answers from the
-/// first level on every profile.
+/// `is_null_texture` reads the slot's resource ID; a storage slot only queried needs no format
+/// feature; a size query at a nonzero level answers from the first level on every profile.
 #[test]
 fn queries_and_null_checks() {
     let Some(bc) = fixture("texture_ops") else {
@@ -768,9 +470,6 @@ fn queries_and_null_checks() {
     };
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = ok(compile(&bc, "queries", &p), &p, &stem);
-        let w = texture_slot(3);
-        assert!(a.facts.contains(&RuntimeFact::ResourcePresence { slot: w }));
-        assert!(a.interface.declares_spec(SpecKey::Presence(w)));
         // The two queries at level 1 answer from the first level.
         assert_eq!(uses(&a, "texture.query_level"), 2, "{stem}");
         assert_eq!(uses(&a, "texture.query"), 6, "{stem}");
@@ -791,7 +490,7 @@ fn without(stem: &str, drop: &[VkFeature]) -> DeviceProfile {
     for f in drop {
         desc.features.remove(f);
     }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
@@ -900,7 +599,7 @@ fn unmodelled_texture_forms_are_refused() {
             other => panic!("{stem}: write_lod {:?}", other.map(|_| ())),
         }
     }
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     // A read whose status word is read.
     let status = "%st = extractvalue { <4 x float>, i8 } %r, 1\n  %w = zext i8 %st to i32\n  store i32 %w, ptr addrspace(1) %out, align 4";
     let Some(bc) = assemble("status", &read_kernel(status)) else {
@@ -1023,11 +722,6 @@ fn storage_choices_must_match_the_texel_class() {
         for f in choices {
             let what = format!("{stem} query-only {f:?}");
             let a = ok(with_inputs(&query_only, "k", &p, &identity(f)), &p, &what);
-            assert!(
-                a.facts
-                    .contains(&RuntimeFact::StorageTextureFormat { slot }),
-                "{what}"
-            );
             assert_eq!(
                 image_formats(&a.module.words),
                 vec![0],
@@ -1303,9 +997,7 @@ fn a_nil_textures_arm_is_counted_apart() {
     let Some(bc) = assemble("nil_arms", &nil_kernels()) else {
         return;
     };
-    for (stem, p) in
-        committed_profiles_with(crate::device::DevicePolicy::RESIDENT_TABLES).expect("profiles")
-    {
+    for (stem, p) in committed_profiles().expect("profiles") {
         let census = |name: &str| nil_census(&bc, name, &p, &stem);
         let direct = census("direct");
         let no_arm = census("no_arm");

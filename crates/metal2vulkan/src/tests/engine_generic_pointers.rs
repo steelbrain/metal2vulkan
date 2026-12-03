@@ -12,7 +12,7 @@
 
 use crate::air::ir::print::print;
 use crate::budget::Budget;
-use crate::device::{Device, DevicePolicy};
+use crate::device::Device;
 use crate::error::{Error, Feature, GenericPointer};
 use crate::library::{FunctionConstantValues, Library};
 use crate::pipeline::testing::{
@@ -35,11 +35,8 @@ const PROFILES: [&str; 3] = ["lavapipe", "amd-780m-radv", "moltenvk-m3"];
 
 /// Kernel `entry`'s pipeline on profile `stem`.
 fn compiled(library: &Library, stem: &str, entry: &str) -> Result<(), Error> {
-    let dev = Device::from_queries(
-        description(stem).expect("committed description"),
-        DevicePolicy::RESIDENT_TABLES,
-    )
-    .expect("device");
+    let dev =
+        Device::from_queries(description(stem).expect("committed description")).expect("device");
     let d = ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
         library.function(entry).expect("entry"),
     )));
@@ -50,7 +47,7 @@ fn compiled(library: &Library, stem: &str, entry: &str) -> Result<(), Error> {
 /// Kernel `entry` of `bc` as the compile specializes it for profile `stem`, printed: the module a
 /// refusal's location names an instruction of.
 fn specialized(bc: &[u8], stem: &str, entry: &str) -> String {
-    let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile(stem).expect("profile");
     let none = FunctionConstantValues::defaults();
     match specialized_entry(bc, entry, &p, &none, &[], &mut meter()) {
         Ok(e) => print(&e.module),

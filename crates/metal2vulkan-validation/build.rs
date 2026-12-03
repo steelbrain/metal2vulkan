@@ -151,7 +151,6 @@ fn main() {
         "metal2vulkan/src/device/mechanism.rs",
         "metal2vulkan/src/device/metal.rs",
         "metal2vulkan/src/device/mod.rs",
-        "metal2vulkan/src/device/policy.rs",
         "metal2vulkan/src/device/profile.rs",
         "metal2vulkan/src/device/requirements.rs",
         "metal2vulkan/src/device/subgroup.rs",

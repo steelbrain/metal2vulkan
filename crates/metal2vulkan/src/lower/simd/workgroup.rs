@@ -322,7 +322,6 @@ pub fn check(
         cx.families.simd.reentry = None;
     }
     cx.families.simd.exchange_words = words;
-    cx.families.simd.guarded_barriers = crate::lower::access::identity(cx.profile);
     cx.families.simd.predication = predication;
     if let Some(fact) = fact {
         cx.facts.insert(fact);
@@ -364,9 +363,10 @@ pub struct Declared {
     pub threads: ConstId,
     /// The scratch array, when the function exchanges values.
     pub scratch: Option<GlobalId>,
-    /// `1 < sx·sy·sz`, an `OpSpecConstantOp`, where the plan guards the tier's barriers
-    /// (`SimdPlan::guarded_barriers`) and the function exchanges values: each exchange and vote
-    /// barrier runs only where it holds, a branch the specialization decides.
+    /// `1 < sx·sy·sz`, an `OpSpecConstantOp`, where the function exchanges values: each exchange
+    /// and vote barrier runs only where it holds, a branch the specialization decides, so a
+    /// threadgroup of one thread exchanges with itself alone, in program order, and executes none
+    /// of them.
     pub several: Option<ConstId>,
 }
 
@@ -388,15 +388,10 @@ fn konst(mb: &mut ModuleBuilder, v: u32) -> BResult<ConstId> {
 /// Declare the thread count and, for a function that exchanges `words` per lane, the scratch
 /// in `Workgroup` memory: one slot per lane of `(N + 31) & ~31`, a `u32` or, for more than one
 /// word, a `u32[words]`, so a word's pointer is one access chain at the lane and the constant
-/// word with no slot arithmetic; with `guarded` the condition `1 < N` its barriers run under. The
+/// word with no slot arithmetic, and the condition `1 < N` its barriers run under. The
 /// local-size constants are the dispatch family's for the `stage` (`SpecKey::dispatch_keys`,
 /// default 1).
-pub fn declare(
-    mb: &mut ModuleBuilder,
-    stage: Stage,
-    words: u32,
-    guarded: bool,
-) -> BResult<Declared> {
+pub fn declare(mb: &mut ModuleBuilder, stage: Stage, words: u32) -> BResult<Declared> {
     let u32_ = u32_ty(mb)?;
     let [sx, sy, sz] = SpecKey::dispatch_keys(stage)
         .local
@@ -410,13 +405,9 @@ pub fn declare(
             several: None,
         });
     }
-    let several = if guarded {
-        let one = konst(mb, 1)?;
-        let bool_ = mb.ty(Type::Bool)?;
-        Some(mb.spec_op(SpecOp::ULessThan, bool_, &[one, threads])?)
-    } else {
-        None
-    };
+    let one = konst(mb, 1)?;
+    let bool_ = mb.ty(Type::Bool)?;
+    let several = Some(mb.spec_op(SpecOp::ULessThan, bool_, &[one, threads])?);
     let up = konst(mb, SIMD_WIDTH - 1)?;
     let mask = konst(mb, !(SIMD_WIDTH - 1))?;
     let padded = mb.spec_op(SpecOp::IAdd, u32_, &[threads, up])?;
@@ -460,7 +451,7 @@ pub struct Emu {
     /// exchange publishes after its values: a lane whose flag is clear is inactive. `None`: every
     /// lane inside the threadgroup is active.
     active: Option<SValue>,
-    /// `1 < N`, where the plan guards the tier's barriers ([`Declared::several`]).
+    /// `1 < N`, where the function exchanges values ([`Declared::several`]).
     several: Option<SValue>,
 }
 

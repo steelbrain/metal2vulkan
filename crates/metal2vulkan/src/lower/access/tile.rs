@@ -1013,7 +1013,6 @@ fn image_decl(s: &TileSlot) -> ImageDecl {
         level_views: None,
         extended: None,
         x_channel: false,
-        parts: None,
     }
 }
 

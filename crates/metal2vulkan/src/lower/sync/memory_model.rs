@@ -63,8 +63,8 @@
 //!   `Device` scope (the widest scope of one logical device, as for Metal's legacy all-devices
 //!   fence) over every memory a stage can reach (`UniformMemory`, `ImageMemory`, and
 //!   `WorkgroupMemory` in a kernel), with the ordering mapped as `air.atomic.fence`'s (`seq_cst`
-//!   is `AcquireRelease`, and a `seq_cst` fence is also ordered with the command buffer's other
-//!   sequentially consistent fences, `barrier::seq_cst_order`). `unordered` and `monotonic` are
+//!   is `AcquireRelease`, and a `seq_cst` fence is refused, `barrier::require_seq_cst`).
+//!   `unordered` and `monotonic` are
 //!   not fence orderings in LLVM and never decode here; a relaxed ordering would emit nothing.
 
 use crate::air::intrinsics::MemFlags;
@@ -87,14 +87,8 @@ use std::borrow::Cow;
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MemoryModelStrategy {
-    /// A system-scope LLVM `fence`: `OpMemoryBarrier(Device, order | memories)`; a `seq_cst` one
-    /// is also ordered with the command buffer's other sequentially consistent fences
-    /// (`barrier::seq_cst_order`).
-    Fence {
-        flags: MemFlags,
-        order: MemoryOrder,
-        seq_cst: bool,
-    },
+    /// A system-scope LLVM `fence`: `OpMemoryBarrier(Device, order | memories)`.
+    Fence { flags: MemFlags, order: MemoryOrder },
     /// A single-thread fence: nothing is emitted.
     NoFence,
 }
@@ -102,7 +96,6 @@ pub enum MemoryModelStrategy {
 impl FamilyStrategy for MemoryModelStrategy {
     fn name(&self, _: &FamilyPlans) -> Cow<'static, str> {
         Cow::Borrowed(match self {
-            MemoryModelStrategy::Fence { seq_cst: true, .. } => "memory_model.fence.seq_cst",
             MemoryModelStrategy::Fence { .. } => "memory_model.fence",
             MemoryModelStrategy::NoFence => "memory_model.fence.none",
         })
@@ -110,11 +103,8 @@ impl FamilyStrategy for MemoryModelStrategy {
 
     fn words(&self) -> u32 {
         match self {
-            // The instruction and its scope and semantics constants; a sequentially consistent
-            // one's status word address and atomic.
-            MemoryModelStrategy::Fence { seq_cst, .. } => {
-                12 + barrier::SEQ_CST_WORDS * u32::from(*seq_cst)
-            }
+            // The instruction and its scope and semantics constants.
+            MemoryModelStrategy::Fence { .. } => 12,
             MemoryModelStrategy::NoFence => 0,
         }
     }
@@ -236,15 +226,14 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
 }
 
 /// Complete an interlocked body's model once its slots are placed (`slots`): a body that reaches
-/// memory through a device address (a slot lowered to its device address, or a wide pointer through
-/// the root table) selects the Vulkan model, whose per-access operands make those accesses
-/// coherent; `GLSL450` has no decoration for them.
+/// memory through a device address (a slot lowered to its device address) selects the Vulkan
+/// model, whose per-access operands make those accesses coherent; `GLSL450` has no decoration for
+/// them.
 pub fn finish_interlock(cx: &mut SelectCx<'_>, slots: &[Option<SlotChoice>]) -> Result<(), Error> {
     if !interlocked(&cx.families) || cx.families.memory_model.model == BarrierModel::Vulkan {
         return Ok(());
     }
-    let addressed = cx.families.access.dynamic.used
-        || slots.iter().flatten().any(|s| s.form == BufferForm::Psb);
+    let addressed = slots.iter().flatten().any(|s| s.form == BufferForm::Psb);
     if !addressed {
         return Ok(());
     }
@@ -300,12 +289,10 @@ pub fn select(
         SyncScope::SingleThread => Ok(MemoryModelStrategy::NoFence),
         SyncScope::System => {
             note_device_scope(cx);
-            let seq_cst = a.ordering == Ordering::SeqCst;
-            if seq_cst {
+            if a.ordering == Ordering::SeqCst {
                 barrier::require_seq_cst(cx)?;
             }
             Ok(MemoryModelStrategy::Fence {
-                seq_cst,
                 flags: MemFlags {
                     device: true,
                     threadgroup: cx.stage.has_workgroup(),
@@ -327,17 +314,9 @@ pub fn emit(
     s: &MemoryModelStrategy,
 ) -> BResult<()> {
     match s {
-        MemoryModelStrategy::Fence {
-            flags,
-            order,
-            seq_cst,
-        } => {
+        MemoryModelStrategy::Fence { flags, order } => {
             let sem: Semantics = barrier::semantics(*flags, *order, barrier::memory_model(cx.plan));
-            fb.memory_barrier(Scope::Device, sem)?;
-            match seq_cst {
-                true => barrier::seq_cst_order(cx, fb, Scope::Device, *flags),
-                false => Ok(()),
-            }
+            fb.memory_barrier(Scope::Device, sem)
         }
         MemoryModelStrategy::NoFence => Ok(()),
     }

@@ -186,8 +186,7 @@ pub struct EmitCx<'a> {
     /// The block the entry hooks end in, where the walk of the body starts: it dominates every
     /// block of the body, so its memo entries outlive the block that emitted them too. It is the
     /// entry block but where a hook closed a construct there: a dispatch past its grid
-    /// (`dispatch::emit_entry`) returns from an arm, and the hooks after it, the sink's address
-    /// among them (`access::dynamic::emit_entry`), run in its merge.
+    /// (`dispatch::emit_entry`) returns from an arm, and the hooks after it run in its merge.
     hooks_block: Option<SBlockId>,
     /// While a workgroup synchronization of a predicated walk is emitted, the calling invocation's
     /// live flag: a lane that is not live takes part with null operands. `None`: every invocation
@@ -244,19 +243,12 @@ enum Invariant {
     /// A kernel's slot of the runtime's private arena, placed as a pointer to its words
     /// ([`EmitCx::arena_slot`]), in the function's first block.
     ArenaSlot,
-    /// The table word of the argument buffer's sampler of a handle, tested for a cubic filter
-    /// (`sampler::emit`'s reach test): an operation through the same handle where an earlier test
-    /// dominates it ran that test on the same sampler, so it needs none of its own.
-    CubicTested(ValueId),
     /// An indexed capture form's raw index (`stage_io::read_captured_index`), read at entry
     /// (`stage_io::emit_draw_entry`): the index buffer is read-only to the draw.
     CapturedIndex,
     /// The private list form's base vertex (`stage_io::read_listed_base`), read at entry
     /// (`stage_io::emit_draw_entry`): the list is read-only to the draw.
     ListedBase,
-    /// The root table's sink address (`access::dynamic::read_sink_host`), read at entry
-    /// (`access::dynamic::emit_entry`): the root table is read-only to the dispatch.
-    SinkHost,
     /// A checked slot's `PushField::SlotBounds` split ([`EmitCx::slot_bounds`]): its buffer's
     /// bytes before the bind offset (`false`) or its length (`true`).
     Bounds(SlotRef, bool),
@@ -408,18 +400,6 @@ impl<'a> EmitCx<'a> {
         Ok(v)
     }
 
-    /// Whether the cubic reach test of the argument buffer's sampler of `handle` ran where it
-    /// dominates the open block ([`EmitCx::cubic_tested`] recorded it there).
-    pub(crate) fn cubic_test_dominates(&self, fb: &FunctionBuilder<'_>, handle: ValueId) -> bool {
-        self.recall(fb, Invariant::CubicTested(handle)).is_some()
-    }
-
-    /// Record that the cubic reach test of the argument buffer's sampler of `handle`, which read
-    /// `word`, ran in the open block.
-    pub(crate) fn cubic_tested(&mut self, fb: &FunctionBuilder<'_>, handle: ValueId, word: SValue) {
-        self.remember(fb, Invariant::CubicTested(handle), word);
-    }
-
     /// The first word of a fragment function's tile memory in the pass's buffer, the tile that
     /// `tile` places (`access::tile_memory::base`), computed once where it dominates:
     /// `access::tile_memory::emit_entry` computes it in the function's first block.
@@ -517,17 +497,6 @@ impl<'a> EmitCx<'a> {
         Ok(v)
     }
 
-    /// The root table's sink address, read once where it dominates: `access::dynamic::emit_entry`
-    /// reads it in the block the entry hooks end in, so no wide access reads the table for it.
-    pub(crate) fn sink_host(&mut self, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
-        if let Some(v) = self.recall(fb, Invariant::SinkHost) {
-            return Ok(v);
-        }
-        let v = access::dynamic::read_sink_host(self, fb)?;
-        self.remember(fb, Invariant::SinkHost, v);
-        Ok(v)
-    }
-
     /// The work before the body: load each push field the plan places once, in the function's first
     /// block, where it dominates every block. Where the body first reads a field never moves its
     /// load, so a read that canonicalization deletes cannot make the others load it again; a placed
@@ -560,15 +529,13 @@ impl<'a> EmitCx<'a> {
                 self.fold_tail(fb)?;
             }
         }
-        // Under the identity domains each slot's direct base and Metal address, made here, before
-        // the hooks and the body: every block recalls them, so every application of a function
-        // the body repeats reads them from before it and the applications stay the same code,
-        // which `spirv::roll` writes once. One nothing reads leaves with the other unused values.
-        if plan.families.access.identity {
-            for placed in &plan.push.fields {
-                if let PushField::SlotGuestBase(slot) = placed.field {
-                    access::pointer::make_ahead(self, fb, slot)?;
-                }
+        // Each slot's direct base and Metal address, made here, before the hooks and the body:
+        // every block recalls them, so every application of a function the body repeats reads
+        // them from before it and the applications stay the same code, which `spirv::roll` writes
+        // once. One nothing reads leaves with the other unused values.
+        for placed in &plan.push.fields {
+            if let PushField::SlotGuestBase(slot) = placed.field {
+                access::pointer::make_ahead(self, fb, slot)?;
             }
         }
         Ok(())
@@ -823,7 +790,7 @@ impl<'a> EmitCx<'a> {
     }
 
     /// Bind AIR value `v` to `x` for the whole function: `x` was emitted by the entry hook
-    /// (`stage_io::emit_entry`, `access::dynamic::emit_entry`) before the walk, in a block that
+    /// (`stage_io::emit_entry`) before the walk, in a block that
     /// dominates every block of the body (the function's first, or a merged vertex's search's
     /// merge, `stage_io::emit_draw_entry`), so opening a block does not forget it.
     pub fn hold(&mut self, v: ValueId, x: SValue) {
@@ -1372,7 +1339,7 @@ impl<'a> Emitter<'a> {
 impl CodeEmitter for Emitter<'_> {
     fn var_type(&mut self, ty: &DemoteTy, m: &mut ModuleBuilder) -> BResult<TypeId> {
         let found = match ty {
-            DemoteTy::FatPtr { .. }
+            DemoteTy::FatPtr
             | DemoteTy::Address
             | DemoteTy::ArenaOffset
             | DemoteTy::HandleIndex => access::spirv_type(m, ty)?,
@@ -1672,7 +1639,6 @@ pub fn emit_module(e: &Entry, plan: &Plan, m: &mut Meter) -> Result<Emitted, Err
                 // What the invocation draws (a merged draw's command and its slot tables) before
                 // any hook reads a slot table.
                 .and_then(|()| stage_io::emit_draw_entry(&mut em.cx, &mut fb))
-                .and_then(|()| access::dynamic::emit_entry(&mut em.cx, &mut fb))
                 .and_then(|()| stage_io::emit_entry(&mut em.cx, &mut fb))
                 .and_then(|()| tessellation::emit_entry(&mut em.cx, &mut fb))
                 .and_then(|()| fragment::emit_entry(&mut em.cx, &mut fb))

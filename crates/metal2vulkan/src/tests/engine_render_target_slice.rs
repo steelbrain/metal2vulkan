@@ -19,7 +19,7 @@ use std::path::Path;
 
 use crate::budget::Budget;
 use crate::cache::VariantKey;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, RuntimeInput};
 use crate::library::Library;
 use crate::pipeline::descriptor::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
@@ -51,7 +51,7 @@ fn description(stem: &str) -> DeviceDescription {
 }
 
 fn device(stem: &str) -> Device {
-    Device::from_queries(description(stem), DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(description(stem)).expect("device")
 }
 
 /// A render pipeline of `vertex` and `fragment` from `bc` with `maxVertexAmplificationCount`

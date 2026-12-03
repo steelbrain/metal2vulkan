@@ -14,8 +14,8 @@
 //!   measured to be Metal's.
 //! - The binder joins a slot bound in an extended-range format to the plan's variant, the
 //!   variant's plan states the same key, and it views the image in the raw format.
-//! - Samples of such a texture are Metal's (`samples`), at Metal's level and through a linear
-//!   mip filter's trilinear sum (`levels`), and a 3D texture's (`volumes`).
+//! - A sample of such a slot's texture is refused under the one form, its mip filters' included
+//!   (`levels`); `samples` builds the sample kernels the other modules compile.
 //! - A two-plane 3D texture reads its first texel, writes its first slice and answers Metal's
 //!   depth and level count (`planes_volumes`).
 //!
@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::budget::{Budget, SPIRV_WORDS};
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::Feature;
 use crate::library::{FunctionConstantValues, Library};
 use crate::lower::select::{LowerInputs, Plan};
@@ -43,15 +43,14 @@ use crate::pipeline::FunctionDescriptor;
 use crate::pipeline::StageSource;
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
+use crate::tests::identity_harness;
 
 mod bicubic;
 mod blended_pipelines;
 mod heap;
 mod levels;
-mod planes_volumes;
 mod samples;
 mod targets;
-mod volumes;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
@@ -108,8 +107,6 @@ fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
 /// How the kernel reaches slot 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
-    /// `texture2d<T, access::read>`: a sampled image.
-    Read,
     /// `texture2d<T, access::read_write>`: a storage image.
     ReadWrite,
 }
@@ -124,7 +121,6 @@ fn kernel(source: Source, half: bool, dx: u32) -> String {
         ("float", "<4 x float>", 16, "float4", "v4f32")
     };
     let (access, code) = match source {
-        Source::Read => ("read", 1),
         Source::ReadWrite => ("read_write", 3),
     };
     format!(
@@ -161,31 +157,12 @@ declare void @air.write_texture_2d.{suffix}(ptr addrspace(1), <2 x i32>, {vec4},
     )
 }
 
-/// Lowering inputs with slots 0 and 1 bound in `form`: each storage slot's choice is the raw
-/// format the binder views it in.
-fn inputs(form: ExtendedRange, source: Source) -> LowerInputs {
-    let mut i = LowerInputs::new();
-    i.extended_range.insert(SOURCE, form);
-    i.extended_range.insert(TARGET, form);
-    let raw = StorageImageChoice::new(form.raw_format(), StorageImageClass::Identity);
-    if source == Source::ReadWrite {
-        i.storage_images.insert(SOURCE, raw);
-    }
-    i.storage_images.insert(TARGET, raw);
-    i
-}
-
 /// The profiles the extended-range tests compile for: the site code's (lavapipe, MoltenVK) and a
 /// routine's (the RTX 5080 Laptop GPU, whose driver keeps a `DontInline` call a call).
 fn profiles() -> Vec<(&'static str, crate::device::profile::DeviceProfile)> {
     ["lavapipe", "moltenvk-m3", "nvidia-rtx5080-laptop"]
         .into_iter()
-        .map(|stem| {
-            (
-                stem,
-                profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile"),
-            )
-        })
+        .map(|stem| (stem, profile(stem).expect("profile")))
         .collect()
 }
 
@@ -217,94 +194,11 @@ fn validate_entry(
 
 // ---- The reference ----------------------------------------------------------------------------
 
-/// The red, green, blue, and alpha codes of texel `n` (0 to 1023): every code in each channel.
-fn codes(n: u32) -> [u32; 4] {
-    [(n * 7 + 3) % 1024, 1023 - n, n, (n * 13 + 5) % 1024]
-}
-
-/// Texel `n`'s codes in `form`: [`codes`], a two-plane texel's alpha its byte (every byte).
-fn codes_in(form: ExtendedRange, n: u32) -> [u32; 4] {
-    let [r, g, b, a] = codes(n);
-    match form {
-        ExtendedRange::Planes { .. } => [r, g, b, a % 256],
-        _ => [r, g, b, a],
-    }
-}
-
-/// The lanes of `form`'s raw texel a write stores (the raw format's components).
-fn raw_lanes(form: ExtendedRange) -> usize {
-    match form {
-        ExtendedRange::Bgr10 { .. } => 1,
-        ExtendedRange::Planes { .. } => 2,
-        _ => 4,
-    }
-}
-
-/// Texel `n`'s raw texel in `form`, with bits Metal does not read set: `BGR10_XR`'s top two
-/// bits, and `BGRA10_XR`'s low six of each field.
-fn raw_texel(form: ExtendedRange, n: u32) -> [u32; 4] {
-    let [r, g, b, a] = codes_in(form, n);
-    match form {
-        ExtendedRange::Bgr10 { .. } => [(n % 4) << 30 | r << 20 | g << 10 | b, 0, 0, 1],
-        // The word's bits 30 and 31 set, and the byte's component past its low eight bits.
-        ExtendedRange::Planes { .. } => [
-            (n % 4) << 30 | r << 20 | g << 10 | b,
-            (n % 3) << 8 | a,
-            0,
-            1,
-        ],
-        _ => {
-            let junk = n % 64;
-            [
-                b << 6 | junk,
-                g << 6 | (63 - junk),
-                r << 6 | junk,
-                a << 6 | 42,
-            ]
-        }
-    }
-}
-
-/// Texel `n`'s raw texel as Metal writes back the value it reads.
-fn written(form: ExtendedRange, n: u32) -> [u32; 4] {
-    let [r, g, b, a] = codes_in(form, n);
-    match form {
-        ExtendedRange::Bgr10 { .. } => [0xC000_0000 | r << 20 | g << 10 | b, 0, 0, 1],
-        ExtendedRange::Planes { .. } => [r << 20 | g << 10 | b, a, 0, 1],
-        _ => [b << 6, g << 6, r << 6, a.clamp(384, 894) << 6],
-    }
-}
-
-/// The device's value of code `c` of channel `channel` of linear `form` (red 0, alpha 3): the code
-/// less 384 times the `f32` nearest `1 / 510` (`extended_range::decode`), a two-plane texel's
-/// alpha byte times that of `1 / 255`. An `_sRGB` form's is the device's `Pow`'s, which the
-/// interpreter does not model.
-fn value(form: ExtendedRange, channel: usize, c: u32) -> f32 {
-    assert!(!form.srgb(), "{form:?}: the interpreter models no Pow");
-    if channel == 3 {
-        return match form {
-            ExtendedRange::Bgr10 { .. } => 1.0,
-            // The alpha byte, an 8-bit unorm code.
-            ExtendedRange::Planes { .. } => c as f32 * (1.0 / 255.0f32),
-            _ => (c.clamp(384, 894) - 384) as f32 * (1.0 / 510.0f32),
-        };
-    }
-    (c as i32 - 384) as f32 * (1.0 / 510.0f32)
-}
-
-/// `x` narrowed to `half`, nearest even, the device's narrowing of an extended-range read
-/// (`extended_range::decode`; every value here is a normal `half` or zero).
-fn half_bits(x: f32) -> u16 {
-    let h = crate::float16::f32_to_f16_bits(x);
-    assert!(h & 0x7c00 != 0 || h & 0x7fff == 0, "{x} is no normal half");
-    h
-}
-
 /// The image of slot `index` of `kind`'s texels.
 fn image(index: u32, texels: impl Fn(u32) -> [u32; 4]) -> Image {
     let slot = ResourceSlot {
         stage: Stage::Kernel,
-        kind: ResourceKind::Texture,
+        kind: crate::spirv::testing::heap_image(),
         index,
     };
     let mut img = Image::new(slot, [SIDE, SIDE, 1], 1, 1, 1);
@@ -325,6 +219,8 @@ fn resources(plan: &Plan, bytes: usize, spec: &[(SpecKey, u64)]) -> Resources {
     for f in &plan.push.fields {
         match (f.field, f.loc) {
             (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
+            // Filled for the images placed (`identity_harness::bind`).
+            (field, _) if identity_harness::fills(field) => {}
             other => panic!("unexpected push field {other:?}"),
         }
     }
@@ -344,9 +240,18 @@ fn resources(plan: &Plan, bytes: usize, spec: &[(SpecKey, u64)]) -> Resources {
     }
 }
 
-/// `m` over the grid with `images` bound, in both scheduling orders, which must agree: `out`
-/// and the images.
-fn run(m: &TypedModule, res: &Resources, images: &[Image]) -> (Vec<u8>, Vec<Image>) {
+/// `m` over the grid with `images` placed as `plan` reaches their slots, each resource ID carrying
+/// the word `word` gives its slot, in both scheduling orders, which must agree: `out` and the
+/// images.
+fn run(
+    plan: &Plan,
+    m: &TypedModule,
+    res: &Resources,
+    images: &[Image],
+    word: impl Fn(u32) -> u32,
+) -> (Vec<u8>, Vec<Image>) {
+    let placed = identity_harness::place(plan, images);
+    let res = placed.bind(m, res.clone(), word);
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -354,9 +259,12 @@ fn run(m: &TypedModule, res: &Resources, images: &[Image]) -> (Vec<u8>, Vec<Imag
             order,
             ..Config::default()
         };
-        let (o, imgs) = run_with_images(m, &cfg, res.clone(), images.to_vec())
+        let (o, imgs) = run_with_images(m, &cfg, res.clone(), placed.images.clone())
             .unwrap_or_else(|e| panic!("interpreter: {e:?}"));
-        outs.push((o.buffers.into_iter().next().expect("out"), imgs));
+        outs.push((
+            o.buffers.into_iter().next().expect("out"),
+            placed.unplace(imgs),
+        ));
     }
     let second = outs.pop().expect("second");
     let first = outs.pop().expect("first");
@@ -364,271 +272,17 @@ fn run(m: &TypedModule, res: &Resources, images: &[Image]) -> (Vec<u8>, Vec<Imag
     first
 }
 
-/// Lane `c` of texel `n` of `out` (`half` or `float` lanes) as bits.
-fn lane(out: &[u8], half: bool, n: u32, c: usize) -> u32 {
-    if half {
-        let i = n as usize * 8 + 2 * c;
-        u32::from(u16::from_le_bytes([out[i], out[i + 1]]))
-    } else {
-        let i = n as usize * 16 + 4 * c;
-        u32::from_le_bytes([out[i], out[i + 1], out[i + 2], out[i + 3]])
-    }
-}
-
 /// The texels of the image of texture slot `index` among `images`.
 fn texels_of(images: &[Image], index: u32) -> &[[u32; 4]] {
     &images
         .iter()
-        .find(|i| i.slot.kind == ResourceKind::Texture && i.slot.index == index)
+        .find(|i| i.slot.index == index)
         .expect("image")
         .texels
 }
 
-/// Every code of each linear format, read through a sampled and a storage slot with a `half` and a
-/// `float` result, is the device's product (`value`), narrowed to `half` to nearest even; written
-/// back, it is Metal's raw texel. An `_sRGB` form's transfer takes the device's `Pow`, which the
-/// interpreter does not model: its values are the device lanes'.
-#[test]
-fn reads_and_writes_of_every_code_are_metals() {
-    for source in [Source::Read, Source::ReadWrite] {
-        for half in [false, true] {
-            let what = format!("{source:?} {}", if half { "half" } else { "float" });
-            let Some(bc) = assemble(&what, &kernel(source, half, 0)) else {
-                return;
-            };
-            for (stem, p) in profiles() {
-                for form in FORMS.into_iter().filter(|f| !f.srgb()) {
-                    let what = format!("{what} {form:?} on {stem}");
-                    let (plan, m) = typed_module_with(&bc, "k", &p, &inputs(form, source))
-                        .unwrap_or_else(|e| panic!("{what}: {e}"));
-                    validate(&bc, &inputs(form, source), &p, &what);
-                    let bytes = if half { 8 } else { 16 };
-                    let images = [image(0, |n| raw_texel(form, n)), image(1, |_| [0; 4])];
-                    let (out, images) = run(&m, &resources(&plan, bytes, &[]), &images);
-                    for n in 0..SIDE * SIDE {
-                        for (c, code) in codes_in(form, n).into_iter().enumerate() {
-                            let v = value(form, c, code);
-                            let want = match half {
-                                true => u32::from(half_bits(v)),
-                                false => v.to_bits(),
-                            };
-                            let got = lane(&out, half, n, c);
-                            assert_eq!(
-                                got, want,
-                                "{what}: texel {n} channel {c} code {code}: {got:#x} vs {want:#x}"
-                            );
-                        }
-                    }
-                    let target = texels_of(&images, 1);
-                    let layout = image(1, |_| [0; 4]);
-                    for n in 0..SIDE * SIDE {
-                        let at = layout
-                            .index(0, 0, 0, [n % SIDE, n / SIDE, 0])
-                            .expect("texel");
-                        let lanes = raw_lanes(form);
-                        assert_eq!(
-                            target[at][..lanes],
-                            written(form, n)[..lanes],
-                            "{what}: texel {n} written"
-                        );
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// A read outside the texture is Metal's zero texel with the format's alpha (measured on the M3
-/// Max): `BGR10_XR` reads alpha 1, which the slot's `OutOfBoundsAlpha`
-/// specialization states, and `BGRA10_XR` 0, never the decode of the raw zero a device's
-/// robustness returns (`-0.752941`).
-#[test]
-fn reads_outside_the_texture_are_metals_zero() {
-    let Some(bc) = assemble("outside", &kernel(Source::Read, false, SIDE)) else {
-        return;
-    };
-    // An `_sRGB` form's decode takes the device's `Pow`, which the interpreter does not model.
-    for (stem, p) in profiles() {
-        for form in FORMS.into_iter().filter(|f| !f.srgb()) {
-            let what = format!("{form:?} on {stem}");
-            let (plan, m) = typed_module_with(&bc, "k", &p, &inputs(form, Source::Read))
-                .unwrap_or_else(|e| panic!("{what}: {e}"));
-            let alpha = match form {
-                ExtendedRange::Bgr10 { .. } => 1,
-                _ => 0,
-            };
-            let spec = [(SpecKey::OutOfBoundsAlpha(SOURCE), alpha)];
-            let images = [image(0, |n| raw_texel(form, n)), image(1, |_| [0; 4])];
-            let (out, _) = run(&m, &resources(&plan, 16, &spec), &images);
-            let one = 1.0f32.to_bits();
-            for n in 0..SIDE * SIDE {
-                let got: Vec<u32> = (0..4).map(|c| lane(&out, false, n, c)).collect();
-                let want = [0, 0, 0, if alpha == 1 { one } else { 0 }];
-                assert_eq!(got, want, "{what}: texel {n}");
-            }
-        }
-    }
-}
-
-/// Texel `n`'s bfloat codes, channel `c` of each: spread over every code, NaNs, infinities and
-/// denormals among them.
-fn bfloat_codes(n: u32) -> [u32; 4] {
-    std::array::from_fn(|c| (n * 64 + 16411 * c as u32 + n / 16) & 0xFFFF)
-}
-
-/// Every texel of each bfloat form, read through a sampled and a storage slot with a `half` and
-/// a `float` result, is its code shifted up 16 bits (a NaN code a NaN, as the device computes
-/// it, where Metal reads `0x7fc00000`), a `half` result the device's narrowing of it (to nearest
-/// even, a result below the smallest normal `half` its zero where the device's quantize flushes
-/// it), the channels a form lacks 0 and alpha 1 whatever the image's other components hold;
-/// written back, it is that value's top 16 bits (a NaN a NaN code). A read outside the texture
-/// is Metal's zero texel, alpha 1 where the form has none.
-#[test]
-fn bfloat_reads_and_writes_are_metals() {
-    let forms = [
-        (ExtendedRange::R16Bfloat, 1usize),
-        (ExtendedRange::Rg16Bfloat, 2),
-        (ExtendedRange::Rgba16Bfloat, 4),
-    ];
-    let read = |c: u32| c << 16;
-    let nan32 = |b: u32| b & 0x7FFF_FFFF > 0x7F80_0000;
-    let nan16 = |h: u32| h & 0x7FFF > 0x7C00;
-    let bfloat_nan = |c: u32| c & 0x7FFF > 0x7F80;
-    let one = 1.0f32.to_bits();
-    for source in [Source::Read, Source::ReadWrite] {
-        for half in [false, true] {
-            let what = format!("bfloat {source:?} {}", if half { "half" } else { "float" });
-            let Some(bc) = assemble(&what, &kernel(source, half, 0)) else {
-                return;
-            };
-            for (stem, p) in profiles() {
-                for (form, ch) in forms {
-                    let what = format!("{what} {form:?} on {stem}");
-                    let (plan, m) = typed_module_with(&bc, "k", &p, &inputs(form, source))
-                        .unwrap_or_else(|e| panic!("{what}: {e}"));
-                    validate(&bc, &inputs(form, source), &p, &what);
-                    let bytes = if half { 8 } else { 16 };
-                    let raw = |n: u32| {
-                        let codes = bfloat_codes(n);
-                        std::array::from_fn(|c| match c < ch {
-                            true => codes[c],
-                            false => 0x1234_5678 ^ n,
-                        })
-                    };
-                    let images = [image(0, raw), image(1, |_| [0; 4])];
-                    let (out, images) = run(&m, &resources(&plan, bytes, &[]), &images);
-                    let target = texels_of(&images, 1);
-                    let layout = image(1, |_| [0; 4]);
-                    for n in 0..SIDE * SIDE {
-                        let codes = bfloat_codes(n);
-                        let at = layout
-                            .index(0, 0, 0, [n % SIDE, n / SIDE, 0])
-                            .expect("texel");
-                        for c in 0..4 {
-                            let v = match (c < ch, c) {
-                                (true, _) => read(codes[c]),
-                                (false, 3) => one,
-                                (false, _) => 0,
-                            };
-                            let h = crate::float16::f32_to_f16_bits(f32::from_bits(v));
-                            let got = lane(&out, half, n, c);
-                            let held = match (half, nan32(v)) {
-                                (_, true) => {
-                                    let nan = if half { nan16(got) } else { nan32(got) };
-                                    assert!(nan, "{what}: texel {n} channel {c}: {got:#x}");
-                                    if c < ch {
-                                        let w = target[at][c];
-                                        assert!(bfloat_nan(w), "{what}: texel {n} {c}: {w:#x}");
-                                    }
-                                    continue;
-                                }
-                                (true, false) => {
-                                    // The device's quantize may flush a `half` denormal.
-                                    let flushed = u32::from(h & 0x8000);
-                                    let ok =
-                                        got == u32::from(h) || (h & 0x7C00 == 0 && got == flushed);
-                                    assert!(ok, "{what}: texel {n} channel {c}: {got:#x}");
-                                    crate::float16::f16_bits_to_f32(got as u16).to_bits()
-                                }
-                                (false, false) => {
-                                    assert_eq!(got, v, "{what}: texel {n} channel {c}");
-                                    v
-                                }
-                            };
-                            if c < ch {
-                                assert_eq!(
-                                    target[at][c],
-                                    held >> 16,
-                                    "{what}: texel {n} channel {c} written"
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let Some(bc) = assemble("bfloat outside", &kernel(Source::Read, false, SIDE)) else {
-        return;
-    };
-    for (stem, p) in profiles() {
-        for (form, ch) in forms {
-            let what = format!("{form:?} outside on {stem}");
-            let (plan, m) = typed_module_with(&bc, "k", &p, &inputs(form, Source::Read))
-                .unwrap_or_else(|e| panic!("{what}: {e}"));
-            let alpha = u64::from(ch < 4);
-            let spec = [(SpecKey::OutOfBoundsAlpha(SOURCE), alpha)];
-            let images = [image(0, bfloat_codes), image(1, |_| [0; 4])];
-            let (out, _) = run(&m, &resources(&plan, 16, &spec), &images);
-            for n in 0..SIDE * SIDE {
-                let got: Vec<u32> = (0..4).map(|c| lane(&out, false, n, c)).collect();
-                let want = [0, 0, 0, if alpha == 1 { one } else { 0 }];
-                assert_eq!(got, want, "{what}: texel {n}");
-            }
-        }
-    }
-}
-
-/// `ARGB8Unorm`'s storage slot holds its bytes in an `R8G8B8A8_UNORM` image, alpha in red: a
-/// read rotates them into Metal's channels, and a write back rotates them into the image's lanes
-/// as computed, which the device's conversion stores. The held lanes run from below 0 to above 1.
-#[test]
-fn argb8_storage_slots_rotate_their_bytes() {
-    let Some(bc) = assemble("argb8", &kernel(Source::ReadWrite, false, 0)) else {
-        return;
-    };
-    let rotate = StorageImageChoice::new(
-        crate::vk::Format::R8G8B8A8_UNORM,
-        StorageImageClass::RotateArgb,
-    );
-    let mut i = LowerInputs::new();
-    i.storage_images.insert(SOURCE, rotate);
-    i.storage_images.insert(TARGET, rotate);
-    // The image's lanes as the view reads them (the interpreter holds `f32` bits).
-    let value = |k: u32| k as f32 / 3600.0 - 0.1;
-    let held = |n: u32| -> [u32; 4] { [0, 1, 2, 3].map(|c| value(4 * n + c).to_bits()) };
-    for (stem, p) in profiles() {
-        let (plan, m) =
-            typed_module_with(&bc, "k", &p, &i).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        validate(&bc, &i, &p, stem);
-        let images = [image(0, held), image(1, |_| [0; 4])];
-        let (out, images) = run(&m, &resources(&plan, 16, &[]), &images);
-        let target = texels_of(&images, 1);
-        let layout = image(1, |_| [0; 4]);
-        for n in 0..SIDE * SIDE {
-            let [a, r, g, b] = held(n);
-            let got: Vec<u32> = (0..4).map(|c| lane(&out, false, n, c)).collect();
-            assert_eq!(got, [r, g, b, a], "{stem}: texel {n} read");
-            let at = layout
-                .index(0, 0, 0, [n % SIDE, n / SIDE, 0])
-                .expect("texel");
-            assert_eq!(target[at], held(n), "{stem}: texel {n} written");
-        }
-    }
-}
-
-/// A half-float storage slot (formatless, and declared `Rgba16f`) writes each `float` channel as
-/// computed, the device's conversion rounding it and storing its NaN, on every profile: the
+/// A half-float storage slot, formatless (the identity domains' storage element, on every profile
+/// with storage reads without a format), writes each `float` channel as computed, the device's conversion rounding it and storing its NaN, on every profile: the
 /// rounding is the device's own (`PrecisionNote::DeviceColorConversion`) and so is the NaN
 /// (`PrecisionNote::DeviceNanEncoding`); a formatless slot's notes hold under the format bound
 /// there (`tests::engine_half_storage_notes`). A formatless slot may also reach a packed small
@@ -669,38 +323,34 @@ fn half_float_storage_slots_leave_their_writes_to_the_device() {
     };
     let held = move |n: u32| -> [u32; 4] { [0, 1, 2, 3].map(|c| value(n, c)) };
     let class = StorageImageClass::Identity;
-    for choice in [
-        StorageImageChoice {
+    {
+        let choice = StorageImageChoice {
             numeric: Some(crate::pipeline::sym::SampledType::Float),
             ..StorageImageChoice::new(crate::vk::Format::UNDEFINED, class)
-        },
-        StorageImageChoice::new(crate::vk::Format::R16G16B16A16_SFLOAT, class),
-    ] {
+        };
         let mut i = LowerInputs::new();
         i.storage_images.insert(TARGET, choice);
         let anv = "intel-irisxe-rplp-anv";
-        let anv = (
-            anv,
-            profile(anv, DevicePolicy::RESIDENT_TABLES).expect("profile"),
-        );
+        let anv = (anv, profile(anv).expect("profile"));
         for (stem, p) in profiles().into_iter().chain([anv]) {
-            // The kernel reads both textures: without formatless reads, the target's choice
-            // declares its format and the source's `RGBA32Float`'s.
-            let mut i = i.clone();
+            // The kernel reads both textures, which a device without formatless reads refuses
+            // (`IdentityCause::StorageTextureFormat`).
             if !p.fields().images.storage_read_without_format {
-                if choice.vk_format == crate::vk::Format::UNDEFINED {
-                    continue;
-                }
-                let held = crate::vk::Format::R32G32B32A32_SFLOAT;
-                let source = StorageImageChoice::new(held, StorageImageClass::Identity);
-                i.storage_images.insert(SOURCE, source);
+                continue;
             }
             let what = format!("{stem} {:?}", choice.vk_format);
             let (plan, m) =
                 typed_module_with(&bc, "k", &p, &i).unwrap_or_else(|e| panic!("{what}: {e}"));
             validate(&bc, &i, &p, &what);
             let images = [image(0, held), image(1, |_| [0; 4])];
-            let (_, images) = run(&m, &resources(&plan, 16, &[]), &images);
+            // Source `RGBA32Float`, target `RGBA16Float`: four-channel words.
+            let word = |t: u32| {
+                identity_harness::word(match t {
+                    0 => PixelFormat::RGBA32Float,
+                    _ => PixelFormat::RGBA16Float,
+                })
+            };
+            let (_, images) = run(&plan, &m, &resources(&plan, 16, &[]), &images, word);
             let target = texels_of(&images, 1);
             let layout = image(1, |_| [0; 4]);
             for n in 0..SIDE * SIDE {
@@ -740,75 +390,4 @@ fn half_value(bits: u16) -> f32 {
         _ => (1.0 + fraction / 1024.0) * 2f64.powi(exponent - 15),
     };
     (sign * magnitude) as f32
-}
-
-fn devices() -> Vec<(String, Device)> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles");
-    let mut out = Vec::new();
-    for e in std::fs::read_dir(&dir).expect("profiles") {
-        let path = e.expect("entry").path();
-        if path.extension().is_none_or(|x| x != "json") {
-            continue;
-        }
-        let stem = path
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let text = std::fs::read_to_string(&path).expect("profile");
-        let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-        out.push((
-            stem,
-            Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device"),
-        ));
-    }
-    out.sort_by(|a, b| a.0.cmp(&b.0));
-    out
-}
-
-/// A `half` read of a slot bound in an extended-range form decodes the texel's codes and rounds
-/// the decoded `f32` through the device's conversion (`narrow::round_texel`). On `moltenvk-m3` the
-/// module records `NativeHalfConversion` for it and `DevicePackConversion`, which states the
-/// decoded `half` against Metal's.
-#[test]
-fn decoded_half_texels_round_by_the_device_s_conversion() {
-    use crate::pipeline::artifact::PrecisionNote;
-    let Some(bc) = assemble("decoded-halves", &kernel(Source::Read, true, 0)) else {
-        return;
-    };
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-    let text = std::fs::read_to_string(&path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    let p = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
-        .expect("device")
-        .profile()
-        .clone();
-    for form in FORMS {
-        let i = inputs(form, Source::Read);
-        {
-            let what = format!("{form:?}");
-            let a = compile_bitcode(
-                &bc,
-                EntryRef::Name("k"),
-                &FunctionConstantValues::defaults(),
-                &p,
-                &i,
-                &mut meter(),
-                SPIRV_WORDS,
-            )
-            .unwrap_or_else(|e| panic!("{what}: {e}"));
-            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-            assert!(
-                a.precision.contains(&PrecisionNote::NativeHalfConversion),
-                "{what}: {:?}",
-                a.precision
-            );
-            assert!(
-                a.precision.contains(&PrecisionNote::DevicePackConversion),
-                "{what}: {:?}",
-                a.precision
-            );
-        }
-    }
 }

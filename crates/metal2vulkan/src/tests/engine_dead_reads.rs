@@ -11,7 +11,7 @@
 //!   an interlock, including a device without one, passing L3. Specialized live, `dfr_buffer`
 //!   takes the pixel interlock where the device has it and is refused where it has none. On
 //!   every device the group on the color of `dfr_color` and `dfr_output` orders only what the read
-//!   orders: the input attachment, between draws, compiled without an interlock and noted
+//!   orders: the fetch, between draws, compiled without an interlock and noted
 //!   (`PrecisionNote::UnorderedFetchWithinDraw`).
 //! - **A color input without an attachment** is Metal's pipeline error whether or not the body
 //!   reads it ("Shaders reads from a color attachment whose pixel format is
@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 use crate::budget::Budget;
 use crate::cache::VariantKey;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DevicePolicy};
+use crate::device::Device;
 use crate::error::{DescriptorError, Error, Feature, MetalAnswer};
 use crate::library::{FunctionConstantValue, FunctionConstantValues, Library};
 use crate::metal::{DataType, PixelFormat};
@@ -36,7 +36,9 @@ use crate::pipeline::compile::StageEntries;
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
-use crate::pipeline::testing::{description, engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{
+    description, engine_dir, fetched_colors, llvm_assemble, AssembleError,
+};
 use crate::pipeline::PrecisionNote;
 use crate::spirv::testing::check_words_valid;
 use crate::vk;
@@ -58,7 +60,7 @@ fn device_without(stem: &str, features: &[VkFeature]) -> Device {
     for f in features {
         assert!(desc.features.remove(f), "{stem} has {f:?}");
     }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 /// The devices of the raster order tests, each with whether it has the pixel interlock.
@@ -147,8 +149,8 @@ fn validate(p: &RenderPipeline, dev: &Device, what: &str) {
 /// interlock on `lavapipe`, `moltenvk-m3` and `moltenvk-m3` without either interlock, and
 /// `dfr_output` on `runtime-floor` (no interlock). Live, `dfr_buffer` interlocks where the device
 /// has the pixel interlock and is refused on `moltenvk-m3` without either interlock; `dfr_color`
-/// and `dfr_output` read their color as the input attachment without an interlock on every device,
-/// the fragment stage noting `UnorderedFetchWithinDraw`.
+/// and `dfr_output` fetch their color (`PushField::FetchedColor`) without an interlock on every
+/// device, the fragment stage noting `UnorderedFetchWithinDraw`.
 #[test]
 fn a_raster_order_group_on_an_input_dead_after_specialization_takes_no_interlock() {
     let (Some(vs), Some(fs)) = (fixture("color_groups"), fixture("dfk_dead_rog")) else {
@@ -165,11 +167,8 @@ fn a_raster_order_group_on_an_input_dead_after_specialization_takes_no_interlock
         }
         cases.push((name.to_owned(), dev, interlock, "dfr_output", vec![0]));
     }
-    let floor = Device::from_queries(
-        description("runtime-floor").expect("profile"),
-        DevicePolicy::RESIDENT_TABLES,
-    )
-    .expect("device");
+    let floor =
+        Device::from_queries(description("runtime-floor").expect("profile")).expect("device");
     cases.push((
         "runtime-floor".to_owned(),
         floor,
@@ -205,7 +204,7 @@ fn a_raster_order_group_on_an_input_dead_after_specialization_takes_no_interlock
             // which is ordered between draws.
             (_, Ok(p)) if *entry != "dfr_buffer" => {
                 assert!(!interlocks(fragment(&p)), "{what}: interlocked");
-                assert_eq!(p.graphics.input_attachments.len(), 1, "{what}");
+                assert_eq!(fetched_colors(&p), [0], "{what}");
                 let noted = (p.stages.iter()).any(|m| {
                     m.precision_notes
                         .contains(&PrecisionNote::UnorderedFetchWithinDraw)
@@ -274,7 +273,7 @@ fn a_color_input_without_an_attachment_is_refused_dead_or_live() {
         let p = dev
             .compile_render_pipeline(&d, &budget)
             .unwrap_or_else(|e| panic!("dfr_lacks dead with color 1 on {stem}: {e}"));
-        assert!(p.graphics.input_attachments.is_empty(), "{stem}");
+        assert!(fetched_colors(&p).is_empty(), "{stem}");
         validate(&p, &dev, stem);
     }
     for (kind, whats) in &misses {

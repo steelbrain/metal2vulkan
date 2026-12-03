@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use crate::budget::{Budget, SPIRV_WORDS};
 use crate::device::requirements::{VkFeature, VkProperty};
-use crate::device::{Device, DeviceDescription, DevicePolicy, DeviceProfile};
+use crate::device::{Device, DeviceDescription, DeviceProfile};
 use crate::error::{
     Capability, Cause, DescriptorError, Error, Feature, LowerFamily, Needs, RuntimeInput,
     TessellationCause,
@@ -34,12 +34,11 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::{PatchDomain, TessellationStage};
-use crate::pipeline::layout::BindingSource;
 use crate::pipeline::link::tessellation::patch_fetch_projection;
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetch, VertexFetchProjection};
 use crate::pipeline::stage_io::IoNumeric;
-use crate::pipeline::sym::{PushField, Stage, SyntheticBinding};
+use crate::pipeline::sym::{PushField, Stage};
 use crate::pipeline::testing::{
     engine_dir, link_and_validate, llvm_assemble, meter, profile, AssembleError,
 };
@@ -81,7 +80,7 @@ fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
 }
 
 fn prof(stem: &str) -> DeviceProfile {
-    profile(stem, DevicePolicy::RESIDENT_TABLES).expect("committed profile")
+    profile(stem).expect("committed profile")
 }
 
 fn compile(
@@ -473,14 +472,12 @@ fn a_patch_attribute_s_decode_records_the_vertex_fetch_s_notes() {
     }
 }
 
-/// A control-point read is named by what its source buffers' slots are: descriptor views
-/// (`tessellation.control_point`, under the profile's buffer encoding) or device addresses
-/// (`tessellation.control_point.psb`, here a `BufferRangeLimit` variant's), which are checked in
-/// the shader in every leg.
+/// A control-point read is named by what its source buffers' slots are: a post-tessellation vertex
+/// function reaches every buffer at its device address, so the read is
+/// `tessellation.control_point.psb`, checked in the shader.
 #[test]
 fn a_control_point_read_is_named_by_the_memory_it_reaches() {
     use crate::device::profile::BufferAccess;
-    use crate::pipeline::sym::{SlotClass, SlotRef};
 
     let Some(bc) = fixture() else { return };
     let (with, _) = profiles();
@@ -489,18 +486,9 @@ fn a_control_point_read_is_named_by_the_memory_it_reaches() {
         .iter()
         .filter(|(_, p)| p.fields().buffer_access == BufferAccess::Addressed)
     {
-        let reads = |psb: bool| {
+        let reads = || {
             let mut inputs = LoweringInputs::new();
             inputs.vertex_fetch = Some(projection());
-            if psb {
-                inputs.psb_slots = [0, 1]
-                    .map(|index| SlotRef {
-                        stage: Stage::Vertex,
-                        class: SlotClass::Buffer,
-                        index,
-                    })
-                    .into();
-            }
             let a = compile_bitcode(
                 &bc,
                 EntryRef::Name("tess_triangle_points"),
@@ -510,7 +498,7 @@ fn a_control_point_read_is_named_by_the_memory_it_reaches() {
                 &mut meter(),
                 SPIRV_WORDS,
             )
-            .unwrap_or_else(|e| panic!("{stem} psb={psb}: {e}"));
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
             a.strategies
                 .entries
                 .iter()
@@ -518,16 +506,10 @@ fn a_control_point_read_is_named_by_the_memory_it_reaches() {
                 .map(|(name, used)| (name.clone(), used.uses))
                 .collect::<Vec<_>>()
         };
-        let views = reads(false);
-        let uses = match views.as_slice() {
-            [(name, uses)] if name == "tessellation.control_point" => *uses,
+        match reads().as_slice() {
+            [(name, uses)] if name == "tessellation.control_point.psb" && *uses > 0 => {}
             other => panic!("{stem}: {other:?}"),
-        };
-        assert_eq!(
-            reads(true),
-            [("tessellation.control_point.psb".to_owned(), uses)],
-            "{stem}"
-        );
+        }
         addressed_profiles += 1;
     }
     assert!(addressed_profiles > 0);
@@ -851,7 +833,7 @@ fn device(stem: &str) -> Device {
             desc.features.remove(&f);
         }
     }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 /// A render pipeline of post-tessellation function `vertex` of the fixture, with fragment
@@ -886,10 +868,11 @@ fn modes(words: &[u32]) -> Vec<Vec<u32>> {
 
 /// A render pipeline of a post-tessellation vertex function links four stages (the synthesized
 /// vertex and control stages, the evaluation stage, the fragment stage) into one `PATCH_LIST`
-/// pipeline of one control point per patch: the control stage owns the factor and patch index
-/// buffers' bindings, the control-point index buffer's for a control-point index type, and its push
-/// range, declares the descriptor's modes, and every module passes L3 on every committed profile
-/// with `tessellationShader`. Without it the pipeline is refused (`Unsupported{Tessellation}`).
+/// pipeline of one control point per patch: the control stage owns its push range, declares the
+/// descriptor's modes, and every module passes L3 on every committed profile with
+/// `tessellationShader`. Without it the pipeline is refused (`Unsupported{Tessellation}`). A
+/// control-point index type beside the per-instance factor step and the factor scale of the
+/// triangle case is refused (`IndexedPatchFactors`, pinned in `pipeline::link::tessellation`).
 #[test]
 fn a_tessellation_pipeline_links_four_stages_on_every_profile_with_tessellation() {
     let Some(bc) = fixture() else { return };
@@ -904,7 +887,6 @@ fn a_tessellation_pipeline_links_four_stages_on_every_profile_with_tessellation(
         factor_step_function: TessellationFactorStepFunction::PerPatchAndPerInstance,
         output_winding_order: Winding::CounterClockwise,
         factor_scale_enabled: true,
-        control_point_index_type: TessellationControlPointIndexType::UInt16,
         ..Default::default()
     };
     let cases = [
@@ -960,58 +942,6 @@ fn a_tessellation_pipeline_links_four_stages_on_every_profile_with_tessellation(
             assert_eq!(ts.factor_step_function, t.factor_step_function);
             assert_eq!(ts.control_point_index_type, t.control_point_index_type);
             let control = vk::ShaderStage::TESSELLATION_CONTROL.flags();
-            let factors: Vec<_> = p
-                .layout
-                .sets
-                .iter()
-                .flat_map(|s| &s.bindings)
-                .filter(|b| {
-                    b.source
-                        == BindingSource::Synthetic {
-                            stage: Stage::Vertex,
-                            binding: SyntheticBinding::TessellationFactors,
-                        }
-                })
-                .collect();
-            assert_eq!(factors.len(), 1, "{stem} {entry}");
-            assert_eq!(factors[0].stages, control);
-            assert_eq!(factors[0].ty, vk::DescriptorType::STORAGE_BUFFER);
-            // The patch index buffer is the control stage's too.
-            let indices: Vec<_> = p
-                .layout
-                .sets
-                .iter()
-                .flat_map(|s| &s.bindings)
-                .filter(|b| {
-                    b.source
-                        == BindingSource::Synthetic {
-                            stage: Stage::Vertex,
-                            binding: SyntheticBinding::PatchIndices,
-                        }
-                })
-                .collect();
-            assert_eq!(indices.len(), 1, "{stem} {entry}");
-            assert_eq!(indices[0].stages, control);
-            assert_eq!(indices[0].ty, vk::DescriptorType::STORAGE_BUFFER);
-            let points: Vec<_> = p
-                .layout
-                .sets
-                .iter()
-                .flat_map(|s| &s.bindings)
-                .filter(|b| {
-                    b.source
-                        == BindingSource::Synthetic {
-                            stage: Stage::Vertex,
-                            binding: SyntheticBinding::ControlPointIndices,
-                        }
-                })
-                .collect();
-            let indexed = t.control_point_index_type != TessellationControlPointIndexType::None;
-            assert_eq!(points.len(), usize::from(indexed), "{stem} {entry}");
-            for b in points {
-                assert_eq!(b.stages, control);
-                assert_eq!(b.ty, vk::DescriptorType::STORAGE_BUFFER);
-            }
             let ranges: Vec<_> = p
                 .layout
                 .push_constants
@@ -1271,17 +1201,11 @@ fn the_tessellation_state_keys_no_vertex_function() {
 /// `NotImplemented(Tessellation)` of cause `IndexedPatchFactors`.
 #[test]
 fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
-    use crate::device::{HandleDomain, PointerDomain};
     use crate::pipeline::interface::PushLoc;
     use crate::pipeline::sym::{SlotClass, SlotRef};
     let Some(bc) = fixture() else { return };
     let Some(fragments) = assemble_text("fragments", FRAGMENTS) else {
         return;
-    };
-    let policy = DevicePolicy {
-        pointer_domain: PointerDomain::Identity,
-        handle_domain: HandleDomain::Identity,
-        ..DevicePolicy::RESIDENT_TABLES
     };
     let streamed = TessellationDescriptor {
         partition_mode: TessellationPartitionMode::FractionalOdd,
@@ -1308,7 +1232,7 @@ fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
             continue;
         }
         let desc = crate::pipeline::testing::description(&stem).unwrap_or_else(|e| panic!("{e}"));
-        let dev = Device::from_queries(desc, policy).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let dev = Device::from_queries(desc).unwrap_or_else(|e| panic!("{stem}: {e}"));
         tried += 1;
         for t in [streamed, TessellationDescriptor::default(), indexed, wide] {
             let d = tessellation_pipeline(
@@ -1483,7 +1407,7 @@ fn without_subgroups_in(stage: vk::ShaderStageFlags) -> DeviceProfile {
         all.contains(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::TESSELLATION_EVALUATION)
     );
     desc.subgroup.supported_stages = all.difference(stage);
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()

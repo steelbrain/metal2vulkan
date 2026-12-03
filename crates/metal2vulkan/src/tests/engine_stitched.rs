@@ -16,7 +16,7 @@
 use metal2vulkan_devtools::stitched::{self, Graph, PROBE_GRAPHS};
 
 use crate::budget::{Budget, SPIRV_WORDS};
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::Error;
 use crate::library::{FunctionConstantValues, FunctionStage, Library};
 use crate::lower::select::LowerInputs;
@@ -65,7 +65,7 @@ fn device() -> Device {
         .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
     let text = std::fs::read_to_string(path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 /// The stitched library holds `fused` and `fused4` as visible functions, each in its own module,
@@ -108,7 +108,7 @@ fn a_stitched_function_links_privately_or_not() {
 /// on the CPU interpreter.
 fn word(caller: &[u8], kernel: &str, (name, module): (&str, &[u8]), input: [f32; 4]) -> f32 {
     let none = FunctionConstantValues::defaults();
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let linked = [LinkedSource::new(name, module, &none)];
     let (_, m) = typed_module_linked(caller, kernel, &p, &linked).unwrap_or_else(|e| panic!("{e}"));
     let slot = |index| {
@@ -134,6 +134,7 @@ fn word(caller: &[u8], kernel: &str, (name, module): (&str, &[u8]), input: [f32;
         push: vec![0; 128],
         spec: Default::default(),
     };
+    let res = super::identity_harness::bind(&m, res, &Default::default());
     let out = run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{e:?}"));
     f32::from_le_bytes(out.buffers[0][..4].try_into().expect("word 0"))
 }

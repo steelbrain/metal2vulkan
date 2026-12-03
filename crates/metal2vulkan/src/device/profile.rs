@@ -1,8 +1,8 @@
 //! `DeviceProfile` and its translation-relevant fields.
 //!
-//! `Device::from_queries(desc, policy)` is the only producer of a [`DeviceProfile`]. The profile is the
-//! normalized projection of a device description plus the policy; lowering selects representations
-//! from it and nothing else. Derivation lives in `device::derive`, the fingerprint in
+//! `Device::from_queries(desc)` is the only producer of a [`DeviceProfile`]. The profile is the
+//! normalized projection of a device description; lowering selects representations from it and
+//! nothing else. Derivation lives in `device::derive`, the fingerprint in
 //! [`DeviceProfile::fingerprint`].
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -144,8 +144,7 @@ impl DeviceProfile {
             l.max_descriptor_set_update_after_bind_storage_buffers,
             l.max_per_stage_resources,
         ];
-        f.pointer_domain == PointerDomain::Identity
-            && f.enabled.features.contains(&VkFeature::PipelineRobustness)
+        f.enabled.features.contains(&VkFeature::PipelineRobustness)
             && l.robust_buffer_access2
             && l.robust_buffer_access_update_after_bind
             && buffers.iter().all(|&limit| limit >= KERNEL_BUFFER_BINDINGS)
@@ -315,7 +314,7 @@ impl DeviceProfile {
         }
     }
 
-    /// A SHA-256 over **every** field, policy included.
+    /// A SHA-256 over **every** field.
     ///
     /// The encoding is the derived `Debug` rendering of the profile's fields under a versioned
     /// domain tag: it is total by construction (a new field is hashed without further code) and
@@ -383,13 +382,11 @@ pub const KERNEL_BUFFER_BINDINGS: u32 = 31;
 /// whose accesses add 32-bit offsets read as signed to its address (`docs/API.md` section 1).
 pub const IDENTITY_BUFFER_BYTES: u64 = 1 << 31;
 
-/// Every field of a profile, policy included. The fingerprint hashes all of them.
+/// Every field of a profile. The fingerprint hashes all of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProfileFields {
     /// Memory's A/F split.
     pub buffer_access: BufferAccess,
-    pub pointer_domain: PointerDomain,
-    pub handle_domain: HandleDomain,
     pub leaf: LeafCaps,
     pub subgroup: SubgroupModel,
     pub images: ImageCaps,
@@ -481,45 +478,6 @@ impl EnabledCaps {
 pub enum BufferAccess {
     Addressed,
     Floor,
-}
-
-/// How pointer values are resolved to resources. A device takes `Identity` only with
-/// [`HandleDomain::Identity`], and the other two together.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub enum PointerDomain {
-    /// The sorted resident set of bound arguments and used resources. Nothing in the tree
-    /// builds it outside tests
-    /// ([`DevicePolicy::RESIDENT_TABLES`](crate::device::DevicePolicy::RESIDENT_TABLES)): the
-    /// runtime, the tools and the validation executor take `Identity`.
-    ResidentTable,
-    /// Pointers are device addresses used directly: a `device` or `constant` pointer is the
-    /// 64-bit Vulkan device address of the byte it names, as Metal's `gpuAddress` is, and a
-    /// buffer slot is reached at its own address, pushed, and a pointer loaded from
-    /// memory or made from an integer is the address it holds, used directly. Needs
-    /// `bufferDeviceAddress` and `shaderInt64`. So far it lowers a kernel that reaches memory
-    /// only through its buffer slots and such addresses, and, on `Device::from_queries`' profile,
-    /// a vertex or fragment function that does; any other function is refused as
-    /// [`Feature::IdentityDomains`](crate::error::Feature::IdentityDomains).
-    Identity,
-}
-
-/// How resource handles are resolved. A device takes `Identity` only with
-/// [`PointerDomain::Identity`], and the other two together.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub enum HandleDomain {
-    /// The handle table plus the set-1 heap. Nothing in the tree builds it outside tests
-    /// ([`DevicePolicy::RESIDENT_TABLES`](crate::device::DevicePolicy::RESIDENT_TABLES)): the
-    /// runtime, the tools and the validation executor take `Identity`.
-    Table,
-    /// A texture's or sampler's handle is its `gpuResourceID`: the low 32 bits index the
-    /// pipeline's descriptor arrays and the high 32 bits are the word of its Metal descriptor
-    /// (`docs/RESOURCE-ID.md`). A texture or sampler use with no form under it is refused as
-    /// [`Feature::IdentityDomains`](crate::error::Feature::IdentityDomains).
-    Identity,
 }
 
 /// Leaf arithmetic, storage, and atomic capabilities.
@@ -679,14 +637,12 @@ pub struct Limits {
     pub max_per_stage_descriptor_storage_buffers: u32,
     pub max_per_stage_descriptor_sampled_images: u32,
     pub max_per_stage_descriptor_storage_images: u32,
-    pub max_per_stage_descriptor_input_attachments: u32,
     pub max_per_stage_resources: u32,
     pub max_descriptor_set_samplers: u32,
     pub max_descriptor_set_uniform_buffers: u32,
     pub max_descriptor_set_storage_buffers: u32,
     pub max_descriptor_set_sampled_images: u32,
     pub max_descriptor_set_storage_images: u32,
-    pub max_descriptor_set_input_attachments: u32,
     pub max_descriptor_set_update_after_bind_samplers: u32,
     pub max_descriptor_set_update_after_bind_sampled_images: u32,
     pub max_descriptor_set_update_after_bind_storage_images: u32,

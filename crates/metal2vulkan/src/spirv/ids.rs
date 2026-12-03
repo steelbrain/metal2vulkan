@@ -72,10 +72,9 @@ pub enum DemoteTy {
     Vector { elem: ScalarTy, len: u8 },
     /// A legalized aggregate of demotable members.
     Composite(Box<[DemoteTy]>),
-    /// A fat buffer pointer `(root u32, offset u32 | u64)`.
-    FatPtr { wide: bool },
-    /// A device address `u64`: a wide buffer pointer under the identity domains, where a pointer
-    /// is the address it holds.
+    /// A fat buffer pointer `(root u32, offset u32)`.
+    FatPtr,
+    /// A device address `u64`: a wide buffer pointer, the address it holds.
     Address,
     /// A workgroup or private arena offset `u32`.
     ArenaOffset,

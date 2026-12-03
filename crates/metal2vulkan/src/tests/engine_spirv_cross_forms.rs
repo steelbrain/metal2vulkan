@@ -23,7 +23,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::Error;
 use crate::library::Library;
 use crate::pipeline::testing::{
@@ -67,7 +67,7 @@ fn devices() -> Vec<(String, Device)> {
             let stem = p.file_stem().expect("stem").to_string_lossy().into_owned();
             let text = std::fs::read_to_string(&p).expect("profile");
             let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-            let dev = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device");
+            let dev = Device::from_queries(desc).expect("device");
             (stem, dev)
         })
         .collect();

@@ -9,22 +9,22 @@
 //!
 //! - Every device's Function storage is the floor, 16 KiB, which holds with no note: an array of
 //!   16 KiB, the constant table, a kernel without private memory (`amd-780m-radv`). Past it a
-//!   kernel is refused needing it, and a vertex or fragment function runs, recording
+//!   kernel keeps its private memory in the runtime's device memory
+//!   (`RuntimeFact::PrivateArena`), and a vertex or fragment function runs, recording
 //!   `PrecisionNote::FunctionStorageAssumed`, up to the 192 KiB Metal was measured to hold; 64
 //!   bytes more is refused needing that.
 //! - An array reached only at constant indices counts nothing: six times the floor compiles with
 //!   no note on the RTX 5080's profile and RDNA 3's.
 //! - An array whose every index the constants bound counts only what they reach: the kernel
 //!   `reached` declares 256 KiB and reaches 128 bytes of it, which both profiles hold with no
-//!   note; with one index unbounded it keeps the 256 KiB and is refused on both. So do the owned
-//!   MSL fixtures `engine/private_reach_tiles`'s kernels on RDNA 3's profile: one whose tile sizes,
-//!   function constants, reach 128 bytes of its 256 KiB, and one whose loop a buffer word bounds.
+//!   note; with one index unbounded it keeps the 256 KiB in the runtime's memory on both. So do the
+//!   owned MSL fixtures `engine/private_reach_tiles`'s kernels on RDNA 3's profile: one whose tile
+//!   sizes, function constants, reach 128 bytes of its 256 KiB, and one whose loop a buffer word
+//!   bounds.
 //!
 //! `llvm-as` assembles the functions; a missing tool skips visibly.
 
 use crate::budget::SPIRV_WORDS;
-use crate::device::profile::{HandleDomain, PointerDomain};
-use crate::device::DevicePolicy;
 use crate::device::{DeviceProfile, VkLimit};
 use crate::error::{Capability, Error, Feature, Unsupported};
 use crate::library::{FunctionConstantValue, FunctionConstantValues};
@@ -178,14 +178,37 @@ fn needs(required: u64, available: u64) -> Result<(), Error> {
     )))
 }
 
+/// The bytes a thread kernel artifact `a` keeps in the runtime's memory: it holds no private bytes,
+/// records no `PrecisionNote::FunctionStorageAssumed`, and states `RuntimeFact::PrivateArena`.
+fn arena_bytes(a: &crate::library::FunctionArtifact, what: &str) -> u32 {
+    assert_eq!(a.interface.private_bytes, 0, "{what}");
+    assert!(
+        !a.precision.contains(&PrecisionNote::FunctionStorageAssumed),
+        "{what}: {:?}",
+        a.precision
+    );
+    (a.facts.iter())
+        .find_map(|f| match f {
+            RuntimeFact::PrivateArena { slot_bytes } => Some(*slot_bytes),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{what}: no arena in {:?}", a.facts))
+}
+
+/// The bytes a thread the kernel `words` of [`module`]`(n)` keeps in the runtime's memory on
+/// `stem` ([`arena_bytes`]); it passes L3.
+fn kept(stem: &str, n: u32) -> u32 {
+    let p = profile(stem).expect("profile");
+    let what = format!("{stem} words {n}");
+    let bitcode = module(n).expect("assembled");
+    let a = compile(&bitcode, "words", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+    arena_bytes(&a, &what)
+}
+
 /// Function `entry` of [`module`]`(n)` on `stem`: its precision notes, or what refused it.
 fn notes(stem: &str, n: u32, entry: &str) -> Option<Result<Vec<PrecisionNote>, Error>> {
-    notes_on(
-        &profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile"),
-        stem,
-        n,
-        entry,
-    )
+    notes_on(&profile(stem).expect("profile"), stem, n, entry)
 }
 
 /// Function `entry` of [`module`]`(n)` on profile `p`, named `name`: its precision notes, or what
@@ -205,7 +228,7 @@ fn notes_on(
 
 /// On a device not measured the floor holds with no note: 4096 words, the constant table and a
 /// kernel without private memory record nothing, in a kernel, a vertex and a fragment function
-/// alike. A kernel of 4112 words does not fit.
+/// alike. A kernel of 4112 words keeps them in the runtime's memory.
 #[test]
 fn private_memory_within_the_floor_records_nothing() {
     let stem = "amd-780m-radv";
@@ -217,14 +240,13 @@ fn private_memory_within_the_floor_records_nothing() {
         let fits = fits.unwrap_or_else(|e| panic!("{entry} 4096 words: {e}"));
         assert!(!fits.contains(&assumed), "{entry}: {fits:?}");
     }
-    let past = notes(stem, 4112, "words").expect("assembled");
-    assert_eq!(past.map(|_| ()), needs(4112 * 4, 16 * 1024));
+    assert_eq!(kept(stem, 4112), 4112 * 4);
 }
 
 /// On a device not measured a vertex or fragment function runs past the floor, recording that it
 /// rests on no measurement: 17 KiB (4352 words), 100 KiB (25600) and Metal's 192 KiB (49152) a
 /// thread; 49168 words are refused needing them, of the 192 KiB they may keep. A kernel of 17 KiB
-/// is refused needing it, of the floor's 16 KiB.
+/// keeps it in the runtime's memory.
 #[test]
 fn render_stages_past_the_floor_of_a_device_not_measured_run_noted_up_to_metal_s() {
     let stem = "amd-780m-radv";
@@ -244,26 +266,18 @@ fn render_stages_past_the_floor_of_a_device_not_measured_run_noted_up_to_metal_s
             "{entry} 49168 words"
         );
     }
-    let kernel = notes(stem, 4352, "words").expect("assembled");
-    assert_eq!(kernel.map(|_| ()), needs(4352 * 4, 16 * 1024));
+    assert_eq!(kept(stem, 4352), 4352 * 4);
 }
 
-/// Under the identity domains a kernel whose private memory passes the floor keeps it in the
-/// runtime's device memory, one slot an invocation (`memory::plan::ArenaLayout::device`): the
+/// A kernel whose private memory passes the floor keeps it in the runtime's device memory, one slot an invocation (`memory::plan::ArenaLayout::device`): the
 /// `words` kernel of 7176 words (28,704 bytes), 9216 (36 KiB) and 51,200 (200 KiB) compiles on the
 /// 780M's, the Iris Xe's and an RTX 50's profiles with no note, pushes
 /// `PushField::PrivateArenaAddress`, states `RuntimeFact::PrivateArena` of its arena's bytes, a
-/// multiple of 16, holds no private bytes, and passes L3. Under the resident-table domains, whose
-/// binder supplies no such memory, it is refused as before, needing its bytes of the floor.
+/// multiple of 16, holds no private bytes, and passes L3.
 #[test]
-fn a_kernel_past_the_floor_keeps_its_private_memory_in_the_runtimes_memory_under_identity() {
-    let identity = DevicePolicy {
-        pointer_domain: PointerDomain::Identity,
-        handle_domain: HandleDomain::Identity,
-        ..DevicePolicy::RESIDENT_TABLES
-    };
+fn a_kernel_past_the_floor_keeps_its_private_memory_in_the_runtimes_memory() {
     for stem in ["amd-780m-radv", "intel-irisxe-anv", "nvidia-rtx50-linux"] {
-        let p = profile(stem, identity).expect("profile");
+        let p = profile(stem).expect("profile");
         for n in [7176u32, 9216, 51_200] {
             let Some(bitcode) = module(n) else {
                 return;
@@ -289,19 +303,13 @@ fn a_kernel_past_the_floor_keeps_its_private_memory_in_the_runtimes_memory_under
                 "{what}: {:?}",
                 a.precision
             );
-            let default = notes(stem, n, "words").expect("assembled");
-            assert_eq!(
-                default.map(|_| ()),
-                needs(4 * u64::from(n), 16 * 1024),
-                "{what}"
-            );
         }
     }
 }
 
 /// An array reached only at constant indices counts nothing: a driver holds its parts in registers.
 /// Six times the floor's 16 KiB compiles with no note on the RTX 5080's profile and on RDNA 3's;
-/// the same array indexed at run time is refused.
+/// the same array indexed at run time keeps its bytes in the runtime's memory.
 #[test]
 fn an_array_reached_only_at_constant_indices_counts_nothing() {
     let n = 3 * 8192;
@@ -319,8 +327,7 @@ fn an_array_reached_only_at_constant_indices_counts_nothing() {
         !floor.contains(&PrecisionNote::FunctionStorageAssumed),
         "{floor:?}"
     );
-    let indexed = notes("nvidia-rtx5080-laptop", n, "words").expect("assembled");
-    assert_eq!(indexed.map(|_| ()), needs(u64::from(n) * 4, 16 * 1024));
+    assert_eq!(kept("nvidia-rtx5080-laptop", n), n * 4);
 }
 
 /// The kernel `reached` keeps `float a[64][64][16]`, 256 KiB a thread, as a kernel written for its
@@ -383,7 +390,7 @@ done:
 /// a[64][64][16]` (256 KiB) reached at `a[0..2][0..4][3]` and `a[gid & 1][3][3]` is allocated as
 /// `float a[2][4][4]`, 128 bytes a thread, which the floor's 16 KiB holds with no note on the RTX
 /// 5080's profile and RDNA 3's. Read at `a[gid][3][3]`, an index with no bound, it keeps its 256
-/// KiB and is refused on both, needing them.
+/// KiB in the runtime's memory on both.
 #[test]
 fn an_array_its_bounded_indices_reach_in_part_keeps_only_that_part() {
     let assumed = PrecisionNote::FunctionStorageAssumed;
@@ -392,13 +399,13 @@ fn an_array_its_bounded_indices_reach_in_part_keeps_only_that_part() {
     };
     let unbounded = reached("add i32 %gid, 0").expect("assembled");
     for stem in ["nvidia-rtx5080-laptop", "amd-780m-radv"] {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let a = compile(&bounded, "reached", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
         assert_eq!(a.interface.private_bytes, 2 * 4 * 4 * 4, "{stem}");
         assert!(!a.precision.contains(&assumed), "{stem}: {:?}", a.precision);
-        let declared = compile(&unbounded, "reached", &p).map(|_| ());
-        assert_eq!(declared, needs(64 * 64 * 16 * 4, 16 * 1024), "{stem}");
+        let declared = compile(&unbounded, "reached", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert_eq!(arena_bytes(&declared, stem), 64 * 64 * 16 * 4, "{stem}");
     }
 }
 
@@ -419,8 +426,8 @@ fn fixture(stem: &str) -> Option<Vec<u8>> {
 /// `postfix`) and `engine/private_reach_functions` (`postfix`), compiled from MSL by the Metal
 /// compiler. With the tile sizes 2 and 4 (function constants 0 and 1) `private_reach_tiles`
 /// reaches `acc[0..2][0..4][0..4][0][0]`: it holds 128 bytes a thread, which the floor's 16 KiB
-/// holds with no note on RDNA 3's profile, and validates. `private_reach_rows`, whose outer loop runs as often as
-/// a word of its input says, keeps the 256 KiB and is refused needing them.
+/// holds with no note on RDNA 3's profile, and validates. `private_reach_rows`, whose outer loop
+/// runs as often as a word of its input says, keeps the 256 KiB in the runtime's memory.
 #[test]
 fn a_tile_kernel_holds_only_the_corner_its_tile_sizes_reach() {
     let (Some(tiles), Some(functions)) = (
@@ -435,11 +442,7 @@ fn a_tile_kernel_holds_only_the_corner_its_tile_sizes_reach() {
         .with_index(1, uint(4));
     let none = FunctionConstantValues::defaults();
     let linked = [LinkedSource::new("postfix", &functions, &none)];
-    let p = profile(
-        "amd-780m-radv",
-        crate::device::DevicePolicy::RESIDENT_TABLES,
-    )
-    .expect("profile");
+    let p = profile("amd-780m-radv").expect("profile");
     let kernel = |name| {
         compile_bitcode_linked(
             &tiles,
@@ -459,6 +462,9 @@ fn a_tile_kernel_holds_only_the_corner_its_tile_sizes_reach() {
         "{:?}",
         a.precision
     );
-    let rows = kernel("private_reach_rows").map(|_| ());
-    assert_eq!(rows, needs(32 * 32 * 4 * 4 * 4 * 4, 16 * 1024));
+    let rows = kernel("private_reach_rows").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        arena_bytes(&rows, "private_reach_rows"),
+        32 * 32 * 4 * 4 * 4 * 4
+    );
 }

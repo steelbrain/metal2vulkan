@@ -16,7 +16,7 @@
 //! `llvm-as` assembles the fixture; without it the test skips visibly. No GPU is used.
 
 use crate::budget::Budget;
-use crate::device::{Device, DevicePolicy};
+use crate::device::Device;
 use crate::error::{DescriptorError, Error};
 use crate::library::{FunctionConstantValue, FunctionConstantValues, Library};
 use crate::metal::{DataType, PixelFormat, VertexFormat};
@@ -100,11 +100,8 @@ fn an_attribute_read_only_into_a_gated_off_varying_needs_no_descriptor_entry() {
         "nvidia-rtx5080-laptop",
         "runtime-floor",
     ] {
-        let dev = Device::from_queries(
-            description(stem).expect("committed description"),
-            DevicePolicy::RESIDENT_TABLES,
-        )
-        .expect("device");
+        let dev = Device::from_queries(description(stem).expect("committed description"))
+            .expect("device");
         let off = compile(&dev, &library, false, 1)
             .unwrap_or_else(|e| panic!("{stem}: gated off, attribute 0 alone: {e}"));
         assert_eq!(fetched(&off, &dev, stem), 1, "{stem}: gated off");

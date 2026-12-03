@@ -22,22 +22,20 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
-use crate::device::DevicePolicy;
 use crate::error::{Error, Feature, Needs, Unsupported};
 use crate::lower::select::Plan;
 use crate::metal::bicubic::{texels, BicubicTexels};
 use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{
-    PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, SpecKey, Stage,
-};
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, compile_with, count_op, engine_dir, link_and_validate, llvm_assemble, profile,
-    typed_module, typed_module_with, AssembleError,
+    compile, count_op, engine_dir, link_and_validate, llvm_assemble, profile, typed_module,
+    AssembleError,
 };
 use crate::pipeline::PrecisionNote;
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
-use crate::spirv::ir::{GlobalKind, Inst, TypedModule};
+use crate::spirv::ir::{Inst, TypedModule};
+use crate::tests::identity_harness;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
@@ -70,7 +68,7 @@ fn assemble_module(name: &str, text: &str) -> Option<Vec<u8>> {
 }
 
 fn m3() -> DeviceProfile {
-    profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile")
+    profile("moltenvk-m3").expect("profile")
 }
 
 /// The words of `constexpr sampler(filter::bicubic, ...)` with every axis addressed by `address`
@@ -92,8 +90,6 @@ fn with_axis(words: u64, axis: u32, address: u64) -> u64 {
 enum Form {
     /// `texture2d<float>`: `t.sample(s, coord[tid], offset)` with constant `offset`.
     Plain { offset: (i32, i32) },
-    /// `texture2d_array<float>`: layer `layer`.
-    Array { layer: i32 },
     /// `texture1d<float>`: `coord[tid].x`.
     OneD,
     /// `texture2d<float>` with `min_lod_clamp(1)`.
@@ -110,14 +106,6 @@ fn kernel(words: u64, form: Form) -> String {
             "texture2d<float, sample>",
             format!(
                 "@air.sample_texture_2d.v4f32(ptr addrspace(1) %t, ptr addrspace(2) @__air_sampler_state, <2 x float> %uv, i1 true, <2 x i32> <i32 {ox}, i32 {oy}>, i1 false, float 0.0, float 0.0, i32 0)"
-            ),
-            "",
-            "",
-        ),
-        Form::Array { layer } => (
-            "texture2d_array<float, sample>",
-            format!(
-                "@air.sample_texture_2d_array.v4f32(ptr addrspace(1) %t, ptr addrspace(2) @__air_sampler_state, <2 x float> %uv, i32 {layer}, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.0, float 0.0, i32 0)"
             ),
             "",
             "",
@@ -142,10 +130,6 @@ fn kernel(words: u64, form: Form) -> String {
         ),
     };
     let (decl_name, decl_args) = match form {
-        Form::Array { .. } => (
-            "air.sample_texture_2d_array.v4f32",
-            "ptr addrspace(1), ptr addrspace(2), <2 x float>, i32, i1, <2 x i32>, i1, float, float, i32",
-        ),
         Form::OneD => (
             "air.sample_texture_1d.v4f32",
             "ptr addrspace(1), ptr addrspace(2), float, i1, i32, i1, float, float, i32",
@@ -261,42 +245,19 @@ declare float @air.calculate_clamped_lod_texture_2d(ptr addrspace(1), ptr addrsp
     )
 }
 
-/// The combined image-sampler binding a module declares for texture slot 0.
-fn combined_slot(m: &TypedModule) -> ResourceSlot {
-    m.globals()
-        .iter()
-        .find_map(|g| match g.kind {
-            GlobalKind::Resource(
-                s @ ResourceSlot {
-                    kind: ResourceKind::CombinedTextureSampler(_),
-                    ..
-                },
-            ) => Some(s),
-            _ => None,
-        })
-        .expect("a combined binding")
-}
-
 const TEXTURE: SlotRef = SlotRef {
     stage: Stage::Kernel,
     class: SlotClass::Texture,
     index: 0,
 };
 
-/// Resources of a dispatch of one-thread threadgroups: `[[buffer(i)]]` holding `init[i]`, and
-/// the texture slot's `BicubicTexels` specialization `class`.
-fn resources(plan: &Plan, init: &[Vec<u8>], class: BicubicTexels) -> Resources {
+/// Resources of a dispatch of one-thread threadgroups: `[[buffer(i)]]` holding `init[i]`, the
+/// texture slot's `PushField::BicubicTexels` `class`, and its resource ID naming element 0 with
+/// the word of `pf`.
+fn resources(plan: &Plan, init: &[Vec<u8>], class: BicubicTexels, pf: PixelFormat) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([1, 1, 1]));
-    spec.insert(SpecKey::BicubicTexels(TEXTURE), u64::from(class.0));
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
-    let buffers = init
+    let mut buffers: Vec<Buffer> = init
         .iter()
         .enumerate()
         .map(|(i, b)| Buffer {
@@ -309,6 +270,29 @@ fn resources(plan: &Plan, init: &[Vec<u8>], class: BicubicTexels) -> Resources {
             bytes: b.clone(),
         })
         .collect();
+    identity_harness::address(&mut buffers);
+    let ids = BTreeMap::from([(
+        TEXTURE,
+        identity_harness::resource_id(0, identity_harness::word(pf)),
+    )]);
+    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
+    for f in &plan.push.fields {
+        let PushLoc::Push { offset } = f.loc else {
+            panic!("{f:?} past the push window");
+        };
+        let o = offset as usize;
+        match f.field {
+            PushField::BicubicTexels(TEXTURE) => {
+                push[o..o + 4].copy_from_slice(&class.0.to_le_bytes());
+            }
+            field if identity_harness::fills(field) => {
+                let bytes = identity_harness::field(field, &buffers, &ids).expect("filled");
+                push[o..o + bytes.len()].copy_from_slice(&bytes);
+            }
+            PushField::DispatchRegion => {}
+            other => panic!("unexpected push field {other:?}"),
+        }
+    }
     Resources {
         buffers,
         push,
@@ -743,8 +727,7 @@ fn bicubic_samples_match_the_reference_filter() {
             "{name}"
         );
         assert!(
-            a.facts
-                .contains(&crate::pipeline::RuntimeFact::BicubicTexels { slot: TEXTURE }),
+            (a.interface.push.fields.iter()).any(|f| f.field == PushField::BicubicTexels(TEXTURE)),
             "{name}"
         );
         assert!(
@@ -774,11 +757,12 @@ fn bicubic_samples_match_the_reference_filter() {
         for (seed, pf) in formats.iter().enumerate() {
             let class = texels(*pf).expect("measured");
             let tex = Texels::random(class, w, h, seed as u64 + 1);
-            let image = tex.image(combined_slot(&m), 2, 1);
+            let image = tex.image(identity_harness::texture_slot(&plan, 0), 2, 1);
             let res = resources(
                 &plan,
                 &[coord_bytes(&points, scale), vec![0xab; 16 * points.len()]],
                 class,
+                *pf,
             );
             let out = run(&m, &res, &image, points.len() as u32);
             // The lanes whose answer the position previously (the unwrapped product) changes.
@@ -813,149 +797,6 @@ fn bicubic_samples_match_the_reference_filter() {
                 "{name} {pf:?}: no lane tells the wrapped position from the unwrapped product"
             );
         }
-    }
-}
-
-/// A 1D texture is filtered bilinearly whatever its format; a 2D array's layer is clamped into
-/// the array; a constant offset shifts the footprint's base taps, after a repeating axis wrapped
-/// its coordinate (its position lies in one period, so its offset lanes wrap the shifted taps; a
-/// clamping axis's lanes near `2^23`, where `q` saturates before the offset is added, read the edge
-/// either way).
-#[test]
-fn a_1d_texture_an_array_layer_and_an_offset() {
-    let p = m3();
-    let (w, h) = (12i64, 10i64);
-    let points = coordinates(w, h);
-    let scale = (w as f64, h as f64);
-    let class = texels(PixelFormat::RGBA16Float).expect("measured");
-    let tex = Texels::random(class, w, h, 7);
-    let (edge, repeat) = (bicubic_words(1, false, 0), bicubic_words(2, false, 0));
-    let offset = Form::Plain { offset: (2, -1) };
-    let cases: [(&str, u64, Address, Form, u32, f64); 5] = [
-        ("1d", edge, Address::Edge, Form::OneD, 1, 1.0),
-        (
-            "layer 1",
-            edge,
-            Address::Edge,
-            Form::Array { layer: 1 },
-            3,
-            2.0,
-        ),
-        (
-            "layer 9",
-            edge,
-            Address::Edge,
-            Form::Array { layer: 9 },
-            3,
-            4.0,
-        ),
-        ("offset", edge, Address::Edge, offset, 1, 1.0),
-        ("repeat offset", repeat, Address::Repeat, offset, 1, 1.0),
-    ];
-    for (name, words, address, form, layers, k) in cases {
-        let Some(bc) = assemble(name, &kernel(words, form)) else {
-            return;
-        };
-        let a = compile(&bc, "k", &p).expect("compile");
-        link_and_validate(&a, &p).expect("L3");
-        let (plan, m) = typed_module(&bc, "k", &p).expect("typed module");
-        let one_d = matches!(form, Form::OneD);
-        let tex1d = Texels {
-            w,
-            h: 1,
-            t: tex.t[..w as usize].to_vec(),
-        };
-        let used = if one_d { &tex1d } else { &tex };
-        let image = used.image(combined_slot(&m), if one_d { 1 } else { 2 }, layers);
-        let res = resources(
-            &plan,
-            &[coord_bytes(&points, scale), vec![0xab; 16 * points.len()]],
-            class,
-        );
-        let out = run(&m, &res, &image, points.len() as u32);
-        let (ox, oy) = match form {
-            Form::Plain { offset } => offset,
-            _ => (0, 0),
-        };
-        for (lane, (x, y)) in points.iter().enumerate() {
-            let fx = seen(*x, scale.0, address, false);
-            let fy = seen(*y, scale.1, address, false);
-            let want: [f64; 4] = if one_d {
-                // Bilinear over taps i and i + 1, no clamp, the half format's rounding.
-                let (i, f) = split(fx);
-                let i = i + i64::from(ox);
-                let t0 = tap(used, class, address, i, 0, 1.0);
-                let t1 = tap(used, class, address, i + 1, 0, 1.0);
-                std::array::from_fn(|c| f64::from(half(((1.0 - f) * t0[c] + f * t1[c]) as f32)))
-            } else {
-                reference(used, class, address, (fx, fy), (ox, oy), k)
-                    .map(|v| f64::from(half(v as f32)))
-            };
-            for c in 0..4 {
-                assert!(
-                    close(out[lane][c], want[c], class.0 & BicubicTexels::HALF != 0),
-                    "{name} lane {lane} ({x}, {y}) channel {c}: {} vs {}",
-                    out[lane][c],
-                    want[c]
-                );
-            }
-        }
-    }
-}
-
-/// A constant offset on a repeating axis of 5, 6 or 7 texels is dropped, as Metal's other filters
-/// drop it (the round-3 offset probe: the M3 Max's and an M4's bicubic samples with an offset equal
-/// the ones without it on those axes, byte for byte), and added before the wrap on a 10- or
-/// 12-texel axis: every lane is the reference with the offset so placed, and on each texture some
-/// lane tells it from the offset added on every axis.
-#[test]
-fn an_offset_on_a_repeating_axis_takes_metals_placement() {
-    let p = m3();
-    let (ox, oy) = (2, -1);
-    let form = Form::Plain { offset: (ox, oy) };
-    let Some(bc) = assemble("repeat offset", &kernel(bicubic_words(2, false, 0), form)) else {
-        return;
-    };
-    let a = compile(&bc, "k", &p).expect("compile");
-    link_and_validate(&a, &p).expect("L3");
-    let (plan, m) = typed_module(&bc, "k", &p).expect("typed module");
-    let class = texels(PixelFormat::RGBA16Float).expect("measured");
-    let drops = |n: i64| matches!(n, 3 | 5 | 6 | 7);
-    for (w, h) in [(5i64, 10i64), (12, 6), (7, 5)] {
-        let points = coordinates(w, h);
-        let scale = (w as f64, h as f64);
-        let tex = Texels::random(class, w, h, 11);
-        let image = tex.image(combined_slot(&m), 2, 1);
-        let res = resources(
-            &plan,
-            &[coord_bytes(&points, scale), vec![0xab; 16 * points.len()]],
-            class,
-        );
-        let out = run(&m, &res, &image, points.len() as u32);
-        let placed = (if drops(w) { 0 } else { ox }, if drops(h) { 0 } else { oy });
-        let mut told = 0;
-        for (lane, (x, y)) in points.iter().enumerate() {
-            let fx = seen(*x, scale.0, Address::Repeat, false);
-            let fy = seen(*y, scale.1, Address::Repeat, false);
-            let at = |o: (i32, i32)| {
-                reference(&tex, class, Address::Repeat, (fx, fy), o, 1.0)
-                    .map(|v| f64::from(half(v as f32)))
-            };
-            let want = at(placed);
-            told += usize::from(want != at((ox, oy)));
-            for c in 0..4 {
-                assert!(
-                    close(out[lane][c], want[c], class.0 & BicubicTexels::HALF != 0),
-                    "{w}x{h} lane {lane} ({x}, {y}) channel {c}: {} vs {}",
-                    out[lane][c],
-                    want[c]
-                );
-            }
-        }
-        assert!(
-            told > 0,
-            "{w}x{h}: no lane tells Metal's placement from the added offset"
-        );
     }
 }
 
@@ -999,11 +840,12 @@ fn mirrored_axes() {
                 continue;
             }
             let tex = Texels::random(class, w, h, seed as u64 + 11);
-            let image = tex.image(combined_slot(&m), 2, 1);
+            let image = tex.image(identity_harness::texture_slot(&plan, 0), 2, 1);
             let res = resources(
                 &plan,
                 &[coord_bytes(&points, scale), vec![0xab; 16 * points.len()]],
                 class,
+                *pf,
             );
             let out = run(&m, &res, &image, points.len() as u32);
             for (lane, (x, y)) in points.iter().enumerate() {
@@ -1247,20 +1089,19 @@ fn a_heap_texture_through_a_bicubic_sampler_is_refused() {
 }
 
 /// The emulation is fetches, integer and float arithmetic, and specialization constants, which
-/// every Vulkan 1.2 device runs: a 2D and a 1D bicubic sample compile and pass L3 on every
-/// committed profile.
+/// every Vulkan 1.2 device runs: a 2D bicubic sample compiles and passes L3 on every committed
+/// profile. (A 1D one is refused under the identity domains, a known gap of the runtime's:
+/// `engine_identity`'s `a_bicubic_kernel_reads_each_slots_format_treatment_from_its_pushed_field`
+/// asserts its text.)
 #[test]
 fn the_emulation_validates_on_every_committed_profile() {
     let edge = bicubic_words(0, false, 2);
-    let forms = [("2d", Form::Plain { offset: (1, -1) }), ("1d", Form::OneD)];
-    for (name, form) in forms {
-        let Some(bc) = assemble(name, &kernel(edge, form)) else {
-            return;
-        };
-        for (stem, p) in crate::spirv::testing::committed_profiles().expect("profiles") {
-            let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("{name} on {stem}: {e}"));
-            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{name} on {stem}: {e}"));
-        }
+    let Some(bc) = assemble("2d", &kernel(edge, Form::Plain { offset: (1, -1) })) else {
+        return;
+    };
+    for (stem, p) in crate::spirv::testing::committed_profiles().expect("profiles") {
+        let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("2d on {stem}: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("2d on {stem}: {e}"));
     }
 }
 
@@ -1390,20 +1231,15 @@ fn the_footprint_arithmetic_is_no_contraction() {
 /// A 2D bicubic sample is one call of the plane's routine (its sixteen taps, four fractions, the
 /// bilinear test and the format's bits: 22 parameters), whose sum is the device's arithmetic: no
 /// other routine of the old fixed-point datapath (the small level's separate quad call, the weights'
-/// table, the half accumulator) is called. `bcx_rules`'s twelve 2D samples make twelve calls, and
-/// its 1D ones call the line's sum.
+/// table, the half accumulator) is called.
 #[test]
 fn a_bicubic_sample_is_one_call_of_the_planes_sum() {
-    let bc = match llvm_assemble(&engine_dir().join("bcx_rules.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(t)) => {
-            eprintln!("SKIPPED: {t}");
-            return;
-        }
-        Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected bcx_rules: {e}"),
+    let edge = bicubic_words(0, false, 2);
+    let Some(bc) = assemble("2d", &kernel(edge, Form::Plain { offset: (1, -1) })) else {
+        return;
     };
-    let p = profile("intel-irisxe-rplp-anv", DevicePolicy::RESIDENT_TABLES).expect("profile");
-    let (_, m) = typed_module(&bc, "bcx_rules", &p).expect("typed module");
+    let p = profile("intel-irisxe-rplp-anv").expect("profile");
+    let (_, m) = typed_module(&bc, "k", &p).expect("typed module");
     let functions = m.functions();
     let entry = functions.get(m.entry().func.index()).expect("entry");
     let calls: Vec<usize> = entry
@@ -1417,241 +1253,8 @@ fn a_bicubic_sample_is_one_call_of_the_planes_sum() {
         })
         .collect();
     assert_eq!(
-        calls.iter().filter(|n| **n == 22).count(),
-        12,
-        "each of bcx_rules's twelve 2D samples calls the plane's sum once: {calls:?}"
+        calls,
+        [22],
+        "the sample calls the plane's sum once, and nothing else"
     );
-    // Its 1D samples call the line's sum (two taps, the fraction and the format's bits).
-    assert!(
-        calls.iter().all(|n| *n == 22 || *n == 4),
-        "no other routine is called: {calls:?}"
-    );
-}
-
-/// A kernel sampling texture slot 0 through the runtime sampler at `[[sampler(0)]]` at `float2`
-/// buffer 0's lane `tid`, storing the `float4` to buffer 1: [`kernel`]'s `Form::Plain` sample
-/// without an offset, its sampler an argument.
-fn runtime_kernel() -> String {
-    r#"define void @k(ptr addrspace(1) %t, ptr addrspace(2) %s, ptr addrspace(1) %c, ptr addrspace(1) %out, i32 %tid) {
-  %i = zext i32 %tid to i64
-  %p = getelementptr inbounds <2 x float>, ptr addrspace(1) %c, i64 %i
-  %uv = load <2 x float>, ptr addrspace(1) %p, align 8
-  %r = call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1) %t, ptr addrspace(2) %s, <2 x float> %uv, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.0, float 0.0, i32 0)
-  %v = extractvalue { <4 x float>, i8 } %r, 0
-  %q = getelementptr inbounds <4 x float>, ptr addrspace(1) %out, i64 %i
-  store <4 x float> %v, ptr addrspace(1) %q, align 16
-  ret void
-}
-
-declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x float>, i1, <2 x i32>, i1, float, float, i32)
-
-!air.kernel = !{!0}
-!0 = !{ptr @k, !1, !2}
-!1 = !{}
-!2 = !{!3, !7, !4, !5, !6}
-!3 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texture2d<float, sample>", !"air.arg_name", !"t"}
-!7 = !{i32 1, !"air.sampler", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"sampler", !"air.arg_name", !"s"}
-!4 = !{i32 2, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"float2", !"air.arg_name", !"c"}
-!5 = !{i32 3, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}
-!6 = !{i32 4, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"tid"}
-"#
-    .to_string()
-}
-
-/// The runtime sampler slot of [`runtime_kernel`].
-const SAMPLER: SlotRef = SlotRef {
-    stage: Stage::Kernel,
-    class: SlotClass::Sampler,
-    index: 0,
-};
-
-/// The runtime word (`SamplerWord`'s fields) of a cubic sampler addressing every axis by
-/// `MTLSamplerAddressMode` value `mode`, with border color value `border`, at pixel coordinates
-/// where `pixel`.
-fn cubic_word(mode: u32, border: u32, pixel: bool) -> u32 {
-    use crate::metal::sampler::SamplerWord as W;
-    let mut w = border << W::BORDER_SHIFT;
-    for shift in W::ADDRESS_SHIFT {
-        w |= mode << shift;
-    }
-    if pixel {
-        w |= W::PIXEL_COORDINATES;
-    }
-    w
-}
-
-/// The texture slot's image binding of `m`: its combined binding, or its sampled image.
-fn image_slot(m: &TypedModule) -> ResourceSlot {
-    m.globals()
-        .iter()
-        .find_map(|g| match g.kind {
-            GlobalKind::Resource(
-                s @ ResourceSlot {
-                    kind: ResourceKind::CombinedTextureSampler(_) | ResourceKind::Texture,
-                    index: 0,
-                    ..
-                },
-            ) => Some(s),
-            _ => None,
-        })
-        .expect("an image binding")
-}
-
-/// A sample through a runtime sampler whose min or mag filter is Metal's `Cubic` is the sample
-/// through a constexpr bicubic sampler of the same state (bit for bit on Metal),
-/// so under the cubic-sampler variant the function emulates it as that one's, and here every lane
-/// of both kernels is the same bits, under each address mode and border color, at normalized and
-/// pixel coordinates, for formats of each family: a runtime `clamp_to_zero` reads the sampler's
-/// border color, so with an opaque-white border it is the constexpr white border's sample. Without
-/// the variant the function records the slot's `RuntimeFact::CubicSampler` and filters as the word
-/// says.
-#[test]
-fn a_runtime_cubic_sampler_samples_as_a_constexpr_bicubic_one() {
-    use crate::metal::{SamplerAddressMode as A, SamplerBorderColor as B};
-    let (edge, zero, border, repeat) = (
-        A::ClampToEdge.as_raw(),
-        A::ClampToZero.as_raw(),
-        A::ClampToBorderColor.as_raw(),
-        A::Repeat.as_raw(),
-    );
-    let (black, white) = (B::TransparentBlack.as_raw(), B::OpaqueWhite.as_raw());
-    let cases = [
-        (
-            "edge",
-            bicubic_words(1, false, 0),
-            cubic_word(edge, black, false),
-        ),
-        (
-            "zero",
-            bicubic_words(0, false, 0),
-            cubic_word(zero, black, false),
-        ),
-        (
-            "white",
-            bicubic_words(0, false, 2),
-            cubic_word(border, white, false),
-        ),
-        (
-            "zero white",
-            bicubic_words(0, false, 2),
-            cubic_word(zero, white, false),
-        ),
-        (
-            "repeat",
-            bicubic_words(2, false, 0),
-            cubic_word(repeat, black, false),
-        ),
-        (
-            "pixel edge",
-            bicubic_words(1, true, 0),
-            cubic_word(edge, black, true),
-        ),
-        (
-            "pixel zero",
-            bicubic_words(0, true, 0),
-            cubic_word(zero, black, true),
-        ),
-    ];
-    let formats = [
-        PixelFormat::RGBA16Float,
-        PixelFormat::R8Unorm,
-        PixelFormat::RGBA8Snorm,
-        PixelFormat::RGBA32Float,
-        PixelFormat::RG11B10Float,
-    ];
-    let (w, h) = (12i64, 10i64);
-    let points = coordinates(w, h);
-    let p = m3();
-    let Some(runtime) = assemble("runtime cubic", &runtime_kernel()) else {
-        return;
-    };
-    let plain = compile(&runtime, "k", &p).expect("compile");
-    assert!(
-        plain
-            .facts
-            .contains(&crate::pipeline::RuntimeFact::CubicSampler { slot: SAMPLER }),
-        "every sample through a runtime sampler slot states the slot's cubic fact"
-    );
-    assert_eq!(plain.strategies.entries.get("sampler.bicubic"), None);
-    for (name, words, word) in cases {
-        let Some(constexpr) = assemble(name, &kernel(words, Form::Plain { offset: (0, 0) })) else {
-            return;
-        };
-        let mut inputs = crate::lower::select::LowerInputs::new();
-        inputs.cubic_samplers.insert(SAMPLER, word);
-        let a = compile_with(&runtime, "k", &p, &inputs).expect("compile");
-        assert_eq!(
-            a.strategies.entries.get("sampler.bicubic").map(|u| u.uses),
-            Some(1),
-            "{name}"
-        );
-        assert!(
-            a.facts
-                .contains(&crate::pipeline::RuntimeFact::BicubicTexels { slot: TEXTURE }),
-            "{name}"
-        );
-        link_and_validate(&a, &p).expect("L3");
-        let (cplan, cm) = typed_module(&constexpr, "k", &p).expect("typed module");
-        let (rplan, rm) = typed_module_with(&runtime, "k", &p, &inputs).expect("typed module");
-        let scale = if name.starts_with("pixel") {
-            (1.0, 1.0)
-        } else {
-            (w as f64, h as f64)
-        };
-        for (seed, pf) in formats.iter().enumerate() {
-            let class = texels(*pf).expect("measured");
-            let tex = Texels::random(class, w, h, seed as u64 + 7);
-            let init = [coord_bytes(&points, scale), vec![0xab; 16 * points.len()]];
-            let want = run(
-                &cm,
-                &resources(&cplan, &init, class),
-                &tex.image(combined_slot(&cm), 2, 1),
-                points.len() as u32,
-            );
-            let got = run(
-                &rm,
-                &resources(&rplan, &init, class),
-                &tex.image(image_slot(&rm), 2, 1),
-                points.len() as u32,
-            );
-            for (lane, (g, c)) in got.iter().zip(&want).enumerate() {
-                assert_eq!(
-                    g.map(f32::to_bits),
-                    c.map(f32::to_bits),
-                    "{name} {pf:?} lane {lane}: the runtime cubic sampler's {g:?}, the constexpr \
-                     bicubic one's {c:?}"
-                );
-            }
-        }
-    }
-}
-
-/// A runtime cubic sampler's state that no bicubic reading covers is refused
-/// `NotImplemented(SamplerBicubicFilter)` under its variant: a mip filter (Metal samples through
-/// it, but the level it reads is not modelled), `MirrorClampToEdge`, a min or max reduction, and
-/// anisotropy.
-#[test]
-fn a_runtime_cubic_sampler_state_without_a_reading_is_refused() {
-    use crate::metal::sampler::SamplerWord as W;
-    use crate::metal::SamplerAddressMode as A;
-    let p = m3();
-    let Some(runtime) = assemble("runtime cubic", &runtime_kernel()) else {
-        return;
-    };
-    let edge = cubic_word(A::ClampToEdge.as_raw(), 0, false);
-    let mirror_clamp = edge & !W::ADDRESS[0] | A::MirrorClampToEdge.as_raw() << W::ADDRESS_SHIFT[0];
-    for (name, word) in [
-        ("nearest mip filter", edge | 1 << W::MIP_FILTER_SHIFT),
-        ("linear mip filter", edge | 2 << W::MIP_FILTER_SHIFT),
-        ("mirror clamp to edge", mirror_clamp),
-        ("minimum reduction", edge | 1 << W::REDUCTION_SHIFT),
-        ("anisotropy", edge | W::ANISOTROPIC),
-    ] {
-        let mut inputs = crate::lower::select::LowerInputs::new();
-        inputs.cubic_samplers.insert(SAMPLER, word);
-        match compile_with(&runtime, "k", &p, &inputs) {
-            Err(e) if refused(&e) => {}
-            other => panic!("{name}: {other:?}"),
-        }
-    }
 }

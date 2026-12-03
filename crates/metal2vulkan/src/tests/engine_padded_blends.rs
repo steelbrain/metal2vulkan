@@ -14,11 +14,11 @@
 use std::path::Path;
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription, DevicePolicy, DeviceProfile};
+use crate::device::{Device, DeviceDescription, DeviceProfile};
 use crate::error::{DescriptorError, Error, Feature, MetalAnswer, Needs};
 use crate::library::Library;
 use crate::metal::{BlendFactor, ColorWriteMask, PixelFormat};
-use crate::pipeline::artifact::{PrecisionNote, RenderPipeline};
+use crate::pipeline::artifact::RenderPipeline;
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
@@ -115,7 +115,7 @@ fn device(stem: &str) -> Device {
         .join(format!("{stem}.json"));
     let text = std::fs::read_to_string(path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 /// Whether `e` is a refusal the device's lack of a capability makes, whatever the blend.
@@ -248,79 +248,4 @@ fn a_blend_into_a_bfloat_attachment_is_metals_pipeline_error() {
         }
     }
     assert!(refused > 0 && unblended > 0, "{refused} {unblended}");
-}
-
-/// A fetch of a padded 10-bit attachment reads the tile value of its codes
-/// (`extended_range::tile_value`), as Metal's fetch does: each loaded code's value rounded to
-/// `half`, a `float4` input's too (the M3 Max under macOS 27.0.1, `probes/padded_fetch.m` of the
-/// conformance crate). `pfx_fetch`'s `float4` and `half4` reads of color 0 (mask none), stored into
-/// an `RGBA32Float` color 1, make the whole pipeline on every committed profile, color 0 an
-/// attachment of the raw format read as an unsigned input attachment, ordered between draws alone,
-/// its fragment stage noting `UnorderedFetchWithinDraw`. The negative control: a fetch of a
-/// bfloat attachment, whose read Metal answers unmeasured, stays `NotImplemented(Format)` on every
-/// profile.
-#[test]
-fn a_fetch_of_a_padded_attachment_reads_the_tile_value_of_its_codes() {
-    use crate::metal::format::ExtendedRange;
-    let Some(bc) = assembled("pfx_fetch") else {
-        return;
-    };
-    let made = |dev: &Device, fragment: &str, pf: PixelFormat| {
-        let function = |name: &str| {
-            FunctionDescriptor::new(
-                Library::from_air(&bc)
-                    .expect("library")
-                    .function(name)
-                    .expect("function"),
-            )
-        };
-        let mut d =
-            RenderPipelineDescriptor::new(StageSource::Function(function("pfx_fetch_vertex")));
-        d.fragment = Some(StageSource::Function(function(fragment)));
-        let mut read = ColorAttachmentDescriptor::new(pf);
-        read.write_mask = ColorWriteMask::NONE;
-        d.color_attachments[0] = Some(read);
-        d.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
-        dev.compile_render_pipeline(&d, &Budget::standard())
-    };
-    let (mut read_padded, mut bfloat) = (0, 0);
-    for (stem, _) in committed_profiles().expect("profiles") {
-        let dev = device(&stem);
-        for fragment in ["pfx_fetch_read", "pfx_fetch_read_half"] {
-            for pf in PADDED {
-                let what = format!("{stem} {pf:?} {fragment}");
-                let raw = ExtendedRange::of(pf).expect("padded").raw_format();
-                // Input attachments ordered between draws alone, noted.
-                let a = made(&dev, fragment, pf).unwrap_or_else(|e| panic!("{what}: {e}"));
-                let state0 = a.graphics.color_attachments[0].expect("color 0");
-                assert_eq!(state0.format, raw, "{what}");
-                let read: Vec<u32> = a
-                    .graphics
-                    .input_attachments
-                    .iter()
-                    .map(|i| i.color_index)
-                    .collect();
-                assert_eq!(read, [0], "{what}");
-                let noted = (a.stages.iter()).any(|s| {
-                    (s.precision_notes).contains(&PrecisionNote::UnorderedFetchWithinDraw)
-                });
-                assert!(noted, "{what}");
-                read_padded += 1;
-            }
-            for pf in BFLOAT {
-                let what = format!("{stem} {pf:?} {fragment}");
-                match made(&dev, fragment, pf).map(drop) {
-                    Err(Error::Unsupported(u))
-                        if u.feature == Feature::Format && u.needs == Needs::NotImplemented =>
-                    {
-                        bfloat += 1
-                    }
-                    Err(e) if device_gap(&e) => eprintln!("{what}: {e}"),
-                    other => panic!("{what}: {other:?}"),
-                }
-            }
-        }
-    }
-    assert!(read_padded > 0, "no padded fetch was made");
-    assert!(bfloat > 0, "no bfloat fetch was refused");
 }

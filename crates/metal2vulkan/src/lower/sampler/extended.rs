@@ -16,8 +16,8 @@
 //! `k / 256` ([`filtered`]), a `half` result the device's narrowing of the `f32` value. Metal sums
 //! the taps' codes exactly on the format's grid (each term of the 2D product weights truncated onto
 //! `2^-7` of a color lane's steps and `2^-4` of alpha's, the step rounded half up, divided by the
-//! grid exactly; every lane of 4,096 random 2D footprints per format and result type read so), which
-//! the device's arithmetic does not reproduce: the sample records
+//! grid exactly; every lane of 4,096 random 2D footprints per format and result type read so),
+//! which the device's arithmetic does not reproduce: the sample records
 //! `PrecisionNote::BicubicFilterArithmetic`, the emulated filters' note.
 //!
 //! **The two-plane formats** (an Apple M4 on macOS 27.0.1: every lane of 4,096
@@ -26,15 +26,15 @@
 //! sample's `half` rounded with ties away from zero, as the decode rounds it) and filters as the
 //! other lanes do, where Metal filters it as an 8-bit unorm code on `1/(16 · 255)`.
 //!
-//! **A runtime sampler** reads its slot's `SamplerState` word: the sample is linear where the word
-//! states linear minification and magnification, else nearest; the taps follow the word's address
-//! modes, border color, and coordinates, and its level the word's mip filter (below). No check
-//! refuses a bound word that states anything else but a cubic filter (below): mixed filters sample
-//! as nearest, where Metal's sample is not measured. That is an open gap, which no consumer meets
-//! while the runtime makes no texture of these formats.
+//! **A runtime sampler** reads its pushed resource ID's word (`PushField::SlotGuestBase`): the
+//! sample is linear where the word states linear minification and magnification, else nearest; the
+//! taps follow the word's address modes, border color, and coordinates, and its level the word's
+//! mip filter (below). No check refuses a bound word that states anything else but a cubic filter
+//! (below): mixed filters sample as nearest, where Metal's sample is not measured. That is an open
+//! gap, which no consumer meets while the runtime makes no texture of these formats.
 //!
-//! **Levels and layers.** A sample reads the level Metal's rule reads (`level`, the rule measured on
-//! the other formats: the level rounded to `half`, clamped into the sampler's clamp and the
+//! **Levels and layers.** A sample reads the level Metal's rule reads (`level`, the rule measured
+//! on the other formats: the level rounded to `half`, clamped into the sampler's clamp and the
 //! texture's levels): level 0 without a mip filter, the level `L + 1` past half a level under a
 //! nearest one, and under a linear one levels `L` and `L + 1` of the level clamped in `f32`,
 //! blended by the device's `FMix` at its `f32` fraction where the second weighs anything, else
@@ -50,13 +50,13 @@
 //! The level is the explicit level or a kernel's bias (level 0 without either); a fragment
 //! function's implicit level, shifted by its bias, and explicit gradients take Vulkan's level of
 //! detail, which the shader computes (`log2` of the longer of the coordinate's gradients in texels
-//! of the base level, on each plane axis), as Metal's level from derivatives is not measured: the sample records
-//! `PrecisionNote::DeviceSampleLevel` (through a runtime sampler where its word states a mip
-//! filter). A constexpr sampler's clamp bounds are its `half`s; a runtime sampler's are its `f32`s,
-//! which its word states for a nearest mip filter (the levels a nearest mip filter reads at them)
-//! and its slot's `SamplerMinLevel` specialization for a linear one (the minimum on the grid); a
-//! linear one's maximum is not read (the runtime sampler's open gap above). A linear mip filter is
-//! built for the `BGR10_XR` and `BGRA10_XR` forms, the padded forms and their twins
+//! of the base level, on each plane axis), as Metal's level from derivatives is not measured: the
+//! sample records `PrecisionNote::DeviceSampleLevel` (through a runtime sampler where its word
+//! states a mip filter). A constexpr sampler's clamp bounds are its `half`s; a runtime sampler's
+//! are its `f32`s, which its word states for a nearest mip filter (the levels a nearest mip filter
+//! reads at them) and its slot's `SamplerMinLevel` specialization for a linear one (the minimum on
+//! the grid); a linear one's maximum is not read (the runtime sampler's open gap above). A linear
+//! mip filter is built for the `BGR10_XR` and `BGRA10_XR` forms, the padded forms and their twins
 //! (`ExtendedRange::blends_levels`, below); a bfloat form's is its nearest one, as Metal's; a
 //! two-plane form's and `RGB10A2Unorm_sRGB`'s (not measured) are refused through a constexpr
 //! sampler and read the level a nearest mip filter reads through a runtime one (the same open
@@ -84,11 +84,11 @@
 //! (`PrecisionNote::BicubicFilterArithmetic`). The level follows the 2D rules under a nearest
 //! mip filter. Under a linear one the sample blends its two levels' 3D filters as a 2D sample
 //! blends its levels' (the device's `FMix` at the clamped level's `f32` fraction), through a
-//! constexpr sampler and through a runtime one whose word states the filter. Metal's blend of a 3D texture's
-//! two levels fits no rule tried (the XR mip probe: the closest, 284 of 8,192 samples apart; the
-//! conformance crate's probe `extended_linear_mip_blends`: Metal's two levels' samples blended so
-//! lie within 0.033 of its 3D sample, and within 0.031 of its 2D one), so the blend records
-//! `PrecisionNote::BicubicFilterArithmetic`, as every level blend does. Another
+//! constexpr sampler and through a runtime one whose word states the filter. Metal's blend of a 3D
+//! texture's two levels fits no rule tried (the XR mip probe: the closest, 284 of 8,192 samples
+//! apart; the conformance crate's probe `extended_linear_mip_blends`: Metal's two levels' samples
+//! blended so lie within 0.033 of its 3D sample, and within 0.031 of its 2D one), so the blend
+//! records `PrecisionNote::BicubicFilterArithmetic`, as every level blend does. Another
 //! form's 3D sample (not measured) and a 3D bicubic sample are refused.
 //!
 //! **Bicubic samples** (an Apple M3 Max on macOS 26.7, the owned fixture `xr_bicubic`: random codes
@@ -114,15 +114,8 @@
 //! refused.
 //!
 //! The bicubic paragraph above is Metal's reading on these formats, except inferences, each the
-//! other formats' bicubic reading (`bicubic`; for a runtime sampler) carried to
-//! these formats' decoded taps, which no reading of them covers:
-//! - a runtime `Cubic` sampler whose other filter is not `Cubic` (the readings' runtime sampler
-//!   had both filters `Cubic`): the other formats' runtime sampler answers as both filters bicubic
-//!   whatever its other filter;
-//! - a runtime sampler under another address mode than clamp to edge, a border color, or pixel
-//!   coordinates (the readings' runtime sampler clamped to the edge at normalized coordinates):
-//!   the constexpr samplers of those states were read on these formats, and the other formats'
-//!   runtime sampler answers as the constexpr sampler of its state;
+//! other formats' bicubic reading (`bicubic`) carried to these formats' decoded taps, which no
+//! reading of them covers:
 //! - a `half` result under another address mode than clamp to edge (the readings' `half` results
 //!   were all under clamp to edge, constexpr and runtime): rounded as under clamp to edge;
 //! - a sample at an explicit level, with a bias or with gradients, and a fragment function's
@@ -183,7 +176,7 @@ use crate::spirv::builder::constructs::{ArmEnd, ArmFn, Merged};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, FuncId, TypeId, Value as SValue};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, ConvOp, GlslOp, ImageQuery};
+use crate::spirv::ir::{BinOp, Constant, ConvOp, GlslOp, ImageQuery};
 
 use super::bicubic::{
     footprint_of_image, missing_routine, scalar, value, Addressing, Bicubic, Bits, Footprint, Tap,
@@ -246,8 +239,9 @@ pub enum State {
         /// Pixel coordinates: the plane coordinate is already in texels.
         pixel: bool,
     },
-    /// The runtime sampler in slot `sampler`: its `SamplerState` specialization's word states
-    /// the filter, the address modes, the border color, and the coordinates.
+    /// The runtime sampler in slot `sampler`: the word of its pushed resource ID
+    /// (`PushField::SlotGuestBase`) states the filter, the address modes, the border color, and the
+    /// coordinates.
     Slot { sampler: u32 },
 }
 
@@ -498,29 +492,12 @@ const BLEND_WORDS: u32 = 24;
 pub(super) struct Texture {
     pub img: SValue,
     pub image: CombinedImage,
-    pub decode: Decode,
+    pub form: ExtendedRange,
     pub flags: SValue,
     pub swizzle: Option<SValue>,
     /// The slot's `SpecKey::OffsetBaseAxes` tests, by which a texel offset is placed
     /// (`position::offset_dropped`), where the sample reads them ([`Sample::offset_base`]).
     pub parent: Option<crate::lower::texture::OffsetBase>,
-}
-
-/// How a sample's raw texels decode: by one form, a slot's variant's; or by the form a heap handle's class index names (`sampler::heap_raw`), through the
-/// heap's decode routine of each result type (`texture::heap_raw::define`).
-#[derive(Clone, Copy)]
-pub(super) enum Decode {
-    Form {
-        form: ExtendedRange,
-    },
-    Heap {
-        /// The form's index in `ExtendedRange::HEAP_READ` (a `u32`).
-        form: SValue,
-        /// Whether it is a bfloat form (a `bool`).
-        bfloat: SValue,
-        /// The routine of a `float` result, and of a `half` one where the access rounds to it.
-        routines: (FuncId, Option<FuncId>),
-    },
 }
 
 /// Where a sample reads: its plane coordinate (two floats), a 2D array's layer (an integer), the
@@ -699,7 +676,7 @@ fn sampled(
             arrayed: r.layer,
             texel: decl.texel,
         },
-        decode: Decode::Form { form: r.form },
+        form: r.form,
         flags: value(fb, flags)?,
         swizzle,
         parent,
@@ -1117,7 +1094,7 @@ fn block_taps(
         base: TapBase::Quantized,
         level: at.level,
     };
-    let fp = footprint_of(fb, t, at, tex, Bits::Value(tex.flags), &taps)?;
+    let fp = footprint_of(fb, t, at, tex, Bits(tex.flags), &taps)?;
     let [(kx, xs), (ky, ys), (kz, zs)] = &fp.axes[..] else {
         return Err(cx.fail("an extended-range 3D linear sample without three plane axes"));
     };
@@ -1128,7 +1105,7 @@ fn block_taps(
     for z in [z0, z1] {
         for y in [y0, y1] {
             for x in [x0, x1] {
-                out.push(texel(cx, fb, &fp, tex, &[x, y, z], false)?);
+                out.push(texel(fb, &fp, tex, &[x, y, z], false)?);
             }
         }
     }
@@ -1161,7 +1138,7 @@ fn quad_taps(
         base: TapBase::Quantized,
         level: at.level,
     };
-    let fp = footprint_of(fb, t, at, tex, Bits::Value(tex.flags), &taps)?;
+    let fp = footprint_of(fb, t, at, tex, Bits(tex.flags), &taps)?;
     let [(kx, xs), (ky, ys)] = &fp.axes[..] else {
         return Err(cx.fail("an extended-range linear sample without two plane axes"));
     };
@@ -1171,7 +1148,7 @@ fn quad_taps(
     let (kx, ky) = (*kx, *ky);
     let mut out = Vec::with_capacity(6);
     for site in [[x0, y0], [x1, y0], [x0, y1], [x1, y1]] {
-        out.push(texel(cx, fb, &fp, tex, &site, false)?);
+        out.push(texel(fb, &fp, tex, &site, false)?);
     }
     out.push(super::linear::merged(fb, t, kx, [x0, x1])?);
     out.push(super::linear::merged(fb, t, ky, [y0, y1])?);
@@ -1204,7 +1181,7 @@ fn bicubic(
 ) -> BResult<SValue> {
     let span = cubic.span();
     let taps = cubic.taps(span);
-    let bits = Bits::Value(tex.flags);
+    let bits = Bits(tex.flags);
     let fp = footprint_of(fb, t, at, tex, bits, &taps)?;
     let zero = fb.u32_const(0)?;
     let zero = value(fb, zero)?;
@@ -1263,7 +1240,7 @@ pub(super) fn nearest(
         base: TapBase::Floor,
         level: at.level,
     };
-    let fp = footprint_of(fb, t, at, tex, Bits::Value(tex.flags), &taps)?;
+    let fp = footprint_of(fb, t, at, tex, Bits(tex.flags), &taps)?;
     // Each plane axis's one tap (a 3D texture's three).
     let mut site = Vec::with_capacity(fp.axes.len());
     for (_, taps) in &fp.axes {
@@ -1274,23 +1251,13 @@ pub(super) fn nearest(
     }
     // A bfloat form's `half` result is its `float` result's toward zero, border texels included,
     // where its reads and gathers round to nearest even.
-    match (at.half, tex.decode) {
-        (false, _) => texel(cx, fb, &fp, tex, &site, false),
-        (true, Decode::Form { form, .. }) if form.bfloat() => {
-            let v = texel(cx, fb, &fp, tex, &site, false)?;
+    match at.half {
+        false => texel(fb, &fp, tex, &site, false),
+        true if tex.form.bfloat() => {
+            let v = texel(fb, &fp, tex, &site, false)?;
             crate::lower::arith::extended_range::bfloat_sample_half(fb, v)
         }
-        (true, Decode::Form { .. }) => texel(cx, fb, &fp, tex, &site, true),
-        // A heap handle's form: both roundings of the one raw texel, chosen by the form.
-        (true, Decode::Heap { bfloat, .. }) => {
-            let (raw, inside) = tap(fb, &fp, tex, &site)?;
-            let v = decoded(cx, fb, tex, raw, false)?;
-            let v = fp.border(fb, v, inside)?;
-            let toward = crate::lower::arith::extended_range::bfloat_sample_half(fb, v)?;
-            let rounded = decoded(cx, fb, tex, raw, true)?;
-            let rounded = fp.border(fb, rounded, inside)?;
-            fb.select(bfloat, toward, rounded)
-        }
+        true => texel(fb, &fp, tex, &site, true),
     }
 }
 
@@ -1315,7 +1282,7 @@ pub(super) fn gathered(
         base: TapBase::Quantized,
         level: at.level,
     };
-    let fp = footprint_of(fb, t, at, tex, Bits::Value(tex.flags), &taps)?;
+    let fp = footprint_of(fb, t, at, tex, Bits(tex.flags), &taps)?;
     let [(_, xs), (_, ys)] = &fp.axes[..] else {
         return Err(cx.fail("an extended-range gather without two plane axes"));
     };
@@ -1324,7 +1291,7 @@ pub(super) fn gathered(
     };
     let mut lanes = Vec::with_capacity(4);
     for site in [[x0, y1], [x1, y1], [x1, y0], [x0, y0]] {
-        let v = texel(cx, fb, &fp, tex, &site, at.half)?;
+        let v = texel(fb, &fp, tex, &site, at.half)?;
         let v = swizzled(fb, tex, v)?;
         lanes.push(fb.composite_extract(v, &[component])?);
     }
@@ -1335,7 +1302,6 @@ pub(super) fn gathered(
 /// (`extended_range::decode`, rounded to `half` when `half`), or the border texel where the tap
 /// lies outside a border axis.
 pub(super) fn texel(
-    cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     fp: &Footprint,
     tex: &Texture,
@@ -1343,7 +1309,7 @@ pub(super) fn texel(
     half: bool,
 ) -> BResult<SValue> {
     let (raw, inside) = tap(fb, fp, tex, site)?;
-    let v = decoded(cx, fb, tex, raw, half)?;
+    let v = crate::lower::arith::extended_range::decode(fb, tex.form, raw, half)?;
     fp.border(fb, v, inside)
 }
 
@@ -1357,35 +1323,6 @@ fn tap(
 ) -> BResult<(SValue, Option<SValue>)> {
     let (at, inside) = fp.site(fb, site)?;
     Ok((fp.read(fb, tex.img, at)?, inside))
-}
-
-/// Raw texel `raw` decoded by `tex`'s form (`extended_range::decode`, rounded to `half` when
-/// `half`), or by the form its heap handle names, through the heap's routine.
-fn decoded(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    tex: &Texture,
-    raw: SValue,
-    half: bool,
-) -> BResult<SValue> {
-    match tex.decode {
-        Decode::Form { form } => crate::lower::arith::extended_range::decode(fb, form, raw, half),
-        Decode::Heap { form, routines, .. } => {
-            let routine = match (half, routines) {
-                (false, (f, _)) => f,
-                (true, (_, Some(h))) => h,
-                (true, (_, None)) => return Err(cx.fail("a raw heap sample without its routine")),
-            };
-            let bool_ = fb.module().ty(crate::spirv::ir::Type::Bool)?;
-            let inside = fb.module().constant(Constant::Scalar {
-                ty: bool_,
-                bits: ConstBits(1),
-            })?;
-            let inside = fb.module().const_value(inside)?;
-            fb.call(routine, &[raw, form, inside])?
-                .ok_or_else(missing_routine)
-        }
-    }
 }
 
 /// The bits of `form` the exact routine and the border texel read: `EXACT` and `EXTENDED` (a
@@ -1464,7 +1401,7 @@ mod tests {
         // `RGB10A2Unorm_sRGB` has four channels, and its own packed field.
         assert_eq!(border(ExtendedRange::Rgb10A2Srgb), four);
         let field = flags(ExtendedRange::Rgb10A2Srgb)
-            & crate::metal::texel_format::TexelFormat::PACKED_MASK;
+            & 0xF << crate::metal::texel_format::TexelFormat::PACKED;
         assert_eq!(
             field,
             crate::metal::texel_format::PackedTexels::Rgb10A2Srgb

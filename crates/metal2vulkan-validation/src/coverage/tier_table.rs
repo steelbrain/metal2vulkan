@@ -11,7 +11,7 @@ use crate::check::loop_free::DecodedModule;
 use crate::engine::{bounded_detail, Outcome};
 use crate::executor_contract::out_of_bounds::{self, Mechanism};
 use crate::literal::LiteralResources;
-use metal2vulkan::device::{Device, DevicePolicy, DeviceProfile};
+use metal2vulkan::device::{Device, DeviceProfile};
 use metal2vulkan::error::Error;
 use metal2vulkan::library::FunctionConstantValues;
 use metal2vulkan::pipeline::{EntryDescriptor, EntryRef, LoweringInputs};
@@ -65,7 +65,7 @@ pub fn committed_profiles() -> Result<Vec<CommittedProfile>, String> {
     for stem in crate::engine::committed_profiles()? {
         let description = crate::engine::load_description(&stem)?;
         let derive = |description: DeviceDescription| {
-            Device::from_queries(description, DevicePolicy::RESIDENT_TABLES)
+            Device::from_queries(description)
                 .map(|device| device.profile().clone())
                 .map_err(|error| format!("{stem}: {error}"))
         };
@@ -105,10 +105,9 @@ fn is_typed_refusal(outcome: &Outcome) -> bool {
 }
 
 /// What a module compiles with: the function constants, and the vertex descriptor a vertex
-/// case's executors draw it with. A vertex function's fetch projection is one of
-/// its lowering inputs, decided by the descriptor and the profile (on a leg without buffer
-/// robustness every attribute is pulled from a checked storage buffer, so the module declares
-/// one), so a case's row compile takes the descriptor its executed module compiled under.
+/// case's executors draw it with. A vertex function's fetch projection is one of its lowering
+/// inputs, decided by the descriptor and the profile, so a case's row compile takes the
+/// descriptor its executed module compiled under.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CaseInputs {
     pub constants: FunctionConstantValues,
@@ -261,10 +260,6 @@ pub fn compile_module(
         stage: function.stage(),
         slots: function.slots(),
         attributes: &attributes,
-        resident_roots: function.reads_resident_roots(),
-        handle_table: function.resolves_handles(),
-        // Every committed profile's device takes the resident-table domains (`committed_profiles`).
-        policy: DevicePolicy::RESIDENT_TABLES,
         strategies: function.strategies(),
         robust_views: (function.requirements().features)
             .contains(&metal2vulkan::device::VkFeature::PipelineRobustness),

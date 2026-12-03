@@ -30,13 +30,12 @@
 //! a texture buffer of a word layout carries its fields in its word's border texels, so a slot's
 //! read through a sampler of its own view takes its format's from its code too. A read that
 //! observes its residency is the words' too, its status 0, Metal's for a texture that is not
-//! sparse, as a texture buffer never is. A read or write in another numeric class than the bound
-//! texture's (`LoweringInputs::cross_class`), a read of an sRGB texture's codes and a write of
-//! fewer than four lanes are not built for the words, and a texture buffer held as words has no
-//! own view to take them: on a profile that holds some format so, the compile refuses such an
-//! access (`Feature::Format`, not implemented). MSL reaches none of them: the AIR front end takes
-//! a colour texture's write of four lanes alone, an sRGB texture's codes are never a texture
-//! buffer's (`srgb_texels`), and the runtime asks no cross-class variant.
+//! sparse, as a texture buffer never is. A read of an sRGB texture's codes and a write of fewer
+//! than four lanes are not built for the words, and a texture buffer held as words has no own view
+//! to take them: on a profile that holds some format so, the compile refuses such an access
+//! (`Feature::Format`, not implemented). MSL reaches neither: the AIR front end takes a colour
+//! texture's write of four lanes alone, and an sRGB texture's codes are never a texture buffer's
+//! (`srgb_texels`).
 //!
 //! A read converts each channel as Metal reads it: a normalized code `c` of `n` bits to
 //! `c / (2^n - 1)` correctly rounded ([`unorm_values`]: the code's repeating binary expansion,
@@ -245,7 +244,7 @@ pub(super) fn wrap(
     class: Option<TexelClass>,
     s: TextureStrategy,
 ) -> Result<TextureStrategy, Error> {
-    if !crate::lower::access::identity(cx.profile) || dim != ImageDim::Buffer {
+    if dim != ImageDim::Buffer {
         return Ok(s);
     }
     let codes = texel_buffer_word_codes(cx.profile);
@@ -256,19 +255,14 @@ pub(super) fn wrap(
     let nonuniform = image.heap();
     let class = class.filter(|c| *c != TexelClass::Uint64);
     let routine = match (&s, class) {
-        (TextureStrategy::Read(r), Some(class)) => {
-            if r.declared.is_some() || r.raw {
-                return Err(not_built());
-            }
-            Some(Routine::Read {
-                class,
-                storage,
-                nonuniform,
-                coherent: r.coherent == Some(Coherence::Device),
-            })
-        }
+        (TextureStrategy::Read(r), Some(class)) => Some(Routine::Read {
+            class,
+            storage,
+            nonuniform,
+            coherent: r.coherent == Some(Coherence::Device),
+        }),
         (TextureStrategy::Write(w), Some(class)) => {
-            if w.cross.is_some() || w.texel.lanes != 4 {
+            if w.texel.lanes != 4 {
                 return Err(not_built());
             }
             Some(Routine::Write {
@@ -362,7 +356,6 @@ fn array_decl(storage: bool) -> ImageDecl {
         level_views: None,
         extended: None,
         x_channel: false,
-        parts: None,
     }
 }
 

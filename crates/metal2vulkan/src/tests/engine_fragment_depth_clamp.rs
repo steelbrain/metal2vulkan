@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::library::FunctionArtifact;
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::LoweringInputs;
@@ -88,7 +88,7 @@ fn a_positive_nan_depth_kills_on_every_profile() {
         "moltenvk-m3",
         "intel-irisxe-rplp-anv",
     ] {
-        let p = crate::pipeline::testing::profile(stem, DevicePolicy::RESIDENT_TABLES).expect(stem);
+        let p = crate::pipeline::testing::profile(stem).expect(stem);
         for (entry, expected) in [("rfb_depth", 1), ("rfb_full", 0), ("rfb_position", 0)] {
             let a = compile_with(&bc, entry, &p, &inputs)
                 .unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
@@ -98,76 +98,5 @@ fn a_positive_nan_depth_kills_on_every_profile() {
                 "{stem} {entry}"
             );
         }
-    }
-}
-
-/// `OpFOrdLessThan` and `OpFOrdGreaterThan`, the range's two clamps.
-const RANGE_COMPARES: [u32; 2] = [184, 186];
-
-/// Under `depth_clamp_range`, `rfb_depth` states the fact, reads the push field and clamps its
-/// depth to the range on every profile; the functions that write no depth are unchanged.
-#[test]
-fn a_depth_clamp_range_variant_clamps_the_depth_to_the_draws_range() {
-    use crate::pipeline::facts::RuntimeFact;
-    use crate::pipeline::interface::PushLoc;
-    use crate::pipeline::sym::PushField;
-    let Some(bc) = fixture() else {
-        return;
-    };
-    let plain = LoweringInputs::new();
-    let mut ranged = LoweringInputs::new();
-    ranged.depth_clamp_range = true;
-    for stem in [
-        "amd-780m-radv",
-        "lavapipe",
-        "nvidia-rtx50-linux",
-        "moltenvk-m3",
-        "intel-irisxe-rplp-anv",
-    ] {
-        let p = crate::pipeline::testing::profile(stem, DevicePolicy::RESIDENT_TABLES).expect(stem);
-        for entry in ["rfb_full", "rfb_position"] {
-            let with = compile_with(&bc, entry, &p, &ranged)
-                .unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
-            let without = compile_with(&bc, entry, &p, &plain)
-                .unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
-            assert!(
-                !with.facts.contains(&RuntimeFact::DepthClampRange),
-                "{stem} {entry}"
-            );
-            assert_eq!(
-                validate(&with, &p),
-                validate(&without, &p),
-                "{stem} {entry}"
-            );
-        }
-        let with =
-            compile_with(&bc, "rfb_depth", &p, &ranged).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        let without =
-            compile_with(&bc, "rfb_depth", &p, &plain).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        assert!(
-            with.facts.contains(&RuntimeFact::DepthClampRange),
-            "{stem}: {:?}",
-            with.facts
-        );
-        let field = with
-            .interface
-            .push
-            .fields
-            .iter()
-            .find(|f| f.field == PushField::DepthClampRange);
-        assert!(
-            field.is_some_and(|f| matches!(f.loc, PushLoc::Push { .. }) && f.size == 8),
-            "{stem}: {field:?}"
-        );
-        let (a, b) = (
-            opcodes(&validate(&with, &p)),
-            opcodes(&validate(&without, &p)),
-        );
-        for op in RANGE_COMPARES {
-            assert_eq!(count(&a, op), count(&b, op) + 1, "{stem}: opcode {op}");
-        }
-        // The `[0, 1]` selects run under the input.
-        assert!(count(&a, 169) >= 5, "{stem}: {} selects", count(&a, 169));
-        assert_eq!((kills(&a), kills(&b)), (1, 1), "{stem}: the kill");
     }
 }

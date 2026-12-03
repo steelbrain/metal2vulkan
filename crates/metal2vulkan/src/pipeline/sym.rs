@@ -167,47 +167,13 @@ impl HandleClass {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum SyntheticBinding {
-    /// Per-stage uniform buffer holding the push fields that did not fit the push window.
-    ArgumentTable,
-    /// The command buffer's `ExecutionStatus` buffer: the product's prepasses' status binding, and
-    /// a stage module's on a device that does not address buffers, a storage buffer the binder
-    /// writes as `WriteSource::ExecutionStatus`. A stage module of a device that addresses buffers
-    /// reaches the buffer by device address ([`PushField::ExecutionStatusAddress`]) instead.
-    ExecutionStatus,
-    /// The resident root table.
-    RootTable,
-    /// The handle table.
-    HandleTable,
-    /// The pipeline constant blob, a read-only storage buffer.
-    ConstantBlob,
-    /// The render encoder's tessellation factor buffer (`setTessellationFactorBuffer:offset:
-    /// instanceStride:`), a read-only storage buffer of a tessellation pipeline's synthesized
-    /// control stage, declared with the vertex stage's symbols.
-    TessellationFactors,
     /// The render pass's imageblock storage: a coherent `R32Uint` 2D-array storage image whose
     /// layer `w` holds word `w` of every pixel's imageblock cell, which a tile dispatch whose
     /// function's explicit imageblock stands alone stages its tile's cells from and back.
     Imageblock,
-    /// The sampler table: the handle table's layout over the argument buffers' samplers, whose
-    /// resource ids live apart from the textures' (the sampler half): 16-byte entries `{id low, id
-    /// high, element, word}` sorted by id after leading null entries, where `element` indexes the
-    /// set-1 sampler arrays and `word` is the sampler's
-    /// [`SamplerWord`](crate::metal::sampler::SamplerWord). A sampler handle the function loads is
-    /// the index of the entry its id finds (0 for an id the table lacks), and every use of it reads
-    /// that entry's element and word.
-    SamplerTable,
     /// The function-table directory: the handle table's layout over the visible-function tables
     /// the pipeline state made, whose resource ids live apart from textures' and samplers'.
     FunctionTableDirectory,
-    /// A patch draw's patch index buffer (`DrawCall::Patches::patch_index`), a read-only storage
-    /// buffer of a tessellation pipeline's synthesized control stage, declared with the vertex
-    /// stage's symbols: the `uint` at a patch's position in the draw is its patch index.
-    PatchIndices,
-    /// An indexed patch draw's control-point index buffer (`DrawCall::IndexedPatches`), a
-    /// read-only storage buffer of the control stage of a pipeline with a control-point index
-    /// type, declared with the vertex stage's symbols: the index at `patch · N + k` is control
-    /// point `k`'s element.
-    ControlPointIndices,
     /// The render pass's tile threadgroup memory: a storage buffer of words holding each tile's
     /// `SpecKey::TileThreadgroupLength` bytes, tile `(x, y)` at tile index
     /// `x + y · SpecKey::TileGridWidth`, which the pass keeps across its draws and tile
@@ -226,23 +192,8 @@ pub enum SyntheticBinding {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum ResourceKind {
     Buffer,
-    Texture,
-    Sampler,
     Heap(HandleClass),
     Synthetic(SyntheticBinding),
-    /// A framebuffer-fetch input for this color index.
-    InputAttachment(u32),
-    /// A combined image sampler: the texture slot `ResourceSlot::index` of the stage, sampled
-    /// through `CombinedSampler::sampler`. One binding per (texture, sampler, use), so each carries
-    /// exactly the `VkSampler` its use needs.
-    CombinedTextureSampler(CombinedSampler),
-    /// A separate sampler that samples set-1 heap images: one binding per (sampler, use) of the
-    /// stage, so each carries exactly the `VkSampler` its use needs. A constexpr sampler is the
-    /// binding's immutable sampler. `ResourceSlot::index` is the use
-    /// ([`ResourceSlot::heap_sampler`]): the kind carries only the sampler, so `ResourceKind`
-    /// stays the size of its one `CombinedSampler` variant (a second one would widen every
-    /// `ResourceSlot`, and the `BuildError` that names one, on every builder frame).
-    HeapSampler(SamplerRef),
     /// The acceleration structure bound at the stage's `[[buffer(n)]]` slot
     /// `ResourceSlot::index`, which holds structures of this level.
     AccelerationStructure(AccelerationStructureLevel),
@@ -254,28 +205,6 @@ pub enum ResourceKind {
     /// which a function answers the texture's residency where the device has no shader
     /// residency (`RuntimeFact::SparseTexture { tile_map: true, .. }`).
     TileMap,
-    /// The image half of a combined image sampler a stage takes apart: a texture slot of the stage
-    /// as a sampled image, sampled through the stage's [`ResourceKind::SeparateSampler`] of this
-    /// sampler and a use. One binding per (texture, sampler, use), as the combined binding it
-    /// stands for. `ResourceSlot::index` holds the use above the texture slot
-    /// ([`ResourceSlot::separate_texture`]): the kind carries only the sampler, as
-    /// [`ResourceKind::HeapSampler`]'s does, so `ResourceKind` keeps one `CombinedSampler` variant.
-    SeparateTexture(SamplerRef),
-    /// The sampler half of the combined image samplers a stage takes apart: one binding per
-    /// (sampler, use) of the stage, so each carries exactly the `VkSampler` its use needs. A
-    /// constexpr sampler is the binding's immutable sampler. `ResourceSlot::index` is the use
-    /// ([`ResourceSlot::separate_sampler`]), as a heap sampler's is.
-    SeparateSampler(SamplerRef),
-    /// The constexpr samplers one heap sampling chooses among by its sampler handle: an array of
-    /// one immutable sampler per candidate, each made for this use (with comparison or without,
-    /// of an integer texture or not), indexed by the handle's distance from the first
-    /// candidate's. `ResourceSlot::index` numbers the stage's arrays; the stage's interface lists
-    /// each one's samplers in element order (`StageInterface::sampler_arrays`), which link bakes
-    /// into the layout.
-    SamplerArray {
-        compare: bool,
-        integer: bool,
-    },
 }
 
 /// What a bound acceleration structure holds: the binder binds a top-level structure, so a
@@ -374,20 +303,6 @@ impl CombinedSampler {
             .with_unnormalized(index & 4 != 0)
     }
 
-    /// The use's rank in a separate texture symbol's index: texel coordinates, comparison, then
-    /// an integer texel, from the most significant bit down, so the ranks order as the uses'
-    /// fields do in `CombinedSampler`'s derived order.
-    fn use_rank(&self) -> u32 {
-        (u32::from(self.unnormalized) << 2)
-            | (u32::from(self.compare) << 1)
-            | u32::from(self.integer)
-    }
-
-    /// Sampler `sampler` with the use of rank `rank` ([`CombinedSampler::use_rank`]).
-    fn from_use_rank(sampler: SamplerRef, rank: u32) -> CombinedSampler {
-        CombinedSampler::new(sampler, rank & 2 != 0, rank & 1 != 0).with_unnormalized(rank & 4 != 0)
-    }
-
     /// The use the binder (and link, for a constexpr sampler) builds the `VkSampler` for.
     pub fn sampler_use(&self) -> crate::metal::sampler::SamplerUse {
         crate::metal::sampler::SamplerUse::new(self.compare, self.integer)
@@ -413,10 +328,6 @@ impl CombinedSampler {
     }
 }
 
-/// The low bits of a separate texture symbol's index that hold its texture slot; the use's rank is
-/// above them ([`ResourceSlot::separate_texture`]).
-pub(crate) const SEPARATE_TEXTURE_SLOT_BITS: u32 = 28;
-
 /// A descriptor binding symbol: link assigns its set and binding number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -424,104 +335,6 @@ pub struct ResourceSlot {
     pub stage: Stage,
     pub kind: ResourceKind,
     pub index: u32,
-}
-
-impl ResourceSlot {
-    /// The binding symbol of heap sampler `c` of `stage`: the sampler in the kind, its use in the
-    /// index ([`CombinedSampler::heap_index`]).
-    pub fn heap_sampler(stage: Stage, c: CombinedSampler) -> ResourceSlot {
-        ResourceSlot {
-            stage,
-            kind: ResourceKind::HeapSampler(c.sampler),
-            index: c.heap_index(),
-        }
-    }
-
-    /// The heap sampler a `HeapSampler` binding symbol names ([`ResourceSlot::heap_sampler`]).
-    pub fn heap_sampler_use(&self) -> Option<CombinedSampler> {
-        match self.kind {
-            ResourceKind::HeapSampler(sampler) => {
-                Some(CombinedSampler::from_heap_index(sampler, self.index))
-            }
-            _ => None,
-        }
-    }
-
-    /// The binding symbol of separate sampler `c` of `stage`: the sampler in the kind, its use in
-    /// the index ([`CombinedSampler::heap_index`]).
-    pub fn separate_sampler(stage: Stage, c: CombinedSampler) -> ResourceSlot {
-        ResourceSlot {
-            stage,
-            kind: ResourceKind::SeparateSampler(c.sampler),
-            index: c.heap_index(),
-        }
-    }
-
-    /// The separate sampler a `SeparateSampler` binding symbol names
-    /// ([`ResourceSlot::separate_sampler`]).
-    pub fn separate_sampler_use(&self) -> Option<CombinedSampler> {
-        match self.kind {
-            ResourceKind::SeparateSampler(sampler) => {
-                Some(CombinedSampler::from_heap_index(sampler, self.index))
-            }
-            _ => None,
-        }
-    }
-
-    /// The binding symbol of the separate texture of `stage` at texture slot `texture`, sampled
-    /// through `c`: the sampler in the kind, and in the index the use's rank above the slot's 28
-    /// bits. Its symbols order by sampler, use, and slot, as the `CombinedTextureSampler` symbols
-    /// they stand for do, so link numbers their bindings in the same order. `None` for a slot the
-    /// bits cannot hold: canonicalization refuses any texture slot past Metal's 128 entries
-    /// (`AbiError::SlotPastTable`), so lowering never asks for one.
-    pub fn separate_texture(
-        stage: Stage,
-        texture: u32,
-        c: CombinedSampler,
-    ) -> Option<ResourceSlot> {
-        (texture >> SEPARATE_TEXTURE_SLOT_BITS == 0).then(|| ResourceSlot {
-            stage,
-            kind: ResourceKind::SeparateTexture(c.sampler),
-            index: (c.use_rank() << SEPARATE_TEXTURE_SLOT_BITS) | texture,
-        })
-    }
-
-    /// The texture slot and the sampler and use of a `SeparateTexture` binding symbol
-    /// ([`ResourceSlot::separate_texture`]).
-    pub fn separate_texture_of(&self) -> Option<(u32, CombinedSampler)> {
-        match self.kind {
-            ResourceKind::SeparateTexture(sampler) => {
-                Some(ResourceSlot::separate_texture_parts(sampler, self.index))
-            }
-            _ => None,
-        }
-    }
-
-    /// The texture slot, and `sampler` with its use, that a `SeparateTexture(sampler)` symbol's
-    /// index `index` states ([`ResourceSlot::separate_texture`]).
-    pub(crate) fn separate_texture_parts(
-        sampler: SamplerRef,
-        index: u32,
-    ) -> (u32, CombinedSampler) {
-        (
-            index & ((1 << SEPARATE_TEXTURE_SLOT_BITS) - 1),
-            CombinedSampler::from_use_rank(sampler, index >> SEPARATE_TEXTURE_SLOT_BITS),
-        )
-    }
-
-    /// The binding symbol of a Metal argument slot.
-    pub fn metal(slot: SlotRef) -> ResourceSlot {
-        let kind = match slot.class {
-            SlotClass::Buffer => ResourceKind::Buffer,
-            SlotClass::Texture => ResourceKind::Texture,
-            SlotClass::Sampler => ResourceKind::Sampler,
-        };
-        ResourceSlot {
-            stage: slot.stage,
-            kind,
-            index: slot.index,
-        }
-    }
 }
 
 /// The AIR user key of a stage-interface element (`air.arg_name` / `user(...)` ABI metadata).
@@ -576,17 +389,9 @@ pub enum SpecKey {
     /// texel out of bounds, with the format's missing components at their defaults
     /// (`RuntimeFact::OutOfBoundsAlpha`).
     OutOfBoundsAlpha(SlotRef),
-    /// How Metal's bicubic filter treats the texels of the format bound at the texture slot
-    /// (`u32`, the bits of `metal::bicubic::BicubicTexels`).
-    BicubicTexels(SlotRef),
     /// Boolean: the texture bound to the slot is sparse (`MTLTexture.isSparse`, default false),
     /// so its accesses that observe residency take the sparse form (`RuntimeFact::SparseTexture`).
     SparseTexture(SlotRef),
-    /// The state of the runtime sampler bound to the slot (`u32`, default 0): its
-    /// [`SamplerWord`](crate::metal::sampler::SamplerWord) masked by `fields`, the word's bits
-    /// the function reads, so samplers that differ only in other fields share a pipeline. A slot
-    /// bound to no sampler takes 0.
-    SamplerState { slot: SlotRef, fields: u32 },
     /// The byte offset of a tile or fragment function's threadgroup argument `i` in its tile's
     /// threadgroup memory (`setThreadgroupMemoryLength:offset:atIndex:`, default 0).
     TgOffset(u32),
@@ -618,21 +423,6 @@ pub enum SpecKey {
     /// its descriptor (0 without a mip filter, else its `lodMinClamp` on Metal's grid). A slot
     /// bound to no sampler takes 0.
     SamplerMinLevel(SlotRef),
-    /// The lanes an access of the sparse texture bound to the slot reads as constants
-    /// (`u32`, default 0; `RuntimeFact::ConstantLanes`): bit `lane` (0 red to 3 alpha) where the
-    /// lane's source through the texture's swizzle (`MTLTexture.swizzle`) is a channel its pixel
-    /// format (`MTLTexture.pixelFormat`) lacks or a `Zero` or `One` swizzle, bit `4 + lane` where
-    /// that constant is 1. A slot bound to a texture that is not sparse (`MTLTexture.isSparse`),
-    /// or to none, takes 0.
-    ConstantLanes(SlotRef),
-    /// The class of the format of the texture bound to the slot (`u32`, as `TexelFormat` states
-    /// it: `metal::texel_format::texel_format`), read by a specialized note's test alone
-    /// ([`SpecTest`](crate::pipeline::SpecTest)): no stage declares it as a constant and no
-    /// pipeline's key carries it, so the bound format decides the note without a `VkPipeline` of
-    /// its own. The runtime reads it from the texture a draw or dispatch binds
-    /// (`StageModule::precision_notes_bound`'s `bound`); where the format is not known, such a
-    /// test holds.
-    BoundTexelFormat(SlotRef),
     /// The plane axes of the texture bound to the slot on which the base-level size Metal's
     /// texel-offset rule reads is not a power of two where the texture's own base level's is
     /// (`u32`, default 0): bit `a` (0 width, 1 height, 2 depth) for a view whose first level lies
@@ -655,43 +445,6 @@ pub enum SpecKey {
     /// device's sampler reads exactly the texel Metal's reads. A slot bound to a normalized sampler,
     /// or to none, takes false, so a normalized sampler's filter makes no pipeline of its own.
     NearestPixelSampler(SlotRef),
-    /// The word of the runtime sampler bound to the slot (`u32`: its whole
-    /// [`SamplerWord`](crate::metal::sampler::SamplerWord), its address modes as the bound
-    /// texture's map sends them), read by a specialized note's test alone
-    /// ([`SpecTest`](crate::pipeline::SpecTest)): no stage declares it as a constant and no
-    /// pipeline's key carries it, so the bound sampler decides the note without a `VkPipeline` of
-    /// its own. The consumer gives it, and the runtime reads such a
-    /// test at each draw or dispatch (`StageModule::precision_notes_bound`); where the sampler is
-    /// not known, such a test
-    /// holds. A slot bound to no sampler takes 0.
-    BoundSamplerWord(SlotRef),
-    /// Two bits: 1 where a texture the stage's handles can name is one a heap holds by its raw
-    /// texels alone (`lower::texture::heap_raw_form`: an unswizzled, not sparse texture of one sample
-    /// of a form of `ExtendedRange::HEAP_READ`, whose texels the function's `float` read, sample or
-    /// gather decodes by the device's arithmetic, `PrecisionNote::DevicePackConversion`), and 2
-    /// where one such is of a form whose linear sample the function filters by the device's
-    /// arithmetic (not a bfloat form, whose sample reads the nearest texel under either filter,
-    /// `PrecisionNote::BicubicFilterArithmetic`): of the heap members of the command reaching the
-    /// stage, a member it makes resident (`useResource:`) or binds at a texture slot of the
-    /// stage, given by the consumer. A
-    /// texture the command neither names nor makes resident, which a handle loaded from memory may
-    /// still reach and whose read Metal leaves undefined, is not counted. A stage whose `float`
-    /// read, sample, gather or query of a heap may meet such a texture declares it as a constant
-    /// (default 3), whose bit 1 gates the raw arms (`lower::texture::heap_raw_form`): where it is 0
-    /// they are dead code at pipeline creation, exactly, since no handle the command names then
-    /// carries a raw form's class. A pipeline's key carries it there, and a specialized note's test
-    /// reads it from the key; elsewhere such a test reads the plan's value, and where it is not
-    /// known such a test holds.
-    HeapRawTextures(Stage),
-    /// Four bits: the families of the float textures the stage's handles can name whose texel may
-    /// hold a NaN a `half` write stores (`lower::texture::half_write_nans`), each a bit of
-    /// `bind::heap::nan_family`: 1 a 16-bit float format, 2 a 32-bit float one, 4 a packed
-    /// small float one (`RG11B10Float`, `RGB9E5Float`), 8 a float format of none of those and
-    /// none whose texels hold no NaN (normalized, sRGB, extended-range); of the heap members of
-    /// the command reaching the stage, as for [`HeapRawTextures`](Self::HeapRawTextures), and
-    /// read by a specialized note's test alone ([`SpecTest`](crate::pipeline::SpecTest)), given
-    /// by a plan, as [`BoundSamplerWord`](Self::BoundSamplerWord) is.
-    HeapNanFamilies(Stage),
     /// Metal's border texels of the texture bound to the slot (`u32`, default a four-channel
     /// format's without a swizzle): bit `3c + b` is set where channel `c` (0 red to 3 alpha) of the
     /// texel a read through a sampler hands back at an index outside the level on a border axis
@@ -779,9 +532,6 @@ pub enum PushField {
     ArgumentTableAddress,
     /// Device address of the resident root table.
     RootTableAddress,
-    /// Device address of the `ExecutionStatus` buffer: a function that counts resident-set misses
-    /// has dynamic roots, so it reaches memory by device address already.
-    ExecutionStatusAddress,
     /// Device address (`u64`) of the first index a de-indexed draw reads
     /// (`LoweringInputs::primitive_id_indices`): the index buffer's address plus the draw's index
     /// buffer offset, a multiple of the index size; or of a private list form draw's list
@@ -907,13 +657,6 @@ pub enum PushField {
     /// The instance count (`u32`) of the instance acceleration structure bound at the buffer slot,
     /// 0 where none is bound (`RuntimeFact::AccelerationStructureInstanceCount`).
     InstanceCount(SlotRef),
-    /// Device address (`u64`) of an indirect command buffer's record storage (its header), which
-    /// the device replay's preprocess module reads (`bind::replay`). No translated function
-    /// reads it.
-    CommandRecordsAddress,
-    /// The whole indices (`u64`) from an indexed indirect draw's bound index offset to its index
-    /// buffer's end, which the index-clamp prepass reads. No translated function reads it.
-    IndexCapacity,
     /// The render encoder's viewport count (`u32`, `setViewports:count:`) for a vertex function
     /// that writes `[[viewport_array_index]]` (`RuntimeFact::ViewportCount`): it stores
     /// `ViewportIndex` as 0 for an index at or past it. 0 where the encoder never set its
@@ -958,20 +701,13 @@ pub enum PushField {
     /// `metal::format::integer_channels_word`, 0 where the binder binds a neutral): byte `c`
     /// holds `32 - bits` of channel `c` (red to alpha) of an integer format narrower than 32 bits,
     /// else 0, and an integer texel's write saturates each lane to that range in the image's
-    /// signedness, as Metal stores it (`RuntimeFact::StorageTextureIntegerChannels`, a slot whose
-    /// storage choice declares no format).
+    /// signedness, as Metal stores it (a slot whose storage choice declares no format).
     TextureIntegerChannels(SlotRef),
-    /// Under the identity domains, how Metal's bicubic filter treats the texels of the texture
-    /// bound to the slot (`u32`; `metal::format::bicubic_texels_word`, the bits the binder
-    /// specializes `SpecKey::BicubicTexels` to elsewhere, `metal::format::BICUBIC_TEXELS_UNBOUND`
-    /// where the slot is bound to nothing): a bicubic sample of the slot selects its filter, clamp
+    /// How Metal's bicubic filter treats the texels of the texture bound to the slot (`u32`;
+    /// `metal::format::bicubic_texels_word`, `metal::format::BICUBIC_TEXELS_UNBOUND` where the
+    /// slot is bound to nothing): a bicubic sample of the slot selects its filter, clamp
     /// and border texels on it at run time, so one module serves every bound format.
     BicubicTexels(SlotRef),
-    /// The render encoder's blend color (`setBlendColorRed:green:blue:alpha:`) for a fragment
-    /// function that computes a blend in the shader under a blend that reads it (an
-    /// extended-range attachment's, or a rotated one's): one `uvec4`
-    /// holding the four `f32`s' bits as the encoder set them.
-    HalfBlendColor,
     /// The render encoder's alpha test reference (`setAlphaTestReferenceValue:`) for a fragment
     /// function compiled under `LoweringInputs::alpha_test`: one `u32`, the reference's 8-bit
     /// unorm code as Metal's alpha test compares it (`bind::alpha_test_code` of the reference),
@@ -1062,79 +798,6 @@ pub enum Symbol {
 mod tests {
     use super::*;
 
-    /// A heap sampler's symbol round-trips its use, and `ResourceKind` stays the size of its
-    /// `CombinedSampler` variant, so heap samplers widen no `ResourceSlot`.
-    #[test]
-    fn heap_sampler_symbols_round_trip_without_widening_the_kind() {
-        for words in [[0, 0], [u64::MAX >> 1, 7]] {
-            for compare in [false, true] {
-                for integer in [false, true] {
-                    let c = CombinedSampler::new(SamplerRef::Constexpr(words), compare, integer);
-                    let s = ResourceSlot::heap_sampler(Stage::Fragment, c);
-                    assert_eq!(s.heap_sampler_use(), Some(c));
-                }
-            }
-        }
-        assert_eq!(
-            ResourceSlot::metal(slot(SlotClass::Sampler, 0)).heap_sampler_use(),
-            None
-        );
-        assert_eq!(
-            std::mem::size_of::<ResourceKind>(),
-            std::mem::size_of::<CombinedSampler>()
-        );
-    }
-
-    /// A separate texture's symbol round-trips its texture slot, sampler, and use, and the symbols
-    /// order as the `CombinedTextureSampler` symbols they stand for (by sampler, use, and slot), so
-    /// link numbers the bindings of both forms alike. A slot past the index's 28 bits has no
-    /// symbol; canonicalization refuses every slot past Metal's 128 entries first.
-    #[test]
-    fn separate_texture_symbols_round_trip_in_the_combined_order() {
-        let mut pairs = Vec::new();
-        for sampler in [
-            SamplerRef::Slot(0),
-            SamplerRef::Slot(15),
-            SamplerRef::Constexpr([0, 0]),
-            SamplerRef::Constexpr([u64::MAX >> 1, 7]),
-        ] {
-            for compare in [false, true] {
-                for integer in [false, true] {
-                    let c = CombinedSampler::new(sampler, compare, integer);
-                    assert_eq!(
-                        ResourceSlot::separate_sampler(Stage::Fragment, c).separate_sampler_use(),
-                        Some(c)
-                    );
-                    for texture in [0, 1, 127, (1 << 28) - 1] {
-                        let s = ResourceSlot::separate_texture(Stage::Fragment, texture, c)
-                            .expect("a slot the index holds");
-                        assert_eq!(s.separate_texture_of(), Some((texture, c)));
-                        let combined = ResourceSlot {
-                            stage: Stage::Fragment,
-                            kind: ResourceKind::CombinedTextureSampler(c),
-                            index: texture,
-                        };
-                        assert_eq!(combined.separate_texture_of(), None);
-                        pairs.push((combined, s));
-                    }
-                    assert_eq!(
-                        ResourceSlot::separate_texture(Stage::Fragment, 1 << 28, c),
-                        None
-                    );
-                    assert_eq!(
-                        ResourceSlot::separate_texture(Stage::Fragment, u32::MAX, c),
-                        None
-                    );
-                }
-            }
-        }
-        let mut by_combined = pairs.clone();
-        by_combined.sort_by_key(|p| p.0);
-        let mut by_separate = pairs;
-        by_separate.sort_by_key(|p| p.1);
-        assert_eq!(by_combined, by_separate);
-    }
-
     fn slot(class: SlotClass, index: u32) -> SlotRef {
         SlotRef {
             stage: Stage::Kernel,
@@ -1149,7 +812,6 @@ mod tests {
         let ordered = [
             PushField::ArgumentTableAddress,
             PushField::RootTableAddress,
-            PushField::ExecutionStatusAddress,
             PushField::CaptureIndexAddress,
             PushField::DispatchRegion,
             PushField::ReplayRegionAddress,
@@ -1166,25 +828,6 @@ mod tests {
         shuffled.reverse();
         shuffled.sort();
         assert_eq!(shuffled, ordered);
-    }
-
-    #[test]
-    fn metal_slots_map_to_their_binding_kind() {
-        for (class, kind) in [
-            (SlotClass::Buffer, ResourceKind::Buffer),
-            (SlotClass::Texture, ResourceKind::Texture),
-            (SlotClass::Sampler, ResourceKind::Sampler),
-        ] {
-            let r = ResourceSlot::metal(slot(class, 5));
-            assert_eq!(
-                r,
-                ResourceSlot {
-                    stage: Stage::Kernel,
-                    kind,
-                    index: 5
-                }
-            );
-        }
     }
 
     #[test]

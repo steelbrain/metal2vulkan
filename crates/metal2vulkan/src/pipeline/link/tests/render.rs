@@ -408,7 +408,19 @@ fn floats(attrs: &[u32]) -> BTreeMap<u32, IoNumeric> {
 /// A vertex stage reading `attrs` as `float4`, compiled under their projection on `p`: an
 /// `Attribute` input per fixed-function attribute, a pulled entry per pulled one.
 fn vertex_stage(p: &DeviceProfile, d: &VertexDescriptor, attrs: &[u32]) -> StageInterface {
-    let proj = vertex::vertex_fetch_projection(Some(d), &floats(attrs), p).expect("projection");
+    vertex_stage_for(p, d, attrs, false)
+}
+
+/// [`vertex_stage`] under a form that pulls every attribute where `pull_every`
+/// (`vertex::vertex_fetch_projection_for`).
+fn vertex_stage_for(
+    p: &DeviceProfile,
+    d: &VertexDescriptor,
+    attrs: &[u32],
+    pull_every: bool,
+) -> StageInterface {
+    let proj = vertex::vertex_fetch_projection_for(Some(d), &floats(attrs), p, pull_every)
+        .expect("projection");
     let mut vs = iface(Stage::Vertex, vec![], vec![]);
     let f4 = io_ty(IoNumeric::Float, 4);
     for (a, f) in &proj.attributes {
@@ -426,15 +438,22 @@ fn render_with(d: VertexDescriptor) -> LinkInputs {
     LinkInputs::Render(Box::new(r))
 }
 
+/// [`render_with`] for a form that pulls every attribute (`RenderLinkInputs::pull_every`).
+fn render_pulled(d: VertexDescriptor) -> LinkInputs {
+    let mut r = RenderLinkInputs::new();
+    r.vertex_descriptor = Some(d);
+    r.pull_every = true;
+    LinkInputs::Render(Box::new(r))
+}
+
 /// Fixed-function attributes sit at dense locations in attribute order, bindings are dense in
 /// buffer order with their rate and stride, and every committed profile agrees with the
-/// projection: under the identity domains every attribute is fixed function where the profile's
-/// format table lists its format for vertex buffers (and the projection is refused elsewhere);
-/// outside them every attribute is pulled.
+/// projection: every attribute is fixed function where the profile's format table lists its
+/// format for vertex buffers (and the projection is refused elsewhere); under a form that pulls
+/// every attribute, every attribute is pulled.
 #[test]
 fn vertex_input_follows_the_projection_on_every_committed_profile() {
-    let profiles =
-        crate::spirv::testing::committed_profiles_with(DevicePolicy::default()).expect("profiles");
+    let profiles = crate::spirv::testing::committed_profiles().expect("profiles");
     assert!(!profiles.is_empty());
     for (stem, p) in &profiles {
         let d = descriptor();
@@ -506,11 +525,16 @@ fn vertex_input_follows_the_projection_on_every_committed_profile() {
             "{stem}"
         );
     }
-    // Outside the identity domains every attribute is pulled: no binding, no location.
+    // Under a form that pulls every attribute: no binding, no location.
     for (stem, p) in &crate::spirv::testing::committed_profiles().expect("profiles") {
         let d = descriptor();
-        let va = artifact(vertex_stage(p, &d, &[0, 1, 4]), None);
-        let l = link(&[&va], &render_with(d), p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let Ok(proj) = vertex::vertex_fetch_projection_for(Some(&d), &floats(&[0, 1, 4]), p, true)
+        else {
+            continue;
+        };
+        assert_eq!(proj.attributes.len(), 3, "{stem}");
+        let va = artifact(vertex_stage_for(p, &d, &[0, 1, 4], true), None);
+        let l = link(&[&va], &render_pulled(d), p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         let vi = &l.vertex_input;
         assert!(vi.attributes.is_empty() && vi.bindings.is_empty(), "{stem}");
         let pulled: Vec<u32> = vi.pulled.iter().map(|a| a.attribute).collect();
@@ -518,27 +542,13 @@ fn vertex_input_follows_the_projection_on_every_committed_profile() {
     }
 }
 
-/// A constant step function is pulled outside the identity domains, as every attribute is there.
-/// Under them an attribute set past the device's attribute or binding limit is refused
-/// (`VertexInputLayout`, naming the limit), and outside them a pulled attribute links with its
-/// layout's step; a stage compiled under another projection is refused.
+/// An attribute set past the device's attribute or binding limit is refused (`VertexInputLayout`,
+/// naming the limit), and under a form that pulls every attribute a pulled attribute links with
+/// its layout; a stage compiled under another projection is refused.
 #[test]
 fn limits_refuse_attributes_and_a_foreign_projection_is_refused() {
     let p = profile("moltenvk-m3");
-    let mut d = descriptor();
-    d.layouts.get_mut(&3).expect("layout 3").step_function = VertexStepFunction::Constant;
     let used = floats(&[0, 1, 4]);
-    let proj = vertex::vertex_fetch_projection(Some(&d), &used, &p).expect("projection");
-    assert_eq!(
-        proj.attributes[&4],
-        VertexFetch::Pulled {
-            format: VertexFormat::Float,
-            buffer_index: 3,
-            offset: 0,
-            step_function: VertexStepFunction::Constant,
-            step_rate: 0,
-        }
-    );
     let d = descriptor();
     let fixed = |p: &DeviceProfile| {
         vertex::vertex_fetch_projection(Some(&d), &used, p).map(|proj| {
@@ -551,25 +561,25 @@ fn limits_refuse_attributes_and_a_foreign_projection_is_refused() {
         let got = vertex::vertex_fetch_projection(Some(&d), &used, p);
         layout_refused(&got) && format!("{got:?}").contains(limit)
     };
-    let mut ip = identity_profile("moltenvk-m3");
+    let mut ip = profile("moltenvk-m3");
     assert_eq!(fixed(&ip), Ok(true));
     ip.edit(|x| x.limits.max_vertex_input_attributes = 2);
     assert!(refused(&ip, "MaxVertexInputAttributes"));
-    let mut ip = identity_profile("moltenvk-m3");
+    let mut ip = profile("moltenvk-m3");
     ip.edit(|x| x.limits.max_vertex_input_bindings = 1);
     assert!(refused(&ip, "MaxVertexInputBindings"));
-    // Linking the pulled attributes lists them as pulled with their layouts' steps.
-    let vs = vertex_stage(&p, &d, &[0, 4]);
+    // Linking the pulled attributes lists them as pulled with their layouts.
+    let vs = vertex_stage_for(&p, &d, &[0, 4], true);
     let va = artifact(vs, None);
-    let l = link(&[&va], &render_with(d.clone()), &p).expect("link");
+    let l = link(&[&va], &render_pulled(d.clone()), &p).expect("link");
     let pulled: Vec<(u32, u32)> = (l.vertex_input.pulled.iter())
         .map(|a| (a.attribute, a.buffer_index))
         .collect();
     assert_eq!(pulled, [(0, 0), (4, 3)]);
     assert!(l.vertex_input.bindings.is_empty());
-    // A stage pulling attribute 4 against a device where it is fixed function: refused.
-    let va = artifact(vertex_stage(&p, &d, &[4]), None);
-    let full = identity_profile("moltenvk-m3");
+    // A stage pulling attribute 4 against a pipeline where it is fixed function: refused.
+    let va = artifact(vertex_stage_for(&p, &d, &[4], true), None);
+    let full = profile("moltenvk-m3");
     assert_eq!(
         link(&[&va], &render_with(d.clone()), &full).unwrap_err(),
         Error::InvalidDescriptor(DescriptorError::VertexAttribute { attribute: 4 })
@@ -592,17 +602,14 @@ fn limits_refuse_attributes_and_a_foreign_projection_is_refused() {
     );
 }
 
-/// A constant-step layout under the identity domains links to one binding of vertex rate, divisor
+/// A constant-step layout links to one binding of vertex rate, divisor
 /// 1 and **stride 0**: a stride of 0 reads the layout's first element for every vertex, instance
 /// and base instance, which is what Metal's constant step reads. The layout's own stride does not
 /// reach the binding -- here it is set per bind (`MTLBufferLayoutStrideDynamic`) and the binding
-/// is static all the same, because a fetch of one element has no use for a stride. Outside the
-/// identity domains the attribute is pulled
-/// (`limits_refuse_attributes_and_a_foreign_projection_is_refused`).
+/// is static all the same, because a fetch of one element has no use for a stride.
 #[test]
 fn a_constant_step_links_to_a_vertex_binding_of_zero_stride() {
-    let p = crate::pipeline::testing::profile("nvidia-rtx5080-laptop", DevicePolicy::default())
-        .expect("profile");
+    let p = crate::pipeline::testing::profile("nvidia-rtx5080-laptop").expect("profile");
     let mut d = descriptor();
     d.layouts.get_mut(&3).expect("layout 3").step_function = VertexStepFunction::Constant;
     let proj =
@@ -633,13 +640,12 @@ fn a_constant_step_links_to_a_vertex_binding_of_zero_stride() {
         .contains(&vk::DynamicState::VERTEX_INPUT_BINDING_STRIDE));
 }
 
-/// Under the identity domains an attribute is fixed function when fixed-function input delivers
+/// An attribute is fixed function when fixed-function input delivers
 /// the class the shader declares (`float` for float, normalized, and packed formats, `uint` for
 /// unsigned-integer ones), and so is an unnormalized 8- or 16-bit integer format read into a
 /// `float` attribute, in its scaled form; a signed-integer format into `uint` is fetched in fixed
-/// function into an `int` variable. Outside them each of those is pulled (a signed one
-/// sign-extended in the shader). A 32-bit integer format into `float` is an invalid descriptor,
-/// as on Metal, and a float-class format into `uint` is refused by the one projection, in either.
+/// function into an `int` variable. A 32-bit integer format into `float` is an invalid descriptor,
+/// as on Metal, and a float-class format into `uint` is refused by the projection.
 #[test]
 fn the_format_class_must_match_the_declared_type() {
     use crate::error::{Feature, LowerFamily, Needs};
@@ -650,8 +656,7 @@ fn the_format_class_must_match_the_declared_type() {
         Refused,
         Invalid,
     }
-    let tables = profile("moltenvk-m3");
-    let p = identity_profile("moltenvk-m3");
+    let p = profile("moltenvk-m3");
     let mut d = VertexDescriptor::new();
     d.layouts
         .insert(0, VertexBufferLayoutDescriptor::new(Some(64)));
@@ -685,14 +690,6 @@ fn the_format_class_must_match_the_declared_type() {
             .insert(i, VertexAttributeDescriptor::new(format, 0, 0));
         let used = BTreeMap::from([(i, numeric)]);
         let got = vertex::vertex_fetch_projection(Some(&d), &used, &p);
-        if matches!(want, Want::Fixed | Want::Signed) {
-            let proj = vertex::vertex_fetch_projection(Some(&d), &used, &tables);
-            let fetch = proj.map(|proj| proj.attributes[&i]);
-            assert!(
-                matches!(fetch, Ok(VertexFetch::Pulled { format: f, .. }) if f == format),
-                "{format:?} as {numeric:?} outside the identity domains: {fetch:?}"
-            );
-        }
         match (want, got) {
             (Want::Fixed, Ok(proj)) => {
                 assert_eq!(
@@ -721,13 +718,11 @@ fn the_format_class_must_match_the_declared_type() {
 
 /// Metal allows any byte offset and stride on Apple5 and later; Vulkan's fixed-function
 /// attribute address must be a multiple of the component size (the whole size of a packed
-/// format). Under the identity domains an attribute whose offset or static stride is not is
-/// refused (`VertexInputLayout`); outside them every attribute is pulled (the pulled fetch reads
-/// bytes). A per-bind stride is the binder's runtime fact and does not decide the projection.
+/// format). An attribute whose offset or static stride is not is refused (`VertexInputLayout`). A
+/// per-bind stride is the binder's runtime fact and does not decide the projection.
 #[test]
-fn unaligned_attributes_are_refused_under_the_identity_domains() {
-    let tables = profile("moltenvk-m3");
-    let p = identity_profile("moltenvk-m3");
+fn unaligned_attributes_are_refused() {
+    let p = profile("moltenvk-m3");
     let cases = [
         // (format, offset, stride, aligned)
         (VertexFormat::Float3, 0, Some(12), true),
@@ -782,18 +777,13 @@ fn unaligned_attributes_are_refused_under_the_identity_domains() {
             ),
             (false, true) => assert!(layout_refused(&got), "{what}"),
         }
-        let proj = vertex::vertex_fetch_projection(Some(&d), &used, &tables).expect("projection");
-        assert!(
-            matches!(proj.attributes[&0], VertexFetch::Pulled { .. }),
-            "{format:?} outside the identity domains"
-        );
     }
 }
 
 /// On a portability-subset device a static stride must be a multiple of
 /// `minVertexInputBindingStrideAlignment` and at least as large
-/// (`VUID-VkVertexInputBindingDescription-stride-04456`): under the identity domains a layout
-/// that is not is refused (`VertexInputLayout`), and outside them every attribute is pulled.
+/// (`VUID-VkVertexInputBindingDescription-stride-04456`): a layout that is not is refused
+/// (`VertexInputLayout`).
 /// MoltenVK's committed capture reports 1, so there only a zero stride is refused; a device
 /// without the rule keeps a zero stride fixed function.
 #[test]
@@ -810,7 +800,7 @@ fn portability_stride_alignment_refuses_static_strides() {
             .map(|proj| proj.attributes[&0])
     };
     let fixed = Ok(VertexFetch::FixedFunction);
-    let mvk = identity_profile("moltenvk-m3");
+    let mvk = profile("moltenvk-m3");
     assert_eq!(
         mvk.fields()
             .limits
@@ -825,21 +815,16 @@ fn portability_stride_alignment_refuses_static_strides() {
     assert_eq!(fetch(&four, 8), fixed);
     assert!(layout_refused(&fetch(&four, 6)));
     assert!(layout_refused(&fetch(&four, 2)));
-    let lavapipe = identity_profile("lavapipe");
+    let lavapipe = profile("lavapipe");
     assert_eq!(fetch(&lavapipe, 0), fixed);
     assert_eq!(fetch(&lavapipe, 6), fixed);
-    assert!(matches!(
-        fetch(&profile("moltenvk-m3"), 4),
-        Ok(VertexFetch::Pulled { .. })
-    ));
 }
 
 /// On a portability-subset device without `vertexAttributeAccessBeyondStride` an attribute must
 /// end within its binding's stride
-/// (`VUID-VkVertexInputAttributeDescription-vertexAttributeAccessBeyondStride-04457`): under the
-/// identity domains one whose static stride it passes is refused (`VertexInputLayout`), and
-/// outside them every attribute is pulled. MoltenVK's capture has the feature, which keeps it
-/// fixed function, as does a device without the subset.
+/// (`VUID-VkVertexInputAttributeDescription-vertexAttributeAccessBeyondStride-04457`): one whose
+/// static stride it passes is refused (`VertexInputLayout`). MoltenVK's capture has the feature,
+/// which keeps it fixed function, as does a device without the subset.
 #[test]
 fn the_portability_subset_refuses_attributes_past_their_stride() {
     let fetch = |p: &DeviceProfile, stride: u32| {
@@ -855,7 +840,7 @@ fn the_portability_subset_refuses_attributes_past_their_stride() {
     };
     let fixed = Ok(VertexFetch::FixedFunction);
     let beyond = VkFeature::VertexAttributeAccessBeyondStride;
-    let mvk = identity_profile("moltenvk-m3");
+    let mvk = profile("moltenvk-m3");
     assert!(mvk.fields().enabled.features.contains(&beyond));
     assert_eq!(fetch(&mvk, 16), fixed);
     let mut withheld = mvk.clone();
@@ -864,11 +849,7 @@ fn the_portability_subset_refuses_attributes_past_their_stride() {
     });
     assert!(layout_refused(&fetch(&withheld, 16)));
     assert_eq!(fetch(&withheld, 24), fixed);
-    assert_eq!(fetch(&identity_profile("lavapipe"), 16), fixed);
-    assert!(matches!(
-        fetch(&profile("moltenvk-m3"), 16),
-        Ok(VertexFetch::Pulled { .. })
-    ));
+    assert_eq!(fetch(&profile("lavapipe"), 16), fixed);
 }
 
 /// A constant-alpha RGB blend factor (Metal's `BlendAlpha`, `OneMinusBlendAlpha`) is refused at
@@ -999,10 +980,9 @@ fn the_constant_alpha_drop_follows_the_descriptor_checks() {
 
 /// Under dynamic strides (a fixed-function per-bind layout on a profile with extended dynamic
 /// state) every binding's stride is passed per bind, and a nonzero static stride must cover the
-/// attributes its binding fetches (`VUID-vkCmdBindVertexBuffers2-pStrides-06209`): under the
-/// identity domains an attribute ending past it is refused (`VertexInputLayout`), one within it
-/// and a zero stride stay fixed function. Without dynamic strides the static stride is pipeline
-/// state and nothing is refused. Outside the identity domains every attribute is pulled.
+/// attributes its binding fetches (`VUID-vkCmdBindVertexBuffers2-pStrides-06209`): an attribute
+/// ending past it is refused (`VertexInputLayout`), one within it and a zero stride stay fixed
+/// function. Without dynamic strides the static stride is pipeline state and nothing is refused.
 #[test]
 fn static_strides_under_dynamic_strides_cover_their_attributes() {
     let project = |p: &DeviceProfile, stride: u32| {
@@ -1029,7 +1009,7 @@ fn static_strides_under_dynamic_strides_cover_their_attributes() {
             .map(|(a, _)| *a)
             .collect::<Vec<u32>>()
     };
-    let lavapipe = identity_profile("lavapipe");
+    let lavapipe = profile("lavapipe");
     assert!(lavapipe.fields().dynamic_vertex_stride);
     assert_eq!(fixed(&lavapipe, 12), [0, 1, 2]);
     assert_eq!(fixed(&lavapipe, 0), [0, 1, 2]);
@@ -1041,11 +1021,9 @@ fn static_strides_under_dynamic_strides_cover_their_attributes() {
     let mut static_only = lavapipe.clone();
     static_only.edit(|x| x.dynamic_vertex_stride = false);
     assert_eq!(fixed(&static_only, 4), [0, 1, 2]);
-    assert_eq!(fixed(&profile("lavapipe"), 12), [0u32; 0]);
 }
 
-/// Color attachments, depth, samples, input attachments, and dynamic states map through the
-/// B3 tables.
+/// Color attachments, depth, samples, and dynamic states map through the B3 tables.
 #[test]
 fn graphics_state_maps_the_descriptor() {
     use crate::pipeline::descriptor::ColorAttachmentDescriptor;
@@ -1063,13 +1041,7 @@ fn graphics_state_maps_the_descriptor() {
         r.depth_format = Some(PixelFormat::Depth32Float);
         r.input_primitive_topology = crate::metal::PrimitiveTopologyClass::Line;
         let va = artifact(iface(Stage::Vertex, vec![], vec![]), None);
-        let fr = Stage::Fragment;
-        let fetch = StageDescriptor::new(
-            res(fr, ResourceKind::InputAttachment(2), 0),
-            vk::DescriptorType::INPUT_ATTACHMENT,
-            1,
-        );
-        let fa = artifact(iface(fr, vec![fetch], vec![]), None);
+        let fa = artifact(iface(Stage::Fragment, vec![], vec![]), None);
         let l = link(&[&va, &fa], &LinkInputs::Render(Box::new(r.clone())), &p)
             .unwrap_or_else(|e| panic!("{stem}: {e}"));
         let g = l.graphics.expect("graphics");
@@ -1085,9 +1057,6 @@ fn graphics_state_maps_the_descriptor() {
         assert_eq!(g.rasterization_samples, vk::SampleCountFlags::COUNT_1);
         assert_eq!(g.topology, vk::PrimitiveTopology::LINE_LIST);
         assert!(!g.rasterizer_discard);
-        assert_eq!(g.input_attachments.len(), 1);
-        assert_eq!(g.input_attachments[0].color_index, 2);
-        assert_eq!(g.input_attachments[0].format_class, SampledType::Float);
         // Extended dynamic state makes the cull mode dynamic; the topology and its restart
         // follow with `extendedDynamicState2` too, together.
         assert_eq!(
@@ -1111,21 +1080,7 @@ fn graphics_state_maps_the_descriptor() {
             );
         }
         assert!(g.dynamic_states.contains(&vk::DynamicState::VIEWPORT));
-        assert_eq!(
-            l.layout.sets[0].bindings[0].source,
-            BindingSource::InputAttachment(2)
-        );
-        // Framebuffer fetch of a color index without an attachment.
-        let mut missing = r.clone();
-        missing.color_attachments[2] = None;
-        assert_eq!(
-            link(&[&va, &fa], &LinkInputs::Render(Box::new(missing)), &p).unwrap_err(),
-            Error::InvalidDescriptor(DescriptorError::ColorAttachment {
-                index: 2,
-                metal: MetalAnswer::NilWithError,
-            })
-        );
-        // The sample count maps (the fetching stage was compiled for one sample).
+        // The sample count maps.
         let mut msaa = r.clone();
         msaa.raster_sample_count = 4;
         let g = link(&[&va], &LinkInputs::Render(Box::new(msaa)), &p)
@@ -1253,84 +1208,6 @@ fn the_graphics_state_states_a_viewport_selecting_or_layered_vertex_function() {
     assert!(layer.declares_layer);
 }
 
-/// A fragment stage that reads its color attachments was compiled for its pipeline's sample
-/// count: compiled for a multisampled pipeline it reads a multisampled `SubpassData` image at its
-/// `SampleId`, compiled for one sample a single-sample image. Link takes each only into the kind of
-/// pipeline it was compiled for, on every profile, whether or not the device orders attachment
-/// reads, and answers the other `NeedsInput(Multisampled)` before any pipeline state exists. The
-/// per-sample stage links wherever the device's color attachments, or its `RGBA8Unorm` ones, take
-/// the count, as a stage without the fetch does.
-#[test]
-fn a_framebuffer_fetch_links_into_the_sample_count_it_was_compiled_for() {
-    use crate::error::RuntimeInput;
-    use crate::pipeline::descriptor::ColorAttachmentDescriptor;
-    use crate::pipeline::stage_io::StageBuiltin;
-    let fr = Stage::Fragment;
-    let fetch = || {
-        StageDescriptor::new(
-            res(fr, ResourceKind::InputAttachment(0), 0),
-            vk::DescriptorType::INPUT_ATTACHMENT,
-            1,
-        )
-    };
-    let va = artifact(iface(Stage::Vertex, vec![], vec![]), None);
-    let fa = artifact(iface(fr, vec![fetch()], vec![]), None);
-    let mut per_sample = iface(fr, vec![fetch()], vec![]);
-    per_sample.io.multisampled = true;
-    per_sample.io.builtins.push(StageBuiltin::SampleId);
-    let sa = artifact(per_sample, None);
-    let plain = artifact(iface(fr, vec![], vec![]), None);
-    let recompile = Error::NeedsInput(RuntimeInput::Multisampled);
-    for stem in ["moltenvk-m3", "lavapipe", "amd-780m-radv"] {
-        let p = profile(stem);
-        let mut r = RenderLinkInputs::new();
-        r.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        for samples in [2, 4, 8] {
-            let mut msaa = r.clone();
-            msaa.raster_sample_count = samples;
-            let inputs = LinkInputs::Render(Box::new(msaa));
-            assert_eq!(
-                link(&[&va, &fa], &inputs, &p).unwrap_err(),
-                recompile,
-                "{stem} at {samples} samples"
-            );
-            let enabled = &p.fields().enabled.properties;
-            let supported = crate::pipeline::graphics::color_sample_count_alternatives(
-                vk::Format::R8G8B8A8_UNORM,
-                samples,
-            )
-            .iter()
-            .any(|x| enabled.contains(x));
-            for (fragment, fetches) in [(&sa, 1), (&plain, 0)] {
-                match link(&[&va, fragment], &inputs, &p) {
-                    Ok(l) => {
-                        assert!(supported, "{stem} at {samples} samples");
-                        let g = l.graphics.expect("graphics");
-                        assert_eq!(g.input_attachments.len(), fetches, "{stem}");
-                        assert_eq!(g.rasterization_samples.as_raw(), samples, "{stem}");
-                    }
-                    Err(Error::Unsupported(u)) if !supported => {
-                        assert_eq!(u.feature, Feature::RasterSampleCount)
-                    }
-                    Err(e) => panic!("{stem} at {samples} samples: {e}"),
-                }
-            }
-        }
-        let one = LinkInputs::Render(Box::new(r));
-        assert_eq!(
-            link(&[&va, &sa], &one, &p).unwrap_err(),
-            recompile,
-            "{stem}"
-        );
-        let g = link(&[&va, &fa], &one, &p)
-            .unwrap_or_else(|e| panic!("{stem}: {e}"))
-            .graphics
-            .expect("graphics");
-        assert_eq!(g.input_attachments.len(), 1, "{stem}");
-        assert_eq!(g.rasterization_samples, vk::SampleCountFlags::COUNT_1);
-    }
-}
-
 /// A color attachment that no output of the fragment function names keeps its contents, as Metal
 /// kept one where measured: its write mask is empty, while every attachment the function writes
 /// keeps the descriptor's mask and every attachment its blend state. A pipeline without a fragment
@@ -1424,12 +1301,9 @@ fn attachment_states_are_identical_or_need_independent_blend() {
         a
     };
     // `runtime-floor` without `independentBlend`, which the runtime's floor requires.
-    let floor = crate::pipeline::testing::profile_without(
-        "runtime-floor",
-        &[VkFeature::IndependentBlend],
-        DevicePolicy::RESIDENT_TABLES,
-    )
-    .expect("profile");
+    let floor =
+        crate::pipeline::testing::profile_without("runtime-floor", &[VkFeature::IndependentBlend])
+            .expect("profile");
     let lavapipe = profile("lavapipe");
     assert!(!floor.fields().fragment.independent_blend);
     assert!(lavapipe.fields().fragment.independent_blend);
@@ -1658,12 +1532,9 @@ fn a_dual_source_blend_needs_dual_src_blend() {
         );
     }
     // `runtime-floor` without `dualSrcBlend`, which the runtime's floor requires.
-    let floor = crate::pipeline::testing::profile_without(
-        "runtime-floor",
-        &[VkFeature::DualSrcBlend],
-        DevicePolicy::RESIDENT_TABLES,
-    )
-    .expect("profile");
+    let floor =
+        crate::pipeline::testing::profile_without("runtime-floor", &[VkFeature::DualSrcBlend])
+            .expect("profile");
     assert!(!floor.fields().fragment.dual_src_blend);
     assert_eq!(
         link(
@@ -1740,12 +1611,9 @@ fn color_outputs_follow_metals_measured_rules() {
     };
     let lavapipe = profile("lavapipe");
     // `runtime-floor` without `independentBlend`, which the runtime's floor requires.
-    let floor = crate::pipeline::testing::profile_without(
-        "runtime-floor",
-        &[VkFeature::IndependentBlend],
-        DevicePolicy::RESIDENT_TABLES,
-    )
-    .expect("profile");
+    let floor =
+        crate::pipeline::testing::profile_without("runtime-floor", &[VkFeature::IndependentBlend])
+            .expect("profile");
     for p in [&lavapipe, &profile("moltenvk-m3")] {
         // Components against channels.
         for (format, components, ok) in [
@@ -2350,12 +2218,9 @@ fn multisampled_fragment_invocations_follow_metals_measured_rules() {
         }
     }
     // `runtime-floor` without `sampleRateShading`, which the runtime's floor requires.
-    let p = crate::pipeline::testing::profile_without(
-        "runtime-floor",
-        &[VkFeature::SampleRateShading],
-        DevicePolicy::RESIDENT_TABLES,
-    )
-    .expect("profile");
+    let p =
+        crate::pipeline::testing::profile_without("runtime-floor", &[VkFeature::SampleRateShading])
+            .expect("profile");
     assert!(!p.fields().fragment.sample_rate_shading);
     // The side effects need no sample shading, so the device links them at four samples.
     assert!(cases[1].0.interface.writes_memory);

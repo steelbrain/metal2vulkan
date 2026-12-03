@@ -20,18 +20,17 @@ use crate::air::ir::{CastOp, Const, Inst, InstId, InstKind, Value, ValueId};
 use crate::error::{AccessCause, Error};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
-use crate::memory::blob::{BlobDecl, BlobHome, BlobUse};
+use crate::memory::blob::{BlobUse, ModuleWords};
 use crate::memory::contain;
-use crate::memory::leaf::{self, k32, Leaf, WordMem, WordOps};
+use crate::memory::leaf::{self, k32, Leaf, WordMem};
 use crate::memory::plan::{ConstGlobalForm, MemoryPlan};
 use crate::memory::provenance::{Repr, RootSetId};
-use crate::memory::views;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, Value as SValue};
 use crate::spirv::ir::BinOp;
 
-use super::emit::{index_u32, ViewMem};
+use super::emit::index_u32;
 use super::local::LocalPtr;
 use super::root_sets::SetFacts;
 use super::{is_ptr_ty, operand, refuse, GepTerms};
@@ -143,9 +142,8 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, 
     Ok(Some(DemoteTy::ArenaOffset))
 }
 
-/// Record that the function reads the blob, its bytes shared with the memory plan's: under the
-/// identity domains the module's words, with no descriptor; otherwise bound, the artifact carrying
-/// its bytes and its storage descriptor counting in the per-stage limits.
+/// Record that the function reads the blob, its bytes shared with the memory plan's: the module's
+/// words, with no descriptor.
 pub fn use_blob(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if cx.families.access.blob.is_some() {
         return Ok(());
@@ -154,14 +152,7 @@ pub fn use_blob(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         Some(b) => Arc::clone(&b.bytes),
         None => return Err(cx.invariant("a blob pointer without a blob")),
     };
-    let home = match super::identity(cx.profile) {
-        true => BlobHome::Module,
-        false => BlobHome::Bound,
-    };
-    cx.families.access.blob = Some(BlobUse { bytes, home });
-    if home == BlobHome::Bound {
-        cx.descriptors.storage_buffers = cx.descriptors.storage_buffers.saturating_add(1);
-    }
+    cx.families.access.blob = Some(BlobUse { bytes });
     Ok(())
 }
 
@@ -306,26 +297,16 @@ pub fn load_at(
     load_decl(fb, decl, leaf, off)
 }
 
-/// Load `leaf` at byte offset `off` of the declared blob `decl`, contained: a bound blob's view
-/// and the module's words alike.
+/// Load `leaf` at byte offset `off` of the declared blob `words`, contained.
 pub fn load_decl(
     fb: &mut FunctionBuilder<'_>,
-    decl: BlobDecl,
+    mut words: ModuleWords,
     leaf: &Leaf,
     off: SValue,
 ) -> BResult<SValue> {
     // The blob is read-only: its words are the same on every load, which stay plain.
-    match decl {
-        BlobDecl::Bound(view) => {
-            let mut mem = ViewMem(view, WordOps::default(), views::UnitViews::NONE);
-            let size = views::storage_bytes(fb, view)?;
-            contained(fb, &mut mem, leaf, off, size)
-        }
-        BlobDecl::Module(mut words) => {
-            let size = k32(fb, words.words.saturating_mul(4))?;
-            contained(fb, &mut words, leaf, off, size)
-        }
-    }
+    let size = k32(fb, words.words.saturating_mul(4))?;
+    contained(fb, &mut words, leaf, off, size)
 }
 
 /// Load `leaf` at byte offset `off` of `mem`, whose bytes number `size`: the leaf, or zero where

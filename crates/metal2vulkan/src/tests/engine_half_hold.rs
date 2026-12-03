@@ -21,7 +21,7 @@
 //! the tests skip visibly.
 
 use crate::air::{self, SpecRequest};
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::lower::arith::narrow::quantize_form;
 use crate::lower::emit::emit_module;
 use crate::lower::select::{select, LowerInputs};
@@ -260,6 +260,7 @@ fn interpret_on(m: &TypedModule, push: usize, inputs: &[f32], n: usize) -> Vec<f
         push: vec![0; push],
         spec: Default::default(),
     };
+    let res = super::identity_harness::bind(m, res, &Default::default());
     let out = run(m, &Config::default(), res).unwrap_or_else(|e| panic!("interpreter: {e}"));
     let b = &out.buffers[0];
     (inputs.len()..inputs.len() + n)
@@ -393,7 +394,7 @@ fn half_values_are_held_at_16_bits_under_the_float_controls() {
         return;
     };
     for stem in ["intel-irisxe-rplp-anv", "amd-780m-radv", "lavapipe"] {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         assert_eq!(quantize_form(&p), QuantizeForm::Controlled, "{stem}");
         let (m, push) = emitted(&bc, &p);
         let s = shape(&m);
@@ -430,7 +431,7 @@ fn half_values_are_held_at_16_bits_under_the_float_controls() {
 fn converted_lavapipe() -> DeviceProfile {
     let mut desc = crate::pipeline::testing::description("lavapipe").expect("profile");
     desc.float_controls.f16.rounding_rte = false;
-    crate::device::Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    crate::device::Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
@@ -450,7 +451,7 @@ fn half_division_and_sqrt_are_16_bit_under_the_float_controls() {
         return;
     };
     for stem in ["intel-irisxe-rplp-anv", "amd-780m-radv", "lavapipe"] {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         assert_eq!(quantize_form(&p), QuantizeForm::Controlled, "{stem}");
         let (m, push) = emitted_entry(&bc, "half_divide", &p);
         let s = shape(&m);

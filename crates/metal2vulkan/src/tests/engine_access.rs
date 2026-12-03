@@ -1,23 +1,18 @@
-//! The access family end to end: descriptor views, word-composed leaves, sub-word stores, and the
-//! in-shader containment check.
+//! The access family end to end: each slot bound where the device binds a kernel's buffers and
+//! at its device address elsewhere, word-composed leaves, sub-word stores, and the in-shader
+//! containment check against the slot's pushed bounds.
 //!
 //! - The end-of-buffer fixtures (`engine/buffer_end_*`) compile on every tested profile, pass
 //!   L3, and compute byte-exact results on the CPU interpreter, including the untouched bytes of a
-//!   sub-word store and the padding, with a zero and a non-zero bind residual.
+//!   sub-word store and the padding, with a zero and a non-zero bind offset.
 //! - Generated kernels load and store every leaf path (aligned words, one word, byte by byte) at
-//!   offsets around the end of the buffer and at `0xFFFF_FFF0..=0xFFFF_FFFF`: with the in-shader
-//!   encoding no access traps, an in-bounds access is exact (a `half` NaN loaded a NaN where the
-//!   module reads a `half` by the device's widening, `PrecisionNote::NativeNanEncoding`), and an
-//!   out-of-bounds load is 0 and an out-of-bounds store changes nothing.
-//! - Slot forms: the `constant` fixture gets a storage view, where an allocation shorter than the
-//!   window is contained in shader; several slots are storage views decorated `Aliased`, a
-//!   pointer selected between two slots is dispatched by root, and a `Whole` window declares
-//!   `BufferRangeLimit`.
-//! - Device addresses (Profile A): a `BufferRangeLimit` variant and the per-stage
-//!   descriptor-limit fallback reach slots through the root table, with every leaf path exact in
-//!   bounds and contained (the sink) out of bounds; Profile F refuses both. A window that starts
-//!   below the bind offset and reaches 2³¹ or more above it is exact on both sides; a `Psb`
-//!   window longer than 2³² is refused.
+//!   offsets around the end of the buffer and at `0xFFFF_FFF0..=0xFFFF_FFFF`: no access traps, an
+//!   in-bounds access is exact (a `half` NaN loaded a NaN where the module reads a `half` by the
+//!   device's widening, `PrecisionNote::NativeNanEncoding`), and an out-of-bounds load is 0 (the
+//!   zero range) and an out-of-bounds store changes nothing.
+//! - Slot forms: a `constant` allocation shorter than the window is contained in shader; bound
+//!   slots' views are decorated `Aliased`, and a pointer selected between two slots is dispatched
+//!   by root. A device-address window longer than 2³² is refused.
 //! - Constant GEP indices whose products exceed 128 bits wrap to the offset's low word.
 //! - A 16-byte leaf is one element of its slot's `uvec4` view only at an offset proven a multiple
 //!   of 16, and an 8-byte leaf one element of its `uvec2` view only at an offset proven a multiple
@@ -30,37 +25,25 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::air;
 use crate::budget::SPIRV_WORDS;
-use crate::device::profile::{BufferAccess, DeviceProfile};
+use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
-use crate::error::{Error, Feature, LowerFamily, Needs, Unsupported};
+use crate::device::{Device, DeviceDescription};
+use crate::error::{Error, Feature, LowerFamily, Needs};
 use crate::library::FunctionConstantValues;
-use crate::lower::emit::emit_module;
-use crate::lower::select::{select, LowerInputs, Plan};
-use crate::lower::simd::WidestPin;
-use crate::memory::static_root::analyze_memory;
+use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::compile::{compile_bitcode, plan_bitcode, EntryRef};
-use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::interface::{BufferForm, PushLoc, SlotInterface, Window};
-use crate::pipeline::sym::{
-    PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, SpecKey, Stage, Symbol,
-};
+use crate::pipeline::interface::PushLoc;
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage, Symbol};
 use crate::pipeline::testing::{
     compile, device_nan_bits, engine_dir, link_and_validate, llvm_assemble, meter, typed_module,
     AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, InterpError, Resources};
 use crate::spirv::ir::{GlobalKind, TypedModule};
-use crate::spirv::verify::verify;
 
 /// Profiles with and without 64-bit integers and 8/16-bit storage.
 const PROFILES: [&str; 3] = ["moltenvk-m3", "runtime-floor", "lavapipe"];
-
-fn policy() -> DevicePolicy {
-    DevicePolicy::RESIDENT_TABLES
-}
 
 /// Committed profile `stem`.
 fn profile_with(stem: &str) -> DeviceProfile {
@@ -104,14 +87,6 @@ pub(super) fn kslot(index: u32) -> ResourceSlot {
     ResourceSlot {
         stage: Stage::Kernel,
         kind: ResourceKind::Buffer,
-        index,
-    }
-}
-
-fn sref(index: u32) -> SlotRef {
-    SlotRef {
-        stage: Stage::Kernel,
-        class: SlotClass::Buffer,
         index,
     }
 }
@@ -176,6 +151,9 @@ fn the_last_byte_of_a_six_byte_buffer_loads_exactly() {
                 push: push_bytes(&plan, &[(0, r)]),
                 spec: Default::default(),
             };
+            let res =
+                super::identity_harness::bind_plan_at(&plan, res, &BTreeMap::new(), &[(0, r)]);
+            let res = super::identity_harness::with_zero(&plan, res);
             let out = run(&m, &Config::default(), res).expect("run");
             assert_eq!(out.buffers[1][..4], [0x9C, 0, 0, 0], "{what} r={r}");
         }
@@ -198,6 +176,9 @@ fn the_last_half_of_a_ten_byte_buffer_loads_exactly() {
                 push: push_bytes(&plan, &[(0, r)]),
                 spec: Default::default(),
             };
+            let res =
+                super::identity_harness::bind_plan_at(&plan, res, &BTreeMap::new(), &[(0, r)]);
+            let res = super::identity_harness::with_zero(&plan, res);
             let out = run(&m, &Config::default(), res).expect("run");
             assert_eq!(out.buffers[1][..4], [0x34, 0x92, 0, 0], "{what} r={r}");
         }
@@ -224,57 +205,17 @@ fn a_byte_store_at_the_end_preserves_its_neighbours() {
                 push: push_bytes(&plan, &[(0, r)]),
                 spec: Default::default(),
             };
+            let res =
+                super::identity_harness::bind_plan_at(&plan, res, &BTreeMap::new(), &[(0, r)]);
+            let res = super::identity_harness::with_zero(&plan, res);
             let out = run(&m, &Config::default(), res).expect("run");
             assert_eq!(out.buffers[0], want, "{what} r={r}");
         }
     }
 }
 
-/// A `constant` slot is a storage view, and under the in-shader encoding it is contained against
-/// the range actually bound. The binder clamps that range to the padded allocation, so it can be
-/// shorter than the proven window: here a 16-byte allocation bound at offset 12 leaves 4 of the
-/// struct's 6 bytes, and the constant-offset read of byte 5 lands past the bound range. It must
-/// not trap and must read 0; the same short allocation at offsets 0 and 4 reads byte 5 exactly.
-#[test]
-fn a_constant_buffer_shorter_than_its_window_is_contained_in_shader() {
-    let Some(bc) = assemble_file("buffer_end_byte_load_constant") else {
-        return;
-    };
-    let alloc: [u8; 16] = std::array::from_fn(|i| 0x10 + i as u8);
-    for stem in PROFILES {
-        let what = stem;
-        let p = profile_with(stem);
-        let a = compile(&bc, "buffer_end_byte_load_constant", &p)
-            .unwrap_or_else(|e| panic!("{what}: {e}"));
-        let form = match a.interface.slots.get(&sref(0)) {
-            Some(SlotInterface::Buffer(b)) => b.form,
-            other => panic!("{what}: {other:?}"),
-        };
-        assert_eq!(form, BufferForm::Descriptor, "{what}");
-        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-        let (plan, m) = typed_module(&bc, "buffer_end_byte_load_constant", &p).expect("module");
-        for (r, want) in [(0u32, alloc[5]), (4, alloc[9]), (12, 0)] {
-            let short = Buffer {
-                slot: Some(kslot(0)),
-                address: None,
-                bytes: alloc.to_vec(),
-            };
-            let res = Resources {
-                buffers: vec![short, bound(1, 0, &[0xAA; 4], 0)],
-                push: push_bytes(&plan, &[(0, r)]),
-                spec: Default::default(),
-            };
-            let out =
-                run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{what} r={r}: {e:?}"));
-            assert_eq!(out.buffers[1][..4], [want, 0, 0, 0], "{what} r={r}");
-        }
-    }
-}
-
-/// A `constant` slot's descriptor can start far below its bind offset: a range several bind
-/// offsets share leaves a residual of hundreds or thousands of bytes. The slot's view is a word
-/// array whose length is the bound range, with no declared size, so the window's last byte reads
-/// exactly at residuals 256 and 4096 as at 0.
+/// A `constant` slot bound hundreds or thousands of bytes into its buffer reads its window's last
+/// byte exactly at bind offsets 256 and 4096 as at 0.
 #[test]
 fn a_constant_slot_reads_exactly_far_above_its_descriptor_base() {
     let Some(bc) = assemble_file("buffer_end_byte_load_constant") else {
@@ -290,6 +231,9 @@ fn a_constant_slot_reads_exactly_far_above_its_descriptor_base() {
                 push: push_bytes(&plan, &[(0, r)]),
                 spec: Default::default(),
             };
+            let res =
+                super::identity_harness::bind_plan_at(&plan, res, &BTreeMap::new(), &[(0, r)]);
+            let res = super::identity_harness::with_zero(&plan, res);
             let out =
                 run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{what} r={r}: {e:?}"));
             assert_eq!(out.buffers[1][..4], [0x9C, 0, 0, 0], "{what} r={r}");
@@ -656,6 +600,13 @@ fn every_leaf_path_is_exact_in_bounds_and_contained_out_of_bounds() {
                         push: push_bytes(&plan, &[(0, r)]),
                         spec: Default::default(),
                     };
+                    let res = super::identity_harness::bind_plan_at(
+                        &plan,
+                        res,
+                        &BTreeMap::new(),
+                        &[(0, r)],
+                    );
+                    let res = super::identity_harness::with_zero(&plan, res);
                     let dsize = dbuf.bytes.len() as u64;
                     let n = u64::from(k.bytes);
                     let inb = dsize >= n && desc <= dsize - n;
@@ -707,8 +658,8 @@ fn every_leaf_path_is_exact_in_bounds_and_contained_out_of_bounds() {
 }
 
 /// A kernel that stores a word through a pointer selected between two slots: the root dispatch
-/// (switch-at-use) writes the chosen slot only, and both views are storage views decorated
-/// `Aliased`.
+/// (switch-at-use) writes the chosen slot only. Where the device binds a kernel's buffers each
+/// slot's views are decorated `Aliased`; at device addresses the slots have no view.
 const SELECT_TWO: &str = r#"
 define void @select_two(ptr addrspace(1) noundef "air-buffer-no-alias" %0, ptr addrspace(1) noundef "air-buffer-no-alias" %1, ptr addrspace(1) noundef "air-buffer-no-alias" %2) {
 entry:
@@ -745,11 +696,13 @@ fn a_pointer_selected_between_two_slots_dispatches_by_root() {
             a.strategies.entries.keys().collect::<Vec<_>>()
         );
         let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-        // Three storage slots, each view `OpDecorate %v Aliased` (opcode 71, decoration 20): the
-        // word views, and where the profile has 8-bit storage access and `shaderInt8`, each
-        // slot's `u8[]` view (each slot moves a byte).
+        // Three storage slots, each view `OpDecorate %v Aliased` (opcode 71, decoration 20) where
+        // they are bound: the word views, and where the profile has 8-bit storage access and
+        // `shaderInt8`, each slot's `u8[]` view (each slot moves a byte).
         let leaf = &p.fields().leaf;
-        let views = if leaf.storage_buffer_8bit && leaf.int8 {
+        let views = if !p.binds_kernel_buffers() {
+            0
+        } else if leaf.storage_buffer_8bit && leaf.int8 {
             6
         } else {
             3
@@ -779,6 +732,8 @@ fn a_pointer_selected_between_two_slots_dispatches_by_root() {
                 push: push_bytes(&plan, &[]),
                 spec: Default::default(),
             };
+            let res = super::identity_harness::bind_plan_at(&plan, res, &BTreeMap::new(), &[]);
+            let res = super::identity_harness::with_zero(&plan, res);
             let out = run(&m, &Config::default(), res).expect("run");
             let (hit, miss, src) = if c == 0 { (0, 1, &a0) } else { (1, 0, &a1) };
             let mut want = src.clone();
@@ -788,372 +743,6 @@ fn a_pointer_selected_between_two_slots_dispatches_by_root() {
             assert_eq!(&out.buffers[miss], untouched, "{what} c={c}");
             assert_eq!(out.buffers[2][8], src[9], "{what} c={c}");
         }
-    }
-}
-
-/// A storage slot whose window is `Whole` (a dynamic offset into an unsized pointer) cannot be
-/// proven within `maxStorageBufferRange`, so it declares `BufferRangeLimit`; a variant moving it to
-/// a device address needs the PSB leaf (not implemented yet) on Profile A and a device address
-/// Profile F lacks.
-#[test]
-fn an_unbounded_storage_slot_declares_its_range_limit() {
-    let k = LeafKernel {
-        name: "load_i32_aligned",
-        ty: "i32",
-        bytes: 4,
-        align: 4,
-        store: None,
-    };
-    let Some(bc) = assemble_text("range_limit", &leaf_kernel(&k)) else {
-        return;
-    };
-    for stem in PROFILES {
-        let p = profile_with(stem);
-        let a = compile(&bc, k.name, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        assert!(
-            a.facts
-                .contains(&RuntimeFact::BufferRangeLimit { slot: sref(0) }),
-            "{stem}"
-        );
-        match a.interface.slots.get(&sref(0)) {
-            Some(SlotInterface::Buffer(b)) => {
-                assert_eq!(b.window, Window::Whole, "{stem}");
-                assert_eq!(b.form, BufferForm::Descriptor);
-            }
-            other => panic!("{stem}: {other:?}"),
-        }
-        // The constant-offset slots (`out`, `params`) are bounded and declare nothing.
-        assert!(
-            !a.facts
-                .contains(&RuntimeFact::BufferRangeLimit { slot: sref(2) }),
-            "{stem}"
-        );
-        let mut inputs = LowerInputs::new();
-        inputs.psb_slots.insert(sref(0));
-        let r = plan_bitcode(
-            &bc,
-            EntryRef::Name(k.name),
-            &FunctionConstantValues::defaults(),
-            &p,
-            &inputs,
-            &mut meter(),
-        );
-        if p.fields().buffer_access == BufferAccess::Addressed {
-            // Profile A: the variant reaches the slot by device address.
-            let plan = r.unwrap_or_else(|e| panic!("{stem}: {e}"));
-            let form = plan
-                .slots
-                .iter()
-                .flatten()
-                .find(|c| c.slot == sref(0))
-                .map(|c| c.form);
-            assert_eq!(form, Some(BufferForm::Psb), "{stem}");
-            assert!(plan
-                .facts
-                .contains(&RuntimeFact::DeviceAddresses { slot: sref(0) }));
-        } else {
-            // Profile F names what it lacks of Profile A.
-            let want = Unsupported::needs_any_of(Feature::BufferRange, vec![p.addressed_needs()]);
-            match r {
-                Err(Error::Unsupported(u)) => {
-                    assert_eq!((u.feature, u.needs), (want.feature, want.needs), "{stem}")
-                }
-                other => panic!("{stem}: expected a refusal, got {other:?}"),
-            }
-        }
-    }
-}
-
-/// The typed module of `entry` under `inputs` (as `pipeline::testing::typed_module`, with
-/// lowering inputs).
-fn typed_module_with(
-    bc: &[u8],
-    entry: &str,
-    p: &DeviceProfile,
-    inputs: &LowerInputs,
-) -> (Plan, TypedModule) {
-    let m = &mut meter();
-    let decoded = air::decode(bc, m).expect("decode");
-    let req = air::SpecRequest {
-        call_stack_depth: 1,
-        entry: entry.to_owned(),
-        ..air::SpecRequest::default()
-    };
-    let spec = air::specialize(decoded, &req, m).expect("specialize");
-    let memory = analyze_memory(&spec, p, m).expect("analyze");
-    let plan = select(&spec, &memory, p, (inputs, WidestPin::Weighed), m).expect("select");
-    let module = emit_module(&spec, &plan, m).expect("emit").module;
-    verify(&module, p, m).expect("verify");
-    (plan, module)
-}
-
-const TABLE: u64 = 0x0000_0010_0000_0000;
-const DATA: u64 = 0x0000_0020_0000_0000;
-const SINK: u64 = 0x0000_0030_0000_0000;
-
-/// The root table (32-byte entries `host, guest, size, bind_offset`) with the sink at root 1 and
-/// `[[buffer(0)]]` at root 2, as a buffer at `TABLE`.
-fn root_table(size: u64, bind: u64) -> Buffer {
-    let mut t = vec![0u8; 32 * 5];
-    t[32..40].copy_from_slice(&SINK.to_le_bytes());
-    t[48..56].copy_from_slice(&64u64.to_le_bytes());
-    t[64..72].copy_from_slice(&DATA.to_le_bytes());
-    t[72..80].copy_from_slice(&DATA.to_le_bytes());
-    t[80..88].copy_from_slice(&size.to_le_bytes());
-    t[88..96].copy_from_slice(&bind.to_le_bytes());
-    Buffer {
-        slot: None,
-        address: Some(TABLE),
-        bytes: t,
-    }
-}
-
-/// The push bytes of `plan` with the root-table address and zero residuals.
-fn push_with_table(plan: &Plan) -> Vec<u8> {
-    let mut out = push_bytes(plan, &[]);
-    for f in &plan.push.fields {
-        if let (PushField::RootTableAddress, PushLoc::Push { offset }) = (f.field, f.loc) {
-            let at = offset as usize;
-            out[at..at + 8].copy_from_slice(&TABLE.to_le_bytes());
-        }
-    }
-    out
-}
-
-/// A `BufferRangeLimit` variant reaches the slot through its device address from the root table.
-/// Every leaf path, with bind offsets 0 and 8, at offsets around the end of the allocation and near
-/// 2^32: no trap, exact in bounds, 0 out of bounds, and an out-of-bounds store lands in the sink
-/// and leaves the allocation unchanged. A `half` NaN loaded, or stored from a constant,
-/// need only come back a NaN where the module reads a `half` from its bits by the device's
-/// widening or encodes one by its narrowing (`PrecisionNote::NativeNanEncoding`,
-/// `device_nan_bits`), whose NaN encoding is the device's.
-#[test]
-fn a_device_address_slot_is_exact_and_contained() {
-    let size = 32u64;
-    let p = profile_with("moltenvk-m3");
-    assert_eq!(p.fields().buffer_access, BufferAccess::Addressed);
-    let mut inputs = LowerInputs::new();
-    inputs.psb_slots.insert(sref(0));
-    for k in leaf_kernels() {
-        let what = k.name;
-        let Some(bc) = assemble_text(k.name, &leaf_kernel(&k)) else {
-            return;
-        };
-        let a = compile_bitcode(
-            &bc,
-            EntryRef::Name(k.name),
-            &FunctionConstantValues::defaults(),
-            &p,
-            &inputs,
-            &mut meter(),
-            SPIRV_WORDS,
-        )
-        .unwrap_or_else(|e| panic!("{what}: {e}"));
-        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-        let native_halves = k.ty.contains("half") && device_nan_bits(&a);
-        let (plan, m) = typed_module_with(&bc, k.name, &p, &inputs);
-        for bind in [0u64, 8] {
-            for off in offsets(size) {
-                let o = off as u32;
-                let rel = bind + u64::from(o);
-                if rel % u64::from(k.align) != 0 {
-                    continue;
-                }
-                let data = pattern(size as usize);
-                let mut params = vec![0u8; 16];
-                params[..4].copy_from_slice(&o.to_le_bytes());
-                let res = Resources {
-                    buffers: vec![
-                        Buffer {
-                            slot: None,
-                            address: Some(DATA),
-                            bytes: data.clone(),
-                        },
-                        Buffer {
-                            slot: None,
-                            address: Some(SINK),
-                            bytes: vec![0; 64],
-                        },
-                        root_table(size, bind),
-                        bound(1, 0, &[0; 32], 0),
-                        bound(2, 0, &params, 0),
-                    ],
-                    push: push_with_table(&plan),
-                    spec: Default::default(),
-                };
-                let n = u64::from(k.bytes);
-                let inb = size >= n && rel <= size - n;
-                let out = match run(&m, &Config::default(), res) {
-                    Ok(o) => o,
-                    Err(InterpError::Trap(t)) => {
-                        panic!("{what} bind={bind} off={off:#x}: trapped {t:?}")
-                    }
-                    Err(e) => panic!("{what}: {e}"),
-                };
-                let at = rel as usize;
-                match &k.store {
-                    None => {
-                        let want: Vec<u8> = if inb {
-                            data[at..at + k.bytes as usize].to_vec()
-                        } else {
-                            vec![0; k.bytes as usize]
-                        };
-                        let got = &out.buffers[3][..k.bytes as usize];
-                        if native_halves {
-                            assert!(
-                                same_halves(got, &want),
-                                "{what} bind={bind} off={off:#x}: {got:?} for {want:?}"
-                            );
-                        } else {
-                            assert_eq!(got, &want[..], "{what} bind={bind} off={off:#x}");
-                        }
-                    }
-                    Some((_, bytes)) => {
-                        let mut want = data.clone();
-                        if inb {
-                            want[at..at + bytes.len()].copy_from_slice(bytes);
-                        }
-                        if native_halves {
-                            assert!(
-                                same_halves(&out.buffers[0], &want),
-                                "{what} bind={bind} off={off:#x}: {:?}",
-                                out.buffers[0]
-                            );
-                        } else {
-                            assert_eq!(out.buffers[0], want, "{what} bind={bind} off={off:#x}");
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// The constant offset `2³² − 2³⁰ − 16` (3 GiB − 16): at least 2³¹ above the bind offset.
-const FAR: u64 = 0xBFFF_FFF0;
-
-/// A kernel whose `data` slot has the window `[-16, FAR + 8)` (start below the bind offset,
-/// 3 GiB long): it loads the words at -16 and `FAR` into `out[0]` and `out[1]`, and stores
-/// `0x12345678` at -12 and `0x9ABCDEF0` at `FAR + 4`.
-fn far_window_kernel() -> String {
-    let far = FAR;
-    let far4 = FAR + 4;
-    format!(
-        "{HEADER}define void @far_window(ptr addrspace(1) noundef \"air-buffer-no-alias\" %0, ptr addrspace(1) noundef \"air-buffer-no-alias\" %1, ptr addrspace(1) noundef \"air-buffer-no-alias\" %2) {{\n\
-entry:\n\
-  %lo = getelementptr i8, ptr addrspace(1) %0, i64 -16\n\
-  %a = load i32, ptr addrspace(1) %lo, align 4\n\
-  store i32 %a, ptr addrspace(1) %1, align 4\n\
-  %hi = getelementptr i8, ptr addrspace(1) %0, i64 {far}\n\
-  %b = load i32, ptr addrspace(1) %hi, align 4\n\
-  %o1 = getelementptr i8, ptr addrspace(1) %1, i64 4\n\
-  store i32 %b, ptr addrspace(1) %o1, align 4\n\
-  %lo2 = getelementptr i8, ptr addrspace(1) %0, i64 -12\n\
-  store i32 305419896, ptr addrspace(1) %lo2, align 4\n\
-  %hi2 = getelementptr i8, ptr addrspace(1) %0, i64 {far4}\n\
-  store i32 -1698898192, ptr addrspace(1) %hi2, align 4\n\
-  ret void\n\
-}}\n\n{}",
-        meta("far_window")
-    )
-}
-
-/// A device-address slot whose window starts below the bind offset and reaches 2³¹ or more above
-/// it. The `u32` pointer offset maps back into the window, so accesses on both sides of a non-zero
-/// bind offset are exact (a sign extension would have sent the access at `FAR` to `bind − 2³² +
-/// FAR`, out of bounds). The 3 GiB allocation is modelled sparsely: two buffers at its device
-/// addresses around the bind offset and around `FAR`, with the root table's `size` deciding
-/// containment. Out of bounds on either side, a load is 0 and a store leaves the allocation
-/// unchanged.
-#[test]
-fn a_device_address_slot_below_its_bind_offset_is_exact_and_contained() {
-    let Some(bc) = assemble_text("far_window", &far_window_kernel()) else {
-        return;
-    };
-    let mut inputs = LowerInputs::new();
-    inputs.psb_slots.insert(sref(0));
-    let p = profile_with("moltenvk-m3");
-    let what = "moltenvk-m3";
-    assert_eq!(p.fields().buffer_access, BufferAccess::Addressed);
-    let a = compile_bitcode(
-        &bc,
-        EntryRef::Name("far_window"),
-        &FunctionConstantValues::defaults(),
-        &p,
-        &inputs,
-        &mut meter(),
-        SPIRV_WORDS,
-    )
-    .unwrap_or_else(|e| panic!("{what}: {e}"));
-    match a.interface.slots.get(&sref(0)) {
-        Some(SlotInterface::Buffer(b)) => {
-            assert_eq!(
-                b.window,
-                Window::Bounded {
-                    start: -16,
-                    len: FAR + 24
-                },
-                "{what}"
-            );
-            assert_eq!(b.form, BufferForm::Psb, "{what}");
-        }
-        other => panic!("{what}: {other:?}"),
-    }
-    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-    let (plan, m) = typed_module_with(&bc, "far_window", &p, &inputs);
-    // (bind offset, size): all in bounds; the far side out of bounds; the near side out of
-    // bounds (bind − 16 wraps below the allocation).
-    for (bind, size) in [(64u64, 64 + FAR + 8), (64, 64 + FAR), (8, 8 + FAR + 8)] {
-        let near = pattern(128);
-        let far: Vec<u8> = pattern(160).into_iter().skip(128).collect();
-        // `far` holds allocation bytes `bind + FAR - 16 ..`.
-        let far_at = bind + FAR - 16;
-        let res = Resources {
-            buffers: vec![
-                Buffer {
-                    slot: None,
-                    address: Some(DATA),
-                    bytes: near.clone(),
-                },
-                Buffer {
-                    slot: None,
-                    address: Some(DATA + far_at),
-                    bytes: far.clone(),
-                },
-                Buffer {
-                    slot: None,
-                    address: Some(SINK),
-                    bytes: vec![0; 64],
-                },
-                root_table(size, bind),
-                bound(1, 0, &[0; 16], 0),
-            ],
-            push: push_with_table(&plan),
-            spec: Default::default(),
-        };
-        let near_inb = bind >= 16;
-        let far_inb = bind + FAR + 8 <= size;
-        let out = match run(&m, &Config::default(), res) {
-            Ok(o) => o,
-            Err(InterpError::Trap(t)) => panic!("{what} bind={bind}: trapped {t:?}"),
-            Err(e) => panic!("{what}: {e}"),
-        };
-        let what = format!("{what} bind={bind} size={size:#x}");
-        let lo = bind.wrapping_sub(16) as usize;
-        let mut want_out = vec![0u8; 16];
-        let mut want_near = near.clone();
-        let mut want_far = far.clone();
-        if near_inb {
-            want_out[..4].copy_from_slice(&near[lo..lo + 4]);
-            want_near[lo + 4..lo + 8].copy_from_slice(&0x1234_5678u32.to_le_bytes());
-        }
-        if far_inb {
-            want_out[4..8].copy_from_slice(&far[16..20]);
-            want_far[20..24].copy_from_slice(&0x9ABC_DEF0u32.to_le_bytes());
-        }
-        assert_eq!(out.buffers[4], want_out, "{what}: out");
-        assert_eq!(out.buffers[0], want_near, "{what}: near");
-        assert_eq!(out.buffers[1], want_far, "{what}: far");
     }
 }
 
@@ -1179,8 +768,7 @@ entry:\n\
         return;
     };
     let p = profile_with("moltenvk-m3");
-    let mut inputs = LowerInputs::new();
-    inputs.psb_slots.insert(sref(0));
+    let inputs = LowerInputs::new();
     let r = plan_bitcode(
         &bc,
         EntryRef::Name("wide_window"),
@@ -1231,119 +819,11 @@ entry:\n\
             push: push_bytes(&plan, &[]),
             spec: Default::default(),
         };
+        let res = super::identity_harness::bind_plan_at(&plan, res, &BTreeMap::new(), &[]);
+        let res = super::identity_harness::with_zero(&plan, res);
         let out = run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{what}: {e}"));
         // 0xFFFF_FFFF + 1 wraps to offset 0.
         assert_eq!(out.buffers[1][0], data[0], "{what}");
-    }
-}
-
-/// On Profile A, when the per-stage storage-buffer limit is exceeded, the highest-index storage
-/// slot moves to its device address (a deterministic per-function choice), declares
-/// `DeviceAddresses`, and the function still validates. Profile F, which has no device addresses,
-/// refuses naming the limit.
-#[test]
-fn the_highest_storage_slots_fall_back_to_device_addresses() {
-    let k = LeafKernel {
-        name: "load_i32_aligned",
-        ty: "i32",
-        bytes: 4,
-        align: 4,
-        store: None,
-    };
-    let Some(bc) = assemble_text("fallback", &leaf_kernel(&k)) else {
-        return;
-    };
-    for stem in PROFILES {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../metal2vulkan-validation/profiles")
-            .join(format!("{stem}.json"));
-        let text = std::fs::read_to_string(path).expect("profile");
-        let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-        desc.limits.max_per_stage_descriptor_storage_buffers = 2;
-        let p = Device::from_queries(desc, policy())
-            .expect("device")
-            .profile()
-            .clone();
-        let r = compile(&bc, k.name, &p);
-        if p.fields().buffer_access == BufferAccess::Addressed {
-            let a = r.unwrap_or_else(|e| panic!("{stem}: {e}"));
-            let form = |i| match a.interface.slots.get(&sref(i)) {
-                Some(SlotInterface::Buffer(b)) => b.form,
-                other => panic!("{stem}: {other:?}"),
-            };
-            assert_eq!(form(2), BufferForm::Psb, "{stem}");
-            assert_eq!(form(1), BufferForm::Descriptor);
-            assert_eq!(form(0), BufferForm::Descriptor);
-            assert!(a
-                .facts
-                .contains(&RuntimeFact::DeviceAddresses { slot: sref(2) }));
-            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
-        } else {
-            match r {
-                Err(Error::Unsupported(u)) => {
-                    assert_eq!(u.feature, Feature::DescriptorCount, "{stem}")
-                }
-                other => panic!("{stem}: expected a refusal, got {other:?}"),
-            }
-        }
-    }
-}
-
-/// A kernel with a loop reserves no status binding (its modules carry no execution bound), so the
-/// descriptor fallback counts the Metal slots alone. With three storage slots and a per-stage limit
-/// of two, moving one slot brings the storage count to two: the highest slot to a device address
-/// where the profile has them; Profile F, which has none, refuses naming the limit.
-#[test]
-fn a_looping_kernel_reserves_no_status_binding_in_the_fallback() {
-    let name = "fallback_loop";
-    let text = format!(
-        "{HEADER}define void @{name}(ptr addrspace(1) noundef \"air-buffer-no-alias\" %0, ptr addrspace(1) noundef \"air-buffer-no-alias\" %1, ptr addrspace(1) noundef \"air-buffer-no-alias\" %2) {{\n\
-         entry:\n  %n = load i32, ptr addrspace(1) %2, align 4\n  %z = icmp eq i32 %n, 0\n  br i1 %z, label %exit, label %loop\n\
-         loop:\n  %i = phi i32 [ 0, %entry ], [ %next, %loop ]\n\
-         \x20 %p = getelementptr i8, ptr addrspace(1) %0, i32 %i\n  %v = load i8, ptr addrspace(1) %p, align 1\n\
-         \x20 %q = getelementptr i8, ptr addrspace(1) %1, i32 %i\n  store i8 %v, ptr addrspace(1) %q, align 1\n\
-         \x20 %next = add i32 %i, 1\n  %c = icmp ult i32 %next, %n\n  br i1 %c, label %loop, label %exit\n\
-         exit:\n  ret void\n}}\n\n{}",
-        meta(name)
-    );
-    let Some(bc) = assemble_text(name, &text) else {
-        return;
-    };
-    for stem in PROFILES {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../metal2vulkan-validation/profiles")
-            .join(format!("{stem}.json"));
-        let text = std::fs::read_to_string(path).expect("profile");
-        let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-        desc.limits.max_per_stage_descriptor_storage_buffers = 2;
-        let p = Device::from_queries(desc, policy())
-            .expect("device")
-            .profile()
-            .clone();
-        let r = compile(&bc, name, &p);
-        if p.fields().buffer_access != BufferAccess::Addressed {
-            match r {
-                Err(Error::Unsupported(u)) => {
-                    assert_eq!(u.feature, Feature::DescriptorCount, "{stem}")
-                }
-                other => panic!("{stem}: expected a refusal, got {other:?}"),
-            }
-            continue;
-        }
-        let a = r.unwrap_or_else(|e| panic!("{stem}: {e}"));
-        assert!(!a.facts.contains(&RuntimeFact::ExecutionStatus), "{stem}");
-        let form = |i| match a.interface.slots.get(&sref(i)) {
-            Some(SlotInterface::Buffer(b)) => b.form,
-            other => panic!("{stem}: {other:?}"),
-        };
-        assert_eq!(form(2), BufferForm::Psb, "{stem}");
-        assert_eq!(
-            form(1),
-            BufferForm::Descriptor,
-            "{stem}: one move is enough"
-        );
-        assert_eq!(form(0), BufferForm::Descriptor);
-        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
     }
 }
 
@@ -1404,6 +884,9 @@ fn a_block_loads_each_push_field_once() {
                     push: push_bytes(&plan, &[(0, 0)]),
                     spec: Default::default(),
                 };
+                let res =
+                    super::identity_harness::bind_plan_at(&plan, res, &BTreeMap::new(), &[(0, 0)]);
+                let res = super::identity_harness::with_zero(&plan, res);
                 let out = run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{e:?}"));
                 let word = |at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
                 let want = word(4).wrapping_add(word(12)).wrapping_add(word(20));
@@ -1520,7 +1003,7 @@ fn profile_without(stem: &str, features: &[VkFeature]) -> DeviceProfile {
     for f in features {
         desc.features.remove(f);
     }
-    Device::from_queries(desc, policy())
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
@@ -1582,6 +1065,13 @@ fn narrow_units_are_exact_at_every_bind_residual() {
                         push: push_bytes(&plan, &[(0, r)]),
                         spec: Default::default(),
                     };
+                    let res = super::identity_harness::bind_plan_at(
+                        &plan,
+                        res,
+                        &BTreeMap::new(),
+                        &[(0, r)],
+                    );
+                    let res = super::identity_harness::with_zero(&plan, res);
                     let dsize = dbuf.bytes.len() as u64;
                     let inb = desc + u64::from(k.bytes) <= dsize;
                     let out = run(&m, &Config::default(), res)
@@ -1703,6 +1193,11 @@ fn narrow_views_are_declared_where_the_profile_accesses_the_unit() {
         };
         check_l3(&bc, name, &p, &what);
         let (_, m) = typed_module(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+        // A slot reached at its device address has no view; its units are the address's own.
+        let (data_views, out_views) = match p.binds_kernel_buffers() {
+            true => (data_views, out_views),
+            false => (0, 0),
+        };
         assert_eq!(views_of(&m, 0), data_views, "{what}: views of data");
         assert_eq!(views_of(&m, 1), out_views, "{what}: views of out");
         let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -1713,31 +1208,6 @@ fn narrow_views_are_declared_where_the_profile_accesses_the_unit() {
             "{what}: sub-word store atomics"
         );
     }
-}
-
-/// A fragment function over one `read_write` buffer `data` of `uint4`s (bound at a multiple of 16,
-/// so a 16-byte unit at a multiple of 16 is proven one): `body` reads and writes it and defines the
-/// `i32` `%r`, which the function returns as its color's red channel.
-fn fragment_over_data(name: &str, body: &str) -> String {
-    format!(
-        r#"define <4 x float> @{name}(<4 x float> noundef %pos, ptr addrspace(1) noundef %data) {{
-{body}  %f = uitofp i32 %r to float
-  %o = insertelement <4 x float> zeroinitializer, float %f, i64 0
-  ret <4 x float> %o
-}}
-!air.fragment = !{{!0}}
-!air.version = !{{!9}}
-!air.language_version = !{{!10}}
-!0 = !{{ptr @{name}, !1, !2}}
-!1 = !{{!11}}
-!11 = !{{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4"}}
-!2 = !{{!12, !3}}
-!12 = !{{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"pos"}}
-!3 = !{{i32 1, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"uint4", !"air.arg_name", !"data"}}
-!9 = !{{i32 2, i32 8, i32 0}}
-!10 = !{{!"Metal", i32 4, i32 0, i32 0}}
-"#
-    )
 }
 
 /// The buffer-slot variables of serialized module words `words` (relocations `relocs`): each
@@ -1765,105 +1235,6 @@ fn buffer_views(words: &[u32], relocs: &[(Symbol, u32)]) -> (Vec<(u32, ResourceS
         i += len;
     }
     (views, non_writable)
-}
-
-/// A buffer slot's word view and its narrow and `uvec4` views are one memory, so a graphics stage
-/// decorates none of them `NonWritable` when any of them is written: a slot read as a word and
-/// written as a unit, or read as a unit and written as a word, keeps every view writable. A slot
-/// only read keeps both views `NonWritable`.
-#[test]
-fn every_view_of_a_written_slot_stays_writable() {
-    // (unit type, its byte offset, its alignment, the bytes it takes, the unit of word `%w`, and
-    // the word of unit `%b`)
-    let units = [
-        ("i8", 5, 1, 1u32, "trunc i32 %w to i8", "zext i8 %b to i32"),
-        ("i16", 6, 2, 2, "trunc i32 %w to i16", "zext i16 %b to i32"),
-        (
-            "<4 x i32>",
-            16,
-            16,
-            16,
-            "insertelement <4 x i32> zeroinitializer, i32 %w, i64 0",
-            "extractelement <4 x i32> %b, i64 0",
-        ),
-    ];
-    // `moltenvk-m3` without 8-bit storage has the `u16` view only.
-    let profiles: [(&str, &[VkFeature]); 4] = [
-        ("moltenvk-m3", &[]),
-        ("lavapipe", &[]),
-        ("amd-780m-radv", &[]),
-        ("moltenvk-m3", &[VkFeature::StorageBuffer8BitAccess]),
-    ];
-    for (stem, removed) in profiles {
-        let p = profile_without(stem, removed);
-        let has = crate::memory::leaf::Units::storage_on(&p);
-        for (ty, off, align, bytes, to_unit, from_unit) in units {
-            let word = "  %w = load i32, ptr addrspace(1) %data, align 4\n";
-            let at =
-                format!("  %u = getelementptr inbounds i8, ptr addrspace(1) %data, i64 {off}\n");
-            let cases = [
-                (
-                    "word_read_unit_write",
-                    format!("{word}{at}  %t = {to_unit}\n  store {ty} %t, ptr addrspace(1) %u, align {align}\n  %r = add i32 %w, 0\n"),
-                    true,
-                ),
-                (
-                    "unit_read_word_write",
-                    format!("{at}  %b = load {ty}, ptr addrspace(1) %u, align {align}\n  %z = {from_unit}\n  store i32 %z, ptr addrspace(1) %data, align 4\n  %r = add i32 %z, 0\n"),
-                    true,
-                ),
-                (
-                    "word_and_unit_read",
-                    format!("{word}{at}  %b = load {ty}, ptr addrspace(1) %u, align {align}\n  %z = {from_unit}\n  %r = add i32 %w, %z\n"),
-                    false,
-                ),
-            ];
-            for (name, body, written) in cases {
-                let what = format!("{stem} -{removed:?} {ty} {name}");
-                let text = fragment_over_data(name, &body);
-                let Some(bc) = assemble_text(name, &text) else {
-                    return;
-                };
-                let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-                let (views, non_writable) = buffer_views(&a.module.words, &a.module.relocs);
-                let data: Vec<u32> = views
-                    .iter()
-                    .filter(|(_, slot)| slot.index == 0)
-                    .map(|(id, _)| *id)
-                    .collect();
-                assert_eq!(
-                    data.len(),
-                    if has.has(bytes) { 2 } else { 1 },
-                    "{what}: views of data"
-                );
-                // The layout counts the slot's views as its binding's variables.
-                let inputs = crate::pipeline::link::LinkInputs::standalone();
-                let linked = crate::pipeline::link::link(&[&a], &inputs, &p)
-                    .unwrap_or_else(|e| panic!("{what}: link: {e}"));
-                let variables = linked.layout.sets[0]
-                    .bindings
-                    .iter()
-                    .find(|b| {
-                        matches!(b.source,
-                            crate::pipeline::layout::BindingSource::Buffer(s) if s.index == 0)
-                    })
-                    .map(|b| b.variables);
-                assert_eq!(
-                    variables,
-                    Some(data.len() as u32),
-                    "{what}: variables of data's binding"
-                );
-                for id in &data {
-                    assert_eq!(
-                        non_writable.contains(id),
-                        !written,
-                        "{what}: view %{id} of data, NonWritable {non_writable:?}"
-                    );
-                }
-            }
-        }
-    }
 }
 
 /// The buffer slots of compiled module `a` whose views are decorated `NonWritable`; every view of
@@ -1934,18 +1305,20 @@ fn an_unaliased_unwritten_buffer_is_non_writable() {
             let what = format!("{what} {case}");
             let a = compile(&bc, "unwritten", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-            assert_eq!(non_writable_slots(&a, &what), *want, "{what}");
+            // A slot reached at its device address has no view to decorate.
+            let want: &[u32] = if p.binds_kernel_buffers() { want } else { &[] };
+            assert_eq!(non_writable_slots(&a, &what), want, "{what}");
         }
     }
 }
 
-/// The residuals the 16-byte leaves are checked at: zero, below 16, a multiple of 16, past 32, and
-/// wrapped.
-const VEC4_RESIDUALS: [u32; 6] = [0, 4, 12, 16, 36, 0xFFFF_FFF0];
+/// The bind offsets the 16-byte leaves are checked at, each inside the 48-byte buffer: zero, below
+/// 16, a multiple of 16, and past 32.
+const VEC4_RESIDUALS: [u32; 5] = [0, 4, 12, 16, 36];
 
-/// The residuals the 8-byte leaves are checked at: zero, below 8, a multiple of 8 and not of 16, a
-/// multiple of 16, past 32, and wrapped.
-const VEC2_RESIDUALS: [u32; 7] = [0, 4, 8, 16, 24, 36, 0xFFFF_FFF8];
+/// The bind offsets the 8-byte leaves are checked at, each inside the 48-byte buffer: zero, below
+/// 8, a multiple of 8 and not of 16, a multiple of 16, and past 32.
+const VEC2_RESIDUALS: [u32; 6] = [0, 4, 8, 16, 24, 36];
 
 /// A 16-byte leaf whose alignment is at least 16 at an offset proven a multiple of 16
 /// ([`leaf_kernel_in`] over `uint4` buffers) is one element of the slot's `uvec4` view (declared beside the word
@@ -2050,19 +1423,21 @@ fn leaves_move_as_one_vector(kernels: &[LeafKernel], unit: u32, residuals: &[u32
                 let vec = units && k.align >= unit;
                 // A load kernel stores the loaded leaf to `out` at alignment 16, at offset 0 of a
                 // buffer whose bind offset is a multiple of `unit` where it is a `uint2` or
-                // `uint4` buffer.
+                // `uint4` buffer. A slot reached at its device address has no view.
+                let viewed = usize::from(p.binds_kernel_buffers());
                 assert_eq!(
                     views_of(&m, 0),
-                    if vec { 2 } else { 1 },
+                    viewed * if vec { 2 } else { 1 },
                     "{what}: views of data"
                 );
                 assert_eq!(
                     views_of(&m, 1),
-                    match (&k.store, units) {
-                        (Some(_), _) => 0,
-                        (None, true) => 2,
-                        (None, false) => 1,
-                    },
+                    viewed
+                        * match (&k.store, units) {
+                            (Some(_), _) => 0,
+                            (None, true) => 2,
+                            (None, false) => 1,
+                        },
                     "{what}: views of out"
                 );
                 let a = compile(&bc, k.name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -2071,7 +1446,9 @@ fn leaves_move_as_one_vector(kernels: &[LeafKernel], unit: u32, residuals: &[u32
                     .iter()
                     .filter(|o| **o == OP_STORE)
                     .count();
+                // A slot reached at its device address moves the leaf as one value.
                 let want = match (&k.store, units) {
+                    _ if !p.binds_kernel_buffers() => 1,
                     (Some(_), _) if !vec => words,
                     (None, false) => words,
                     _ => 1,
@@ -2099,6 +1476,13 @@ fn leaves_move_as_one_vector(kernels: &[LeafKernel], unit: u32, residuals: &[u32
                             push: push_bytes(&plan, &[(0, r)]),
                             spec: Default::default(),
                         };
+                        let res = super::identity_harness::bind_plan_at(
+                            &plan,
+                            res,
+                            &BTreeMap::new(),
+                            &[(0, r)],
+                        );
+                        let res = super::identity_harness::with_zero(&plan, res);
                         let out = run(&m, &Config::default(), res)
                             .unwrap_or_else(|e| panic!("{what} r={r:#x} desc={desc}: {e:?}"));
                         let at = desc as usize;
@@ -2267,6 +1651,9 @@ fn a_float4_aligned_only_to_its_lanes_is_placed_at_its_address() {
                 push: push_bytes(&plan, &[(0, r)]),
                 spec: eight_threads(),
             };
+            let res =
+                super::identity_harness::bind_plan_at(&plan, res, &BTreeMap::new(), &[(0, r)]);
+            let res = super::identity_harness::with_zero(&plan, res);
             let out =
                 run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{what} r={r}: {e:?}"));
             let got: Vec<f32> = out.buffers[0][r as usize..r as usize + 8 * 84]
@@ -2277,17 +1664,21 @@ fn a_float4_aligned_only_to_its_lanes_is_placed_at_its_address() {
                 .collect();
             assert_eq!(got, metal, "{what} r={r}");
         }
-        assert_eq!(views_of(&m, 0), 1, "{what}: views of the rows");
+        let viewed = usize::from(p.binds_kernel_buffers());
+        assert_eq!(views_of(&m, 0), viewed, "{what}: views of the rows");
         check_l3(&grid, "float4_grid", &p, &what);
         let (plan, m) =
             typed_module(&grid, "float4_grid", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-        assert_eq!(views_of(&m, 0), 2, "{what}: views of the grid");
+        assert_eq!(views_of(&m, 0), 2 * viewed, "{what}: views of the grid");
         for r in [0u32, 16] {
             let res = Resources {
                 buffers: vec![bound(0, r, &[0xEE; 8 * 16], 0xEE)],
                 push: push_bytes(&plan, &[(0, r)]),
                 spec: eight_threads(),
             };
+            let res =
+                super::identity_harness::bind_plan_at(&plan, res, &BTreeMap::new(), &[(0, r)]);
+            let res = super::identity_harness::with_zero(&plan, res);
             let out =
                 run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{what} r={r}: {e:?}"));
             let got: Vec<f32> = out.buffers[0][r as usize..r as usize + 8 * 16]

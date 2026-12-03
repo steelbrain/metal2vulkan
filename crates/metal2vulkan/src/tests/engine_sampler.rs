@@ -23,17 +23,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::{VkFeature, VkLimit, VkProperty};
-use crate::device::DevicePolicy;
 use crate::device::{Device, DeviceDescription};
 use crate::error::{Capability, Error, Feature, LowerFamily, Needs, Unsupported};
 use crate::library::FunctionArtifact;
-use crate::metal::sampler::SamplerWord;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::interface::{NumberedSampler, SlotInterface};
-use crate::pipeline::layout::BindingSource;
-use crate::pipeline::link::{link, LinkInputs};
-use crate::pipeline::sym::{ResourceKind, SamplerRef, SlotClass, SlotRef, SpecKey, Stage};
+use crate::pipeline::interface::NumberedSampler;
 use crate::pipeline::testing::{
     compile, engine_dir, link_and_validate, llvm_assemble, profile, profile_without, AssembleError,
 };
@@ -91,7 +86,7 @@ fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
 }
 
 fn m3() -> DeviceProfile {
-    profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile")
+    profile("moltenvk-m3").expect("profile")
 }
 
 fn ok(bc: &[u8], entry: &str, p: &DeviceProfile) -> std::sync::Arc<FunctionArtifact> {
@@ -119,30 +114,8 @@ fn count(a: &FunctionArtifact, op: u16) -> usize {
         .count()
 }
 
-/// The `GLSL.std.450` instructions numbered `glsl` the module's `OpExtInst`s call.
-fn glsl_count(a: &FunctionArtifact, glsl: u32) -> usize {
-    const OP_EXT_INST: u32 = 12;
-    let words = &a.module.words;
-    let mut n = 0;
-    let mut i = 5;
-    while i < words.len() {
-        let len = (words[i] >> 16) as usize;
-        if words[i] & 0xFFFF == OP_EXT_INST && words.get(i + 4) == Some(&glsl) {
-            n += 1;
-        }
-        i += len.max(1);
-    }
-    n
-}
-
-/// `GLSL.std.450 Floor`.
-const GLSL_FLOOR: u32 = 8;
-
-const OP_SELECT: u16 = 169;
-const OP_FDIV: u16 = 136;
 const OP_IMAGE_SAMPLE_IMPLICIT_LOD: u16 = 87;
 const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = 88;
-const OP_IMAGE_SAMPLE_DREF_EXPLICIT_LOD: u16 = 90;
 const OP_IMAGE_GATHER: u16 = 96;
 const OP_IMAGE_QUERY_LOD: u16 = 105;
 
@@ -200,51 +173,8 @@ fn assert_half_rounding(a: &FunctionArtifact) {
     }
 }
 
-/// The fields of the `SamplerState` specialization the function declares for sampler slot `s`, if
-/// it declares one.
-fn sampler_fields(a: &FunctionArtifact, s: SlotRef) -> Option<u32> {
-    a.interface.read_keys().into_iter().find_map(|k| match k {
-        SpecKey::SamplerState { slot, fields } if slot == s => Some(fields),
-        _ => None,
-    })
-}
-
 fn uses(a: &FunctionArtifact, name: &str) -> u32 {
     a.strategies.entries.get(name).map_or(0, |u| u.uses)
-}
-
-fn slot(stage: Stage, class: SlotClass, index: u32) -> SlotRef {
-    SlotRef {
-        stage,
-        class,
-        index,
-    }
-}
-
-/// The combined bindings a module declares: (texture index, sampler, compare, integer).
-fn combined(a: &FunctionArtifact) -> Vec<(u32, SamplerRef, bool, bool)> {
-    a.interface
-        .descriptors
-        .iter()
-        .filter_map(|d| match d.slot.kind {
-            ResourceKind::CombinedTextureSampler(c) => {
-                Some((d.slot.index, c.sampler, c.compare, c.integer))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-/// The combined image-sampler uses of `a`'s bindings.
-fn combined_kinds(a: &FunctionArtifact) -> Vec<crate::pipeline::sym::CombinedSampler> {
-    a.interface
-        .descriptors
-        .iter()
-        .filter_map(|d| match d.slot.kind {
-            ResourceKind::CombinedTextureSampler(c) => Some(c),
-            _ => None,
-        })
-        .collect()
 }
 
 /// Every sampling entry compiles and passes L3, or is refused with a typed error, on every
@@ -285,63 +215,15 @@ fn every_sampling_entry_compiles_or_refuses_on_every_profile() {
     }
 }
 
-/// A runtime sampler's coordinate mode is a specialization constant selecting the scaled
-/// coordinate; its slot carries the coordinate and reduction facts and its interface.
-#[test]
-fn runtime_samplers_select_pixel_coordinates_by_specialization() {
-    let Some(bc) = fixture() else {
-        return;
-    };
-    let p = m3();
-    let a = ok(&bc, "sample_level", &p);
-    let s = slot(Stage::Kernel, SlotClass::Sampler, 0);
-    let t = slot(Stage::Kernel, SlotClass::Texture, 0);
-    assert!(a
-        .facts
-        .contains(&RuntimeFact::SamplerCoordinates { slot: s }));
-    assert!(a.facts.contains(&RuntimeFact::SamplerReduction { slot: s }));
-    // The coordinates bit alone: the device's sampler reads the scaled coordinate.
-    assert_eq!(sampler_fields(&a, s), Some(SamplerWord::PIXEL_COORDINATES));
-    assert!(a.precision.contains(&PrecisionNote::PixelSamplerScaling));
-    assert_eq!(uses(&a, "sampler.sample"), 1);
-    assert_eq!(combined(&a), vec![(0, SamplerRef::Slot(0), false, false)]);
-    assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 1);
-    assert!(count(&a, OP_SELECT) >= 1 && count(&a, OP_FDIV) >= 1);
-    match a.interface.slots.get(&s) {
-        Some(SlotInterface::Sampler(x)) => assert!(x.coordinate_sensitive && !x.compare),
-        other => panic!("sampler slot {other:?}"),
-    }
-    match a.interface.slots.get(&t) {
-        Some(SlotInterface::Texture(x)) => {
-            assert!(x.access.sample && !x.access.read && !x.access.write)
-        }
-        other => panic!("texture slot {other:?}"),
-    }
-    // A sample-only texture has no plain texture binding.
-    assert!(a
-        .interface
-        .descriptors
-        .iter()
-        .all(|d| d.slot.kind != ResourceKind::Texture));
-}
-
-/// A sample through a runtime sampler slot is the device's on every committed profile: the
-/// function reads only the coordinates bit of the slot's word (`SamplerWord::PIXEL_COORDINATES`),
-/// never its filter, address modes or levels, and the module requires the device's own sampler
-/// (`VkProperty::DeviceSampling`) and validates.
+/// A sample through a runtime sampler slot is the device's on every committed profile: the module
+/// requires the device's own sampler (`VkProperty::DeviceSampling`) and validates.
 #[test]
 fn a_runtime_samplers_sample_is_the_device_s() {
     let Some(bc) = fixture() else {
         return;
     };
-    let s = slot(Stage::Kernel, SlotClass::Sampler, 0);
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = ok(&bc, "sample_level", &p);
-        assert_eq!(
-            sampler_fields(&a, s),
-            Some(SamplerWord::PIXEL_COORDINATES),
-            "{stem}"
-        );
         assert_eq!(uses(&a, "sampler.sample"), 1, "{stem}");
         assert!(
             a.requirements
@@ -351,333 +233,6 @@ fn a_runtime_samplers_sample_is_the_device_s() {
         );
     }
 }
-
-/// A runtime sampler's sample at a level (a dynamic level, `1.5`, `1.0`, a kernel's dynamic bias)
-/// reads none of the level fields of the slot's word on any committed profile: the device's
-/// sampler takes the level, the `VkSampler` holding the sampler's clamp.
-#[test]
-fn a_runtime_samples_level_is_the_device_s() {
-    let kernels = [
-        ("dynamic_level", true, "%l"),
-        ("half_level", true, "1.5"),
-        ("whole_level", true, "1.0"),
-        ("dynamic_bias", false, "%l"),
-    ];
-    let s = slot(Stage::Kernel, SlotClass::Sampler, 0);
-    let levels = SamplerWord::LEVEL_MIN | SamplerWord::LEVEL_MAX | SamplerWord::MIP_FILTER;
-    for (name, level, value) in kernels {
-        let text = sample_kernel(
-            "%s",
-            "zeroinitializer",
-            level,
-            value,
-            "%l = load float, ptr addrspace(1) %out, align 4",
-            "",
-            "",
-        );
-        let Some(bc) = assemble(name, &text) else {
-            return;
-        };
-        for (stem, p) in committed_profiles().expect("profiles") {
-            let a = ok(&bc, "k", &p);
-            let fields = sampler_fields(&a, s).unwrap_or(0);
-            assert_eq!(fields & levels, 0, "{name} {stem}");
-        }
-    }
-}
-
-/// A sample, a gather and a comparison through a runtime sampler slot read only the coordinates
-/// bit of the slot's word (`SamplerWord::PIXEL_COORDINATES`), and hand the device's sampler the
-/// coordinate scaled behind it, on every committed profile: each records `PixelSamplerScaling`,
-/// held where the bound sampler states pixel coordinates (each clause tests that bit). A gather
-/// emits no texel centre (no `Floor`). A sample and a comparison also read the slot's
-/// `NearestPixelSampler` specialization, behind which they hand the device their texel's centre
-/// (one `Floor`), so their note's clause also tests that it does not hold, and record
-/// `DeviceDenormals` for that `Floor` held only where it holds.
-#[test]
-fn runtime_pixel_accesses_hand_the_device_the_scaled_coordinate() {
-    use crate::pipeline::artifact::SpecializedNote;
-    let s = slot(Stage::Kernel, SlotClass::Sampler, 0);
-    let kernels = [
-        ("pixel_sample", dynamic_offset_kernel(false), true),
-        ("pixel_gather", dynamic_offset_kernel(true), false),
-        ("pixel_compare", COMPARE_KERNEL.to_owned(), true),
-    ];
-    for (name, text, nearest) in kernels {
-        let Some(bc) = assemble(name, &text) else {
-            return;
-        };
-        for (stem, p) in committed_profiles().expect("profiles") {
-            let what = format!("{name} on {stem}");
-            let a = ok(&bc, "k", &p);
-            assert_eq!(
-                sampler_fields(&a, s),
-                Some(SamplerWord::PIXEL_COORDINATES),
-                "{what}"
-            );
-            assert!(a
-                .facts
-                .contains(&RuntimeFact::SamplerCoordinates { slot: s }));
-            assert!(
-                a.precision.contains(&PrecisionNote::PixelSamplerScaling),
-                "{what}"
-            );
-            let key = SpecKey::SamplerState {
-                slot: s,
-                fields: SamplerWord::PIXEL_COORDINATES,
-            };
-            let held: Vec<&SpecializedNote> = a
-                .specialized
-                .iter()
-                .filter(|n| n.note == PrecisionNote::PixelSamplerScaling)
-                .collect();
-            assert_eq!(held.len(), 1, "{what}: {held:?}");
-            let pixel = |t: &crate::pipeline::SpecTest| {
-                t.key == key && t.mask == SamplerWord::PIXEL_COORDINATES && !t.equal
-            };
-            let scaled = |t: &crate::pipeline::SpecTest| {
-                t.key == SpecKey::NearestPixelSampler(s) && t.mask == 1 && t.bits == 0 && t.equal
-            };
-            assert!(
-                held[0].when.iter().all(|c| c.all.iter().any(pixel)
-                    && c.all.iter().any(scaled) == nearest
-                    && c.all.iter().all(|t| pixel(t) || scaled(t))),
-                "{what}: {held:?}"
-            );
-            // The centre's `floor` reads a subnormal by the device's float controls: noted only
-            // under the specialization that runs it, one clause per axis whose bound mode parts
-            // texel -1 from texel 0 (each other test the bound word's mode differing from one
-            // that does not, `SpecKey::BoundSamplerWord`).
-            let centre = |t: &crate::pipeline::SpecTest| {
-                t.key == SpecKey::NearestPixelSampler(s) && t.mask == 1 && t.bits == 1 && t.equal
-            };
-            let bound =
-                |t: &crate::pipeline::SpecTest| t.key == SpecKey::BoundSamplerWord(s) && !t.equal;
-            let denormals: Vec<&SpecializedNote> = a
-                .specialized
-                .iter()
-                .filter(|n| n.note == PrecisionNote::DeviceDenormals)
-                .collect();
-            match nearest {
-                true => assert!(
-                    denormals.len() == 1
-                        && denormals[0].when.len() == 2
-                        && denormals[0].when.iter().all(|c| c.all.iter().any(centre)
-                            && c.all.iter().all(|t| centre(t) || bound(t))),
-                    "{what}: {denormals:?}"
-                ),
-                false => assert!(
-                    !a.precision.contains(&PrecisionNote::DeviceDenormals),
-                    "{what}"
-                ),
-            }
-            assert_eq!(glsl_count(&a, GLSL_FLOOR), usize::from(nearest), "{what}");
-            assert!(count(&a, OP_FDIV) >= 1, "{what}");
-        }
-    }
-}
-
-/// The notes a stage that samples through a runtime sampler slot or an argument buffer's sampler,
-/// or a runtime cubic sampler's variant, records on the M3 Max under MoltenVK where its state is
-/// normalized: the unconditional ones are these, the device's own sampling, texel conversion,
-/// denormals and NaN bits among them, and a held `DeviceDenormals` is held only where the slot's
-/// `NearestPixelSampler` specialization is 1, which no normalized state's is
-/// (`Resources::nearest_pixel_sampler`), or, for an integer texture's centre, where the slot's word
-/// states pixel coordinates. An argument buffer's pixel sampler records no `DeviceDenormals`:
-/// `ArgumentPixelSamplerScaling` records its centre's reading. The depth comparison
-/// records `RestrictedDepthRange`, as on every device. An
-/// argument buffer's raw texture sampled through the runtime slot holds its filter's
-/// `BicubicFilterArithmetic` only under the bound sampler's word (`SpecKey::BoundSamplerWord`)
-/// where its handles can name a raw texture (`SpecKey::HeapRawTextures`).
-#[test]
-fn normalized_and_cubic_stages_record_no_note_their_states_cannot_run() {
-    use crate::pipeline::sym::SpecKey;
-    use crate::pipeline::testing::compile_with;
-    use std::collections::BTreeSet;
-    use PrecisionNote as N;
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
-    let assembled = |name: &str| match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    };
-    let s = slot(Stage::Kernel, SlotClass::Sampler, 0);
-    // Each stage, the cubic variant's bound word where it is one, and its unconditional notes.
-    // The notes of the device's own sampling, texel conversion and denormals, which every stage
-    // records, and of the device's NaN bits, which a stage that moves a `half` or a `float` it did
-    // not compute records too.
-    let device = [N::DeviceSampling, N::DeviceTexelConversion];
-    let held = [N::DeviceDenormals, N::NativeNanEncoding];
-    let base: Vec<N> = device.iter().chain(&held).copied().collect();
-    let with = |more: &[N]| -> Vec<N> { base.iter().chain(more).copied().collect() };
-    let half = [
-        N::DeviceDenormals,
-        N::DeviceSampling,
-        N::HalfTexelConversion,
-        N::NativeHalfConversion,
-        N::NativeNanEncoding,
-    ];
-    let cubic_half = [
-        N::BicubicFilterArithmetic,
-        N::NativeHalfConversion,
-        N::NativeNanEncoding,
-    ];
-    let cubic_half_plain = [
-        N::BicubicFilterArithmetic,
-        N::DeviceSampling,
-        N::HalfTexelConversion,
-        N::NativeHalfConversion,
-        N::NativeNanEncoding,
-    ];
-    let cubic_plain = [
-        N::BicubicFilterArithmetic,
-        N::DeviceSampling,
-        N::DeviceTexelConversion,
-    ];
-    let px_argument = [
-        N::ArgumentPixelSamplerScaling,
-        N::DeviceSampling,
-        N::DeviceTexelConversion,
-        N::SrgbTexelDecode,
-    ];
-    let fragment = with(&[N::FastMathRewrites, N::CubeGradientFootprint]);
-    let depth = with(&[N::RestrictedDepthRange]);
-    let grad = with(&[N::GradFromBias]);
-    let argument = with(&[N::SrgbTexelDecode]);
-    let stages: [(&str, &str, Option<u32>, &[PrecisionNote]); 14] = [
-        ("sampling", "sample_level", None, &base),
-        ("sampling", "sample_base", None, &base),
-        ("sampling", "sample_grad", None, &half),
-        ("sampling", "sample_fragment", None, &fragment),
-        ("sampling", "sample_compare_depth", None, &depth),
-        ("handles", "sampler_select", None, &base),
-        ("handles", "fragment_select_sample", None, &grad),
-        (
-            "handles",
-            "argument_buffer_runtime_sampler",
-            None,
-            &argument,
-        ),
-        ("px_samplers", "px_sample_argument", None, &px_argument),
-        (
-            "gsm2_cubic_samplers",
-            "gsm2_cubic_samples",
-            None,
-            &cubic_plain,
-        ),
-        (
-            "gsm2_cubic_samplers",
-            "gsm2_cubic_half_samples",
-            None,
-            &cubic_half_plain,
-        ),
-        (
-            "gsm2_cubic_samplers",
-            "gsm2_cubic_samples",
-            Some(0),
-            &[N::BicubicFilterArithmetic],
-        ),
-        (
-            "gsm2_cubic_samplers",
-            "gsm2_cubic_samples",
-            Some(SamplerWord::PIXEL_COORDINATES),
-            &[N::BicubicFilterArithmetic],
-        ),
-        (
-            "gsm2_cubic_samplers",
-            "gsm2_cubic_half_samples",
-            Some(SamplerWord::PIXEL_COORDINATES),
-            &cubic_half,
-        ),
-    ];
-    let mut wrong = Vec::new();
-    for (fixture, entry, cubic, unconditional) in stages {
-        let Some(bc) = assembled(fixture) else {
-            return;
-        };
-        let what = format!("{fixture} {entry} (cubic word {cubic:?})");
-        let mut inputs = crate::lower::select::LowerInputs::new();
-        if let Some(word) = cubic {
-            inputs.cubic_samplers.insert(s, word);
-        }
-        let a = compile_with(&bc, entry, &p, &inputs).unwrap_or_else(|e| panic!("{what}: {e}"));
-        let held: BTreeSet<N> = a.specialized.iter().map(|n| n.note).collect();
-        let always: BTreeSet<N> = a
-            .precision
-            .iter()
-            .copied()
-            .filter(|n| !held.contains(n))
-            .collect();
-        if always != unconditional.iter().copied().collect() {
-            wrong.push(format!("{what}: {always:?} ({:?})", a.specialized));
-        }
-        // The centre's note: under a nearest pixel state's specialization alone.
-        let pixel_state = |t: &crate::pipeline::SpecTest| match t.key {
-            SpecKey::NearestPixelSampler(_) => t.mask == 1 && t.bits == 1 && t.equal,
-            SpecKey::SamplerState { .. } => {
-                t.mask == SamplerWord::PIXEL_COORDINATES && t.bits == 0 && !t.equal
-            }
-            _ => false,
-        };
-        for n in a
-            .specialized
-            .iter()
-            .filter(|n| n.note == N::DeviceDenormals)
-        {
-            assert!(
-                !fixture.starts_with("px_") && n.when.iter().all(|c| c.all.iter().any(pixel_state)),
-                "{what}: {n:?}"
-            );
-        }
-        // An emulated filter's note through the runtime slot: under the bound sampler's word and,
-        // an argument buffer's, a raw texture its handles can name.
-        let raw = SpecKey::HeapRawTextures(Stage::Kernel);
-        for n in a
-            .specialized
-            .iter()
-            .filter(|n| n.note == N::BicubicFilterArithmetic)
-        {
-            assert!(
-                n.when.iter().all(|c| {
-                    let keys: BTreeSet<SpecKey> = c.all.iter().map(|t| t.key).collect();
-                    keys == [SpecKey::BoundSamplerWord(s), raw].into()
-                }),
-                "{what}: {n:?}"
-            );
-        }
-    }
-    assert!(wrong.is_empty(), "{wrong:#?}");
-}
-
-/// A kernel whose one comparison samples `depth2d<float, sample>` slot 0 through runtime sampler
-/// slot 0 at a coordinate from its buffer.
-const COMPARE_KERNEL: &str = r#"
-define void @k(ptr addrspace(1) %d, ptr addrspace(2) %s, ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %gid) {
-  %i = zext i32 %gid to i64
-  %q = getelementptr inbounds <2 x float>, ptr addrspace(1) %in, i64 %i
-  %c = load <2 x float>, ptr addrspace(1) %q, align 8
-  %r = call { float, i8 } @air.sample_compare_depth_2d.f32(ptr addrspace(1) %d, ptr addrspace(2) %s, i32 1, <2 x float> %c, float 5.000000e-01, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.0, float 0.0, i32 0)
-  %v = extractvalue { float, i8 } %r, 0
-  %p = getelementptr inbounds float, ptr addrspace(1) %out, i64 %i
-  store float %v, ptr addrspace(1) %p, align 4
-  ret void
-}
-
-declare { float, i8 } @air.sample_compare_depth_2d.f32(ptr addrspace(1), ptr addrspace(2), i32, <2 x float>, float, i1, <2 x i32>, i1, float, float, i32)
-
-!air.kernel = !{!0}
-!0 = !{ptr @k, !1, !2}
-!1 = !{}
-!2 = !{!3, !4, !5, !6, !7}
-!3 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"depth2d<float, sample>", !"air.arg_name", !"d"}
-!4 = !{i32 1, !"air.sampler", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"sampler", !"air.arg_name", !"s"}
-!5 = !{i32 2, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"float2", !"air.arg_name", !"in"}
-!6 = !{i32 3, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"float", !"air.arg_name", !"out"}
-!7 = !{i32 4, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}
-"#;
 
 /// The words of a constexpr sampler addressing every axis to the edge, with the fields Apple's
 /// compiler writes for the rest (compare `never`, LOD clamps 0 and `65504`), nearest filters.
@@ -839,136 +394,6 @@ fn kernel_implicit_samples_read_the_base_level() {
     assert_eq!(uses(&a, "sampler.sample_implicit"), 0);
 }
 
-/// A constexpr sampler is baked into the linked layout as the binding's immutable sampler; it takes
-/// no sampler slot, fact, or specialization.
-#[test]
-fn constexpr_samplers_are_immutable_samplers_of_the_layout() {
-    let Some(bc) = fixture() else {
-        return;
-    };
-    let p = m3();
-    let a = ok(&bc, "sample_constexpr_array", &p);
-    let c = combined(&a);
-    assert_eq!(c.len(), 1);
-    assert!(matches!(c[0].1, SamplerRef::Constexpr(_)));
-    assert!(a.facts.iter().all(|f| !matches!(
-        f,
-        RuntimeFact::SamplerCoordinates { .. } | RuntimeFact::SamplerReduction { .. }
-    )));
-    assert!(!a
-        .interface
-        .slots
-        .keys()
-        .any(|s| s.class == SlotClass::Sampler));
-    let l = link(&[&a], &LinkInputs::compute(), &p).expect("link");
-    let b = l.layout.sets[0]
-        .bindings
-        .iter()
-        .find(|b| matches!(b.source, BindingSource::CombinedTextureSampler { .. }))
-        .expect("combined binding");
-    let baked = b.immutable_sampler.expect("immutable sampler");
-    assert_eq!(baked.address_mode_u, crate::vk::SamplerAddressMode::REPEAT);
-    assert_eq!(baked.min_filter, crate::vk::Filter::LINEAR);
-    assert_eq!(uses(&a, "sampler.sample"), 1);
-}
-
-/// A constexpr sampler samples a slot of `LoweringInputs::address_maps` with its address modes as
-/// the slot's map sends them, so the binding's immutable sampler holds the mapped modes; a slot
-/// without a map keeps the sampler's own. Either way the function records `ConstexprSampled` for
-/// the slot with the sampler's own modes, which is how the binder knows to put a texture whose map
-/// changes them there in the variant. A map to a mode no constexpr sampler can state is a typed
-/// refusal.
-#[test]
-fn a_constexpr_sampler_takes_its_slots_address_map() {
-    use crate::metal::sampler::AddressModeMap;
-    use crate::metal::SamplerAddressMode as M;
-    use crate::pipeline::testing::compile_with;
-    let Some(bc) = fixture() else {
-        return;
-    };
-    let p = m3();
-    let texture = slot(Stage::Kernel, SlotClass::Texture, 0);
-    let under = |map: Option<AddressModeMap>| {
-        let mut inputs = crate::lower::select::LowerInputs::new();
-        inputs.address_maps.extend(map.map(|map| (texture, map)));
-        compile_with(&bc, "sample_constexpr_array", &p, &inputs)
-    };
-    let baked = |map: Option<AddressModeMap>| {
-        let a = under(map).expect("compile");
-        link_and_validate(&a, &p).expect("L3");
-        assert!(a.facts.contains(&RuntimeFact::ConstexprSampled {
-            slot: texture,
-            modes: [M::Repeat; 3],
-        }));
-        let l = link(&[&a], &LinkInputs::compute(), &p).expect("link");
-        let b = l.layout.sets[0]
-            .bindings
-            .iter()
-            .find(|b| matches!(b.source, BindingSource::CombinedTextureSampler { .. }))
-            .expect("combined binding")
-            .immutable_sampler
-            .expect("immutable sampler");
-        (b.address_mode_u, b.address_mode_v, b.address_mode_w)
-    };
-    let vk = crate::vk::SamplerAddressMode::REPEAT;
-    assert_eq!(baked(None), (vk, vk, vk));
-    let edges = AddressModeMap::IDENTITY.with(M::Repeat, M::ClampToEdge);
-    let vk = crate::vk::SamplerAddressMode::CLAMP_TO_EDGE;
-    assert_eq!(baked(Some(edges)), (vk, vk, vk));
-    let mirrored = AddressModeMap::IDENTITY.with(M::Repeat, M::MirrorRepeat);
-    let vk = crate::vk::SamplerAddressMode::MIRRORED_REPEAT;
-    assert_eq!(baked(Some(mirrored)), (vk, vk, vk));
-    // A map that leaves the sampler's repeat alone leaves its modes alone.
-    let others = AddressModeMap::IDENTITY.with(M::ClampToZero, M::ClampToEdge);
-    let vk = crate::vk::SamplerAddressMode::REPEAT;
-    assert_eq!(baked(Some(others)), (vk, vk, vk));
-    // MSL has no constexpr mirror-clamp-to-edge.
-    let unstated = AddressModeMap::IDENTITY.with(M::Repeat, M::MirrorClampToEdge);
-    match under(Some(unstated)) {
-        Err(Error::Unsupported(u)) => assert_eq!(
-            (u.feature, u.needs),
-            (Feature::SamplerAddressMode, Needs::NotImplemented)
-        ),
-        other => panic!("{:?}", other.map(|_| ())),
-    }
-}
-
-/// One runtime sampler used with and without comparison is two combined bindings, the comparison
-/// one on the depth texture; the interfaces record the comparison.
-#[test]
-fn comparison_splits_the_combined_binding() {
-    let Some(bc) = fixture() else {
-        return;
-    };
-    let a = ok(&bc, "sample_compare_depth", &m3());
-    let mut c = combined(&a);
-    c.sort();
-    assert_eq!(
-        c,
-        vec![
-            (0, SamplerRef::Slot(0), true, false),
-            (1, SamplerRef::Slot(0), false, false)
-        ]
-    );
-    assert_eq!(count(&a, OP_IMAGE_SAMPLE_DREF_EXPLICIT_LOD), 1);
-    match a
-        .interface
-        .slots
-        .get(&slot(Stage::Kernel, SlotClass::Sampler, 0))
-    {
-        Some(SlotInterface::Sampler(x)) => assert!(x.compare),
-        other => panic!("{other:?}"),
-    }
-    match a
-        .interface
-        .slots
-        .get(&slot(Stage::Kernel, SlotClass::Texture, 0))
-    {
-        Some(SlotInterface::Texture(x)) => assert!(x.depth_compare),
-        other => panic!("{other:?}"),
-    }
-}
-
 /// Gathers of integer textures, half texels by gradients, and a constexpr pixel sampler.
 #[test]
 fn gathers_gradients_and_pixel_constexpr_samplers() {
@@ -979,25 +404,18 @@ fn gathers_gradients_and_pixel_constexpr_samplers() {
     let g = ok(&bc, "gather_int", &p);
     assert_eq!(count(&g, OP_IMAGE_GATHER), 1);
     assert_eq!(uses(&g, "sampler.gather"), 1);
-    assert!(combined(&g)[0].3, "an integer texture's binding");
     let h = ok(&bc, "sample_grad", &p);
     assert_eq!(uses(&h, "sampler.sample_grad"), 1);
     // The sampled `half` texel is rounded by the module's form: no bare quantize; its NaN is the
     // device's decode.
     assert_half_rounding(&h);
     assert!(h.precision.contains(&PrecisionNote::DeviceNanEncoding));
-    // A linear pixel sample of a 2D texture, the device's unnormalized sampler's at the coordinate
-    // as given: no division, no `PixelSamplerScaling`.
+    // A linear pixel sample of a 2D texture: the coordinate over the level-0 size to the constexpr
+    // sampler's element of the identity sampler arrays, a normalized sampler, its texels the
+    // device's arithmetic on the quotient (`PixelSamplerScaling`).
     let x = ok(&bc, "sample_pixel", &p);
-    assert!(!x.precision.contains(&PrecisionNote::PixelSamplerScaling));
-    assert_eq!(uses(&x, "sampler.pixel_unnormalized"), 1);
-    assert_eq!(count(&x, OP_FDIV), 0);
-    assert!(combined_kinds(&x).iter().any(|c| c.unnormalized));
-    assert!(x
-        .interface
-        .read_keys()
-        .into_iter()
-        .all(|k| !matches!(k, SpecKey::SamplerState { .. })));
+    assert!(x.precision.contains(&PrecisionNote::PixelSamplerScaling));
+    assert_eq!(uses(&x, "sampler.pixel_unnormalized"), 0);
 }
 
 /// A `half` sample of a texture slot is the device's texel rounded to nearest even, which records
@@ -1026,9 +444,6 @@ fn fragment_sampling_is_implicit_and_queries_lod() {
     assert_eq!(uses(&a, "sampler.query_lod"), 2);
     assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 2);
     assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), 2);
-    let c = combined(&a);
-    // Texture 0 with the runtime sampler and with the constexpr one; the cube with the constexpr.
-    assert_eq!(c.len(), 3, "{c:?}");
     assert!(!a
         .facts
         .iter()
@@ -1277,7 +692,7 @@ fn dynamic_offsets_are_offset_operands_of_their_low_four_bits() {
     let Some(bc) = assemble("gather_dynamic_offset", &dynamic_offset_kernel(true)) else {
         return;
     };
-    let lavapipe = profile("lavapipe", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let lavapipe = profile("lavapipe").expect("profile");
     let a = ok(&bc, "k", &lavapipe);
     assert_eq!(operand_masks(&a, OP_IMAGE_GATHER, 6), [MASK_OFFSET]);
     assert_eq!(sign_extracts(&a), 1);
@@ -1291,12 +706,8 @@ fn dynamic_offsets_are_offset_operands_of_their_low_four_bits() {
         .features
         .contains(&VkFeature::ShaderImageGatherExtended));
     assert!(!a.requirements.features.contains(&VkFeature::Maintenance8));
-    let floor = profile_without(
-        "runtime-floor",
-        &[VkFeature::ShaderImageGatherExtended],
-        DevicePolicy::RESIDENT_TABLES,
-    )
-    .expect("below the runtime's floor");
+    let floor = profile_without("runtime-floor", &[VkFeature::ShaderImageGatherExtended])
+        .expect("below the runtime's floor");
     let a = ok(&bc, "k", &floor);
     assert_eq!(count(&a, OP_SWITCH), 1);
     assert_eq!(
@@ -1330,7 +741,7 @@ fn m3_with(edit: impl FnOnce(&mut crate::device::profile::Limits)) -> DeviceProf
     let text = std::fs::read_to_string(path).expect("profile");
     let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
     edit(&mut desc.limits);
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()

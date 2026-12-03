@@ -149,18 +149,6 @@ pub fn own_pixel_textures(
             {
                 arrays.insert(g.value);
             }
-            GlobalKind::Resource(slot) => {
-                let texture = match slot.kind {
-                    ResourceKind::Texture | ResourceKind::CombinedTextureSampler(_) => {
-                        Some(slot.index)
-                    }
-                    ResourceKind::SeparateTexture(_) => slot.separate_texture_of().map(|(t, _)| t),
-                    _ => None,
-                };
-                if let Some(texture) = texture {
-                    seeds.push((g.value, texture));
-                }
-            }
             _ => {}
         }
     }

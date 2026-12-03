@@ -13,7 +13,6 @@
 //! visibly.
 
 use crate::air::{self, SpecRequest};
-use crate::device::DevicePolicy;
 use crate::lower::emit::emit_module;
 use crate::lower::select::{select, LowerInputs};
 use crate::lower::simd::WidestPin;
@@ -250,6 +249,7 @@ fn interpret(bitcode: &[u8], entry: &str, p: &crate::device::DeviceProfile) -> u
         push: vec![0; 4],
         spec: Default::default(),
     };
+    let res = super::identity_harness::bind(&module, res, &Default::default());
     let out = run(&module, &Config::default(), res)
         .unwrap_or_else(|e| panic!("{entry}: interpreter: {e}"));
     let b = out.buffers.first().expect("buffer");
@@ -264,7 +264,7 @@ fn a_nuw_loop_counter_is_not_masked() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for (entry, width, masked) in [
             ("nuw_i16_loops", 16, false),
             ("plain_i16_loops", 16, true),
@@ -291,7 +291,7 @@ fn a_poison_nuw_result_reaches_no_neighbour() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for entry in [
             "frozen_wrap",
             "frozen_wrap_chunked",

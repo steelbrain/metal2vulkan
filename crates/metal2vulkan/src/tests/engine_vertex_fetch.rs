@@ -4,14 +4,14 @@
 //! `half2`, `ushort2`, `uchar4`). Compiled under projections that pull them from source buffers
 //! with each step (per vertex, per instance at rates 1 and 3, constant), the module passes L3
 //! (`spirv-val` and requirements within the profile) on every committed profile it compiles on,
-//! and the artifact states what the binder must supply: a storage descriptor per source buffer,
-//! the bind residual and stride push fields, the base instance by builtin or push field by the
-//! profile's `shaderDrawParameters`, and the runtime facts. A source buffer that is also the
-//! function's `scale` argument shares the argument's slot, widened to `Whole`; source buffers take
-//! device addresses in a `BufferRangeLimit` variant and under the per-stage descriptor-limit
-//! fallback like any storage slot. The fetch itself is checked on the CPU interpreter in
-//! `lower::stage_io::fetch`'s unit tests; whole vertex functions run on it here to show the fetch
-//! precedes the body's writes, which may then reach a shared slot. No GPU is used.
+//! and the artifact states what the binder must supply: each source buffer's address and bounds,
+//! the stride push fields, the base instance by builtin or push field by the profile's
+//! `shaderDrawParameters`, and the runtime facts. A source buffer that is also the
+//! function's `scale` argument shares the argument's slot, widened to `Whole`; a source buffer is
+//! reached at its device address, as every slot of a render stage is. The fetch itself is checked
+//! on the CPU interpreter in `lower::stage_io::fetch`'s unit tests; whole vertex functions run on
+//! it here to show the fetch precedes the body's writes, which may then reach a shared slot. No GPU
+//! is used.
 //!
 //! `llvm-as` assembles the fixture; a missing tool skips visibly.
 
@@ -19,8 +19,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::budget::SPIRV_WORDS;
-use crate::device::profile::BufferAccess;
-use crate::device::{Device, DeviceDescription, DevicePolicy, DeviceProfile};
+use crate::device::{Device, DeviceDescription, DeviceProfile};
 use crate::error::{Error, Feature, LowerFamily, Needs};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::lower::select::Plan;
@@ -33,18 +32,16 @@ use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::{
     AccessSet, BufferForm, BufferSlot, PushLoc, SlotInterface, Window,
 };
-use crate::pipeline::link::vertex::vertex_fetch_projection;
+use crate::pipeline::link::vertex::{vertex_fetch_projection, vertex_fetch_projection_for};
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetch, VertexFetchProjection};
 use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::{IoNumeric, PulledInput, StageBuiltin};
-use crate::pipeline::sym::{
-    PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage, Symbol,
-};
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
     engine_dir, llvm_assemble, meter, profile, typed_module_with, AssembleError, Scratch,
 };
-use crate::spirv::interp::{run, Buffer, Config, Resources};
+use crate::spirv::interp::{Buffer, Config, Resources};
 use crate::spirv::testing::check_words_valid;
 use crate::vk;
 
@@ -63,7 +60,7 @@ fn fixture() -> Option<Vec<u8>> {
 }
 
 fn prof(stem: &str) -> DeviceProfile {
-    profile(stem, DevicePolicy::RESIDENT_TABLES).expect("committed profile")
+    profile(stem).expect("committed profile")
 }
 
 fn inputs(proj: VertexFetchProjection) -> LoweringInputs {
@@ -145,15 +142,6 @@ fn shared_pulled(rate: u32) -> VertexFetchProjection {
     proj
 }
 
-/// Buffers 0 (its own) and 1 (shared with `scale`) pulled, 2 and 3 as in [`all_pulled`].
-fn both_pulled(rate: u32) -> VertexFetchProjection {
-    use VertexStepFunction as S;
-    let mut proj = all_pulled(rate);
-    proj.attributes
-        .insert(0, pulled(VertexFormat::Float3, 0, 1, S::PerVertex, 1));
-    proj
-}
-
 fn buffer(index: u32) -> ResourceSlot {
     ResourceSlot {
         stage: Stage::Vertex,
@@ -186,24 +174,6 @@ fn indices(pulled: &[PulledInput]) -> Vec<u32> {
     pulled.iter().map(|x| x.index).collect()
 }
 
-/// Whether the module decorates the variable bound at `sym` `NonWritable`.
-fn non_writable(a: &FunctionArtifact, sym: ResourceSlot) -> bool {
-    let words = &a.module.words;
-    let decorate = (3 << 16) | crate::spv::Op::Decorate as u32;
-    let nw = crate::spv::Decoration::NonWritable as u32;
-    a.module.relocs.iter().any(|(s, at)| {
-        *s == Symbol::Binding(sym)
-            && (*at as usize)
-                .checked_sub(2)
-                .and_then(|i| words.get(i))
-                .is_some_and(|id| {
-                    words
-                        .windows(3)
-                        .any(|w| w[0] == decorate && w[1] == *id && w[2] == nw)
-                })
-    })
-}
-
 fn placed(a: &FunctionArtifact, f: PushField) -> bool {
     a.interface.push.fields.iter().any(|x| x.field == f)
 }
@@ -226,20 +196,6 @@ fn bindings_of(a: &FunctionArtifact, b: u32) -> Vec<vk::DescriptorType> {
         .collect()
 }
 
-/// Committed profile `stem` with its description changed by `change`.
-fn prof_with(stem: &str, change: impl FnOnce(&mut DeviceDescription)) -> DeviceProfile {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    change(&mut desc);
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
-        .expect("device")
-        .profile()
-        .clone()
-}
-
 /// Relocate `a` under the numbering link gives it alone and run L3.
 fn validate(a: &FunctionArtifact, p: &DeviceProfile) {
     let t = link(&[a], &LinkInputs::standalone(), p)
@@ -249,8 +205,8 @@ fn validate(a: &FunctionArtifact, p: &DeviceProfile) {
     check_words_valid(&words, &a.requirements, p).unwrap_or_else(|e| panic!("L3: {e}"));
 }
 
-/// Every step compiles and validates on every profile, and the artifact carries the descriptors,
-/// push fields, facts, and builtins the fetch reads.
+/// Every step compiles and validates on every profile, and the artifact carries the slots, push
+/// fields, facts, and builtins the fetch reads: each source buffer read whole at its device address.
 #[test]
 fn pulled_attributes_compile_and_state_their_inputs() {
     let Some(bc) = fixture() else { return };
@@ -269,30 +225,18 @@ fn pulled_attributes_compile_and_state_their_inputs() {
                 "{what}: a pulled attribute has no Location"
             );
             for b in [0, 2, 3] {
-                let d = a
-                    .interface
-                    .descriptors
-                    .iter()
-                    .find(|d| d.slot == buffer(b))
-                    .unwrap_or_else(|| panic!("{what}: no descriptor for buffer {b}"));
-                assert_eq!(d.ty, vk::DescriptorType::STORAGE_BUFFER, "{what}");
-                // The binder binds it from the slot the artifact states, and the module declares it
-                // read-only.
                 assert!(
                     matches!(
                         a.interface.slots.get(&slot(b)),
                         Some(SlotInterface::Buffer(s)) if s.access == AccessSet::READ
                             && s.window == Window::Whole
-                            && s.form == BufferForm::Descriptor
+                            && s.form == BufferForm::Psb
                     ),
                     "{what} {b}: {:?}",
                     a.interface.slots.get(&slot(b))
                 );
-                assert!(non_writable(&a, buffer(b)), "{what} {b}");
-                assert!(placed(&a, PushField::SlotBindOffset(slot(b))), "{what} {b}");
-                assert!(a
-                    .facts
-                    .contains(&RuntimeFact::BufferRangeLimit { slot: slot(b) }));
+                assert_eq!(bindings_of(&a, b), [], "{what} {b}");
+                assert!(placed(&a, PushField::SlotGuestBase(slot(b))), "{what} {b}");
             }
             // The constant step (buffer 3) reads no stride.
             assert!(placed(&a, PushField::VertexBufferStride(0)), "{what}");
@@ -323,48 +267,6 @@ fn pulled_attributes_compile_and_state_their_inputs() {
             assert!(io.builtins.contains(&StageBuiltin::VertexIndex), "{what}");
             assert!(io.builtins.contains(&StageBuiltin::InstanceIndex), "{what}");
         }
-    }
-}
-
-/// A projection built from a vertex descriptor: fixed function and pulled attributes mix in one
-/// module (here on `vk12-floor`, whose formats and divisor support decide per attribute).
-#[test]
-fn a_descriptor_projection_mixes_fixed_function_and_pulled() {
-    let Some(bc) = fixture() else { return };
-    for stem in PROFILES {
-        let p = prof(stem);
-        let mut desc = VertexDescriptor::new();
-        desc.layouts
-            .insert(0, layout(VertexStepFunction::PerVertex, 1));
-        desc.layouts
-            .insert(2, layout(VertexStepFunction::PerInstance, 5));
-        desc.layouts
-            .insert(3, layout(VertexStepFunction::Constant, 0));
-        for (attr, format, offset, b) in [
-            (0, VertexFormat::Float3, 0, 0),
-            (1, VertexFormat::Half2, 12, 0),
-            (4, VertexFormat::UShort2, 0, 2),
-            (7, VertexFormat::UChar4, 0, 3),
-        ] {
-            desc.attributes
-                .insert(attr, VertexAttributeDescriptor::new(format, offset, b));
-        }
-        let proj = vertex_fetch_projection(Some(&desc), &classes(), &p).expect("projection");
-        assert!(matches!(proj.attributes[&7], VertexFetch::Pulled { .. }));
-        let pulled: Vec<u32> = proj
-            .attributes
-            .iter()
-            .filter(|(_, f)| matches!(f, VertexFetch::Pulled { .. }))
-            .map(|(a, _)| *a)
-            .collect();
-        let a = compile_with(&bc, &p, proj).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        validate(&a, &p);
-        assert_eq!(indices(&a.interface.io.pulled), pulled, "{stem}");
-        assert_eq!(
-            a.interface.io.inputs.len() + pulled.len(),
-            4,
-            "{stem}: every attribute is an input or pulled"
-        );
     }
 }
 
@@ -433,9 +335,10 @@ fn unestablished_conversions_are_refused() {
 }
 
 /// An unnormalized 8- or 16-bit integer format read into the fixture's `float3` and `half2`
-/// attributes is fixed function in its scaled form where the identity domains' profile fetches
-/// that, and pulled (converted in the shader) outside the identity domains; both compile and pass
-/// L3 on every profile.
+/// attributes is fixed function in its scaled form where the profile fetches that, and pulled
+/// (converted in the shader) under a form that pulls every attribute; both compile and pass L3.
+/// Where the profile does not fetch the scaled form, both projections are refused, typed: a form
+/// that pulls every attribute pulls only what fixed function takes (the module docs, item 7).
 #[test]
 fn integer_formats_feed_float_attributes() {
     let Some(bc) = fixture() else { return };
@@ -456,7 +359,7 @@ fn integer_formats_feed_float_attributes() {
         (0, vk::Format::R16G16B16_USCALED),
         (1, vk::Format::R8G8_SSCALED),
     ];
-    // Outside the identity domains every attribute is pulled and converts in the shader.
+    // Under a form that pulls every attribute each converts in the shader.
     let mut pulled_all = VertexFetchProjection::new();
     for (attr, d) in &desc.attributes {
         pulled_all.attributes.insert(
@@ -464,43 +367,50 @@ fn integer_formats_feed_float_attributes() {
             VertexFetch::pulled(d, &desc.layouts[&d.buffer_index]),
         );
     }
+    let mut refused = 0;
     for stem in PROFILES {
         let p = prof(stem);
-        let proj = vertex_fetch_projection(Some(&desc), &classes(), &p)
-            .unwrap_or_else(|e| panic!("{stem}: {e}"));
-        assert_eq!(proj.attributes, pulled_all.attributes, "{stem}");
-        let a = compile_with(&bc, &p, proj).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        validate(&a, &p);
-        assert_eq!(indices(&a.interface.io.pulled), [0, 1, 4, 7], "{stem}");
-    }
-    // Under them the scaled forms are fixed function where the device fetches them, and the
-    // projection is refused, typed, where it does not.
-    for stem in PROFILES {
-        let p = profile(stem, DevicePolicy::default()).expect("committed profile");
         let fetched = scaled
             .iter()
             .all(|&(_, f)| p.supports_format(f, FormatUsage::VertexBuffer));
-        match vertex_fetch_projection(Some(&desc), &classes(), &p) {
-            Ok(proj) => {
-                assert!(fetched, "{stem}");
-                for (attr, _) in scaled {
-                    assert_eq!(proj.attributes[&attr], VertexFetch::FixedFunction, "{stem}");
+        for pull_every in [true, false] {
+            let what = format!("{stem} pull_every {pull_every}");
+            match vertex_fetch_projection_for(Some(&desc), &classes(), &p, pull_every) {
+                Ok(proj) => {
+                    assert!(fetched, "{what}");
+                    match pull_every {
+                        true => assert_eq!(proj.attributes, pulled_all.attributes, "{what}"),
+                        false => {
+                            for (attr, _) in scaled {
+                                assert_eq!(
+                                    proj.attributes[&attr],
+                                    VertexFetch::FixedFunction,
+                                    "{what}"
+                                );
+                            }
+                        }
+                    }
+                    let a = compile_with(&bc, &p, proj).unwrap_or_else(|e| panic!("{what}: {e}"));
+                    validate(&a, &p);
+                    if pull_every {
+                        assert_eq!(indices(&a.interface.io.pulled), [0, 1, 4, 7], "{what}");
+                    }
                 }
-                let a = compile_with(&bc, &p, proj).unwrap_or_else(|e| panic!("{stem}: {e}"));
-                validate(&a, &p);
+                Err(Error::Unsupported(u)) => {
+                    assert!(!fetched && u.feature == Feature::Format, "{what}: {u}");
+                    refused += 1;
+                }
+                Err(e) => panic!("{what}: {e}"),
             }
-            Err(Error::Unsupported(u)) => {
-                assert!(!fetched && u.feature == Feature::Format, "{stem}: {u}")
-            }
-            Err(e) => panic!("{stem}: {e}"),
         }
     }
+    // The floor profile does not fetch `R16G16B16_USCALED`, so the refusal is exercised.
+    assert!(refused > 0);
 }
 
 /// A source buffer whose Metal index is also the function's `scale` argument reads through the
-/// argument's slot. The slot is bound once, as a `Whole` storage buffer (alone, `scale` is a
-/// `Bounded` window, a uniform view where the profile's containment allows one), read-only and
-/// `NonWritable`, with the range fact and the bind residual the fetch reads.
+/// argument's slot. The slot is one, read `Whole` at its device address (alone, `scale` is a
+/// `Bounded` window), read-only, with the address the fetch reads.
 #[test]
 fn a_source_buffer_shares_its_arguments_slot() {
     let Some(bc) = fixture() else { return };
@@ -521,113 +431,14 @@ fn a_source_buffer_shares_its_arguments_slot() {
             assert!(
                 s.is_some_and(|s| s.access == AccessSet::READ
                     && s.window == Window::Whole
-                    && s.form == BufferForm::Descriptor),
+                    && s.form == BufferForm::Psb),
                 "{what}: {s:?}"
             );
             assert_eq!(buffer_slot(&a, 0), None, "{what}: buffer 0 is not read");
-            assert_eq!(
-                bindings_of(&a, 1),
-                [vk::DescriptorType::STORAGE_BUFFER],
-                "{what}: one binding for the argument and the fetch"
-            );
-            assert!(non_writable(&a, buffer(1)), "{what}");
-            assert!(placed(&a, PushField::SlotBindOffset(slot(1))), "{what}");
+            assert!(placed(&a, PushField::SlotGuestBase(slot(1))), "{what}");
             assert!(placed(&a, PushField::VertexBufferStride(1)), "{what}");
-            assert!(a
-                .facts
-                .contains(&RuntimeFact::BufferRangeLimit { slot: slot(1) }));
             assert_eq!(indices(&a.interface.io.pulled), [0, 1, 4, 7], "{what}");
         }
-    }
-}
-
-/// Under a `BufferRangeLimit` variant a source buffer of its own and a shared one are reached by
-/// device address like any storage slot: `Psb` slots (read-only for the source of its own),
-/// `DeviceAddresses`, the root table instead of the bind residual, no descriptor, and the range
-/// fact still declared (the variant is a fixed point). A profile without device addresses refuses
-/// the variant.
-#[test]
-fn source_buffers_take_device_addresses_in_the_range_variant() {
-    let Some(bc) = fixture() else { return };
-    for stem in PROFILES {
-        let p = prof(stem);
-        let mut i = inputs(both_pulled(3));
-        i.psb_slots = [slot(0), slot(1)].into_iter().collect();
-        let r = compile_inputs(&bc, &p, &i);
-        if p.fields().buffer_access != BufferAccess::Addressed {
-            match r {
-                Err(Error::Unsupported(u)) => assert_eq!(u.feature, Feature::BufferRange, "{stem}"),
-                other => panic!("{stem}: {other:?}"),
-            }
-            continue;
-        }
-        let a = r.unwrap_or_else(|e| panic!("{stem}: {e}"));
-        validate(&a, &p);
-        for (b, access) in [(0, AccessSet::READ), (1, AccessSet::READ)] {
-            let s = buffer_slot(&a, b);
-            assert!(
-                s.is_some_and(|s| s.access == access
-                    && s.window == Window::Whole
-                    && s.form == BufferForm::Psb),
-                "{stem} {b}: {s:?}"
-            );
-            assert!(bindings_of(&a, b).is_empty(), "{stem} {b}");
-            assert!(
-                !placed(&a, PushField::SlotBindOffset(slot(b))),
-                "{stem} {b}"
-            );
-            assert!(a
-                .facts
-                .contains(&RuntimeFact::DeviceAddresses { slot: slot(b) }));
-            assert!(a
-                .facts
-                .contains(&RuntimeFact::BufferRangeLimit { slot: slot(b) }));
-        }
-        assert!(placed(&a, PushField::RootTableAddress), "{stem}");
-        assert!(a.interface.needs_pointer_translation, "{stem}");
-        for b in [2, 3] {
-            assert_eq!(bindings_of(&a, b), [vk::DescriptorType::STORAGE_BUFFER]);
-            assert!(placed(&a, PushField::SlotBindOffset(slot(b))), "{stem} {b}");
-        }
-    }
-}
-
-/// On Profile A the per-stage storage-buffer fallback moves the highest-index storage slots to
-/// device addresses whether they are source buffers or the function's own; Profile F refuses naming
-/// the descriptor count.
-#[test]
-fn the_descriptor_limit_fallback_moves_source_buffers() {
-    let Some(bc) = fixture() else { return };
-    for stem in PROFILES {
-        let p = prof_with(stem, |d| {
-            d.limits.max_per_stage_descriptor_storage_buffers = 2
-        });
-        let r = compile_with(&bc, &p, both_pulled(1));
-        if p.fields().buffer_access != BufferAccess::Addressed {
-            match r {
-                Err(Error::Unsupported(u)) => {
-                    assert_eq!(u.feature, Feature::DescriptorCount, "{stem}")
-                }
-                other => panic!("{stem}: {other:?}"),
-            }
-            continue;
-        }
-        let a = r.unwrap_or_else(|e| panic!("{stem}: {e}"));
-        validate(&a, &p);
-        let form = |b| buffer_slot(&a, b).map(|s| s.form);
-        // Buffers 0 to 3 are storage slots (1 shared with `scale`); the two highest move.
-        assert_eq!(form(3), Some(BufferForm::Psb), "{stem}");
-        assert_eq!(form(2), Some(BufferForm::Psb), "{stem}");
-        for b in [0, 1] {
-            assert_eq!(form(b), Some(BufferForm::Descriptor), "{stem} {b}");
-        }
-        let storage = a
-            .interface
-            .descriptors
-            .iter()
-            .filter(|d| d.ty == vk::DescriptorType::STORAGE_BUFFER)
-            .count();
-        assert!(storage <= 2, "{stem}: {storage} storage buffers");
     }
 }
 
@@ -713,17 +524,12 @@ fn probe_projection(buffer: u32) -> VertexFetchProjection {
     proj
 }
 
-/// `probe`'s lowering inputs on `p`: none, attribute 0 pulled per vertex from buffer 1, and that
-/// pull in a `BufferRangeLimit` variant of buffer 1 (where `p` has device addresses).
-fn probe_inputs(p: &DeviceProfile) -> Vec<(&'static str, LoweringInputs)> {
-    let shared = inputs(probe_projection(1));
-    let mut variant = shared.clone();
-    variant.psb_slots = [slot(1)].into_iter().collect();
-    let mut out = vec![("alone", LoweringInputs::new()), ("shared", shared)];
-    if p.fields().buffer_access == BufferAccess::Addressed {
-        out.push(("shared variant", variant));
-    }
-    out
+/// `probe`'s lowering inputs: none, and attribute 0 pulled per vertex from buffer 1.
+fn probe_inputs() -> Vec<(&'static str, LoweringInputs)> {
+    vec![
+        ("alone", LoweringInputs::new()),
+        ("shared", inputs(probe_projection(1))),
+    ]
 }
 
 /// `probe` compiled on `p` under each of [`probe_inputs`].
@@ -731,7 +537,7 @@ fn probe_compiles(
     bc: &[u8],
     p: &DeviceProfile,
 ) -> Vec<(&'static str, Result<Arc<FunctionArtifact>, Error>)> {
-    probe_inputs(p)
+    probe_inputs()
         .into_iter()
         .map(|(how, i)| (how, compile_inputs_of(bc, "probe", p, &i)))
         .collect()
@@ -775,8 +581,8 @@ const ATOMIC_DECL: &str =
 
 /// A slot the function writes, or reaches by an atomic, shares the fetch's source buffer: the fetch
 /// runs once before the body, so the function's accesses never reach the attribute. The shared slot
-/// is one `Whole`, read-write storage binding (not `NonWritable`), or a `Psb` slot in the
-/// `BufferRangeLimit` variant, and passes L3, on every profile with
+/// is one `Whole`, read-write slot (not `NonWritable`) at its device address, and passes L3, on
+/// every profile with
 /// `vertexPipelineStoresAndAtomics` (the others refuse the store by name, as alone).
 #[test]
 fn a_written_or_atomic_argument_shares_its_slot() {
@@ -792,7 +598,7 @@ fn a_written_or_atomic_argument_shares_its_slot() {
     for stem in PROFILES {
         let p = prof(stem);
         for (name, bc) in [("write", &write), ("atomic", &atomic)] {
-            for (how, i) in probe_inputs(&p) {
+            for (how, i) in probe_inputs() {
                 let what = format!("{stem} {name} {how}");
                 let r = compile_inputs_of(bc, "probe", &p, &i);
                 if !p.fields().leaf.vertex_stores_and_atomics {
@@ -818,17 +624,7 @@ fn a_written_or_atomic_argument_shares_its_slot() {
                 // The function's access plus the fetch's read.
                 assert_eq!(s.access, AccessSet::READ_WRITE, "{what}");
                 assert_eq!(s.window, Window::Whole, "{what}");
-                if how == "shared" {
-                    assert_eq!(s.form, BufferForm::Descriptor, "{what}");
-                    assert_eq!(
-                        bindings_of(&a, 1),
-                        [vk::DescriptorType::STORAGE_BUFFER],
-                        "{what}: one binding for the argument and the fetch"
-                    );
-                    assert!(!non_writable(&a, buffer(1)), "{what}");
-                } else {
-                    assert_eq!(s.form, BufferForm::Psb, "{what}");
-                }
+                assert_eq!(s.form, BufferForm::Psb, "{what}");
                 assert!(placed(&a, PushField::VertexBufferStride(1)), "{what}");
             }
         }
@@ -888,39 +684,6 @@ fn a_far_argument_is_not_shared() {
 /// Device addresses of the interpreter's address-backed buffers: the root table, the sink, and
 /// the allocation the source buffer and `buf` are bound to.
 const TABLE: u64 = 0x0000_0010_0000_0000;
-const SINK: u64 = 0x0000_0011_0000_0000;
-const ALLOCATION: u64 = 0x0000_0020_0000_0000;
-/// Bytes of the allocation (a multiple of 16).
-const ALLOC: usize = 64;
-/// The vertex stride the draw binds.
-const STRIDE: u32 = 16;
-
-/// The allocation's bytes: the floats `1, 2, 3, ...`.
-fn allocation() -> Vec<u8> {
-    (0..ALLOC / 4)
-        .flat_map(|i| (i as f32 + 1.0).to_bits().to_le_bytes())
-        .collect()
-}
-
-/// A root table whose entries `2 + n` for each `n` in `slots` bind the allocation at offset 0
-/// (entry 1 the sink, with no resident entries).
-fn root_table(slots: &[u32]) -> Vec<u8> {
-    let n = 2 + slots.iter().copied().max().unwrap_or(0) as usize + 1;
-    let mut t = vec![0u8; 32 * n];
-    let mut put = |root: usize, field: usize, v: u64| {
-        let at = 32 * root + 8 * field;
-        t[at..at + 8].copy_from_slice(&v.to_le_bytes());
-    };
-    put(1, 0, SINK);
-    put(1, 1, n as u64);
-    for &s in slots {
-        let root = 2 + s as usize;
-        put(root, 0, ALLOCATION);
-        put(root, 1, 0x1000 * u64::from(s + 1));
-        put(root, 2, ALLOC as u64);
-    }
-    t
-}
 
 /// The push bytes of `plan`: zero bind residuals, the stride, and the root table's address.
 fn push_bytes(plan: &Plan) -> Vec<u8> {
@@ -936,106 +699,24 @@ fn push_bytes(plan: &Plan) -> Vec<u8> {
                 out[at..at + 4].copy_from_slice(&STRIDE.to_le_bytes())
             }
             PushField::RootTableAddress => out[at..at + 8].copy_from_slice(&TABLE.to_le_bytes()),
+            // Filled for the buffers bound (`identity_harness::bind_plan`).
+            field if super::identity_harness::fills(field) => {}
             other => panic!("unexpected push field {other:?}"),
         }
     }
     out
 }
+const ALLOCATION: u64 = 0x0000_0020_0000_0000;
+/// Bytes of the allocation (a multiple of 16).
+const ALLOC: usize = 64;
+/// The vertex stride the draw binds.
+const STRIDE: u32 = 16;
 
-/// The attribute is fetched before the body runs, so a write of the body to the source buffer's
-/// memory before the attribute's uses never reaches it; the function reads the pre-write value, as
-/// Metal's input does. `probe` stores 7.0 (or atomically adds 3 to the word) where vertex 0's `x`
-/// lies, then stores `x` at float 8, or branches on `x` and stores `y` there: through the shared
-/// descriptor slot, through the shared slot's device address, and through another Metal index (the
-/// source buffer 2 of its own, `buf` at index 1) bound to the same allocation by device address.
-/// Vertex 0 of one instance on the CPU interpreter, on every profile with
-/// `vertexPipelineStoresAndAtomics` (device addresses where it has them).
-#[test]
-fn the_fetch_reads_the_attribute_before_the_body_writes() {
-    let (Some(write), Some(atomic), Some(branched)) = (
-        assemble_text("pre-write", &probe("", "air.read_write", OVERWRITE)),
-        assemble_text(
-            "pre-atomic",
-            &probe_with("", "air.read_write", ATOMIC_ADD, ATOMIC_DECL),
-        ),
-        assemble_text("pre-branch", &probe("", "air.read_write", BRANCHED)),
-    ) else {
-        return;
-    };
-    let one = 1.0f32.to_bits();
-    let mut ran = 0;
-    for stem in PROFILES {
-        let p = prof(stem);
-        if !p.fields().leaf.vertex_stores_and_atomics {
-            continue;
-        }
-        let addressed = p.fields().buffer_access == BufferAccess::Addressed;
-        // (probe, its module, word 0 after the body, word 8: the pre-write attribute's x or y)
-        for (name, bc, first, eighth) in [
-            ("write", &write, 7.0f32.to_bits(), one),
-            ("atomic", &atomic, one + 3, one),
-            ("branched", &branched, 7.0f32.to_bits(), 2.0f32.to_bits()),
-        ] {
-            // (case, source buffer, device-address slots)
-            let mut cases: Vec<(&str, u32, Vec<u32>)> = vec![("shared view", 1, vec![])];
-            if addressed {
-                cases.push(("shared address", 1, vec![1]));
-                cases.push(("aliased index", 2, vec![1, 2]));
-            }
-            for (case, source, psb) in cases {
-                let what = format!("{stem} {name} {case}");
-                let mut i = inputs(probe_projection(source));
-                i.psb_slots = psb.iter().map(|&b| slot(b)).collect();
-                let a = compile_inputs_of(bc, "probe", &p, &i)
-                    .unwrap_or_else(|e| panic!("{what}: {e}"));
-                validate(&a, &p);
-                let (plan, m) = typed_module_with(bc, "probe", &p, &i)
-                    .unwrap_or_else(|e| panic!("{what}: {e}"));
-                let mut buffers = vec![
-                    addressed_buffer(TABLE, root_table(&psb)),
-                    addressed_buffer(SINK, vec![0; 64]),
-                ];
-                // The allocation: a descriptor binding of index 1, or reached by address.
-                if psb.is_empty() {
-                    buffers.push(Buffer {
-                        slot: Some(buffer(1)),
-                        address: None,
-                        bytes: allocation(),
-                    });
-                } else {
-                    buffers.push(addressed_buffer(ALLOCATION, allocation()));
-                }
-                let res = Resources {
-                    buffers,
-                    push: push_bytes(&plan),
-                    spec: Default::default(),
-                };
-                let out =
-                    run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{what}: {e}"));
-                let words: Vec<u32> = out.buffers[2]
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-                    .collect();
-                assert_eq!(words[0], first, "{what}: the body's access");
-                assert_eq!(
-                    words[8], eighth,
-                    "{what}: the attribute is the one Metal fetched before the body"
-                );
-                ran += 1;
-            }
-        }
-    }
-    assert!(ran > 0, "no profile has vertexPipelineStoresAndAtomics");
-}
-
-fn addressed_buffer(address: u64, bytes: Vec<u8>) -> Buffer {
-    Buffer {
-        slot: None,
-        address: Some(address),
-        bytes,
-    }
+/// The allocation's bytes: the floats `1, 2, 3, ...`.
+fn allocation() -> Vec<u8> {
+    (0..ALLOC / 4)
+        .flat_map(|i| (i as f32 + 1.0).to_bits().to_le_bytes())
+        .collect()
 }
 
 /// `bc`'s entry `entry` compiled on `p` under `inputs`.
@@ -1060,9 +741,9 @@ fn compile_inputs_of(
 /// `UShort2` among them read as `float2`; nine varyings of mixed interpolation beside the
 /// position; a `BGRA8Unorm_sRGB` target blended source-over beside `Depth32Float_Stencil8`),
 /// makes on every committed profile with the depth and stencil format, and passes L3 (a profile
-/// without the format refuses it, typed). Under the identity domains its `UShort2` attribute is
-/// fixed function in `R16G16_USCALED` on the shipped profiles, and wherever else fixed-function
-/// input takes it; a profile without the format refuses it, typed. Outside them it is pulled.
+/// without the format refuses it, typed). Its `UShort2` attribute is fixed function in
+/// `R16G16_USCALED` on the shipped profiles, and wherever else fixed-function input takes it; a
+/// profile without the format refuses it, typed.
 #[test]
 fn a_label_pipeline_reads_its_integer_attribute_as_float() {
     use crate::budget::Budget;
@@ -1131,26 +812,14 @@ fn a_label_pipeline_reads_its_integer_attribute_as_float() {
         })
         .collect();
     stems.sort();
-    let device = |stem: &str, policy| {
+    let device = |stem: &str| {
         let text = std::fs::read_to_string(dir.join(format!("{stem}.json"))).expect("profile");
         let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-        Device::from_queries(desc, policy).expect("device")
+        Device::from_queries(desc).expect("device")
     };
-    let resident = device("lavapipe", DevicePolicy::RESIDENT_TABLES)
-        .compile_render_pipeline(&d, &Budget::standard())
-        .expect("lavapipe");
-    assert!(
-        resident
-            .vertex_input
-            .pulled
-            .iter()
-            .any(|a| a.attribute == 2),
-        "{:?}",
-        resident.vertex_input
-    );
     let mut fixed = Vec::new();
     for stem in &stems {
-        let dev = device(stem, DevicePolicy::default());
+        let dev = device(stem);
         let p = match dev.compile_render_pipeline(&d, &Budget::standard()) {
             Ok(p) => p,
             // A device without the depth and stencil format (roadmap-2022), or without the
@@ -1176,6 +845,97 @@ fn a_label_pipeline_reads_its_integer_attribute_as_float() {
     }
 }
 
+/// The attribute is fetched before the body runs, so a write of the body to the source buffer's
+/// memory before the attribute's uses never reaches it; the function reads the pre-write value, as
+/// Metal's input does. `probe` stores 7.0 (or atomically adds 3 to the word) where vertex 0's `x`
+/// lies, then stores `x` at float 8, or branches on `x` and stores `y` there: through the shared
+/// slot (the source buffer is `buf`, index 1), and through another Metal index (the source buffer
+/// 2 of its own) bound to `buf`'s memory, each slot at its device address. Vertex 0 of one
+/// instance on the CPU interpreter, on every profile with `vertexPipelineStoresAndAtomics`.
+#[test]
+fn the_fetch_reads_the_attribute_before_the_body_writes() {
+    use super::engine_word_phases::{bounds_word, slot_word, ZERO_UNMAPPED};
+    use crate::spirv::interp::run;
+    let (Some(write), Some(atomic), Some(branched)) = (
+        assemble_text("pre-write", &probe("", "air.read_write", OVERWRITE)),
+        assemble_text(
+            "pre-atomic",
+            &probe_with("", "air.read_write", ATOMIC_ADD, ATOMIC_DECL),
+        ),
+        assemble_text("pre-branch", &probe("", "air.read_write", BRANCHED)),
+    ) else {
+        return;
+    };
+    let one = 1.0f32.to_bits();
+    let mut ran = 0;
+    for stem in PROFILES {
+        let p = prof(stem);
+        if !p.fields().leaf.vertex_stores_and_atomics {
+            continue;
+        }
+        // (probe, its module, word 0 after the body, word 8: the pre-write attribute's x or y)
+        for (name, bc, first, eighth) in [
+            ("write", &write, 7.0f32.to_bits(), one),
+            ("atomic", &atomic, one + 3, one),
+            ("branched", &branched, 7.0f32.to_bits(), 2.0f32.to_bits()),
+        ] {
+            for (case, source) in [("shared", 1), ("aliased index", 2)] {
+                let what = format!("{stem} {name} {case}");
+                let i = inputs(probe_projection(source));
+                let a = compile_inputs_of(bc, "probe", &p, &i)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                validate(&a, &p);
+                let (plan, m) = typed_module_with(bc, "probe", &p, &i)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                // Every buffer slot is the allocation, bound at its start.
+                let mut push = push_bytes(&plan);
+                for f in &plan.push.fields {
+                    let PushLoc::Push { offset } = f.loc else {
+                        continue;
+                    };
+                    let at = offset as usize;
+                    match f.field {
+                        PushField::SlotGuestBase(s) if s.class == SlotClass::Buffer => {
+                            push[at..at + 8].copy_from_slice(&slot_word(ALLOCATION).to_le_bytes())
+                        }
+                        PushField::SlotBounds(_) => {
+                            push[at..at + 8].copy_from_slice(&bounds_word(ALLOC, 0))
+                        }
+                        PushField::ZeroAddress => {
+                            push[at..at + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes())
+                        }
+                        _ => {}
+                    }
+                }
+                let res = Resources {
+                    buffers: vec![Buffer {
+                        slot: Some(buffer(1)),
+                        address: Some(ALLOCATION),
+                        bytes: allocation(),
+                    }],
+                    push,
+                    spec: Default::default(),
+                };
+                let out =
+                    run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{what}: {e}"));
+                let words: Vec<u32> = out.buffers[0]
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                    .collect();
+                assert_eq!(words[0], first, "{what}: the body's access");
+                assert_eq!(
+                    words[8], eighth,
+                    "{what}: the attribute is the one Metal fetched before the body"
+                );
+                ran += 1;
+            }
+        }
+    }
+    assert!(ran > 0, "no profile has vertexPipelineStoresAndAtomics");
+}
+
 /// A fixed-function vertex attribute read as `float` keeps the words the device's input delivered,
 /// whatever its format.
 ///
@@ -1194,9 +954,8 @@ fn a_label_pipeline_reads_its_integer_attribute_as_float() {
 /// infinite word passes through, and a `Float4` attribute keeps every word, NaNs included, as
 /// Metal's fetch of a 32-bit float does. The module is the same for every format and records
 /// nothing of it: the render pipeline's link notes a narrow float's NaN on its vertex stage
-/// (`link::vertex::fixed_function_notes`). The projection is the identity domains' (outside them
-/// every attribute is pulled); the module is compiled with it on the profile's resident tables,
-/// whose output slot the interpreter binds by its descriptor.
+/// (`link::vertex::fixed_function_notes`). The interpreter binds the output slot at its device
+/// address.
 #[test]
 fn a_fixed_function_vertex_attribute_keeps_the_words_the_device_delivers() {
     use crate::pipeline::artifact::PrecisionNote;
@@ -1233,7 +992,7 @@ fn a_fixed_function_vertex_attribute_keeps_the_words_the_device_delivers() {
         if !p.fields().leaf.vertex_stores_and_atomics {
             continue;
         }
-        let identity = profile(stem, DevicePolicy::default()).expect("committed profile");
+        let identity = profile(stem).expect("committed profile");
         for format in [
             VertexFormat::Half4,
             VertexFormat::FloatRG11B10,
@@ -1279,6 +1038,7 @@ fn a_fixed_function_vertex_attribute_keeps_the_words_the_device_delivers() {
                     push: push_bytes(&plan),
                     spec: Default::default(),
                 };
+                let res = super::identity_harness::bind_plan(&plan, res, &BTreeMap::new());
                 let attribute = lanes.iter().flat_map(|w| w.to_le_bytes()).collect();
                 let out = run_with_inputs(
                     &m,

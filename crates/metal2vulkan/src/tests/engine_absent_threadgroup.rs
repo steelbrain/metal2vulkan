@@ -32,13 +32,10 @@ use crate::error::{Error, Feature};
 use crate::library::{FunctionArtifact, FunctionConstantValue, FunctionConstantValues};
 use crate::metal::DataType;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
-use crate::pipeline::testing::{
-    llvm_assemble, meter, status_reach, AssembleError, Scratch, StatusReach,
-};
+use crate::pipeline::testing::{llvm_assemble, meter, AssembleError, Scratch};
 use crate::spirv::testing::threadgroup_profiles;
 use crate::spirv::testing::{check_words_valid, committed_profiles};
 
@@ -201,12 +198,6 @@ fn absent_threadgroup_memory_reads_zero_and_drops_its_writes() {
         for entry in ["at_accesses", "at_stores"] {
             let a =
                 compile(&bc, entry, false, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
-            assert!(
-                !a.facts.contains(&RuntimeFact::ExecutionStatus),
-                "{stem} {entry}: {:?}",
-                a.facts
-            );
-            assert_eq!(status_reach(&a), StatusReach::None, "{stem} {entry}");
             validate(&a, &p);
         }
     }

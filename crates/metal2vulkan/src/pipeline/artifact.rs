@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::cache::{Hash256, PipelineKey, SpecializationKey};
+use crate::cache::{Hash256, PipelineKey};
 use crate::device::requirements::Requirements;
 use crate::pipeline::facts::{Mechanism, RuntimeFact};
 use crate::pipeline::graphics::GraphicsState;
@@ -73,28 +73,10 @@ fn vector_bytes<T>(capacity: usize) -> u64 {
 /// The bytes `stage` keeps live beside its own storage, which its pipeline's `stages` vector
 /// holds ([`RenderPipeline::footprint`]).
 fn stage_footprint(stage: &StageModule) -> u64 {
-    let clauses: u64 = stage
-        .specialized_notes
-        .iter()
-        .map(|note| {
-            vector_bytes::<SpecClause>(note.when.capacity())
-                + note
-                    .when
-                    .iter()
-                    .map(|clause| vector_bytes::<SpecTest>(clause.all.capacity()))
-                    .sum::<u64>()
-        })
-        .sum();
     stage.entry_point.capacity() as u64
         + vector_bytes::<u32>(stage.spirv.len())
-        + stage
-            .constant_blob
-            .as_ref()
-            .map_or(0, |blob| blob.len() as u64)
         + vector_bytes::<SpecConstant>(stage.specialization.constants.capacity())
         + vector_bytes::<PrecisionNote>(stage.precision_notes.capacity())
-        + vector_bytes::<SpecializedNote>(stage.specialized_notes.capacity())
-        + clauses
         + vector_bytes::<u32>(stage.rounded_colors.capacity() + stage.own_pixel_textures.capacity())
 }
 
@@ -153,23 +135,11 @@ pub struct StageModule {
     pub precision_notes: Vec<PrecisionNote>,
     /// Which lowering strategies produced the module (coverage gate).
     pub strategies: StrategyCensus,
-    /// The constant data this stage reads at its `Synthetic(ConstantBlob)` binding, which the
-    /// binder fills from `WriteSource::ConstantBlob { stage }`. Each stage has its own.
-    pub constant_blob: Option<Arc<[u8]>>,
     /// The color attachments whose float writes this fragment stage rounds in the shader
     /// (`StageIo::rounded_colors`), sorted: a half-float attachment of a pipeline under
     /// `TextureWriteRoundingMode::NearestEven`, whose rounding no device's conversion gives. Each
     /// such write costs the stage's instructions per channel; empty for every other stage.
     pub rounded_colors: Vec<u32>,
-    /// The notes of `precision_notes` that hold only under some specializations: a note whose
-    /// every access keeps its near-equivalent only on the arms the module selects by its
-    /// specialization constants (the bound sampler's word, `SpecKey::SamplerState`, and whether
-    /// it is a nearest pixel sampler,
-    /// `SpecKey::NearestPixelSampler`), with the condition under which a specialized
-    /// module runs such an arm. Sorted by note, each note at most once. Empty for a module whose
-    /// every note holds under every specialization. [`StageModule::precision_notes_bound`]
-    /// gives the notes of the module as a pipeline specializes it.
-    pub specialized_notes: Vec<SpecializedNote>,
     /// The texture slots this fragment stage reads only at the fragment's own pixel, sorted
     /// (`StageInterface::own_pixel_textures`): a draw's reads of such a slot lie inside the
     /// rectangle bounding its scissors, a pixel wider each way for its helper invocations, on a
@@ -188,66 +158,6 @@ impl StageModule {
     /// The SPIR-V as little-endian bytes, for consumers that take a byte slice.
     pub fn spirv_bytes(&self) -> Vec<u8> {
         self.spirv.iter().flat_map(|w| w.to_le_bytes()).collect()
-    }
-
-    /// The stage's precision notes where a pipeline creates it under `specialization` and a draw
-    /// or dispatch binds the values `bound` gives, where a test of a key no pipeline's
-    /// key carries (the bound format's class, `SpecKey::BoundTexelFormat`; a bound sampler's word,
-    /// `SpecKey::BoundSamplerWord`; what the command's handles can name) reads the value `bound`
-    /// gives for it; a test of a key neither gives holds.
-    pub fn precision_notes_bound(
-        &self,
-        specialization: &SpecializationKey,
-        bound: &dyn Fn(SpecKey) -> Option<u64>,
-    ) -> Vec<PrecisionNote> {
-        self.precision_notes
-            .iter()
-            .copied()
-            .filter(
-                |&note| match self.specialized_notes.iter().find(|s| s.note == note) {
-                    None => true,
-                    Some(s) => s
-                        .when
-                        .iter()
-                        .any(|clause| self.clause_holds(clause, specialization, bound)),
-                },
-            )
-            .collect()
-    }
-
-    /// Whether every test of `clause` holds under `specialization`, a constant the key does not
-    /// give reading its default, and a key no pipeline's key carries (the bound format's class, a
-    /// bound sampler's word) reading the value `bound` gives.
-    fn clause_holds(
-        &self,
-        clause: &SpecClause,
-        specialization: &SpecializationKey,
-        bound: &dyn Fn(SpecKey) -> Option<u64>,
-    ) -> bool {
-        let value = |key: SpecKey| -> Option<u64> {
-            let Some(c) = self.specialization.constants.iter().find(|c| c.key == key) else {
-                return bound(key);
-            };
-            let given = specialization
-                .entries
-                .iter()
-                .find(|e| e.constant_id == c.id)
-                .and_then(|e| {
-                    let start = e.offset as usize;
-                    let bytes = specialization.data.get(start..start + e.size as usize)?;
-                    let mut le = [0u8; 8];
-                    le.get_mut(..bytes.len())?.copy_from_slice(bytes);
-                    Some(u64::from_le_bytes(le))
-                });
-            Some(given.unwrap_or(c.default))
-        };
-        clause.all.iter().all(|t| match value(t.key) {
-            // A test of a constant the stage does not declare and `bound` does not give holds:
-            // the conservative answer (a runtime gives the bound format's class,
-            // `SpecKey::BoundTexelFormat`, and the bound samplers' words through `bound`).
-            None => true,
-            Some(v) => (v & u64::from(t.mask) == u64::from(t.bits)) == t.equal,
-        })
     }
 }
 
@@ -326,64 +236,6 @@ pub struct ModuleStats {
     /// process the consumer caps. 0 for a stage the link makes itself.
     #[cfg_attr(feature = "serde", serde(default))]
     pub entry_weight: u64,
-}
-
-/// A precision note a stage records only where a specialized module runs an arm that keeps its
-/// near-equivalent: the note holds under a specialization exactly when one of the clauses of `when`
-/// holds.
-#[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct SpecializedNote {
-    pub note: PrecisionNote,
-    /// The clauses, sorted and each once; never empty.
-    pub when: Vec<SpecClause>,
-}
-
-/// A conjunction of [`SpecTest`]s: it holds under a specialization when every test does.
-#[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct SpecClause {
-    /// The tests, sorted and each once; never empty.
-    pub all: Vec<SpecTest>,
-}
-
-/// A test of one specialization constant's value `v`: it holds when `(v & mask == bits) == equal`.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct SpecTest {
-    /// The key: a sampler slot's `SpecKey::SamplerState` or `SpecKey::NearestPixelSampler`, as the
-    /// stage's [`SpecializationLayout`] declares it, or a bound value no pipeline's key carries
-    /// (`SpecKey::BoundTexelFormat`, `BoundSamplerWord`, `HeapRawTextures`, `HeapNanFamilies`).
-    pub key: SpecKey,
-    pub mask: u32,
-    pub bits: u32,
-    /// Whether the test holds where the masked value equals `bits` (else where it differs).
-    pub equal: bool,
-}
-
-impl SpecTest {
-    /// The test that `key`'s value masked by `mask` is `bits`.
-    pub fn equal(key: SpecKey, mask: u32, bits: u32) -> SpecTest {
-        SpecTest {
-            key,
-            mask,
-            bits,
-            equal: true,
-        }
-    }
-
-    /// The test that `key`'s value masked by `mask` is not `bits`.
-    pub fn differ(key: SpecKey, mask: u32, bits: u32) -> SpecTest {
-        SpecTest {
-            key,
-            mask,
-            bits,
-            equal: false,
-        }
-    }
 }
 
 /// The specialization constants a module declares.
@@ -545,10 +397,8 @@ pub enum PrecisionNote {
     /// (clamp to edge, mirror clamp to edge, mirrored repeat) answers alike, so the note holds
     /// only where the centre can be the sample's coordinate and the `s` or `t` axis takes another
     /// mode (repeat, clamp to zero, clamp to the border): through a constexpr sampler where its
-    /// modes are such, through a runtime sampler slot held where the bound state is a nearest
-    /// pixel sampler (`SpecKey::NearestPixelSampler`; for an integer texture, where it states
-    /// pixel coordinates) and its word states such a mode (`SpecKey::BoundSamplerWord`, which the
-    /// runtime reads at each draw or dispatch), never under a normalized state; through an
+    /// modes are such, through a runtime sampler slot wherever its word may state pixel
+    /// coordinates, the bound state's modes not known at the compile; through an
     /// argument buffer's sampler [`PrecisionNote::ArgumentPixelSamplerScaling`] records it
     /// instead. A pixel fetch under an offset records it outright.
     ///
@@ -710,7 +560,7 @@ pub enum PrecisionNote {
     /// Metal's sampler has its own datapath: Metal's bicubic filter (every format), and an
     /// extended-range texture's linear, 3D and linear-mip-filter samples (`BGR10_XR`,
     /// `BGRA10_XR`, `RGB10A8_2P_XR10` and their `_sRGB` twins, the padded forms; read through the
-    /// slot's `extended_range` variant or an argument buffer's raw element). The footprint, the
+    /// slot's `extended_range` variant). The footprint, the
     /// fraction (`1/256` of a texel), the addressing of each tap, the filter each format selects
     /// (a 32-bit float format's bicubic sample and a level under four texels bilinear), the level
     /// a mip filter reads, and each format's clamp are Metal's; the arithmetic is the device's:
@@ -735,14 +585,9 @@ pub enum PrecisionNote {
     /// of a 3D one's, and within `0.0157` of a padded form's 2D one (`R10Unorm_X6`,
     /// `RG10Unorm_X12` and their `_sRGB` twins). A tap of an 8-bit sRGB texture held as its UNORM twin
     /// is the device's decode of its code ([`PrecisionNote::SrgbTexelDecode`]). Through a runtime
-    /// sampler slot the note is specialized on the word of the sampler bound there
-    /// (`SpecKey::BoundSamplerWord`, which the runtime reads at each draw or dispatch): it holds
-    /// where that word filters (a linear minification or magnification filter, anisotropy, a cubic
-    /// filter or a linear mip filter), and a nearest word's sample, the decoded texel at Metal's
-    /// position, holds none. Through an argument buffer it holds where a texture the stage's
-    /// handles can name is held by its raw texels in a form whose sample the function filters
-    /// (`SpecKey::HeapRawTextures`, which a plan gives): a command whose heap holds no such
-    /// texture samples through the device's own sampler, or reads a bfloat form's nearest texel.
+    /// sampler slot it is recorded wherever the word bound there may filter (a linear minification
+    /// or magnification filter, anisotropy or a linear mip filter), the word not known at the
+    /// compile.
     ///
     /// Inferences, taken by family: the signed clamp's lower bound, the treatment of the formats
     /// no case reads (`RG8UnormSRGB`, `RG8Unorm`, `RG8Snorm`, `RG16Unorm`, `BGRA8Unorm`,
@@ -763,9 +608,7 @@ pub enum PrecisionNote {
     /// unmapped, which reads zero memory (the out-of-bounds texel: zero, alpha 1 where the format
     /// has none). The module answers all of that exactly for reads, on every device. A pixel
     /// fetch reads Metal's value too: where the bound texture is a sparse image, a texel the word
-    /// says is unmapped reads zero, and the lanes Metal reads as constants (a channel the format
-    /// lacks, through the texture's swizzle) are set after every access (`SpecKey::ConstantLanes`);
-    /// none of them is noted. A sample's or gather's residency is the device's, noted: the word is
+    /// says is unmapped reads zero; none of them is noted. A sample's or gather's residency is the device's, noted: the word is
     /// the device's `OpImageSparse*` residency, whose footprint may count a texel of zero weight
     /// Metal does not (Vulkan's linear 2x2 footprint does, measured on lavapipe), and may call a
     /// footprint of the border alone (a `clamp_to_border` access wholly outside the texture)
@@ -797,11 +640,10 @@ pub enum PrecisionNote {
     /// computed to such an attachment, where the device is not measured to store Metal's NaN there:
     /// Metal stores every NaN as its canonical one, and RADV and NVIDIA keep a NaN's payload bits
     /// (lavapipe stores `0xffc00000` as `0xfe00`, ANV every NaN). Where the write's texture slot is
-    /// declared without a format, the note holds under the format bound there (a
-    /// [`SpecializedNote`] of `SpecKey::BoundTexelFormat`); a `half` write's to a heap element,
-    /// under the families of the textures the stage's handles can name
-    /// (`SpecKey::HeapNanFamilies`). Either is among the stage's `precision_notes`, which
-    /// `metal2vulkan-runtime` records whole at the state's creation.
+    /// declared without a format, and a `half` write to a heap element, record the note wherever
+    /// the bound format may be such a format, which the compile does not know; it is among the
+    /// stage's `precision_notes`, which `metal2vulkan-runtime` records whole at the state's
+    /// creation.
     /// Also recorded on a render pipeline's vertex stage where its vertex descriptor gives a float
     /// format narrower than 32 bits (a `half` format, `FloatRG11B10`) to an attribute that
     /// fixed-function vertex input fetches and the function reads as `float`
@@ -894,10 +736,9 @@ pub enum PrecisionNote {
     /// image (an `R8G8B8A8_SRGB` view of a decoded twin's codes where the device lacks a
     /// compressed format), and a read, sample, gather, bicubic tap or input-attachment read takes
     /// the device's value, Vulkan's sRGB EOTF applied before filtering (the specification sets no
-    /// precision for it). Recorded under the bound format's class (`BicubicTexels::SRGB`, a test
-    /// of `SpecKey::BoundTexelFormat`), outright for an argument-buffer (heap) element, whose
-    /// format is never known,
-    /// and at the pipeline for a `float` input attachment whose color attachment is an sRGB format
+    /// precision for it). Recorded wherever the bound format may be an sRGB one, the format not
+    /// known at the compile, an argument-buffer (heap) element's included, and at the pipeline
+    /// for a `float` input attachment whose color attachment is an sRGB format
     /// (`StageIo::decoded_fetches`). Measured over every code of `RGBA8Unorm_sRGB`:
     /// MoltenVK on an Apple M3 Max decodes each as Metal does, bit
     /// for bit; lavapipe (LLVM 21.1.8, arm64) each color code within 5.25 table steps (0.00128, a
@@ -1747,11 +1588,7 @@ pub enum PrecisionNote {
     /// `2^-13` before its table, a step there spanning 1.6 codes), an sRGB twin's decoded value
     /// within half a `2^-13` step of Metal's table (`R10Unorm_X6_sRGB`'s and
     /// `RGB10A2Unorm_sRGB`'s colour within 1.64 steps) beyond the `Pow`'s bound, a `half` result
-    /// within one `half` ulp. A `float` or `half` read, sample or gather through an argument
-    /// buffer that decodes a texture the heap holds by its raw texels alone
-    /// (`lower::texture::heap_raw`) records it as a specialized note: it holds where a texture
-    /// the stage's handles can name is one (`SpecKey::HeapRawTextures`, which a plan gives),
-    /// unless the stage records it outright for another conversion. A texture buffer held as
+    /// within one `half` ulp. A texture buffer held as
     /// words (`metal::format::texel_buffer_form`) converts its extended-range texels the same way,
     /// and encodes a write's 8-bit sRGB colour by `unorm4x8_srgb`'s pack; its `float` read and
     /// write record the note where the profile holds an extended-range format's texture buffers as

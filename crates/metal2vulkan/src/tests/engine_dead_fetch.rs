@@ -10,15 +10,16 @@
 //! Specialized with the read dead (`dfk_reads` false, `dfk_weight` zero), each function reads
 //! nothing of the attachment, so on every committed profile its pipeline is the one of a function
 //! that declares no color input: color 0 an ordinary color attachment that the device blends
-//! where the pipeline blends, and no input attachment, its stages passing L3. Specialized with the
-//! read live, each reads color 0 through an input attachment, ordered between draws alone, its
-//! fragment stage noting `UnorderedFetchWithinDraw`.
+//! where the pipeline blends, and no color fetched, its stages passing L3. Specialized with the
+//! read live, each fetches color 0 (the element its fragment stage pushes,
+//! `PushField::FetchedColor`), ordered between draws alone, its fragment stage noting
+//! `UnorderedFetchWithinDraw`.
 //! No GPU is used.
 
 use std::path::Path;
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::Error;
 use crate::library::{FunctionConstantValue, FunctionConstantValues, Library};
 use crate::metal::{BlendFactor, BlendOperation, DataType, PixelFormat};
@@ -26,7 +27,7 @@ use crate::pipeline::artifact::{PrecisionNote, RenderPipeline};
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
-use crate::pipeline::testing::{engine_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{engine_dir, fetched_colors, llvm_assemble, AssembleError};
 use crate::spirv::testing::{check_words_valid, committed_profiles};
 
 /// The fixture's fragment functions.
@@ -51,7 +52,7 @@ fn device(stem: &str) -> Device {
         .join(format!("../metal2vulkan-validation/profiles/{stem}.json"));
     let text = std::fs::read_to_string(path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 /// Function `name` of `library` specialized with `dfk_reads` = `live` and `dfk_weight` one where
@@ -104,8 +105,8 @@ fn pipeline(
 /// the pipeline of a function that declares no color input.
 fn dead_misses(pipe: &RenderPipeline, blended: bool) -> Vec<&'static str> {
     let mut out = Vec::new();
-    if !pipe.graphics.input_attachments.is_empty() {
-        out.push("it takes an input attachment");
+    if !fetched_colors(pipe).is_empty() {
+        out.push("it fetches a color");
     }
     match pipe.graphics.color_attachments.first().copied().flatten() {
         None => out.push("color 0 is no color attachment"),
@@ -138,13 +139,10 @@ fn a_framebuffer_read_dead_after_specialization_takes_no_fetch_form() {
                         .unwrap_or_else(|e| panic!("{what}, dead: L3: {e}"));
                 }
                 dead += 1;
-                // An input attachment ordered between draws alone, noted.
+                // A fetch of color 0 ordered between draws alone, noted.
                 let pipe = pipeline(&dev, &library, entry, true, blended)
                     .unwrap_or_else(|e| panic!("{what}, live: {e}"));
-                let read: Vec<u32> = (pipe.graphics.input_attachments.iter())
-                    .map(|u| u.color_index)
-                    .collect();
-                assert_eq!(read, [0], "{what}, live");
+                assert_eq!(fetched_colors(&pipe), [0], "{what}, live");
                 let noted = (pipe.stages.iter()).any(|s| {
                     (s.precision_notes).contains(&PrecisionNote::UnorderedFetchWithinDraw)
                 });

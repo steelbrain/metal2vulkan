@@ -1,12 +1,13 @@
 //! Texture buffers read through argument buffers: the owned fixture `abt_descriptor_sets`, in the
 //! shape SPIRV-Cross writes for descriptor sets a Vulkan layer keeps in tier-2 argument buffers,
 //! whose texel buffers are `texture_buffer` members. Such a member's handle is a set-1 element of
-//! a texel-buffer heap class (`lower::texture`'s heap handles).
+//! a texel-buffer heap class (`lower::texture`'s heap handles): its own view's, and, on a device
+//! that holds some format's texture buffers as words, the `R32_UINT` view's (`lower::texture::words`).
 
-use crate::device::{Device, DevicePolicy, VkFeature};
+use crate::device::{Device, VkFeature};
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::FunctionArtifact;
-use crate::pipeline::sym::{HandleClass, ImageDim, ResourceKind};
+use crate::pipeline::sym::{HandleClass, ImageDim, ResourceKind, SampledType};
 use crate::pipeline::testing::{
     compile, description, engine_dir, link_and_validate, llvm_assemble, AssembleError,
 };
@@ -34,12 +35,35 @@ fn heap(a: &FunctionArtifact) -> Vec<(HandleClass, vk::DescriptorType)> {
         .collect()
 }
 
+/// The numeric types of `arrays` where each is a uniform texel-buffer array of a `Buffer` class.
+fn texel_buffer_types(arrays: &[(HandleClass, vk::DescriptorType)]) -> Option<Vec<SampledType>> {
+    (arrays.iter())
+        .map(|a| match a {
+            (HandleClass::Image(c), vk::DescriptorType::UNIFORM_TEXEL_BUFFER)
+                if c.dim == ImageDim::Buffer =>
+            {
+                Some(c.sampled_type)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The texel-buffer arrays a read of a `float` texture buffer member declares on `p`: its own
+/// view's, and the words' where `p` holds some format as words.
+fn read_types(p: &crate::device::profile::DeviceProfile) -> Vec<SampledType> {
+    let words = crate::metal::format::texel_buffer_word_codes(p).any() != 0;
+    let mut types = vec![SampledType::Float];
+    types.extend(words.then_some(SampledType::Uint));
+    types
+}
+
 /// `abt_frag_texel_buffer` reads a texture buffer member of its argument buffer. On every committed
 /// profile with what a uniform texel-buffer heap array needs (`runtimeDescriptorArray`,
 /// `descriptorBindingPartiallyBound`, `shaderUniformTexelBufferArrayNonUniformIndexing`,
-/// `descriptorBindingUniformTexelBufferUpdateAfterBind`) it compiles to one set-1 uniform texel
-/// buffer array of a `Buffer` class and passes L3; on one without, it is refused naming what lacks,
-/// never as not implemented. A device described without the update-after-bind feature alone is
+/// `descriptorBindingUniformTexelBufferUpdateAfterBind`) it compiles to the set-1 uniform
+/// texel-buffer arrays of the `Buffer` classes [`read_types`] names and passes L3; on one without,
+/// it is refused naming what lacks, never as not implemented. A device described without the update-after-bind feature alone is
 /// refused naming exactly it.
 #[test]
 fn a_texture_buffer_argument_is_a_texel_buffer_heap_class() {
@@ -58,13 +82,9 @@ fn a_texture_buffer_argument_is_a_texel_buffer_heap_class() {
             Ok(a) => {
                 assert!(held, "{stem}");
                 let arrays = heap(&a);
-                assert_eq!(arrays.len(), 1, "{stem}: {arrays:?}");
-                assert!(
-                    matches!(
-                        arrays[0],
-                        (HandleClass::Image(c), vk::DescriptorType::UNIFORM_TEXEL_BUFFER)
-                            if c.dim == ImageDim::Buffer
-                    ),
+                assert_eq!(
+                    texel_buffer_types(&arrays),
+                    Some(read_types(&p)),
                     "{stem}: {arrays:?}"
                 );
                 link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
@@ -86,7 +106,7 @@ fn a_texture_buffer_argument_is_a_texel_buffer_heap_class() {
     let mut desc = description("nvidia-rtx50-linux").expect("description");
     desc.features
         .remove(&VkFeature::DescriptorBindingUniformTexelBufferUpdateAfterBind);
-    let device = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device");
+    let device = Device::from_queries(desc).expect("device");
     match compile(&bc, entry, device.profile()) {
         Err(Error::Unsupported(u)) => {
             assert_eq!(u.feature, Feature::ArgumentBufferTextures);
@@ -120,7 +140,12 @@ fn a_device_made_from_the_recommendation_compiles_texture_buffers() {
         assert!(rec.features.contains(&f), "{f:?}");
     }
     let enabled = desc.with_enabled(&rec).expect("enabled");
-    let device = Device::from_queries(enabled, DevicePolicy::RESIDENT_TABLES).expect("device");
+    let device = Device::from_queries(enabled).expect("device");
     let a = compile(&bc, entry, device.profile()).expect("a texture buffer member");
-    assert_eq!(heap(&a).len(), 1, "{:?}", heap(&a));
+    assert_eq!(
+        texel_buffer_types(&heap(&a)),
+        Some(read_types(device.profile())),
+        "{:?}",
+        heap(&a)
+    );
 }

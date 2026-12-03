@@ -959,7 +959,7 @@ fn read_only_storage_images_of_graphics_stages_are_non_writable() {
         let r = serialize(build()).expect("serialize");
         let want = match model {
             ExecModel::GLCompute => vec![],
-            _ => vec![slot(ResourceKind::Texture, 0)],
+            _ => vec![slot(crate::spirv::testing::heap_image(), 0)],
         };
         assert_eq!(non_writable_resources(&r), want, "{model:?}");
     }

@@ -27,7 +27,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::DevicePolicy;
 use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Needs};
 use crate::library::FunctionArtifact;
@@ -101,7 +100,7 @@ fn unrobust(stem: &str) -> DeviceProfile {
     for f in [VkFeature::RobustImageAccess, VkFeature::RobustImageAccess2] {
         desc.features.remove(&f);
     }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
@@ -421,7 +420,7 @@ fn a_cube_gradient_route_takes_the_devices_reading() {
     )
     .expect("profile");
     let desc = DeviceDescription::from_khronos_json(&profile_text, None).expect("description");
-    let unmeasured = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    let unmeasured = Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone();
@@ -443,61 +442,4 @@ fn a_cube_gradient_route_takes_the_devices_reading() {
             u.precision
         );
     }
-}
-
-/// A kernel sampling the cube at texture slot 0 with explicit gradients through the runtime
-/// sampler at slot 0.
-const RUNTIME_CUBE_GRAD: &str = r#"define void @runtime_cube_grad(ptr addrspace(1) %t, ptr addrspace(2) %s, ptr addrspace(1) %out, i32 %gid) {
-  %v = call { <4 x float>, i8 } @air.sample_texture_cube_grad.v4f32(ptr addrspace(1) %t, ptr addrspace(2) %s, <3 x float> <float 1.0, float 0.25, float -0.5>, <3 x float> <float 0.0, float 0x3F847AE140000000, float 0.0>, <3 x float> <float 0.0, float 0.0, float 0x3F847AE140000000>, float 0.0, i32 0)
-  %x = extractvalue { <4 x float>, i8 } %v, 0
-  %o = getelementptr inbounds <4 x float>, ptr addrspace(1) %out, i32 %gid
-  store <4 x float> %x, ptr addrspace(1) %o, align 16
-  ret void
-}
-declare { <4 x float>, i8 } @air.sample_texture_cube_grad.v4f32(ptr addrspace(1), ptr addrspace(2), <3 x float>, <3 x float>, <3 x float>, float, i32)
-!air.kernel = !{!0}
-!air.version = !{!11}
-!air.language_version = !{!12}
-!0 = !{ptr @runtime_cube_grad, !1, !2}
-!1 = !{}
-!2 = !{!3, !4, !5, !6}
-!3 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texturecube<float, sample>", !"air.arg_name", !"t"}
-!4 = !{i32 1, !"air.sampler", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"sampler", !"air.arg_name", !"s"}
-!5 = !{i32 2, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}
-!6 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}
-!11 = !{i32 2, i32 8, i32 0}
-!12 = !{!"Metal", i32 4, i32 0, i32 0}
-"#;
-
-/// A cube's explicit gradients through a runtime sampler slot take their footprint by the slot's
-/// word on every profile: the slot's `SamplerState`
-/// specialization reads `SamplerWord::ANISOTROPIC`, the module computes the isotropic form
-/// (Metal's length per gradient, two `FMax` each; macOS 26.7's fixup a `Length` instead) beside
-/// the anisotropic one and records `CubeGradientFootprint`, so the plan takes an anisotropic
-/// sampler there.
-#[test]
-fn a_runtime_samplers_cube_gradients_take_their_footprint_by_its_word() {
-    use crate::metal::sampler::SamplerWord;
-    use crate::pipeline::sym::SpecKey;
-    let Some(bc) = assemble_text("runtime_cube_grad", RUNTIME_CUBE_GRAD) else {
-        return;
-    };
-    let mut by_word = 0;
-    for (stem, p) in profiles() {
-        let Some(a) = artifact(&bc, "runtime_cube_grad", &stem, &p) else {
-            continue;
-        };
-        let fields = a.interface.read_keys().into_iter().find_map(|k| match k {
-            SpecKey::SamplerState { fields, .. } => Some(fields),
-            _ => None,
-        });
-        let reads = fields.is_some_and(|f| f & SamplerWord::ANISOTROPIC != 0);
-        let noted = a.precision.contains(&PrecisionNote::CubeGradientFootprint);
-        let lengths = glsl(&a, GLSL_FMAX) >= 4 || glsl(&a, GLSL_LENGTH) >= 2;
-        assert!(reads, "{stem}: {fields:?}");
-        assert!(lengths, "{stem}");
-        assert!(noted, "{stem}");
-        by_word += 1;
-    }
-    assert!(by_word >= 5, "{by_word}");
 }

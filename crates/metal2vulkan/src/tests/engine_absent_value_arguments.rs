@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::budget::SPIRV_WORDS;
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::error::Error;
 use crate::library::{FunctionArtifact, FunctionConstantValue, FunctionConstantValues};
 use crate::lower::select::Plan;
@@ -47,7 +47,7 @@ fn assemble(stem: &str) -> Option<Vec<u8>> {
 }
 
 fn prof(stem: &str) -> DeviceProfile {
-    profile(stem, DevicePolicy::RESIDENT_TABLES).expect("committed profile")
+    profile(stem).expect("committed profile")
 }
 
 /// The boolean constants `on` true, every other constant undefined (so its gate is off).
@@ -82,15 +82,15 @@ fn compile_with(
 fn run_kernel(plan: &Plan, m: &TypedModule) -> Vec<u32> {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([4, 1, 1]));
-    // Zero push bytes: each buffer is bound at its start, and the dispatch is one region at the
-    // grid's origin.
+    // Zero push bytes but the identity domains' (`identity_harness::bind`): each buffer is bound
+    // at its start, and the dispatch is one region at the grid's origin.
     for f in &plan.push.fields {
         assert!(matches!(f.loc, PushLoc::Push { .. }), "{f:?}");
         assert!(
             matches!(
                 f.field,
                 PushField::SlotBindOffset(_) | PushField::DispatchRegion
-            ),
+            ) || super::identity_harness::fills(f.field),
             "unexpected push field {f:?}"
         );
     }
@@ -107,6 +107,7 @@ fn run_kernel(plan: &Plan, m: &TypedModule) -> Vec<u32> {
         push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
         spec,
     };
+    let res = super::identity_harness::bind(m, res, &BTreeMap::new());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {

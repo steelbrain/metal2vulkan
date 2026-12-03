@@ -280,17 +280,6 @@ impl CompiledFunction {
     pub fn writes_memory(&self) -> bool {
         self.0.interface.writes_memory
     }
-
-    /// Whether the function reads the resident root table: it has a device-address slot or a
-    /// dynamic root, so the binder builds the table with an entry for each such slot.
-    pub fn reads_resident_roots(&self) -> bool {
-        self.0.interface.needs_pointer_translation
-    }
-
-    /// Whether the function looks texture or sampler handles up in the handle table.
-    pub fn resolves_handles(&self) -> bool {
-        self.0.interface.needs_handle_translation
-    }
 }
 
 /// What one per-function compile retains, with its provenance: the profile it was compiled for and
@@ -313,8 +302,6 @@ pub struct FunctionArtifact {
     /// What the finalize verifier counted of the module: what its linked stage states as
     /// `StageModule::stats`.
     pub stats: ModuleStats,
-    /// Constant data the function reads through `WriteSource::ConstantBlob`.
-    pub blob: Option<Arc<[u8]>>,
     pub requirements: Requirements,
     /// Specialization and variant bits the function can take.
     pub variant_bits: u32,
@@ -336,9 +323,6 @@ pub struct FunctionArtifact {
     /// take it away, and a per-slot gap is one undetermined answer among the others
     /// (`SlotWritability::Unknown`).
     pub(crate) slot_writes: Vec<crate::reflection::SlotWrite>,
-    /// The notes of `precision` that hold only under some specializations, with their
-    /// conditions: what its linked stage states as `StageModule::specialized_notes`.
-    pub specialized: Vec<crate::pipeline::artifact::SpecializedNote>,
 }
 
 /// What a kernel's `ComputePipelineMetalInfo`, and an object or mesh function's checks against its

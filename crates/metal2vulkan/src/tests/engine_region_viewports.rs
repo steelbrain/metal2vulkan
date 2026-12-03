@@ -22,7 +22,7 @@
 use std::path::Path;
 
 use crate::device::requirements::VkFeature as F;
-use crate::device::{Device, DeviceDescription, DevicePolicy, DeviceProfile};
+use crate::device::{Device, DeviceDescription, DeviceProfile};
 use crate::error::{Capability, Error, Feature, Unsupported};
 use crate::library::FunctionArtifact;
 use crate::pipeline::facts::RuntimeFact;
@@ -55,7 +55,7 @@ fn description(stem: &str) -> DeviceDescription {
 }
 
 fn profile_of(desc: DeviceDescription) -> DeviceProfile {
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()

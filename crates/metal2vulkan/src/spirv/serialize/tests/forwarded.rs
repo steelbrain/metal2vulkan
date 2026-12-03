@@ -605,7 +605,7 @@ fn image_and_buffer_reads_through_an_index_that_is_not_a_constant_are_copied_whe
         .expect("images");
     let textures = b
         .resource(
-            super::slot(crate::pipeline::sym::ResourceKind::Texture, 2),
+            super::slot(crate::spirv::testing::heap_image(), 2),
             crate::spirv::ir::StorageClass::UniformConstant,
             images,
         )
@@ -765,7 +765,10 @@ fn gathers_storage_reads_and_dynamic_samplers_are_copied_when_read_once() {
         )
         .expect("resource")
     };
-    use crate::pipeline::sym::ResourceKind::{Sampler, Texture};
+    let (image_kind, sampler_kind) = (
+        crate::spirv::testing::heap_image(),
+        crate::spirv::testing::heap_sampler(),
+    );
     let image = image_ty(&mut b, t.f32_, SAMPLED_2D);
     let depth = image_ty(
         &mut b,
@@ -785,15 +788,15 @@ fn gathers_storage_reads_and_dynamic_samplers_are_copied_when_read_once() {
         },
     );
     let ty = array_of(&mut b, image, four);
-    let textures = resource(&mut b, Texture, 2, ty);
+    let textures = resource(&mut b, image_kind, 2, ty);
     let ty = array_of(&mut b, depth, four);
-    let depths = resource(&mut b, Texture, 3, ty);
+    let depths = resource(&mut b, image_kind, 3, ty);
     let ty = array_of(&mut b, storage, four);
-    let storages = resource(&mut b, Texture, 4, ty);
+    let storages = resource(&mut b, image_kind, 4, ty);
     let single = texture(&mut b, 6, image);
     let sampler_ty = b.ty(Type::Sampler).expect("sampler type");
     let ty = array_of(&mut b, sampler_ty, four);
-    let samplers = resource(&mut b, Sampler, 1, ty);
+    let samplers = resource(&mut b, sampler_kind, 1, ty);
     let smp = super::families_image::sampler(&mut b, 0);
     let main = compute(&mut b, |f| {
         let i = gid_x(f);

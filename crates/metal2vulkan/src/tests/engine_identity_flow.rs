@@ -1,12 +1,11 @@
-//! Buffer slots reached at their device addresses under the identity domains
-//! (`PointerDomain::Identity` with `HandleDomain::Identity`, the runtime's default) in two
-//! control-flow shapes, run on the CPU interpreter on every committed profile the identity
-//! domains derive with each slot at its device address. A slot's direct base and its address are
-//! made once where they dominate (`lower::access::pointer::direct_base` and `slot_address`); the
-//! finalize verifier catches a use its definition does not dominate, and these answers catch a
-//! wrong address. The slots lie on both sides of 2^31 and some cross 2^31 or 4 GiB inside the
-//! bytes the kernel reaches, so each biased access's carry into the high word, and the bias a
-//! pointer used as a value adds back, show in the answers.
+//! Buffer slots reached at their device addresses under the identity domains in two control-flow
+//! shapes, run on the CPU interpreter on every committed profile the identity domains derive with
+//! each slot at its device address. A slot's direct base and its address are made once where they
+//! dominate (`lower::access::pointer::direct_base` and `slot_address`); the finalize verifier
+//! catches a use its definition does not dominate, and these answers catch a wrong address. The
+//! slots lie on both sides of 2^31 and some cross 2^31 or 4 GiB inside the bytes the kernel
+//! reaches, so each biased access's carry into the high word, and the bias a pointer used as a
+//! value adds back, show in the answers.
 //!
 //! - **An irreducible cycle** (`cycle`): the entry reads slot 1, then enters a cycle of two blocks
 //!   at either one, by the thread's parity, so neither block dominates the other. Slots 0, 2 and 3

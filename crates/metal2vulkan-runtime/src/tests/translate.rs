@@ -129,14 +129,13 @@ mod on_device {
                 for (which, pipeline) in translated {
                     match pipeline {
                         Ok(pipeline) => eprintln!(
-                            "{name}: {which}: interface {:?}\nconstants {:?}\ndependencies {:?}\nsets {:?}\nflags {:?} subgroup {:?} blob {}",
+                            "{name}: {which}: interface {:?}\nconstants {:?}\ndependencies {:?}\nsets {:?}\nflags {:?} subgroup {:?}",
                             pipeline.interface,
                             pipeline.stage.specialization.constants,
                             pipeline.dependencies,
                             pipeline.layout.sets,
                             pipeline.stage.stage_flags,
                             pipeline.stage.required_subgroup_size,
-                            pipeline.stage.constant_blob.is_some(),
                         ),
                         Err(refused) => eprintln!("{name}: {which}: refused: {refused}"),
                     }

@@ -892,8 +892,8 @@ fn constexpr_unstated() -> Error {
 /// fetching the colours of `arrays` through elements holding 2D array views ([`Draws::arrays`]).
 ///
 /// Err: [`Gap::RenderPipeline`] of [`RenderPipelineKind::DrawInput`] for a pipeline that reads
-/// what a draw does not supply, its [`DrawInputCause`] naming what: a function table, a pointer or
-/// handle translation table, a parameter block longer than a ring chunk, push bytes past the
+/// what a draw does not supply, its [`DrawInputCause`] naming what: a function table, a parameter
+/// block longer than a ring chunk, push bytes past the
 /// device's push `window` (`DeviceProfile::push_window`), a push field or bind-time fact the
 /// encoder does not fill, or an unnormalized constexpr sampler.
 fn draws(
@@ -902,22 +902,8 @@ fn draws(
     arrays: u8,
 ) -> Result<(Draws, Numbering), Error> {
     let translated = &pipeline.interface;
-    let unsupplied = [
-        (
-            translated.needs_pointer_translation,
-            DrawInputCause::PointerTranslation,
-        ),
-        (
-            translated.needs_handle_translation,
-            DrawInputCause::HandleTranslation,
-        ),
-        (
-            !pipeline.layout.sets.iter().all(of_the_device),
-            DrawInputCause::DescriptorSet,
-        ),
-    ];
-    if let Some(&(_, cause)) = unsupplied.iter().find(|(reads, _)| *reads) {
-        return Err(draw_input(cause));
+    if !pipeline.layout.sets.iter().all(of_the_device) {
+        return Err(draw_input(DrawInputCause::DescriptorSet));
     }
     let table = |stage| match stage {
         Stage::Vertex => Ok(VERTEX),

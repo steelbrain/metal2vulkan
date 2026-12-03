@@ -106,8 +106,8 @@ pub(crate) mod vertex;
 
 pub use artifact::{
     ComputePipeline, ComputePipelineMetalInfo, ModuleStats, PrecisionNote, Reconvergence,
-    RenderPipeline, RuntimeDependency, SpecClause, SpecConstant, SpecTest, SpecializationLayout,
-    SpecializedNote, StageModule, StrategyCensus, StrategyUse,
+    RenderPipeline, RuntimeDependency, SpecConstant, SpecializationLayout, StageModule,
+    StrategyCensus, StrategyUse,
 };
 pub use descriptor::{
     ColorAttachmentDescriptor, ComputePipelineDescriptor, DynamicLibraries, FunctionDescriptor,
@@ -117,13 +117,13 @@ pub use descriptor::{
     VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
 pub use graphics::{
-    BandPrimitive, BlendState, ColorAttachmentState, GraphicsState, InputAttachmentUse,
-    LineBandState, TessellationState,
+    BandPrimitive, BlendState, ColorAttachmentState, GraphicsState, LineBandState,
+    TessellationState,
 };
 pub use indirect_draws::IndirectDrawLayout;
 pub use interface::{
     AccessSet, AttributeFetch, BufferForm, BufferKind, BufferSlot, CommandWrites, NumberedSampler,
-    PatchDomain, PipelineInterface, PlacedField, PushLoc, PushPlacement, SamplerArray, SamplerSlot,
+    PatchDomain, PipelineInterface, PlacedField, PushLoc, PushPlacement, SamplerSlot,
     SlotInterface, TextureAccess, TextureSlot, ThreadgroupArgument, Window,
 };
 pub use layout::{

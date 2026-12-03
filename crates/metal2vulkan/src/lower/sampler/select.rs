@@ -10,19 +10,19 @@ use crate::error::{
     Capability, Error, Feature, InternalError, InternalKind, LowerFamily, Unsupported,
 };
 use crate::lower::access::handle::HandleTarget;
-use crate::lower::select::{any_of, NoteOn, NoteTest, SelectCx};
+use crate::lower::select::SelectCx;
 use crate::lower::texture::{
     texel_conv, AbsentArgument, ImageRef, NullArm, Prelude, Switch, TexelClass, TexelConv,
     TexelForm, TextureStrategy,
 };
 use crate::memory::handles::Candidate;
-use crate::metal::sampler::{SamplerUse, SamplerWord};
+use crate::metal::sampler::SamplerUse;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{ImageAccess, SamplerRef, SlotClass, SlotRef, Stage};
 
 use super::{
     BiasReach, BindingKey, CubeFootprint, HeapKey, HeapSamplerKey, Lod, MinLevel, Offset, Pixel,
-    PixelPosition, SampleOp, Sampling, Source, Unmapped,
+    PixelPosition, SampleOp, Sampling, Source,
 };
 
 fn refuse() -> Error {
@@ -223,9 +223,8 @@ fn query_level_measured(cx: &SelectCx<'_>, shape: ImageShape, integer: bool) -> 
 }
 
 /// The level a clamped LOD query outside a fragment function answers through `stat` before the
-/// texture's last level bounds it: a constexpr sampler's from its state, a runtime slot's by its
-/// `SamplerMinLevel` specialization, or under the identity domains by the word of its pushed
-/// resource ID ([`MinLevel::Slot`]). An argument buffer's sampler states its clamp in no table the
+/// texture's last level bounds it: a constexpr sampler's from its state, a runtime slot's by the
+/// word of its pushed resource ID ([`MinLevel::Slot`]). An argument buffer's sampler states its clamp in no table the
 /// function reads, so its query is not implemented.
 fn query_min_level(
     cx: &mut SelectCx<'_>,
@@ -238,16 +237,10 @@ fn query_min_level(
         Some((SamplerRef::Constexpr(words), _)) => Ok(MinLevel::Const(
             super::constexpr::query_min_level(&super::state_of(words)?)?,
         )),
-        Some((SamplerRef::Slot(n), _)) => {
-            let identity = crate::lower::access::identity(cx.profile);
-            match cx.families.sampler.slots.get_mut(&n) {
-                Some(s) => {
-                    s.min_level |= !identity;
-                    Ok(MinLevel::Slot(n))
-                }
-                None => Err(cx.invariant("an unplanned sampler slot")),
-            }
-        }
+        Some((SamplerRef::Slot(n), _)) => match cx.families.sampler.slots.contains_key(&n) {
+            true => Ok(MinLevel::Slot(n)),
+            false => Err(cx.invariant("an unplanned sampler slot")),
+        },
         None => Err(Unsupported::not_implemented(Feature::ImplicitLodOutsideFragment).into()),
     }
 }
@@ -332,7 +325,7 @@ pub fn select_sampling(
             return Err(cx.invariant("a sampling operand of the wrong class"));
         };
         let s = sampler_of(cx, s)?;
-        return select_slot(cx, call, index, s, None, m);
+        return select_slot(cx, call, index, s, None);
     }
     let (tex_handle, textures) = split(texture);
     let (smp_handle, samplers) = split(sampler);
@@ -350,7 +343,7 @@ pub fn select_sampling(
             let one = match (index, sc) {
                 (Some(index), sc) if *sc != Candidate::Absent => {
                     let s = sampler_of(cx, *sc)?;
-                    select_slot(cx, call, index, s, Some(hoist.is_some()), m)?
+                    select_slot(cx, call, index, s, Some(hoist.is_some()))?
                 }
                 // The absent texture, or the absent sampler.
                 _ => AbsentArgument::select(cx, at, inst)?,
@@ -487,26 +480,23 @@ pub fn select_heap_sampling(
             HandleTarget::Switch {
                 handle: smp_handle,
                 cands,
-            } => return select_heap_switch(cx, call, (group, handle), smp_handle, &cands, m),
+            } => return select_heap_switch(cx, call, (group, handle), smp_handle, &cands),
         },
     };
-    select_heap_arm(cx, call, (group, handle), s, None, m)
+    select_heap_arm(cx, call, (group, handle), s, None)
 }
 
-/// The sampling `call` of element `handle` of heap group `group` through `sampler`: the heap
-/// element through a separate heap sampler, with its raw-texel emulation ([`select_heap_raw`]);
-/// `arm` as [`select_one`] takes it.
+/// The sampling `call` of element `handle` of heap group `group` through `sampler`; `arm` as
+/// [`select_one`] takes it.
 fn select_heap_arm(
     cx: &mut SelectCx<'_>,
     call: Call<'_>,
     (group, handle): (u32, ValueId),
     sampler: SamplerArg,
     arm: Option<bool>,
-    m: &mut Meter,
 ) -> Result<TextureStrategy, Error> {
     let image = ImageRef::Heap { group, handle };
-    let mut x = select_one(cx, call, image, sampler, arm, m)?;
-    x.heap_raw = select_heap_raw(cx, call, (group, handle), sampler, m)?;
+    let x = select_one(cx, call, image, sampler, arm)?;
     Ok(TextureStrategy::Sampling(Box::new(x)))
 }
 
@@ -521,9 +511,8 @@ fn select_heap_switch(
     heap: (u32, ValueId),
     smp_handle: ValueId,
     cands: &[Candidate],
-    m: &mut Meter,
 ) -> Result<TextureStrategy, Error> {
-    if let Some(array) = select_heap_array(cx, call, heap, smp_handle, cands, m)? {
+    if let Some(array) = select_heap_array(cx, call, heap, smp_handle, cands)? {
         return Ok(array);
     }
     let ops = Operands {
@@ -537,7 +526,7 @@ fn select_heap_switch(
             Candidate::Absent => AbsentArgument::select(cx, call.at, call.inst)?,
             c => {
                 let s = sampler_of(cx, c)?;
-                select_heap_arm(cx, call, heap, s, Some(hoist.is_some()), m)?
+                select_heap_arm(cx, call, heap, s, Some(hoist.is_some()))?
             }
         };
         arms.push((vec![c.handle()], one));
@@ -564,8 +553,7 @@ fn select_heap_switch(
 /// sampler array of its use at the pushed index (`PushField::ConstexprSampler`) of the candidate
 /// the handle names (`emit::identity_element`), and only where the sampling reads a float class,
 /// without comparison and in normalized coordinates; the switch over the candidates stays for the
-/// rest. No raw emulation arises there (the element is read in the class the shader declares,
-/// [`select_heap_raw`]), and none through Metal's bicubic filter, which an argument buffer's
+/// rest. No emulation arises there through Metal's bicubic filter, which an argument buffer's
 /// texture refuses (`bicubic::check`).
 fn select_heap_array(
     cx: &mut SelectCx<'_>,
@@ -573,9 +561,7 @@ fn select_heap_array(
     heap: (u32, ValueId),
     smp_handle: ValueId,
     cands: &[Candidate],
-    m: &mut Meter,
 ) -> Result<Option<TextureStrategy>, Error> {
-    use super::heap_raw::State;
     if cands.len() < 2 || !cx.profile.fields().descriptors.non_uniform_sampled_image {
         return Ok(None);
     }
@@ -606,14 +592,14 @@ fn select_heap_array(
     let mut arms = Vec::with_capacity(order.len());
     for &c in &order {
         let sampler = sampler_of(cx, c)?;
-        match select_heap_arm(cx, call, heap, sampler, Some(false), m)? {
+        match select_heap_arm(cx, call, heap, sampler, Some(false))? {
             TextureStrategy::Sampling(x) => arms.push(*x),
             _ => return Ok(None),
         }
     }
     let elements = u32::try_from(arms.len())
         .map_err(|_| cx.invariant("constexpr sampler candidates past u32"))?;
-    // A candidate's sampling but for its sampler and its raw emulation's constant state.
+    // A candidate's sampling but for its sampler.
     let shape = |x: &Sampling| -> Option<Sampling> {
         let mut y = x.clone();
         let Source::Heap { handle, key } = y.source else {
@@ -626,12 +612,6 @@ fn select_heap_array(
                 ..key
             },
         };
-        if let Some(raw) = &mut y.heap_raw {
-            if !matches!(raw.state, State::Constant { .. }) {
-                return None;
-            }
-            raw.state = State::Table { elements };
-        }
         Some(y)
     };
     let Some(one) = arms.first().and_then(shape) else {
@@ -640,15 +620,11 @@ fn select_heap_array(
     if arms.iter().any(|x| shape(x).as_ref() != Some(&one)) {
         return Ok(None);
     }
-    let identity = crate::lower::access::identity(cx.profile);
-    if identity {
-        let compare = matches!(one.source, Source::Heap { key, .. } if key.compare);
-        let float = float_class(cx, call.t, heap.0)?;
-        let pixel =
-            !matches!(one.pixel, Pixel::None) || matches!(one.op, SampleOp::PixelFetch { .. });
-        if compare || !float || pixel {
-            return Ok(None);
-        }
+    let compare = matches!(one.source, Source::Heap { key, .. } if key.compare);
+    let float = float_class(cx, call.t, heap.0)?;
+    let pixel = !matches!(one.pixel, Pixel::None) || matches!(one.op, SampleOp::PixelFetch { .. });
+    if compare || !float || pixel {
+        return Ok(None);
     }
     let mut samplers = Vec::with_capacity(arms.len());
     for x in &arms {
@@ -696,57 +672,11 @@ fn select_heap_array(
         handle,
         sampler: smp_handle,
         key,
-        pushed: if identity { elements } else { 0 },
+        pushed: elements,
     };
     cx.families.sampler.heap = before;
     cx.families.sampler.heap_arrays.insert(key);
     Ok(Some(TextureStrategy::Sampling(Box::new(x))))
-}
-
-/// The emulation of heap sampling call `call` of element `handle` of heap group `group` through
-/// `sampler` that answers a texture the heap holds by its raw texels alone as Metal does
-/// (`heap_raw`), where the call's texture type may hold one: a non-multisampled color texture
-/// of a float class (a `float` or `half` result's, or a level query's of a group no access
-/// states as an integer one), whose float class holds such a texture's neutral (`bind::heap`).
-/// `None` for another type, and where the emulation is not built ([`heap_raw_sample`]). Where
-/// such a type's sampling is not answered for every such texture (`HeapRaw::whole`), or is
-/// through a runtime sampler slot, whose bound sampler decides it, the stage states
-/// `RuntimeFact::HeapRawSamples` (naming the slot for the latter).
-fn select_heap_raw(
-    cx: &mut SelectCx<'_>,
-    call: Call<'_>,
-    (group, handle): (u32, ValueId),
-    sampler: SamplerArg,
-    m: &mut Meter,
-) -> Result<Option<super::heap_raw::HeapRaw>, Error> {
-    // Under the identity domains the element holds no raw texels to decode: it is read in the
-    // class the shader declares, as a read of it is (`texture::tabled`).
-    if !crate::lower::texture::tabled(cx, ImageRef::Heap { group, handle }) {
-        return Ok(None);
-    }
-    let shape = call.t.image;
-    let float = float_class(cx, call.t, group)?;
-    if shape.ms || shape.depth || shape.dim == ImageDim::Buffer || !float {
-        return Ok(None);
-    }
-    let raw = heap_raw_sample(cx, call, (group, handle), sampler, m)?;
-    // The neutral wherever such a texture is reached, or where the runtime sampler slot's bound
-    // sampler states what the emulation does not answer.
-    let reads_neutral = match &raw {
-        Some(r) if r.whole() => match r.state {
-            super::heap_raw::State::Constant { .. } | super::heap_raw::State::Table { .. } => None,
-            super::heap_raw::State::Slot { sampler } => Some(Some(sampler)),
-        },
-        _ => Some(None),
-    };
-    if let Some(sampler) = reads_neutral {
-        cx.facts
-            .insert(crate::pipeline::facts::RuntimeFact::HeapRawSamples {
-                stage: cx.stage,
-                sampler,
-            });
-    }
-    Ok(raw)
 }
 
 /// Whether heap sampling call `t` of heap group `group` reads a float class: its texel's, or
@@ -760,183 +690,11 @@ fn float_class(cx: &SelectCx<'_>, t: &Texture, group: u32) -> Result<bool, Error
     })
 }
 
-/// The emulation of [`select_heap_raw`]'s call, where it is built as a slot's extended-range
-/// sample is ([`select_extended`]): a 2D texture's sample or gradient sample without
-/// comparison, or gather of a component without comparison, with a `float` or `half` result, a
-/// constant texel offset or none, no `min_lod_clamp`, and no observed residency, through a
-/// constexpr sampler with one filter for minification and magnification, no mip filter, and no
-/// anisotropy, or through a runtime sampler slot (not one of the plan's cubic variant), whose
-/// word the emulation tests. `None` for every other call, an argument buffer's sampler's
-/// among them (whose listed states the plan does not check against its textures). It
-/// plans the group's unsigned integer class (`HeapPlan::reads_raw`), the heap's decode routines,
-/// the handle's class index and the decode's note (`texture::heap_raw::plan`), and the exact
-/// routine where it may filter.
-fn heap_raw_sample(
-    cx: &mut SelectCx<'_>,
-    call: Call<'_>,
-    (group, handle): (u32, ValueId),
-    sampler: SamplerArg,
-    m: &mut Meter,
-) -> Result<Option<super::heap_raw::HeapRaw>, Error> {
-    use super::bicubic::TapAddress;
-    use super::heap_raw::{HeapRaw, State};
-    let Call { at, t, args, .. } = call;
-    let ops = Operands { t, args };
-    let shape = t.image;
-    let (has_offset, gather) = match t.op {
-        TexOp::Sample {
-            compare: false,
-            offset,
-            ..
-        }
-        | TexOp::SampleGrad {
-            compare: false,
-            offset,
-        } => (offset, None),
-        TexOp::Gather {
-            component,
-            compare: false,
-            offset,
-        } => {
-            use crate::air::intrinsics::Component as C;
-            let component = match component {
-                None | Some(C::X) => 0,
-                Some(C::Y) => 1,
-                Some(C::Z) => 2,
-                Some(C::W) => 3,
-            };
-            (offset, Some(component))
-        }
-        _ => return Ok(None),
-    };
-    if shape.dim != ImageDim::D2 || shape.array {
-        return Ok(None);
-    }
-    if clamp_value(cx, &ops)?.is_some() {
-        return Ok(None);
-    }
-    let offset = match fetch_offset(cx, &ops, has_offset, plane(shape.dim))? {
-        None => None,
-        Some(Offset::Const(k)) => Some(k),
-        Some(Offset::Dynamic(..)) => return Ok(None),
-    };
-    let half = match texel(t, 4)?.0.conv {
-        TexelConv::F16 => true,
-        TexelConv::F32 => false,
-        _ => return Ok(None),
-    };
-    let state = match sampler {
-        SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
-            let s = super::state_of(words)?;
-            let linear = match (s.min_filter, s.mag_filter) {
-                (Filter::Linear, Filter::Linear) => true,
-                (Filter::Nearest, Filter::Nearest) => false,
-                _ => return Ok(None),
-            };
-            if s.mip_filter != MipFilter::None || s.max_anisotropy > 1 {
-                return Ok(None);
-            }
-            let address = [s.address_s, s.address_t]
-                .into_iter()
-                .map(|m| match m {
-                    AddressMode::ClampToEdge => TapAddress::Edge,
-                    AddressMode::Repeat => TapAddress::Repeat,
-                    AddressMode::MirroredRepeat => TapAddress::Mirror,
-                    AddressMode::ClampToZero | AddressMode::ClampToBorder => TapAddress::Border,
-                })
-                .collect();
-            State::Constant {
-                linear: linear && gather.is_none(),
-                address,
-                border: s.border_color,
-                pixel: s.coordinates == Coordinates::Pixel,
-            }
-        }
-        SamplerArg::Static(SamplerRef::Slot(n), _) => {
-            if cubic_slot(cx, n)?.is_some() {
-                return Ok(None);
-            }
-            let Some(s) = cx.families.sampler.slots.get_mut(&n) else {
-                return Err(cx.invariant("an unplanned sampler slot"));
-            };
-            s.linear = true;
-            State::Slot { sampler: n }
-        }
-        // An argument buffer's sampler's state is not checked against its textures at bind.
-        SamplerArg::Heap(_) => return Ok(None),
-    };
-    if crate::lower::texture::residency(cx, at, ImageRef::Heap { group, handle })? {
-        return Ok(None);
-    }
-    // An offset on an axis that may repeat or mirror is placed by Metal's rule on the element's
-    // own base-level size, where Metal reads a view's parent's: a heap element's access reads no
-    // slot's `OffsetBaseAxes` (the residue).
-    let wraps = |a: usize| match &state {
-        State::Constant { address, .. } => address
-            .get(a)
-            .is_some_and(|m| matches!(m, TapAddress::Repeat | TapAddress::Mirror)),
-        State::Slot { .. } | State::Table { .. } => true,
-    };
-    let moved = offset.as_deref().unwrap_or_default();
-    if moved.iter().enumerate().any(|(a, k)| *k != 0 && wraps(a)) {
-        cx.precision.insert(PrecisionNote::ViewBaseTexelOffset);
-    }
-    // Every sample takes the `float` routine, a `half` one the `half` routine too.
-    crate::lower::texture::heap_raw::plan(cx, group, &[false, half], m)?;
-    // A linear filter's sum of the decoded taps is the device's arithmetic (`extended::filtered`):
-    // a constexpr sampler's that filters, and a runtime sampler slot's where the word bound there
-    // filters (`linear::filtering_word`), as a word that reads one texel takes that texel alone;
-    // each where a texture the stage's handles can name is held by its raw texels in a form the
-    // function filters (`SpecKey::HeapRawTextures`' `FILTERED` bit), as a bfloat form's sample
-    // reads the nearest texel and any other member's is the device's own sample.
-    if gather.is_none() {
-        use crate::bind::heap::FILTERED;
-        let note = PrecisionNote::BicubicFilterArithmetic;
-        let raw = NoteTest::equal(NoteOn::HeapRaw(cx.stage), FILTERED, FILTERED);
-        let when: Vec<crate::lower::select::NoteClause> = match state {
-            // A sampler array's table is made of candidates whose states each noted their own.
-            State::Constant { linear: false, .. } | State::Table { .. } => Vec::new(),
-            State::Constant { .. } => vec![[raw].into()],
-            State::Slot { sampler: n } => super::linear::filtering_word(n)
-                .into_iter()
-                .map(|word| [raw, word].into())
-                .collect(),
-        };
-        cx.note_when(note, when, m)?;
-    }
-    Ok(Some(HeapRaw {
-        state,
-        gather,
-        offset,
-        half,
-    }))
-}
-
 /// The texel form of a sampling result: `lanes` components of the named texel.
 fn texel(t: &Texture, lanes: u8) -> Result<(TexelForm, TexelClass), Error> {
     let x = t.texel.ok_or_else(refuse)?;
     let (conv, class) = texel_conv(x.ty.elem, x.sign)?;
     Ok((TexelForm { conv, lanes }, class))
-}
-
-/// [`texel`] of a sampling of a slot whose variant binds a texture of class `cross`, where it
-/// does (`texture::cross_class`): that class's own form (`texture::native_form`), with the
-/// declared class, whose type the slot's interface keeps. A declared result whose answer is not
-/// measured is `NotImplemented(Format)`; the slot's compile states no
-/// `RuntimeFact::CrossClassReads` for it, so the binder asks for no such variant.
-fn texel_in(
-    t: &Texture,
-    cross: Option<TexelClass>,
-    lanes: u8,
-) -> Result<(TexelForm, TexelClass), Error> {
-    let (form, class) = texel(t, lanes)?;
-    match cross {
-        None => Ok((form, class)),
-        Some(bound) => match crate::lower::texture::native_form(form, bound) {
-            Some(native) => Ok((native, class)),
-            None => Err(Unsupported::not_implemented(Feature::Format).into()),
-        },
-    }
 }
 
 /// The plane coordinate count of a sampled `dim` (a cube samples by a direction).
@@ -1255,28 +1013,6 @@ fn nearest_fetch(r: SamplerRef, dim: ImageDim, integer: bool) -> Result<bool, Er
         && edge)
 }
 
-/// Whether a sample or gather without comparison through constexpr sampler `words` of a texture of
-/// `shape` hands `x` itself to the device's unnormalized sampler (`PixelPosition::Unnormalized`):
-/// pixel coordinates, which that sampler reads as it is (`metal::sampler::unnormalized_reads`:
-/// one filter, no mip filter, no anisotropy, clamping addressing; Metal's own rule for a
-/// `coord::pixel` sampler), of a 1D or 2D texture that is no array (Vulkan's views for such a
-/// sampler, `VUID-vkCmdDraw-None-08609` and `-09635`).
-fn unnormalized(words: [u64; 2], shape: ImageShape) -> Result<bool, Error> {
-    let s = super::state_of(words)?;
-    Ok(s.coordinates == Coordinates::Pixel
-        && matches!(shape.dim, ImageDim::D1 | ImageDim::D2)
-        && !shape.array
-        && super::constexpr::unnormalized_reads(&s)?)
-}
-
-/// Whether constexpr sampler `words` reads a texture whose texels are `integer` or not nearest:
-/// its filters are, or the texture is integer, which no filter blends
-/// (`metal::sampler::vk_sampler`).
-fn constexpr_nearest(words: [u64; 2], integer: bool) -> Result<bool, Error> {
-    let s = super::state_of(words)?;
-    Ok(integer || (s.min_filter == Filter::Nearest && s.mag_filter == Filter::Nearest))
-}
-
 /// Select sampling call `call` of texture slot `index` through static sampler `sampler`: an
 /// extended-range sample where the slot's variant binds such a format ([`select_extended`]), else
 /// [`select_one`]'s sampling. `arm` is set for an arm of a switch-at-use, whether it reads the
@@ -1287,26 +1023,10 @@ fn select_slot(
     index: u32,
     sampler: SamplerArg,
     arm: Option<bool>,
-    m: &mut Meter,
 ) -> Result<TextureStrategy, Error> {
-    // A constexpr sampler samples the slot with its address modes as the bound texture's map
-    // sends them (`LoweringInputs::address_maps`): its binding's immutable sampler and every
-    // emulation that reads its modes take the mapped state.
-    let sampler = match sampler {
-        SamplerArg::Static(SamplerRef::Constexpr(words), coordinates) => {
-            match crate::lower::texture::constexpr_address_map(cx, index, words)? {
-                Some(map) => SamplerArg::Static(
-                    SamplerRef::Constexpr(super::constexpr::mapped_words(words, &map)?),
-                    coordinates,
-                ),
-                None => sampler,
-            }
-        }
-        _ => sampler,
-    };
     match crate::lower::texture::extended_range(cx, ImageRef::Slot(index))? {
-        Some(form) => select_extended(cx, call, (index, form), sampler, m),
-        None => select_one(cx, call, ImageRef::Slot(index), sampler, arm, m)
+        Some(form) => select_extended(cx, call, (index, form), sampler),
+        None => select_one(cx, call, ImageRef::Slot(index), sampler, arm)
             .map(|x| TextureStrategy::Sampling(Box::new(x))),
     }
 }
@@ -1329,8 +1049,7 @@ fn select_slot(
 /// form's gather, but a two-plane form's and a padded form's `half` one, at the base level; and a
 /// swizzled texture of the slot's variant (`LoweringInputs::swizzled_storage`) swizzles the decoded
 /// texels. A `BGR10_XR`, `BGRA10_XR` or two-plane form's (or `_sRGB` twin's) 2D sample through a
-/// bicubic sampler, constexpr or a runtime one whose bound word states `Cubic`
-/// (`LoweringInputs::cubic_samplers`), is Metal's bicubic filter of the decoded texels
+/// constexpr bicubic sampler is Metal's bicubic filter of the decoded texels
 /// (`extended`), under the bicubic filter's checks (`NotImplemented(SamplerBicubicFilter)`:
 /// `bicubic::check`), and refused there for a bfloat or padded form, a gather, a 2D array, and a
 /// swizzled texture (not measured). Every other sampling of the slot is `NotImplemented(Format)`:
@@ -1343,7 +1062,6 @@ fn select_extended(
     call: Call<'_>,
     (index, form): (u32, crate::metal::format::ExtendedRange),
     sampler: SamplerArg,
-    m: &mut Meter,
 ) -> Result<TextureStrategy, Error> {
     use super::bicubic::TapAddress;
     use super::extended::{Level, LevelAt, Sample, State};
@@ -1460,10 +1178,10 @@ fn select_extended(
     if volume && (shape.array || gather.is_some() || !measured) {
         return Err(refused());
     }
-    // Metal's bicubic filter: a constexpr bicubic sampler's, or a runtime sampler's whose bound
-    // word states it, under its slot's cubic-sampler variant (whose fact the function states).
+    // Metal's bicubic filter: a constexpr bicubic sampler's. The consumer makes no device sampler
+    // of a cubic descriptor (`docs/RESOURCE-ID.md`), so a runtime sampler's is never one.
     let cubic = match sampler {
-        SamplerArg::Static(SamplerRef::Slot(n), _) => cubic_slot(cx, n)?,
+        SamplerArg::Static(SamplerRef::Slot(_), _) => None,
         SamplerArg::Static(r, _) => super::bicubic::state(r)?,
         SamplerArg::Heap(_) => None,
     };
@@ -1560,9 +1278,7 @@ fn select_extended(
                     // A level from derivatives or gradients is Vulkan's level of detail, where
                     // the word states a mip filter.
                     if matches!(at_level, LevelAt::Derived { .. }) {
-                        let on = NoteOn::Sampler(n);
-                        let when = any_of([NoteTest::differ(on, SamplerWord::MIP_FILTER, 0)]);
-                        cx.note_when(PrecisionNote::DeviceSampleLevel, when, m)?;
+                        cx.precision.insert(PrecisionNote::DeviceSampleLevel);
                     }
                 }
                 State::Slot { sampler: n }
@@ -1602,7 +1318,7 @@ fn select_extended(
     let filters = !form.bfloat() && gather.is_none();
     // A linear filter's sum of the decoded taps is the device's arithmetic, as a bicubic
     // sample's is (its 2D routine), not Metal's datapath: a constexpr sampler's that filters, and
-    // a runtime sampler slot's where the word bound there filters (`linear::filtering_word`), as a
+    // a runtime sampler slot's where the word bound there may filter, as a
     // word that reads one texel of one level takes that texel alone.
     if filters {
         let note = PrecisionNote::BicubicFilterArithmetic;
@@ -1611,9 +1327,8 @@ fn select_extended(
             State::Constant { .. } => {
                 cx.precision.insert(note);
             }
-            State::Slot { sampler: n } => {
-                let when = any_of(super::linear::filtering_word(n));
-                cx.note_when(note, when, m)?;
+            State::Slot { .. } => {
+                cx.precision.insert(note);
             }
         }
     }
@@ -1633,11 +1348,9 @@ fn select_extended(
                 cx.precision.insert(PrecisionNote::BicubicFilterArithmetic);
             }
         }
-        Level::Word { sampler, .. } => {
+        Level::Word { .. } => {
             if form.blends_levels() {
-                let [_, linear_mip] = super::linear::filtering_word(sampler);
-                let when = any_of([linear_mip]);
-                cx.note_when(PrecisionNote::BicubicFilterArithmetic, when, m)?;
+                cx.precision.insert(PrecisionNote::BicubicFilterArithmetic);
             }
         }
     }
@@ -1685,7 +1398,6 @@ fn select_one(
     image: ImageRef,
     sampler: SamplerArg,
     arm: Option<bool>,
-    m: &mut Meter,
 ) -> Result<Sampling, Error> {
     let hoisted = arm == Some(true);
     let Call { at, inst, t, args } = call;
@@ -1738,14 +1450,12 @@ fn select_one(
     // A nearest pixel sampler's sample is an exact fetch of the base level: its level, bias,
     // gradients, and minimum-LOD clamp select nothing (Metal's pixel samplers have no mip filter),
     // so it is not tangled. The texture's numeric type (an LOD query has no texel and never
-    // fetches): that of the texture of another class the slot's variant binds, whose texels the
-    // sampling takes in its own class (`texel_in`).
-    let cross = crate::lower::texture::cross_class(cx, image)?;
-    let integer = texel(t, 4).is_ok_and(|(_, class)| cross.unwrap_or(class) != TexelClass::Float);
+    // fetches).
+    let integer = texel(t, 4).is_ok_and(|(_, class)| class != TexelClass::Float);
     // Metal's bicubic filter: every operation through such a sampler passes its checks. A runtime
-    // sampler's is its slot's under the cubic-sampler variant.
+    // sampler is never one (the consumer makes no device sampler of a cubic descriptor).
     let bicubic = match stat {
-        Some((SamplerRef::Slot(n), _)) => cubic_slot(cx, n)?,
+        Some((SamplerRef::Slot(_), _)) => None,
         Some((r, _)) => super::bicubic::state(r)?,
         None => None,
     };
@@ -1761,17 +1471,8 @@ fn select_one(
         Some((r, _)) => nearest_fetch(r, shape.dim, integer)?,
         None => false,
     };
-    // A sample the exact fetch takes (its arm comes first) is no unnormalized one; its sampler's
-    // gather is. Under the identity domains the consumer makes every sampler normalized and the
-    // shader scales a pixel sampler's coordinates.
-    let native = bicubic.is_none()
-        && !crate::lower::access::identity(cx.profile)
-        && matches!(image, ImageRef::Slot(_))
-        && !crate::lower::texture::status_observed(cx, at)
-        && match stat {
-            Some((SamplerRef::Constexpr(words), _)) => unnormalized(words, shape)?,
-            _ => false,
-        };
+    // The consumer makes every sampler normalized, and the shader scales a pixel sampler's
+    // coordinates.
     let (op, form, class, tangled) = match t.op {
         // A bicubic sample is fetches of the base level: its level, bias, gradients, and fragment
         // derivatives select nothing, so it is not tangled. A `min_lod_clamp` has no Metal
@@ -1798,7 +1499,7 @@ fn select_one(
                 Some(Offset::Dynamic(..)) => return Err(bicubic_refused()),
             };
             let b = super::bicubic::plan(state, index, shape.dim, offset)?;
-            let (form, class) = texel_in(t, cross, 4)?;
+            let (form, class) = texel(t, 4)?;
             (SampleOp::Bicubic(b), Some(form), Some(class), false)
         }
         // An LOD query through a bicubic sampler is not measured. (A comparison never reaches
@@ -1816,36 +1517,13 @@ fn select_one(
             offset: has_offset,
         } if fetch => {
             let off = fetch_offset(cx, &ops, has_offset, lanes)?;
-            let (form, class) = texel_in(t, cross, if shape.depth { 1 } else { 4 })?;
+            let (form, class) = texel(t, if shape.depth { 1 } else { 4 })?;
             (
                 SampleOp::PixelFetch { offset: off },
                 Some(form),
                 Some(class),
                 false,
             )
-        }
-        // A sample the device's unnormalized sampler reads at `x` itself: level 0 (Metal's pixel
-        // sampler has no mip filter, and one filter for both), its offset added to `x` on any
-        // profile (`PixelPosition::Unnormalized`), its bias, gradients and minimum-LOD clamp
-        // selecting nothing, so it is not tangled.
-        TexOp::Sample {
-            compare: false,
-            offset: has_offset,
-            ..
-        }
-        | TexOp::SampleGrad {
-            compare: false,
-            offset: has_offset,
-        } if native => {
-            let offset = fetch_offset(cx, &ops, has_offset, lanes)?;
-            let (form, class) = texel_in(t, cross, if shape.depth { 1 } else { 4 })?;
-            let op = SampleOp::Sample {
-                lod: Lod::Level(None),
-                dref: None,
-                min_lod: None,
-                offset,
-            };
-            (op, Some(form), Some(class), false)
         }
         TexOp::Sample {
             compare,
@@ -1916,7 +1594,7 @@ fn select_one(
             {
                 cx.precision.insert(PrecisionNote::GradFromBias);
             }
-            let (form, class) = texel_in(t, cross, if shape.depth { 1 } else { 4 })?;
+            let (form, class) = texel(t, if shape.depth { 1 } else { 4 })?;
             let tangled = matches!(lod, Lod::Implicit { .. } | Lod::Hoisted);
             (
                 SampleOp::Sample {
@@ -1941,7 +1619,7 @@ fn select_one(
             };
             let dref = compare_ref(cx, &ops, compare)?;
             let off = offset(cx, &ops, has_offset, lanes, false)?;
-            let (form, class) = texel_in(t, cross, if shape.depth { 1 } else { 4 })?;
+            let (form, class) = texel(t, if shape.depth { 1 } else { 4 })?;
             // A cube's gradients are sampled with Metal's footprint, a near-equivalent: an
             // isotropic sampler's as its length, an anisotropic one's as its face gradients, a
             // constexpr sampler's by its state and a runtime or argument buffer's by its word.
@@ -1991,13 +1669,8 @@ fn select_one(
                 Some(C::W) => 3,
             };
             let dref = compare_ref(cx, &ops, compare)?;
-            // The device's unnormalized sampler takes no offset: it is added to `x`, on any
-            // profile (`PixelPosition::Unnormalized`).
-            let off = match native && !compare {
-                true => fetch_offset(cx, &ops, has_offset, lanes)?,
-                false => offset(cx, &ops, has_offset, lanes, true)?,
-            };
-            let (form, class) = texel_in(t, cross, 4)?;
+            let off = offset(cx, &ops, has_offset, lanes, true)?;
+            let (form, class) = texel(t, 4)?;
             (
                 SampleOp::Gather {
                     component,
@@ -2025,7 +1698,6 @@ fn select_one(
         }
         _ => return Err(cx.invariant("a non-sampling texture operation routed to sampling")),
     };
-    let mut op = op;
     let coord = ops
         .get(TexRole::Coord)
         .ok_or_else(|| cx.invariant("a sampling call without a coordinate"))?;
@@ -2062,21 +1734,7 @@ fn select_one(
         SamplerArg::Static(SamplerRef::Constexpr(_), Coordinates::Pixel) if !cube => Pixel::Always,
         _ => Pixel::None,
     };
-    let position = match (native, &op, stat) {
-        (
-            true,
-            SampleOp::Sample {
-                dref: None,
-                offset: Some(_),
-                ..
-            },
-            Some((SamplerRef::Constexpr(words), _)),
-        ) if constexpr_nearest(words, integer)? => PixelPosition::UnnormalizedTexel,
-        (true, SampleOp::Sample { dref: None, .. } | SampleOp::Gather { dref: None, .. }, _) => {
-            PixelPosition::Unnormalized
-        }
-        _ => pixel_position(&op, pixel, stat.map(|(r, _)| r), integer)?,
-    };
+    let position = pixel_position(&op, pixel, stat.map(|(r, _)| r), integer)?;
     // A texel's centre is `floor(x) + 0.5`, whose `floor` reads a subnormal `x` as the device
     // does, where Metal's sampler reads its texel from `x` itself: the zero of either sign is
     // texel 0, and a negative subnormal texel -1. So does a pixel fetch's texel `floor(x) + k`,
@@ -2084,7 +1742,7 @@ fn select_one(
     // the centre can be the sample's coordinate under a mode that reads texel -1 apart from texel
     // 0 (`centre_denormals`).
     let when = centre_denormals(pixel, position, stat.map(|(r, _)| r))?;
-    cx.note_when(PrecisionNote::DeviceDenormals, when, m)?;
+    cx.note_when(PrecisionNote::DeviceDenormals, when);
     if matches!(op, SampleOp::PixelFetch { offset: Some(_) }) {
         cx.precision.insert(PrecisionNote::DeviceDenormals);
     }
@@ -2092,11 +1750,7 @@ fn select_one(
     // bound format may hold one.
     let half = form.is_some_and(|f| f.conv == TexelConv::F16);
     if half {
-        crate::lower::texture::half_texel_nans(cx, image, shape, m)?;
-    }
-    // A declared result whose answer from a texture of another class is not measured.
-    if let Ok((declared, _)) = texel(t, if shape.depth { 1 } else { 4 }) {
-        crate::lower::texture::mark_result(cx, image, declared);
+        cx.precision.insert(PrecisionNote::DeviceNanEncoding);
     }
     // The texture's use: its one shape and texel class, sampled, with comparison.
     let textures = &mut cx.families.texture;
@@ -2125,7 +1779,6 @@ fn select_one(
         };
         s.compare |= compare;
         s.coordinates |= pixel != Pixel::None;
-        s.nearest |= position == PixelPosition::TexelBySpec;
         // A cube's gradients whose footprint the word chooses read its anisotropy.
         s.anisotropy |= matches!(
             op,
@@ -2181,38 +1834,11 @@ fn select_one(
     // sample's, gather's, or pixel fetch's texels in a block of it that holds no mapped tile read
     // the device's non-resident value under either arm (zero only under
     // `residencyNonResidentStrict`, and RADV's zero alpha where Metal reads a missing alpha as 1),
-    // and a sample's or gather's footprint and word on the sparse arm are the device's. There
-    // every access of a slot's color texture sets the lanes Metal reads as constants (a channel the
-    // format lacks, through the swizzle), whether the function reads its residency or not, and a
-    // pixel fetch whose residency it reads zeroes its texel where its residency says it is
-    // unmapped, Metal's value; a sample's or gather's lanes that are no constants, and its word,
-    // stay the device's. A bicubic sample's fetches, and a level query, take neither. Elsewhere the
-    // texture's image holds Metal's unmapped value and its tile map answers exactly the texels
-    // Metal counts.
+    // and a sample's or gather's footprint and word on the sparse arm are the device's.
     let texel_op = !matches!(op, SampleOp::Lod { .. } | SampleOp::QueryLevel { .. });
-    // Under the identity domains no texture is sparse (the consumer refuses a sparse texture), and
-    // the view's own components read the lanes its format lacks.
-    let identity = crate::lower::access::identity(cx.profile);
-    let unmapped = match image {
-        ImageRef::Slot(index)
-            if sparse_images && !identity && texel_op && !fetches && !shape.depth =>
-        {
-            let named_texels = matches!(op, SampleOp::PixelFetch { .. });
-            if let Some(s) = cx.families.texture.slots.get_mut(&index) {
-                s.constant_lanes = true;
-                let slot = s.slot;
-                cx.facts
-                    .insert(crate::pipeline::facts::RuntimeFact::ConstantLanes { slot });
-            }
-            if observed && named_texels {
-                Unmapped::Named
-            } else {
-                Unmapped::Constants
-            }
-        }
-        _ => Unmapped::Device,
-    };
-    if observed && !fetches && sparse_images && unmapped != Unmapped::Named {
+    // No texture is sparse (the consumer refuses a sparse texture), and the view's own components
+    // read the lanes its format lacks.
+    if observed && !fetches && sparse_images {
         cx.precision.insert(PrecisionNote::SparseResidency);
     }
     if let (true, ImageRef::Slot(index)) = (observed, image) {
@@ -2231,17 +1857,11 @@ fn select_one(
     ) {
         cx.families.sampler.device_sampling = true;
     }
-    // An 8-bit sRGB texture the device reads through its own sRGB view, but under the slot's twin
-    // variant (a bound format the device cannot sample, held as its UNORM twin), whose view reads
-    // the codes: what the device reads (one texel's codes, its filter of them, a gather's, a
-    // bicubic sample's taps) is decoded by the device's transfer (`raw`). An LOD query reads no
+    // An 8-bit sRGB texture the device reads through its own sRGB view. An LOD query reads no
     // texel.
-    let raw = match form {
-        Some(f) if matches!(f.conv, TexelConv::F16 | TexelConv::F32) => {
-            crate::lower::texture::srgb_texels(cx, image, shape, m)?
-        }
-        _ => false,
-    };
+    if form.is_some_and(|f| matches!(f.conv, TexelConv::F16 | TexelConv::F32)) {
+        crate::lower::texture::srgb_texels(cx, image, shape)?;
+    }
     // A pixel sampler's coordinate reaches the device's sampler over the level-0 size, whose
     // texels at a texel edge or a filter step's edge are the device's arithmetic's on that
     // coordinate (`pixel_note`). An argument buffer's sampler records a note of its own.
@@ -2250,28 +1870,22 @@ fn select_one(
         Pixel::Heap(_) => PrecisionNote::ArgumentPixelSamplerScaling,
         _ => PrecisionNote::PixelSamplerScaling,
     };
-    cx.note_when(note, when, m)?;
-    if let SampleOp::Bicubic(b) = &mut op {
-        b.raw = raw;
-    }
+    cx.note_when(note, when);
     // Whether the access may read one texel of one level, whose `float` texel the device
     // converts from its codes.
     let one_texel = one_texel(&op, sampler, shape.dim == ImageDim::Cube)?;
     // Another `half` access's texel is the device's `float` texel rounded to nearest even: not a
-    // bicubic sample's, which rounds its `half` result exactly, nor a raw texel's, whose decode
-    // rounds its own.
-    if !raw && half && !matches!(op, SampleOp::Bicubic(_)) {
+    // bicubic sample's, which rounds its `half` result exactly.
+    if half && !matches!(op, SampleOp::Bicubic(_)) {
         cx.precision.insert(PrecisionNote::HalfTexelConversion);
     }
-    // A `float` texel that may be one texel's is the device's conversion of its codes: not an sRGB
-    // raw texel's (decoded by the device's transfer, `SrgbTexelDecode`), a bicubic sample's, or an LOD query's; nor a depth
-    // comparison's, whose result is no texel.
+    // A `float` texel that may be one texel's is the device's conversion of its codes: not a
+    // bicubic sample's, or an LOD query's; nor a depth comparison's, whose result is no texel.
     let comparison = matches!(
         op,
         SampleOp::Sample { dref: Some(_), .. } | SampleOp::Gather { dref: Some(_), .. }
     );
     if form.is_some_and(|f| f.conv == TexelConv::F32)
-        && !raw
         && !comparison
         && !matches!(
             op,
@@ -2304,7 +1918,6 @@ fn select_one(
         (ImageRef::Heap { group, handle }, SamplerArg::Heap(sampler)) => {
             let key = HeapSamplerKey { group, compare };
             cx.families.sampler.heap_samplers.insert(key);
-            cubic_reach(cx);
             Source::HeapSampler {
                 handle,
                 sampler,
@@ -2361,9 +1974,8 @@ fn select_one(
         cx,
         &op,
         (stat.map(|(r, _)| r), image, shape),
-        (integer, observed, cross.is_some(), swizzle),
+        (integer, observed, swizzle),
         SamplerUse::new(compare, integer),
-        m,
     )?;
     // A cube's explicit gradients handed to the device in a form other than Metal's own: the
     // footprint's note, but where a constexpr sampler's emulation answers every word of the
@@ -2380,16 +1992,6 @@ fn select_one(
         }
     }
     let result = cx.lowered_repr(Value::Inst(at), inst.ty)?;
-    // A texture of another class: its own result, handed back as the declared one.
-    let (result, declared) = match (cross, form) {
-        (Some(_), Some(native)) => {
-            let conv = texel(t, native.lanes)?.0.conv;
-            let own = super::native_result(&result, native.conv)
-                .ok_or_else(|| cx.invariant("a sampling result without a texel"))?;
-            (own, Some(super::DeclaredResult { conv, result }))
-        }
-        _ => (result, None),
-    };
     let value = id(cx, Value::Inst(at))?;
     if tangled {
         cx.tangled.insert(value);
@@ -2410,13 +2012,9 @@ fn select_one(
         residency,
         footprint,
         cube,
-        unmapped,
-        heap_raw: None,
-        declared,
         swizzle,
         offset_base,
         anisotropic,
-        raw,
         clamp_reference,
     };
     Ok(sampling)
@@ -2479,89 +2077,44 @@ fn clamps_reference(
 ///   its word, which the specialized module cannot read, may state pixel coordinates (through a
 ///   linear filter, where its sample's position is [`PixelPosition::TexelByWord`], whose nearest
 ///   centre's `floor` the note records too: `centre_denormals`).
-fn pixel_note(pixel: Pixel, position: PixelPosition) -> Vec<crate::lower::select::NoteClause> {
-    use crate::lower::select::NoteClause;
+fn pixel_note(pixel: Pixel, position: PixelPosition) -> bool {
     match (pixel, position) {
-        (Pixel::None, _) | (_, PixelPosition::Texel) => Vec::new(),
-        (_, p) if p.unnormalized() => Vec::new(),
-        (Pixel::Always | Pixel::Heap(_), _) => vec![NoteClause::new()],
-        (Pixel::Spec(n), position) => {
-            let mut clause = NoteClause::from([NoteTest::differ(
-                NoteOn::Sampler(n),
-                SamplerWord::PIXEL_COORDINATES,
-                0,
-            )]);
-            if position == PixelPosition::TexelBySpec {
-                clause.insert(NoteTest::equal(NoteOn::NearestPixel(n), 1, 0));
-            }
-            vec![clause]
-        }
+        (Pixel::None, _) | (_, PixelPosition::Texel) => false,
+        (_, p) if p.unnormalized() => false,
+        (Pixel::Always | Pixel::Heap(_) | Pixel::Spec(_), _) => true,
     }
 }
 
 /// Where a sampling through a sampler of pixel coordinates `pixel` (the static sampler `stat`) at
-/// `position` hands the device its texel's centre, `floor(x) + 0.5`, whose `floor` reads a
-/// subnormal `x` by the device's float controls (`PrecisionNote::DeviceDenormals`): the clauses of
-/// the arms that do (empty: none). Metal's sampler reads a negative subnormal as texel -1, and a
-/// `floor` that reads it as a zero makes it texel 0: an address mode that reads texel -1 as texel 0
-/// ([`centre_parts`] false: clamp to edge, mirror clamp to edge, mirrored repeat) answers alike, so
-/// a clause holds only where the `s` or `t` axis takes another mode. Code behind a constant that
-/// no other state takes cannot change that state's answer, so:
+/// `position` may hand the device its texel's centre, `floor(x) + 0.5`, whose `floor` reads a
+/// subnormal `x` by the device's float controls (`PrecisionNote::DeviceDenormals`). Metal's
+/// sampler reads a negative subnormal as texel -1, and a `floor` that reads it as a zero makes it
+/// texel 0: an address mode that reads texel -1 as texel 0 ([`centre_parts`] false: clamp to edge,
+/// mirror clamp to edge, mirrored repeat) answers alike. So:
 ///
 /// - a constexpr sampler's centre ([`PixelPosition::Texel`], [`PixelPosition::UnnormalizedTexel`]):
 ///   where its `s` or `t` mode parts the two texels;
-/// - a runtime sampler slot's: where its word states pixel coordinates (an integer texture's
-///   centre, [`PixelPosition::Texel`]), or where its `NearestPixelSampler` specialization holds
-///   ([`PixelPosition::TexelBySpec`]), never under a normalized state, and where the bound
-///   sampler's `s` or `t` mode parts them (`NoteOn::BoundSampler`, the word the plan gives at each
-///   draw or dispatch, which no pipeline's key carries);
-/// - an argument buffer's sampler's ([`PixelPosition::TexelByWord`]): never here, its table entry's
-///   word deciding it where no specialization can; `PrecisionNote::ArgumentPixelSamplerScaling`
-///   records it (`pixel_note`).
+/// - a runtime sampler slot's, where its word may state pixel coordinates (an integer texture's
+///   centre, [`PixelPosition::Texel`], or [`PixelPosition::TexelBySpec`]): always, its bound
+///   state's modes unknown;
+/// - an argument buffer's sampler's ([`PixelPosition::TexelByWord`]): never here;
+///   `PrecisionNote::ArgumentPixelSamplerScaling` records it (`pixel_note`).
 fn centre_denormals(
     pixel: Pixel,
     position: PixelPosition,
     stat: Option<SamplerRef>,
-) -> Result<Vec<crate::lower::select::NoteClause>, Error> {
-    use crate::lower::select::NoteClause;
-    use crate::metal::SamplerAddressMode as M;
-    // The clauses of `held` on a runtime slot `n`, one per axis whose bound mode parts the texels:
-    // that axis's mode is none of the three that do not.
-    let parted = |n: u32, held: NoteTest| -> Vec<NoteClause> {
-        // The s and t axes' fields of the word.
-        (SamplerWord::ADDRESS_SHIFT.iter())
-            .zip(SamplerWord::ADDRESS)
-            .take(2)
-            .map(|(&shift, mask)| {
-                let mut clause = NoteClause::from([held]);
-                for mode in [M::ClampToEdge, M::MirrorClampToEdge, M::MirrorRepeat] {
-                    let bits = mode.as_raw() << shift;
-                    clause.insert(NoteTest::differ(NoteOn::BoundSampler(n), mask, bits));
-                }
-                clause
-            })
-            .collect()
-    };
+) -> Result<bool, Error> {
     Ok(match (pixel, position) {
-        (Pixel::Spec(n), PixelPosition::Texel) => parted(
-            n,
-            NoteTest::differ(NoteOn::Sampler(n), SamplerWord::PIXEL_COORDINATES, 0),
-        ),
-        (Pixel::Spec(n), PixelPosition::TexelBySpec) => {
-            parted(n, NoteTest::equal(NoteOn::NearestPixel(n), 1, 1))
-        }
-        (Pixel::Heap(_), _) => Vec::new(),
+        (Pixel::Spec(_), PixelPosition::Texel | PixelPosition::TexelBySpec) => true,
+        (Pixel::Heap(_), _) => false,
         (_, PixelPosition::Texel | PixelPosition::UnnormalizedTexel) => match stat {
             Some(SamplerRef::Constexpr(words)) => {
                 let s = super::state_of(words)?;
-                match centre_parts(s.address_s) || centre_parts(s.address_t) {
-                    true => vec![NoteClause::new()],
-                    false => Vec::new(),
-                }
+                centre_parts(s.address_s) || centre_parts(s.address_t)
             }
-            _ => vec![NoteClause::new()],
+            _ => true,
         },
-        _ => Vec::new(),
+        _ => false,
     })
 }
 
@@ -2646,55 +2199,7 @@ fn places_wrapped_offset(op: &SampleOp) -> bool {
     }
 }
 
-/// An operation through an argument buffer's sampler tests the sampler's table entry for a cubic
-/// filter where the stage can mark the command buffer's `ExecutionStatus`
-/// (`RuntimeFact::CubicArgumentSampler`): Metal samples through a cubic sampler with its bicubic
-/// filter, which the operation does not emulate on a heap texture, so where it reaches one it marks
-/// the buffer and its command buffer fails; a run that never reaches one is Metal's. Where the
-/// stage cannot mark it, the planner refuses a listed cubic sampler beside the stage. A fragment
-/// stage never marks it: the mark is a store, and a fragment function holding one loses the
-/// device's hidden-surface removal and early depth test although the store never runs (an M4: 16
-/// hidden layers cost 13.5 times what they cost without it), so the planner refuses a listed cubic
-/// sampler beside a fragment stage. Under the identity domains no test: the runtime makes no device
-/// sampler of a cubic filter (its state is refused), so no live sampler's resource ID carries the
-/// word's `CUBIC` bit.
-fn cubic_reach(cx: &mut SelectCx<'_>) {
-    if cx.stage == Stage::Fragment || crate::lower::access::identity(cx.profile) {
-        return;
-    }
-    if cx.families.sampler.cubic_reach || crate::lower::access::absent::status_writable(cx) {
-        cx.families.sampler.cubic_reach = true;
-        cx.facts
-            .insert(crate::pipeline::facts::RuntimeFact::CubicArgumentSampler { stage: cx.stage });
-    }
-}
-
 /// The slot of runtime sampler parameter index `index` of the stage.
-/// The bicubic state of the runtime sampler at slot `n` where the compile's cubic-sampler variant
-/// names the slot (`LoweringInputs::cubic_samplers`), else `None`. Every texture operation
-/// through a runtime sampler slot records `RuntimeFact::CubicSampler`, so the binder asks for the
-/// variant wherever the bound sampler's min or mag filter is `Cubic`: Metal samples through such
-/// a sampler with its bicubic filter, which the variant emulates as a constexpr
-/// bicubic sampler's (`bicubic::cubic_state`).
-fn cubic_slot(
-    cx: &mut SelectCx<'_>,
-    n: u32,
-) -> Result<Option<crate::air::abi::SamplerState>, Error> {
-    // Under the identity domains no binder chooses a variant: the consumer makes no device sampler
-    // of a cubic descriptor (`docs/RESOURCE-ID.md`).
-    if crate::lower::access::identity(cx.profile) {
-        return Ok(None);
-    }
-    let slot = sampler_slot(cx.stage, n);
-    cx.facts
-        .insert(crate::pipeline::facts::RuntimeFact::CubicSampler { slot });
-    cx.inputs
-        .cubic_samplers
-        .get(&slot)
-        .map(|w| super::bicubic::cubic_state(*w))
-        .transpose()
-}
-
 pub(super) fn sampler_slot(stage: Stage, index: u32) -> SlotRef {
     SlotRef {
         stage,

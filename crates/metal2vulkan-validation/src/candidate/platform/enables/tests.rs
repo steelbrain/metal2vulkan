@@ -3,7 +3,7 @@ use crate::acceptance::{derived_profile, opened_description};
 use crate::coverage::ROBUSTNESS_FEATURES;
 use crate::engine::{committed_profiles, load_description};
 use metal2vulkan::device::ApiVersion;
-use metal2vulkan::device::{Device, DevicePolicy};
+use metal2vulkan::device::Device;
 use std::collections::BTreeMap;
 
 /// What a committed profile states that the engine's vocabulary cannot carry, by the names the
@@ -418,7 +418,7 @@ fn the_list_enables_what_the_runtime_enables_of_the_description() {
         assert_eq!(set, crate::engine::runtime_enables(&description), "{stem}");
         let opened = opened_description(description.clone(), &set)
             .unwrap_or_else(|error| panic!("{stem}: {error}"));
-        let profile = Device::from_queries(opened, DevicePolicy::default())
+        let profile = Device::from_queries(opened)
             .unwrap_or_else(|error| panic!("{stem}: {error}"))
             .profile()
             .clone();
@@ -617,8 +617,7 @@ fn the_list_enables_no_buffer_robustness_and_keeps_the_texel_buffers_update_afte
         }
         let opened = opened_description(description.clone(), &set)
             .unwrap_or_else(|error| panic!("{stem}: {error}"));
-        Device::from_queries(opened, DevicePolicy::default())
-            .unwrap_or_else(|error| panic!("{stem}: {error}"));
+        Device::from_queries(opened).unwrap_or_else(|error| panic!("{stem}: {error}"));
     }
 }
 
@@ -972,8 +971,7 @@ fn a_restricted_context_enables_what_the_runtime_enables_at_its_profiles_version
         assert_eq!(set, crate::engine::runtime_enables(&description), "{stem}");
         let opened = opened_description(description.clone(), &set)
             .unwrap_or_else(|error| panic!("{stem}: {error}"));
-        Device::from_queries(opened, DevicePolicy::default())
-            .unwrap_or_else(|error| panic!("{stem}: {error}"));
+        Device::from_queries(opened).unwrap_or_else(|error| panic!("{stem}: {error}"));
         for structure in enables.linked.iter().filter(|s| s.core_at(version)) {
             assert!(
                 structure

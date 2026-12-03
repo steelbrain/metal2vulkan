@@ -14,7 +14,7 @@
 //! bit, the others within `2^-15`). Every module passes L3. `llvm-as` assembles the fixtures; a
 //! missing tool skips visibly. No GPU is used.
 
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::library::FunctionArtifact;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::link::{link, LinkInputs};
@@ -111,7 +111,7 @@ fn rotated_weights_take_metal_s_weights_from_the_drawn_triangle_s() {
     let mut rotated = LoweringInputs::new();
     rotated.rotated_weights = true;
     for stem in PROFILES {
-        let p = crate::pipeline::testing::profile(stem, DevicePolicy::RESIDENT_TABLES).expect(stem);
+        let p = crate::pipeline::testing::profile(stem).expect(stem);
         let compile = |bc: &[u8], entry: &str, inputs: &LoweringInputs| {
             compile_with(bc, entry, &p, inputs).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"))
         };

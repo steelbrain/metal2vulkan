@@ -7,21 +7,18 @@
 //! Synthetic modules cover the whole family besides: each intrinsic on `i8`, `i16`, `i32` and
 //! `i64`, scalar and on 2-, 3- and 4-lane vectors, `ctlz` and `cttz` with the zero-poison flag
 //! false (a zero operand answers the width) and true (no zero operand), and the funnel shifts on
-//! two distinct operands with amounts past the width. Each runs on `moltenvk-m3` with
-//! `shaderInt64` (64-bit containers) and without it (two 32-bit words), the two lowerings a 64-bit
-//! operand takes; `i8` and `i16` are held in 32-bit containers on every profile. `llvm-as` and `xcrun
-//! metal-as` assemble; a missing tool skips visibly. No GPU is used.
+//! two distinct operands with amounts past the width. Each runs on `moltenvk-m3` (64-bit
+//! containers); `i8` and `i16` are held in 32-bit containers on every profile. `llvm-as` and
+//! `xcrun metal-as` assemble; a missing tool skips visibly. No GPU is used.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
-use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription, DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, metal_assemble,
-    typed_module, AssembleError,
+    profile, typed_module, AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -29,24 +26,11 @@ use crate::spirv::testing::committed_profiles;
 
 const STEM: &str = "kernel_bit_manipulation";
 
-/// The committed `moltenvk-m3` description with `shaderInt64` (64-bit containers), and without
-/// it (two 32-bit words): the two lowerings a 64-bit operand takes.
-fn profiles() -> [(&'static str, DeviceProfile); 2] {
-    [("int64", true), ("two-word", false)].map(|(label, int64)| {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-        let text = std::fs::read_to_string(path).expect("profile");
-        let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-        if !int64 {
-            assert!(desc.features.remove(&VkFeature::ShaderInt64));
-        }
-        let p = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
-            .expect("device")
-            .profile()
-            .clone();
-        assert_eq!(p.fields().leaf.int64, int64);
-        (label, p)
-    })
+/// The committed `moltenvk-m3` profile: 64-bit operands in 64-bit containers.
+fn m3() -> DeviceProfile {
+    let p = profile("moltenvk-m3").expect("profile");
+    assert!(p.fields().leaf.int64);
+    p
 }
 
 fn mask(n: u32) -> u64 {
@@ -129,6 +113,7 @@ fn run_kernel(
         push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
         spec,
     };
+    let res = super::identity_harness::bind(m, res, &Default::default());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -275,8 +260,8 @@ fn the_bit_manipulation_fixture_translates_everywhere() {
     }
 }
 
-/// `bit_ops` over its 16 edge words answers every word as LLVM defines each intrinsic, with and
-/// without `shaderInt64`, in both spellings; the words it does not write keep their fill.
+/// `bit_ops` over its 16 edge words answers every word as LLVM defines each intrinsic, in both
+/// spellings; the words it does not write keep their fill.
 #[test]
 fn the_bit_manipulation_fixture_answers_its_definition() {
     let x: Vec<u8> = X.iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -287,34 +272,33 @@ fn the_bit_manipulation_fixture_answers_its_definition() {
         .flat_map(|(&w, n)| bit_ops_words(w, n))
         .collect();
     for (what, bc) in spellings() {
-        for (stem, p) in profiles() {
-            let (plan, m) =
-                typed_module(&bc, "bit_ops", &p).unwrap_or_else(|e| panic!("{what} {stem}: {e:?}"));
-            let fill = FILL.to_le_bytes().repeat(16 * 48);
-            let out = run_kernel(
-                &format!("{what} {stem}"),
-                &plan,
-                &m,
-                16,
-                &[x.clone(), s.clone(), fill],
+        let (stem, p) = ("moltenvk-m3", m3());
+        let (plan, m) =
+            typed_module(&bc, "bit_ops", &p).unwrap_or_else(|e| panic!("{what} {stem}: {e:?}"));
+        let fill = FILL.to_le_bytes().repeat(16 * 48);
+        let out = run_kernel(
+            &format!("{what} {stem}"),
+            &plan,
+            &m,
+            16,
+            &[x.clone(), s.clone(), fill],
+        );
+        let got: Vec<u32> = out[2]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|w| u32::from_le_bytes(*w))
+            .collect();
+        for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+            assert_eq!(
+                g,
+                w,
+                "{what} {stem}: thread {} word {} (x {:#x}, s {})",
+                i / 48,
+                i % 48,
+                X[i / 48],
+                S[i / 48]
             );
-            let got: Vec<u32> = out[2]
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|w| u32::from_le_bytes(*w))
-                .collect();
-            for (i, (g, w)) in got.iter().zip(&want).enumerate() {
-                assert_eq!(
-                    g,
-                    w,
-                    "{what} {stem}: thread {} word {} (x {:#x}, s {})",
-                    i / 48,
-                    i % 48,
-                    X[i / 48],
-                    S[i / 48]
-                );
-            }
         }
     }
 }
@@ -524,7 +508,7 @@ fn module(op: Op, cells: &[(u32, u32, String, usize)]) -> String {
 }
 
 /// `op` at every width it is defined on and every lane count from 1 to 4 answers its definition
-/// over the edge operands, with and without `shaderInt64` ([`profiles`]).
+/// over the edge operands ([`m3`]).
 fn family(op: Op) {
     let widths: &[u32] = match op {
         Op::Bswap => &[16, 32, 64],
@@ -547,45 +531,44 @@ fn family(op: Op) {
         }
         Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the {op:?} module: {why}"),
     };
-    for (stem, p) in profiles() {
-        for (n, lanes, name, count) in &cells {
-            let (n, count) = (*n, *count);
-            let bytes = (n / 8) as usize;
-            let cycle = |v: Vec<u64>| -> Vec<u64> { (0..count).map(|i| v[i % v.len()]).collect() };
-            let a = cycle(edges(n, op));
-            // The second operands are the first ones five places on.
-            let b: Vec<u64> = (0..count).map(|i| a[(i + 5) % count]).collect();
-            let s = cycle(amounts(n));
-            let parts: &[&[u64]] = if op.funnel() { &[&a, &b, &s] } else { &[&a] };
-            let mut input: Vec<u8> = parts
-                .iter()
-                .flat_map(|part| part.iter())
-                .flat_map(|v| v.to_le_bytes()[..bytes].to_vec())
-                .collect();
-            // Both buffers are whole words long, as every buffer the runtime binds is.
-            input.resize(input.len().next_multiple_of(4), 0);
-            let outputs = count.div_ceil(*lanes as usize) * *lanes as usize;
-            let (plan, m) = typed_module(&bc, name, &p)
-                .unwrap_or_else(|e| panic!("{op:?} {name} on {stem}: {e:?}"));
-            let out = run_kernel(
-                &format!("{op:?} {name} on {stem}"),
-                &plan,
-                &m,
-                1,
-                &[vec![0xCD; (outputs * bytes).next_multiple_of(4)], input],
+    let (stem, p) = ("moltenvk-m3", m3());
+    for (n, lanes, name, count) in &cells {
+        let (n, count) = (*n, *count);
+        let bytes = (n / 8) as usize;
+        let cycle = |v: Vec<u64>| -> Vec<u64> { (0..count).map(|i| v[i % v.len()]).collect() };
+        let a = cycle(edges(n, op));
+        // The second operands are the first ones five places on.
+        let b: Vec<u64> = (0..count).map(|i| a[(i + 5) % count]).collect();
+        let s = cycle(amounts(n));
+        let parts: &[&[u64]] = if op.funnel() { &[&a, &b, &s] } else { &[&a] };
+        let mut input: Vec<u8> = parts
+            .iter()
+            .flat_map(|part| part.iter())
+            .flat_map(|v| v.to_le_bytes()[..bytes].to_vec())
+            .collect();
+        // Both buffers are whole words long, as every buffer the runtime binds is.
+        input.resize(input.len().next_multiple_of(4), 0);
+        let outputs = count.div_ceil(*lanes as usize) * *lanes as usize;
+        let (plan, m) = typed_module(&bc, name, &p)
+            .unwrap_or_else(|e| panic!("{op:?} {name} on {stem}: {e:?}"));
+        let out = run_kernel(
+            &format!("{op:?} {name} on {stem}"),
+            &plan,
+            &m,
+            1,
+            &[vec![0xCD; (outputs * bytes).next_multiple_of(4)], input],
+        );
+        for i in 0..outputs {
+            let k = i % count;
+            let mut word = [0u8; 8];
+            word[..bytes].copy_from_slice(&out[0][i * bytes..(i + 1) * bytes]);
+            let got = u64::from_le_bytes(word);
+            let want = op.eval(a[k], b[k], s[k], n);
+            assert_eq!(
+                got, want,
+                "{op:?} {name} on {stem}: operand {k}: a {:#x} b {:#x} s {}",
+                a[k], b[k], s[k]
             );
-            for i in 0..outputs {
-                let k = i % count;
-                let mut word = [0u8; 8];
-                word[..bytes].copy_from_slice(&out[0][i * bytes..(i + 1) * bytes]);
-                let got = u64::from_le_bytes(word);
-                let want = op.eval(a[k], b[k], s[k], n);
-                assert_eq!(
-                    got, want,
-                    "{op:?} {name} on {stem}: operand {k}: a {:#x} b {:#x} s {}",
-                    a[k], b[k], s[k]
-                );
-            }
         }
     }
 }

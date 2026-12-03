@@ -11,8 +11,7 @@
 
 use crate::l3::L3Failure;
 use metal2vulkan::device::{
-    ApiVersion, DeviceDescription, DevicePolicy, DeviceProfile, EnableSet, Requirements,
-    VkExtension,
+    ApiVersion, DeviceDescription, DeviceProfile, EnableSet, Requirements, VkExtension,
 };
 use metal2vulkan::error::{
     CanonError, Capability, Error, ErrorClass, Feature, InputError, InputErrorKind, InternalKind,
@@ -876,9 +875,10 @@ impl BitcodeError {
 }
 
 /// What an engine translation worker reads of an indexed row: its identity (its key,
-/// [`crate::source::SourceRow::key`]), its entry, and where its bitcode comes from. Every lane that translates indexed rows with the engine in a
-/// worker sends this (the translation census). A row with retained bitcode carries
-/// no AIR text, so neither the parent holding it nor the worker input holds the text.
+/// [`crate::source::SourceRow::key`]), its entry, and where its bitcode comes from. Every lane that
+/// translates indexed rows with the engine in a worker sends this (the translation census). A row
+/// with retained bitcode carries no AIR text, so neither the parent holding it nor the worker input
+/// holds the text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RowInput<'a> {
     pub air_sha256: Cow<'a, str>,
@@ -992,11 +992,11 @@ pub fn load_profile(stem: &str) -> Result<DeviceProfile, String> {
     Ok(load_device(stem)?.profile().clone())
 }
 
-/// The engine's `Device` for committed profile `stem` under the default policy (the runtime's),
-/// made of [`runtime_description`]: what the public compile API compiles against (its profile is
+/// The engine's `Device` for committed profile `stem` (the runtime's), made of
+/// [`runtime_description`]: what the public compile API compiles against (its profile is
 /// [`load_profile`]'s).
 pub fn load_device(stem: &str) -> Result<metal2vulkan::device::Device, String> {
-    metal2vulkan::device::Device::from_queries(runtime_description(stem)?, DevicePolicy::default())
+    metal2vulkan::device::Device::from_queries(runtime_description(stem)?)
         .map_err(|error| format!("{stem}: {error}"))
 }
 
@@ -1393,13 +1393,10 @@ mod tests {
             let mut description = load_description("runtime-floor").unwrap();
             description.limits.max_color_attachments = 4;
             description.limits.max_fragment_output_attachments = 4;
-            metal2vulkan::device::Device::from_queries(
-                description,
-                metal2vulkan::device::DevicePolicy::default(),
-            )
-            .unwrap()
-            .profile()
-            .clone()
+            metal2vulkan::device::Device::from_queries(description)
+                .unwrap()
+                .profile()
+                .clone()
         };
         let lavapipe = load_profile("lavapipe").unwrap();
         for (stem, profile, expected) in [

@@ -21,12 +21,6 @@ pub struct PipelineInterface {
     pub slots: BTreeMap<SlotRef, SlotInterface>,
     /// `[[threadgroup(n)]]` arguments of the kernel.
     pub threadgroup: Vec<ThreadgroupArgument>,
-    /// Some function reads the resident root table (a `Psb` slot or a dynamic root), so the binder
-    /// builds it, with an entry for every `Psb` slot.
-    pub needs_pointer_translation: bool,
-    /// Some function resolves texture or sampler handles, so the binder builds the handle table and
-    /// the set-1 heap.
-    pub needs_handle_translation: bool,
     /// Each stage's push placement, in stage order: the push bytes and `ArgumentTable` contents the
     /// binder writes.
     pub push: Vec<PushPlacement>,
@@ -265,8 +259,7 @@ pub enum Window {
 pub enum BufferForm {
     /// Through its storage buffer descriptor.
     Descriptor,
-    /// Through a buffer device address (dynamic roots, per-stage limit fallback, or a
-    /// `BufferRangeLimit` variant); the bound buffer needs a device address.
+    /// Through a buffer device address; the bound buffer needs a device address.
     Psb,
 }
 
@@ -300,11 +293,6 @@ pub struct StageInterface {
     pub descriptors: Vec<StageDescriptor>,
     /// Every specialization constant the module declares, sorted by key.
     pub spec: Vec<StageSpec>,
-    /// The function reads the resident root table: it has a `Psb` slot or a dynamic root, so the
-    /// binder builds the root table with an entry for every `Psb` slot.
-    pub needs_pointer_translation: bool,
-    /// The function resolves texture or sampler handles.
-    pub needs_handle_translation: bool,
     /// The stage-IO interface (vertex and fragment functions; empty for kernels): what every
     /// `Location` key of the module is, and every vertex attribute the function reads with the
     /// fetch it was compiled under. It is the one contract link numbers locations and derives
@@ -316,9 +304,8 @@ pub struct StageInterface {
     /// The function writes memory another invocation or a later command can read: it stores to
     /// a buffer or a texture, or updates one atomically (`spirv::requirements::writes_memory`).
     /// Metal runs a multisampled fragment function with such a side effect once per covered
-    /// sample. The `ExecutionStatus` buffer's words, which the resident-miss count updates, are not
-    /// the function's, nor a tile function's color attachment's, which carry Metal's color
-    /// attachment write.
+    /// sample. A tile function's color attachment's writes are not the function's: they carry
+    /// Metal's color attachment write.
     #[cfg_attr(feature = "serde", serde(default))]
     pub writes_memory: bool,
     /// An object or mesh function's payload arena's bytes (`memory::arena::payload_bytes` of its
@@ -402,24 +389,6 @@ pub struct StageInterface {
     /// `PrecisionNote::FunctionStorageAssumed`'s announcement names.
     #[cfg_attr(feature = "serde", serde(default))]
     pub private_bytes: u64,
-    /// The samplers of each constexpr sampler array the module declares
-    /// (`ResourceKind::SamplerArray`), which link bakes into its binding as the immutable samplers
-    /// (`DescriptorBinding::immutable_samplers`).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub sampler_arrays: Vec<SamplerArray>,
-}
-
-/// One constexpr sampler array of a stage (`ResourceKind::SamplerArray`): the binding a heap
-/// sampling indexes by its sampler handle's distance from the first candidate's, Metal's
-/// `constexpr sampler`s it chooses among.
-#[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct SamplerArray {
-    /// The array's binding symbol, whose kind states the use its samplers are made for.
-    pub slot: ResourceSlot,
-    /// Each element's constexpr sampler, in element order.
-    pub samplers: Vec<crate::pipeline::sym::SamplerRef>,
 }
 
 /// What a tessellation evaluation module (a post-tessellation vertex function) needs of the

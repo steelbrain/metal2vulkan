@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::subgroup::{self, OpBits, SimdClass, Tier};
-use crate::device::{Device, DeviceDescription, DevicePolicy, DeviceProfile};
+use crate::device::{Device, DeviceDescription, DeviceProfile};
 use crate::error::{Error, Feature, Needs};
 use crate::lower::arith::legal::{f16_to_f64, f64_to_f16};
 use crate::lower::select::Plan;
@@ -94,7 +94,7 @@ fn kernel(name: &str, buffers: u32, globals: &str, body: &str, decls: &str) -> S
 }
 
 fn moltenvk() -> DeviceProfile {
-    profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile")
+    profile("moltenvk-m3").expect("profile")
 }
 
 /// A wave64-only compute device: the committed RDNA3 description with its subgroup size range
@@ -106,7 +106,7 @@ fn wave64() -> DeviceProfile {
     let narrowed = text.replace("\"minSubgroupSize\": 32", "\"minSubgroupSize\": 64");
     assert_ne!(narrowed, text, "the description names minSubgroupSize");
     let desc = DeviceDescription::from_khronos_json(&narrowed, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
@@ -141,6 +141,7 @@ fn run_all(
         push,
         spec,
     };
+    let res = super::identity_harness::bind(m, res, &Default::default());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -339,9 +340,11 @@ fn global_emask_accesses_touch_exactly_their_active_lanes() {
             return;
         };
         let (plan, m) = typed_module(&bc, &name, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
+        // Named by the slot's reach: bound, or at its device address (`.psb`).
+        let reach = if p.binds_kernel_buffers() { "" } else { ".psb" };
         assert_eq!(
             emasks(&plan),
-            [("agx.emask_load", 1), ("agx.emask_store", 1)].map(|(n, u)| (n.to_owned(), u)),
+            ["agx.emask_load", "agx.emask_store"].map(|n| (format!("{n}{reach}"), 1)),
             "{name}"
         );
         let threads = 1u32 << (2 * lanes);
@@ -769,8 +772,7 @@ fn matmads_run_cluster32_at_64_lanes() {
 /// tile's cells are exchanged through workgroup memory.
 #[test]
 fn matmads_run_emulated_at_8_and_16_lanes() {
-    let p = crate::pipeline::testing::profile("lavapipe", DevicePolicy::RESIDENT_TABLES)
-        .expect("profile");
+    let p = crate::pipeline::testing::profile("lavapipe").expect("profile");
     for lanes in [SubgroupSize::W8, SubgroupSize::W16] {
         run_matmads(&p, Tier::Emulated, lanes, &[32, 64, 96]);
     }

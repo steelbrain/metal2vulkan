@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use crate::device::subgroup::{self, Tier};
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::lower::arith::legal::f64_to_f16;
 use crate::lower::select::Plan;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
@@ -166,6 +166,7 @@ fn run_entry(
         push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
         spec,
     };
+    let res = super::identity_harness::bind(m, res, &Default::default());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -223,7 +224,7 @@ fn run_kernels(p: &DeviceProfile, tier: Tier, widths: &[SubgroupSize]) {
 
 #[test]
 fn simd_products_and_rotate_up_run_direct_at_32_lanes() {
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     run_kernels(&p, Tier::Direct, &[SubgroupSize::W32]);
 }
 
@@ -242,7 +243,7 @@ fn simd_products_and_rotate_up_run_cluster32_at_64_lanes() {
 /// fold and scan with 1 as the identity.
 #[test]
 fn simd_products_and_rotate_up_run_emulated_at_every_width() {
-    let p = profile("lavapipe", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("lavapipe").expect("profile");
     run_kernels(
         &p,
         Tier::Emulated,

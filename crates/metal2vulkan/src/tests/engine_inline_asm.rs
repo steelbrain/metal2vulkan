@@ -13,7 +13,6 @@
 use std::collections::BTreeMap;
 
 use crate::air::error::DiagName;
-use crate::device::DevicePolicy;
 use crate::error::{Error, Feature, Needs};
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
@@ -81,7 +80,7 @@ fn the_loop_that_held_the_empty_asm_runs_every_iteration() {
         want[(2 * t) as usize] = acc;
         want[(2 * t + 1) as usize] = N;
     }
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     for (what, bc) in spellings() {
         let (plan, m) = typed_module(&bc, "asm_in_loop", &p).unwrap_or_else(|e| panic!("{e:?}"));
         let mut spec = BTreeMap::new();
@@ -107,6 +106,7 @@ fn the_loop_that_held_the_empty_asm_runs_every_iteration() {
             push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
             spec,
         };
+        let res = super::identity_harness::bind(&m, res, &Default::default());
         for order in [Order::Forward, Order::Reverse] {
             let cfg = Config {
                 order,
@@ -164,7 +164,7 @@ entry:
 /// The empty one translates.
 #[test]
 fn any_other_inline_asm_is_refused_by_name() {
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     for (ret, asm) in [
         ("void", r#"asm sideeffect "nop", """#),
         ("void", r#"asm sideeffect "", "~{memory}""#),

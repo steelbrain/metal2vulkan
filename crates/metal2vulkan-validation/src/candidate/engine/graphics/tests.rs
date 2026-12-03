@@ -8,7 +8,7 @@ use crate::check::interface::tests::vertex_buffers_at;
 use crate::executor_contract::depth_stencil_test;
 use crate::source::public_sources;
 use crate::store::CorpusStore;
-use metal2vulkan::device::{Device, DeviceDescription, DevicePolicy};
+use metal2vulkan::device::{Device, DeviceDescription};
 use metal2vulkan::library::FunctionConstantValues;
 use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
 use std::path::Path;
@@ -17,7 +17,7 @@ fn device(stem: &str) -> Device {
     let path = crate::engine::profiles_dir().join(format!("{stem}.json"));
     let text = std::fs::read_to_string(path).unwrap();
     let description = DeviceDescription::from_khronos_json(&text, None).unwrap();
-    Device::from_queries(description, DevicePolicy::RESIDENT_TABLES).unwrap()
+    Device::from_queries(description).unwrap()
 }
 
 /// The module text a case maps with when its module's stage metadata declares no render target

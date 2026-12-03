@@ -60,7 +60,7 @@ mod tests;
 /// unchanged version, and its bless records the version. Independent of the crate's version and of
 /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
 /// history.
-pub const SEMANTICS_VERSION: u32 = 2354;
+pub const SEMANTICS_VERSION: u32 = 2355;
 
 /// The byte-layout version of encoded artifacts (`CompiledFunction::to_bytes` and the
 /// [`PipelineArtifact`] encodings). Every encoded artifact carries it, and a decode under another
@@ -70,7 +70,7 @@ pub const SEMANTICS_VERSION: u32 = 2354;
 /// re-typed in an encoded type, its `codec` body or its `envelope`. A variant removed while its tag
 /// stays unused needs no bump: an entry holding it fails to decode, which is a miss. The commit that
 /// bumps it says what changed; this comment keeps no history.
-pub const ARTIFACT_FORMAT_VERSION: u32 = 606;
+pub const ARTIFACT_FORMAT_VERSION: u32 = 607;
 
 /// The version of what this crate gives a runtime for the runs of a compiled pipeline, beside the
 /// compile: the device a run opens and what it enables, the Vulkan and Metal vocabularies a runtime
@@ -131,8 +131,7 @@ impl fmt::Debug for PipelineKey {
 }
 
 /// The per-function variant choices of a pipeline: storage-image choices for slots whose
-/// `StorageTextureFormat` fact maps to `Variant`, slots that a `BufferRangeLimit` variant moves to
-/// `BufferForm::Psb`, vertex buffers fetched in the shader, a kernel's emulated simdgroups, and the
+/// `StorageTextureFormat` fact maps to `Variant`, vertex buffers fetched in the shader, a kernel's emulated simdgroups, and the
 /// other forms each field names. Canonical (ordered maps) and empty on the common path.
 ///
 /// [`VariantKey::lowering_inputs`] is each function's `LoweringInputs` under the key, so the
@@ -144,41 +143,11 @@ impl fmt::Debug for PipelineKey {
 pub struct VariantKey {
     #[cfg_attr(feature = "serde", serde(with = "crate::pipeline::serde_pairs"))]
     pub storage_images: BTreeMap<SlotRef, StorageImageChoice>,
-    pub psb_slots: BTreeSet<SlotRef>,
     /// The kernel's simdgroups run in the emulated tier, which is exact for every threadgroup size:
     /// a dispatch whose threadgroup has a partial simdgroup asks for it where the kernel's own tier
     /// runs simdgroups on whole subgroups.
     #[cfg_attr(feature = "serde", serde(default))]
     pub emulated_simdgroups: bool,
-    /// Texture slots bound to an 8-bit sRGB texture the device cannot sample, which the runtime
-    /// holds as the format's UNORM twin (`metal::format::srgb_raw_twin`), whose views read the
-    /// codes (`c / 255`): every slot of a `RuntimeFact::SrgbTexture` the shape binds in such a
-    /// format (`metal::texel_format::srgb_twin_on`). The function decodes what it reads there by
-    /// the MSL transfer through the device's `Pow`, as the device would through an sRGB view it
-    /// lacks (`LoweringInputs::srgb_textures`); a slot bound in an sRGB format the device samples
-    /// reads the device's decode and is no slot of this.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub srgb_textures: BTreeSet<SlotRef>,
-    /// Texture-buffer slots whose function reads it through its parts, each with the parts of the
-    /// texture buffer the shape binds there: every slot of a `RuntimeFact::TexelBufferParts` the
-    /// shape binds a texture buffer of more texels than one view holds at. Each such slot binds an array of that many texel buffer
-    /// views (`bind::texel_parts`). A texture buffer one view holds adds nothing, so its draws
-    /// keep their key.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, with = "crate::pipeline::serde_pairs")
-    )]
-    pub texel_buffer_parts: BTreeMap<SlotRef, u32>,
-    /// Texture slots a constexpr sampler samples, each with the address-mode map of the texture the
-    /// shape binds there where it is not the identity: every slot of a
-    /// `RuntimeFact::ConstexprSampled` the shape binds such a texture at. The function's constexpr
-    /// samplers sample the slot with their modes mapped. A texture of the identity map adds
-    /// nothing, so ordinary draws keep their key.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, with = "crate::pipeline::serde_pairs")
-    )]
-    pub address_maps: BTreeMap<SlotRef, crate::metal::sampler::AddressModeMap>,
     /// The kernel runs its grid flat (`LoweringInputs::flat_grid`): one variant runs every grid
     /// and threadgroup size of a kernel that does not observe its threadgroup partition
     /// (`KernelFacts::partition_oblivious`), reading the grid from the region record at its
@@ -291,15 +260,6 @@ pub struct VariantKey {
     /// (`FunctionTablesShape::bytes_class`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub addressed_function_tables: bool,
-    /// The runtime sampler slots of a `RuntimeFact::CubicSampler` that the shape binds to a sampler
-    /// whose min or mag filter is `Cubic`, each with the bound word masked by
-    /// `SamplerWord::CUBIC_STATE` (`LoweringInputs::cubic_samplers`): the variant whose function
-    /// samples through each with Metal's bicubic filter of that state.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, with = "crate::pipeline::serde_pairs")
-    )]
-    pub cubic_samplers: BTreeMap<SlotRef, u32>,
     /// The de-indexed form of a pipeline whose vertex function writes the primitive ID's varying
     /// (`LoweringInputs::primitive_id_indices`): the vertex
     /// function of an indexed draw of this index type runs the draw's indices as `index count`
@@ -321,18 +281,7 @@ pub struct VariantKey {
     /// a list's base vertex cannot carry (`RuntimeFact::PrivateList`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub private_list: bool,
-    /// Sampled texture slots whose compile states `RuntimeFact::CrossClassReads` bound to a
-    /// texture of a color format whose numeric class is not the slot's declared one, by the
-    /// bound format's class (`LoweringInputs::cross_class`): the variant's function reads,
-    /// samples and gathers the texture in its own class and hands back its words as the declared
-    /// type, as plain Metal does.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, with = "crate::pipeline::serde_pairs")
-    )]
-    pub cross_class: BTreeMap<SlotRef, crate::pipeline::sym::SampledType>,
-    /// The runtime sampler slots of a `RuntimeFact::AnisotropicSampler` that the shape binds to a
-    /// sampler whose word states anisotropy (`SamplerWord::ANISOTROPIC`,
+    /// The runtime sampler slots that the shape binds to a sampler whose word states anisotropy (`SamplerWord::ANISOTROPIC`,
     /// `LoweringInputs::anisotropic_samplers`): the variant whose function takes Metal's
     /// anisotropic filter, emulated, at each one's samples.
     #[cfg_attr(feature = "serde", serde(default))]
@@ -360,11 +309,7 @@ impl VariantKey {
     /// Whether nothing needs a variant (the common path).
     pub fn is_empty(&self) -> bool {
         self.storage_images.is_empty()
-            && self.psb_slots.is_empty()
             && !self.emulated_simdgroups
-            && self.srgb_textures.is_empty()
-            && self.texel_buffer_parts.is_empty()
-            && self.address_maps.is_empty()
             && !self.flat_grid
             && !self.call_threadgroups
             && !self.replay_bindings
@@ -381,18 +326,16 @@ impl VariantKey {
             && self.line_band.is_none()
             && self.swizzled_storage.is_empty()
             && !self.addressed_function_tables
-            && self.cubic_samplers.is_empty()
             && self.primitive_id_indices.is_none()
             && !self.quad_primitive_ids
             && !self.private_list
-            && self.cross_class.is_empty()
             && self.anisotropic_samplers.is_empty()
             && self.open_cl_lines.is_empty()
             && !self.region_viewports
     }
 
     /// The lowering inputs of the function of `stage` under this key: its storage-image choices,
-    /// device-address slots, kept storage views, raw sRGB slots, cubic and anisotropic samplers,
+    /// device-address slots, kept storage views, raw sRGB slots, anisotropic samplers,
     /// for the kernel the emulated simdgroups, the flat grid, the folded groups, the partial
     /// threadgroups and the replay's bindings, for the vertex and fragment functions the draws of one amplification each, for
     /// the fragment function the colors it writes zero to and those it drops, its depth's clamp
@@ -413,12 +356,6 @@ impl VariantKey {
             .iter()
             .filter(|(s, _)| s.stage == stage)
             .map(|(s, c)| (*s, *c))
-            .collect();
-        out.psb_slots = self
-            .psb_slots
-            .iter()
-            .filter(|s| s.stage == stage)
-            .copied()
             .collect();
         out.emulated_simdgroups =
             self.emulated_simdgroups && stage == crate::pipeline::sym::Stage::Kernel;
@@ -446,30 +383,6 @@ impl VariantKey {
             .filter(|_| stage != crate::pipeline::sym::Stage::Kernel);
         out.region_viewports =
             self.region_viewports && stage == crate::pipeline::sym::Stage::Vertex;
-        out.srgb_textures = self
-            .srgb_textures
-            .iter()
-            .filter(|s| s.stage == stage)
-            .copied()
-            .collect();
-        out.texel_buffer_parts = self
-            .texel_buffer_parts
-            .iter()
-            .filter(|(s, _)| s.stage == stage)
-            .map(|(s, parts)| (*s, *parts))
-            .collect();
-        out.address_maps = self
-            .address_maps
-            .iter()
-            .filter(|(s, _)| s.stage == stage)
-            .map(|(s, m)| (*s, *m))
-            .collect();
-        out.cubic_samplers = self
-            .cubic_samplers
-            .iter()
-            .filter(|(s, _)| s.stage == stage)
-            .map(|(s, w)| (*s, *w))
-            .collect();
         out.anisotropic_samplers = self
             .anisotropic_samplers
             .iter()
@@ -493,12 +406,6 @@ impl VariantKey {
             .iter()
             .filter(|s| s.stage == stage)
             .copied()
-            .collect();
-        out.cross_class = self
-            .cross_class
-            .iter()
-            .filter(|(s, _)| s.stage == stage)
-            .map(|(s, c)| (*s, *c))
             .collect();
         if stage == crate::pipeline::sym::Stage::Fragment {
             out.zeroed_colors = self.zeroed_colors.clone();

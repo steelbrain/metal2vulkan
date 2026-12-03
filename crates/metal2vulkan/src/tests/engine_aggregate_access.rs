@@ -8,8 +8,6 @@
 //! and stored whole into the output buffer after that sum. It translates on the tested profiles
 //! and runs on the CPU interpreter, which computes what Metal does. `llvm-as` assembles it;
 //! without it the test skips visibly.
-
-use crate::device::DevicePolicy;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{compile_kept, llvm_assemble, profile, AssembleError, Scratch};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
@@ -94,7 +92,7 @@ fn an_aggregate_buffer_access_moves_every_member() {
     let mut want = vec![105.0f32, 206.0, 307.0, 408.0];
     want.extend(&m);
     for stem in ["moltenvk-m3", "lavapipe", "runtime-floor"] {
-        let profile = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let profile = profile(stem).expect("profile");
         let (_, _, module) =
             compile_kept(&bitcode, "k", &profile).unwrap_or_else(|e| panic!("{stem}: {e}"));
         let res = Resources {
@@ -102,6 +100,7 @@ fn an_aggregate_buffer_access_moves_every_member() {
             push: vec![0; 128],
             spec: Default::default(),
         };
+        let res = super::identity_harness::bind(&module, res, &Default::default());
         let cfg = Config {
             workgroups: [1, 1, 1],
             ..Config::default()

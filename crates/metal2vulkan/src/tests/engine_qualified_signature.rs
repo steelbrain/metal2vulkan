@@ -16,7 +16,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::pipeline::testing::{
     compile, engine_dir, fixtures_dir, link_standalone, llvm_assemble, meter, profile,
     AssembleError,
@@ -94,7 +94,7 @@ fn declares(text: &str, list: &str) -> bool {
 
 #[test]
 fn a_renamed_function_compiles_as_its_signature_s_module() {
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let (mut signed_fixtures, mut compared, mut compiled, mut refused_alike) = (0, 0, 0, 0);
     let mut plain = 0usize;
     for path in fixtures() {

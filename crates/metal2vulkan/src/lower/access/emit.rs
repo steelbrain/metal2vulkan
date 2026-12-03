@@ -374,27 +374,20 @@ fn prepare_access(
     };
     let lowering = cx.plan.families.access.slots.get(t.slot).copied().flatten();
     let ops = WordOps::of(crate::lower::sync::memory_model::coherence(cx.plan));
-    if let Some(SlotLowering::Psb { start }) = lowering {
-        // Under the identity domains a slot whose address the binder holds to an alignment is
-        // reached from that address as it is (its biased word), a leaf at an offset proven a
-        // multiple of 8 or 16 accessed at that alignment up to the address's; any other from the
-        // word below each access.
+    if let Some(SlotLowering::Psb { .. }) = lowering {
+        // A slot whose address the binder holds to an alignment is reached from that address as
+        // it is (its biased word), a leaf at an offset proven a multiple of 8 or 16 accessed at
+        // that alignment up to the address's; any other from the word below each access.
         let aligned = cx.plan.families.access.aligned.get(&t.slot).copied();
-        let a = if cx.plan.families.access.identity {
-            match aligned {
-                Some(held) => {
-                    let base = super::pointer::direct_base(cx, fb, choice.slot)?;
-                    psb::prepare_direct(base, m, held)
-                }
-                None => {
-                    let address = super::pointer::slot_address(cx, fb, choice.slot)?;
-                    psb::prepare_at(fb, address, m)?
-                }
+        let a = match aligned {
+            Some(held) => {
+                let base = super::pointer::direct_base(cx, fb, choice.slot)?;
+                psb::prepare_direct(base, m, held)
             }
-        } else {
-            let table = cx.push_field(fb, PushField::RootTableAddress)?;
-            let contained = cx.plan.families.access.psb_contained;
-            psb::prepare(fb, table, t.root, m, start, n, contained)?
+            None => {
+                let address = super::pointer::slot_address(cx, fb, choice.slot)?;
+                psb::prepare_at(fb, address, m)?
+            }
         };
         let units = cx.plan.families.access.psb_units;
         let read_only = cx.plan.families.access.unwritten.contains(&t.slot);

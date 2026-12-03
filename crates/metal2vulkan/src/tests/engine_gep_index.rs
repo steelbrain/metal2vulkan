@@ -2,28 +2,24 @@
 //!
 //! - Dynamic-index kernels whose `i64` GEP indices are `zext`/`sext` of an `i1`, `i8`, `i16`, or
 //!   `i32` value (a loaded index, negative ones included, and `thread_position_in_grid`) compile
-//!   on `runtime-floor` without `shaderInt64` (below the runtime's floor) and `moltenvk-m3`, pass
-//!   L3, select the empty `arith.index_extension` strategy, and compute byte-exact results on the
-//!   CPU interpreter.
+//!   on `runtime-floor` and `moltenvk-m3`, pass L3, select the empty `arith.index_extension`
+//!   strategy, and compute byte-exact results on the CPU interpreter.
 //! - An extension defined in another block than its GEPs (the loop-kernel shape: the index is
 //!   extended in the entry block and used after a loop) is read narrowed too: the extension's
 //!   narrow operand is the demoted value, so no 64-bit value is formed. So is an extension of a
 //!   loop-header phi used after the loop, which reads the phi's value from the last iteration even
 //!   when the latch has already written the next one.
 //! - An `i64` index that is not such an extension (a 64-bit load, a shift right of the extended
-//!   value) is a 64-bit value: `moltenvk-m3` holds it as a `u64`, `runtime-floor` without
-//!   `shaderInt64` as two words, and both compile it exactly.
+//!   value) is a 64-bit value, a `u64`, and both profiles compile it exactly.
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
-use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription, DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, link_and_validate, llvm_assemble, typed_module, AssembleError,
 };
@@ -32,32 +28,12 @@ use crate::spirv::interp::{run, Buffer, Config, Resources};
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
-/// `runtime-floor` without `shaderInt64`: below the runtime's floor, a device that holds a 64-bit
-/// value as two words.
-const NO_INT64: &str = "runtime-floor without shaderInt64";
+/// The runtime's floor and a device above it.
+const PROFILES: [&str; 2] = ["runtime-floor", "moltenvk-m3"];
 
-/// A profile without and one with `shaderInt64`.
-const PROFILES: [&str; 2] = [NO_INT64, "moltenvk-m3"];
-
-/// Committed profile `stem` (or [`NO_INT64`]'s device).
+/// Committed profile `stem`.
 fn profile_with(stem: &str) -> DeviceProfile {
-    let file = if stem == NO_INT64 {
-        "runtime-floor"
-    } else {
-        stem
-    };
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{file}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    if stem == NO_INT64 {
-        desc.features.remove(&VkFeature::ShaderInt64);
-    }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
-        .expect("device")
-        .profile()
-        .clone()
+    crate::pipeline::testing::profile(stem).expect(stem)
 }
 
 /// Every tested profile.
@@ -129,20 +105,13 @@ fn bound(index: u32, data: &[u8]) -> Buffer {
     }
 }
 
-/// Push bytes of `plan` with zero residuals (every field is in the push window).
+/// Zero push bytes of `plan` (every field is in the push window), which
+/// `identity_harness::bind` then fills.
 fn push_bytes(plan: &Plan) -> Vec<u8> {
     for f in &plan.push.fields {
         assert!(
             matches!(f.loc, PushLoc::Push { .. }),
             "{:?} in the argument table",
-            f.field
-        );
-        assert!(
-            matches!(
-                f.field,
-                PushField::SlotBindOffset(_) | PushField::DispatchRegion
-            ),
-            "{:?}",
             f.field
         );
     }
@@ -330,10 +299,10 @@ fn marker_bytes(marker: &str, bytes: u32) -> Vec<u8> {
     v.to_le_bytes()[..bytes as usize].to_vec()
 }
 
-/// Every loaded-index kernel compiles without `shaderInt64`, selects the empty extension strategy,
-/// passes L3, and reads and writes exactly the element its extended index names.
+/// Every loaded-index kernel selects the empty extension strategy, passes L3, and reads and writes
+/// exactly the element its extended index names.
 #[test]
-fn extended_loaded_indices_are_exact_without_int64() {
+fn extended_loaded_indices_are_exact() {
     for k in index_kernels() {
         let Some(bc) = assemble_text(k.name, &k.text()) else {
             return;
@@ -363,6 +332,7 @@ fn extended_loaded_indices_are_exact_without_int64() {
                     push: push_bytes(&plan),
                     spec: Default::default(),
                 };
+                let res = super::identity_harness::bind(&m, res, &Default::default());
                 let out = run(&m, &Config::default(), res)
                     .unwrap_or_else(|e| panic!("{what} {index}: {e:?}"));
                 assert_eq!(out.buffers[1][..n], data[at..at + n], "{what} {index}");
@@ -377,7 +347,7 @@ fn extended_loaded_indices_are_exact_without_int64() {
 /// Over `thread_position_in_grid`: `out[t] = data[t]` through `zext i32 %t to i64`, with one
 /// extension feeding both GEPs.
 #[test]
-fn a_grid_position_index_is_exact_without_int64() {
+fn a_grid_position_index_is_exact() {
     let body = "  %e = zext i32 %3 to i64\n  %p = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %e\n  %v = load i32, ptr addrspace(1) %p, align 4\n  %q = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %e\n  store i32 %v, ptr addrspace(1) %q, align 4\n";
     let Some(bc) = assemble_text("grid_copy", &kernel("grid_copy", body, ("uint", 4), true)) else {
         return;
@@ -396,6 +366,7 @@ fn a_grid_position_index_is_exact_without_int64() {
             push: push_bytes(&plan),
             spec: Default::default(),
         };
+        let res = super::identity_harness::bind(&m, res, &Default::default());
         let cfg = Config {
             workgroups: [8, 1, 1],
             ..Config::default()
@@ -417,10 +388,10 @@ fn loop_kernel(name: &str, ext: &str, tid: bool) -> String {
 }
 
 /// An index extension in the entry block used by GEPs after a loop is read narrowed, on every
-/// profile and encoding: no `shaderInt64`, no 64-bit demotion, and exact results for negative
-/// (`sext`) and large (`zext`) loaded indices and for the grid position.
+/// profile: no 64-bit demotion, and exact results for negative (`sext`) and large (`zext`) loaded
+/// indices and for the grid position.
 #[test]
-fn an_extension_used_after_a_loop_is_exact_without_int64() {
+fn an_extension_used_after_a_loop_is_exact() {
     let wrap = |v: i32| (v as u32).to_le_bytes();
     for (name, ext, tid) in [
         ("loop_sext_index", "sext", false),
@@ -462,6 +433,7 @@ fn an_extension_used_after_a_loop_is_exact_without_int64() {
                     push: push_bytes(&plan),
                     spec: Default::default(),
                 };
+                let res = super::identity_harness::bind(&m, res, &Default::default());
                 let groups = if tid { 4 } else { 1 };
                 let cfg = Config {
                     workgroups: [groups, 1, 1],
@@ -522,7 +494,7 @@ fn loop_phi_kernel(name: &str, ext: &str, shape: &str) -> String {
 
 /// Over a loop-header phi: an extension of the phi, used after the loop, reads the phi's own value
 /// where the use stands, never the incoming variable the latch has already overwritten. Exact on
-/// every profile and encoding, without `shaderInt64` or a 64-bit demotion.
+/// every profile, without a 64-bit demotion.
 #[test]
 fn an_extension_of_a_loop_header_phi_used_after_the_loop_is_exact() {
     for (shape, last) in [("latch", -1), ("body", -1), ("header", 0)] {
@@ -565,6 +537,7 @@ fn an_extension_of_a_loop_header_phi_used_after_the_loop_is_exact() {
                             push: push_bytes(&plan),
                             spec: Default::default(),
                         };
+                        let res = super::identity_harness::bind(&m, res, &Default::default());
                         let out = run(&m, &Config::default(), res)
                             .unwrap_or_else(|e| panic!("{what} {start} {n}: {e:?}"));
                         let at = usize::try_from(64 + 4 * index).expect("in range");
@@ -591,9 +564,8 @@ type WideCase = (
     i64,
 );
 
-/// An `i64` index that is not an index extension is a 64-bit value. `moltenvk-m3` holds it as a
-/// native `u64`; [`NO_INT64`] has no `shaderInt64` and holds it as two words. Both compile it and
-/// read the element exactly.
+/// An `i64` index that is not an index extension is a 64-bit value, a native `u64`. Both profiles
+/// compile it and read the element exactly.
 #[test]
 fn an_i64_index_that_is_not_an_extension_is_a_64_bit_value() {
     let cases: [WideCase; 2] = [
@@ -619,7 +591,7 @@ fn an_i64_index_that_is_not_an_extension_is_a_64_bit_value() {
         };
         for stem in PROFILES {
             let p = profile_with(stem);
-            assert_eq!(p.fields().leaf.int64, stem == "moltenvk-m3");
+            assert!(p.fields().leaf.int64, "{stem}");
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{name} {stem}: {e}"));
             assert!(
                 !a.strategies.entries.contains_key("arith.index_extension"),
@@ -633,6 +605,7 @@ fn an_i64_index_that_is_not_an_extension_is_a_64_bit_value() {
                 push: push_bytes(&plan),
                 spec: Default::default(),
             };
+            let res = super::identity_harness::bind(&m, res, &Default::default());
             let out =
                 run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{name} {stem}: {e:?}"));
             let at = usize::try_from(index * 4).expect("in range");

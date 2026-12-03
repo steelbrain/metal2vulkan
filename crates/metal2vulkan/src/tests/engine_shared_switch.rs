@@ -10,9 +10,8 @@
 //!   candidate's size and format), and the null texture (the switch's null arm) reads zero.
 //!   Candidates differ in size and format, so the emulation's facts must be the named one's.
 //!
-//! Both hold under the resident-table domains and under the identity domains, where each arm reads
-//! its texture slot's element of the set-1 array at the index its pushed resource ID holds and its
-//! format's bits from its pushed `BicubicTexels`.
+//! Each arm reads its texture slot's element of the set-1 array at the index its pushed resource ID
+//! holds and its format's bits from its pushed `BicubicTexels`.
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
@@ -21,20 +20,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::engine_word_phases::{bounds_word, slot_word, ZERO_UNMAPPED};
 use crate::device::profile::DeviceProfile;
-use crate::device::DevicePolicy;
 use crate::lower::dispatch::region_bytes;
 use crate::lower::select::Plan;
 use crate::metal::bicubic::BicubicTexels;
 use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{
-    PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, SpecKey, Stage,
-};
+use crate::pipeline::sym::{PushField, ResourceSlot, SlotClass};
 use crate::pipeline::testing::{
-    compile, compile_kept, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+    compile, compile_kept, link_and_validate, llvm_assemble, profile, AssembleError,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
-use crate::spirv::ir::{GlobalKind, TypedModule};
+use crate::spirv::ir::TypedModule;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
@@ -62,13 +58,9 @@ fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
     }
 }
 
-fn lavapipe() -> DeviceProfile {
-    profile("lavapipe", DevicePolicy::RESIDENT_TABLES).expect("profile")
-}
-
-/// lavapipe under the identity domains, the runtime's.
+/// lavapipe, under the identity domains.
 fn lavapipe_identity() -> DeviceProfile {
-    profile("lavapipe", DevicePolicy::default()).expect("profile")
+    profile("lavapipe").expect("profile")
 }
 
 const EDGE: u64 = 1;
@@ -201,110 +193,47 @@ fn words(p: &DeviceProfile, n: Option<u32>, form: Form) -> Option<usize> {
 }
 
 /// An arm of a switch-at-use whose arms take one emulation costs its image's reads, not the
-/// emulation, under either domains. Between 16 and 32 candidates each arm adds the same words
+/// emulation. Between 16 and 32 candidates each arm adds the same words
 /// whether the emulation reads Metal's position (a repeating sampler) or not (a pixel one), and an
 /// arm's words past the plain sample's are less than a quarter of the emulation's own.
 #[test]
 fn the_switch_words_do_not_scale_with_arms_times_emulation() {
     let [big, small] = forms();
-    for (domains, p) in [
-        ("resident-table", lavapipe()),
-        ("identity", lavapipe_identity()),
-    ] {
-        let mut slopes = Vec::new();
-        // The 16 arms from 16 to 32 candidates (and one more interned constant at most, the same
-        // for both forms).
-        for form in [big, small] {
-            let (Some(w16), Some(w32)) = (words(&p, Some(16), form), words(&p, Some(32), form))
-            else {
-                return;
-            };
-            slopes.push((w32 - w16) / 16);
-        }
-        let plain = plain();
-        let (Some(p16), Some(p32)) = (words(&p, Some(16), plain), words(&p, Some(32), plain))
-        else {
+    let (domains, p) = ("identity", lavapipe_identity());
+    let mut slopes = Vec::new();
+    // The 16 arms from 16 to 32 candidates (and one more interned constant at most, the same
+    // for both forms).
+    for form in [big, small] {
+        let (Some(w16), Some(w32)) = (words(&p, Some(16), form), words(&p, Some(32), form)) else {
             return;
         };
-        let plain_slope = (p32 - p16) / 16;
-        let (Some(one), Some(one_plain)) = (words(&p, None, big), words(&p, None, plain)) else {
-            return;
-        };
-        let emulation = one - one_plain;
-        eprintln!(
-            "{domains}: {}: per arm {} ({}: {}), plain {plain_slope}, emulation {emulation}",
-            big.name, slopes[0], small.name, slopes[1]
-        );
-        assert_eq!(
-            slopes[0], slopes[1],
-            "{domains}: {} and {}: an arm's words depend on the emulation's",
-            big.name, small.name
-        );
-        assert!(
-            4 * slopes[0].saturating_sub(plain_slope) < emulation,
-            "{domains}: {}: an arm adds {} words past the plain {plain_slope}, against an \
-             emulation of {emulation}",
-            big.name,
-            slopes[0]
-        );
+        slopes.push((w32 - w16) / 16);
     }
-}
-
-/// The combined image-sampler bindings of `m`, by texture slot.
-fn combined_slots(m: &TypedModule) -> BTreeMap<u32, ResourceSlot> {
-    m.globals()
-        .iter()
-        .filter_map(|g| match g.kind {
-            GlobalKind::Resource(
-                s @ ResourceSlot {
-                    kind: ResourceKind::CombinedTextureSampler(_),
-                    ..
-                },
-            ) => Some((s.index, s)),
-            _ => None,
-        })
-        .collect()
-}
-
-fn texture(index: u32) -> SlotRef {
-    SlotRef {
-        stage: Stage::Kernel,
-        class: SlotClass::Texture,
-        index,
-    }
-}
-
-/// Resources of a dispatch of one-thread threadgroups: `[[buffer(i)]]` holding `init[i]`, and
-/// the specializations `spec`.
-fn resources(plan: &Plan, init: &[Vec<u8>], spec: &[(SpecKey, u64)]) -> Resources {
-    let mut s = BTreeMap::new();
-    s.extend(crate::pipeline::threadgroup_constants([1, 1, 1]));
-    s.extend(spec.iter().copied());
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
-    let buffers = init
-        .iter()
-        .enumerate()
-        .map(|(i, b)| Buffer {
-            slot: Some(ResourceSlot {
-                stage: Stage::Kernel,
-                kind: ResourceKind::Buffer,
-                index: i as u32,
-            }),
-            address: None,
-            bytes: b.clone(),
-        })
-        .collect();
-    Resources {
-        buffers,
-        push,
-        spec: s,
-    }
+    let plain = plain();
+    let (Some(p16), Some(p32)) = (words(&p, Some(16), plain), words(&p, Some(32), plain)) else {
+        return;
+    };
+    let plain_slope = (p32 - p16) / 16;
+    let (Some(one), Some(one_plain)) = (words(&p, None, big), words(&p, None, plain)) else {
+        return;
+    };
+    let emulation = one - one_plain;
+    eprintln!(
+        "{domains}: {}: per arm {} ({}: {}), plain {plain_slope}, emulation {emulation}",
+        big.name, slopes[0], small.name, slopes[1]
+    );
+    assert_eq!(
+        slopes[0], slopes[1],
+        "{domains}: {} and {}: an arm's words depend on the emulation's",
+        big.name, small.name
+    );
+    assert!(
+        4 * slopes[0].saturating_sub(plain_slope) < emulation,
+        "{domains}: {}: an arm adds {} words past the plain {plain_slope}, against an \
+         emulation of {emulation}",
+        big.name,
+        slopes[0]
+    );
 }
 
 /// The address of [`kernel`]'s buffer `i` under the identity domains.
@@ -437,12 +366,10 @@ fn image(slot: ResourceSlot, k: u32, class: u32) -> Image {
 
 /// Every lane of the shared emulation over `n` candidates of different sizes and formats is its
 /// candidate's own lane, and the null texture reads zero, for Metal's bicubic filter on the
-/// interpreter, under either domains: under the identity domains, each candidate its slot's
-/// element of the set-1 array and its format's bits pushed, every lane equals the resident-table
-/// domains' lane of its candidate alone.
+/// interpreter: each candidate its slot's element of the set-1 array and its format's bits pushed,
+/// every lane equals the lane of its candidate read alone, through a function of that one slot.
 #[test]
 fn the_shared_emulation_answers_each_candidates_own_lane() {
-    let p = lavapipe();
     let identity = lavapipe_identity();
     let classes: Vec<u32> = [
         PixelFormat::RGBA8Unorm,
@@ -483,45 +410,32 @@ fn the_shared_emulation_answers_each_candidates_own_lane() {
             let ks: Vec<u8> = index.iter().flat_map(|k| k.to_le_bytes()).collect();
             let size = 16;
             let out = vec![0xabu8; size * lanes as usize];
-            let key = |slot: u32| SpecKey::BicubicTexels(texture(slot));
             let class_of = |k: u32| classes[k as usize % classes.len()];
+            // The set-1 sampled-image array of a function's slots, element `k` slot `k`'s.
+            let compiled = |bc: &[u8]| {
+                let (a, plan, m) =
+                    compile_kept(bc, "k", &identity).unwrap_or_else(|e| panic!("{what}: {e}"));
+                let (table, _) =
+                    link_and_validate(&a, &identity).unwrap_or_else(|e| panic!("{what}: {e}"));
+                let set1 = (table.bindings.iter())
+                    .find_map(|(s, b)| (*b == (1, 0)).then_some(*s))
+                    .unwrap_or_else(|| panic!("{what}: no set-1 sampled-image array"));
+                (plan, m, set1)
+            };
             // Each candidate alone.
-            let (plan, m) = typed_module(&one, "k", &p).expect("typed module");
-            let slot = *combined_slots(&m)
-                .values()
-                .next()
-                .expect("a combined binding");
+            let (plan, m, set1) = compiled(&one);
             let mut alone = Vec::new();
             for k in 0..n {
-                let res = resources(
+                let res = identity_resources(
                     &plan,
                     &[coords.clone(), out.clone(), ks.clone()],
-                    &[(key(0), u64::from(class_of(k)))],
+                    &[class_of(k)],
+                    lanes,
                 );
-                alone.push(run(&m, &res, vec![image(slot, k, class_of(k))], lanes));
+                alone.push(run(&m, &res, vec![image(set1, k, class_of(k))], lanes));
             }
-            // All of them behind the switch.
-            let (plan, m) = typed_module(&many, "k", &p).expect("typed module");
-            let slots = combined_slots(&m);
-            assert_eq!(
-                slots.keys().copied().collect::<Vec<_>>(),
-                (0..n).collect::<Vec<_>>(),
-                "{what}"
-            );
-            let spec: Vec<(SpecKey, u64)> =
-                (0..n).map(|k| (key(k), u64::from(class_of(k)))).collect();
-            let images = (0..n).map(|k| image(slots[&k], k, class_of(k))).collect();
-            let res = resources(&plan, &[coords.clone(), out.clone(), ks.clone()], &spec);
-            let got = run(&m, &res, images, lanes);
-            // The same switch under the identity domains, each candidate `k` the set-1 element
-            // `k`.
-            let (a, plan, m) =
-                compile_kept(&many, "k", &identity).unwrap_or_else(|e| panic!("{what}: {e}"));
-            let (table, _) =
-                link_and_validate(&a, &identity).unwrap_or_else(|e| panic!("{what}: {e}"));
-            let set1 = (table.bindings.iter())
-                .find_map(|(s, b)| (*b == (1, 0)).then_some(*s))
-                .unwrap_or_else(|| panic!("{what}: no set-1 sampled-image array"));
+            // All of them behind the switch, each candidate `k` the set-1 element `k`.
+            let (plan, m, set1) = compiled(&many);
             let images = (0..n)
                 .map(|k| {
                     let mut img = image(set1, k, class_of(k));
@@ -536,20 +450,14 @@ fn the_shared_emulation_answers_each_candidates_own_lane() {
                 &kinds,
                 lanes,
             );
-            let identity_got = run(&m, &res, images, lanes);
-            for (domains, got) in [("resident-table", &got), ("identity", &identity_got)] {
-                for (lane, k) in index.iter().enumerate() {
-                    let at = lane * size..(lane + 1) * size;
-                    let want = match alone.get(*k as usize) {
-                        Some(a) => a[at.clone()].to_vec(),
-                        None => vec![0; size],
-                    };
-                    assert_eq!(
-                        got[at],
-                        want[..],
-                        "{domains}: {what} lane {lane} (candidate {k})"
-                    );
-                }
+            let got = run(&m, &res, images, lanes);
+            for (lane, k) in index.iter().enumerate() {
+                let at = lane * size..(lane + 1) * size;
+                let want = match alone.get(*k as usize) {
+                    Some(a) => a[at.clone()].to_vec(),
+                    None => vec![0; size],
+                };
+                assert_eq!(got[at], want[..], "{what} lane {lane} (candidate {k})");
             }
         }
     }

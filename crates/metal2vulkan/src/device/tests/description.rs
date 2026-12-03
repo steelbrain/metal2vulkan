@@ -184,7 +184,7 @@ fn divisor_first_instance_support_follows_exposure() {
 }
 
 /// `rgba4OpaqueBlackSwizzled` is read where `VK_KHR_maintenance10` is exposed and is an enabled
-/// property when true; MoltenVK's capture has no maintenance10, so it is false there.
+/// property when true (lavapipe's); MoltenVK's capture has no maintenance10, so it is false there.
 #[test]
 fn rgba4_opaque_black_swizzled_follows_exposure() {
     use crate::device::requirements::VkProperty;
@@ -199,8 +199,7 @@ fn rgba4_opaque_black_swizzled_follows_exposure() {
     );
     let d = DeviceDescription::from_khronos_json(&with, None).unwrap();
     assert!(d.rgba4_opaque_black_swizzled);
-    let dev = crate::device::Device::from_queries(d, crate::device::DevicePolicy::RESIDENT_TABLES)
-        .unwrap();
+    let dev = crate::device::Device::from_queries(profile("lavapipe")).unwrap();
     assert!(dev
         .profile()
         .fields()
@@ -743,45 +742,35 @@ fn required_features_are_cumulative() {
     assert!(v13.contains(&VkFeature::SubgroupSizeControl));
 }
 
-/// With feature `serde`, every committed description and both policies survive a JSON round trip
-/// unchanged, and the `Device` rebuilt from the decoded pair has the original's profile
-/// fingerprint, or, where the description cannot take the policy (the identity domains without
-/// `bufferDeviceAddress` and `shaderInt64`), the same refusal: what an out-of-process compile
-/// worker needs to compile for the consumer's device (worker recipe step 1).
+/// With feature `serde`, every committed description survives a JSON round trip unchanged, and the
+/// `Device` rebuilt from the decoded description has the original's profile fingerprint, or, where
+/// the description cannot take the identity domains (without `bufferDeviceAddress` and
+/// `shaderInt64`), the same refusal: what an out-of-process compile worker needs to compile for the
+/// consumer's device (worker recipe step 1).
 #[cfg(feature = "serde")]
 #[test]
-fn descriptions_and_policies_round_trip_through_serde() {
-    let identity = DevicePolicy {
-        pointer_domain: crate::device::PointerDomain::Identity,
-        handle_domain: crate::device::HandleDomain::Identity,
-    };
-    let policies = [DevicePolicy::RESIDENT_TABLES, identity];
+fn descriptions_round_trip_through_serde() {
     for (stem, text) in committed_profiles() {
         let description = DeviceDescription::from_khronos_json(&text, None).unwrap();
         let json = serde_json::to_string(&description).unwrap();
         let decoded: DeviceDescription = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded, description, "{stem}");
-        for policy in policies {
-            let policy_json = serde_json::to_string(&policy).unwrap();
-            let decoded_policy: DevicePolicy = serde_json::from_str(&policy_json).unwrap();
-            assert_eq!(decoded_policy, policy, "{stem}");
-            let original = Device::from_queries(description.clone(), policy);
-            let rebuilt = Device::from_queries(decoded.clone(), decoded_policy);
-            match (original, rebuilt) {
-                (Ok(original), Ok(rebuilt)) => assert_eq!(
-                    rebuilt.profile().fingerprint(),
-                    original.profile().fingerprint(),
-                    "{stem}"
-                ),
-                (Err(original), Err(rebuilt)) => {
-                    assert_eq!(rebuilt.to_string(), original.to_string(), "{stem}")
-                }
-                (original, rebuilt) => panic!(
-                    "{stem}: the original derives {}, the decoded pair {}",
-                    original.is_ok(),
-                    rebuilt.is_ok()
-                ),
+        let original = Device::from_queries(description.clone());
+        let rebuilt = Device::from_queries(decoded.clone());
+        match (original, rebuilt) {
+            (Ok(original), Ok(rebuilt)) => assert_eq!(
+                rebuilt.profile().fingerprint(),
+                original.profile().fingerprint(),
+                "{stem}"
+            ),
+            (Err(original), Err(rebuilt)) => {
+                assert_eq!(rebuilt.to_string(), original.to_string(), "{stem}")
             }
+            (original, rebuilt) => panic!(
+                "{stem}: the original derives {}, the decoded description {}",
+                original.is_ok(),
+                rebuilt.is_ok()
+            ),
         }
     }
 }

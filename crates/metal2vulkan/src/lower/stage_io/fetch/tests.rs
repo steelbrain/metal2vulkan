@@ -1,13 +1,16 @@
 //! The pulled fetch on the CPU interpreter: the element offset of every step, the decode of every
-//! Metal vertex format against [`reference`], unaligned offsets, and containment, through a storage
-//! view and through a device address.
+//! Metal vertex format against [`reference`], unaligned offsets, and containment, through the
+//! source buffer's device address.
 //!
 //! A compute harness stands in for the vertex stage (the interpreter runs compute entries): it
-//! reads the element inputs (index, base instance, stride, bind residual) from a parameter buffer
-//! where the vertex stage reads builtins and push fields, then runs the same `divided`,
-//! `displacement`, `access::pulled::{view_read, psb_read}`, and `fetch_from` the stage emits.
+//! reads the element inputs (index, base instance, stride, bind offset) and the buffer's length
+//! from a parameter buffer where the vertex stage reads builtins and push fields, then runs the
+//! same `divided`, `displacement`, the device-address read of `access::pulled` (`psb::prepare_at`,
+//! checked as a slot's load is by `psb::in_buffer` against the zero range), and `fetch_from` the
+//! stage emits.
 
 use super::*;
+use crate::lower::access::psb;
 use crate::lower::arith::legal::{f16_to_f64, f64_to_f16};
 use crate::memory::views;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot};
@@ -26,21 +29,10 @@ enum Elem {
     Constant,
 }
 
-/// Where the harness reads the data: the storage view `kslot(0)` at the residual parameter plus
-/// the displacement, checked in the shader, or `[[buffer(PSB_BUFFER)]]` by device address through
-/// the root table at [`TABLE`] (`access::pulled::psb_read`), contained or not.
-#[derive(Clone, Copy, Debug)]
-enum Source {
-    View,
-    Psb { contained: bool },
-}
-
-/// The device addresses of the root table, the data, and the sink.
-const TABLE: u64 = 0x1000_0000;
+/// The device addresses of the data's buffer and of the zero range a checked read outside it
+/// reads.
 const DATA: u64 = 0x2000_0000;
-const SINK: u64 = 0x3000_0000;
-/// The Metal buffer index the device-address harness reads (root `2 + 5`).
-const PSB_BUFFER: u32 = 5;
+const ZERO: u64 = 0x3000_0000;
 
 fn kslot(index: u32) -> ResourceSlot {
     ResourceSlot {
@@ -50,22 +42,22 @@ fn kslot(index: u32) -> ResourceSlot {
     }
 }
 
-/// A compute module fetching `encoding` into `form` from buffer 0 with the parameters of
-/// buffer 1 (`index`, `base`, `stride`, `residual`), writing each lane's bits to buffer 2.
+/// A compute module fetching `encoding` into `form`, checked, from the data at [`DATA`] bound at
+/// the bind offset of buffer 1's parameters (`index`, `base`, `stride`, bind offset, the data's
+/// length), writing each lane's bits to buffer 2.
 fn module(encoding: Encoding, form: Form, elem: Elem, offset: u32) -> TypedModule {
-    module_from(Source::View, encoding, form, elem, offset)
+    module_from(true, encoding, form, elem, offset)
 }
 
-/// [`module`] reading from `source`.
+/// [`module`], its read checked where `checked`.
 fn module_from(
-    source: Source,
+    checked: bool,
     encoding: Encoding,
     form: Form,
     elem: Elem,
     offset: u32,
 ) -> TypedModule {
     let mut mb = ModuleBuilder::new();
-    let data = views::declare_at(&mut mb, kslot(0)).expect("data");
     let params = views::declare_at(&mut mb, kslot(1)).expect("params");
     let out = views::declare_at(&mut mb, kslot(2)).expect("out");
     let void = mb.ty(Type::Void).expect("void");
@@ -75,40 +67,51 @@ fn module_from(
         let w = k32(fb, i).expect("k");
         views::read_word(fb, params, w).expect("param")
     };
-    let (index, base, stride, residual) = (p(fb, 0), p(fb, 1), p(fb, 2), p(fb, 3));
+    let (index, base, stride, bind) = (p(fb, 0), p(fb, 1), p(fb, 2), p(fb, 3));
+    let length = p(fb, 4);
     let element = match elem {
         Elem::Direct => Some(index),
         Elem::Divided(rate) => Some(divided(fb, index, base, rate).expect("divided")),
         Elem::Constant => None,
     };
     let m = displacement(fb, element.map(|e| (e, stride)), offset).expect("displacement");
-    let v = match source {
-        Source::View => {
-            let read =
-                pulled::view_read(fb, data, residual, m, encoding.bytes()).expect("view read");
-            fetch_from(fb, read, encoding, form).expect("fetch")
-        }
-        Source::Psb { contained } => {
-            let u64_ = fb
-                .module()
-                .ty(Type::Int {
-                    width: 64,
-                    signed: false,
-                })
-                .expect("u64");
-            let table = fb
-                .module()
-                .constant(crate::spirv::ir::Constant::Scalar {
-                    ty: u64_,
-                    bits: crate::spirv::ir::ConstBits(TABLE),
-                })
-                .expect("table");
-            let table = fb.module().const_value(table).expect("table");
-            let read = pulled::psb_read(fb, table, PSB_BUFFER, m, 0, encoding.bytes(), contained)
-                .expect("psb read");
-            fetch_from(fb, read, encoding, form).expect("fetch")
-        }
+    let u64_ = fb
+        .module()
+        .ty(Type::Int {
+            width: 64,
+            signed: false,
+        })
+        .expect("u64");
+    let u64_const = |fb: &mut FunctionBuilder<'_>, bits: u64| -> SValue {
+        let c = fb
+            .module()
+            .constant(crate::spirv::ir::Constant::Scalar {
+                ty: u64_,
+                bits: crate::spirv::ir::ConstBits(bits),
+            })
+            .expect("u64 constant");
+        fb.module().const_value(c).expect("u64 value")
     };
+    // The slot's own device address: the buffer's plus the bind offset.
+    let data = u64_const(fb, DATA);
+    let bind64 = fb.convert(ConvOp::UConvert, bind, u64_).expect("bind");
+    let address = fb.binary(BinOp::IAdd, data, bind64).expect("address");
+    let read = psb::prepare_at(fb, address, m).expect("read");
+    let mem = match checked {
+        true => {
+            let limit = psb::limit(fb, length, encoding.bytes()).expect("limit");
+            let inb = psb::in_buffer(fb, m, (bind, limit)).expect("in buffer");
+            let zero = u64_const(fb, ZERO);
+            read.mem.outside(inb, zero)
+        }
+        false => read.mem,
+    };
+    let read = SourceRead {
+        mem: pulled::SourceMem(mem),
+        off: read.off,
+        inb: read.inb,
+    };
+    let v = fetch_from(fb, read, encoding, form).expect("fetch");
     let u32_ = ops::ty(fb, u32_scalar()).expect("u32");
     for i in 0..u32::from(form.lanes) {
         let x = if form.lanes == 1 {
@@ -136,82 +139,34 @@ fn module_from(
     mb.finalize().expect("finalize")
 }
 
-/// Run the module over `data` with parameters `params`; the output lanes' bits.
+/// Run the module over `data` with parameters `params` (`index`, `base`, `stride`, bind offset;
+/// the data's length follows them); the output lanes' bits.
 fn run(m: &TypedModule, data: &[u8], params: [u32; 4], lanes: u8) -> Vec<u32> {
-    run_with(m, data, params, lanes, Vec::new())
-}
-
-/// The root table of the device-address harness: the sink at root 1 and the data at
-/// `2 + PSB_BUFFER`, bound at `bind_offset` with its allocation size.
-fn root_table(data_len: usize, bind_offset: u64) -> Vec<u8> {
-    let mut t = vec![0u8; 32 * (PSB_BUFFER as usize + 3)];
-    let mut entry = |root: usize, fields: [u64; 4]| {
-        for (k, f) in fields.iter().enumerate() {
-            let at = 32 * root + 8 * k;
-            t[at..at + 8].copy_from_slice(&f.to_le_bytes());
-        }
-    };
-    entry(1, [SINK, 0, 64, 0]);
-    entry(
-        PSB_BUFFER as usize + 2,
-        [DATA, 0, data_len as u64, bind_offset],
-    );
-    t
-}
-
-/// Run a device-address module over `data` bound at `bind_offset`.
-fn run_psb(
-    m: &TypedModule,
-    data: &[u8],
-    bind_offset: u64,
-    params: [u32; 4],
-    lanes: u8,
-) -> Vec<u32> {
-    let extra = vec![
-        Buffer {
-            slot: None,
-            address: Some(TABLE),
-            bytes: root_table(data.len(), bind_offset),
-        },
+    let length = u32::try_from(data.len()).expect("length");
+    let buffers = vec![
         Buffer {
             slot: None,
             address: Some(DATA),
             bytes: data.to_vec(),
         },
         Buffer {
-            slot: None,
-            address: Some(SINK),
-            bytes: vec![0xA5; 64],
-        },
-    ];
-    run_with(m, &[0; 16], params, lanes, extra)
-}
-
-fn run_with(
-    m: &TypedModule,
-    data: &[u8],
-    params: [u32; 4],
-    lanes: u8,
-    extra: Vec<Buffer>,
-) -> Vec<u32> {
-    let mut buffers = vec![
-        Buffer {
-            slot: Some(kslot(0)),
-            address: None,
-            bytes: data.to_vec(),
-        },
-        Buffer {
             slot: Some(kslot(1)),
             address: None,
-            bytes: params.iter().flat_map(|w| w.to_le_bytes()).collect(),
+            bytes: (params.iter().chain([&length]))
+                .flat_map(|w| w.to_le_bytes())
+                .collect(),
         },
         Buffer {
             slot: Some(kslot(2)),
             address: None,
             bytes: vec![0; 16],
         },
+        Buffer {
+            slot: None,
+            address: Some(ZERO),
+            bytes: vec![0; 16],
+        },
     ];
-    buffers.extend(extra);
     let res = Resources {
         buffers,
         push: Vec::new(),
@@ -293,7 +248,7 @@ fn pattern(n: usize, seed: u32) -> Vec<u8> {
 }
 
 /// Every Metal vertex format decodes exactly as the reference, at an unaligned byte offset
-/// (index 3, stride 18, residual 5, attribute offset 2: byte 61), into four lanes of its class
+/// (index 3, stride 18, bind offset 5, attribute offset 2: byte 61), into four lanes of its class
 /// (the missing components are `(0, 0, 0, 1)`) and into fewer, narrower lanes.
 #[test]
 fn every_format_decodes_exactly_at_an_unaligned_offset() {
@@ -444,7 +399,7 @@ fn each_step_fetches_its_element() {
     let e = encoding(VertexFormat::UInt).expect("encoding");
     let form = int(32, 1);
     let word = |byte: u32| 1000 + byte / 4;
-    // [index, base, stride, residual], attribute offset, expected byte.
+    // [index, base, stride, bind offset], attribute offset, expected byte.
     let direct = module(e, form, Elem::Direct, 4);
     assert_eq!(
         run(&direct, &data, [5, 0, 12, 8], 1),
@@ -482,71 +437,64 @@ fn an_out_of_bounds_element_reads_zero() {
     let form = float(4);
     let m = module(e, form, Elem::Direct, 0);
     let zero = reference(e, &[0; 12]);
-    for (index, stride, residual) in [
+    for (index, stride, bind) in [
         (2u32, 12u32, 0u32),
         (1, 21, 0),
         (0, 0, 21),
         (0x1555_5556, 12, 0),
         (1, 0xFFFF_FFF8, 0),
     ] {
-        let got = run(&m, &data, [index, 0, stride, residual], 4);
-        let at = residual.wrapping_add(index.wrapping_mul(stride)) as usize;
+        let got = run(&m, &data, [index, 0, stride, bind], 4);
+        let at = bind.wrapping_add(index.wrapping_mul(stride)) as usize;
         let want = if at <= 32 - 12 {
             reference(e, &data[at..])
         } else {
             zero
         };
-        check_lanes(&format!("{index} {stride} {residual}"), form, &got, want);
+        check_lanes(&format!("{index} {stride} {bind}"), form, &got, want);
     }
     // The last in-bounds element.
     let got = run(&m, &data, [1, 0, 20, 0], 4);
     check_lanes("last", form, &got, reference(e, &data[20..]));
 }
 
-/// Through a device address (a source buffer in a `BufferRangeLimit` variant, the descriptor-limit
-/// fallback, or a shared argument's device address) every format decodes as the reference at an
-/// unaligned bind offset and element, without and with containment, and the displacement starts at
-/// the root entry's bind offset (no residual is added).
+/// Through the device address every format decodes as the reference at an unaligned bind offset
+/// and element, unchecked and checked, the displacement starting at the bind offset.
 #[test]
 fn every_format_decodes_through_a_device_address() {
-    let (bind, at) = (5u64, 5 + 3 * 18 + 2);
+    let (bind, at) = (5u32, 5 + 3 * 18 + 2);
     for (n, &format) in VertexFormat::ALL.iter().enumerate() {
         let Ok(e) = encoding(format) else { continue };
         let data = pattern(96, n as u32 + 101);
         let want = reference(e, &data[at..]);
         let form = if e.is_float() { float(4) } else { int(32, 4) };
-        for contained in [false, true] {
-            let m = module_from(Source::Psb { contained }, e, form, Elem::Direct, 2);
-            // The residual parameter is not read.
-            let got = run_psb(&m, &data, bind, [3, 0, 18, 0xDEAD], form.lanes);
-            check_lanes(
-                &format!("{format:?} contained={contained}"),
-                form,
-                &got,
-                want,
-            );
+        for checked in [false, true] {
+            let m = module_from(checked, e, form, Elem::Direct, 2);
+            let got = run(&m, &data, [3, 0, 18, bind], form.lanes);
+            check_lanes(&format!("{format:?} checked={checked}"), form, &got, want);
         }
     }
 }
 
-/// For device addresses: a read past the allocation is redirected to the sink and yields zero,
-/// including a displacement that wraps `u32` and one starting inside the allocation's last bytes.
+/// A checked read past the buffer from a bind offset inside it reads the zero range and yields
+/// zero, including a displacement that wraps `u32` and one starting inside the buffer's last
+/// bytes.
 #[test]
 fn an_out_of_bounds_device_address_read_is_zero() {
     let data = pattern(40, 17);
     let e = encoding(VertexFormat::Float3).expect("encoding");
     let form = float(4);
-    let m = module_from(Source::Psb { contained: true }, e, form, Elem::Direct, 0);
+    let m = module(e, form, Elem::Direct, 0);
     let zero = reference(e, &[0; 12]);
     for (index, stride, bind) in [
-        (2u32, 12u32, 8u64),
+        (2u32, 12u32, 8u32),
         (1, 21, 8),
         (0, 0, 29),
         (0x1555_5556, 12, 0),
         (1, 0xFFFF_FFF8, 0),
     ] {
-        let got = run_psb(&m, &data, bind, [index, 0, stride, 0], 4);
-        let at = bind + u64::from(index.wrapping_mul(stride));
+        let got = run(&m, &data, [index, 0, stride, bind], 4);
+        let at = u64::from(bind) + u64::from(index.wrapping_mul(stride));
         let want = if at + 12 <= 40 {
             reference(e, &data[at as usize..])
         } else {
@@ -554,7 +502,7 @@ fn an_out_of_bounds_device_address_read_is_zero() {
         };
         check_lanes(&format!("{index} {stride} {bind}"), form, &got, want);
     }
-    let got = run_psb(&m, &data, 4, [2, 0, 12, 0], 4);
+    let got = run(&m, &data, [2, 0, 12, 4], 4);
     check_lanes("last", form, &got, reference(e, &data[28..]));
 }
 

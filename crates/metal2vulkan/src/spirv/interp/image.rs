@@ -430,12 +430,12 @@ pub(super) fn exec(
 #[cfg(test)]
 mod tests {
     use super::Image;
-    use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
+    use crate::pipeline::sym::{ResourceSlot, Stage};
 
     fn slot() -> ResourceSlot {
         ResourceSlot {
             stage: Stage::Kernel,
-            kind: ResourceKind::Texture,
+            kind: crate::spirv::testing::heap_image(),
             index: 0,
         }
     }

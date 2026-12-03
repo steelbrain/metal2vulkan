@@ -82,11 +82,10 @@ metal2vulkan kernel.ll kernel.spv --profile device.json --emit-meta kernel.json
 - `--profile` is required: the crate ships no device description. Any Khronos profiles JSON works;
   [`crates/metal2vulkan-validation/profiles/`](crates/metal2vulkan-validation/profiles) has
   examples, from a bare Vulkan 1.2 device to desktop GPUs and MoltenVK. A profile compiles under
-  the runtime's policy (`DevicePolicy::default()`, the identity pointer and handle domains), so a
-  profile without `bufferDeviceAddress` and `shaderInt64` is refused. `--device FILE` takes its
-  place with a device description and policy as JSON (`{"description": ..., "policy": ...}`),
-  which is how a runtime's compile device is reproduced: metal2vulkan-runtime's is the
-  description restricted to the features it enables, under that policy.
+  the identity pointer and handle domains, the only form, so a profile without
+  `bufferDeviceAddress` and `shaderInt64` is refused. `--device FILE` takes its place with a
+  device description as JSON (`{"description": ...}`), which is how a runtime's compile device is
+  reproduced: metal2vulkan-runtime's is the description restricted to the features it enables.
 - Without `--function` it compiles the library's only kernel or vertex function. A kernel with
   `--color-format` compiles as a tile pipeline. A post-tessellation vertex function adds
   `.tesc.spv` and `.tese.spv` modules; on a device without `tessellationShader` it answers
@@ -117,13 +116,13 @@ The flow follows Metal's object lifecycle: describe the device, parse a library,
 pipeline, then plan and instantiate each dispatch or draw.
 
 ```rust,ignore
-use metal2vulkan::device::{Device, DeviceDescription, DevicePolicy};
+use metal2vulkan::device::{Device, DeviceDescription};
 use metal2vulkan::library::Library;
 use metal2vulkan::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
 use metal2vulkan::Budget;
 
 let description = DeviceDescription::from_khronos_json(&profile_json, None)?;
-let device = Device::from_queries(description, DevicePolicy::default())?;
+let device = Device::from_queries(description)?;
 let library = Library::parse(&metallib_bytes)?;
 let kernel = FunctionDescriptor::new(library.function("my_kernel")?);
 let descriptor = ComputePipelineDescriptor::new(StageSource::Function(kernel));

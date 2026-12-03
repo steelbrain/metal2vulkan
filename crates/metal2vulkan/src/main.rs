@@ -4,8 +4,8 @@
 //! `compile_tile_pipeline`).
 //!
 //! Usage: `metal2vulkan <in.metallib|in.air|in.ll> [out.spv] --profile <profile.json> [options]`,
-//! or `--device <device.json>` in place of `--profile` (a device description and policy, such as a
-//! runtime's compile device).
+//! or `--device <device.json>` in place of `--profile` (a device description, such as a runtime's
+//! compile device).
 //! A success prints a line containing `PASS`. Any failure prints `metal2vulkan: FALLBACK (why)`
 //! and exits with status 2; a failure after the inputs are read also writes a repro bundle
 //! (`metal2vulkan::repro`; `METAL2VULKAN_REPRO_DIR`, by default `$TMPDIR/metal2vulkan-repros`).
@@ -18,7 +18,7 @@ use std::process::{self, Command, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
-use metal2vulkan::device::{Device, DeviceDescription, DevicePolicy};
+use metal2vulkan::device::{Device, DeviceDescription};
 use metal2vulkan::error::{DescriptorError, Error, RuntimeInput};
 use metal2vulkan::library::{
     Function, FunctionConstantValue, FunctionConstantValues, FunctionStage, Library,
@@ -52,11 +52,9 @@ options:
                            required; the repository's crates/metal2vulkan-validation/profiles/
                            holds examples)
   --profile-name NAME      the profile to read when FILE holds more than one
-  --device FILE            the target device as a description and a policy: the JSON form of
-                           metal2vulkan::device::DeviceDescription and DevicePolicy,
-                           {"description": ..., "policy": ...}, in place of --profile (a
-                           runtime's compile device; --profile takes the runtime's policy,
-                           the identity domains)
+  --device FILE            the target device as a description: the JSON form of
+                           metal2vulkan::device::DeviceDescription, {"description": ...}, in
+                           place of --profile (a runtime's compile device)
   --function NAME          the kernel or vertex function (default: the library's only one)
   --fragment NAME          the fragment function of a render pipeline
   --constant ID:TYPE:VALUE function-constant value (repeatable): ID is an index or a name, TYPE a
@@ -90,7 +88,7 @@ const DESCRIPTOR_FILES: [(&str, &str); 3] = [
 ];
 
 /// The device the command compiles for, as its file reads: a Khronos profiles document
-/// (`--profile`), or a device description and policy (`--device`).
+/// (`--profile`), or a device description (`--device`).
 enum DeviceFile {
     Profile(String),
     Device(String),
@@ -199,7 +197,7 @@ fn main() {
         (None, None) => fail(
             "no --profile: name a Khronos profiles JSON for the target device (the repository's \
              crates/metal2vulkan-validation/profiles/ holds examples, and the Vulkan SDK and \
-             vulkaninfo --json produce more), or a device description and policy with --device",
+             vulkaninfo --json produce more), or a device description with --device",
         ),
     };
     let source = fs::read(&input).unwrap_or_else(|e| fail(&format!("cannot read {input}: {e}")));
@@ -243,13 +241,13 @@ fn run(
             let description =
                 DeviceDescription::from_khronos_json(json, args.profile_name.as_deref())
                     .map_err(|e| Failure::detailed("profile not read", e.to_string()))?;
-            Device::from_queries(description, DevicePolicy::default())
+            Device::from_queries(description)
                 .map_err(|e| Failure::detailed("profile refused", e.to_string()))?
         }
         DeviceFile::Device(json) => {
             let device = ReproDevice::from_json(json)
                 .map_err(|e| Failure::detailed("device not read", e))?;
-            Device::from_queries(device.description, device.policy)
+            Device::from_queries(device.description)
                 .map_err(|e| Failure::detailed("device refused", e.to_string()))?
         }
     };
@@ -629,9 +627,6 @@ struct StageMeta<'a> {
     stage_flags: vk::PipelineShaderStageCreateFlags,
     reconvergence: Reconvergence,
     precision_notes: &'a [PrecisionNote],
-    /// The constant data the stage reads at its constant-blob binding, as hex.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    constant_blob: Option<String>,
 }
 
 fn write_meta(
@@ -653,7 +648,6 @@ fn write_meta(
             stage_flags: stage.stage_flags,
             reconvergence: stage.reconvergence,
             precision_notes: &stage.precision_notes,
-            constant_blob: stage.constant_blob.as_deref().map(hex),
         })
         .collect();
     let profile = hex(&device.profile().fingerprint());

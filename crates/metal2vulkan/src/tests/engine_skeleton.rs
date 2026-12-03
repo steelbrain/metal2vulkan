@@ -11,9 +11,7 @@
 //! `llvm-as` (and, `xcrun metal-as` on macOS) assemble the fixtures; a missing tool skips its test
 //! visibly, a tool that rejects an engine fixture fails it.
 
-use std::collections::BTreeSet;
-
-use crate::device::DevicePolicy;
+use crate::device::DeviceProfile;
 use crate::error::{Error, InternalKind, Limit};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::lower::select::LowerInputs;
@@ -33,6 +31,7 @@ use crate::pipeline::testing::{
 };
 use crate::spirv::testing::check_words_valid;
 use crate::vk;
+use std::collections::BTreeSet;
 
 /// The M1 profiles.
 const M1_PROFILES: [&str; 2] = ["moltenvk-m3", "runtime-floor"];
@@ -67,8 +66,9 @@ fn opcodes(words: &[u32]) -> Vec<u32> {
     ops
 }
 
-/// The artifact facts `store_const` must carry on every profile.
-fn check_artifact(a: &FunctionArtifact, what: &str) {
+/// The artifact facts `store_const` must carry on profile `p`: buffer 0 a bound storage buffer
+/// where `p` binds a kernel's buffers, reached at its device address elsewhere.
+fn check_artifact(a: &FunctionArtifact, p: &DeviceProfile, what: &str) {
     let i = &a.interface;
     assert_eq!(i.stage, Stage::Kernel, "{what}");
     let SlotInterface::Buffer(b) = i.slots.get(&buffer0()).expect("buffer 0") else {
@@ -76,33 +76,45 @@ fn check_artifact(a: &FunctionArtifact, what: &str) {
     };
     assert_eq!(b.access, AccessSet::WRITE, "{what}");
     assert_eq!(b.window, Window::Bounded { start: 0, len: 4 }, "{what}");
-    assert_eq!(b.form, BufferForm::Descriptor, "{what}");
     assert_eq!(i.slots.len(), 1, "{what}");
+    assert_eq!(i.push.argument_table_size, 0, "{what}");
     let placed: Vec<(PushField, PushLoc)> =
         i.push.fields.iter().map(|f| (f.field, f.loc)).collect();
-    assert_eq!(
-        placed,
-        vec![(
-            PushField::SlotBindOffset(buffer0()),
-            PushLoc::Push { offset: 0 }
-        )],
-        "{what}"
-    );
-    assert_eq!(i.push.push_range, Some((0, 4)), "{what}");
-    assert_eq!(i.push.argument_table_size, 0, "{what}");
-    assert_eq!(
-        i.descriptors,
-        vec![StageDescriptor::new(
-            ResourceSlot {
-                stage: Stage::Kernel,
-                kind: ResourceKind::Buffer,
-                index: 0
-            },
-            vk::DescriptorType::STORAGE_BUFFER,
-            1
-        )],
-        "{what}"
-    );
+    if p.binds_kernel_buffers() {
+        assert_eq!(b.form, BufferForm::Descriptor, "{what}");
+        assert_eq!(
+            placed,
+            vec![(
+                PushField::SlotBindOffset(buffer0()),
+                PushLoc::Push { offset: 0 }
+            )],
+            "{what}"
+        );
+        assert_eq!(i.push.push_range, Some((0, 4)), "{what}");
+        assert_eq!(
+            i.descriptors,
+            vec![StageDescriptor::new(
+                ResourceSlot {
+                    stage: Stage::Kernel,
+                    kind: ResourceKind::Buffer,
+                    index: 0
+                },
+                vk::DescriptorType::STORAGE_BUFFER,
+                1
+            )],
+            "{what}"
+        );
+    } else {
+        assert_eq!(b.form, BufferForm::Psb, "{what}");
+        // Its one store is at a constant offset, so the slot reads its address and no bounds.
+        let has = |field| placed.iter().any(|(f, _)| *f == field);
+        assert!(
+            has(PushField::SlotGuestBase(buffer0())),
+            "{what}: {placed:?}"
+        );
+        assert!(!has(PushField::SlotBounds(buffer0())), "{what}: {placed:?}");
+        assert!(i.descriptors.is_empty(), "{what}: {:?}", i.descriptors);
+    }
     // The workgroup is the `WorkgroupSize` composite of its own plain constants, 4-byte `u32`
     // constants defaulting to 1, beside the threadgroup's sides `sx, sy, sz` (defaulting to 1)
     // and `DeepThreadgroup` (defaulting to false), of which this kernel's body reads no bit.
@@ -124,14 +136,12 @@ fn check_artifact(a: &FunctionArtifact, what: &str) {
         "{what}"
     );
     assert!(i.io.is_empty(), "{what}");
-    assert!(!i.needs_pointer_translation, "{what}: no Psb slot");
     let facts: BTreeSet<RuntimeFact> = a.facts.iter().copied().collect();
     assert!(
         facts.contains(&RuntimeFact::ThreadsPerThreadgroup),
         "{what}"
     );
     assert!(facts.contains(&RuntimeFact::LocalSizeLimits), "{what}");
-    assert!(!facts.contains(&RuntimeFact::ExecutionStatus), "{what}");
     let uses: u32 = a.strategies.entries.values().map(|u| u.uses).sum();
     assert_eq!(uses, 1, "{what}: one store strategy");
     assert!(
@@ -148,37 +158,40 @@ fn check_artifact(a: &FunctionArtifact, what: &str) {
 fn store_const_passes_the_pipeline_on_every_m1_profile() {
     let Some(bitcode) = store_const() else { return };
     for stem in M1_PROFILES {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let a =
             compile(&bitcode, "store_const", &p).unwrap_or_else(|e| panic!("{stem}: compile: {e}"));
-        check_artifact(&a, stem);
+        check_artifact(&a, &p, stem);
         let (table, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         // The threadgroup's seven: `LocalSize` X, Y and Z, `DeepThreadgroup`, and the `WorkgroupSize`
         // composite's three parts.
         assert_eq!(table.spec.len(), 7, "{stem}");
         let ops = opcodes(&words);
-        for op in [
-            crate::spv::Op::SpecConstantComposite,
-            crate::spv::Op::AccessChain,
-            crate::spv::Op::Store,
-            crate::spv::Op::ShiftRightLogical,
-        ] {
+        let mut want = vec![crate::spv::Op::SpecConstantComposite, crate::spv::Op::Store];
+        if p.binds_kernel_buffers() {
+            want.extend([
+                crate::spv::Op::AccessChain,
+                crate::spv::Op::ShiftRightLogical,
+            ]);
+        }
+        for op in want {
             assert!(ops.contains(&(op as u32)), "{stem}: no {op:?}");
         }
     }
 }
 
-/// The store sits in the in-shader bounds check (a selection around it), and validates.
+/// Reached at its device address at a constant offset that no other access of its slot varies,
+/// the store is unchecked: its census name is `access.store.psb`, with no `.checked`, and the
+/// module validates.
 #[test]
-fn containment_guards_the_store() {
+fn a_constant_offset_store_at_its_address_is_unchecked() {
     let Some(bitcode) = store_const() else { return };
-    let p = profile("runtime-floor", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("runtime-floor").expect("profile");
+    assert!(!p.binds_kernel_buffers());
     let a = compile(&bitcode, "store_const", &p).expect("compile");
-    assert!(a.strategies.entries.contains_key("access.store.checked"));
-    let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{e}"));
-    let ops = opcodes(&words);
-    assert!(ops.contains(&(crate::spv::Op::ArrayLength as u32)));
-    assert!(ops.contains(&(crate::spv::Op::SelectionMerge as u32)));
+    let names: Vec<&String> = a.strategies.entries.keys().collect();
+    assert_eq!(names, ["access.store.psb"]);
+    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{e}"));
 }
 
 /// Compilation is deterministic: equal artifacts (key, words, relocations, interface) and equal
@@ -187,7 +200,7 @@ fn containment_guards_the_store() {
 fn compilation_and_link_are_deterministic() {
     let Some(bitcode) = store_const() else { return };
     for stem in M1_PROFILES {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let a = compile(&bitcode, "store_const", &p).expect("compile");
         let b = compile(&bitcode, "store_const", &p).expect("compile");
         assert_eq!(a, b, "{stem}");
@@ -202,7 +215,7 @@ fn compilation_and_link_are_deterministic() {
 #[test]
 fn zeroed_relocation_slots_are_link_independent() {
     let Some(bitcode) = store_const() else { return };
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let a = compile(&bitcode, "store_const", &p).expect("compile");
     let slots: BTreeSet<usize> = a.module.relocs.iter().map(|(_, at)| *at as usize).collect();
     assert!(!slots.is_empty());
@@ -255,7 +268,7 @@ fn typed_and_opaque_bitcode_give_identical_spirv() {
         Err(AssembleError::Rejected(why)) => panic!("metal-as rejected store_const.air.ll: {why}"),
     };
     for stem in M1_PROFILES {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let a = compile(&opaque, "store_const", &p).expect("opaque");
         let b = compile(&typed, "store_const", &p).expect("typed");
         assert_eq!(a.module, b.module, "{stem}");
@@ -267,7 +280,7 @@ fn typed_and_opaque_bitcode_give_identical_spirv() {
 #[test]
 fn a_module_above_the_word_cap_is_refused() {
     let Some(bitcode) = store_const() else { return };
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let a = compile(&bitcode, "store_const", &p).expect("compile");
     let words = a.module.words.len() as u64;
     let r = compile_bitcode(
@@ -307,9 +320,8 @@ fn a_loop_kernel_compiles() {
             return;
         }
     };
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let a = compile(&bitcode, "bounded_loop_word", &p).unwrap_or_else(|e| panic!("{e}"));
-    assert!(!a.facts.contains(&RuntimeFact::ExecutionStatus));
     let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{e}"));
     let loops = opcodes(&words)
         .into_iter()
@@ -364,7 +376,7 @@ fn a_switch_on_a_dispatch_builtin_is_the_dispatch_familys() {
         }
         Err(e) => panic!("llvm-as rejected the inline kernel: {e:?}"),
     };
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     // The dispatch family lowers the builtin: the selector is the dispatch family's value (a grid
     // builtin, so the kernel depends on the dispatch grid), and the module passes L3.
     let a = compile(&bitcode, "switch_on_gid", &p).expect("the dispatch family lowers it");
@@ -376,7 +388,7 @@ fn a_switch_on_a_dispatch_builtin_is_the_dispatch_familys() {
 /// is refused with a typed error that is never internal (honest intermediate commits).
 #[test]
 fn every_public_fixture_compiles_or_refuses_without_an_internal_error() {
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let mut files: Vec<_> = [fixtures_dir(), engine_dir()]
         .iter()
         .flat_map(|d| std::fs::read_dir(d).expect("fixtures"))

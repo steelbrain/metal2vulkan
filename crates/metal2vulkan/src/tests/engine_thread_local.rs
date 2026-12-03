@@ -8,8 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{llvm_assemble, typed_module, AssembleError, Scratch};
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::testing::committed_profiles;
@@ -81,13 +80,6 @@ fn dispatch(bc: &[u8], profile: &crate::device::DeviceProfile) -> Vec<u32> {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([THREADS, 1, 1]));
     let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        assert!(matches!(f.loc, PushLoc::Push { .. }), "{f:?}");
-        assert!(
-            matches!(f.field, PushField::SlotBindOffset(_)),
-            "unexpected push field {f:?}"
-        );
-    }
     let res = Resources {
         buffers: vec![Buffer {
             slot: Some(ResourceSlot {
@@ -101,6 +93,8 @@ fn dispatch(bc: &[u8], profile: &crate::device::DeviceProfile) -> Vec<u32> {
         push,
         spec,
     };
+    // The buffer at the device address the one form pushes, or at its bound view's offset.
+    let res = super::identity_harness::bind(&m, res, &BTreeMap::new());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {

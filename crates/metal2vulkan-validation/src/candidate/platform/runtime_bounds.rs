@@ -76,9 +76,6 @@ pub(super) fn contained(
             stage: lowered.stage(),
             slots: lowered.slots(),
             attributes: &attributes,
-            resident_roots: lowered.reads_resident_roots(),
-            handle_table: lowered.resolves_handles(),
-            policy: *translator.policy(),
             strategies: lowered.strategies(),
             robust_views: (lowered.requirements().features)
                 .contains(&metal2vulkan::device::VkFeature::PipelineRobustness),

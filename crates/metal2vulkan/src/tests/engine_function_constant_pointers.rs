@@ -13,8 +13,8 @@
 //! - Without a value, each path compiles.
 //! - With the values 0 and 29, each path compiles, and what the two compiles read differs. Four
 //!   paths fold the value into the module's words. The address kept in a private slot does not
-//!   fold: the module reads the constant through the constant blob, whose bytes carry the supplied
-//!   value, so the words are equal and the blobs differ.
+//!   fold: the module reads the constant through the constant blob, the module's own words, which
+//!   carry the supplied value.
 //! - A byte `getelementptr` to a lane and the typed vector `getelementptr` to the same lane give
 //!   the same final words, for every lane of `uint2`, `uint3` and `uint4`.
 //!
@@ -26,7 +26,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::Error;
 use crate::library::{FunctionConstantValue, FunctionConstantValues, Library};
 use crate::metal::DataType;
@@ -138,7 +138,7 @@ fn device() -> Device {
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let description =
         DeviceDescription::from_khronos_json(&text, None).expect("nvidia-rtx5080-laptop");
-    Device::from_queries(description, DevicePolicy::RESIDENT_TABLES).expect("nvidia-rtx5080-laptop")
+    Device::from_queries(description).expect("nvidia-rtx5080-laptop")
 }
 
 /// The `uintN` type of `lanes` lanes.
@@ -151,9 +151,8 @@ fn vector_type(lanes: u32) -> DataType {
     }
 }
 
-/// What a compiled function reads: its final words, linked alone, and its constant blob, the bytes
-/// a pointer into `constant` memory that does not fold reads through a storage view.
-type Output = (Vec<u32>, Option<Vec<u8>>);
+/// What a compiled function reads: its final words, linked alone, its constant blob among them.
+type Output = Vec<u32>;
 
 /// The fragment function of `bitcode` compiled with constant 7 set to `values` (or omitted).
 fn compile(bitcode: &[u8], device: &Device, values: Option<&[u32]>) -> Result<Output, Error> {
@@ -167,11 +166,7 @@ fn compile(bitcode: &[u8], device: &Device, values: Option<&[u32]>) -> Result<Ou
     }
     let compiled =
         device.compile_function(&descriptor, &LoweringInputs::new(), &Budget::default())?;
-    let words = link_standalone(compiled.artifact(), device.profile())?.1;
-    Ok((
-        words,
-        compiled.artifact().blob.as_deref().map(<[u8]>::to_vec),
-    ))
+    Ok(link_standalone(compiled.artifact(), device.profile())?.1)
 }
 
 #[test]

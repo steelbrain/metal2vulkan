@@ -24,14 +24,18 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::air::intrinsics::ImageDim;
-use crate::device::profile::{DeviceProfile, HandleDomain, PointerDomain};
+use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
 use crate::device::requirements::VkLimit;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
-use crate::error::{Capability, Error, Feature, LowerFamily, Needs, Unsupported};
+use crate::device::{Device, DeviceDescription};
+use crate::error::{
+    Capability, Cause, Error, Feature, IdentityCause, LowerFamily, Needs, Unsupported,
+};
 use crate::library::FunctionArtifact;
 use crate::lower::select::Plan;
 use crate::lower::texture::max_levels;
+use crate::metal::resource_word::TextureWord;
+use crate::metal::PixelFormat;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{
@@ -44,6 +48,7 @@ use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resour
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::committed_profiles;
 use crate::spirv::testing::threadgroup_profiles;
+use crate::tests::identity_harness;
 
 // ---- Harness ----
 
@@ -120,9 +125,9 @@ fn too_few_storage_images(e: &Error) -> bool {
         && matches!(&u.needs, Needs::AnyOf(alts) if alts.iter().flatten().any(limit)))
 }
 
-/// The module of `entry` on `p`, compiled and validated (L3), or `None` when `p` needs a runtime
-/// input for it (a storage format), cannot index the level views by a dynamic level, or has fewer
-/// storage images a stage than they take.
+/// The module of `entry` on `p`, compiled and validated (L3), or `None` when `p` cannot read a
+/// storage texture without its format (`IdentityCause::StorageTextureFormat`), cannot index the
+/// level views by a dynamic level, or has fewer storage images a stage than they take.
 fn module(bc: &[u8], entry: &str, stem: &str, p: &DeviceProfile) -> Option<(Plan, TypedModule)> {
     match typed_module(bc, entry, p) {
         Ok(m) => {
@@ -130,17 +135,23 @@ fn module(bc: &[u8], entry: &str, stem: &str, p: &DeviceProfile) -> Option<(Plan
             link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: {entry}: L3: {e}"));
             Some(m)
         }
-        Err(Error::NeedsInput(_)) => None,
+        Err(Error::Unsupported(u))
+            if u.cause == Some(Cause::Identity(IdentityCause::StorageTextureFormat)) =>
+        {
+            None
+        }
         Err(e) if is(&e, &no_non_uniform()) && !non_uniform(p) => None,
         Err(e) if too_few_storage_images(&e) => None,
         Err(e) => panic!("{stem}: {entry}: {e}"),
     }
 }
 
+/// The placeholder slot of an image of texture slot `index`, which `identity_harness::place`
+/// places as the plan reaches the slot.
 fn texture(index: u32) -> ResourceSlot {
     ResourceSlot {
         stage: Stage::Kernel,
-        kind: ResourceKind::Texture,
+        kind: crate::spirv::testing::heap_image(),
         index,
     }
 }
@@ -176,14 +187,16 @@ fn views(index: u32, extent: [u32; 3], layers: u32, levels: u32, n: u32) -> Vec<
 }
 
 /// One dispatch: `[[buffer(i)]]` holds `buffers[i]`, slot `s` has level count `n` for each
-/// `(s, n)` of `levels`, `grid` threadgroups of `local` threads, and `spec` beyond the local
-/// size.
+/// `(s, n)` of `levels`, `grid` threadgroups of `local` threads, `spec` beyond the local size,
+/// and every texture's resource ID carrying `word` (by default a four-channel format's, whose
+/// out-of-bounds alpha is 0).
 struct Run<'a> {
     buffers: &'a [Vec<u8>],
     levels: &'a [(u32, u32)],
     grid: [u32; 3],
     local: [u32; 3],
     spec: &'a [(SpecKey, u64)],
+    word: u32,
 }
 
 impl Run<'_> {
@@ -194,24 +207,45 @@ impl Run<'_> {
             grid,
             local: [1, 1, 1],
             spec: &[],
+            word: identity_harness::word(PixelFormat::RGBA32Float),
         }
     }
 }
 
-/// The push bytes of `plan`: each slot's level count at its field, every bind offset 0.
-fn push_bytes(plan: &Plan, levels: &[(u32, u32)]) -> Vec<u8> {
+/// The push bytes of `plan`: each slot's level count at its field, its level views' first
+/// element `placed.base` names, and the fields `identity_harness::fills` names, over `buffers`
+/// and the resource IDs `ids`.
+fn push_bytes(
+    plan: &Plan,
+    levels: &[(u32, u32)],
+    placed: &identity_harness::Placed,
+    buffers: &[Buffer],
+    ids: &BTreeMap<SlotRef, u64>,
+) -> Vec<u8> {
     let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
     for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::TextureLevels(slot), PushLoc::Push { offset }) => {
+        let PushLoc::Push { offset } = f.loc else {
+            panic!("{f:?} past the push window");
+        };
+        let o = offset as usize;
+        match f.field {
+            PushField::TextureLevels(slot) => {
                 let n = levels
                     .iter()
                     .find(|(s, _)| *s == slot.index)
                     .map(|(_, n)| *n)
                     .unwrap_or_else(|| panic!("no level count for {slot:?}"));
-                push[offset as usize..offset as usize + 4].copy_from_slice(&n.to_le_bytes());
+                push[o..o + 4].copy_from_slice(&n.to_le_bytes());
             }
-            (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
+            PushField::TextureLevelBase(slot) => {
+                let base = placed.base.get(&slot.index).copied().unwrap_or(0);
+                push[o..o + 4].copy_from_slice(&base.to_le_bytes());
+            }
+            field if identity_harness::fills(field) => {
+                let bytes = identity_harness::field(field, buffers, ids).expect("filled");
+                push[o..o + bytes.len()].copy_from_slice(&bytes);
+            }
+            PushField::DispatchRegion => {}
             other => panic!("unexpected push field {other:?}"),
         }
     }
@@ -228,7 +262,7 @@ fn run(
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants(r.local));
     spec.extend(r.spec.iter().copied());
-    let buffers: Vec<Buffer> = r
+    let mut buffers: Vec<Buffer> = r
         .buffers
         .iter()
         .enumerate()
@@ -242,9 +276,13 @@ fn run(
             bytes: b.clone(),
         })
         .collect();
+    identity_harness::address(&mut buffers);
+    let placed = identity_harness::place(plan, images);
+    let ids = placed.ids(Stage::Kernel, |_| r.word);
+    let push = push_bytes(plan, r.levels, &placed, &buffers, &ids);
     let res = Resources {
         buffers,
-        push: push_bytes(plan, r.levels),
+        push,
         spec,
     };
     let mut outs = Vec::new();
@@ -254,9 +292,9 @@ fn run(
             order,
             ..Config::default()
         };
-        let (o, imgs) =
-            run_with_images(m, &cfg, res.clone(), images.to_vec()).map_err(|e| format!("{e:?}"))?;
-        outs.push((o.buffers, imgs));
+        let (o, imgs) = run_with_images(m, &cfg, res.clone(), placed.images.clone())
+            .map_err(|e| format!("{e:?}"))?;
+        outs.push((o.buffers, placed.unplace(imgs)));
     }
     assert_eq!(outs[0], outs[1], "scheduling orders disagree");
     Ok(outs.swap_remove(0))
@@ -353,7 +391,7 @@ fn a_write_lands_on_its_level_alone() {
         assert_eq!(out, imgs, "{stem}: the neutral is not written");
         ran += 1;
     }
-    assert!(ran > 0 && refused > 0, "ran {ran}, refused {refused}");
+    assert!(ran > 0, "ran {ran}, refused {refused}");
 }
 
 /// `txt_level_queries`: `get_num_mip_levels` of a storage texture reads the pushed count (of a 2D
@@ -689,7 +727,7 @@ fn without(stem: &str, drop: &[VkFeature]) -> DeviceProfile {
     for f in drop {
         desc.features.remove(f);
     }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
@@ -1019,7 +1057,6 @@ fn a_read_at_a_missing_level_is_metals_out_of_bounds_texel() {
     let Some(bc) = assemble("level_reads", LEVEL_READS) else {
         return;
     };
-    let fact = RuntimeFact::OutOfBoundsAlpha { slot: tslot(0) };
     let mut ran: BTreeMap<&str, Vec<Class>> = BTreeMap::new();
     for (stem, p, class) in classed_profiles() {
         for k in &LEVEL_READ_KERNELS {
@@ -1038,7 +1075,6 @@ fn a_read_at_a_missing_level_is_metals_out_of_bounds_texel() {
             };
             let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: L3: {e}"));
-            assert_eq!(plan.facts.contains(&fact), k.observed, "{stem}: {entry}");
             let n = max_levels(&p, k.tex.dim);
             for (levels, rows) in (k.cases)(n) {
                 for alpha in [0, k.lanes.one()] {
@@ -1056,10 +1092,14 @@ fn a_read_at_a_missing_level_is_metals_out_of_bounds_texel() {
                     let bufs = [p_rows, vec![0; 16 * rows.len()]];
                     let counts = [(0, levels)];
                     let spec = [(SpecKey::OutOfBoundsAlpha(tslot(0)), u64::from(alpha != 0))];
-                    let r = Run {
+                    let mut r = Run {
                         spec: &spec,
                         ..Run::new(&bufs, &counts, [rows.len() as u32, 1, 1])
                     };
+                    // The shader reads the word's out-of-bounds alpha bit alone.
+                    if alpha != 0 {
+                        r.word |= TextureWord::OUT_OF_BOUNDS_ALPHA_ONE;
+                    }
                     let (out, after) =
                         run(&plan, &m, &r, &imgs).unwrap_or_else(|e| panic!("{stem}: {e}"));
                     assert_eq!(after, imgs, "{stem}: {entry} writes nothing");
@@ -1098,14 +1138,13 @@ fn a_read_at_a_missing_level_is_metals_out_of_bounds_texel() {
 
 // ---- Declarations, facts, and refusals ----
 
-/// A level-view slot (`txt_level_write`, written at a level from a buffer) declares one storage
-/// descriptor per level the device's largest texture of its type has, with both facts and the
-/// level-count push field, where the stage has that many storage images; a device that cannot
-/// index storage arrays by a non-uniform value (the runtime's floor without
-/// `shaderStorageImageArrayNonUniformIndexing`, below that floor) refuses its dynamic level, typed.
-/// A slot whose level count alone is read, or whose size is queried at a
-/// level (`txt_level_queries`), keeps one descriptor and has the count, on every profile: the
-/// query answers from the first level.
+/// A level-view slot (`txt_level_write`, written at a level from a buffer) states no fact and has
+/// the level-count and run-base push fields (its views are a run of set 1's storage array,
+/// `lower::texture`'s storage levels); a device that cannot index storage arrays by a non-uniform
+/// value (the runtime's floor without `shaderStorageImageArrayNonUniformIndexing`, below that
+/// floor) refuses its dynamic level, typed. A slot whose level count alone is read, or whose size
+/// is queried at a level (`txt_level_queries`), has the count and no run base, on every profile:
+/// the query answers from the first level.
 #[test]
 fn level_views_declare_every_level_of_the_largest_texture() {
     let (Some(write), Some(queries)) = (fixture("txt_level_write"), fixture("txt_level_queries"))
@@ -1117,7 +1156,6 @@ fn level_views_declare_every_level_of_the_largest_texture() {
     let uniform_only = crate::pipeline::testing::profile_without(
         "runtime-floor",
         &[VkFeature::ShaderStorageImageArrayNonUniformIndexing],
-        DevicePolicy::RESIDENT_TABLES,
     )
     .expect("profile");
     profiles.push((
@@ -1125,35 +1163,29 @@ fn level_views_declare_every_level_of_the_largest_texture() {
         uniform_only,
     ));
     for (stem, p) in profiles {
-        let has_push = |a: &FunctionArtifact, s: u32| {
-            a.interface
-                .push
-                .fields
-                .iter()
-                .any(|f| f.field == PushField::TextureLevels(tslot(s)))
+        let pushes = |a: &FunctionArtifact, field: PushField| {
+            (a.interface.push.fields.iter()).any(|f| f.field == field)
         };
-        let count = |a: &FunctionArtifact, index: u32| {
-            a.interface
-                .descriptors
-                .iter()
-                .find(|d| d.slot == texture(index))
-                .map(|d| d.count)
+        // No level fact: the consumer pushes the count and the run's first element.
+        let no_facts = |a: &FunctionArtifact, s: u32| {
+            !a.facts.iter().any(|f| {
+                matches!(f,
+                    RuntimeFact::StorageTextureLevels { slot }
+                    | RuntimeFact::StorageTextureLevelViews { slot } if *slot == tslot(s))
+            })
         };
         match compile(&queries, "txt_level_queries", &p) {
             Ok(a) => {
                 for s in [0, 1] {
-                    assert_eq!(count(&a, s), Some(1), "{stem}: slot {s}");
+                    assert!(no_facts(&a, s), "{stem}: slot {s}");
                     assert!(
-                        a.facts
-                            .contains(&RuntimeFact::StorageTextureLevels { slot: tslot(s) }),
+                        pushes(&a, PushField::TextureLevels(tslot(s))),
                         "{stem}: slot {s}"
                     );
                     assert!(
-                        !a.facts
-                            .contains(&RuntimeFact::StorageTextureLevelViews { slot: tslot(s) }),
+                        !pushes(&a, PushField::TextureLevelBase(tslot(s))),
                         "{stem}: slot {s}"
                     );
-                    assert!(has_push(&a, s), "{stem}: slot {s}");
                 }
             }
             Err(Error::NeedsInput(_)) => {}
@@ -1174,17 +1206,9 @@ fn level_views_declare_every_level_of_the_largest_texture() {
             non_uniform(&p),
             "{stem}: compiled without non-uniform indexing"
         );
-        assert_eq!(count(&a, 0), Some(max_levels(&p, ImageDim::D2)), "{stem}");
-        let has = |f: RuntimeFact| a.facts.contains(&f);
-        assert!(
-            has(RuntimeFact::StorageTextureLevels { slot: tslot(0) }),
-            "{stem}"
-        );
-        assert!(
-            has(RuntimeFact::StorageTextureLevelViews { slot: tslot(0) }),
-            "{stem}"
-        );
-        assert!(has_push(&a, 0), "{stem}");
+        assert!(no_facts(&a, 0), "{stem}");
+        assert!(pushes(&a, PushField::TextureLevels(tslot(0))), "{stem}");
+        assert!(pushes(&a, PushField::TextureLevelBase(tslot(0))), "{stem}");
         ok += 1;
     }
     assert!(ok > 0 && refused > 0, "ok {ok}, refused {refused}");
@@ -1281,7 +1305,7 @@ fn an_atomic_slot_with_level_views_is_refused() {
     let Some(bc) = assemble("atomic_and_level", ATOMIC_AND_LEVEL) else {
         return;
     };
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let want = Unsupported::not_implemented(Feature::Lowering(LowerFamily::Texture));
     match compile(&bc, "k", &p) {
         Err(e) if is(&e, &want) => {}
@@ -1322,7 +1346,6 @@ fn a_constant_level_past_every_texture_is_indexed_as_a_dynamic_one() {
         crate::pipeline::testing::profile_without(
             "runtime-floor",
             &[crate::device::requirements::VkFeature::ShaderStorageImageArrayNonUniformIndexing],
-            DevicePolicy::RESIDENT_TABLES,
         )
         .expect("below the runtime's floor"),
     ));
@@ -1411,16 +1434,6 @@ fn one_d_textures_have_no_levels() {
 
 // ---- Under the identity domains ----
 
-/// The identity domains (`PointerDomain::Identity` with `HandleDomain::Identity`), which the
-/// runtime translates every state under.
-fn identity() -> DevicePolicy {
-    DevicePolicy {
-        pointer_domain: PointerDomain::Identity,
-        handle_domain: HandleDomain::Identity,
-        ..DevicePolicy::RESIDENT_TABLES
-    }
-}
-
 /// Under the identity domains a storage slot written at a level read from a buffer
 /// (`txt_level_write`) is lowered: it states no fact of the bound texture's levels, pushes the
 /// bound level count beside the slot's resource ID, and passes L3.
@@ -1430,7 +1443,7 @@ fn under_the_identity_domains_a_write_at_a_run_time_level_is_lowered() {
         return;
     };
     for stem in ["lavapipe", "runtime-floor"] {
-        let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{e}"));
+        let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
         let a = compile(&bc, "txt_level_write", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
         assert!(

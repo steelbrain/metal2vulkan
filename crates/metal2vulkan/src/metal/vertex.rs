@@ -159,20 +159,13 @@ pub enum AttributeFetch {
 /// `profile`, read into an attribute of the format's own numeric class (an integer format read into
 /// a float attribute is fetched in its `USCALED` or `SSCALED` form).
 ///
-/// - Every attribute outside the identity domains: pulled. Vulkan bounds fixed-function vertex
-///   input only under robust buffer access ("Shader Out-of-Bounds Memory Access": the device
-///   feature, or `VK_EXT_pipeline_robustness`'s `vertexInputs`), which no profile enables; without
-///   it a draw must not fetch past a vertex buffer binding (`VUID-vkCmdDraw-None-02721`), and a
-///   Metal draw may, so its bounds move the fetch into the shader, where it reads through the
-///   normative check.
 /// - `PerPatch`/`PerPatchControlPoint`: tessellation, refused. A `PerInstance` rate of 0 is an
 ///   invalid descriptor.
 ///
-/// Under the identity domains (`Device::from_queries`' profile) nothing is pulled: the pulled
-/// fetch reads through a descriptor, which those domains hold none of. Every attribute is fetched
-/// in fixed function, and the containment rule above does not move it: the device bounds the
-/// fetch as it bounds any (with no buffer robustness, a fetch outside its buffer reads what the
-/// device gives). `PerVertex` is vertex rate, `PerInstance` with rate 1 instance rate, and
+/// Nothing is pulled: every attribute is fetched in fixed function, and the device bounds the
+/// fetch as it bounds any (Vulkan bounds fixed-function vertex input only under robust buffer
+/// access, which no profile enables, so a fetch outside its buffer reads what the device
+/// gives). `PerVertex` is vertex rate, `PerInstance` with rate 1 instance rate, and
 /// `PerInstance` with rate `n > 1` instance rate with divisor `n` where the profile has
 /// `vertexAttributeInstanceRateDivisor` and `n ≤ maxVertexAttribDivisor`: Vulkan fetches at
 /// `firstInstance + (instance - firstInstance) / n`, the same element MoltenVK maps Metal's step
@@ -211,12 +204,6 @@ pub(crate) fn fetch_as(
     profile: &DeviceProfile,
 ) -> Result<AttributeFetch, Error> {
     let f = profile.fields();
-    // Under the identity domains the pulled fetch is not taken, and its case is refused.
-    let identity = crate::lower::access::identity(profile);
-    let pulled = |refusal: Unsupported| match identity {
-        true => Err(Error::from(refusal)),
-        false => Ok(AttributeFetch::Pulled),
-    };
     let (input_rate, divisor) = match step {
         VertexStepFunction::PerVertex => (vk::VertexInputRate::VERTEX, 1),
         VertexStepFunction::PerInstance => match step_rate {
@@ -233,9 +220,9 @@ pub(crate) fn fetch_as(
             n if f.fragment.vertex_attribute_divisor && n <= f.limits.max_vertex_attrib_divisor => {
                 (vk::VertexInputRate::INSTANCE, n)
             }
-            n => return pulled(divided(profile, n)),
+            n => return Err(divided(profile, n).into()),
         },
-        // Under the identity domains, a vertex-rate binding that link emits with a stride of 0:
+        // A vertex-rate binding that link emits with a stride of 0:
         // its address is `bufferBindingAddress + vertexIndex * 0 + attribDesc.offset` for every
         // vertex and instance (the Vulkan specification's "Vertex Input Address Calculation"),
         // the layout's first element, which is what Metal's constant step reads. A stride of 0 is
@@ -248,22 +235,19 @@ pub(crate) fn fetch_as(
         }
     };
     // No buffer robustness is enabled, so nothing bounds fixed-function input
-    // (VUID-vkCmdDraw-None-02721): outside the identity domains every attribute is pulled. Under
-    // them the device's own bounds stand: there is no pulled fetch to move the attribute to.
-    if !identity {
-        return Ok(AttributeFetch::Pulled);
-    }
+    // (VUID-vkCmdDraw-None-02721): the device's own bounds stand.
     if !fixed_function_format(vk_format) {
-        return pulled(Unsupported::not_implemented(Feature::Format));
+        return Err(Unsupported::not_implemented(Feature::Format).into());
     }
     if !profile.supports_format(vk_format, FormatUsage::VertexBuffer) {
-        return pulled(Unsupported::needs(
+        return Err(Unsupported::needs(
             Feature::Format,
             Capability::Format {
                 format: vk_format,
                 usage: FormatUsage::VertexBuffer,
             },
-        ));
+        )
+        .into());
     }
     Ok(AttributeFetch::FixedFunction {
         format: vk_format,
@@ -274,8 +258,7 @@ pub(crate) fn fetch_as(
 
 /// The refusal of Metal's per-instance step at rate `n` above 1 where fixed-function input cannot
 /// divide the instance index on `profile`. It names what the profile lacks:
-/// `vertexAttributeInstanceRateDivisor`, else the rate past `maxVertexAttribDivisor`. Only the
-/// identity domains read it: elsewhere every attribute is pulled.
+/// `vertexAttributeInstanceRateDivisor`, else the rate past `maxVertexAttribDivisor`.
 fn divided(profile: &DeviceProfile, n: u32) -> Unsupported {
     let f = profile.fields();
     let needs = match f.fragment.vertex_attribute_divisor {
@@ -325,7 +308,7 @@ mod tests {
     use super::*;
     use crate::device::description::FormatProperties;
     use crate::device::requirements::{VkExtension, VkFeature};
-    use crate::device::{Device, DevicePolicy};
+    use crate::device::Device;
     use crate::metal::format::tests::committed_descriptions;
 
     /// Every Metal vertex format has one Vulkan format; the map is one-to-one; components,
@@ -477,7 +460,7 @@ mod tests {
         );
         desc.features
             .remove(&VkFeature::VertexAttributeInstanceRateDivisor);
-        let plain = Device::from_queries(desc.clone(), DevicePolicy::default()).unwrap();
+        let plain = Device::from_queries(desc.clone()).unwrap();
         desc.features
             .insert(VkFeature::VertexAttributeInstanceRateDivisor);
         // Listed with the extension that exposes it below Vulkan 1.4.
@@ -487,9 +470,9 @@ mod tests {
         // No nonzero first instance with a divisor (VUID-vkCmdDraw-pNext-09461): the divisor
         // still, the consumer refusing a draw through it at a base instance other than 0.
         desc.limits.supports_non_zero_first_instance = false;
-        let zero_first = Device::from_queries(desc.clone(), DevicePolicy::default()).unwrap();
+        let zero_first = Device::from_queries(desc.clone()).unwrap();
         desc.limits.supports_non_zero_first_instance = true;
-        let divisor = Device::from_queries(desc, DevicePolicy::default()).unwrap();
+        let divisor = Device::from_queries(desc).unwrap();
         use VertexStepFunction as S;
         let fetch = |dev: &Device, f, s, r| attribute_fetch(f, s, r, dev.profile());
         let fixed = |rate, divisor| {
@@ -567,7 +550,7 @@ mod tests {
                 },
             );
         }
-        let dev = Device::from_queries(desc, DevicePolicy::default()).unwrap();
+        let dev = Device::from_queries(desc).unwrap();
         assert!(dev.profile().supports_format(
             vk::Format::E5B9G9R9_UFLOAT_PACK32,
             FormatUsage::VertexBuffer
@@ -589,31 +572,6 @@ mod tests {
         }
     }
 
-    /// Vulkan bounds fixed-function vertex input only under robust buffer access
-    /// (`VUID-vkCmdDraw-None-02721`), which no profile enables, so outside the identity domains
-    /// every attribute is pulled and read through the in-shader check, whatever its format and
-    /// step. The descriptor errors and the tessellation refusal come first in every case.
-    #[test]
-    fn fixed_function_input_is_pulled_outside_the_identity_domains() {
-        use VertexStepFunction as S;
-        let checked = Device::from_queries(floor(), DevicePolicy::RESIDENT_TABLES).unwrap();
-        let float4 = VertexFormat::Float4;
-        for (step, rate) in [(S::PerVertex, 1), (S::PerInstance, 1)] {
-            let fetch = attribute_fetch(float4, step, rate, checked.profile());
-            assert_eq!(fetch, Ok(AttributeFetch::Pulled), "{step:?}");
-        }
-        assert!(matches!(
-            attribute_fetch(float4, S::PerInstance, 0, checked.profile()),
-            Err(Error::InvalidDescriptor(DescriptorError::VertexStepRate {
-                step_rate: 0
-            }))
-        ));
-        assert_eq!(
-            attribute_fetch(float4, S::PerPatchControlPoint, 1, checked.profile()),
-            Err(Unsupported::tessellation(TessellationCause::PatchStep).into())
-        );
-    }
-
     /// Vulkan's mandatory vertex-buffer formats are fixed function under the identity domains on
     /// every committed profile that reports them and opens those domains.
     #[test]
@@ -626,7 +584,7 @@ mod tests {
             {
                 continue;
             }
-            let Ok(dev) = Device::from_queries(desc, DevicePolicy::default()) else {
+            let Ok(dev) = Device::from_queries(desc) else {
                 continue;
             };
             for v in [

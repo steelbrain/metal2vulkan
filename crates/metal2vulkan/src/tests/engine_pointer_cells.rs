@@ -2,10 +2,10 @@
 //!
 //! A pointer stored into an alloca whose every access is visible and loaded back is one of the
 //! pointers stored at its slot: the cell holds the pointer's lowered representation, so buffer
-//! pointers stay static fat pointers (no root table, and Profile F compiles them), private and
-//! threadgroup pointers stay arena offsets, and texture handles stay handle indices. Each kernel
-//! passes L3 and runs on the CPU interpreter on Profile A and Profile F profiles; an alloca whose
-//! pointer slot is also read as data stays an open cell (guest addresses), and a `memcpy` or
+//! pointers stay static fat pointers (no root table), private and threadgroup pointers stay arena
+//! offsets, and texture handles stay handle indices. Each kernel passes L3 and runs on the CPU
+//! interpreter on each profile; an alloca whose pointer slot is also read as data stays an open
+//! cell (guest addresses), and a `memcpy` or
 //! `memmove` between two cells moves their pointer slots unless it splits one. A volatile cell
 //! access is the plain one whose words carry `Volatile`. Each refusal is pinned against a control
 //! kernel without the refused construct. A kernel that writes a storage texture compiles under its
@@ -22,12 +22,11 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
-use crate::device::DevicePolicy;
 use crate::error::{Error, Feature, LowerFamily, Needs};
 use crate::lower::select::Plan;
 use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage, SyntheticBinding};
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, compile_given_storage_format, link_and_validate, llvm_assemble, profile, typed_module,
     AssembleError,
@@ -38,13 +37,13 @@ use crate::spirv::testing::refuses_threadgroup_memory;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
-/// Profile A (device addresses) and Profile F (none), with and without robust descriptors.
+/// Device addresses alone (`moltenvk-m3`, `runtime-floor`) and with bound buffers (`lavapipe`).
 const PROFILES: [&str; 3] = ["moltenvk-m3", "lavapipe", "runtime-floor"];
 
 const THREADS: u32 = 32;
 
 fn p(stem: &str) -> DeviceProfile {
-    profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile")
+    profile(stem).expect("profile")
 }
 
 fn assemble(name: &str, text: &str) -> Option<Vec<u8>> {
@@ -124,15 +123,13 @@ fn resources(plan: &Plan, bufs: &[Vec<u32>]) -> Resources {
             (PushField::SlotBindOffset(_), PushLoc::Push { offset }) => {
                 push[offset as usize..offset as usize + 4].fill(0)
             }
-            // A bound buffer's Metal address: nonzero, so it never compares equal to null.
-            (PushField::SlotGuestBase(slot), PushLoc::Push { offset }) => {
-                let base = 0x1_0000_0000u64 + u64::from(slot.index) * 0x10_0000;
-                push[offset as usize..offset as usize + 8].copy_from_slice(&base.to_le_bytes())
-            }
+            // Each buffer's address, nonzero so it never compares equal to null, and its length
+            // ([`run_both`] binds them).
+            (other, _) if super::identity_harness::fills(other) => {}
             other => panic!("unexpected push field {other:?}"),
         }
     }
-    let mut buffers: Vec<Buffer> = bufs
+    let buffers: Vec<Buffer> = bufs
         .iter()
         .enumerate()
         .map(|(i, b)| Buffer {
@@ -145,20 +142,6 @@ fn resources(plan: &Plan, bufs: &[Vec<u32>]) -> Resources {
             bytes: b.iter().flat_map(|w| w.to_le_bytes()).collect(),
         })
         .collect();
-    // The constant blob, when the function reads it.
-    if let Some(b) = &plan.families.access.blob {
-        let mut bytes = b.bytes.to_vec();
-        bytes.resize(bytes.len().next_multiple_of(16), 0);
-        buffers.push(Buffer {
-            slot: Some(ResourceSlot {
-                stage: Stage::Kernel,
-                kind: ResourceKind::Synthetic(SyntheticBinding::ConstantBlob),
-                index: 0,
-            }),
-            address: None,
-            bytes,
-        });
-    }
     Resources {
         buffers,
         push,
@@ -168,6 +151,7 @@ fn resources(plan: &Plan, bufs: &[Vec<u32>]) -> Resources {
 
 /// Run in both scheduling orders (which must agree); the words of every buffer.
 fn run_both(m: &TypedModule, res: &Resources) -> Vec<Vec<u32>> {
+    let res = &super::identity_harness::bind(m, res.clone(), &BTreeMap::new());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -235,7 +219,7 @@ fn input(seed: u32) -> Vec<u32> {
 }
 
 /// Two device pointers parked in a private struct (the `access` race program's shape) are read
-/// back as the buffers they are: static fat pointers, on Profile F too.
+/// back as the buffers they are: static fat pointers.
 #[test]
 fn buffer_pointers_parked_in_a_struct_read_back_statically() {
     let text = kernel(
@@ -498,8 +482,8 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
     }
 }
 
-/// A pointer slot also read as an integer is an open cell: its pointer is a guest address, so
-/// Profile A reads the root table and Profile F refuses it.
+/// A pointer slot also read as an integer is an open cell: its pointer is a guest address, the
+/// buffer's device address under the identity domains, with no root table.
 #[test]
 fn a_pointer_slot_read_as_data_stays_an_open_cell() {
     let text = kernel(
@@ -533,12 +517,11 @@ fn a_pointer_slot_read_as_data_stays_an_open_cell() {
                     prof.fields().buffer_access == crate::device::profile::BufferAccess::Addressed
                 );
                 assert_eq!(count(&plan, "access.cell.load"), 0, "{stem}");
+                // Under the identity domains a guest address is the buffer's device address: no
+                // root table.
                 assert!(
-                    plan.push
-                        .fields
-                        .iter()
-                        .any(|f| f.field == PushField::RootTableAddress),
-                    "{stem}: a guest address resolves through the root table"
+                    !(plan.push.fields.iter()).any(|f| f.field == PushField::RootTableAddress),
+                    "{stem}: a guest address needs no root table"
                 );
             }
             Err(Error::Unsupported(u)) => {
@@ -596,7 +579,7 @@ fn a_copy_beside_a_pointer_slot_keeps_the_cell() {
 
 /// A `memcpy` of a whole struct between two cells is a slot copy: it moves the pointer slot to the
 /// same place in the copy, so both cells forward, and the pointer read from the copy is the buffer
-/// stored into the original (a static fat pointer, on Profile F too). A `memmove` onward to a third
+/// stored into the original (a static fat pointer). A `memmove` onward to a third
 /// cell carries it further, and the data beside the slot is copied as data.
 #[test]
 fn a_copy_of_a_whole_struct_moves_its_pointer_slot() {
@@ -642,7 +625,7 @@ fn a_copy_of_a_whole_struct_moves_its_pointer_slot() {
 
 /// A `memcpy` that splits a pointer slot (its bytes end inside the slot) copies part of the
 /// pointer's bytes as data: both cells are open, so the pointer read from the copy is a guest
-/// address, which Profile A resolves through the root table and Profile F refuses.
+/// address, the buffer's device address under the identity domains, with no root table.
 #[test]
 fn a_copy_that_splits_a_pointer_slot_opens_both_cells() {
     let text = kernel(
@@ -684,12 +667,11 @@ fn a_copy_that_splits_a_pointer_slot_opens_both_cells() {
                     (0, 0),
                     "{stem}"
                 );
+                // Under the identity domains a guest address is the buffer's device address: no
+                // root table.
                 assert!(
-                    plan.push
-                        .fields
-                        .iter()
-                        .any(|f| f.field == PushField::RootTableAddress),
-                    "{stem}: a guest address resolves through the root table"
+                    !(plan.push.fields.iter()).any(|f| f.field == PushField::RootTableAddress),
+                    "{stem}: a guest address needs no root table"
                 );
             }
             Err(Error::Unsupported(u)) => {
@@ -1294,8 +1276,7 @@ z:
 
 /// A pointer's bits stored into a cell (a `ptrtoint` of it whose every use is the value of a store
 /// into a forwarding cell) are a store of the pointer: the slot holds its lowered representation, a
-/// pointer load reads the buffer back statically on Profile A and Profile F, and the integer is
-/// never formed.
+/// pointer load reads the buffer back statically on each profile, and the integer is never formed.
 #[test]
 fn a_pointer_stored_as_its_bits_reads_back_as_the_pointer() {
     let text = kernel(
@@ -1391,8 +1372,8 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
 }
 
 /// The control: pointer bits that are also observed as an integer (here xor-ed into the output) are
-/// an integer, so the slot is data and the cell stays open: Profile A reads the root table and
-/// Profile F refuses.
+/// an integer, so the slot is data and the cell stays open: its pointer is a guest address, the
+/// buffer's device address under the identity domains, with no root table.
 #[test]
 fn pointer_bits_observed_as_an_integer_stay_an_integer() {
     let text = kernel(
@@ -1430,12 +1411,11 @@ fn pointer_bits_observed_as_an_integer_stay_an_integer() {
                     (0, 0),
                     "{stem}"
                 );
+                // Under the identity domains a guest address is the buffer's device address: no
+                // root table.
                 assert!(
-                    plan.push
-                        .fields
-                        .iter()
-                        .any(|f| f.field == PushField::RootTableAddress),
-                    "{stem}: a guest address resolves through the root table"
+                    !(plan.push.fields.iter()).any(|f| f.field == PushField::RootTableAddress),
+                    "{stem}: a guest address needs no root table"
                 );
             }
             Err(Error::Unsupported(u)) => assert!(
@@ -1642,12 +1622,11 @@ fn pointer_bits_copied_out_of_the_cells_are_data() {
         match typed_module(&bc, "bitleak", &prof) {
             Ok((plan, _)) => {
                 assert_eq!(count(&plan, "access.cell.load"), 0, "{stem}");
+                // Under the identity domains a guest address is the buffer's device address: no
+                // root table.
                 assert!(
-                    plan.push
-                        .fields
-                        .iter()
-                        .any(|f| f.field == PushField::RootTableAddress),
-                    "{stem}: a guest address resolves through the root table"
+                    !(plan.push.fields.iter()).any(|f| f.field == PushField::RootTableAddress),
+                    "{stem}: a guest address needs no root table"
                 );
             }
             Err(Error::Unsupported(u)) => assert!(

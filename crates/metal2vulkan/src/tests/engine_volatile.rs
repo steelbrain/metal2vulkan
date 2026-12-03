@@ -17,7 +17,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::DevicePolicy;
 use crate::error::{Error, Feature, LowerFamily, Needs};
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
@@ -42,8 +41,19 @@ const NO_VULKAN_MODEL: &str = "runtime-floor without vulkanMemoryModel";
 const THREADS: u32 = 32;
 
 const SB: StorageClass = StorageClass::StorageBuffer;
+const PSB: StorageClass = StorageClass::PhysicalStorageBuffer;
 const WG: StorageClass = StorageClass::Workgroup;
 const PRIV: StorageClass = StorageClass::Private;
+
+/// The storage class through which a kernel reaches its buffer arguments on `p`, with the units an
+/// access takes there: `view` through a bound buffer's storage view where the device binds them
+/// (`DeviceProfile::binds_kernel_buffers`), else `psb` at their device addresses.
+fn buffer_units(p: &DeviceProfile, view: u32, psb: u32) -> (StorageClass, u32) {
+    match p.binds_kernel_buffers() {
+        true => (SB, view),
+        false => (PSB, psb),
+    }
+}
 
 fn p(stem: &str) -> DeviceProfile {
     if stem == NO_VULKAN_MODEL {
@@ -53,11 +63,10 @@ fn p(stem: &str) -> DeviceProfile {
                 VkFeature::VulkanMemoryModel,
                 VkFeature::VulkanMemoryModelDeviceScope,
             ],
-            DevicePolicy::RESIDENT_TABLES,
         )
         .expect("below the runtime's floor");
     }
-    profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile")
+    profile(stem).expect("profile")
 }
 
 fn assemble(name: &str, text: &str) -> Option<Vec<u8>> {
@@ -142,26 +151,31 @@ fn resources(plan: &Plan, bufs: &[Vec<u32>]) -> Resources {
             (PushField::SlotBindOffset(_), PushLoc::Push { offset }) => {
                 push[offset as usize..offset as usize + 4].fill(0)
             }
+            (field, _) if super::identity_harness::fills(field) => {}
             other => panic!("unexpected push field {other:?}"),
         }
     }
-    Resources {
-        buffers: bufs
-            .iter()
-            .enumerate()
-            .map(|(i, b)| Buffer {
-                slot: Some(ResourceSlot {
-                    stage: Stage::Kernel,
-                    kind: ResourceKind::Buffer,
-                    index: i as u32,
-                }),
-                address: None,
-                bytes: b.iter().flat_map(|w| w.to_le_bytes()).collect(),
-            })
-            .collect(),
-        push,
-        spec,
-    }
+    super::identity_harness::bind_plan(
+        plan,
+        Resources {
+            buffers: bufs
+                .iter()
+                .enumerate()
+                .map(|(i, b)| Buffer {
+                    slot: Some(ResourceSlot {
+                        stage: Stage::Kernel,
+                        kind: ResourceKind::Buffer,
+                        index: i as u32,
+                    }),
+                    address: None,
+                    bytes: b.iter().flat_map(|w| w.to_le_bytes()).collect(),
+                })
+                .collect(),
+            push,
+            spec,
+        },
+        &BTreeMap::new(),
+    )
 }
 
 /// Run in both scheduling orders (which must agree); the words of every buffer.
@@ -347,7 +361,10 @@ fn volatile_buffer_accesses_are_exact() {
         // The half's store is a plain store of a `u16[]` view where the profile has one.
         let leaf = &p.fields().leaf;
         let half = u32::from(leaf.storage_buffer_16bit && leaf.int16);
-        Volatiles::of(&[(SB, 1)], &[(SB, 1 + half)])
+        Volatiles::of(
+            &[buffer_units(p, 1, 1)],
+            &[buffer_units(p, 1 + half, 1 + half)],
+        )
     }) {
         assert_eq!(out[0], want0, "{stem}");
         assert_eq!(out[2], want2, "{stem}");
@@ -376,20 +393,12 @@ fn volatile_threadgroup_accesses_are_exact() {
   %d = getelementptr inbounds <2 x i32>, ptr addrspace(1) %b0, i64 %i
   store <2 x i32> %x, ptr addrspace(1) %d, align 8
 "#;
-    // (name, the neighbour's read, whether the array is typed, the volatile accesses)
+    // (name, the neighbour's read, whether the array is typed, the volatile threadgroup loads
+    // and stores); the `<4 x half>` read of buffer 1 is volatile too, two view words or one load
+    // by address.
     let forms = [
-        (
-            "threadgroup",
-            halves_read,
-            true,
-            Volatiles::of(&[(SB, 2), (WG, 2)], &[(WG, 1)]),
-        ),
-        (
-            "threadgroup_arena",
-            words_read,
-            false,
-            Volatiles::of(&[(SB, 2), (WG, 3)], &[(WG, 2)]),
-        ),
+        ("threadgroup", halves_read, true, (2, 1)),
+        ("threadgroup_arena", words_read, false, (3, 2)),
     ];
     let inp: Vec<u32> = (0..THREADS).flat_map(halves).collect();
     let want0: Vec<u32> = (0..THREADS)
@@ -406,7 +415,7 @@ fn volatile_threadgroup_accesses_are_exact() {
         inp,
         vec![0; THREADS as usize],
     ];
-    for (name, read, typed, want) in forms {
+    for (name, read, typed, (wg_loads, wg_stores)) in forms {
         let text = kernel(
             name,
             3,
@@ -437,9 +446,9 @@ fn volatile_threadgroup_accesses_are_exact() {
 "#
             ),
         );
-        for (stem, plan, out) in
-            run_everywhere(name, &text, &bufs, |_: &DeviceProfile| want.clone())
-        {
+        for (stem, plan, out) in run_everywhere(name, &text, &bufs, |p: &DeviceProfile| {
+            Volatiles::of(&[buffer_units(p, 2, 1), (WG, wg_loads)], &[(WG, wg_stores)])
+        }) {
             let local = &plan.families.access.local;
             assert_eq!(local.typed.len(), usize::from(typed), "{stem} {name}");
             if typed {
@@ -534,8 +543,8 @@ fn a_volatile_memcpy_is_volatile_units() {
     );
     let inp = input(9);
     let bufs = [vec![0; THREADS as usize], inp.clone()];
-    for (stem, _, out) in run_everywhere("copy", &text, &bufs, |_: &DeviceProfile| {
-        Volatiles::of(&[(SB, 1)], &[(SB, 1)])
+    for (stem, _, out) in run_everywhere("copy", &text, &bufs, |p: &DeviceProfile| {
+        Volatiles::of(&[buffer_units(p, 1, 1)], &[buffer_units(p, 1, 1)])
     }) {
         assert_eq!(out[0], inp, "{stem}");
     }
@@ -563,8 +572,8 @@ fn a_volatile_memset_and_memmove_are_volatile_units() {
     let inp: Vec<u32> = (0..2).flat_map(|k| input(11 + k)).collect();
     let n = 2 * THREADS as usize;
     let bufs = [vec![0; n], inp.clone(), vec![0; n]];
-    for (stem, plan, out) in run_everywhere("fill_move", &text, &bufs, |_: &DeviceProfile| {
-        Volatiles::of(&[(SB, 2)], &[(SB, 4)])
+    for (stem, plan, out) in run_everywhere("fill_move", &text, &bufs, |p: &DeviceProfile| {
+        Volatiles::of(&[buffer_units(p, 2, 2)], &[buffer_units(p, 4, 4)])
     }) {
         assert_eq!(count(&plan, "access.memset"), 1, "{stem}");
         assert_eq!(count(&plan, "access.memmove"), 1, "{stem}");
@@ -611,10 +620,10 @@ fn volatile_copies_between_arenas_are_volatile_units() {
         })
         .collect();
     let bufs = [vec![0; 4 * THREADS as usize], inp];
-    for (stem, plan, out) in run_everywhere("arena_copy", &text, &bufs, |_: &DeviceProfile| {
+    for (stem, plan, out) in run_everywhere("arena_copy", &text, &bufs, |p: &DeviceProfile| {
         Volatiles::of(
-            &[(SB, 4), (PRIV, 4), (WG, 4)],
-            &[(SB, 4), (PRIV, 4), (WG, 4)],
+            &[buffer_units(p, 4, 4), (PRIV, 4), (WG, 4)],
+            &[buffer_units(p, 4, 4), (PRIV, 4), (WG, 4)],
         )
     }) {
         assert_eq!(count(&plan, "access.memcpy"), 3, "{stem}");
@@ -625,9 +634,9 @@ fn volatile_copies_between_arenas_are_volatile_units() {
 /// Under the Vulkan memory model (a coherent store elsewhere selects it where the profile has the
 /// model and its device scope): a volatile access keeps the function's `NonPrivatePointer` and
 /// gains `Volatile`, with no availability or visibility operand of its own; the coherent volatile
-/// load keeps both. Elsewhere (the floor) the function keeps `GLSL450` and its storage buffers are
-/// decorated `Coherent`: every volatile access, the coherent one included, gains only `Volatile`.
-/// Both forms run exactly.
+/// load keeps both. Elsewhere (below the runtime's floor) a function whose kernel binds its buffers
+/// keeps `GLSL450` and its storage buffers are decorated `Coherent`: every volatile access, the
+/// coherent one included, gains only `Volatile`. Both forms run exactly.
 #[test]
 fn volatile_under_the_vulkan_model_adds_only_volatile() {
     let text = kernel(
@@ -652,14 +661,29 @@ fn volatile_under_the_vulkan_model_adds_only_volatile() {
     };
     let inp = input(5);
     let mut forms = [0; 2];
-    for stem in PROFILES {
-        let prof = p(stem);
+    // The 780M's binds a kernel's buffers; lavapipe's does not (its `maxStorageBufferRange`).
+    let bound_glsl = "amd-780m-hawkpoint-radv without vulkanMemoryModel";
+    for stem in ["moltenvk-m3", "lavapipe", bound_glsl] {
+        let prof = match stem == bound_glsl {
+            true => crate::pipeline::testing::profile_without(
+                "amd-780m-hawkpoint-radv",
+                &[
+                    VkFeature::VulkanMemoryModel,
+                    VkFeature::VulkanMemoryModelDeviceScope,
+                ],
+            )
+            .expect("below the runtime's floor"),
+            false => p(stem),
+        };
         let fields = prof.fields();
         let vulkan = fields.vulkan_memory_model
             && fields
                 .enabled
                 .features
                 .contains(&VkFeature::VulkanMemoryModelDeviceScope);
+        if stem == bound_glsl {
+            assert!(prof.binds_kernel_buffers(), "{stem}");
+        }
         forms[usize::from(vulkan)] += 1;
         let a = compile(&bc, "model", &prof).unwrap_or_else(|e| panic!("{stem}: {e}"));
         let (_, words) = link_and_validate(&a, &prof).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
@@ -917,26 +941,25 @@ const DEVICE_ARGUMENT_METADATA: (&str, &str) = (
 /// A volatile load of a heap texture handle (an argument-buffer member) is its plain lookup with
 /// the resource id's words volatile: where the plain kernel compiles, the volatile one compiles
 /// with the same loads and passes L3; where the plain kernel is refused (no descriptor indexing),
-/// the volatile one is refused alike. The two id words carry `Volatile` in a `device` argument
-/// buffer and a `constant` one alike: each is read through its storage view.
+/// the volatile one is refused alike. The id carries `Volatile` in a `device` argument buffer and
+/// a `constant` one alike: its two words through the buffer's storage view where the kernel binds
+/// its buffers, else its one load at the buffer's device address.
 #[test]
 fn a_volatile_heap_texture_handle_load_is_its_lookup() {
     let entry = "argument_buffer_read";
     let mut compiled = 0;
-    for (space, edits, first_argument, line, want) in [
+    for (space, edits, first_argument, line) in [
         (
             "constant",
             &[][..],
             None,
             "%6 = load ptr addrspace(1), ptr addrspace(2) %5, align 8",
-            Volatiles::of(&[(SB, 2)], &[]),
         ),
         (
             "device",
             &DEVICE_ARGUMENT_BUFFER[..],
             Some(DEVICE_ARGUMENT_METADATA),
             "%6 = load ptr addrspace(1), ptr addrspace(1) %5, align 8",
-            Volatiles::of(&[(SB, 2)], &[]),
         ),
     ] {
         let Some((bc, plain)) = handles_with_volatile(entry, line, edits, first_argument) else {
@@ -945,6 +968,7 @@ fn a_volatile_heap_texture_handle_load_is_its_lookup() {
         for stem in PROFILES {
             let what = format!("{stem} {space}");
             let prof = p(stem);
+            let want = Volatiles::of(&[buffer_units(&prof, 2, 1)], &[]);
             let twin = match compile(&plain, entry, &prof) {
                 Ok(twin) => twin,
                 Err(e) => {

@@ -12,7 +12,7 @@
 use metal2vulkan_devtools::metallib::{core_image_metallib, wrap, MtlbFunction};
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{DescriptorError, DiagName, Error};
 use crate::library::{FunctionStage, Library, LibraryType};
 use crate::metal::FunctionType;
@@ -23,7 +23,7 @@ fn device() -> Device {
         .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
     let text = std::fs::read_to_string(path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 /// A library of the extern functions `tint` and `shift`, over one module.

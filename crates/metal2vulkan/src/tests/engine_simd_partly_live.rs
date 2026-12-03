@@ -41,7 +41,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::subgroup::{OpBits, SimdClass, Tier};
-use crate::device::{Device, DeviceDescription, DevicePolicy, DeviceProfile};
+use crate::device::{Device, DeviceDescription, DeviceProfile};
 use crate::lower::arith::legal::{f16_to_f64, f64_to_f16};
 use crate::lower::select::Plan;
 use crate::pipeline::artifact::PrecisionNote;
@@ -255,7 +255,7 @@ fn words(b: &[u8]) -> Vec<u32> {
 }
 
 fn emulating(stem: &str) -> DeviceProfile {
-    profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile")
+    profile(stem).expect("profile")
 }
 
 /// `runtime-floor` with 4-lane subgroups in the vertex, fragment and compute stages and the basic,
@@ -269,7 +269,7 @@ fn narrow_graphics() -> DeviceProfile {
     desc.subgroup.supported_stages = S::VERTEX | S::FRAGMENT | S::COMPUTE;
     desc.subgroup.supported_operations =
         O::BASIC | O::VOTE | O::ARITHMETIC | O::BALLOT | O::SHUFFLE | O::SHUFFLE_RELATIVE | O::QUAD;
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
@@ -302,10 +302,11 @@ fn run_all(
         assert!(matches!(f.loc, PushLoc::Push { .. }), "{f:?}");
         // Single-region dispatch: the region is not read. Zero residuals.
         assert!(
-            matches!(
-                f.field,
-                PushField::SlotBindOffset(_) | PushField::DispatchRegion
-            ),
+            super::identity_harness::fills(f.field)
+                || matches!(
+                    f.field,
+                    PushField::SlotBindOffset(_) | PushField::DispatchRegion
+                ),
             "unexpected push field {f:?}"
         );
     }
@@ -327,6 +328,7 @@ fn run_all(
         push,
         spec,
     };
+    let res = super::identity_harness::bind_plan(plan, res, &BTreeMap::new());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -347,10 +349,6 @@ fn emulated(bc: &[u8], kernel: &str, p: &DeviceProfile) -> (Plan, TypedModule) {
     let (a, plan, m) = compile_kept(bc, kernel, p).unwrap_or_else(|e| panic!("{kernel}: {e}"));
     link_and_validate(&a, p).unwrap_or_else(|e| panic!("{kernel}: {e}"));
     assert_eq!(plan.simd.1, Tier::Emulated, "{kernel}");
-    assert!(
-        !plan.facts.contains(&RuntimeFact::ExecutionStatus),
-        "{kernel}: nothing to report"
-    );
     (plan, m)
 }
 
@@ -400,7 +398,7 @@ fn wave64() -> DeviceProfile {
     let narrowed = text.replace("\"minSubgroupSize\": 32", "\"minSubgroupSize\": 64");
     assert_ne!(narrowed, text, "the description names minSubgroupSize");
     let desc = DeviceDescription::from_khronos_json(&narrowed, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
@@ -1119,6 +1117,7 @@ fn a_narrow_subgroups_permanently_inactive_lanes_are_named_by_no_instruction() {
             push,
             spec: BTreeMap::new(),
         };
+        let res = super::identity_harness::bind(&m, res, &Default::default());
         for lanes in [SubgroupSize::W8, SubgroupSize::W16] {
             for order in [Order::Forward, Order::Reverse] {
                 let cfg = Config {

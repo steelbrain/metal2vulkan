@@ -31,7 +31,7 @@
 use std::path::Path;
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Feature, PrivateRenderField, RuntimeInput, Unsupported};
 use crate::library::Library;
 use crate::metal::PixelFormat;
@@ -57,16 +57,16 @@ fn fixture(stem: &str) -> Option<Library> {
 }
 
 fn device(stem: &str) -> Device {
-    device_with(stem, DevicePolicy::RESIDENT_TABLES)
+    device_with(stem)
 }
 
-fn device_with(stem: &str, policy: DevicePolicy) -> Device {
+fn device_with(stem: &str) -> Device {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/profiles")
         .join(format!("{stem}.json"));
     let text = std::fs::read_to_string(path).expect("profile");
     let description = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(description, policy).expect("device")
+    Device::from_queries(description).expect("device")
 }
 
 /// The fullscreen triangle drawn white into one `RGBA8Unorm` attachment at `samples`.
@@ -805,7 +805,7 @@ fn device_without(stem: &str, features: &[&str]) -> Device {
         text = text.replace(&on, &format!("\"{f}\": false"));
     }
     let description = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(description, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(description).expect("device")
 }
 
 /// Whether pipeline `p`'s fragment stage records Vulkan's operation on a 10-bit or signed

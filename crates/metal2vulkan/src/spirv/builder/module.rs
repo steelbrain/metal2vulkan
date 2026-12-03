@@ -539,44 +539,20 @@ impl ModuleBuilder {
             }
             other => return Err(BuildError::Global(GlobalRule::ResourceClass(other))),
         };
-        // An input attachment is exactly one `SubpassData` image, which serialization decorates
-        // with its `InputAttachmentIndex`.
-        let subpass = matches!(
-            self.types.get(ty)?,
-            Type::Image(ImageType {
-                dim: Dim::SubpassData,
-                ..
-            })
-        );
-        let ok = ok && subpass == matches!(sym.kind, ResourceKind::InputAttachment(_));
-        // A combined image sampler is exactly one `OpTypeSampledImage`: a texture and sampler's.
-        let combined = matches!(self.types.get(ty)?, Type::SampledImage { .. });
-        let ok = ok && combined == matches!(sym.kind, ResourceKind::CombinedTextureSampler(_));
+        // No resource is an input attachment or a combined image sampler: framebuffer fetch reads
+        // a pushed texture, and every texture and sampler is an element of a set-1 array.
+        let ok = ok
+            && !matches!(
+                self.types.get(ty)?,
+                Type::SampledImage { .. }
+                    | Type::Image(ImageType {
+                        dim: Dim::SubpassData,
+                        ..
+                    })
+            );
         // An acceleration structure binding is exactly one acceleration structure.
         let accel = matches!(self.types.get(ty)?, Type::AccelerationStructure);
         let ok = ok && accel == matches!(sym.kind, ResourceKind::AccelerationStructure(_));
-        // A separate texture is one sampled image of a sampled shape, and a separate sampler one
-        // sampler.
-        let ok = ok
-            && match sym.kind {
-                ResourceKind::SeparateTexture(_) => matches!(
-                    self.types.get(ty)?,
-                    Type::Image(ImageType {
-                        usage: ImageUsage::Sampled,
-                        dim,
-                        ..
-                    }) if !matches!(dim, Dim::Buffer | Dim::SubpassData)
-                ),
-                ResourceKind::SeparateSampler(_) => matches!(self.types.get(ty)?, Type::Sampler),
-                // A constexpr sampler array is exactly a sized array of samplers.
-                ResourceKind::SamplerArray { .. } => match self.types.get(ty)? {
-                    Type::Array {
-                        elem, stride: None, ..
-                    } => matches!(self.types.get(*elem)?, Type::Sampler),
-                    _ => false,
-                },
-                _ => true,
-            };
         if !ok {
             return Err(BuildError::Global(GlobalRule::ResourceType));
         }

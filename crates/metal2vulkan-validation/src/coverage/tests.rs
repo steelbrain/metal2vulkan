@@ -227,15 +227,15 @@ fn the_tier_table_derives_a_robustness_off_leg_from_each_profile() {
     assert_eq!(robustness_off(&none), None);
 }
 
-/// A compile records the containment it compiled under, from its profile and its own module:
-/// both legs of one copy census the same strategy names under the one buffer encoding, checked
-/// (the shader checks every descriptor view); a kernel that declares no image has none; a texture
-/// write's image encoding follows the leg's image robustness, and a device that writes a storage
-/// image only through its declared format (`runtime-floor` without
-/// `shaderStorageImageWriteWithoutFormat`, below the runtime's floor) needs the texture's format
-/// first; and a kernel that turns an integer into a pointer (a dynamic root) reaches that memory by
-/// device address under names of its own, checked in the shader in both legs, as its descriptor
-/// accesses are.
+/// A compile records the containment it compiled under, from its profile and its own module.
+/// lavapipe binds no kernel buffer (`DeviceProfile::binds_kernel_buffers`), so both legs of one
+/// copy reach both buffers at their device addresses, census the same names and declare no buffer
+/// variable (`buffers:unused`); a kernel that declares no image has none; a texture write's image
+/// encoding follows the leg's image robustness, and a device that writes a storage image only
+/// through its declared format (`runtime-floor` without `shaderStorageImageWriteWithoutFormat`,
+/// below the runtime's floor) refuses the write, naming the format it lacks; and a kernel that
+/// turns an integer into a pointer (a dynamic root) reaches that memory by device address under
+/// names of its own, beside its own accesses at their device addresses.
 #[test]
 fn a_compile_records_the_containment_it_compiled_under() {
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble};
@@ -264,11 +264,21 @@ fn a_compile_records_the_containment_it_compiled_under() {
             leg("lavapipe", leg_of),
         )
     };
+    for leg_of in [Leg::Stated, Leg::RobustnessOff] {
+        assert!(
+            !leg("lavapipe", leg_of).binds_kernel_buffers(),
+            "{leg_of:?}"
+        );
+    }
     let (stated, off) = (copy(Leg::Stated), copy(Leg::RobustnessOff));
-    assert!(stated.strategies.contains("access.memcpy.dynamic"));
-    assert!(off.strategies.contains("access.memcpy.dynamic"));
-    assert_eq!(stated.containment, encoding(B::Checked, I::Unused));
-    assert_eq!(off.containment, encoding(B::Checked, I::Unused));
+    assert!(stated
+        .strategies
+        .contains("access.memcpy.dynamic.to_psb.from_psb"));
+    assert!(off
+        .strategies
+        .contains("access.memcpy.dynamic.to_psb.from_psb"));
+    assert_eq!(stated.containment, encoding(B::Unused, I::Unused));
+    assert_eq!(off.containment, encoding(B::Unused, I::Unused));
 
     let write = |stem: &str, leg_of| {
         compile(
@@ -288,22 +298,20 @@ fn a_compile_records_the_containment_it_compiled_under() {
     assert!(formatted
         .features
         .remove(&VkFeature::ShaderStorageImageWriteWithoutFormat));
-    let formatted = metal2vulkan::device::Device::from_queries(
-        formatted,
-        metal2vulkan::device::DevicePolicy::RESIDENT_TABLES,
-    )
-    .unwrap()
-    .profile()
-    .clone();
+    let formatted = metal2vulkan::device::Device::from_queries(formatted)
+        .unwrap()
+        .profile()
+        .clone();
     match compile_module(
         &select_write,
         "a4_select_write",
         &CaseInputs::defaults(),
         &formatted,
     ) {
-        Err(CompileError::Refused(reason)) => assert!(
-            reason.starts_with("needs_input StorageTextureFormat"),
-            "{reason}"
+        Err(CompileError::Refused(reason)) => assert_eq!(
+            reason,
+            "unsupported not_implemented IdentityDomains unsupported: IdentityDomains: \
+             StorageTextureFormat; needs NotImplemented"
         ),
         other => panic!("a4_select_write without formatless writes: {other:?}"),
     }
@@ -330,14 +338,10 @@ fn a_compile_records_the_containment_it_compiled_under() {
         assert_eq!(
             round_trip(leg_of),
             (
-                encoding(B::Checked, I::Unused),
-                [
-                    "access.dynamic.load",
-                    "access.load.checked",
-                    "access.store.checked"
-                ]
-                .map(String::from)
-                .into()
+                encoding(B::Unused, I::Unused),
+                ["access.dynamic.load", "access.load.psb", "access.store.psb"]
+                    .map(String::from)
+                    .into()
             ),
             "{leg_of:?}"
         );
@@ -414,13 +418,10 @@ fn an_image_encoding_names_what_its_device_is_left() {
     let mut alone = crate::engine::load_description("runtime-floor").unwrap();
     assert!(alone.features.remove(&VkFeature::RobustImageAccess2));
     let derive = |description: DeviceDescription| {
-        metal2vulkan::device::Device::from_queries(
-            description,
-            metal2vulkan::device::DevicePolicy::RESIDENT_TABLES,
-        )
-        .unwrap()
-        .profile()
-        .clone()
+        metal2vulkan::device::Device::from_queries(description)
+            .unwrap()
+            .profile()
+            .clone()
     };
     let floor = &table
         .iter()
@@ -472,10 +473,8 @@ fn an_image_encoding_names_what_its_device_is_left() {
 
 /// A vertex case's row compiles under the vertex descriptor its executors draw it with.
 /// `vertex_varying_triangle` reads two `float2` attributes and binds no buffer. Under its
-/// descriptor both legs pull them from a storage buffer checked in the shader, as nothing bounds
-/// fixed-function input outside the identity domains (VUID-vkCmdDraw-None-02721): the row the
-/// executed module belongs to. A fixture entry's default inputs (no descriptor) declare no buffer
-/// on either leg.
+/// descriptor both legs fetch them by fixed-function vertex input, so the module declares no
+/// buffer, as under a fixture entry's default inputs (no descriptor).
 #[test]
 fn a_vertex_case_compiles_under_its_vertex_descriptor() {
     use crate::case::{AttributeFormat, AttributeInput};
@@ -521,7 +520,7 @@ fn a_vertex_case_compiles_under_its_vertex_descriptor() {
         for leg_of in [Leg::Stated, Leg::RobustnessOff] {
             assert_eq!(
                 buffers(&inputs, leg(stem, leg_of)),
-                BufferEncoding::Checked,
+                BufferEncoding::Unused,
                 "{stem} {leg_of:?}"
             );
             assert_eq!(
@@ -619,11 +618,12 @@ fn target(resource: OutOfBoundsResource, form: ContainmentForm) -> OutOfBoundsTa
 }
 
 /// The out-of-bounds fixtures (`engine/ob1_*`) compile each target they declare to the form
-/// and mechanism of the inventory on lavapipe, MoltenVK, and the runtime's floor, in both legs: a
-/// descriptor view, a texel buffer and a device address checked in the shader on every leg, the
-/// arena checked nowhere (no profile checks a threadgroup access), and an image left to the
-/// device's image robustness where enabled. The form is the compiled structure's: every leg views
-/// the `constant` buffer as a storage buffer.
+/// and mechanism of the inventory on lavapipe, MoltenVK, and the runtime's floor, in both legs.
+/// None of them binds a kernel buffer (`DeviceProfile::binds_kernel_buffers`), so every buffer is
+/// a device address checked in the shader, an atomic one keeping its atomic form; a texel buffer
+/// is checked in the shader on every leg, the arena nowhere (no profile checks a threadgroup
+/// access), and an image is left to the device's image robustness where enabled. The form is the
+/// compiled structure's: a storage or `constant` buffer is reached at its device address.
 #[test]
 fn the_out_of_bounds_fixtures_contain_each_target_as_declared() {
     use metal2vulkan_devtools::{engine_dir, llvm_assemble};
@@ -669,25 +669,23 @@ fn the_out_of_bounds_fixtures_contain_each_target_as_declared() {
             ],
         ),
     ];
-    // The mechanism label of each fixture's targets per (stem, leg).
-    let expected = |fixture: &str, _: &str, leg: Leg| -> &str {
+    // The mechanism label of each fixture's targets per leg.
+    let expected = |fixture: &str, leg: Leg| -> &str {
         match fixture {
-            "ob1_device_address" => "device-address:shader",
             "ob1_threadgroup" => "arena:unchecked",
             "ob1_texture" if leg == Leg::RobustnessOff => "image:shader",
             "ob1_texture" => "image:robust2",
             "ob1_texel_buffer" => "texel-buffer:shader",
-            _ => "descriptor-view:shader",
+            _ => "device-address:shader",
         }
     };
     // The form each target is exercised as: the declared one, but a buffer as its compiled slot
-    // reaches it. `ob1_uniform_buffer`'s `constant` buffer is a storage buffer, which each thread
-    // reads at its own index: a read whose address may differ between the lanes takes the slot's
-    // storage view on every device.
-    let form = |fixture: &str, _: &str, _: Leg, declared: ContainmentForm| match fixture {
-        "ob1_uniform_buffer" => F::StorageBuffer,
+    // reaches it, at its device address, where an atomic one stays a buffer atomic.
+    let form = |declared: ContainmentForm| match declared {
+        F::StorageBuffer | F::UniformBuffer => F::DeviceAddress,
         _ => declared,
     };
+    let mut wrong = Vec::new();
     for (fixture, targets) in fixtures {
         let path = engine_dir().join(format!("{fixture}.ll"));
         let bitcode = llvm_assemble(&path).unwrap_or_else(|error| panic!("{error:?}"));
@@ -698,36 +696,32 @@ fn the_out_of_bounds_fixtures_contain_each_target_as_declared() {
         for entry in table.iter().filter(|entry| {
             ["lavapipe", "moltenvk-m3", "runtime-floor"].contains(&entry.tier.stem.as_str())
         }) {
+            let label = entry.tier.label();
+            assert!(!entry.profile.binds_kernel_buffers(), "{label}");
             let compiled = compile_module(&bitcode, fixture, &inputs, &entry.profile)
-                .unwrap_or_else(|error| panic!("{fixture} on {}: {error:?}", entry.tier.label()));
-            let want = expected(fixture, &entry.tier.stem, entry.tier.leg);
+                .unwrap_or_else(|error| panic!("{fixture} on {label}: {error:?}"));
+            let want = expected(fixture, entry.tier.leg);
             assert_eq!(compiled.out_of_bounds.len(), targets.len());
             for (contained, declared) in compiled.out_of_bounds.iter().zip(&targets) {
-                assert_eq!(
-                    contained.form,
-                    form(fixture, &entry.tier.stem, entry.tier.leg, declared.form),
-                    "{fixture} on {}",
-                    entry.tier.label()
-                );
-                assert_eq!(
-                    contained.mechanism.label(),
-                    want,
-                    "{fixture} on {}",
-                    entry.tier.label()
-                );
+                let got = (contained.form, contained.mechanism.label());
+                if got != (form(declared.form), want.to_string()) {
+                    wrong.push(format!("{fixture} on {label}: {got:?}"));
+                }
             }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// The fixtures of the authorable forms (`engine/ob2_*`) compile each target to its form and an
-/// in-shader check on every committed profile, in both legs: the buffer a loaded pointer reaches is
-/// a device address the resident set resolves, the thread-local array a typed object checked per
-/// array level, and the argument buffer's texture array a handle table. A device without device
-/// addresses or 64-bit integers refuses the loaded pointer, and one without descriptor indexing the
-/// argument buffer's textures, with what it lacks; every committed profile has them.
+/// The fixtures of the authorable forms (`engine/ob2_*`) compile each target to its form on every
+/// committed profile, in both legs: the buffer a loaded pointer reaches is the device address the
+/// pointer holds, used as given and checked nowhere, the thread-local array a typed object checked
+/// per array level, and the argument buffer's texture array its resource ids, each index masked
+/// onto the descriptor arrays in the shader. A device without device addresses or 64-bit integers
+/// refuses the loaded pointer, and one without descriptor indexing the argument buffer's textures,
+/// with what it lacks; every committed profile has them.
 #[test]
-fn the_ob2_fixtures_contain_each_target_in_the_shader_on_every_profile() {
+fn the_ob2_fixtures_contain_each_target_by_its_form_on_every_profile() {
     use metal2vulkan_devtools::{engine_dir, llvm_assemble};
     use ContainmentForm as F;
     use OutOfBoundsResource as R;
@@ -742,7 +736,7 @@ fn the_ob2_fixtures_contain_each_target_in_the_shader_on_every_profile() {
                 },
                 F::LoadedPointer,
             ),
-            "device-address:shader",
+            "device-address:unchecked",
         ),
         (
             "ob2_sized_array",
@@ -758,10 +752,11 @@ fn the_ob2_fixtures_contain_each_target_in_the_shader_on_every_profile() {
                 },
                 F::HandleArrayIndex,
             ),
-            "handle-table:shader",
+            "resource-id:shader",
         ),
     ];
     let mut refused = BTreeSet::new();
+    let mut wrong = Vec::new();
     for (fixture, declared, mechanism) in fixtures {
         let path = engine_dir().join(format!("{fixture}.ll"));
         let bitcode = llvm_assemble(&path).unwrap_or_else(|error| panic!("{error:?}"));
@@ -776,12 +771,10 @@ fn the_ob2_fixtures_contain_each_target_in_the_shader_on_every_profile() {
                     let [contained] = compiled.out_of_bounds.as_slice() else {
                         panic!("{fixture} on {label}: {:?}", compiled.out_of_bounds);
                     };
-                    assert_eq!(contained.form, declared.form, "{fixture} on {label}");
-                    assert_eq!(
-                        contained.mechanism.label(),
-                        mechanism,
-                        "{fixture} on {label}"
-                    );
+                    let got = (contained.form, contained.mechanism.label());
+                    if got != (declared.form, mechanism.to_string()) {
+                        wrong.push(format!("{fixture} on {label}: {got:?}"));
+                    }
                 }
                 Err(CompileError::Refused(reason)) => {
                     let lacked = match fixture {
@@ -798,6 +791,7 @@ fn the_ob2_fixtures_contain_each_target_in_the_shader_on_every_profile() {
             }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
     // Every committed profile has device addresses, 64-bit integers and descriptor indexing.
     assert!(refused.is_empty(), "{refused:?}");
 }
@@ -903,12 +897,14 @@ fn ob3_case(fixture: &str) -> AuthoredCase {
 
 /// The fixtures of the authorable forms (`engine/ob3_*`) compile, under the inputs their cases
 /// imply (a vertex descriptor, a stage-input descriptor), each target to its declared form and the
-/// mechanism of its fetch on every committed profile, in both legs: a vertex input, a control
-/// point and a stage input are pulled through a descriptor view checked in the shader (outside
-/// the identity domains nothing bounds fixed-function input); an index buffer is drawn from a
-/// zero-padded copy; a top-level texture array's index is clamped in the shader. The profiles without `tessellationShader` refuse the control-point draw,
-/// a post-tessellation vertex function, and those without vertex stores the vertex draws, which
-/// write memory, each a typed refusal; a control point compiles on every other profile.
+/// mechanism of its fetch on every committed profile, in both legs: a vertex input is fetched by
+/// fixed-function vertex input, which nothing bounds; a control point and a stage input are pulled
+/// from their buffer's device address, checked in the shader (a source buffer keeps its device
+/// address on every device); an index buffer is drawn from a zero-padded copy; a top-level texture
+/// array's index is clamped in the shader. The profiles without `tessellationShader` refuse the
+/// control-point draw, a post-tessellation vertex function, and those without vertex stores the
+/// vertex draws, which write memory, each a typed refusal; a control point compiles on every other
+/// profile.
 #[test]
 fn the_ob3_fixtures_contain_each_target_by_its_fetch_on_every_profile() {
     use metal2vulkan_devtools::{engine_dir, llvm_assemble};
@@ -931,6 +927,7 @@ fn the_ob3_fixtures_contain_each_target_by_its_fetch_on_every_profile() {
         })
         .collect::<BTreeMap<_, _>>();
     let mut compiled_rows = 0;
+    let mut wrong = Vec::new();
     for fixture in [
         "ob3_vertex_input",
         "ob3_control_point",
@@ -954,9 +951,8 @@ fn the_ob3_fixtures_contain_each_target_by_its_fetch_on_every_profile() {
                 _ => None,
             };
             let expected = match fixture {
-                "ob3_vertex_input" | "ob3_control_point" | "ob3_stage_input" => {
-                    "descriptor-view:shader"
-                }
+                "ob3_vertex_input" => "vertex-input:unchecked",
+                "ob3_control_point" | "ob3_stage_input" => "device-address:shader",
                 // Every device and leg draws from a zero-padded copy.
                 "ob3_index_buffer" => "index-buffer:padded",
                 _ => "handle-array:shader",
@@ -967,12 +963,10 @@ fn the_ob3_fixtures_contain_each_target_by_its_fetch_on_every_profile() {
                     let declared = &case.out_of_bounds.as_ref().unwrap().targets;
                     assert_eq!(compiled.out_of_bounds.len(), declared.len());
                     for (contained, target) in compiled.out_of_bounds.iter().zip(declared) {
-                        assert_eq!(contained.form, target.form, "{fixture} on {label}");
-                        assert_eq!(
-                            contained.mechanism.label(),
-                            expected,
-                            "{fixture} on {label}"
-                        );
+                        let got = (contained.form, contained.mechanism.label());
+                        if got != (target.form, expected.to_string()) {
+                            wrong.push(format!("{fixture} on {label}: {got:?}"));
+                        }
                     }
                     compiled_rows += 1;
                 }
@@ -988,5 +982,6 @@ fn the_ob3_fixtures_contain_each_target_by_its_fetch_on_every_profile() {
             }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
     assert!(compiled_rows > 0);
 }

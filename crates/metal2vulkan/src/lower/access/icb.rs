@@ -237,12 +237,9 @@ fn needs(cx: &SelectCx<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-/// Select the strategy of `inst` under the identity domains: an indirect-command operation's
-/// writes, or its refusal; `None` for any other instruction, or on another profile.
+/// Select the strategy of `inst`: an indirect-command operation's writes, or its refusal; `None`
+/// for any other instruction.
 pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Option<Command>, Error> {
-    if !super::identity(cx.profile) {
-        return Ok(None);
-    }
     let InstKind::Call(call) = &inst.kind else {
         return Ok(None);
     };
@@ -393,8 +390,8 @@ fn emit_address(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, a: &Address) 
     match a {
         Address::Null => k64(fb, 0),
         Address::Wide(p) => {
-            let p = cx.operand(fb, *p)?;
-            dynamic::guest_address(cx, fb, p)
+            // A wide pointer is the address it holds.
+            cx.operand(fb, *p)
         }
         Address::Static { ptr, targets } => {
             let fat = cx.operand(fb, *ptr)?;

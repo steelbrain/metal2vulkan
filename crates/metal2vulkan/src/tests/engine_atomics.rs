@@ -23,28 +23,22 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::air;
 use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{Capability, Error, Feature, LowerFamily, Unsupported};
 use crate::library::FunctionConstantValues;
-use crate::lower::emit::emit_module;
-use crate::lower::select::{select, LowerInputs, Plan};
-use crate::lower::simd::WidestPin;
-use crate::memory::static_root::analyze_memory;
+use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, fixtures_dir, link_and_validate, llvm_assemble, meter, profile, status_reach,
-    status_reach_on, typed_module, AssembleError,
+    compile, fixtures_dir, link_and_validate, llvm_assemble, meter, profile, typed_module,
+    typed_module_with, AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, InterpError, Order, Resources};
 use crate::spirv::ir::TypedModule;
-use crate::spirv::verify::verify;
 
 /// Profiles with and without 64-bit integers.
 const PROFILES: [&str; 4] = [
@@ -57,7 +51,7 @@ const PROFILES: [&str; 4] = [
 const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
 
 fn p(stem: &str) -> DeviceProfile {
-    profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile")
+    profile(stem).expect("profile")
 }
 
 /// Committed profile `stem` without `features`.
@@ -70,7 +64,7 @@ fn without(stem: &str, features: &[VkFeature]) -> DeviceProfile {
     for f in features {
         desc.features.remove(f);
     }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
@@ -128,87 +122,37 @@ fn words(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-/// The device address of `[[buffer(i)]]` in [`resources`].
-fn data_address(i: usize) -> u64 {
-    0x0000_0050_0000_0000 + ((i as u64) << 32)
-}
-
-const TABLE_AT: u64 = 0x0000_0040_0000_0000;
-const SINK_AT: u64 = 0x0000_0041_0000_0000;
-/// The command buffer's `ExecutionStatus` buffer (the `seq_cst` order).
-const STATUS_AT: u64 = 0x0000_0042_0000_0000;
-
-/// The `ExecutionStatus` buffer's bytes: through its last word.
-const STATUS_BYTES: usize =
-    crate::bind::status::StatusWord::SeqCstFences.byte_offset() as usize + 4;
-
 /// Resources of a kernel with `threads` threads and buffers `[[buffer(i)]]` holding `init[i]`,
-/// bound at their starts. Every buffer is also at a device address with
-/// its root-table entry, for a plan that reaches slots by device address (typed atomics).
+/// bound at their starts; [`run_orders`] completes them for the module
+/// (`identity_harness::bind`).
 fn resources(plan: &Plan, init: &[Vec<u32>], threads: u32) -> Resources {
     let mut s = BTreeMap::new();
     s.extend(crate::pipeline::threadgroup_constants([threads, 1, 1]));
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
     for f in &plan.push.fields {
-        let (at, value) = match (f.field, f.loc) {
-            (PushField::SlotBindOffset(_), PushLoc::Push { offset }) => (offset, None),
-            (PushField::RootTableAddress, PushLoc::Push { offset }) => (offset, Some(TABLE_AT)),
-            (PushField::ExecutionStatusAddress, PushLoc::Push { offset }) => {
-                (offset, Some(STATUS_AT))
-            }
+        match (f.field, f.loc) {
+            // A zero residual: each buffer is bound at its start.
+            (PushField::SlotBindOffset(_), PushLoc::Push { .. }) => {}
+            (other, _) if super::identity_harness::fills(other) => {}
             other => panic!("unexpected push field {other:?}"),
-        };
-        let at = at as usize;
-        match value {
-            None => push[at..at + 4].fill(0),
-            Some(v) => push[at..at + 8].copy_from_slice(&v.to_le_bytes()),
         }
     }
-    let mut table = vec![0u8; 32 * (2 + init.len())];
-    table[32..40].copy_from_slice(&SINK_AT.to_le_bytes());
-    table[48..56].copy_from_slice(&64u64.to_le_bytes());
-    let mut buffers: Vec<Buffer> = init
-        .iter()
-        .enumerate()
-        .map(|(i, w)| {
-            let e = 32 * (2 + i);
-            let (a, n) = (data_address(i), 4 * w.len() as u64);
-            table[e..e + 8].copy_from_slice(&a.to_le_bytes());
-            table[e + 8..e + 16].copy_from_slice(&a.to_le_bytes());
-            table[e + 16..e + 24].copy_from_slice(&n.to_le_bytes());
-            Buffer {
-                slot: Some(buffer_slot(i as u32)),
-                address: Some(a),
-                bytes: to_bytes(w),
-            }
+    let buffers = (init.iter().enumerate())
+        .map(|(i, w)| Buffer {
+            slot: Some(buffer_slot(i as u32)),
+            address: None,
+            bytes: to_bytes(w),
         })
         .collect();
-    buffers.push(Buffer {
-        slot: None,
-        address: Some(SINK_AT),
-        bytes: vec![0; 64],
-    });
-    buffers.push(Buffer {
-        slot: None,
-        address: Some(TABLE_AT),
-        bytes: table,
-    });
-    // At its address, and at the kernel's binding of it where the device does not address
-    // buffers.
-    buffers.push(Buffer {
-        slot: Some(crate::lower::access::absent::symbol(Stage::Kernel)),
-        address: Some(STATUS_AT),
-        bytes: vec![0; STATUS_BYTES],
-    });
     Resources {
         buffers,
-        push,
+        push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
         spec: s,
     }
 }
 
 /// Run in both scheduling orders; returns each order's buffers as words.
 fn run_orders(m: &TypedModule, res: &Resources) -> Result<Vec<Vec<Vec<u32>>>, InterpError> {
+    let res = &super::identity_harness::bind(m, res.clone(), &BTreeMap::new());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -299,10 +243,18 @@ declare i32 @air.atomic.global.load.i32(ptr addrspace(1), i32, i32, i1)
 
 /// The uses of the strategy named `name`, the memory it reaches included (`.psb`,
 /// `.psb_and_view`), with or without its in-shader check: `name` and `name.checked`.
+/// The uses of strategy `name` in `plan`, whatever reach and check qualify it (`.psb`,
+/// `.psb_and_view`, `.checked`).
 fn uses(plan: &Plan, name: &str) -> u32 {
     plan.census()
         .iter()
-        .filter(|(k, _)| k.strip_suffix(".checked").unwrap_or(k) == name)
+        .filter(|(k, _)| {
+            let k = k.strip_suffix(".checked").unwrap_or(k);
+            let k = (k.strip_suffix(".psb_and_view"))
+                .or_else(|| k.strip_suffix(".psb"))
+                .unwrap_or(k);
+            k == name
+        })
         .map(|(_, (n, _))| *n)
         .sum()
 }
@@ -321,16 +273,6 @@ fn buffer_atomics_are_exact_under_contention() {
     for stem in PROFILES {
         let prof = p(stem);
         l3(&bc, "counters", &prof, stem);
-        let a = compile(&bc, "counters", &prof).expect("compile");
-        // Float add, sub, min and max are compare-and-swap loops, which need no status buffer,
-        // on the slot's descriptor view.
-        assert!(!a.facts.contains(&RuntimeFact::ExecutionStatus), "{stem}");
-        assert!(
-            !a.facts
-                .iter()
-                .any(|f| matches!(f, RuntimeFact::DeviceAddresses { .. })),
-            "{stem}"
-        );
         let (plan, m) = typed_module(&bc, "counters", &prof).expect("module");
         assert_eq!(uses(&plan, "access.atomic.buffer.float_cas"), 4, "{stem}");
         // Eight integer operations and the float exchange.
@@ -513,8 +455,14 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
 !4 = !{i32 1, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
 "#;
 
+/// Whether `plan` lowers an access of strategy `base`, whatever reach and check qualify it
+/// (`.psb`, `.checked`).
+fn lowers(plan: &Plan, base: &str) -> bool {
+    (plan.census().keys()).any(|k| k == base || k.starts_with(&format!("{base}.")))
+}
+
 /// Invocation 0 adds 5 to word 0; the others' atomics are 1000·t words out: contained (no trap, old
-/// value 0, nothing written) by the in-shader check.
+/// value 0, nothing written).
 #[test]
 fn an_out_of_bounds_buffer_atomic_is_contained() {
     let Some(bc) = assemble("oob", OOB) else {
@@ -524,11 +472,7 @@ fn an_out_of_bounds_buffer_atomic_is_contained() {
         let prof = p(stem);
         l3(&bc, "oob", &prof, stem);
         let (plan, m) = typed_module(&bc, "oob", &prof).expect("module");
-        assert!(
-            plan.census()
-                .contains_key("access.atomic.buffer.rmw.checked"),
-            "{stem}"
-        );
+        assert!(lowers(&plan, "access.atomic.buffer.rmw"), "{stem}");
         let res = resources(&plan, &[vec![0; 8]], 4);
         for out in run_orders(&m, &res).expect("run") {
             assert_eq!(out[0], vec![5, 0, 0, 0, 0, 0, 0, 0], "{stem}");
@@ -644,8 +588,11 @@ declare i64 @air.atomic.global.max.u.i64(ptr addrspace(1), i64, i32, i32, i1)
 "#;
 
 /// 64-bit buffer atomics (`air` and LLVM, a compare-and-swap-loop `nand` among them) go through the
-/// slot's device address as `u64` atomics and are exact under 64 contending invocations on every
-/// profile with `shaderBufferInt64Atomics` and device addresses.
+/// slot's device address as `u64` atomics (a typed atomic's slot is reached at its address on
+/// every device), the slot checked against its pushed bounds (`PushField::SlotBounds`, which a
+/// device-address access's census name does not carry), since a store reaches it at a run-time
+/// offset, and are exact under 64 contending invocations on every profile with
+/// `shaderBufferInt64Atomics` and device addresses.
 #[test]
 fn int64_buffer_atomics_are_exact_through_device_addresses() {
     let Some(bc) = assemble("wide64", WIDE) else {
@@ -661,7 +608,20 @@ fn int64_buffer_atomics_are_exact_through_device_addresses() {
         let prof = p(stem);
         l3(&bc, "wide64", &prof, stem);
         let (plan, m) = typed_module(&bc, "wide64", &prof).expect("module");
-        assert_eq!(uses(&plan, "access.atomic.buffer.cas.psb"), 1, "{stem}");
+        let cas = plan
+            .census()
+            .get("access.atomic.buffer.cas.psb")
+            .map(|e| e.0);
+        assert_eq!(cas, Some(1), "{stem}");
+        let bounds = PushField::SlotBounds(SlotRef {
+            stage: Stage::Kernel,
+            class: SlotClass::Buffer,
+            index: 0,
+        });
+        assert!(
+            plan.push.fields.iter().any(|f| f.field == bounds),
+            "{stem}: the slot reads its bounds"
+        );
         let res = resources(&plan, &[vec![0; 2 * (4 + N)]], N as u32);
         for out in run_orders(&m, &res).expect("run") {
             let w: Vec<u64> = out[0]
@@ -765,10 +725,10 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
 !5 = !{i32 2, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
 "#;
 
-/// A slot a typed atomic reaches is read by device address, while another slot is a descriptor
-/// view, both checked in the shader on every profile, so
-/// the census names each access by the form it takes: the `u64` add
-/// `access.atomic.buffer.rmw.psb.checked`, the `u32` add through the view
+/// On a device that binds a kernel's buffers (the 780M's, `DeviceProfile::binds_kernel_buffers`),
+/// a slot a typed atomic reaches is read by device address, while another slot is a descriptor
+/// view, so the census names each access by the form it takes: the `u64` add at its constant offset
+/// `access.atomic.buffer.rmw.psb`, the `u32` add through the view
 /// `access.atomic.buffer.rmw.checked`, and a load whose pointer may be either
 /// `access.load.switch.psb_and_view.checked`.
 #[test]
@@ -791,10 +751,11 @@ fn a_device_address_access_is_named_apart_from_a_descriptor_access() {
             assert!(names.contains(*name), "{what}: {name} not in {names:?}");
         }
     };
-    let prof = p("lavapipe");
-    l3(&bc, entry, &prof, "lavapipe");
+    let stem = "amd-780m-hawkpoint-radv";
+    let prof = p(stem);
+    assert!(prof.binds_kernel_buffers(), "{stem}");
+    l3(&bc, entry, &prof, stem);
     let (plan, found) = names(&prof);
-    assert!(plan.families.access.psb_contained);
     let forms = plan
         .families
         .access
@@ -809,12 +770,12 @@ fn a_device_address_access_is_named_apart_from_a_descriptor_access() {
         "the typed slot alone is a device address"
     );
     let want = [
-        "access.atomic.buffer.rmw.psb.checked",
+        "access.atomic.buffer.rmw.psb",
         "access.atomic.buffer.rmw.checked",
         "access.load.switch.psb_and_view.checked",
         "access.store.checked",
     ];
-    expect(&found, &want, "lavapipe");
+    expect(&found, &want, stem);
 }
 
 /// Under the identity domains, in the address form and the bound form alike, on every committed
@@ -884,10 +845,10 @@ declare void @llvm.memset.p1.i64(ptr addrspace(1), i8, i64, i1)
 "#;
 
 /// A memory intrinsic names each side by what it reaches. `[[buffer(0)]]` is a device address (a
-/// typed atomic reaches it) and `[[buffer(1)]]` a descriptor view: a copy from the device address
-/// to the view loads checked in the shader and stores under the profile's encoding, the reverse
-/// copy the other way round, so they are `access.memcpy.from_psb` and `access.memcpy.to_psb`, never
-/// one name for both; a fill of the device address is `access.memset.to_psb`.
+/// typed atomic reaches it); on lavapipe under the identity domains each copy between it and
+/// `[[buffer(1)]]` reaches both by device address, so the two copies are
+/// `access.memcpy.to_psb.from_psb` and the fill of the device address `access.memset.to_psb`. (A
+/// side reached through a bound descriptor view adds no token: `engine_copy`'s census.)
 #[test]
 fn a_memory_intrinsic_names_each_side_by_what_it_reaches() {
     let Some(bc) = assemble("addressed_copies", ADDRESSED_COPIES) else {
@@ -906,152 +867,11 @@ fn a_memory_intrinsic_names_each_side_by_what_it_reaches() {
     assert_eq!(
         intrinsics,
         [
-            ("access.memcpy.from_psb".to_owned(), 1),
-            ("access.memcpy.to_psb".to_owned(), 1),
+            ("access.memcpy.to_psb.from_psb".to_owned(), 2),
             ("access.memset.to_psb".to_owned(), 1),
         ],
         "{what}"
     );
-}
-
-const FENCES: &str = r#"define void @fences(ptr addrspace(1) %buf, i32 %t) {
-entry:
-  store i32 %t, ptr addrspace(1) %buf, align 4
-  fence seq_cst
-  fence syncscope("singlethread") acquire
-  fence release
-  ret void
-}
-
-!air.kernel = !{!0}
-!0 = !{ptr @fences, !1, !2}
-!1 = !{}
-!2 = !{!3, !4}
-!3 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"buf"}
-!4 = !{i32 1, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
-"#;
-
-/// A system-scope LLVM fence is a device-scope `OpMemoryBarrier`; a single-thread fence is nothing;
-/// both pass L3 on every profile under `GLSL450`. The `seq_cst` one is also ordered through the
-/// command buffer's status word (`memory_model.fence.seq_cst`), reached by address where the
-/// profile addresses buffers and through the kernel's binding of it elsewhere.
-#[test]
-fn llvm_fences_lower_to_memory_barriers() {
-    let Some(bc) = assemble("fences", FENCES) else {
-        return;
-    };
-    for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "fences", &prof, stem);
-        let a = compile(&bc, "fences", &prof).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        assert_eq!(status_reach(&a), status_reach_on(&prof), "{stem}");
-        let (plan, m) = typed_module(&bc, "fences", &prof).expect("module");
-        let census = plan.census();
-        assert_eq!(census["memory_model.fence"].0, 1, "{stem}");
-        assert_eq!(census["memory_model.fence.seq_cst"].0, 1, "{stem}");
-        assert_eq!(census["memory_model.fence.none"].0, 1, "{stem}");
-        assert!(plan.families.memory_model.device_scope, "{stem}");
-        let res = resources(&plan, &[vec![0; 1]], 1);
-        for out in run_orders(&m, &res).expect("run") {
-            assert_eq!(out[0], vec![0], "{stem}");
-        }
-    }
-}
-
-/// The typed module of `entry` under `inputs`.
-fn typed_module_with(
-    bc: &[u8],
-    entry: &str,
-    p: &DeviceProfile,
-    inputs: &LowerInputs,
-) -> (Plan, TypedModule) {
-    let m = &mut meter();
-    let decoded = air::decode(bc, m).expect("decode");
-    let req = air::SpecRequest {
-        call_stack_depth: 1,
-        entry: entry.to_owned(),
-        ..air::SpecRequest::default()
-    };
-    let spec = air::specialize(decoded, &req, m).expect("specialize");
-    let memory = analyze_memory(&spec, p, m).expect("analyze");
-    let plan = select(&spec, &memory, p, (inputs, WidestPin::Weighed), m).expect("select");
-    let module = emit_module(&spec, &plan, m).expect("emit").module;
-    verify(&module, p, m).expect("verify");
-    (plan, module)
-}
-
-const TABLE: u64 = 0x0000_0010_0000_0000;
-const DATA: u64 = 0x0000_0020_0000_0000;
-const SINK: u64 = 0x0000_0030_0000_0000;
-
-/// Through a device address (a `BufferRangeLimit` variant), in-bounds atomics are exact and an
-/// out-of-bounds one operates on the sink: result 0, the allocation untouched.
-#[test]
-fn device_address_atomics_are_exact_and_contained() {
-    let Some(bc) = assemble("oob", OOB) else {
-        return;
-    };
-    let prof = p("moltenvk-m3");
-    let mut inputs = LowerInputs::new();
-    inputs.psb_slots.insert(SlotRef {
-        stage: Stage::Kernel,
-        class: SlotClass::Buffer,
-        index: 0,
-    });
-    let a = compile_bitcode(
-        &bc,
-        EntryRef::Name("oob"),
-        &FunctionConstantValues::defaults(),
-        &prof,
-        &inputs,
-        &mut meter(),
-        SPIRV_WORDS,
-    )
-    .expect("compile");
-    link_and_validate(&a, &prof).expect("L3");
-    let (plan, m) = typed_module_with(&bc, "oob", &prof, &inputs);
-    let size = 32u64;
-    let mut table = vec![0u8; 32 * 3];
-    table[32..40].copy_from_slice(&SINK.to_le_bytes());
-    table[48..56].copy_from_slice(&64u64.to_le_bytes());
-    table[64..72].copy_from_slice(&DATA.to_le_bytes());
-    table[72..80].copy_from_slice(&DATA.to_le_bytes());
-    table[80..88].copy_from_slice(&size.to_le_bytes());
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for fl in &plan.push.fields {
-        match (fl.field, fl.loc) {
-            (PushField::RootTableAddress, PushLoc::Push { offset }) => {
-                push[offset as usize..offset as usize + 8].copy_from_slice(&TABLE.to_le_bytes())
-            }
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
-    let mut s = BTreeMap::new();
-    s.extend(crate::pipeline::threadgroup_constants([4, 1, 1]));
-    let res = Resources {
-        buffers: vec![
-            Buffer {
-                slot: None,
-                address: Some(DATA),
-                bytes: vec![0; size as usize],
-            },
-            Buffer {
-                slot: None,
-                address: Some(SINK),
-                bytes: vec![0; 64],
-            },
-            Buffer {
-                slot: None,
-                address: Some(TABLE),
-                bytes: table,
-            },
-        ],
-        push,
-        spec: s,
-    };
-    for out in run_orders(&m, &res).expect("run") {
-        assert_eq!(out[0], vec![5, 0, 0, 0, 0, 0, 0, 0]);
-    }
 }
 
 const LLVM_RMW: &str = r#"define void @llvm_rmw(ptr addrspace(1) %buf, i32 %t) {
@@ -1500,11 +1320,7 @@ fn an_out_of_bounds_narrow_atomic_is_contained() {
         let prof = p(stem);
         l3(&bc, "narrow_oob", &prof, stem);
         let (plan, m) = typed_module(&bc, "narrow_oob", &prof).expect("module");
-        assert!(
-            plan.census()
-                .contains_key("access.atomic.buffer.narrow_cas.checked"),
-            "{stem}"
-        );
+        assert!(lowers(&plan, "access.atomic.buffer.narrow_cas"), "{stem}");
         let res = resources(&plan, &[vec![0; 12]], 4);
         for out in run_orders(&m, &res).expect("run") {
             assert_eq!(out[0], vec![13, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0], "{stem}");
@@ -1553,10 +1369,11 @@ declare i32 @air.load.system_coherent.volatile.i32.p1i32(ptr addrspace(1))
 /// `vulkanMemoryModel` and its device scope. Under it, coherent stores carry
 /// `MakePointerAvailable` and coherent loads `MakePointerVisible` (both `NonPrivatePointer`,
 /// `Device` scope), and every other buffer and threadgroup access is `NonPrivatePointer` (so the
-/// barrier orders it as under `GLSL450`). Elsewhere (the floor) it keeps `GLSL450`: no access
-/// carries a memory-model operand, and every storage buffer is decorated `Coherent`. Either way the
-/// kernel's neighbour exchange through the barrier is exact in both scheduling orders, and each
-/// form is exercised.
+/// barrier orders it as under `GLSL450`). On a device without the model that binds the kernel's
+/// buffer it keeps `GLSL450`: no access carries a memory-model operand, and every storage buffer is
+/// decorated `Coherent`; on one that reaches the buffer at its device address, which no decoration
+/// covers, it is refused ([`refused_coherence`]). Either way the kernel's neighbour exchange through
+/// the barrier is exact in both scheduling orders, and each form is exercised.
 #[test]
 fn coherent_accesses_select_the_vulkan_memory_model() {
     use crate::spirv::ir::Inst;
@@ -1564,27 +1381,17 @@ fn coherent_accesses_select_the_vulkan_memory_model() {
         return;
     };
     const N: usize = 64;
-    let mut forms = [0; 2];
-    // Every profile that takes threadgroup memory has the Vulkan memory model, so the other form's
-    // is lavapipe's without it.
-    let mut profiles: Vec<(String, DeviceProfile)> =
-        PROFILES.iter().map(|&s| (s.to_string(), p(s))).collect();
-    let model = [
-        VkFeature::VulkanMemoryModel,
-        VkFeature::VulkanMemoryModelDeviceScope,
-    ];
-    profiles.push((
-        "lavapipe without the memory model".into(),
-        without("lavapipe", &model),
-    ));
-    for (stem, prof) in &profiles {
+    let (mut forms, mut refused) = ([0; 2], 0);
+    // Every profile that takes threadgroup memory has the Vulkan memory model, so the other forms
+    // are the devices' without it ([`coherence_profiles`]).
+    for (stem, prof) in &coherence_profiles() {
         let prof = prof.clone();
-        let fields = prof.fields();
-        let vulkan = fields.vulkan_memory_model
-            && fields
-                .enabled
-                .features
-                .contains(&VkFeature::VulkanMemoryModelDeviceScope);
+        let vulkan = vulkan_model(&prof);
+        if !vulkan && !prof.binds_kernel_buffers() {
+            refused_coherence(compile(&bc, "coherent", &prof), stem);
+            refused += 1;
+            continue;
+        }
         forms[usize::from(vulkan)] += 1;
         if !vulkan {
             // Every buffer access goes through a `Coherent` variable (the interlock's check).
@@ -1651,7 +1458,56 @@ fn coherent_accesses_select_the_vulkan_memory_model() {
             }
         }
     }
-    assert!(forms.iter().all(|&n| n > 0), "{forms:?}");
+    assert!(
+        forms.iter().all(|&n| n > 0) && refused > 0,
+        "{forms:?} {refused}"
+    );
+}
+
+/// [`PROFILES`] and two devices without the Vulkan memory model: the 780M's, which binds a
+/// kernel's buffers (`DeviceProfile::binds_kernel_buffers`), and lavapipe's, which reaches them at
+/// their device addresses.
+fn coherence_profiles() -> Vec<(String, DeviceProfile)> {
+    let model = [
+        VkFeature::VulkanMemoryModel,
+        VkFeature::VulkanMemoryModelDeviceScope,
+    ];
+    let mut profiles: Vec<(String, DeviceProfile)> =
+        PROFILES.iter().map(|&s| (s.to_string(), p(s))).collect();
+    for stem in ["amd-780m-hawkpoint-radv", "lavapipe"] {
+        profiles.push((
+            format!("{stem} without the memory model"),
+            without(stem, &model),
+        ));
+    }
+    profiles
+}
+
+/// Whether `prof` has the Vulkan memory model at device scope, which a coherent access selects.
+fn vulkan_model(prof: &DeviceProfile) -> bool {
+    let fields = prof.fields();
+    fields.vulkan_memory_model
+        && (fields.enabled.features).contains(&VkFeature::VulkanMemoryModelDeviceScope)
+}
+
+/// `r` is the refusal of a function whose coherent access needs the Vulkan memory model: a
+/// buffer at its device address beside it, which no `Coherent` decoration reaches
+/// (`sync::memory_model`), on a device without the model.
+fn refused_coherence<T>(r: Result<T, Error>, what: &str) {
+    match r {
+        Err(Error::Unsupported(u)) => assert_eq!(
+            (u.feature, u.needs),
+            (
+                Feature::CoherentMemory,
+                crate::error::Needs::AnyOf(vec![vec![Capability::Feature(
+                    VkFeature::VulkanMemoryModel
+                )]])
+            ),
+            "{what}"
+        ),
+        Err(e) => panic!("{what}: {e}"),
+        Ok(_) => panic!("{what}: compiled"),
+    }
 }
 
 /// A `texture2d<uint, access::read_write>` read and written at the thread's position, and a word
@@ -1690,13 +1546,15 @@ declare void @air.store.device_coherent.i32.p1i32(i32, ptr addrspace(1))
 
 /// Under the Vulkan memory model a storage image's reads and writes carry `NonPrivateTexel`
 /// (`sync::memory_model::coherence`), so a barrier orders them with other invocations' accesses as
-/// under `GLSL450`, and a function with a coherent access and a storage image compiles on every
-/// profile and passes L3. Where the profile has `vulkanMemoryModel` and its device scope, the
-/// coherent store selects that model, and the texture's every read and write carries
-/// `NonPrivateTexel` and no `MakeTexel*` (the texture has Metal's default threadgroup coherence);
-/// elsewhere the function keeps `GLSL450` and every storage buffer and storage image is `Coherent`
-/// (the interlock's check). The same kernel with a plain store keeps `GLSL450` and plain texel
-/// operands. The runtime's `coherent_texels` test runs such a kernel on each device.
+/// under `GLSL450`, and a function with a coherent access and a storage image passes L3 wherever
+/// it compiles. Where the profile has `vulkanMemoryModel` and its device scope, the coherent store
+/// selects that model, and the texture's every read and write carries `NonPrivateTexel` and no
+/// `MakeTexel*` (the texture has Metal's default threadgroup coherence); on a device without it
+/// that binds the kernel's buffer, the function keeps `GLSL450` and every storage buffer and
+/// storage image is `Coherent` (the interlock's check); on one that reaches the buffer at its
+/// device address, which no decoration covers, it is refused ([`refused_coherence`]). The same
+/// kernel with a plain store keeps `GLSL450` and plain texel operands on every profile. The
+/// runtime's `coherent_texels` test runs such a kernel on each device.
 #[test]
 fn a_coherent_access_beside_a_storage_image_orders_its_texels() {
     use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
@@ -1735,19 +1593,11 @@ fn a_coherent_access_beside_a_storage_image_orders_its_texels() {
             SPIRV_WORDS,
         )
     };
-    let mut profiles: Vec<(String, DeviceProfile)> =
-        PROFILES.iter().map(|&s| (s.to_string(), p(s))).collect();
-    let model = [
-        VkFeature::VulkanMemoryModel,
-        VkFeature::VulkanMemoryModelDeviceScope,
-    ];
-    profiles.push((
-        "lavapipe without the memory model".into(),
-        without("lavapipe", &model),
-    ));
+    let profiles = coherence_profiles();
     // The texel operands of the function's storage-image reads and writes.
     let texels = |bc: &[u8], prof: &DeviceProfile| -> Vec<TexelMemory> {
-        let (_, m) = typed_module_with(bc, "coherent_image", prof, &inputs);
+        let (_, m) = typed_module_with(bc, "coherent_image", prof, &inputs)
+            .unwrap_or_else(|e| panic!("{e}"));
         (m.blocks().iter().flat_map(|b| b.insts.iter()))
             .filter_map(|n| match &n.inst {
                 Inst::ImageRead { mem, .. } | Inst::ImageWrite { mem, .. } => Some(*mem),
@@ -1755,15 +1605,9 @@ fn a_coherent_access_beside_a_storage_image_orders_its_texels() {
             })
             .collect()
     };
-    let mut forms = [0; 2];
+    let (mut forms, mut refused) = ([0; 2], 0);
     for (stem, prof) in &profiles {
-        let fields = prof.fields();
-        let vulkan = fields.vulkan_memory_model
-            && fields
-                .enabled
-                .features
-                .contains(&VkFeature::VulkanMemoryModelDeviceScope);
-        forms[usize::from(vulkan)] += 1;
+        let vulkan = vulkan_model(prof);
         let a = with(&plain, prof).unwrap_or_else(|e| panic!("{stem}: plain: {e}"));
         link_and_validate(&a, prof).unwrap_or_else(|e| panic!("{stem}: plain: L3: {e}"));
         let plain_texels = texels(&plain, prof);
@@ -1771,6 +1615,12 @@ fn a_coherent_access_beside_a_storage_image_orders_its_texels() {
             plain_texels.len() >= 2 && plain_texels.iter().all(|m| !m.non_private()),
             "{stem}: plain: {plain_texels:?}"
         );
+        if !vulkan && !prof.binds_kernel_buffers() {
+            refused_coherence(with(&coherent, prof), &format!("{stem}: coherent"));
+            refused += 1;
+            continue;
+        }
+        forms[usize::from(vulkan)] += 1;
         let a = with(&coherent, prof).unwrap_or_else(|e| panic!("{stem}: coherent: {e}"));
         let (_, words) =
             link_and_validate(&a, prof).unwrap_or_else(|e| panic!("{stem}: coherent: L3: {e}"));
@@ -1791,7 +1641,10 @@ fn a_coherent_access_beside_a_storage_image_orders_its_texels() {
             assert!(!held.vulkan && held.storage_image >= 2, "{stem}: {held:?}");
         }
     }
-    assert!(forms.iter().all(|&n| n > 0), "{forms:?}");
+    assert!(
+        forms.iter().all(|&n| n > 0) && refused > 0,
+        "{forms:?} {refused}"
+    );
 }
 
 /// A texture of Metal's `memory_coherence_device` (MSL 3.2) is read and written through the
@@ -1800,8 +1653,10 @@ fn a_coherent_access_beside_a_storage_image_orders_its_texels() {
 /// texture of the default threadgroup coherence). Each such access is coherent at device scope, as
 /// a buffer's `*_coherent` access is: where the profile has `vulkanMemoryModel` and its device
 /// scope, a read carries `NonPrivateTexel` with `MakeTexelVisible` and a write with
-/// `MakeTexelAvailable`, at `Device`; elsewhere the function keeps `GLSL450` and its storage image
-/// is `Coherent`. The kernel compiles on every profile and passes L3.
+/// `MakeTexelAvailable`, at `Device`; on a device without it that binds the kernel's buffer, the
+/// function keeps `GLSL450` and its storage image is `Coherent`; on one that reaches the buffer at
+/// its device address, which no decoration covers, it is refused ([`refused_coherence`]). The
+/// kernel passes L3 wherever it compiles.
 #[test]
 fn a_device_coherent_textures_texels_are_made_available_and_visible_at_device_scope() {
     use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
@@ -1827,25 +1682,9 @@ fn a_device_coherent_textures_texels_are_made_available_and_visible_at_device_sc
         },
         StorageImageChoice::new(crate::vk::Format::R32_UINT, StorageImageClass::Identity),
     );
-    let mut profiles: Vec<(String, DeviceProfile)> =
-        PROFILES.iter().map(|&s| (s.to_string(), p(s))).collect();
-    let model = [
-        VkFeature::VulkanMemoryModel,
-        VkFeature::VulkanMemoryModelDeviceScope,
-    ];
-    profiles.push((
-        "lavapipe without the memory model".into(),
-        without("lavapipe", &model),
-    ));
-    let mut forms = [0; 2];
-    for (stem, prof) in &profiles {
-        let fields = prof.fields();
-        let vulkan = fields.vulkan_memory_model
-            && fields
-                .enabled
-                .features
-                .contains(&VkFeature::VulkanMemoryModelDeviceScope);
-        forms[usize::from(vulkan)] += 1;
+    let (mut forms, mut refused) = ([0; 2], 0);
+    for (stem, prof) in &coherence_profiles() {
+        let vulkan = vulkan_model(prof);
         let a = compile_bitcode(
             &bc,
             EntryRef::Name("coherent_image"),
@@ -1854,10 +1693,17 @@ fn a_device_coherent_textures_texels_are_made_available_and_visible_at_device_sc
             &inputs,
             &mut meter(),
             SPIRV_WORDS,
-        )
-        .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        );
+        if !vulkan && !prof.binds_kernel_buffers() {
+            refused_coherence(a, stem);
+            refused += 1;
+            continue;
+        }
+        forms[usize::from(vulkan)] += 1;
+        let a = a.unwrap_or_else(|e| panic!("{stem}: {e}"));
         let (_, words) = link_and_validate(&a, prof).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
-        let (_, m) = typed_module_with(&bc, "coherent_image", prof, &inputs);
+        let (_, m) = typed_module_with(&bc, "coherent_image", prof, &inputs)
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
         let (mut reads, mut writes) = (Vec::new(), Vec::new());
         for n in m.blocks().iter().flat_map(|b| b.insts.iter()) {
             match &n.inst {
@@ -1883,7 +1729,10 @@ fn a_device_coherent_textures_texels_are_made_available_and_visible_at_device_sc
             assert!(!held.vulkan && held.storage_image >= 2, "{stem}: {held:?}");
         }
     }
-    assert!(forms.iter().all(|&n| n > 0), "{forms:?}");
+    assert!(
+        forms.iter().all(|&n| n > 0) && refused > 0,
+        "{forms:?} {refused}"
+    );
 }
 
 const SPINS: &str = r#"@flag = internal addrspace(3) global i32 undef, align 4

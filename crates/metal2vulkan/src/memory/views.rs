@@ -60,22 +60,6 @@ pub fn base_alignment(min_offset: u64) -> u64 {
     min_offset.max(BASE_ALIGNMENT)
 }
 
-/// The byte size of the descriptor range a view of a `Bounded` window of `len` bytes must cover,
-/// for a descriptor base alignment of `align` bytes ([`base_alignment`] of the view's minimum
-/// offset alignment): the binder binds from `align_down(bind_offset + start, align)` to
-/// `round_up(bind_offset + start + len, 16)`, so a shader offset (bind residual plus Metal
-/// offset) stays below `align - 1 + len`, and a word read ends at most at the next multiple of 16.
-/// `None` on overflow.
-///
-/// The binder states the bound as `round_up(len + align - 4, 16)`, which assumes `bind_offset +
-/// start` is a multiple of 4; a window may start at any byte (a `char` at offset 5), so the bound
-/// here uses `align - 1`.
-pub fn descriptor_range(len: u64, align: u64) -> Option<u64> {
-    len.checked_add(align.max(4))?
-        .checked_sub(1)?
-        .checked_next_multiple_of(16)
-}
-
 fn u32_type(mb: &mut ModuleBuilder) -> BResult<TypeId> {
     mb.ty(Type::Int {
         width: 32,
@@ -368,21 +352,4 @@ pub fn storage_bytes(fb: &mut FunctionBuilder<'_>, view: View) -> BResult<Value>
     let len = fb.array_length(base, 0)?;
     let four = k(fb, 4)?;
     fb.binary(BinOp::IMul, len, four)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_descriptor_range_covers_any_start_residue() {
-        // A 1-byte window at an odd start with 16-byte alignment: the residue can be 15, and the
-        // word read ends at 16.
-        assert_eq!(descriptor_range(1, 16), Some(16));
-        // The `- 4` form would give 16 here, but a window of 4 bytes starting at residue 15 reads
-        // up to byte 19 (word 4): the range must be 32.
-        assert_eq!(descriptor_range(4, 16), Some(32));
-        assert_eq!(descriptor_range(6, 256), Some(272));
-        assert_eq!(descriptor_range(u64::MAX, 16), None);
-    }
 }

@@ -5857,7 +5857,6 @@ pub enum Decoration {
     #[cfg(test)]
     FPFastMathMode = 40,
     NoContraction = 42,
-    InputAttachmentIndex = 43,
     PerPrimitiveEXT = 5271,
     NonUniform = 5300,
     AliasedPointer = 5356,

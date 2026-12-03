@@ -217,7 +217,6 @@ fn observes(callee: &Callee) -> Partition {
 mod tests {
     use super::Partition;
     use crate::budget::{Budget, Meter};
-    use crate::device::DevicePolicy;
     use crate::library::FunctionConstantValues;
     use crate::pipeline::testing::{
         compile, llvm_assemble_text, profile, specialized_entry, AssembleError,
@@ -302,7 +301,7 @@ entry:
     }
 
     fn lavapipe() -> crate::device::DeviceProfile {
-        profile("lavapipe", DevicePolicy::RESIDENT_TABLES).expect("profile")
+        profile("lavapipe").expect("profile")
     }
 
     /// **Making a kernel's bitcode leaves nothing under the OS temp directory.** The helper used
@@ -417,25 +416,6 @@ entry:
             };
             assert_eq!(partition, Partition::Oblivious, "{name}");
         }
-    }
-
-    /// A device-scope atomic whose result each lane stores to the word it updated races between the
-    /// lanes of a simdgroup, whose lockstep runs every lane's update before any lane's store on
-    /// Apple GPUs. The barrier that makes that order explicit is an execution barrier, so the
-    /// kernel observes its partition: which lanes it orders depends on it.
-    #[test]
-    fn a_device_race_lockstep_orders_observes_the_partition() {
-        let k = Kernel {
-            body: "%o = call i32 @air.atomic.global.add.u.i32(ptr addrspace(1) %out, i32 1, i32 \
-                   0, i32 2, i1 true)\n  %v = add i32 %b, %o",
-            declarations: "declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, \
-                           i32, i1)",
-            ..PLAIN
-        };
-        let Some(partition) = partition("device race", &k) else {
-            return;
-        };
-        assert_ne!(partition, Partition::Oblivious);
     }
 
     /// Each builtin of the partition, read, makes a kernel observe it: a lane's index in its

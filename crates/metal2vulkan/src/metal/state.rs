@@ -494,7 +494,7 @@ pub fn depth_bias(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device::{Device, DevicePolicy};
+    use crate::device::Device;
     use crate::metal::format::tests::committed_descriptions;
 
     fn device(dual: bool) -> Device {
@@ -507,7 +507,7 @@ mod tests {
         } else {
             desc.features.remove(&VkFeature::DualSrcBlend);
         }
-        Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).unwrap()
+        Device::from_queries(desc).unwrap()
     }
 
     /// Every concrete factor maps, the names agree, and only `Source1*` needs `dualSrcBlend`.
@@ -635,7 +635,7 @@ mod tests {
         for f in withheld {
             assert!(desc.features.remove(f), "{name} has {f:?}");
         }
-        Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).unwrap()
+        Device::from_queries(desc).unwrap()
     }
 
     /// The encoder's fill mode, depth clip mode, and depth bias clamp map where the device has

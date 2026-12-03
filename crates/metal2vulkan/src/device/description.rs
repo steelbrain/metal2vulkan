@@ -16,9 +16,8 @@ use crate::vk;
 
 /// One Vulkan physical device as the consumer will create it.
 ///
-/// With feature `serde` it (and [`DevicePolicy`](crate::device::DevicePolicy)) serializes, so a
-/// consumer that compiles in a child process can hand the child the pair from which it rebuilds
-/// the same `Device` (`docs/HOWTO.md` section 5).
+/// With feature `serde` it serializes, so a consumer that compiles in a child process can hand the
+/// child the description from which it rebuilds the same `Device` (`docs/HOWTO.md` section 5).
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

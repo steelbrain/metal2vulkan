@@ -2,9 +2,8 @@
 //! ([`super::acceptance`]) creates it.
 //!
 //! Everything comes from the artifact's graphics state and vertex input: the render pass
-//! ([`create_render_pass`]: every color attachment at its Metal index, each framebuffer-fetch
-//! input as an input attachment of its color attachment with the by-region self-dependency the
-//! contract names, and the depth/stencil attachment), the vertex input (static strides, and zero
+//! ([`create_render_pass`]: every color attachment at its Metal index, and the depth/stencil
+//! attachment), the vertex input (static strides, and zero
 //! for a stride the pipeline makes dynamic state; instance divisors through the divisor state),
 //! the multisample, blend and dynamic states. The caller supplies what the artifact leaves to the
 //! consumer: each stage's specialization, the draw's topology within the compiled class with the
@@ -129,48 +128,33 @@ pub(super) fn has_depth(format: vk::Format) -> bool {
 }
 
 /// The render pass of `graphics`: one subpass writing every color attachment at its Metal index
-/// (`VK_ATTACHMENT_UNUSED` for an absent one), in `COLOR_ATTACHMENT_OPTIMAL` (`GENERAL` for an
-/// attachment a framebuffer-fetch input also reads, as the input attachment of the same index,
-/// with the by-region self-dependency of [`FETCH_SELF_DEPENDENCY`]), then the depth/stencil
-/// attachment ([`depth_stencil_format`]) in `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`. Every attachment
-/// is loaded before and stored after the subpass. The framebuffer's views are the present color
-/// attachments in index order, then the depth/stencil one.
+/// (`VK_ATTACHMENT_UNUSED` for an absent one), in `COLOR_ATTACHMENT_OPTIMAL`, then the
+/// depth/stencil attachment ([`depth_stencil_format`]) in `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`. Every
+/// attachment is loaded before and stored after the subpass. The framebuffer's views are the
+/// present color attachments in index order, then the depth/stencil one.
 pub(super) fn create_render_pass(
     device: &ash::Device,
     graphics: &GraphicsState,
 ) -> Result<vk::RenderPass, GraphicsError> {
     let samples: vk::SampleCountFlags = graphics.rasterization_samples.into();
-    let fetched = |index: u32| {
-        graphics
-            .input_attachments
-            .iter()
-            .any(|input| input.color_index == index)
-    };
     let mut attachments = Vec::new();
     let mut colors = Vec::new();
-    let mut numbers = Vec::new();
-    for (index, state) in graphics.color_attachments.iter().enumerate() {
+    for state in &graphics.color_attachments {
         let Some(state) = state else {
             colors.push(
                 vk::AttachmentReference::default()
                     .attachment(vk::ATTACHMENT_UNUSED)
                     .layout(vk::ImageLayout::UNDEFINED),
             );
-            numbers.push(None);
             continue;
         };
-        let layout = if fetched(index as u32) {
-            vk::ImageLayout::GENERAL
-        } else {
-            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL
-        };
+        let layout = vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL;
         let number = attachments.len() as u32;
         colors.push(
             vk::AttachmentReference::default()
                 .attachment(number)
                 .layout(layout),
         );
-        numbers.push(Some((number, layout)));
         attachments.push(
             vk::AttachmentDescription::default()
                 .format(state.format.into())
@@ -182,31 +166,6 @@ pub(super) fn create_render_pass(
                 .initial_layout(layout)
                 .final_layout(layout),
         );
-    }
-    let mut inputs = Vec::new();
-    for input in &graphics.input_attachments {
-        let at = input.input_attachment_index as usize;
-        if inputs.len() <= at {
-            inputs.resize(
-                at + 1,
-                vk::AttachmentReference::default()
-                    .attachment(vk::ATTACHMENT_UNUSED)
-                    .layout(vk::ImageLayout::UNDEFINED),
-            );
-        }
-        let (number, layout) = numbers
-            .get(input.color_index as usize)
-            .copied()
-            .flatten()
-            .ok_or_else(|| {
-                GraphicsError::Unmodelled(format!(
-                    "framebuffer-fetch input {} has no color attachment",
-                    input.color_index
-                ))
-            })?;
-        inputs[at] = vk::AttachmentReference::default()
-            .attachment(number)
-            .layout(layout);
     }
     let depth_stencil = depth_stencil_format(graphics)?.map(|format| {
         let number = attachments.len() as u32;
@@ -245,51 +204,18 @@ pub(super) fn create_render_pass(
     });
     let mut subpass = vk::SubpassDescription::default()
         .pipeline_bind_point(vk::PipelineBindPoint::GRAPHICS)
-        .color_attachments(&colors)
-        .input_attachments(&inputs);
+        .color_attachments(&colors);
     if let Some(reference) = depth_stencil.as_ref() {
         subpass = subpass.depth_stencil_attachment(reference);
     }
     let subpasses = [subpass];
-    // Framebuffer fetch reads the attachment the same subpass writes: the contract's by-region
-    // self-dependency.
-    let scopes = FETCH_SELF_DEPENDENCY;
-    let dependencies = [vk::SubpassDependency::default()
-        .src_subpass(0)
-        .dst_subpass(0)
-        .src_stage_mask(scopes.0)
-        .dst_stage_mask(scopes.0)
-        .src_access_mask(scopes.1)
-        .dst_access_mask(scopes.2)
-        .dependency_flags(vk::DependencyFlags::BY_REGION)];
-    let mut info = vk::RenderPassCreateInfo::default()
+    let info = vk::RenderPassCreateInfo::default()
         .attachments(&attachments)
         .subpasses(&subpasses);
-    if !graphics.input_attachments.is_empty() {
-        info = info.dependencies(&dependencies);
-    }
     // SAFETY: `info` and every array it points at are live for the call.
     unsafe { device.create_render_pass(&info, None) }
         .map_err(|error| GraphicsError::Refused(format!("create render pass: {error}")))
 }
-
-/// The stages and the source and destination accesses of the self-dependency of a subpass whose
-/// colors a framebuffer-fetch input reads ([`create_render_pass`]), by region: from the color
-/// writes to the input attachment reads (a fetch after an earlier draw's writes, or the load
-/// operations'), and from the fragment shader's reads to the color reads and writes (a write
-/// after an earlier draw's fetch).
-pub(super) const FETCH_SELF_DEPENDENCY: (vk::PipelineStageFlags, vk::AccessFlags, vk::AccessFlags) = (
-    vk::PipelineStageFlags::from_raw(
-        vk::PipelineStageFlags::FRAGMENT_SHADER.as_raw()
-            | vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT.as_raw(),
-    ),
-    vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
-    vk::AccessFlags::from_raw(
-        vk::AccessFlags::INPUT_ATTACHMENT_READ.as_raw()
-            | vk::AccessFlags::COLOR_ATTACHMENT_READ.as_raw()
-            | vk::AccessFlags::COLOR_ATTACHMENT_WRITE.as_raw(),
-    ),
-);
 
 /// One stage's specialization: its map entries and packed data.
 pub(super) type Specialization = (Vec<vk::SpecializationMapEntry>, Vec<u8>);

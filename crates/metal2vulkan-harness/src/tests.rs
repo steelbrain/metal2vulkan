@@ -1403,15 +1403,12 @@ fn the_copy_moves_every_byte_in_whole_threadgroups() {
     assert_eq!(copy_dispatches(4112), [(0, 1, 256), (4096, 1, 1)]);
 }
 
-/// The fixture's two cells kernels on lavapipe's `Device::from_queries` profile. Under the
-/// resident-table domains both observe their threadgroup partition with
-/// partial threadgroups through the lockstep order's barriers, which stand past the bounds test,
-/// so they are SIMD-group barriers, as in the row-indexed kernels the fixture stands for. Under the
-/// identity domains (the runtime's), whose kernels take no lockstep order, neither observes it,
-/// plain or with partial threadgroups.
+/// The fixture's two cells kernels on lavapipe's `Device::from_queries` profile, whose kernels take
+/// no lockstep order: neither observes its threadgroup partition, plain or with partial
+/// threadgroups.
 #[test]
-fn the_cells_kernels_observe_their_partition_only_under_the_lockstep_order() {
-    use metal2vulkan::device::{Device, DeviceDescription, DevicePolicy};
+fn the_cells_kernels_observe_no_threadgroup_partition() {
+    use metal2vulkan::device::{Device, DeviceDescription};
     use metal2vulkan::library::Library;
     use metal2vulkan::pipeline::{FunctionDescriptor, LoweringInputs, StageEntries};
     let air = match crate::authored::library_air() {
@@ -1423,9 +1420,7 @@ fn the_cells_kernels_observe_their_partition_only_under_the_lockstep_order() {
     };
     let json = include_str!("../../metal2vulkan-validation/profiles/lavapipe.json");
     let description = DeviceDescription::from_khronos_json(json, None).unwrap();
-    let resident =
-        Device::from_queries(description.clone(), DevicePolicy::RESIDENT_TABLES).unwrap();
-    let identity = Device::from_queries(description, DevicePolicy::default()).unwrap();
+    let identity = Device::from_queries(description).unwrap();
     let library = Library::from_air(&air).unwrap();
     let budget = metal2vulkan::Budget::standard();
     let mut partial = LoweringInputs::new();
@@ -1437,7 +1432,6 @@ fn the_cells_kernels_observe_their_partition_only_under_the_lockstep_order() {
             (device.kernel_observes_partition(&function, inputs, &budget, &entries))
                 .unwrap_or_else(|why| panic!("{name}: {why}"))
         };
-        assert!(observes(&resident, &partial), "{name}: the partial variant");
         let own = (identity.compile_function(&function, &LoweringInputs::new(), &budget))
             .unwrap_or_else(|why| panic!("{name}: {why}"));
         assert!(

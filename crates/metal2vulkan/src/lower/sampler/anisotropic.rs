@@ -108,8 +108,7 @@
 //! **The variant**. A runtime slot's emulation, at every sample it reaches, made a guest's
 //! fragment function of 337 such samples twice its size (2.35M words from 1.18M, the emulation
 //! written at each site), whatever samplers its draws bind, and every making of its pipeline hands
-//! the driver the whole module. Such a sample states
-//! `RuntimeFact::AnisotropicSampler` for its slot and takes the emulation only under the variant
+//! the driver the whole module. Such a sample takes the emulation only under the variant
 //! naming the slot (`LoweringInputs::anisotropic_samplers`), which the binder asks for wherever
 //! the bound sampler's word states anisotropy; elsewhere it is the plain sample, which is
 //! Metal's for every word the function is then bound with. Under the variant the sample is the
@@ -118,10 +117,9 @@
 
 use crate::air::abi::{Coordinates, MipFilter};
 use crate::air::intrinsics::{ImageDim, ImageShape};
-use crate::budget::Meter;
 use crate::error::Error;
 use crate::lower::emit::EmitCx;
-use crate::lower::select::{NoteOn, NoteTest, SelectCx};
+use crate::lower::select::SelectCx;
 use crate::lower::texture::ImageRef;
 use crate::metal::sampler::{device_anisotropy_by_filters, SamplerUse, SamplerWord};
 use crate::pipeline::artifact::PrecisionNote;
@@ -256,17 +254,15 @@ const MINIFIED_NEAREST: f32 = 0.25;
 /// device whose own sampler answers the sample, anisotropy included, takes neither: one with
 /// `samplerAnisotropy`.
 /// `integer`: the texel class is an integer one (never filtered); `observed`: the function
-/// reads the sample's residency; `other_class`: the slot's variant binds a texture of another
-/// class (`LoweringInputs::cross_class`); `swizzled`: the slot swizzles its converted texels
+/// reads the sample's residency; `swizzled`: the slot swizzles its converted texels
 /// (`LoweringInputs::swizzled_storage`). `use_` is the sample's binding's use of its sampler,
 /// which with the sampler decides the device's sampler.
 pub(super) fn select(
     cx: &mut SelectCx<'_>,
     op: &SampleOp,
     (sampler, image, shape): (Option<SamplerRef>, ImageRef, ImageShape),
-    (integer, observed, other_class, swizzled): (bool, bool, bool, bool),
+    (integer, observed, swizzled): (bool, bool, bool),
     use_: SamplerUse,
-    m: &mut Meter,
 ) -> Result<Option<Anisotropic>, Error> {
     // Without `samplerAnisotropy` every Vulkan sampler is isotropic
     // (`metal::sampler::device_anisotropy`): the emulation goes where it reaches an anisotropic
@@ -319,7 +315,6 @@ pub(super) fn select(
         && !shape.ms
         && !shape.depth
         && !observed
-        && !other_class
         && !swizzled
         && matches!(image, ImageRef::Slot(_));
     let note = match reached {
@@ -331,34 +326,18 @@ pub(super) fn select(
             cx.precision.insert(note);
         }
         Degree::Slot(n) => {
-            // A reached sample states its slot's fact, and takes the emulation only under the
-            // variant naming the slot, which the binder asks for wherever the bound word states
-            // anisotropy. Elsewhere it is the plain sample, with no emulation in the module:
-            // Metal's sample wherever the word states no anisotropy, the only words a function
-            // compiled without the slot is bound with there.
-            // Under the identity domains no binder chooses the variant.
-            if reached && crate::lower::access::identity(cx.profile) {
+            // A reached sample would take the emulation only under a variant naming the slot,
+            // which no binder of the identity domains chooses.
+            if reached {
                 return Err(crate::error::Unsupported::identity(
                     crate::error::IdentityCause::SamplerState,
                 )
                 .into());
             }
-            if reached {
-                let slot = super::select::sampler_slot(cx.stage, n);
-                cx.facts
-                    .insert(crate::pipeline::facts::RuntimeFact::AnisotropicSampler { slot });
-                if !cx.inputs.anisotropic_samplers.contains(&slot) {
-                    return Ok(None);
-                }
-            }
             if let Some(s) = cx.families.sampler.slots.get_mut(&n) {
-                match reached {
-                    true => s.emulated = true,
-                    false => s.anisotropy = true,
-                }
+                s.anisotropy = true;
             }
-            let anisotropic = NoteTest::differ(NoteOn::Sampler(n), SamplerWord::ANISOTROPIC, 0);
-            cx.note_when(note, vec![[anisotropic].into()], m)?;
+            cx.precision.insert(note);
         }
     }
     let images = &cx.profile.fields().images;
@@ -368,6 +347,12 @@ pub(super) fn select(
         device,
         offset_operand: images.dynamic_sample_offset && images.gather_extended,
     }))
+}
+
+/// The image facts of combined binding `key`, which no module declares: every sampling reads the
+/// set-1 arrays (`sampler::IdentitySampling`), so an emulation that needs the binding fails.
+fn combined_image(cx: &mut EmitCx<'_>, key: super::BindingKey) -> BResult<super::CombinedImage> {
+    Err(cx.fail(format!("combined binding {key:?} is not declared")))
 }
 
 /// Sample `s` through Metal's anisotropic filter (the module docs), in its result's form: for a
@@ -392,9 +377,7 @@ pub(super) fn sample(
     let Source::Combined(key) = s.source else {
         return Err(cx.fail("an anisotropic emulation of a heap element"));
     };
-    let Some(&(_, image)) = cx.decl.families.sampler.combined.get(&key) else {
-        return Err(cx.fail(format!("combined binding {key:?} is not declared")));
-    };
+    let image = combined_image(cx, key)?;
     let coord = super::emit::plane_coord(cx, fb, s)?;
     // A cube's direction with its ties broken as Metal breaks them, whose face Metal reads.
     let coord = match s.cube {

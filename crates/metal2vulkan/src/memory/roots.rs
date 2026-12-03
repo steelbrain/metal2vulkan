@@ -1,4 +1,4 @@
-//! Dynamic roots: the root table, the resident-set search, and which roots are wide.
+//! Dynamic roots: which roots are wide, and the root table's entries.
 //!
 //! **Wide roots.** A buffer pointer whose root set contains `Dynamic` (a pointer loaded from
 //! memory or made from an integer) is a *wide* fat pointer `(root, at, host, size: u64)`, `at`
@@ -13,36 +13,8 @@
 //! reached by wide pointers, through the root table (`BufferForm::Psb`).
 //!
 //! **The root table** is read at the device address in `PushField::RootTableAddress`: 32-byte
-//! entries `{host, guest, size, bind_offset}: u64`. Entry 0 is the null root (all fields 0:
-//! `guest = 0` makes a miss round-trip through a later `ptrtoint`, `size = 0` puts every access
-//! through it out of bounds). Entry 1 is the write-only sink (`host` its device address). Entry
-//! `2 + n` is `[[buffer(n)]]`. The **resident set** (the bound arguments and the resources the
-//! encoder makes resident, `useResource:`, overlaps coalesced into the outermost range) is the
-//! entries `R0 ..
-//! R0 + N`, sorted by `guest` and disjoint but for indirect command buffers' records, which may
-//! overlap (each found only at its start, `lower::access::dynamic::search_start`), each with
-//! `bind_offset = 0`. The consumer states `R0` and
-//! `N` in the sink entry's otherwise unread `guest` and `size` fields ([`RESIDENT_FIRST`],
-//! [`RESIDENT_COUNT`]); `N` is any count. `R0` counts entries from the table's address modulo 2⁶⁴, so
-//! the set may lie apart from the table, below it too (a consumer's set shared by many tables).
-//!
-//! **The search** ([`define_resolve`]) turns a guest address `i` into a wide pointer: a binary search for
-//! the last resident entry whose `guest ≤ i`, whose step halves the candidates whatever its
-//! compare gives (one entry load and a select, no branch on the address), so its trip count
-//! follows `N` alone and every invocation that searches one table takes the same branches. A set
-//! of `2^32` entries or more is first narrowed in 64-bit steps to fewer (no smaller set enters
-//! that loop); a loop of two steps an iteration then counts the candidates in 32 bits, ⌈⌈log₂ N⌉ /
-//! 2⌉ times. Then `i − guest ≤ size` (a one-past-the-end pointer stays in its allocation). A hit
-//! is `(root, i − guest)`, with the entry's `host` and `size` for a wide pointer
-//! ([`resolve_wide`]); a miss, or an empty set, is `(0, i)` (`(0, i, 0, 0)`). A module with
-//! more than one search defines it once ([`define_resolve`]), as it does the handle-table search,
-//! and every search is a call of it; a single search is emitted in place. It reads the set as an
-//! array of typed entries from its first, `table + 32·R0` in 64-bit wrapping arithmetic, one access
-//! chain per field at an index in `0 .. N`, inside the set whatever `R0` is: an index below an
-//! array's start is outside it, where SPIR-V gives no address, so a set below the table is reached
-//! by the integer arithmetic alone. With `N = 0` it reads the table's entry 0. The root it gives is
-//! `R0` plus the index, modulo 2⁶⁴, whose entry is at `table + 32·root` as every root entry is
-//! ([`entry_field`]): the entry the search read the wide pointer's `host` and `size` from.
+//! entries `{host, guest, size, bind_offset}: u64` ([`ENTRY_BYTES`], [`GUEST`], [`BIND_OFFSET`]),
+//! entry `2 + n` being `[[buffer(n)]]` ([`entry_field`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -50,32 +22,17 @@ use super::provenance::{map_entry_bytes, Root};
 use super::union_find::UnionFind;
 use crate::budget::Meter;
 use crate::error::{Error, InternalError, InternalKind};
-use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
-use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
+use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
-use crate::spirv::ids::{FuncId, TypeId, Value};
-use crate::spirv::ir::{
-    natural_layout, BinOp, ConstBits, Constant, ConvOp, LayoutRule, MemAccess, Type,
-};
+use crate::spirv::ids::{TypeId, Value};
+use crate::spirv::ir::{BinOp, ConstBits, Constant, MemAccess, Type};
 
 /// Bytes of one root-table entry.
 pub const ENTRY_BYTES: u64 = 32;
-/// The null root.
-pub const NULL_ROOT: u64 = 0;
-/// The sink's root.
-pub const SINK_ROOT: u64 = 1;
-/// Byte offset of an entry's `host` field (the allocation's device address).
-pub const HOST: u64 = 0;
 /// Byte offset of an entry's `guest` field (the allocation's Metal address).
 pub const GUEST: u64 = 8;
-/// Byte offset of an entry's `size` field (the padded allocation size).
-pub const SIZE: u64 = 16;
 /// Byte offset of an entry's `bind_offset` field (parameter slots only; 0 in the resident set).
 pub const BIND_OFFSET: u64 = 24;
-/// The field of the sink entry that holds the resident set's first root `R0`.
-pub const RESIDENT_FIRST: u64 = GUEST;
-/// The field of the sink entry that holds the resident set's entry count `N`.
-pub const RESIDENT_COUNT: u64 = SIZE;
 /// The wide roots (the module docs' rule): every root of a component, over the given buffer
 /// pointer root sets, that holds `Dynamic`.
 ///
@@ -199,233 +156,6 @@ pub fn entry_field(
             ..MemAccess::default()
         },
     )
-}
-
-/// Define the module's resident-set search: a function `fn(table: u64, guest: u64) -> wide`
-/// (`wide` a `u64vec4`), the wide pointer `(root, at, host, size)` of `guest` through the root
-/// table at `table` ([`resolve_wide`]). Every search of the module calls it, so its words are paid
-/// once.
-pub fn define_resolve(mb: &mut ModuleBuilder, wide: TypeId) -> BResult<FuncId> {
-    let u64_ = mb.ty(Type::Int {
-        width: 64,
-        signed: false,
-    })?;
-    let mut fb = mb.function(wide)?;
-    let table = fb.param(u64_)?;
-    let guest = fb.param(u64_)?;
-    let r = resolve_wide(&mut fb, table, guest)?;
-    let fat = fb.composite_construct(wide, &r)?;
-    fb.ret(Some(fat))?;
-    fb.finish()
-}
-
-/// The root table at `table` as a pointer to an array of its 32-byte entries.
-fn entries(fb: &mut FunctionBuilder<'_>, table: Value) -> BResult<Value> {
-    let u64_ = u64_ty(fb)?;
-    let fields = [u64_; (ENTRY_BYTES / 8) as usize];
-    let layout = natural_layout(fb.module().types(), LayoutRule::Std430, false, &fields)?;
-    let entry = fb.module().ty(Type::Struct {
-        members: fields.into(),
-        layout: Some(layout),
-    })?;
-    let array = fb.module().ty(Type::RuntimeArray {
-        elem: entry,
-        stride: Some(ENTRY_BYTES as u32),
-    })?;
-    fb.device_place(table, array)
-}
-
-/// The `u64` field at byte `field` of entry `root` (a `u32` or `u64`) of [`entries`] `e`.
-fn field_of(fb: &mut FunctionBuilder<'_>, e: Value, root: Value, field: u64) -> BResult<Value> {
-    let member = fb.u32_const((field / 8) as u32)?;
-    let member = fb.module().const_value(member)?;
-    let p = fb.access_chain(e, &[root, member])?;
-    fb.load(
-        p,
-        MemAccess {
-            aligned: Some(8),
-            ..MemAccess::default()
-        },
-    )
-}
-
-/// The wide pointer `[root, at, host, size]` (four `u64`s) of guest address `guest` (a `u64`)
-/// through the resident set of the root table at `table` ([`define_resolve`]): a hit's `at` is `i −
-/// guest` (a resident entry's `bind_offset` is 0) and `host` and `size` its entry's, read here
-/// once; a miss is `[0, i, 0, 0]`, the null root's fields.
-pub fn resolve_wide(
-    fb: &mut FunctionBuilder<'_>,
-    table: Value,
-    guest: Value,
-) -> BResult<[Value; 4]> {
-    let s = search(fb, table, guest)?;
-    let zero = k64(fb, 0)?;
-    let host = field_of(fb, s.set, s.base, HOST)?;
-    let host = fb.select(s.hit, host, zero)?;
-    let size = fb.select(s.hit, s.size, zero)?;
-    Ok([s.root, s.off, host, size])
-}
-
-/// A finished search ([`search`]).
-struct Found {
-    /// The entries the 32-bit loop searched, from the first of them.
-    set: Value,
-    /// The last candidate's index among them (a `u32`).
-    base: Value,
-    /// Its entry's `size`.
-    size: Value,
-    /// Whether it holds the address.
-    hit: Value,
-    root: Value,
-    off: Value,
-}
-
-/// The search of [`define_resolve`].
-fn search(fb: &mut FunctionBuilder<'_>, table: Value, guest: Value) -> BResult<Found> {
-    let e = entries(fb, table)?;
-    let sink = k64(fb, SINK_ROOT)?;
-    let first = field_of(fb, e, sink, RESIDENT_FIRST)?;
-    let count = field_of(fb, e, sink, RESIDENT_COUNT)?;
-    let zero = k64(fb, 0)?;
-    let valid = fb.binary(BinOp::INotEqual, count, zero)?;
-    let start = fb.select(valid, first, zero)?;
-    let stride = k64(fb, ENTRY_BYTES)?;
-    let skip = fb.binary(BinOp::IMul, start, stride)?;
-    let at = fb.binary(BinOp::IAdd, table, skip)?;
-    let set = entries(fb, at)?;
-    let (wide, left) = narrow(fb, set, guest, zero, count)?;
-    let skip = fb.binary(BinOp::IMul, wide, stride)?;
-    let at = fb.binary(BinOp::IAdd, at, skip)?;
-    let window = entries(fb, at)?;
-    let u32_ = fb.uint_ty(32)?;
-    let left = fb.convert(ConvOp::UConvert, left, u32_)?;
-    let zero32 = k32(fb, 0)?;
-    let base = bisect(fb, window, guest, zero32, left)?;
-    let g = field_of(fb, window, base, GUEST)?;
-    let size = field_of(fb, window, base, SIZE)?;
-    let rel = fb.binary(BinOp::ISub, guest, g)?;
-    let above = fb.binary(BinOp::ULessThanEqual, g, guest)?;
-    let within = fb.binary(BinOp::ULessThanEqual, rel, size)?;
-    let hit = fb.binary(BinOp::LogicalAnd, above, within)?;
-    let null = k64(fb, NULL_ROOT)?;
-    let u64_ = u64_ty(fb)?;
-    let near = fb.convert(ConvOp::UConvert, base, u64_)?;
-    let found = fb.binary(BinOp::IAdd, start, wide)?;
-    let found = fb.binary(BinOp::IAdd, found, near)?;
-    let root = fb.select(hit, found, null)?;
-    let off = fb.select(hit, rel, guest)?;
-    Ok(Found {
-        set: window,
-        base,
-        size,
-        hit,
-        root,
-        off,
-    })
-}
-
-/// One step of the search: of the `len` candidates from `base` of the set `set`, the half from
-/// the middle where its entry's Metal address is at most `guest`, else the half before it.
-/// `base` and `len` are of one width, `one` the constant 1 of it.
-fn search_step(
-    fb: &mut FunctionBuilder<'_>,
-    set: Value,
-    guest: Value,
-    (base, len): (Value, Value),
-    one: Value,
-) -> BResult<(Value, Value)> {
-    let half = fb.binary(BinOp::ShiftRightLogical, len, one)?;
-    let mid = fb.binary(BinOp::IAdd, base, half)?;
-    let g = field_of(fb, set, mid, GUEST)?;
-    let take = fb.binary(BinOp::ULessThanEqual, g, guest)?;
-    let base = fb.select(take, mid, base)?;
-    let len = fb.binary(BinOp::ISub, len, half)?;
-    Ok((base, len))
-}
-
-/// The search's narrowing of a set of `2^32` entries or more: [`search_step`] in 64 bits while
-/// `2^32` or more of the `len` candidates from `base` are left; the first candidate and their count
-/// then. No set below `2^32` entries enters it; nothing bounds a set's count below that (a `u64`
-/// in the binder's tables, in a consumer's root table, and in the runtime's set of live
-/// buffers), so a larger set is narrowed here before the 32-bit loop ([`bisect`]). The
-/// loop carries both in `Function` variables.
-fn narrow(
-    fb: &mut FunctionBuilder<'_>,
-    set: Value,
-    guest: Value,
-    base: Value,
-    len: Value,
-) -> BResult<(Value, Value)> {
-    let u64_ = u64_ty(fb)?;
-    let at = fb.local_var(u64_, None)?;
-    let at = fb.var_ptr(at)?;
-    let left = fb.local_var(u64_, None)?;
-    let left = fb.var_ptr(left)?;
-    fb.store(at, base, MemAccess::default())?;
-    fb.store(left, len, MemAccess::default())?;
-    let body: LoopFn<'_, ()> = Box::new(move |fb, ctx, lc| {
-        let len = fb.load(left, MemAccess::default())?;
-        let reach = k64(fb, 1u64 << 32)?;
-        let fits = fb.binary(BinOp::ULessThan, len, reach)?;
-        let exit: ArmFn<'_, ()> = Box::new(move |fb, _| {
-            lc.break_(fb)?;
-            Ok(ArmEnd::Exits)
-        });
-        fb.if_(ctx, fits, exit, None)?;
-        let base = fb.load(at, MemAccess::default())?;
-        let one = k64(fb, 1)?;
-        let (base, len) = search_step(fb, set, guest, (base, len), one)?;
-        fb.store(at, base, MemAccess::default())?;
-        fb.store(left, len, MemAccess::default())
-    });
-    fb.loop_(&mut (), LoopSpec::default(), body)?;
-    let base = fb.load(at, MemAccess::default())?;
-    let len = fb.load(left, MemAccess::default())?;
-    Ok((base, len))
-}
-
-/// The search's loop, in 32 bits: two [`search_step`]s an iteration while more than one of the
-/// `len` candidates from `base` (`u32`s, `len < 2^32` after [`narrow`]) is left; the last
-/// candidate. Each step keeps `len − ⌊len/2⌋` of them whatever its compare gives, so the trip
-/// count, ⌈⌈log₂ len⌉ / 2⌉, follows `len` alone; a second step of one candidate reads its entry
-/// again and keeps it. The loop carries both in `Function` variables.
-fn bisect(
-    fb: &mut FunctionBuilder<'_>,
-    set: Value,
-    guest: Value,
-    base: Value,
-    len: Value,
-) -> BResult<Value> {
-    let u32_ = fb.uint_ty(32)?;
-    let at = fb.local_var(u32_, None)?;
-    let at = fb.var_ptr(at)?;
-    let left = fb.local_var(u32_, None)?;
-    let left = fb.var_ptr(left)?;
-    fb.store(at, base, MemAccess::default())?;
-    fb.store(left, len, MemAccess::default())?;
-    let body: LoopFn<'_, ()> = Box::new(move |fb, ctx, lc| {
-        let len = fb.load(left, MemAccess::default())?;
-        let one = k32(fb, 1)?;
-        let found = fb.binary(BinOp::ULessThanEqual, len, one)?;
-        let exit: ArmFn<'_, ()> = Box::new(move |fb, _| {
-            lc.break_(fb)?;
-            Ok(ArmEnd::Exits)
-        });
-        fb.if_(ctx, found, exit, None)?;
-        let base = fb.load(at, MemAccess::default())?;
-        let step = search_step(fb, set, guest, (base, len), one)?;
-        let (base, len) = search_step(fb, set, guest, step, one)?;
-        fb.store(at, base, MemAccess::default())?;
-        fb.store(left, len, MemAccess::default())
-    });
-    fb.loop_(&mut (), LoopSpec::default(), body)?;
-    fb.load(at, MemAccess::default())
-}
-
-/// A `u32` constant.
-fn k32(fb: &mut FunctionBuilder<'_>, v: u32) -> BResult<Value> {
-    let c = fb.u32_const(v)?;
-    fb.module().const_value(c)
 }
 
 #[cfg(test)]

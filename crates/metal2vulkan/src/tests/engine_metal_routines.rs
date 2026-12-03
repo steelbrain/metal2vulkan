@@ -13,7 +13,7 @@
 //! bits (zero-extended), the exponent, and `ilogb` (mode 0 in the scalar kernels, 3 in the vector
 //! ones). `llvm-as` assembles the module; without it the tests skip visibly.
 
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, link_and_validate, llvm_assemble, profile, typed_module, AssembleError, Scratch,
@@ -401,6 +401,7 @@ fn interpret(bc: &[u8], k: &Kernel, p: &DeviceProfile, what: &str) -> Vec<u32> {
         push: vec![0; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
         spec: Default::default(),
     };
+    let res = super::identity_harness::bind(&m, res, &Default::default());
     let out =
         run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{what}: interpreter: {e}"));
     out.buffers[1]
@@ -427,7 +428,7 @@ fn frexp_and_ilogb_answer_as_metals_routines() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for k in &KERNELS {
             let what = format!("{} on {stem}", k.name);
             let a = compile(&bc, k.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));

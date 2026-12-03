@@ -104,7 +104,7 @@ values *
 enum Decoration
 values SpecId Block ColMajor ArrayStride MatrixStride BuiltIn NoPerspective Flat Patch Centroid
 values Sample Invariant Aliased Volatile Coherent NonWritable Location Component Index Binding
-values DescriptorSet Offset NoContraction InputAttachmentIndex PerPrimitiveEXT NonUniform
+values DescriptorSet Offset NoContraction PerPrimitiveEXT NonUniform
 values AliasedPointer
 test-values FPFastMathMode
 

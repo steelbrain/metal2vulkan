@@ -16,8 +16,8 @@
 //!    they link, each a [`RowSource`]: its bitcode, or AIR text (a public row that retains none, a
 //!    generated companion) the child assembles with `llvm-as` under its own deadline; the
 //!    [`PipelineRequest`] (kind, entries, function constants, linked functions); and the device's
-//!    `DeviceDescription` and `DevicePolicy` ([`WorkerDevice`]), from which the child rebuilds the
-//!    parent's `Device`. The parent writes it to the file that becomes the child's stdin.
+//!    `DeviceDescription` ([`WorkerDevice`]), from which the child rebuilds the parent's
+//!    `Device`. The parent writes it to the file that becomes the child's stdin.
 //! 2. The child ([`serve_if_requested`]) refuses to serve without the counting allocator, sets its
 //!    500-MiB budget, and compiles through the public API ([`compile_pipeline`]:
 //!    `Device::compile_compute_pipeline` or `Device::compile_render_pipeline`) under a `Budget`
@@ -56,7 +56,7 @@ use crate::hash::sha256_bytes;
 use crate::observation::TRANSLATOR_FINGERPRINT;
 use crate::ScratchDir;
 use metal2vulkan::cache::{ArtifactError, PipelineArtifact};
-use metal2vulkan::device::{Device, DeviceDescription, DevicePolicy};
+use metal2vulkan::device::{Device, DeviceDescription};
 use metal2vulkan::error::Error;
 use metal2vulkan::library::FunctionConstantValues;
 use metal2vulkan::pipeline::{ComputePipeline, RenderPipeline};
@@ -167,25 +167,20 @@ const LIB_TESTS_SERVE: &str = "serve";
 #[cfg(test)]
 const LIB_TESTS_STACK: usize = 8 << 20;
 
-/// The device a worker compiles for: the description and policy the child rebuilds it from, and
-/// the parent's `Device` built from exactly that pair, against which the artifact is decoded.
+/// The device a worker compiles for: the description the child rebuilds it from, and the parent's
+/// `Device` built from exactly that description, against which the artifact is decoded.
 #[derive(Clone, Debug)]
 pub struct WorkerDevice {
     description: DeviceDescription,
-    policy: DevicePolicy,
     device: Device,
 }
 
 impl WorkerDevice {
-    /// Derive the `Device` of `description` under `policy` (`Device::from_queries`'s refusals are its own).
-    pub fn new(
-        description: DeviceDescription,
-        policy: DevicePolicy,
-    ) -> Result<WorkerDevice, Error> {
-        let device = Device::from_queries(description.clone(), policy)?;
+    /// Derive the `Device` of `description` (`Device::from_queries`'s refusals are its own).
+    pub fn new(description: DeviceDescription) -> Result<WorkerDevice, Error> {
+        let device = Device::from_queries(description.clone())?;
         Ok(WorkerDevice {
             description,
-            policy,
             device,
         })
     }
@@ -198,11 +193,6 @@ impl WorkerDevice {
     /// The description the child rebuilds the `Device` from.
     pub fn description(&self) -> &DeviceDescription {
         &self.description
-    }
-
-    /// The policy the child rebuilds the `Device` under.
-    pub fn policy(&self) -> &DevicePolicy {
-        &self.policy
     }
 }
 
@@ -275,7 +265,6 @@ pub fn compile_render_request(
 #[derive(Debug, Serialize, Deserialize)]
 struct CompileInput<'a> {
     description: DeviceDescription,
-    policy: DevicePolicy,
     request: PipelineRequest,
     /// The source of each library the compile takes, in the request's order.
     libraries: Vec<RowSource<'a>>,
@@ -416,7 +405,6 @@ fn compile_input<'a>(
 ) -> CompileInput<'a> {
     CompileInput {
         description: device.description.clone(),
-        policy: device.policy,
         request: request.clone(),
         libraries: libraries.to_vec(),
     }
@@ -553,7 +541,7 @@ fn serve(
             }
         }
     }
-    let device = match Device::from_queries(decoded.description, decoded.policy) {
+    let device = match Device::from_queries(decoded.description) {
         Ok(device) => device,
         Err(error) => return Ok(output(not_compiled(&error), None)),
     };
@@ -623,11 +611,7 @@ mod tests {
     }
 
     fn worker_device(stem: &str) -> WorkerDevice {
-        WorkerDevice::new(
-            crate::engine::load_description(stem).unwrap(),
-            DevicePolicy::default(),
-        )
-        .unwrap()
+        WorkerDevice::new(crate::engine::load_description(stem).unwrap()).unwrap()
     }
 
     /// The worker's compile of `input` from `started`, with the artifact it wrote.

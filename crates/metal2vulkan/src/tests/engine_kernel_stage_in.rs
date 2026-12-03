@@ -17,7 +17,7 @@ use std::path::Path;
 
 use crate::budget::{Budget, SPIRV_WORDS};
 use crate::device::profile::BufferAccess;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{DescriptorError, Error, Feature, LowerFamily, Needs, RuntimeInput};
 use crate::library::{FunctionConstantValues, Library};
 use crate::metal::{AttributeFormat, IndexType, StepFunction};
@@ -27,7 +27,6 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
     engine_dir, link_and_validate, llvm_assemble, meter, AssembleError,
 };
@@ -54,7 +53,7 @@ fn device(stem: &str) -> Device {
         .join(format!("{stem}.json"));
     let text = std::fs::read_to_string(path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 /// A stage-input descriptor: `attributes` as `(index, format, offset, buffer)`, `layouts` as
@@ -108,14 +107,6 @@ fn fetch_descriptor(
         ],
         (index, 4),
     )
-}
-
-fn kslot(index: u32) -> SlotRef {
-    SlotRef {
-        stage: Stage::Kernel,
-        class: SlotClass::Buffer,
-        index,
-    }
 }
 
 fn inputs(d: &StageInputDescriptor) -> LoweringInputs {
@@ -418,18 +409,8 @@ fn every_committed_profile_validates_the_fetch() {
     cases.push(("stage_in_region_short", region));
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
-        // The `BufferRangeLimit` variant reaches the source and index buffers by device address
-        // where the profile has them.
-        let addressed = p.fields().buffer_access == BufferAccess::Addressed;
-        let variants: &[bool] = if addressed { &[false, true] } else { &[false] };
-        for ((entry, d), &psb) in cases
-            .iter()
-            .flat_map(|c| variants.iter().map(move |v| (c, v)))
-        {
-            let mut i = inputs(d);
-            if psb {
-                i.psb_slots = [1, 2, 4].into_iter().map(kslot).collect();
-            }
+        for (entry, d) in &cases {
+            let i = inputs(d);
             let consts = FunctionConstantValues::defaults();
             let a = match compile_bitcode(
                 &bc,
@@ -442,7 +423,7 @@ fn every_committed_profile_validates_the_fetch() {
             ) {
                 Ok(a) => a,
                 Err(Error::Unsupported(u)) if u.needs != Needs::NotImplemented => continue,
-                Err(e) => panic!("{stem} {entry} psb={psb} {d:?}: {e}"),
+                Err(e) => panic!("{stem} {entry} {d:?}: {e}"),
             };
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
             // The artifact lists every fetched attribute with its descriptor entries.
@@ -545,11 +526,11 @@ fn a_kernel_the_stage_in_region_reaches_is_no_replay_variant() {
 
 /// A layout of a fixed stride fetches at it whatever stride the encoder binds its buffer with, so
 /// a kernel whose layouts all have one records no `RuntimeFact::StageInStride`. A layout of
-/// `MTLBufferLayoutStrideDynamic` reads the stride its buffer is bound with: the kernel records
-/// `RuntimeFact::StageInStride` for each dynamic layout it reads, and a constant step's layout reads
-/// no stride.
+/// `MTLBufferLayoutStrideDynamic` would read the stride its buffer is bound with, an encoder value
+/// the identity domains do not take: the pipeline is their typed refusal naming the first layout
+/// read (the runtime refuses a dynamic stride when it makes the state).
 #[test]
-fn a_dynamic_layout_records_its_stride_and_a_fixed_one_none() {
+fn a_fixed_layout_records_no_stride_and_a_dynamic_one_is_refused() {
     let Some(bc) = fixture() else { return };
     let mut d = fetch_descriptor(
         (StepFunction::ThreadPositionInGridX, 1),
@@ -557,21 +538,28 @@ fn a_dynamic_layout_records_its_stride_and_a_fixed_one_none() {
         IndexType::UInt16,
     );
     let dev = device("moltenvk-m3");
-    let strides = |d: &StageInputDescriptor| -> Vec<u32> {
-        let pipe = pipeline(&dev, &bc, "stage_in_fetch", Some(d)).expect("pipeline");
-        pipe.dependencies
+    let pipe = pipeline(&dev, &bc, "stage_in_fetch", Some(&d)).expect("pipeline");
+    assert!(
+        !pipe
+            .dependencies
             .iter()
-            .filter_map(|f| match f.fact {
-                RuntimeFact::StageInStride { layout } => Some(layout),
-                _ => None,
-            })
-            .collect()
-    };
-    assert!(strides(&d).is_empty(), "fixed strides");
+            .any(|f| matches!(f.fact, RuntimeFact::StageInStride { .. })),
+        "fixed strides"
+    );
     for layout in [1, 2, 3] {
         d.layouts.get_mut(&layout).expect("layout").stride = None;
     }
-    assert_eq!(strides(&d), [1, 2], "dynamic strides");
+    match pipeline(&dev, &bc, "stage_in_fetch", Some(&d)) {
+        Err(Error::Unsupported(u)) => {
+            assert_eq!(u.feature, Feature::IdentityDomains, "dynamic strides");
+            assert_eq!(
+                u.symbol.map(|s| s.to_string()).as_deref(),
+                Some("an encoder value the function reads as StageInStride(1)"),
+                "dynamic strides"
+            );
+        }
+        other => panic!("dynamic strides: {other:?}"),
+    }
 }
 
 /// A step by thread position at any rate or through the index buffer reads the stage-in region,

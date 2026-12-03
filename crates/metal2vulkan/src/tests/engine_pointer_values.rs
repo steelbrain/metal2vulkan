@@ -1,83 +1,55 @@
 //! Pointer values end to end.
 //!
 //! - Compares of device pointers are compares of Metal addresses: two pointers into one slot by
-//!   their offsets, any other pair by `SlotGuestBase` plus displacement (a `u64`, or two words
-//!   without `shaderInt64`), so two parameters bound to one buffer compare equal, an unbound
+//!   their offsets, any other pair by `SlotGuestBase` plus displacement (a `u64`), so two
+//!   parameters bound to one buffer compare equal, an unbound
 //!   (`nil`) parameter compares equal to null, and a loaded pointer compares with a parameter by
 //!   address.
 //! - `null`, `undef`, and `poison` pointers are the null root: as a `select` side, a phi's
 //!   incoming value, a GEP base, or an access's pointer, narrow or wide.
 //! - Pointers into one constant global compare by their offsets.
-//! - On Profile F a static pointer converts to, and is stored as, its Metal address; stored
-//!   volatile, its words are volatile stores.
+//! - A static pointer converts to, and is stored as, its Metal address; stored volatile, its words
+//!   are volatile stores.
 //!
 //! Every module passes L3 on the tested profiles and runs on the CPU interpreter. `llvm-as`
 //! assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::budget::SPIRV_WORDS;
-use crate::device::profile::{BufferAccess, DeviceProfile};
-use crate::device::{Device, DeviceDescription, DevicePolicy};
-use crate::error::{Error, Feature, Needs};
+use crate::device::profile::DeviceProfile;
+use crate::error::Error;
 use crate::library::FunctionConstantValues;
 use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage, SyntheticBinding};
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, device_f, link_and_validate, llvm_assemble, meter, typed_module_with, AssembleError,
-    PROFILE_F,
+    compile, link_and_validate, llvm_assemble, meter, typed_module_with, AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule};
 
+use super::engine_word_phases::{bounds_word, slot_word};
+
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
-/// Device addresses of the interpreter's address-backed buffers.
-const TABLE: u64 = 0x0000_0010_0000_0000;
-const SINK: u64 = 0x0000_0011_0000_0000;
-const STATUS: u64 = 0x0000_0012_0000_0000;
-
-/// Host (device) and default guest (Metal) addresses of `[[buffer(i)]]`.
-const fn slot_host(i: u64) -> u64 {
-    0x0000_0020_0000_0000 + i * 0x1_0000_0000
-}
 const fn slot_guest(i: u64) -> u64 {
     0x0000_0001_0000_0000 + i * 0x1_0000
 }
 
-/// Committed profile `stem`, or [`PROFILE_F`]'s (`runtime-floor` without `bufferDeviceAddress`).
+/// Committed profile `stem`.
 fn profile(stem: &str) -> DeviceProfile {
-    if stem == PROFILE_F {
-        return device_f(DevicePolicy::RESIDENT_TABLES)
-            .expect(PROFILE_F)
-            .profile()
-            .clone();
-    }
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
-        .expect("device")
-        .profile()
-        .clone()
+    crate::pipeline::testing::profile(stem).expect(stem)
 }
 
-/// Profile A, and Profile F ([`PROFILE_F`], below the runtime's floor).
+/// A device that reaches a kernel's buffers at their addresses, and one that binds them.
 fn profiles() -> Vec<(String, DeviceProfile)> {
-    ["moltenvk-m3", "lavapipe", PROFILE_F]
+    ["moltenvk-m3", "amd-780m-hawkpoint-radv"]
         .into_iter()
         .map(|stem| (stem.to_owned(), profile(stem)))
         .collect()
-}
-
-fn addressed(p: &DeviceProfile) -> bool {
-    p.fields().buffer_access == BufferAccess::Addressed
 }
 
 fn assemble(name: &str, text: &str) -> Option<Vec<u8>> {
@@ -160,33 +132,15 @@ fn le_words(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
-/// The root table: null, the sink with the resident range, `[[buffer(i)]]` at root `2 + i`, and
-/// the resident set (every slot) sorted by guest address.
-fn root_table(slots: &[Vec<u8>]) -> Vec<u8> {
-    let first = 2 + slots.len() as u64;
-    let n = first as usize + slots.len();
-    let mut t = vec![0u8; 32 * n];
-    let mut put = |root: usize, field: usize, v: u64| {
-        let at = 32 * root + 8 * field;
-        t[at..at + 8].copy_from_slice(&v.to_le_bytes());
-    };
-    put(1, 0, SINK);
-    put(1, 1, first);
-    put(1, 2, slots.len() as u64);
-    for (i, b) in slots.iter().enumerate() {
-        for root in [2 + i, first as usize + i] {
-            put(root, 0, slot_host(i as u64));
-            put(root, 1, slot_guest(i as u64));
-            put(root, 2, b.len() as u64);
-        }
-    }
-    t
-}
+/// The zero range's address: 16 bytes of zeros that a checked load outside its slot reads.
+const ZERO: u64 = 0x7_0000_0000;
 
-/// The resources of `plan` over `slots` for `threads` invocations in one threadgroup, with each
-/// slot's `SlotGuestBase` from `guest` (the bound buffer's Metal address; 0 for a `nil` one).
-/// The buffers the run's output lists are the slots, then the root table, the sink, the status
-/// buffer, and the constant blob when the module reads one.
+/// The resources of `plan` over `slots` for `threads` invocations in one threadgroup, under the
+/// identity domains: `[[buffer(i)]]` at device address `guest(i)`, its Metal address (0 for a
+/// `nil` one, which no buffer holds; a slot whose bytes would overlap an earlier slot's, such as
+/// one bound to the same buffer, is reached only through that earlier one), its `SlotGuestBase`
+/// the word of that address and its `SlotBounds` its length. The buffers the run's output lists
+/// are the slots, then the zero range.
 fn resources(
     plan: &Plan,
     slots: &[Vec<u8>],
@@ -201,58 +155,37 @@ fn resources(
             panic!("{:?} spilled to the ArgumentTable", f.field);
         };
         let at = offset as usize;
-        match f.field {
-            PushField::RootTableAddress => push[at..at + 8].copy_from_slice(&TABLE.to_le_bytes()),
-            PushField::ExecutionStatusAddress => {
-                push[at..at + 8].copy_from_slice(&STATUS.to_le_bytes())
-            }
-            PushField::SlotBindOffset(_) | PushField::DispatchRegion => {
-                push[at..at + f.size as usize].fill(0)
-            }
+        let bytes = match f.field {
+            PushField::SlotBindOffset(_) | PushField::DispatchRegion => vec![0; f.size as usize],
             PushField::SlotGuestBase(s) => {
-                assert_eq!(f.size, 8, "a guest base is eight bytes");
-                push[at..at + 8].copy_from_slice(&guest(s.index as usize).to_le_bytes())
+                slot_word(guest(s.index as usize)).to_le_bytes().to_vec()
             }
+            PushField::SlotBounds(s) => bounds_word(slots[s.index as usize].len(), 0).to_vec(),
+            PushField::ZeroAddress => ZERO.to_le_bytes().to_vec(),
             other => panic!("unexpected push field {other:?}"),
-        }
+        };
+        push[at..at + bytes.len()].copy_from_slice(&bytes);
     }
-    let mut buffers: Vec<Buffer> = slots
-        .iter()
-        .enumerate()
-        .map(|(i, b)| Buffer {
-            slot: Some(kslot(i as u32)),
-            address: Some(slot_host(i as u64)),
-            bytes: b.clone(),
+    let mut held: Vec<(u64, u64)> = Vec::new();
+    let mut buffers: Vec<Buffer> = (slots.iter().enumerate())
+        .map(|(i, b)| {
+            let (start, end) = (guest(i), guest(i) + b.len() as u64);
+            let free = start != 0 && held.iter().all(|&(s, e)| end <= s || e <= start);
+            if free {
+                held.push((start, end));
+            }
+            Buffer {
+                slot: Some(kslot(i as u32)),
+                address: free.then_some(start),
+                bytes: b.clone(),
+            }
         })
         .collect();
     buffers.push(Buffer {
         slot: None,
-        address: Some(TABLE),
-        bytes: root_table(slots),
+        address: Some(ZERO),
+        bytes: vec![0; 16],
     });
-    buffers.push(Buffer {
-        slot: None,
-        address: Some(SINK),
-        bytes: vec![0; 64],
-    });
-    buffers.push(Buffer {
-        slot: None,
-        address: Some(STATUS),
-        bytes: vec![0; crate::bind::status::StatusWord::SeqCstFences.byte_offset() as usize + 4],
-    });
-    if let Some(b) = &plan.families.access.blob {
-        let mut bytes = b.bytes.to_vec();
-        bytes.resize(bytes.len().next_multiple_of(16), 0);
-        buffers.push(Buffer {
-            slot: Some(ResourceSlot {
-                stage: Stage::Kernel,
-                kind: ResourceKind::Synthetic(SyntheticBinding::ConstantBlob),
-                index: 0,
-            }),
-            address: None,
-            bytes,
-        });
-    }
     Resources {
         buffers,
         push,
@@ -361,7 +294,7 @@ const COMPARE_BODY: &str = "  %h = lshr i32 %t, 1
 /// their offsets (no guest base); two slots compare `SlotGuestBase` plus displacement, so two
 /// parameters bound to one buffer are equal, a `nil` (unbound, guest base 0) one is null, and the
 /// order of two bases that differ only in the high word (or whose displacement carries into it) is
-/// exact in two words as in a `u64`.
+/// exact.
 #[test]
 fn static_pointer_compares_are_metal_address_compares() {
     const N: u32 = 8;
@@ -380,12 +313,6 @@ fn static_pointer_compares_are_metal_address_compares() {
         let (plan, m) = checked(&bc, "compare", &p, &what);
         assert_eq!(uses(&plan, "access.pointer.compare_offsets"), 2, "{what}");
         assert_eq!(uses(&plan, "access.pointer.compare_addresses"), 6, "{what}");
-        let words_form = !p.fields().leaf.int64;
-        assert_eq!(
-            uses(&plan, "access.pointer.compare_addresses.words"),
-            if words_form { 6 } else { 0 },
-            "{what}"
-        );
         for (case, g1, g2) in cases {
             let slots = vec![
                 vec![0xEE; 32 * N as usize],
@@ -581,9 +508,11 @@ fn null_constants_are_the_null_root() {
 }
 
 /// A loaded (wide) pointer merges with null constants: `p = b0[0]` (`b2`'s guest address); thread
-/// `t` reads `b2[t]` through `select(t < 4, p + t, null)` and `b2[t + 8]` or 0 through a phi with a
-/// null incoming value, and compares the loaded pointer with the static parameter `b2` (which it
-/// points into) by address. Profile A only (a loaded pointer needs device addresses).
+/// `t` reads `b2[t]` through `select(t < 4, p + t, null)` and `b2[t + 8]` through a phi with a null
+/// incoming value, and compares the loaded pointer with the static parameter `b2` (which it
+/// points into) by address. Each merged pointer is dereferenced only on the lanes where it is not
+/// null, which store 0 instead: a null dereference is undefined in Metal, and a wide pointer is
+/// the address it holds, so its null would read address 0.
 #[test]
 fn wide_pointers_merge_with_null_and_compare_with_parameters() {
     const N: u32 = 8;
@@ -591,7 +520,6 @@ fn wide_pointers_merge_with_null_and_compare_with_parameters() {
   %lo = icmp ult i32 %t, 4
   %pt = getelementptr inbounds i32, ptr addrspace(1) %p, i32 %t
   %s = select i1 %lo, ptr addrspace(1) %pt, ptr addrspace(1) null
-  %sv = load i32, ptr addrspace(1) %s, align 4
   %eq = icmp eq ptr addrspace(1) %pt, %b2
   %lt = icmp ult ptr addrspace(1) %b2, %pt
   %odd = trunc i32 %t to i1
@@ -602,7 +530,18 @@ a:
   br label %m
 m:
   %ph = phi ptr addrspace(1) [ %qa, %a ], [ null, %entry ]
-  %pv = load i32, ptr addrspace(1) %ph, align 4
+  br i1 %lo, label %s_load, label %s_done
+s_load:
+  %sl = load i32, ptr addrspace(1) %s, align 4
+  br label %s_done
+s_done:
+  %sv = phi i32 [ %sl, %s_load ], [ 0, %m ]
+  br i1 %odd, label %p_load, label %p_done
+p_load:
+  %pl = load i32, ptr addrspace(1) %ph, align 4
+  br label %p_done
+p_done:
+  %pv = phi i32 [ %pl, %p_load ], [ 0, %s_done ]
   %base = shl i32 %t, 2
   %o0 = getelementptr inbounds i32, ptr addrspace(1) %b1, i32 %base
   store i32 %sv, ptr addrspace(1) %o0, align 4
@@ -621,7 +560,7 @@ m:
     let Some(bc) = assemble("wide_nulls", &kernel("wide_nulls", 3, body, "")) else {
         return;
     };
-    for (what, p) in profiles().into_iter().filter(|(_, p)| addressed(p)) {
+    for (what, p) in profiles() {
         let (plan, m) = checked(&bc, "wide_nulls", &p, &what);
         assert_eq!(uses(&plan, "access.pointer.compare_addresses"), 2, "{what}");
         let b2: Vec<u32> = (0..32).map(|i| 200 + i).collect();
@@ -716,11 +655,10 @@ const CONVERT_BODY: &str = "  %p = getelementptr inbounds i8, ptr addrspace(1) %
   store i32 %v, ptr addrspace(1) %o32, align 4
 ";
 
-/// On Profile F (no root entries) a static pointer converts to, and is stored as, its Metal address
-/// `SlotGuestBase + displacement`, computed in two words without `shaderInt64` (the guest base
-/// `0x1_FFFF_FFF8` makes the displacement carry into the high word); on Profile A the same kernel
-/// takes the wide form. Either way every result is exact. With the pointer stores volatile, each
-/// stored address's two words are volatile stores of the slot, and nothing else is.
+/// A static pointer converts to, and is stored as, its Metal address `SlotGuestBase +
+/// displacement` (the guest base `0x1_FFFF_FFF8` makes the displacement carry into the high word),
+/// and every result is exact. With the pointer stores volatile, each stored address's two words
+/// are volatile stores of the slot, and nothing else is.
 #[test]
 fn static_pointers_convert_to_their_metal_addresses() {
     let volatile = CONVERT_BODY.replace("  store ptr", "  store volatile ptr");
@@ -741,37 +679,25 @@ fn check_convert(bc: &[u8], form: &str, want_volatile: &(ByClass, ByClass)) {
     for (what, p) in profiles() {
         let what = format!("{what} {form}");
         let (plan, m) = checked(bc, "convert", &p, &what);
-        // The pointers are stored through `b0`, a descriptor view, so the stores' names carry no
-        // reach; a static-root pointer store exists only without device addresses, which would
-        // otherwise make the stored pointer wide.
-        let census = plan.census();
-        if addressed(&p) {
-            assert_eq!(uses(&plan, "access.dynamic.ptrtoint"), 3, "{what}");
-            assert_eq!(
-                census.get("access.dynamic.store_pointer").map(|e| e.0),
-                Some(2),
-                "{what}"
-            );
-        } else {
-            assert_eq!(uses(&plan, "access.pointer.ptrtoint"), 3, "{what}");
-            assert_eq!(
-                census.get("access.pointer.store_pointer").map(|e| e.0),
-                Some(2),
-                "{what}"
-            );
-        }
-        assert_eq!(&volatiles(&m), want_volatile, "{what}");
+        // The pointers are stored through `b0`, a storage view where the device binds a kernel's
+        // buffers and reached at its address elsewhere; the stores' names carry its reach.
+        assert_eq!(uses(&plan, "access.pointer.ptrtoint"), 3, "{what}");
+        // `b1 + 12` is stored in its static form; the null constant, on a device with device
+        // addresses (every device the one form compiles for), is the dynamic family's.
+        assert_eq!(uses(&plan, "access.pointer.store_pointer"), 1, "{what}");
+        assert_eq!(uses(&plan, "access.dynamic.store_pointer"), 1, "{what}");
+        let class = match p.binds_kernel_buffers() {
+            true => SB,
+            false => StorageClass::PhysicalStorageBuffer,
+        };
+        let want_volatile = (
+            want_volatile.0.clone(),
+            (want_volatile.1.iter()).map(|&(_, n)| (class, n)).collect(),
+        );
+        assert_eq!(volatiles(&m), want_volatile, "{what}");
         let b1: Vec<u32> = (0..8).map(|i| 50 + i).collect();
         let slots = vec![vec![0xEE; 40], le_words(&b1)];
-        // On Profile A the root entry of `b1` carries its guest address; the push field and the
-        // entry agree.
-        let guest = |i: usize| {
-            if i == 1 && !addressed(&p) {
-                g1
-            } else {
-                slot_guest(i as u64)
-            }
-        };
+        let guest = |i: usize| if i == 1 { g1 } else { slot_guest(i as u64) };
         let res = resources(&plan, &slots, 1, &guest);
         let a = guest(1) + 12;
         let mut want = a.to_le_bytes().to_vec();
@@ -811,34 +737,6 @@ fn volatiles(m: &TypedModule) -> (ByClass, ByClass) {
         }
     }
     (loads.into_iter().collect(), stores.into_iter().collect())
-}
-
-/// Profile F still refuses what needs device addresses: a pointer made from an integer (its
-/// dereference reads memory no descriptor binds), naming what the profile lacks.
-#[test]
-fn profile_f_refuses_a_pointer_made_from_an_integer() {
-    let body = "  %g = load i64, ptr addrspace(1) %b0, align 8
-  %p = inttoptr i64 %g to ptr addrspace(1)
-  %v = load i32, ptr addrspace(1) %p, align 4
-  store i32 %v, ptr addrspace(1) %b1, align 4
-";
-    let Some(bc) = assemble("from_int", &kernel("from_int", 2, body, "")) else {
-        return;
-    };
-    let stem = PROFILE_F;
-    let p = profile(stem);
-    let e = compile(&bc, "from_int", &p).expect_err("refused");
-    let Error::Unsupported(u) = e else {
-        panic!("{stem}: {e:?}");
-    };
-    assert_eq!(
-        (u.feature, u.needs),
-        (
-            Feature::DereferenceLoadedPointer,
-            Needs::AnyOf(vec![p.addressed_needs()])
-        ),
-        "{stem}"
-    );
 }
 
 /// The null root is a device or constant pointer's. A threadgroup or private pointer merged with
@@ -893,7 +791,7 @@ fn a_null_threadgroup_or_private_select_side_is_no_internal_error() {
         let Some(bc) = assemble(name, &kernel(name, 1, body, globals)) else {
             return;
         };
-        for stem in ["moltenvk-m3", PROFILE_F] {
+        for stem in ["moltenvk-m3", "lavapipe"] {
             match compile(&bc, name, &profile(stem)) {
                 Ok(_) | Err(Error::Unsupported(_)) => {}
                 Err(e) => panic!("{name} on {stem}: {e:?}"),

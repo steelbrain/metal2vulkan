@@ -28,9 +28,8 @@ impl TextureFacts {
     /// The facts of an image texture that can change the variant, specialization or views a slot
     /// binds it through (its view facts): the type, the pixel format, the sample count, the
     /// usage, whether it is sparse, its level count, which decides a storage slot's level views
-    /// and pushed level count, its swizzle, its address-mode map and its
-    /// [`offset_base_axes`](Self::offset_base_axes). Its array length only changes the view's
-    /// subresource range, which is every layer.
+    /// and pushed level count, its swizzle and its [`offset_base_axes`](Self::offset_base_axes).
+    /// Its array length only changes the view's subresource range, which is every layer.
     ///
     /// The level count is stated whatever the usage: plain Metal writes a texture made without
     /// `ShaderWrite` at every level, through every write form, as one made with it.
@@ -43,7 +42,6 @@ impl TextureFacts {
             mipmap_level_count: self.mipmap_level_count,
             sparse: self.sparse,
             swizzle: self.swizzle,
-            address_modes: self.address_modes,
             offset_base_axes: self.offset_base_axes(),
         }
     }
@@ -76,8 +74,6 @@ impl SamplerDescriptor {
             linear: self.min_filter == metal::SamplerMinMagFilter::Linear
                 || self.mag_filter == metal::SamplerMinMagFilter::Linear
                 || self.mip_filter == metal::SamplerMipFilter::Linear,
-            cubic: self.min_filter == metal::SamplerMinMagFilter::Cubic
-                || self.mag_filter == metal::SamplerMinMagFilter::Cubic,
         }
     }
 }
@@ -105,11 +101,6 @@ pub struct TextureFacts {
     /// an opaque-black border the device replaces is checked against it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub swizzle: metal::TextureSwizzleChannels,
-    /// The texture's address-mode map (`metal::sampler::AddressModeMap`, the runtime's
-    /// extension): a slot a constexpr sampler samples takes it through the pipeline variant
-    /// (`VariantKey::address_maps`) where it is not the identity.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub address_modes: metal::sampler::AddressModeMap,
     /// The level of the texture whose levels a view presents at which the view's first level
     /// lies (`MTLTexture.parentRelativeLevel`): 0 for a texture that is not a view, and for a
     /// view that starts at its parent's base level.
@@ -137,7 +128,6 @@ impl TextureFacts {
             mipmap_level_count: 1,
             sparse: false,
             swizzle: metal::TextureSwizzleChannels::DEFAULT,
-            address_modes: metal::sampler::AddressModeMap::IDENTITY,
             parent_relative_level: 0,
             parent_base_size: [0; 3],
         }
@@ -280,11 +270,6 @@ pub enum TextureShape {
         /// against it.
         #[cfg_attr(feature = "serde", serde(default))]
         swizzle: metal::TextureSwizzleChannels,
-        /// The texture's address-mode map ([`TextureFacts::address_modes`]): a slot a constexpr
-        /// sampler samples compiles under it where it is not the identity
-        /// (`VariantKey::address_maps`).
-        #[cfg_attr(feature = "serde", serde(default))]
-        address_modes: metal::sampler::AddressModeMap,
         /// The plane axes on which the base-level size Metal's texel-offset rule reads, a view's
         /// parent's, is not a power of two where the texture's own is
         /// ([`TextureFacts::offset_base_axes`]): a slot whose function places an offset by that
@@ -325,9 +310,4 @@ pub struct SamplerShape {
     /// (`metal::sampler::vk_filtering`), which the binder checks where the sampler meets textures
     /// through separate descriptors.
     pub linear: bool,
-    /// The min or the mag filter is `Cubic`: Metal samples through the sampler with its bicubic
-    /// filter whatever the level, which a function emulates under its pipeline variant's
-    /// cubic samplers (`VariantKey::cubic_samplers`).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub cubic: bool,
 }

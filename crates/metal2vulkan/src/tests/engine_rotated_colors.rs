@@ -21,7 +21,7 @@
 
 use crate::budget::Budget;
 use crate::device::requirements::{VkFeature, VkLimit};
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{Attachment, Capability, Error, Feature, Needs};
 use crate::library::Library;
 use crate::metal::{BlendFactor, BlendOperation, ColorWriteMask, PixelFormat, VertexFormat};
@@ -51,8 +51,7 @@ fn devices() -> Vec<(String, Device)> {
             .unwrap_or_default();
         let text = std::fs::read_to_string(&path).expect("read profile");
         let desc = DeviceDescription::from_khronos_json(&text, None).expect("profile parses");
-        let dev =
-            Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device derives");
+        let dev = Device::from_queries(desc).expect("device derives");
         out.push((stem, dev));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));

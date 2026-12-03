@@ -17,7 +17,7 @@
 //! each pair records the same precision notes. `llvm-as` assembles the fixtures; without it the
 //! tests skip visibly.
 
-use crate::device::{Device, DevicePolicy};
+use crate::device::Device;
 use crate::library::{FunctionConstantValue, FunctionConstantValues, Library};
 use crate::metal::DataType;
 use crate::metal::PixelFormat;
@@ -42,7 +42,7 @@ fn fixture(stem: &str) -> Option<Vec<u8>> {
 
 fn device() -> Device {
     let description = description("nvidia-rtx5080-laptop").expect("committed description");
-    Device::from_queries(description, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(description).expect("device")
 }
 
 /// A function constant's value: `ty` with `lanes` as its little-endian lanes of `width` bytes.

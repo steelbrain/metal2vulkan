@@ -3,7 +3,7 @@
 //! (the device's `Pow`, which the interpreter does not model) checked in the module and against
 //! Metal's tables.
 
-use super::{decode, encode, tile_value};
+use super::{decode, encode};
 use crate::lower::arith::{FloatFmt, Form, Held};
 use crate::lower::stage_io::extended_color::bfloat_output;
 use crate::metal::format::extended_srgb::{SRGB_DECODE_STEPS, SRGB_ENCODE_FIRST};
@@ -30,8 +30,6 @@ enum Op {
     DecodeHalf,
     /// The encode of a `vec4` of `f32` bits.
     Encode,
-    /// The tile value of a raw texel.
-    Tile,
     /// A render pass's store of a fragment function's output (`vec4` of `f32` bits, of the
     /// format, `half` values held as `f32`) to a bfloat attachment of a pipeline at
     /// `textureWriteRoundingMode` `NearestEven` where the flag is set
@@ -115,10 +113,6 @@ fn kernel(form: ExtendedRange, op: Op) -> BResult<TypedModule> {
         }
         Op::DecodeHalf => {
             let v = decode(&mut f, form, x, true)?;
-            f.convert(ConvOp::Bitcast, v, uvec4)?
-        }
-        Op::Tile => {
-            let v = tile_value(&mut f, form, x)?;
             f.convert(ConvOp::Bitcast, v, uvec4)?
         }
         Op::Output(nearest_even, fmt) => {
@@ -401,9 +395,6 @@ fn srgb_forms_take_the_transfer_by_the_devices_pow() {
         if form != ExtendedRange::Rg10X12Srgb {
             ops.extend([Op::Decode, Op::DecodeHalf]);
         }
-        if form.srgb() {
-            ops.push(Op::Tile);
-        }
         for op in ops {
             let words = module_words(kernel(form, op).expect("kernel"));
             assert_eq!(pow_and_table(&words), (true, false), "{form:?}");
@@ -487,51 +478,6 @@ fn to_half(x: f64, away: bool) -> f32 {
 /// The `half` value of bits `h`, as an `f32` (a NaN quiet).
 fn half(h: u16) -> f32 {
     crate::float16::f16_bits_to_f32(h)
-}
-
-/// The tile value of a texel of linear `form` whose codes are `rgba` (a two-plane form's alpha its
-/// byte), as the module docs of `tile_value` state the rule: a code above 1022 as 1022, each lane
-/// the device's value narrowed to `half`, nearest even. The `_sRGB` forms' are the device's
-/// (the interpreter models no `Pow`).
-pub(crate) fn tile_model(form: ExtendedRange, rgba: [u32; 4]) -> [f32; 4] {
-    assert!(
-        !form.srgb() && !form.padded() && !form.bfloat(),
-        "{form:?}: not a linear form"
-    );
-    let color = |c: u32| color_value(c.min(1022));
-    [
-        color(rgba[0]),
-        color(rgba[1]),
-        color(rgba[2]),
-        alpha_value(form, rgba[3]),
-    ]
-    .map(|v| to_half(f64::from(v), false))
-}
-
-/// Every code of every channel of the linear forms reads its tile value, whatever the bits Metal
-/// does not read hold: a code above 1022 as 1022, each lane narrowed to `half`. The ends are the
-/// blend's source range.
-#[test]
-fn every_code_reads_its_tile_value() {
-    for form in LINEAR {
-        let alpha = |c: u32| match form {
-            ExtendedRange::Planes { .. } => c % 256,
-            _ => c,
-        };
-        let codes = |c: u32| [c, 1023 - c, (c * 7) % 1024, alpha(c)];
-        let lanes: Vec<[u32; 4]> = (0..1024u32).map(|c| raw(form, codes(c), c * 13)).collect();
-        let got = run(form, Op::Tile, &lanes);
-        for (c, g) in (0..1024u32).zip(&got) {
-            let want = tile_model(form, codes(c));
-            assert_eq!(*g, want.map(f32::to_bits), "{form:?} code {c}");
-        }
-        // Codes 0, 1022 and 1023: the linear values of codes 0 and 1022, `-384 / 510` and
-        // `638 / 510`, rounded to `half`, nearest even.
-        let (lo, hi) = (-1542.0 / 2048.0, 1281.0 / 1024.0);
-        assert_eq!(f32::from_bits(got[0][0]), lo, "{form:?}");
-        assert_eq!(f32::from_bits(got[0][1]), hi, "{form:?}");
-        assert_eq!(f32::from_bits(got[1][1]), hi, "{form:?}");
-    }
 }
 
 /// A padded 10-bit form reads every 16-bit word as `float(c)` of the code `c` in its top 10 bits

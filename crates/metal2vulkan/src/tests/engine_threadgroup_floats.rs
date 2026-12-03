@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
-use crate::device::{Device, DevicePolicy};
+use crate::device::Device;
 use crate::lower::select::Plan;
 use crate::memory::arena::TgWords;
 use crate::pipeline::interface::PushLoc;
@@ -46,7 +46,7 @@ const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16
 /// `stem` through `Device::from_queries`.
 fn queried_device(stem: &str) -> Device {
     let desc = description(stem).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 fn queried(stem: &str) -> DeviceProfile {
@@ -278,25 +278,30 @@ fn resources_of(plan: &Plan, spec: &[(SpecKey, u64)], out_words: usize) -> Resou
     let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
     for f in &plan.push.fields {
         assert!(
-            matches!(
-                (f.field, f.loc),
-                (
-                    PushField::SlotBindOffset(_) | PushField::DispatchRegion,
-                    PushLoc::Push { .. }
-                )
-            ),
+            super::identity_harness::fills(f.field)
+                || matches!(
+                    (f.field, f.loc),
+                    (
+                        PushField::SlotBindOffset(_) | PushField::DispatchRegion,
+                        PushLoc::Push { .. }
+                    )
+                ),
             "unexpected push field {f:?}"
         );
     }
-    Resources {
-        buffers: vec![Buffer {
-            slot: Some(out_slot()),
-            address: None,
-            bytes: vec![0; out_words * 4],
-        }],
-        push,
-        spec: s,
-    }
+    super::identity_harness::bind_plan(
+        plan,
+        Resources {
+            buffers: vec![Buffer {
+                slot: Some(out_slot()),
+                address: None,
+                bytes: vec![0; out_words * 4],
+            }],
+            push,
+            spec: s,
+        },
+        &BTreeMap::new(),
+    )
 }
 
 /// The output words, in both scheduling orders (which must agree).

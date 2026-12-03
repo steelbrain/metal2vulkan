@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use metal2vulkan::cache::PipelineArtifact;
-use metal2vulkan::device::{Device, DeviceDescription, DevicePolicy};
+use metal2vulkan::device::{Device, DeviceDescription};
 use metal2vulkan::error::{Error, Needs, RuntimeInput};
 use metal2vulkan::library::{
     CompiledFunction, FunctionConstantValue, FunctionConstantValues, Library,
@@ -69,12 +69,11 @@ fn profile_json(stem: &str) -> Result<String> {
     )))?)
 }
 
-/// The device a runtime compiles for on committed profile `stem`: the default policy, the
-/// identity domains.
+/// The device a runtime compiles for on committed profile `stem`.
 fn runtime_device(stem: &str) -> Result<Device> {
     let json = profile_json(stem)?;
     let description = DeviceDescription::from_khronos_json(&json, None)?;
-    let device = Device::from_queries(description, DevicePolicy::default())?;
+    let device = Device::from_queries(description)?;
     Ok(device)
 }
 

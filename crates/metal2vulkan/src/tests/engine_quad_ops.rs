@@ -30,7 +30,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use crate::device::subgroup::Tier;
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::lower::arith::legal::f64_to_f16;
 use crate::lower::select::Plan;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
@@ -302,6 +302,7 @@ fn run_buffers(
         push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
         spec,
     };
+    let res = super::identity_harness::bind(m, res, &Default::default());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -470,7 +471,7 @@ fn reductions_in_metal_s_order(
 
 #[test]
 fn quad_operations_run_direct_at_32_lanes() {
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     run_kernels(
         &p,
         &LoweringInputs::new(),
@@ -503,7 +504,7 @@ fn quad_operations_run_direct_at_the_size_the_device_gives() {
         ("lavapipe", &[W8][..]),
         ("intel-irisxe-rplp-anv", &[W8, W16, W32][..]),
     ] {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let varying = run_kernels(&p, &LoweringInputs::new(), Tier::Direct, widths);
         println!(
             "{stem}: {varying} of {} kernels at the size the device gives",
@@ -517,7 +518,7 @@ fn quad_operations_run_direct_at_the_size_the_device_gives() {
 /// variant: the quads are emulated through workgroup memory.
 #[test]
 fn quad_operations_run_emulated_at_every_width() {
-    let p = profile("lavapipe", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("lavapipe").expect("profile");
     let mut inputs = LoweringInputs::new();
     inputs.emulated_simdgroups = true;
     run_kernels(

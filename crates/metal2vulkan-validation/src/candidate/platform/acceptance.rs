@@ -18,11 +18,10 @@ use ash::vk;
 use metal2vulkan::device::Requirements;
 use metal2vulkan::pipeline::{PipelineLayout, RenderPipeline, StageModule};
 
-/// The descriptor-set layouts (with their immutable samplers) and the pipeline layout of one
+/// The descriptor-set layouts and the pipeline layout of one
 /// binder `PipelineLayout`, destroyed on every exit path.
 pub(super) struct LayoutObjects<'a> {
     device: &'a ash::Device,
-    samplers: Vec<vk::Sampler>,
     pub(super) set_layouts: Vec<vk::DescriptorSetLayout>,
     pub(super) pipeline_layout: vk::PipelineLayout,
 }
@@ -37,9 +36,6 @@ impl Drop for LayoutObjects<'_> {
                 .destroy_pipeline_layout(self.pipeline_layout, None);
             for layout in &self.set_layouts {
                 self.device.destroy_descriptor_set_layout(*layout, None);
-            }
-            for sampler in &self.samplers {
-                self.device.destroy_sampler(*sampler, None);
             }
         }
     }
@@ -105,11 +101,8 @@ pub fn opened_worker_device(
             .clone()
             .map_err(ExecutorError::Failed)
             .and_then(|description| {
-                crate::worker::compile::WorkerDevice::new(
-                    description,
-                    metal2vulkan::device::DevicePolicy::default(),
-                )
-                .map_err(|error| crate::candidate::engine::product_refusal(&error))
+                crate::worker::compile::WorkerDevice::new(description)
+                    .map_err(|error| crate::candidate::engine::product_refusal(&error))
             }))
     })
     .map_err(ExecutorError::Failed)?
@@ -251,7 +244,7 @@ pub(super) enum LayoutError {
 }
 
 impl<'a> LayoutObjects<'a> {
-    /// The descriptor-set layouts (with immutable samplers and binding flags) and the pipeline
+    /// The descriptor-set layouts (with their binding flags) and the pipeline
     /// layout of `layout`.
     pub(super) fn create(
         device: &'a ash::Device,
@@ -271,7 +264,6 @@ impl<'a> LayoutObjects<'a> {
         }
         let mut objects = LayoutObjects {
             device,
-            samplers: Vec::new(),
             set_layouts: Vec::new(),
             pipeline_layout: vk::PipelineLayout::null(),
         };
@@ -284,40 +276,15 @@ impl<'a> LayoutObjects<'a> {
 /// the driver refusing an object.
 fn create_layouts(objects: &mut LayoutObjects<'_>, layout: &PipelineLayout) -> Result<(), String> {
     for set in &layout.sets {
-        let mut immutable: Vec<Vec<vk::Sampler>> = Vec::with_capacity(set.bindings.len());
-        for binding in &set.bindings {
-            let mut samplers = Vec::new();
-            if let Some(desc) = &binding.immutable_sampler {
-                let mut reduction = vk::SamplerReductionModeCreateInfo::default();
-                let mut border = vk::SamplerBorderColorComponentMappingCreateInfoEXT::default();
-                let info = metal2vulkan::ash_interop::sampler_create_info(
-                    desc,
-                    &mut reduction,
-                    &mut border,
-                );
-                // SAFETY: `info` and its chain are live for the call.
-                let sampler = unsafe { objects.device.create_sampler(&info, None) }
-                    .map_err(|error| format!("create immutable sampler: {error}"))?;
-                objects.samplers.push(sampler);
-                samplers = vec![sampler; binding.count as usize];
-            }
-            immutable.push(samplers);
-        }
         let bindings: Vec<vk::DescriptorSetLayoutBinding<'_>> = set
             .bindings
             .iter()
-            .zip(&immutable)
-            .map(|(binding, samplers)| {
-                let info = vk::DescriptorSetLayoutBinding::default()
+            .map(|binding| {
+                vk::DescriptorSetLayoutBinding::default()
                     .binding(binding.binding)
                     .descriptor_type(binding.ty.into())
                     .descriptor_count(binding.count)
-                    .stage_flags(binding.stages.into());
-                if samplers.is_empty() {
-                    info
-                } else {
-                    info.immutable_samplers(samplers)
-                }
+                    .stage_flags(binding.stages.into())
             })
             .collect();
         let flags: Vec<vk::DescriptorBindingFlags> =

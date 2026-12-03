@@ -7,12 +7,10 @@
 //! `StorageImageReadWithoutFormat`, and a read of a view without a format is valid where the view's
 //! format has `STORAGE_READ_WITHOUT_FORMAT_BIT` (`VUID-vkCmdDispatch-OpTypeImage-07028`). The heap's
 //! storage class is declared without a format, so its read compiles there (`lower::texture::slot`,
-//! `declare_heap`); the binder holds a member whose view lacks the bit for its writes, its entry
-//! flagged `FLAG_STORAGE_UNREADABLE`, and a read through its handle reads the null element. Metal
-//! defines the read of its read-write tier formats, so a function that reads the class where one
-//! of their views lacks the bit is refused instead (`bind::heap::tier_read_gaps`). No GPU is used.
+//! `declare_heap`). Metal defines the read of its read-write tier formats, so a function that
+//! reads the class where one of their views lacks the bit is refused (`bind::heap::tier_read_gaps`).
+//! No GPU is used.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -20,18 +18,14 @@ use crate::bind::heap::tier_read_gaps;
 use crate::budget::Budget;
 use crate::device::metal::read_write_tier_formats;
 use crate::device::requirements::{FormatUsage, SpirvCapability, VkFeature};
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::Library;
-use crate::memory::handles::{Lookup, FLAG_STORAGE_UNREADABLE};
-use crate::pipeline::sym::{
-    HandleClass, ImageAccess, ImageHandleClass, ResourceKind, ResourceSlot, Stage, SyntheticBinding,
-};
-use crate::pipeline::testing::{llvm_assemble, typed_module, AssembleError};
+use crate::pipeline::sym::{ImageAccess, ImageHandleClass};
+use crate::pipeline::testing::{llvm_assemble, AssembleError};
 use crate::pipeline::{
     ComputePipeline, ComputePipelineDescriptor, FunctionDescriptor, StageSource,
 };
-use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Resources};
 use crate::vk;
 
 /// `text` assembled by `llvm-as`, or `None` (printed as skipped) where the tool is missing.
@@ -96,10 +90,6 @@ const ENTRY: &str = "heap_rw_read";
 /// alone: the Iris Xe (Raptor Lake-P) under Mesa 26.2.6.
 const IRIS: &str = "intel-irisxe-rplp-anv";
 
-/// The resource IDs of the members: a readable texture's, and a flagged one's.
-const READABLE_ID: u64 = 0x0000_0001_0000_0010;
-const FLAGGED_ID: u64 = 0x0000_0001_0000_0020;
-
 /// The description of committed profile `stem`.
 fn description(stem: &str) -> DeviceDescription {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -110,7 +100,7 @@ fn description(stem: &str) -> DeviceDescription {
 
 /// The device of committed profile `stem`.
 fn device(stem: &str) -> Device {
-    Device::from_queries(description(stem), DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(description(stem)).expect("device")
 }
 
 /// [`KERNEL`], assembled; `None` where `llvm-as` is missing (the test then skips visibly).
@@ -141,10 +131,9 @@ fn storage_class() -> ImageHandleClass {
 
 /// The heap's storage read compiles where the formats' own bits grant it: on the Iris Xe, without
 /// `shaderStorageImageReadWithoutFormat`, the pipeline requires the SPIR-V capability (which
-/// Vulkan 1.3 enables) and not the feature, and its handle-table search carries the unreadable
-/// flag; on lavapipe, which has the feature, it carries none. The same device as a Vulkan 1.2
-/// context without `VK_KHR_format_feature_flags2` sees, has neither route, and the read is refused
-/// naming the feature, as before.
+/// Vulkan 1.3 enables) and not the feature; lavapipe, which has the feature, compiles it too. The
+/// same device as a Vulkan 1.2 context without `VK_KHR_format_feature_flags2` sees, has neither
+/// route, and the read is refused naming the feature, as before.
 #[test]
 fn a_heap_storage_read_compiles_where_the_formats_bits_grant_it() {
     let Some(bc) = kernel() else {
@@ -159,24 +148,13 @@ fn a_heap_storage_read_compiles_where_the_formats_bits_grant_it() {
         .requirements
         .features
         .contains(&VkFeature::ShaderStorageImageReadWithoutFormat));
-    let (plan, _) = typed_module(&bc, ENTRY, iris.profile()).expect("module");
-    assert!(plan.families.access.heap_unreadable);
-    assert!(matches!(
-        plan.families.access.lookup(),
-        Lookup::Flagged {
-            unreadable: true,
-            ..
-        }
-    ));
 
     let lavapipe = device("lavapipe");
     assert!(!lavapipe.profile().storage_reads_by_format_bits());
     pipeline(&lavapipe, &bc).expect("lavapipe");
-    let (plan, _) = typed_module(&bc, ENTRY, lavapipe.profile()).expect("module");
-    assert!(!plan.families.access.heap_unreadable);
 
     let old = crate::pipeline::testing::description_at_1_2(IRIS, false).expect("description");
-    let old = Device::from_queries(old, DevicePolicy::RESIDENT_TABLES).expect("device");
+    let old = Device::from_queries(old).expect("device");
     assert!(!old.profile().storage_reads_by_format_bits());
     match pipeline(&old, &bc) {
         Err(Error::Unsupported(u)) => {
@@ -192,99 +170,6 @@ fn a_heap_storage_read_compiles_where_the_formats_bits_grant_it() {
             );
         }
         other => panic!("a Vulkan 1.2 context: {:?}", other.map(|_| ())),
-    }
-}
-
-/// Over the CPU interpreter, the Iris Xe's module reads a member through its handle, and reads
-/// the null element (zero) through a handle whose entry carries `FLAG_STORAGE_UNREADABLE`, though
-/// the element the entry names holds texels: the guard, not the image, answers zero.
-#[test]
-fn a_flagged_member_reads_the_null_element() {
-    let Some(bc) = kernel() else {
-        return;
-    };
-    let iris = device(IRIS);
-    let (plan, m) = typed_module(&bc, ENTRY, iris.profile()).expect("module");
-    let class = (plan.families.texture.heap.values())
-        .find_map(|h| h.class)
-        .expect("a heap class");
-    assert_eq!(class, storage_class());
-    let slot = ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Heap(HandleClass::Image(class)),
-        index: 0,
-    };
-    let fl = |v: f32| v.to_bits();
-    let texels = |base: f32| -> Vec<[u32; 4]> {
-        (0..4)
-            .map(|i| {
-                let v = base + i as f32;
-                [fl(v), fl(v + 0.25), fl(v + 0.5), fl(1.0)]
-            })
-            .collect()
-    };
-    let mut images: Vec<Image> = [(0, 1), (1, 4), (2, 4)]
-        .into_iter()
-        .map(|(e, width)| {
-            let mut img = Image::new(slot, [width, 1, 1], 1, 1, 1).at_element(e);
-            img.robust = Some([0, 0, 0, fl(1.0)]);
-            img
-        })
-        .collect();
-    images[1].texels = texels(1.0);
-    images[2].texels = texels(10.0);
-    // The table: the null entry, the readable member at element 1, the flagged one at 2.
-    let table: Vec<u8> = [
-        (0, 0, 0),
-        (READABLE_ID, 1, 0),
-        (FLAGGED_ID, 2, FLAG_STORAGE_UNREADABLE),
-    ]
-    .into_iter()
-    .flat_map(|(id, element, flags): (u64, u32, u32)| {
-        [id as u32, (id >> 32) as u32, element, flags]
-            .into_iter()
-            .flat_map(u32::to_le_bytes)
-    })
-    .collect();
-    let buffer = |kind, index, bytes| Buffer {
-        slot: Some(ResourceSlot {
-            stage: Stage::Kernel,
-            kind,
-            index,
-        }),
-        address: None,
-        bytes,
-    };
-    for (id, want) in [(READABLE_ID, texels(1.0)), (FLAGGED_ID, vec![[0; 4]; 4])] {
-        let mut spec = BTreeMap::new();
-        spec.extend(crate::pipeline::threadgroup_constants([1, 1, 1]));
-        let res = Resources {
-            buffers: vec![
-                buffer(ResourceKind::Buffer, 0, id.to_le_bytes().to_vec()),
-                buffer(ResourceKind::Buffer, 1, vec![0xab; 64]),
-                buffer(
-                    ResourceKind::Synthetic(SyntheticBinding::HandleTable),
-                    0,
-                    table.clone(),
-                ),
-            ],
-            push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
-            spec,
-        };
-        let cfg = Config {
-            workgroups: [4, 1, 1],
-            ..Config::default()
-        };
-        let (out, _) = run_with_images(&m, &cfg, res, images.clone())
-            .unwrap_or_else(|e| panic!("{id:#x}: {e:?}"));
-        let got: Vec<[u32; 4]> = out.buffers[1]
-            .chunks(16)
-            .map(|t| {
-                let w = |i: usize| u32::from_le_bytes(t[4 * i..4 * i + 4].try_into().unwrap());
-                [w(0), w(1), w(2), w(3)]
-            })
-            .collect();
-        assert_eq!(got, want, "{id:#x}");
     }
 }
 
@@ -337,7 +222,7 @@ fn a_tier_format_without_its_read_bit_is_refused() {
     props.optimal_tiling = props
         .optimal_tiling
         .difference(vk::FormatFeatureFlags2::STORAGE_READ_WITHOUT_FORMAT);
-    let cleared = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device");
+    let cleared = Device::from_queries(desc).expect("device");
     assert!(cleared.profile().storage_reads_by_format_bits());
     let bit = Capability::Format {
         format,

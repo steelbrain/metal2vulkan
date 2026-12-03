@@ -796,8 +796,9 @@ pub enum Feature {
     /// push window a stage is lowered for: a compute stage's dispatch region and buffer addresses,
     /// a render pipeline's two stages together.
     PushWindow,
-    /// The identity pointer and handle domains (`PointerDomain::Identity`,
-    /// `HandleDomain::Identity`): on a device without `bufferDeviceAddress` and `shaderInt64`
+    /// The identity pointer and handle domains, where a pointer is the device address it holds and
+    /// a texture's or sampler's handle is its `gpuResourceID`: on a device without
+    /// `bufferDeviceAddress` and `shaderInt64`
     /// (needing them, with no cause), and, on any device, a compile of a function holding a form
     /// they do not lower yet ([`Needs::NotImplemented`], the form named by [`IdentityCause`]).
     IdentityDomains,
@@ -970,11 +971,6 @@ pub enum Feature {
     /// ([`GenericPointer`]). Vulkan's logical addressing has no pointer that may point into either
     /// of two storage classes.
     GenericPointer(GenericPointer),
-    /// A sequentially consistent fence (`seq_cst` `atomic_thread_fence`, an LLVM `fence seq_cst`,
-    /// or a `seq_cst` barrier ordering device memory), whose total order with the command
-    /// buffer's other such fences the translation keeps through an atomic of the command buffer's
-    /// `ExecutionStatus` word: in a vertex or fragment stage without its stores and atomics.
-    SeqCstFence,
     /// The coverage after the depth and stencil tests (`[[sample_mask, post_depth_coverage]]`).
     /// Vulkan's one form reads `SampleMask` under `VK_EXT_post_depth_coverage`, which no runtime
     /// enables; no form is built.
@@ -1106,8 +1102,9 @@ pub enum IdentityCause {
     /// minimum level or emulated filter the function specializes, a bicubic filter of a 1D
     /// texture, or an anisotropic sampler slot whose filter the function emulates.
     SamplerState,
-    /// A sequentially consistent fence, which orders through the command buffer's execution status
-    /// word the identity domains do not reach.
+    /// A sequentially consistent fence, which Vulkan has no order for: its memory model reads
+    /// `SequentiallyConsistent` as acquire-release, whose fence allows the store buffering Metal's
+    /// fence forbids.
     SeqCstFence,
     /// A storage texture access the device takes only with a declared format, whose bound format
     /// no input names under the identity domains.

@@ -1862,16 +1862,6 @@ pub enum RenderPipelineKind {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DrawInputCause {
-    /// A buffer a function reaches through the translator's root table of addresses
-    /// (`PipelineInterface::needs_pointer_translation`), which the runtime does not build: a draw
-    /// pushes each buffer's own device address. Metal's counterpart is a device pointer the
-    /// function reads, which Metal reaches at its `gpuAddress`.
-    PointerTranslation,
-    /// A texture or sampler a function resolves through the translator's handle table
-    /// (`PipelineInterface::needs_handle_translation`), which the runtime does not build: a draw
-    /// pushes each one's resource ID. Metal's counterpart is a texture or sampler the function
-    /// reads, which Metal resolves by its `gpuResourceID`.
-    HandleTranslation,
     /// A descriptor set of the pipeline's layout that is not the device's: a binding of set 1
     /// that is not one of the device's texture and sampler arrays, or a binding of another set.
     /// Metal has no counterpart: it binds every argument by its index.
@@ -1932,16 +1922,6 @@ pub enum DrawInputCause {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum KernelInputKind {
-    /// A buffer the kernel reaches through the translator's root table of addresses
-    /// (`PipelineInterface::needs_pointer_translation`), which the runtime does not build: it
-    /// pushes each buffer's own device address. Metal's counterpart is a device pointer the
-    /// kernel reads, which Metal reaches at its `gpuAddress`.
-    PointerTranslation,
-    /// A texture or sampler the kernel resolves through the translator's handle table
-    /// (`PipelineInterface::needs_handle_translation`), which the runtime does not build: it
-    /// pushes each one's resource ID. Metal's counterpart is a texture or sampler the kernel
-    /// reads, which Metal resolves by its `gpuResourceID`.
-    HandleTranslation,
     /// A descriptor set of the pipeline's layout that is not the device's: a binding of set 1
     /// that is not one of the device's texture and sampler arrays, or a binding of another set.
     /// Metal has no counterpart: it binds every argument by its index.

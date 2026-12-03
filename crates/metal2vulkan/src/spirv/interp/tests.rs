@@ -1522,7 +1522,7 @@ fn a_switch_split_at_its_limit_selects_every_arm_as_one_switch() {
 fn a_volatile_texel_read_never_returns_a_discarded_store() {
     let tex = ResourceSlot {
         stage: Stage::Kernel,
-        kind: ResourceKind::Texture,
+        kind: crate::spirv::testing::heap_image(),
         index: 0,
     };
     for volatile in [false, true] {

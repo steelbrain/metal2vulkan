@@ -24,13 +24,12 @@
 //! Where the declaration states no status, the call's own result is the texel, so
 //! `lower::texture::alpha` follows the lanes from the call rather than through an
 //! `extractvalue 0`. `a21_blit_fs` takes lane 0 of its read and `a21_alpha_fs` the whole texel, so
-//! on a profile whose reads the shader checks the first needs no `OutOfBoundsAlpha`
-//! specialization and the second does; reading the result as the whole `{T, i8}` struct would ask
-//! for it on both.
+//! on a profile whose reads the shader checks the first observes no out-of-bounds alpha (the
+//! slot's `oob_alpha`, which its resource ID's word gives) and the second does; reading the result
+//! as the whole `{T, i8}` struct would observe it on both.
 //!
 //! `llvm-as` assembles the fixture; without it the tests skip visibly.
 
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
     compile, engine_dir, link_and_validate, llvm_assemble, typed_module, AssembleError,
@@ -83,20 +82,18 @@ fn every_entry_of_an_air_2_1_module_compiles() {
     }
 }
 
-/// A status-less read whose alpha the function never uses needs no `OutOfBoundsAlpha`
-/// specialization; the same read with the whole texel used needs it. At least one profile must
-/// ask for it, or the pair proves nothing: the runtime's floor without `robustImageAccess2` (a
+/// A status-less read whose alpha the function never uses observes no out-of-bounds alpha (the
+/// slot's `oob_alpha`); the same read with the whole texel used observes it. At least one profile
+/// must observe it, or the pair proves nothing: the runtime's floor without `robustImageAccess2` (a
 /// device below that floor, whose reads the shader checks) does.
 #[test]
 fn a_status_less_reads_alpha_is_observed_only_where_the_function_uses_it() {
     let Some(bc) = fixture() else { return };
-    let fact = RuntimeFact::OutOfBoundsAlpha { slot: RAW };
     let mut asked = 0;
     let mut profiles = committed_profiles().expect("profiles");
     let checked = crate::pipeline::testing::profile_without(
         "runtime-floor",
         &[crate::device::requirements::VkFeature::RobustImageAccess2],
-        crate::device::DevicePolicy::RESIDENT_TABLES,
     )
     .expect("profile");
     profiles.push((
@@ -107,7 +104,7 @@ fn a_status_less_reads_alpha_is_observed_only_where_the_function_uses_it() {
         for (entry, uses_alpha) in [("a21_blit_fs", false), ("a21_alpha_fs", true)] {
             let (plan, _) =
                 typed_module(&bc, entry, p).unwrap_or_else(|e| panic!("{entry}: {e:?}"));
-            let has = plan.facts.contains(&fact);
+            let has = (plan.families.texture.slots.get(&RAW.index)).is_some_and(|s| s.oob_alpha);
             assert!(
                 !has || uses_alpha,
                 "{stem}: {entry} asks for the out-of-bounds alpha of a texel lane it never uses"

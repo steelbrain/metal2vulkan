@@ -26,8 +26,8 @@ use std::path::Path;
 
 use crate::budget::Budget;
 use crate::cache::VariantKey;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
-use crate::error::{DescriptorError, Error, RuntimeInput};
+use crate::device::{Device, DeviceDescription};
+use crate::error::{DescriptorError, Error, Feature, RuntimeInput};
 use crate::library::Library;
 use crate::metal::{PixelFormat, VertexFormat, VertexStepFunction};
 use crate::pipeline::descriptor::{
@@ -181,16 +181,16 @@ fn module() -> Option<Vec<u8>> {
 }
 
 fn device(stem: &str) -> Device {
-    device_with(stem, DevicePolicy::RESIDENT_TABLES)
+    device_with(stem)
 }
 
-fn device_with(stem: &str, policy: DevicePolicy) -> Device {
+fn device_with(stem: &str) -> Device {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/profiles")
         .join(format!("{stem}.json"));
     let text = std::fs::read_to_string(path).expect("profile");
     let description = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(description, policy).expect("device")
+    Device::from_queries(description).expect("device")
 }
 
 fn function(bc: &[u8], name: &str) -> FunctionDescriptor {
@@ -253,35 +253,42 @@ fn fixed_function(inputs: &LoweringInputs) -> bool {
 /// them flat, where its key and the compiled pipeline's agree. A fixed-function attribute
 /// stepped per instance or at a constant step is in the vertex function's key exactly where it
 /// makes a varying alike; a pulled one is not, because its element index is already a constant in
-/// the shader. So the key moves with the device: the constant step is a fixed-function binding on
-/// `nvidia-rtx5080-laptop` under the identity domains and pulled under the resident tables, and the
-/// varyings written alike are the same set either way.
+/// the shader. `moltenvk-m3` refuses the constant step's vertex input
+/// (`Feature::VertexInputLayout`, not implemented), the answer a guest meets there; every other
+/// cell makes its key and pipeline.
 #[test]
 fn a_fragment_reads_flat_what_its_vertex_function_writes_alike_at_every_vertex() {
     let Some(bc) = module() else {
         return;
     };
     let budget = Budget::standard();
-    for (stem, policy) in [
-        ("nvidia-rtx5080-laptop", DevicePolicy::default()),
-        ("nvidia-rtx5080-laptop", DevicePolicy::RESIDENT_TABLES),
-        ("amd-780m-radv", DevicePolicy::RESIDENT_TABLES),
-        ("lavapipe", DevicePolicy::RESIDENT_TABLES),
-        ("moltenvk-m3", DevicePolicy::RESIDENT_TABLES),
+    let mut refused = Vec::new();
+    for stem in [
+        "nvidia-rtx5080-laptop",
+        "amd-780m-radv",
+        "lavapipe",
+        "moltenvk-m3",
     ] {
-        let dev = device_with(stem, policy);
+        let dev = device_with(stem);
         for (step, samples) in [
             (VertexStepFunction::PerVertex, 1),
             (VertexStepFunction::PerInstance, 1),
             (VertexStepFunction::Constant, 1),
             (VertexStepFunction::Constant, 4),
         ] {
-            let what = format!("{stem} {policy:?} {step:?} at {samples}");
+            let what = format!("{stem} {step:?} at {samples}");
             let stepped = step != VertexStepFunction::PerVertex;
             let d = pipeline(&bc, step, samples);
-            let k = dev
-                .render_variant_key(&d, &VariantKey::new(), &budget, &StageEntries::new())
-                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            let k =
+                match dev.render_variant_key(&d, &VariantKey::new(), &budget, &StageEntries::new())
+                {
+                    Ok(k) => k,
+                    Err(Error::Unsupported(u)) if u.feature == Feature::VertexInputLayout => {
+                        refused.push(what);
+                        continue;
+                    }
+                    Err(e) => panic!("{what}: {e}"),
+                };
             let vertex_inputs = k.vertex_inputs.clone().expect("vertex inputs");
             // A constant step makes an attribute alike at every vertex as a per-instance step
             // does, so both are listed where the device fetches them in fixed function.
@@ -374,6 +381,10 @@ fn a_fragment_reads_flat_what_its_vertex_function_writes_alike_at_every_vertex()
             }
         }
     }
+    assert_eq!(
+        refused,
+        ["moltenvk-m3 Constant at 1", "moltenvk-m3 Constant at 4"]
+    );
 }
 
 /// A fragment function compiled to read flat a varying its pipeline's vertex function does not

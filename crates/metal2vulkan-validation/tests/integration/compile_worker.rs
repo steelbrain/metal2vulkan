@@ -2,20 +2,17 @@
 //! compiles engine pipelines for a device serves the worker, and what comes back through the
 //! pipeline's cache artifact bytes is the pipeline the public API compiles in process. A pipeline
 //! holding a constant blob crosses it without the worker copying the blob.
-
-use metal2vulkan::device::DevicePolicy;
 use metal2vulkan::library::FunctionConstantValues;
-use metal2vulkan::pipeline::ComputePipeline;
 use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 use metal2vulkan_validation::acceptance::{
     compile_draw_in_worker, compile_pipeline, compile_row_in_worker, retained, row,
     AcceptancePipeline, PipelineRequest, RequestFunction, RowCompile, RowPipeline, RowStage,
 };
-use metal2vulkan_validation::engine::{load_description, RowSource};
+use metal2vulkan_validation::engine::load_description;
 use metal2vulkan_validation::worker::compile::{
-    compile_compute, CompileWorker, NotCompiled, WorkerCompile, WorkerDevice,
+    compile_compute, CompileWorker, NotCompiled, WorkerDevice,
 };
-use metal2vulkan_validation::worker::{WorkerFailure, DEADLINE, MEMORY_LIMIT_BYTES};
+use metal2vulkan_validation::worker::{WorkerFailure, DEADLINE};
 use std::path::{Path, PathBuf};
 
 fn fixture(name: &str) -> Option<Vec<u8>> {
@@ -42,7 +39,7 @@ fn worker(program: &Path) -> CompileWorker {
 }
 
 fn device(stem: &str) -> WorkerDevice {
-    WorkerDevice::new(load_description(stem).unwrap(), DevicePolicy::default()).unwrap()
+    WorkerDevice::new(load_description(stem).unwrap()).unwrap()
 }
 
 /// Every binary that compiles through the worker serves it (and installs the allocator it
@@ -235,115 +232,4 @@ fn a_program_that_does_not_serve_the_worker_is_a_worker_failure() {
         Err(failure @ WorkerFailure::Setup(_)) => assert!(failure.outcome().is_transient()),
         other => panic!("{other:?}"),
     }
-}
-
-/// A kernel reading two words of `@g`, a closed constant struct DAG `depth` levels deep
-/// (`%e1 = { i32, i32 }`, `%e{k} = { %e{k-1}, %e{k-1} }`), all zero: past 14 levels `@g` is in
-/// the constant blob, `2^(depth+2)` bytes (the product's `tests/constant_blob_footprint.rs`).
-fn blob_kernel(depth: u32) -> String {
-    let mut types = String::from("%e1 = type { i32, i32 }\n");
-    for k in 2..=depth {
-        types += &format!("%e{k} = type {{ %e{p}, %e{p} }}\n", p = k - 1);
-    }
-    format!(
-        r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
-target triple = "air64_v28-apple-macosx26.0.0"
-
-{types}@g = internal addrspace(2) constant %e{depth} zeroinitializer, align 4
-
-define void @blob(ptr addrspace(1) %out, i32 %t) {{
-  %v0 = load i32, ptr addrspace(2) @g, align 4
-  %q = getelementptr inbounds i8, ptr addrspace(2) @g, i32 4
-  %v1 = load i32, ptr addrspace(2) %q, align 4
-  %i0 = shl i32 %t, 1
-  %o0 = getelementptr inbounds i32, ptr addrspace(1) %out, i32 %i0
-  store i32 %v0, ptr addrspace(1) %o0, align 4
-  %i1 = add i32 %i0, 1
-  %o1 = getelementptr inbounds i32, ptr addrspace(1) %out, i32 %i1
-  store i32 %v1, ptr addrspace(1) %o1, align 4
-  ret void
-}}
-
-!air.kernel = !{{!0}}
-!0 = !{{ptr @blob, !1, !2}}
-!1 = !{{}}
-!2 = !{{!3, !4}}
-!3 = !{{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}}
-!4 = !{{i32 1, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}}
-"#
-    )
-}
-
-/// Compile [`blob_kernel`] `depth` levels deep for `lavapipe` through `corpus-pipeline`'s compile
-/// worker (the child assembles the text): the compile, and its blob's length, `2^(depth+2)`.
-/// Under the resident-table domains: the identity domains refuse constant data over 64 KiB.
-fn compile_blob(depth: u32) -> (WorkerCompile<ComputePipeline>, u64) {
-    let worker = worker(&bin_exe!("corpus-pipeline"));
-    let text = blob_kernel(depth);
-    let compiled = compile_compute(
-        &worker,
-        &WorkerDevice::new(
-            load_description("lavapipe").unwrap(),
-            DevicePolicy::RESIDENT_TABLES,
-        )
-        .unwrap(),
-        &RowSource::Text(text.as_str().into()),
-        "blob",
-        &FunctionConstantValues::defaults(),
-    )
-    .unwrap_or_else(|failure| panic!("{depth} levels: {}", failure.message()));
-    let blob = match &compiled.result {
-        Ok(compiled) => compiled
-            .stage
-            .constant_blob
-            .as_ref()
-            .map_or(0, |blob| blob.len() as u64),
-        Err(refused) => panic!("{depth} levels: {refused:?}"),
-    };
-    assert_eq!(blob, 4 << depth, "{depth} levels");
-    (compiled, blob)
-}
-
-/// The worker reports a pipeline holding a constant blob without copying the blob: it writes the
-/// artifact to the parent's file a chunk at a time, so its process's allocator peak passes its
-/// compile's by under a quarter of the blob (4 MiB at 20 levels). Encoding the artifact whole and
-/// then as base64 for the report held over twice the blob beside the pipeline.
-#[test]
-fn a_constant_blob_crosses_the_worker_without_a_copy() {
-    if fixture("store_const.ll").is_none() {
-        return;
-    }
-    let (compiled, blob) = compile_blob(20);
-    let process = compiled.measured.allocator_peak_bytes.unwrap();
-    let compile = compiled.allocator_peak.unwrap();
-    eprintln!("20 levels: process peak {process} bytes, compile peak {compile} bytes, blob {blob}");
-    assert!(
-        process < compile + blob / 4,
-        "process peak {process} bytes, compile peak {compile} bytes, blob {blob}"
-    );
-}
-
-/// The largest closed constant the ledger admits, 26 levels (a 256-MiB blob), compiles through
-/// the worker boundary within its ceilings: under 500 MiB, the sampled resident set and the
-/// allocator's peak alike, and within the 20-second deadline. The ceilings are release-mode
-/// contracts, so this runs in release, ignored otherwise.
-#[test]
-#[ignore = "a release-mode measurement of the worker's ceilings"]
-fn the_largest_admitted_constant_blob_compiles_within_the_worker_ceilings() {
-    if fixture("store_const.ll").is_none() {
-        return;
-    }
-    let (compiled, blob) = compile_blob(26);
-    let measured = compiled.measured;
-    eprintln!(
-        "26 levels: blob {blob} bytes, {:?}, resident peak {:?} bytes, allocator peak {:?} \
-         bytes, compile peak {:?} bytes",
-        measured.elapsed,
-        measured.peak_resident_bytes,
-        measured.allocator_peak_bytes,
-        compiled.allocator_peak
-    );
-    assert!(measured.elapsed < DEADLINE, "{:?}", measured.elapsed);
-    let peak = measured.peak_bytes().unwrap();
-    assert!(peak < MEMORY_LIMIT_BYTES, "{peak} bytes");
 }

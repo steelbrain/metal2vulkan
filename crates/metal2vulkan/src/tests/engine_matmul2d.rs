@@ -42,7 +42,6 @@ use std::sync::Arc;
 
 use crate::budget::SPIRV_WORDS;
 use crate::device::requirements::SpirvCapability;
-use crate::device::DevicePolicy;
 use crate::error::{Error, Feature, Needs};
 use crate::library::{FunctionArtifact, FunctionConstantValue, FunctionConstantValues};
 use crate::lower::select::Plan;
@@ -226,7 +225,7 @@ impl Rng {
 /// Kernel `entry` of `bc` specialized to variant `v` for profile `stem`, checked through L3: its
 /// plan and typed module.
 fn kernel(bc: &[u8], entry: &str, v: u32, stem: &str) -> Kernel {
-    let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile(stem).expect("profile");
     let consts = variant(v);
     let what = format!("{entry} variant {v} on {stem}");
     let a = compile_bitcode(
@@ -269,7 +268,12 @@ impl Kernel {
                     order,
                     ..Config::default()
                 };
-                let out = run(&self.module, &cfg, resources(&self.plan, threads, init))
+                let res = super::identity_harness::bind(
+                    &self.module,
+                    resources(&self.plan, threads, init),
+                    &BTreeMap::new(),
+                );
+                let out = run(&self.module, &cfg, res)
                     .unwrap_or_else(|e| panic!("{} {w:?}: {e:?}", self.what));
                 outs.push(out.buffers);
             }
@@ -287,13 +291,11 @@ fn resources(plan: &Plan, threads: u32, init: &[Vec<u8>]) -> Resources {
     let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
     for f in &plan.push.fields {
         assert!(
-            matches!(
-                (f.field, f.loc),
-                (
-                    PushField::SlotBindOffset(_) | PushField::DispatchRegion,
-                    PushLoc::Push { .. }
-                )
-            ),
+            matches!(f.loc, PushLoc::Push { .. })
+                && (matches!(
+                    f.field,
+                    PushField::SlotBindOffset(_) | PushField::DispatchRegion
+                ) || super::identity_harness::fills(f.field)),
             "unexpected push field {f:?}"
         );
     }
@@ -889,7 +891,7 @@ fn unmeasured_forms_are_refused_naming_them() {
         "i32 16, i32 64, i32 32",
         "16x64x32",
     )];
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     for (from, to, why) in cases {
         let Some(bc) = respelled("tns_mm_float", &[(from, to)]) else {
             return;

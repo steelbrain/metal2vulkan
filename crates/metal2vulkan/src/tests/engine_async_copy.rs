@@ -13,7 +13,6 @@
 use std::collections::BTreeMap;
 
 use crate::budget::SPIRV_WORDS;
-use crate::device::DevicePolicy;
 use crate::library::FunctionConstantValues;
 use crate::lower::select::Plan;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
@@ -74,7 +73,7 @@ struct Kernel {
 
 /// Kernel `entry` of `bc` for profile `stem`, checked through L3: its plan and typed module.
 fn kernel(bc: &[u8], entry: &str, stem: &str) -> Kernel {
-    let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile(stem).expect("profile");
     let consts = FunctionConstantValues::defaults();
     let what = format!("{entry} on {stem}");
     let a = compile_bitcode(
@@ -123,13 +122,14 @@ fn resources(plan: &Plan, threads: u32, init: &[Vec<u8>]) -> Resources {
     let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
     for f in &plan.push.fields {
         assert!(
-            matches!(
-                (f.field, f.loc),
-                (
-                    PushField::SlotBindOffset(_) | PushField::DispatchRegion,
-                    PushLoc::Push { .. }
-                )
-            ),
+            super::identity_harness::fills(f.field)
+                || matches!(
+                    (f.field, f.loc),
+                    (
+                        PushField::SlotBindOffset(_) | PushField::DispatchRegion,
+                        PushLoc::Push { .. }
+                    )
+                ),
             "unexpected push field {f:?}"
         );
     }
@@ -146,11 +146,15 @@ fn resources(plan: &Plan, threads: u32, init: &[Vec<u8>]) -> Resources {
             bytes: b.clone(),
         })
         .collect();
-    Resources {
-        buffers,
-        push,
-        spec,
-    }
+    super::identity_harness::bind_plan(
+        plan,
+        Resources {
+            buffers,
+            push,
+            spec,
+        },
+        &BTreeMap::new(),
+    )
 }
 
 /// The source's byte `k`.

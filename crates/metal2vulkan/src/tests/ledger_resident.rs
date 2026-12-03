@@ -25,7 +25,7 @@
 //! `llvm-as` assembles the kernel; without it the test skips visibly.
 
 use crate::budget::{Budget, Meter, LEDGER_BYTES, SPIRV_WORDS, WORK_UNITS};
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::error::{Error, Limit};
 use crate::library::FunctionConstantValues;
 use crate::lower::select::LowerInputs;
@@ -169,7 +169,7 @@ fn what_a_translation_holds_stays_within_its_ledger() {
     let Some(bc) = assembled(&module()) else {
         return;
     };
-    let p = profile("runtime-floor", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("runtime-floor").expect("profile");
     // The shape: the applications are rolled into a loop (the body holds none).
     let (_, _, kept) = compile_kept(&bc, "chain", &p).expect("chain");
     assert_eq!(kept.loops().len(), 1, "the applications roll into one loop");
@@ -181,7 +181,7 @@ fn a_long_block_s_code_is_charged_while_it_grows() {
     let Some(bc) = assembled(&long_block()) else {
         return;
     };
-    let p = profile("runtime-floor", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("runtime-floor").expect("profile");
     holds_within_its_ledger(&bc, "long", &p);
 }
 

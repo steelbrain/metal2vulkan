@@ -546,7 +546,7 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   lowers of the kernel on the runtime device's own translator (`Device::translator`, under
   `LoweringInputs::kernel_variant`); variants that contain a target differently refuse the case,
   `not_supported{uncontained:variant ...}` naming the one that differs. The facts are the identity
-  domains' (`DevicePolicy`): a buffer reached through a pointer loaded from an argument buffer is
+  domains': a buffer reached through a pointer loaded from an argument buffer is
   the address the pointer holds, which nothing checks (the runtime's README states it), so such a
   case is refused as `not_supported{uncontained:unchecked loaded_pointer}`; threadgroup memory,
   whose accesses no profile checks (one past it is undefined, as in Metal), is refused the same

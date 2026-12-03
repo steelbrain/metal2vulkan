@@ -5,7 +5,7 @@
 
 use crate::air::ir::print::print;
 use crate::budget::Budget;
-use crate::device::{Device, DevicePolicy};
+use crate::device::Device;
 use crate::library::{FunctionConstantValues, Library};
 use crate::pipeline::testing::{
     description, fixtures_dir, llvm_assemble, meter, profile, specialized_entry, AssembleError,
@@ -29,7 +29,7 @@ fn fixture() -> Option<Vec<u8>> {
 
 /// The fixture's kernel as the compile specializes it for profile `stem`, printed.
 fn specialized(bc: &[u8], stem: &str) -> String {
-    let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile(stem).expect("profile");
     let none = FunctionConstantValues::defaults();
     match specialized_entry(bc, ENTRY, &p, &none, &[], &mut meter()) {
         Ok(e) => print(&e.module),
@@ -45,11 +45,8 @@ fn a_cube_sample_no_picked_unit_reaches_is_deleted() {
     let library = Library::from_air(&bc).expect("library");
     for stem in PROFILES {
         let text = specialized(&bc, stem);
-        let dev = Device::from_queries(
-            description(stem).expect("committed description"),
-            DevicePolicy::RESIDENT_TABLES,
-        )
-        .expect("device");
+        let dev = Device::from_queries(description(stem).expect("committed description"))
+            .expect("device");
         let d = ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
             library.function(ENTRY).expect("entry"),
         )));

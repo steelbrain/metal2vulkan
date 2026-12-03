@@ -184,7 +184,7 @@ fn ext_insts(words: &[u32]) -> (Vec<u32>, bool) {
 
 /// The stored word of `entry` on the interpreter.
 fn interpret(bitcode: &[u8], entry: &str, stem: &str) -> u32 {
-    let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile(stem).expect("profile");
     let mut m = meter();
     let decoded = air::decode(bitcode, &mut m).expect("decode");
     let req = SpecRequest {
@@ -216,6 +216,7 @@ fn interpret(bitcode: &[u8], entry: &str, stem: &str) -> u32 {
         push: vec![0; 4],
         spec: Default::default(),
     };
+    let res = super::identity_harness::bind(&module, res, &Default::default());
     let out = run(&module, &Config::default(), res)
         .unwrap_or_else(|e| panic!("{entry}: interpreter: {e}"));
     let b = out.buffers.first().expect("buffer");
@@ -228,7 +229,7 @@ fn metal_math_variants_select_their_forms() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for k in &KERNELS {
             let what = format!("{} on {stem}", k.name);
             let a = compile(&bitcode, k.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -291,7 +292,7 @@ fn srgb_fixtures_take_the_transfer_by_the_devices_pow() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for (bc, entry, instruction) in [
             (&decode_bc, "a1_srgb_decode_all_bytes", UNPACK_UNORM_4X8),
             (&encode_bc, "a1_srgb_encode_sweep", PACK_UNORM_4X8),

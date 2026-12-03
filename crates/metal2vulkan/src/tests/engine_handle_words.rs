@@ -15,14 +15,14 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::error::{AccessCause, Cause, Error, Feature, LowerFamily, Unsupported};
 use crate::library::FunctionConstantValues;
 use crate::pipeline::testing::{
     compile, fixtures_dir, link_and_validate, llvm_assemble, meter, profile, specialized_entry,
     AssembleError,
 };
-use crate::spirv::testing::committed_profiles_with;
+use crate::spirv::testing::committed_profiles;
 
 use super::engine_handles::uses;
 
@@ -47,21 +47,18 @@ const JOINS: [&str; 4] = [
     "sampler_pointer_join",
 ];
 
-/// Every entry compiles, links, and validates on every committed profile, under the resident
-/// tables and under the runtime's policy (the identity domains).
+/// Every entry compiles, links, and validates on every committed profile.
 #[test]
 fn handles_merged_at_a_join_compile_on_every_profile() {
     let Some(bc) = fixture() else { return };
     let mut failed = Vec::new();
-    for policy in [DevicePolicy::RESIDENT_TABLES, DevicePolicy::default()] {
-        for (stem, p) in committed_profiles_with(policy).expect("profiles") {
-            for entry in JOINS {
-                let checked = compile(&bc, entry, &p)
-                    .map_err(|e| e.to_string())
-                    .and_then(|a| link_and_validate(&a, &p).map_err(|e| format!("L3: {e}")));
-                if let Err(e) = checked {
-                    failed.push(format!("{stem} {policy:?} {entry}: {e}"));
-                }
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for entry in JOINS {
+            let checked = compile(&bc, entry, &p)
+                .map_err(|e| e.to_string())
+                .and_then(|a| link_and_validate(&a, &p).map_err(|e| format!("L3: {e}")));
+            if let Err(e) = checked {
+                failed.push(format!("{stem} {entry}: {e}"));
             }
         }
     }
@@ -115,7 +112,7 @@ fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
 
 /// The sampler entries over an `array<sampler, 8>` (the fixture's is of one, the most the authored
 /// cases bind): the element word is read at a run-time index over four of its elements, clamped,
-/// and merged with the constexpr sampler's bits, on every profile under either policy.
+/// and merged with the constexpr sampler's bits, on every profile.
 #[test]
 fn a_sampler_word_at_a_run_time_index_of_eight_compiles_on_every_profile() {
     let mut text = fixture_text();
@@ -143,25 +140,23 @@ fn a_sampler_word_at_a_run_time_index_of_eight_compiles_on_every_profile() {
         return;
     };
     let mut failed = Vec::new();
-    for policy in [DevicePolicy::RESIDENT_TABLES, DevicePolicy::default()] {
-        for (stem, p) in committed_profiles_with(policy).expect("profiles") {
-            for entry in [
-                "sampler_word_join",
-                "sampler_word_select",
-                "sampler_pointer_join",
-            ] {
-                let checked = compile(&bc, entry, &p)
-                    .map_err(|e| e.to_string())
-                    .and_then(|a| {
-                        link_and_validate(&a, &p).map_err(|e| format!("L3: {e}"))?;
-                        match uses(&a, "access.handle.array_load.clamped") {
-                            1 => Ok(()),
-                            n => Err(format!("{n} clamped element loads")),
-                        }
-                    });
-                if let Err(e) = checked {
-                    failed.push(format!("{stem} {policy:?} {entry}: {e}"));
-                }
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for entry in [
+            "sampler_word_join",
+            "sampler_word_select",
+            "sampler_pointer_join",
+        ] {
+            let checked = compile(&bc, entry, &p)
+                .map_err(|e| e.to_string())
+                .and_then(|a| {
+                    link_and_validate(&a, &p).map_err(|e| format!("L3: {e}"))?;
+                    match uses(&a, "access.handle.array_load.clamped") {
+                        1 => Ok(()),
+                        n => Err(format!("{n} clamped element loads")),
+                    }
+                });
+            if let Err(e) = checked {
+                failed.push(format!("{stem} {entry}: {e}"));
             }
         }
     }
@@ -170,7 +165,7 @@ fn a_sampler_word_at_a_run_time_index_of_eight_compiles_on_every_profile() {
 
 /// The refusal compiling `entry` of `bc` meets on the M3's profile.
 fn refusal(bc: &[u8], entry: &str) -> Unsupported {
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     match compile(bc, entry, &p) {
         Err(Error::Unsupported(u)) => u,
         Err(other) => panic!("{entry}: expected a refusal, got {other}"),
@@ -184,7 +179,7 @@ fn refusal(bc: &[u8], entry: &str) -> Unsupported {
 #[test]
 fn merged_handle_words_are_handle_indices() {
     let Some(bc) = fixture() else { return };
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     for entry in JOINS {
         let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));
         let clamped = u32::from(entry == "texture_word_join");
@@ -269,7 +264,7 @@ fn every_handle_web_an_instruction_observes_is_refused() {
         "{at}\n  %same = icmp eq i64 %bits, 4294967297\n  %flag = zext i1 %same to i32{}",
         stored("%flag", "i32")
     );
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let want = (
         Feature::Lowering(LowerFamily::Access),
         Some(Cause::Access(AccessCause::HandleUse)),
@@ -401,7 +396,7 @@ fn a_handle_phi_of_null_is_the_null_handle() {
     ) else {
         return;
     };
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let a = compile(&bc, "sampler_pointer_join", &p).unwrap_or_else(|e| panic!("{e}"));
     link_and_validate(&a, &p).unwrap_or_else(|e| panic!("L3: {e}"));
 }

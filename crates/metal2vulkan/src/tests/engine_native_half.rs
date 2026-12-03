@@ -15,7 +15,6 @@
 
 use crate::air::{self, SpecRequest};
 use crate::device::requirements::VkProperty;
-use crate::device::DevicePolicy;
 use crate::device::DeviceProfile;
 use crate::lower::arith::narrow::{controlled_modes, native_rounding, quantize_form};
 use crate::lower::emit::emit_module;
@@ -144,6 +143,7 @@ fn interpret_bytes(bitcode: &[u8], entry: &str, p: &DeviceProfile, bytes: Vec<u8
         push: vec![0; plan.push.push_range.map_or(4, |(_, end)| end as usize)],
         spec: Default::default(),
     };
+    let res = super::identity_harness::bind(&module, res, &Default::default());
     let mut out = run(&module, &Config::default(), res)
         .unwrap_or_else(|e| panic!("{entry}: interpreter: {e}"));
     out.buffers.swap_remove(0)
@@ -219,7 +219,7 @@ fn native_half_rounding_records_its_kind() {
         ("amd-780m-radv", [Some(natives[0]); 2]),
     ];
     for (stem, notes) in cases {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for ((name, _), note) in KERNELS.iter().zip(notes) {
             let what = format!("{name} on {stem}");
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -232,7 +232,7 @@ fn native_half_rounding_records_its_kind() {
     // even, the largest half below 65520 and infinity from it; a half denormal the conversion's,
     // and the quantize's zero (the device's, `NativeHalfQuantize`).
     for (stem, keeps) in [("lavapipe", true), ("runtime-floor", false)] {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let run = |name: &str, x: [f32; 2]| interpret(&bc, name, &p, x);
         let tie = 1.0 + 2f32.powi(-11);
         assert_eq!(run("half_narrow", [tie, 0.0]), 1.0, "{stem}: a tie to even");
@@ -419,7 +419,7 @@ fn a_half_decode_is_the_devices_widening_inside_loops_and_out() {
         ("runtime-floor", true, true, false),
     ];
     for (stem, native, unpacks, flushes) in cases {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for (entry, both) in [("both", true), ("inside", false)] {
             let what = format!("{entry} on {stem}");
             let (a, plan, kept) =
@@ -461,6 +461,7 @@ fn a_half_decode_is_the_devices_widening_inside_loops_and_out() {
                 push: vec![0; plan.push.push_range.map_or(4, |(_, end)| end as usize)],
                 spec: Default::default(),
             };
+            let res = super::identity_harness::bind(&kept, res, &Default::default());
             let out = run(&kept, &Config::default(), res)
                 .unwrap_or_else(|e| panic!("{what}: interpreter: {e}"));
             let b = out.buffers.first().expect("buffer");
@@ -549,11 +550,11 @@ fn a_native_conversion_converts_the_value_itself() {
     };
     let mut lavapipe = crate::pipeline::testing::description("lavapipe").expect("profile");
     lavapipe.float_controls.f16.rounding_rte = false;
-    let lavapipe = Device::from_queries(lavapipe, DevicePolicy::RESIDENT_TABLES)
+    let lavapipe = Device::from_queries(lavapipe)
         .expect("device")
         .profile()
         .clone();
-    let moltenvk = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let moltenvk = profile("moltenvk-m3").expect("profile");
     for (stem, p) in [
         ("lavapipe without RoundingModeRTE for 16 bits", lavapipe),
         ("moltenvk-m3", moltenvk),
@@ -908,7 +909,7 @@ fn nvidia_computes_half_on_16_bit_floats_under_the_float_controls() {
         return;
     };
     let of = |desc: DeviceDescription| {
-        Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+        Device::from_queries(desc)
             .expect("device")
             .profile()
             .clone()
@@ -917,7 +918,7 @@ fn nvidia_computes_half_on_16_bit_floats_under_the_float_controls() {
     let nvidia = [
         (
             "nvidia-rtx50-linux",
-            profile("nvidia-rtx50-linux", DevicePolicy::RESIDENT_TABLES).expect("profile"),
+            profile("nvidia-rtx50-linux").expect("profile"),
         ),
         ("nvidia-rtx5080-laptop", of(laptop.clone())),
     ];
@@ -977,7 +978,7 @@ fn nvidia_computes_half_on_16_bit_floats_under_the_float_controls() {
     // The negative control.
     let mut uncontrolled = laptop;
     uncontrolled.float_controls.f16.rounding_rte = false;
-    let pascal = profile("nvidia-pascal-linux", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let pascal = profile("nvidia-pascal-linux").expect("profile");
     for (stem, p) in [
         (
             "RTX 5080 Laptop GPU without RTE for 16 bits",
@@ -1030,7 +1031,7 @@ fn half_without_denorm_preserve_computes_in_16_bits_under_the_other_two_controls
         return;
     };
     let of = |desc: DeviceDescription| {
-        Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+        Device::from_queries(desc)
             .expect("device")
             .profile()
             .clone()
@@ -1043,7 +1044,7 @@ fn half_without_denorm_preserve_computes_in_16_bits_under_the_other_two_controls
     let shaped = [
         (
             "lavapipe",
-            profile("lavapipe", DevicePolicy::RESIDENT_TABLES).expect("profile"),
+            profile("lavapipe").expect("profile"),
             vec![
                 (M::RoundingModeRTE as u32, 16),
                 (M::SignedZeroInfNanPreserve as u32, 16),
@@ -1137,10 +1138,7 @@ fn half_without_denorm_preserve_computes_in_16_bits_under_the_other_two_controls
             "RTX 5080 Laptop GPU without DenormPreserve or SignedZeroInfNanPreserve for 16 bits",
             of(no_szinp),
         ),
-        (
-            "moltenvk-m3",
-            profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile"),
-        ),
+        ("moltenvk-m3", profile("moltenvk-m3").expect("profile")),
         (
             "Radeon 780M without DenormPreserve for 16 or 64 bits",
             of(radv_no_f64),
@@ -1162,7 +1160,7 @@ fn half_without_denorm_preserve_computes_in_16_bits_under_the_other_two_controls
         }
     }
     // Under all three controls the entry declares 16-bit `DenormPreserve` and records no such note.
-    let full = profile("nvidia-rtx50-linux", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let full = profile("nvidia-rtx50-linux").expect("profile");
     for (name, _) in &NATIVE {
         let a = compile(&bc, name, &full).unwrap_or_else(|e| panic!("{name}: {e:?}"));
         let r = rounding(&a.module.words);

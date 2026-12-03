@@ -16,7 +16,7 @@ use metal2vulkan_devtools::metallib::{metallib_linked, universal, wrap, Universa
 use metal2vulkan_devtools::metallib::{MtlbFunction, MtlbLinkage};
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{DescriptorError, DiagName, DynamicLibraryProblem, Error, RuntimeInput};
 use crate::library::{DynamicLibrary, FunctionStage, Library, LibraryType};
 use crate::lower::select::LowerInputs;
@@ -218,7 +218,7 @@ fn device() -> Device {
         .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
     let text = std::fs::read_to_string(path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 fn stage(lib: &Library, libraries: DynamicLibraries) -> FunctionDescriptor {
@@ -234,7 +234,7 @@ fn compile(fd: FunctionDescriptor) -> Result<(), Error> {
 
 /// `out` after the stage `fd` runs over 16 threads on the CPU interpreter.
 fn computed(fd: &FunctionDescriptor) -> Vec<u32> {
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let m = compile_stage_kept(fd, &p, &mut meter()).unwrap_or_else(|e| panic!("{e}"));
     const N: u32 = 16;
     let res = Resources {
@@ -250,6 +250,8 @@ fn computed(fd: &FunctionDescriptor) -> Vec<u32> {
         push: vec![0; 128],
         spec: Default::default(),
     };
+    // Each buffer at its slot and at its device address, which the push block carries.
+    let res = super::identity_harness::bind(&m, res, &Default::default());
     let cfg = Config {
         workgroups: [N, 1, 1],
         ..Config::default()

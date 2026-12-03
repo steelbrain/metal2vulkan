@@ -87,9 +87,9 @@ pub enum FormatEmulation {
     /// The Vulkan format has exactly the Metal format's layout and numeric format.
     Direct,
     /// The bytes are read through a Vulkan format with the same bit layout but a different channel
-    /// order, and [`FormatMapping::components`] moves the channels back. Exact for sampling, except that
-    /// Vulkan leaves an opaque-black border read through a non-identity mapping undefined unless
-    /// the device swizzles borders
+    /// order, and [`FormatMapping::components`] moves the channels back. Exact for sampling, except
+    /// that Vulkan leaves an opaque-black border read through a non-identity mapping undefined
+    /// unless the device swizzles borders
     /// ([`check_border_swizzle`](crate::metal::sampler::check_border_swizzle)); admitted only for
     /// sampled-image usages, because texel buffers, storage images, and attachments ignore the
     /// component mapping.
@@ -114,8 +114,8 @@ pub enum FormatEmulation {
     /// A texture buffer's bytes take an `R8_UNORM` view wherever `A8_UNORM` does not serve its use
     /// (`texel_buffer_alpha_in_red`), and an argument buffer holds a storage texture of it as its
     /// `R8_UNORM` image, whose texels a heap read or write converts where the handle carries
-    /// `A8Unorm`'s class (`bind::heap`; probe `a8`'s argument buffers: a member reads `(0, 0, 0, a)`
-    /// and a write stores its alpha). Admitted for the image usages.
+    /// `A8Unorm`'s class (`bind::heap`; probe `a8`'s argument buffers: a member reads `(0, 0, 0,
+    /// a)` and a write stores its alpha). Admitted for the image usages.
     AlphaInRed,
     /// A stencil-only format held in a combined depth/stencil format; only the stencil aspect is
     /// used. Exact.
@@ -138,16 +138,16 @@ pub enum FormatEmulation {
     ExtendedRange,
     /// Apple's two-plane YCbCr formats this crate holds ([`ycbcr`]), which Metal makes only over
     /// an IOSurface's two planes and reads as RGB: held as texels of exactly Metal's values,
-    /// which the consumer computes from the planes' bytes (Metal's conversion, `bind::ycbcr_convert`):
-    /// `R16G16B16A16_SFLOAT` of a converted format's (a grid of `1/2048`),
+    /// which the consumer computes from the planes' bytes (Metal's conversion,
+    /// `bind::ycbcr_convert`): `R16G16B16A16_SFLOAT` of a converted format's (a grid of `1/2048`),
     /// `R32G32B32A32_SFLOAT` of an `_sRGB` twin's (a grid of `1/8192`), and
     /// `A2B10G10R10_UNORM_PACK32` of the codes. Exact for a sampled image a function reads or
     /// fetches from; a linear sample is the device's filter of the texels, noted, off their grid
-    /// (`metal::texel_format::PackedTexels::YCbCr2048` and `YCbCr8192`). Admitted for sampling only:
-    /// Metal drops a function's writes to a 4:2:0 or 4:2:2 format ([`writes_dropped`]), stores a
-    /// 4:4:4 one's into both planes (refused here, `storage_choice`), and renders into such a
-    /// texture by an inverse conversion, for which a pipeline into one of [`ycbcr_renders`] is
-    /// made through [`FormatEmulation::YCbCrRendered`] (a packed one's too,
+    /// (`metal::texel_format::PackedTexels::YCbCr2048` and `YCbCr8192`). Admitted for sampling
+    /// only: Metal drops a function's writes to a 4:2:0 or 4:2:2 format ([`writes_dropped`]),
+    /// stores a 4:4:4 one's into both planes (refused here, `storage_choice`), and renders into
+    /// such a texture by an inverse conversion, for which a pipeline into one of [`ycbcr_renders`]
+    /// is made through [`FormatEmulation::YCbCrRendered`] (a packed one's too,
     /// [`ycbcr_pass_refused`]; the others are not modelled).
     YCbCr,
     /// `ARGB8Unorm`'s bytes (alpha, then red, green and blue) held in `R8G8B8A8_UNORM`, whose red,
@@ -191,16 +191,16 @@ pub enum FormatEmulation {
     /// sampled image a function fetches from and for a storage image; admitted for those usages
     /// and for a color attachment, whose render pass clears the raw codes as Metal's does and
     /// keeps the codes its draws do not write, where Metal's pass takes them
-    /// through `half` (the runtime's `extended-range-bits-kept`). Metal filters no bfloat texel (a linear sample
-    /// reads the nearest texel) and blends none (its validation asserts), so a filter and a blend
-    /// are not admitted.
+    /// through `half` (the runtime's `extended-range-bits-kept`). Metal filters no bfloat texel (a
+    /// linear sample reads the nearest texel) and blends none (its validation asserts), so a filter
+    /// and a blend are not admitted.
     Bfloat,
     /// A compressed format the device has no format for, today an ASTC (LDR, `_sRGB` or `_HDR`),
-    /// a PVRTC, an ETC2 or an EAC one (or its `_sRGB` form), or a 4:2:2 one (`GBGR422`, `BGRG422`, whose Vulkan
-    /// formats reconstruct chroma by the implementation's rules): the texture's blocks are held
-    /// for copies alone, and its sampled views present a decoded twin, an image of Metal's decode
-    /// of them ([`AstcDecode`](crate::bind::AstcDecode), [`PvrtcDecode`](crate::bind::PvrtcDecode),
-    /// [`EtcDecode`](crate::bind::EtcDecode)), which
+    /// a PVRTC, an ETC2 or an EAC one (or its `_sRGB` form), or a 4:2:2 one (`GBGR422`, `BGRG422`,
+    /// whose Vulkan formats reconstruct chroma by the implementation's rules): the texture's blocks
+    /// are held for copies alone, and its sampled views present a decoded twin, an image of Metal's
+    /// decode of them ([`AstcDecode`](crate::bind::AstcDecode),
+    /// [`PvrtcDecode`](crate::bind::PvrtcDecode), [`EtcDecode`](crate::bind::EtcDecode)), which
     /// the consumer decodes after each write. The candidate's format is the twin's view of compact
     /// texels, `R8G8B8A8_UNORM` (an `_sRGB` form's `R8G8B8A8_SRGB`), whose texels are 8-bit codes
     /// of Metal's values (a PVRTC, ETC2, EAC or 4:2:2 format's own codes, an sRGB one's decoded by
@@ -421,8 +421,8 @@ impl ExtendedRange {
     }
 
     /// Whether the color channels are sRGB-encoded, `BGR10_XR_sRGB`, `BGRA10_XR_sRGB` and
-    /// `RGB10A8_2P_XR10_sRGB` (`lower::arith::extended_range`'s transfer by the device's `Pow`). The
-    /// padded `_sRGB` twins are [`padded_srgb`](Self::padded_srgb).
+    /// `RGB10A8_2P_XR10_sRGB` (`lower::arith::extended_range`'s transfer by the device's `Pow`).
+    /// The padded `_sRGB` twins are [`padded_srgb`](Self::padded_srgb).
     pub fn srgb(self) -> bool {
         match self {
             ExtendedRange::Bgr10 { srgb }
@@ -923,11 +923,11 @@ fn decoded(block: vk::Format, twin: vk::Format) -> Repr {
 
 /// The pattern of the formats Metal names that this crate holds no texture of yet (`repr`'s
 /// `NotImplemented`): every raw value from 0 to 1100 a texture descriptor's description names on
-/// an Apple M4 under macOS 27.0.1 that no format above takes, nor [`copies_only`]. Every Vulkan format of each is
-/// refused `NotImplemented(Format)`, so the runtime refuses a texture of one, a view in one and a
-/// heap's size query for one where it plans the image, after the descriptor rules Metal stops for
-/// every format. Their reads, writes and samples are measured one family at a time before any is
-/// held.
+/// an Apple M4 under macOS 27.0.1 that no format above takes, nor [`copies_only`]. Every Vulkan
+/// format of each is refused `NotImplemented(Format)`, so the runtime refuses a texture of one, a
+/// view in one and a heap's size query for one where it plans the image, after the descriptor rules
+/// Metal stops for every format. Their reads, writes and samples are measured one family at a time
+/// before any is held.
 macro_rules! formats_named_not_held {
     () => {
         PixelFormat::RGB8Unorm
@@ -1660,7 +1660,8 @@ fn candidates(pf: PixelFormat) -> Result<(vk::ImageAspectFlags, &'static [Candid
 /// same blocks): the same channels and bits, its texels the sRGB format's codes read as `c / 255`.
 /// A device that cannot sample the sRGB format holds a sampled texture of it in this format
 /// (`texel_format::srgb_twin_on`), and a pipeline reads the codes through its view and decodes
-/// them by the MSL transfer through the device's `Pow`, having no sRGB view to decode them. `None` for any other format.
+/// them by the MSL transfer through the device's `Pow`, having no sRGB view to decode them. `None`
+/// for any other format.
 pub fn srgb_raw_twin(pf: PixelFormat) -> Option<PixelFormat> {
     use PixelFormat as P;
     Some(match pf {
@@ -1788,10 +1789,9 @@ pub fn integer_channels_word(pf: PixelFormat) -> u32 {
 
 /// The word `PushField::BicubicTexels` carries for a texture of pixel format `pf` sampled
 /// through swizzle `swizzle` (the texture's own over its parent's, for a view): how Metal's
-/// bicubic filter treats its texels, the value the binder specializes `SpecKey::BicubicTexels`
-/// to for such a texture. Its bits select the bilinear inner taps (32-bit float channels), the
-/// clamp into `[0, 1]` or `[-1, 1]` (normalized channels) or neither (half and small-float
-/// channels), and the border texels of the format's channels under `swizzle`.
+/// bicubic filter treats its texels. Its bits select the bilinear inner taps (32-bit float
+/// channels), the clamp into `[0, 1]` or `[-1, 1]` (normalized channels) or neither (half and
+/// small-float channels), and the border texels of the format's channels under `swizzle`.
 ///
 /// `None` for a format of no measured family (compressed, YUV, stencil, integer and
 /// extended-range formats), whose bicubic sample Metal does not establish, and for a format of
@@ -1810,10 +1810,7 @@ pub fn bicubic_texels_word(pf: PixelFormat, swizzle: TextureSwizzleChannels) -> 
 pub const BICUBIC_TEXELS_UNBOUND: u32 = crate::metal::bicubic::BicubicTexels::NEUTRAL.0;
 
 /// The class of pixel format `pf` (`metal::texel_format::TexelFormat`'s word, as its `half`
-/// conversion takes it): the value a specialized note's test of
-/// `SpecKey::BoundTexelFormat` reads for a texture of `pf` bound at its slot
-/// (`StageModule::precision_notes_bound`'s `bound`), which a runtime takes from each draw's or
-/// dispatch's bound textures.
+/// conversion takes it).
 pub fn bound_texel_format(pf: PixelFormat) -> u32 {
     crate::metal::texel_format::texel_format(pf).0
 }
@@ -2593,8 +2590,9 @@ pub(crate) fn accessed_without_format(
 }
 
 /// What `format` lacks for `use_` through a declaration without a format on `profile`, empty where
-/// it can be accessed so: for each access, the device's `shaderStorageImage{Read,Write}WithoutFormat`
-/// or the formats' own bits ([`DeviceProfile::without_format_by_format_bits`]: Vulkan 1.3 or
+/// it can be accessed so: for each access, the device's
+/// `shaderStorageImage{Read,Write}WithoutFormat` or the formats' own bits
+/// ([`DeviceProfile::without_format_by_format_bits`]: Vulkan 1.3 or
 /// `VK_KHR_format_feature_flags2`), else the feature; then the format's without-format usage.
 pub(crate) fn without_format_gaps(
     format: vk::Format,
@@ -2648,16 +2646,16 @@ pub fn storage_image_choice(
 /// it: with the format `Unknown` where the format serves the use without one
 /// ([`accessed_without_format`]; every such format of one numeric type shares one key, and
 /// `StorageImageChoice::numeric` keeps the type), else with its SPIR-V image format: the device
-/// converts every write, a half-float format's included. Otherwise an alias view of a `MUTABLE_FORMAT` image (or the same bytes viewed as the alias
-/// format, for a texture buffer): bgra8 through an rgba8 view and bgr10a2 through an rgb10a2 view
-/// (`A2R10G10B10` through `A2B10G10R10`, which NVIDIA and lavapipe store where they do not store
-/// the former) with `SwizzleBgra`, the 8-bit sRGB formats through their UNORM twin with
-/// `SrgbEncode` (`BGRA8Unorm_sRGB`, where its twin is not accessed without a format, through
-/// `R8G8B8A8_UNORM` with `SrgbEncodeBgra`), `RGB9E5Float` through `R32_UINT` with
-/// `SharedExponentBits`, and `A8Unorm` through `R8_UNORM` with `AlphaInRed` (no alias: such a
-/// texture's image is `R8_UNORM` itself, [`FormatEmulation::AlphaInRed`]).
-/// Anything else is `Unsupported{Format}` naming what each route lacks, a format's without-format
-/// usage included.
+/// converts every write, a half-float format's included. Otherwise an alias view of a
+/// `MUTABLE_FORMAT` image (or the same bytes viewed as the alias format, for a texture buffer):
+/// bgra8 through an rgba8 view and bgr10a2 through an rgb10a2 view (`A2R10G10B10` through
+/// `A2B10G10R10`, which NVIDIA and lavapipe store where they do not store the former) with
+/// `SwizzleBgra`, the 8-bit sRGB formats through their UNORM twin with `SrgbEncode`
+/// (`BGRA8Unorm_sRGB`, where its twin is not accessed without a format, through `R8G8B8A8_UNORM`
+/// with `SrgbEncodeBgra`), `RGB9E5Float` through `R32_UINT` with `SharedExponentBits`, and
+/// `A8Unorm` through `R8_UNORM` with `AlphaInRed` (no alias: such a texture's image is `R8_UNORM`
+/// itself, [`FormatEmulation::AlphaInRed`]). Anything else is `Unsupported{Format}` naming what
+/// each route lacks, a format's without-format usage included.
 ///
 /// An RGBX format's choice ([`x_channel`]) is its RGBA twin's, which converts its texels in the
 /// shader (`StorageImageChoice::x_channel`); its texture buffer, whose reads a texel buffer's view
@@ -2880,8 +2878,8 @@ pub(crate) fn spirv_image_format(format: vk::Format) -> Option<crate::spv::Image
 }
 
 /// Every Vulkan format a Metal pixel format (every candidate of every format) or vertex format
-/// can map to, sorted and without duplicates: `FormatSupport::queries()` (some are defined by an extension or a later
-/// core version; `FormatSupport::queries_for` filters them). Consumers call
+/// can map to, sorted and without duplicates: `FormatSupport::queries()` (some are defined by an
+/// extension or a later core version; `FormatSupport::queries_for` filters them). Consumers call
 /// `FormatSupport::queries`; crate-private.
 pub(crate) fn queried_formats() -> Vec<vk::Format> {
     let set: BTreeSet<vk::Format> = PixelFormat::ALL

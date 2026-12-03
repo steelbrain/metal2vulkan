@@ -1766,7 +1766,7 @@ fn implicit_sample(f: &mut FunctionBuilder<'_>, t: Tys) {
     let tg = f
         .module()
         .resource(
-            slot(ResourceKind::Texture, 0),
+            slot(crate::spirv::testing::heap_image(), 0),
             StorageClass::UniformConstant,
             tex,
         )
@@ -1774,7 +1774,7 @@ fn implicit_sample(f: &mut FunctionBuilder<'_>, t: Tys) {
     let sg = f
         .module()
         .resource(
-            slot(ResourceKind::Sampler, 0),
+            slot(crate::spirv::testing::heap_sampler(), 0),
             StorageClass::UniformConstant,
             sampler,
         )

@@ -31,7 +31,7 @@
 use std::path::Path;
 
 use crate::budget::{Budget, Meter};
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::library::Library;
 use crate::metal::{AttributeFormat, StepFunction};
 use crate::pipeline::compile::{compile_stage, compile_stage_from, InputsFrom, StageEntries};
@@ -94,7 +94,7 @@ fn device() -> Device {
         .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
     let text = std::fs::read_to_string(path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 fn fixture() -> Option<Vec<u8>> {

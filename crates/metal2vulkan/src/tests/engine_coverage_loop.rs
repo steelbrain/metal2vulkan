@@ -35,7 +35,7 @@
 use std::path::Path;
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Feature, Needs, RuntimeInput, Unsupported};
 use crate::library::Library;
 use crate::metal::PixelFormat;
@@ -112,7 +112,7 @@ fn description(stem: &str) -> DeviceDescription {
 }
 
 fn device(stem: &str) -> Device {
-    Device::from_queries(description(stem), DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(description(stem)).expect("device")
 }
 
 /// Every committed profile's stem, sorted.

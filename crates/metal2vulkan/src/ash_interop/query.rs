@@ -1198,14 +1198,12 @@ fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, chained: &Properties
         max_per_stage_descriptor_storage_buffers: l.max_per_stage_descriptor_storage_buffers,
         max_per_stage_descriptor_sampled_images: l.max_per_stage_descriptor_sampled_images,
         max_per_stage_descriptor_storage_images: l.max_per_stage_descriptor_storage_images,
-        max_per_stage_descriptor_input_attachments: l.max_per_stage_descriptor_input_attachments,
         max_per_stage_resources: l.max_per_stage_resources,
         max_descriptor_set_samplers: l.max_descriptor_set_samplers,
         max_descriptor_set_uniform_buffers: l.max_descriptor_set_uniform_buffers,
         max_descriptor_set_storage_buffers: l.max_descriptor_set_storage_buffers,
         max_descriptor_set_sampled_images: l.max_descriptor_set_sampled_images,
         max_descriptor_set_storage_images: l.max_descriptor_set_storage_images,
-        max_descriptor_set_input_attachments: l.max_descriptor_set_input_attachments,
         max_descriptor_set_update_after_bind_samplers: v12
             .max_descriptor_set_update_after_bind_samplers,
         max_descriptor_set_update_after_bind_sampled_images: v12

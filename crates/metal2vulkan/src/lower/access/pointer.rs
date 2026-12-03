@@ -573,10 +573,9 @@ pub fn null_value(fb: &mut FunctionBuilder<'_>, ty: &DemoteTy) -> BResult<Option
     if *ty == DemoteTy::Address {
         return super::psb::k64(fb, 0).map(Some);
     }
-    // A narrow fat pointer `(root, offset)`; a wide one `(root, at, host, size)`.
+    // A fat pointer `(root, offset)`.
     let (width, len) = match ty {
-        DemoteTy::FatPtr { wide: false } => (32, 2),
-        DemoteTy::FatPtr { wide: true } => (64, 4),
+        DemoteTy::FatPtr => (32, 2),
         _ => return Ok(None),
     };
     let elem = fb.module().ty(SType::Int {
@@ -625,7 +624,7 @@ pub fn null_operand(
     if !null_source(cx, v) {
         return Ok(None);
     }
-    null_value(fb, &DemoteTy::FatPtr { wide: false })
+    null_value(fb, &DemoteTy::FatPtr)
 }
 
 /// The value phi `phi`'s copy on an incoming edge stores for incoming value `src`: a null
@@ -785,10 +784,10 @@ fn guest_base(
 }
 
 /// Whether buffer slots' `SlotGuestBase` words are their Metal addresses less
-/// [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS): under the identity domains, where the runtime
-/// pushes them. A replay variant reads each slot's address itself from its root entry.
+/// [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS), as the runtime pushes them. A replay variant
+/// reads each slot's address itself from its root entry.
 fn biased(cx: &EmitCx<'_>) -> bool {
-    cx.plan.families.access.identity && !cx.plan.families.access.replay
+    !cx.plan.families.access.replay
 }
 
 /// Buffer slot `slot`'s `SlotGuestBase` word (a `uvec2`, low word first) as a `u64` (needs
@@ -907,8 +906,8 @@ fn emit_address(
             if words {
                 return Err(cx.fail("a wide pointer's address in two words"));
             }
-            let p = cx.operand(fb, *p)?;
-            Ok(Address::U64(dynamic::guest_address(cx, fb, p)?))
+            // A wide pointer is the address it holds.
+            Ok(Address::U64(cx.operand(fb, *p)?))
         }
         Addr::Static(s) => {
             let fat = cx.operand(fb, s.ptr)?;

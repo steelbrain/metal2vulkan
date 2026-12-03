@@ -36,32 +36,27 @@
 //!
 //! `llvm-as` assembles the module; a missing tool skips visibly.
 
-use super::engine_argument_tables::device;
-use crate::bind::FunctionTableWords;
 use crate::budget::{Budget, SPIRV_WORDS};
-use crate::device::VkLimit;
-use crate::error::{Capability, DescriptorError, Error, Feature, Limit, Unsupported};
+use crate::error::{DescriptorError, Error, Limit};
 use crate::library::{FunctionConstantValues, Library};
 use crate::lower::access::function_table::{directory_symbol, snapshot_symbol};
 use crate::lower::select::LowerInputs;
 use crate::metal::PixelFormat;
-use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
 use crate::pipeline::descriptor::LinkedList;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::testing::device;
 use crate::pipeline::testing::{
     link_and_validate, meter, profile, typed_module_linked_with, AssembleError,
 };
 use crate::pipeline::{
     ComputePipeline, ComputePipelineDescriptor, FunctionDescriptor, FunctionHandle, LinkedFunction,
     LinkedFunctions, RenderPipelineDescriptor, RenderPipelineKeys, StageSource,
-    TileRenderPipelineDescriptor,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::TypedModule;
-use crate::spirv::testing::committed_profiles;
 
 /// `out[tid] = drec(depth[tid])`.
 const DIRECT: &str = "k_direct";
@@ -523,16 +518,6 @@ fn linked_names(entry: &str) -> &'static [&'static str] {
     }
 }
 
-/// Kernel `entry` compiled at depth `k` on `p`, its functions linked.
-fn compile(
-    bitcode: &[u8],
-    entry: &str,
-    k: u32,
-    p: &crate::device::DeviceProfile,
-) -> Result<std::sync::Arc<crate::library::FunctionArtifact>, Error> {
-    compile_linked(bitcode, entry, linked_names(entry), k, p)
-}
-
 /// Kernel `entry` compiled at depth `k` on `p`, the functions `names` linked.
 pub(super) fn compile_linked(
     bitcode: &[u8],
@@ -636,6 +621,7 @@ fn dispatch(
         push: vec![0; 128],
         spec: Default::default(),
     };
+    let res = super::identity_harness::bind(m, res, &Default::default());
     let cfg = Config {
         workgroups: [n as u32, 1, 1],
         ..Config::default()
@@ -653,30 +639,6 @@ fn dispatch(
 /// the sum Metal answers when `n` fits, which a call past the stack ends with zero.
 fn sum(n: u32, frames: u32) -> u32 {
     (0..frames.min(n + 1)).fold(0u32, |s, i| s.wrapping_add(n - i))
-}
-
-/// `rec_even(n)` with `frames` frames: Metal's parity when the chain of `n + 1` calls fits, else
-/// the zero the call past the stack yields.
-fn even(n: u32, frames: u32) -> u32 {
-    if n < frames {
-        u32::from(n.is_multiple_of(2))
-    } else {
-        0
-    }
-}
-
-/// `rec_big(n)` with `frames` frames.
-fn big(n: u32, frames: u32) -> u32 {
-    let w: Vec<u32> = (0..64).map(|i| (n << 6).wrapping_add(i)).collect();
-    let s = if n == 0 || frames <= 1 {
-        0
-    } else {
-        big(n - 1, frames - 1)
-    };
-    (0..64u32).fold(s, |s, j| {
-        let x = w[(j.wrapping_mul(7).wrapping_add(n) & 63) as usize];
-        s.wrapping_add(x.wrapping_mul(j + 1))
-    })
 }
 
 /// The depths around a stack of `frames` frames: the deepest that fit and the shallowest that do
@@ -697,11 +659,6 @@ fn depths(frames: u32) -> Vec<u32> {
     d
 }
 
-/// The activations Metal holds through a table of three 16-byte functions at the depths the tests
-/// use, `3k` (our probes on an M3 Max and an M4: correct to 3 frames at `k` 1; their byte model):
-/// the stack the lowering holds.
-const TABLE_FRAMES: [(u32, u32); 4] = [(1, 3), (2, 6), (8, 24), (256, 768)];
-
 /// Direct recursion makes `k - 1` recursive calls, as plain Metal does: its stack holds `k`
 /// activations, the kernel's call among them, so every depth below `k` answers Metal's sum, and
 /// depth `k` too, its last call's zero being the zero a call past the
@@ -711,104 +668,12 @@ fn direct_recursion_makes_one_call_fewer_than_its_depth() {
     let Some(bitcode) = module() else {
         return;
     };
-    let p = profile("moltenvk-m3", crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     for k in [1, 2, 8, 256] {
         let m = typed(&bitcode, DIRECT, k, &p);
         let ds = depths(k);
         let want: Vec<u32> = ds.iter().map(|&d| sum(d, k)).collect();
         assert_eq!(dispatch(&m, &ds, 1, None), want, "depth {k}: {ds:?}");
-    }
-}
-
-/// The directory bytes a dispatch gets with table [`T`] listed, and the snapshot of table [`T`]
-/// holding `handles` in order (`lower::access::function_table`): the directory is the handle
-/// table's layout (`memory::handles`), its null entry and then [`T`]'s, whose element is the word
-/// offset of its record in the snapshot (1, after the null table's word count, 0); the record is
-/// the table's word count and its words.
-fn table_inputs(handles: &[FunctionHandle]) -> (Vec<u8>, Vec<u8>) {
-    let entry = |id: u64, element: u32| {
-        [id as u32, (id >> 32) as u32, element, 0]
-            .into_iter()
-            .flat_map(u32::to_le_bytes)
-    };
-    let directory = entry(0, crate::memory::handles::NEUTRAL_ELEMENT)
-        .chain(entry(T, 1))
-        .collect();
-    let mut table = FunctionTableWords::new(handles.len() as u32);
-    for (i, h) in handles.iter().enumerate() {
-        assert!(table.set(i as u32, Some(*h)));
-    }
-    let words = table.to_bytes();
-    let mut snapshot = 0u32.to_le_bytes().to_vec();
-    snapshot.extend((words.len() as u32 / 4).to_le_bytes());
-    snapshot.extend(words);
-    (directory, snapshot)
-}
-
-/// A frame keeps its function's private array across the recursive call: at depth 8 every one of
-/// the 8 activations the stack holds (one linked function: `k`) answers its own array's weighted
-/// sum.
-#[test]
-fn a_recursive_frame_keeps_its_private_array() {
-    let Some(bitcode) = module() else {
-        return;
-    };
-    let p = profile("moltenvk-m3", crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
-    let (_, handles) = pipeline(&bitcode, BIG, 8);
-    let tables = table_inputs(&handles);
-    let m = typed(&bitcode, BIG, 8, &p);
-    let ds: Vec<u32> = vec![0, 1, 2, 5, 6, 7, 8];
-    let want: Vec<u32> = ds.iter().map(|&d| big(d, 8)).collect();
-    assert_eq!(dispatch(&m, &ds, 1, Some(&tables)), want, "{ds:?}");
-}
-
-/// `Unsupported{Recursion}` needing `required` bytes of Function storage a thread, of which the
-/// device holds `available`.
-fn needs_storage(required: u64, available: u64) -> Result<(), Error> {
-    Err(Error::Unsupported(Unsupported::needs_any_of(
-        Feature::Recursion,
-        vec![vec![Capability::Limit {
-            limit: VkLimit::FunctionStorageBytesPerThread,
-            required,
-            available,
-        }]],
-    )))
-}
-
-/// The kernels at depth 8 pass L3 on every committed profile, and the table kernel computes what
-/// it computes on the first on each but the runtime's floor: there its module reads through a
-/// device address, which this CPU dispatch does not back (it binds buffers by slot alone, and the
-/// read traps). Their stacks fit every device's Function storage, the floor of a device not
-/// measured among them, which holds them with no note (`PrecisionNote::FunctionStorageAssumed` is
-/// past it).
-#[test]
-fn recursive_kernels_validate_and_agree_on_every_profile() {
-    let Some(bitcode) = module() else {
-        return;
-    };
-    let (_, handles) = pipeline(&bitcode, TABLE, 8);
-    let tables = table_inputs(&handles);
-    let check = |stem: &str, entry: &str, p: &crate::device::DeviceProfile| {
-        let a = compile(&bitcode, entry, 8, p).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem} {entry}: L3: {e}"));
-        let noted = a.precision.contains(&PrecisionNote::FunctionStorageAssumed);
-        assert!(!noted, "{stem} {entry}");
-    };
-    for (stem, p) in committed_profiles().expect("profiles") {
-        check(&stem, DIRECT, &p);
-        check(&stem, POINTER, &p);
-    }
-    let ds = depths(24);
-    let want: Vec<u32> = ds.iter().flat_map(|&d| [sum(d, 24), even(d, 24)]).collect();
-    for (stem, p) in committed_profiles().expect("profiles") {
-        for entry in [TABLE, BIG] {
-            check(&stem, entry, &p);
-        }
-        if stem == "runtime-floor" {
-            continue;
-        }
-        let m = typed(&bitcode, TABLE, 8, &p);
-        assert_eq!(dispatch(&m, &ds, 2, Some(&tables)), want, "{stem}");
     }
 }
 
@@ -824,7 +689,7 @@ fn a_stack_past_metals_is_refused() {
     let Some(bitcode) = module() else {
         return;
     };
-    let p = profile("moltenvk-m3", crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let refused = Err(Error::LimitExceeded(Limit::CallStackBytes));
     let cases: [(&str, &[&str], u32); 7] = [
         (DIRECT, &["drec"], 16359),
@@ -843,39 +708,6 @@ fn a_stack_past_metals_is_refused() {
     }
 }
 
-/// Stacks past the device's Function storage are `Unsupported{Recursion}` needing more, counted
-/// with the rest of the kernel's run-time-indexed private memory: a stack is indexed by its depth,
-/// and the 4-byte variable each machine keeps its depth in is reached at a constant offset, so it
-/// counts nothing. Every device holds the floor's 16 KiB a thread: on the RTX 5080's profile
-/// `drec`'s `k` 8-byte frames fit to depth 2048; the table kernel's two stacks of `3k` 8-byte frames
-/// fit at depth 341 and not at 342; the large frame's `k` of 264 bytes fit at depth 62 and not at
-/// 63; on RDNA 3's `drec`'s frames fit to depth 2048 too.
-#[test]
-fn stacks_past_the_device_s_function_storage_are_refused() {
-    let Some(bitcode) = module() else {
-        return;
-    };
-    let (nv, radv, kib) = ("nvidia-rtx5080-laptop", "amd-780m-radv", 1024);
-    let cases = [
-        (nv, DIRECT, 2048, 2049 * 8, 16 * kib),
-        (nv, TABLE, 341, 2 * 3 * 342 * 8, 16 * kib),
-        (nv, BIG, 62, 63 * 264, 16 * kib),
-        (radv, DIRECT, 2048, 2049 * 8, 16 * kib),
-    ];
-    let mut wrong = Vec::new();
-    for (stem, entry, fits, required, available) in cases {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
-        if let Err(e) = compile(&bitcode, entry, fits, &p) {
-            wrong.push(format!("{stem} {entry} at {fits}: {e}"));
-        }
-        let r = compile(&bitcode, entry, fits + 1, &p).map(|_| ());
-        if r != needs_storage(required, available) {
-            wrong.push(format!("{stem} {entry} at {}: {r:?}", fits + 1));
-        }
-    }
-    assert!(wrong.is_empty(), "{wrong:#?}");
-}
-
 /// Depth 0 is Metal's default, 1: the same answers, and through the public API the same
 /// pipeline; a deeper one is another pipeline.
 #[test]
@@ -883,12 +715,14 @@ fn depth_zero_is_depth_one() {
     let Some(bitcode) = module() else {
         return;
     };
-    let p = profile("moltenvk-m3", crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let ds = depths(3);
     let one = typed(&bitcode, DIRECT, 1, &p);
     let zero = typed(&bitcode, DIRECT, 0, &p);
     assert_eq!(dispatch(&zero, &ds, 1, None), dispatch(&one, &ds, 1, None));
-    let key = |k| pipeline(&bitcode, TABLE, k).0.key;
+    // The kernel that recurses directly: a table read from memory is refused under the identity
+    // domains (`IdentityCause::Descriptor`, its directory's binding).
+    let key = |k| pipeline(&bitcode, DIRECT, k).0.key;
     assert_eq!(key(0), key(1));
     assert_ne!(key(1), key(8));
 }
@@ -1010,54 +844,6 @@ fn render_stages_recurse_under_their_pipeline_s_depths() {
     assert_eq!(compiled((8, 0)), other_depth(3, 0));
 }
 
-/// A tile function recurses on a stack of its tile pipeline's `maxCallStackDepth`, as a kernel does
-/// on its compute pipeline's: the key carries the depth past Metal's default, 1, the function
-/// records the depth its stack holds, and a `Compiled` one serves only a pipeline of its depth.
-#[test]
-fn a_tile_function_recurses_under_its_pipeline_s_depth() {
-    let Some(bitcode) = module() else {
-        return;
-    };
-    let dev = device("moltenvk-m3");
-    let lib = Library::from_air(&bitcode).expect("library");
-    let t = with_drec(&lib, "t_rec");
-    let descriptor = |src: StageSource, k: u32| {
-        let mut d = TileRenderPipelineDescriptor::new(src);
-        d.color_attachment_formats[0] = Some(PixelFormat::R32Float);
-        d.max_call_stack_depth = k;
-        d
-    };
-    let b = Budget::standard();
-    let key = |k| {
-        let d = descriptor(StageSource::Function(t.clone()), k);
-        dev.compile_tile_pipeline(&d, &b)
-            .unwrap_or_else(|e| panic!("the tile pipeline at {k}: {e}"))
-            .key
-    };
-    assert_eq!(key(0), key(1));
-    assert_ne!(key(1), key(8));
-    dev.compile_tile_pipeline(&descriptor(StageSource::Function(t.clone()), 8), &b)
-        .unwrap_or_else(|e| panic!("the tile pipeline at 8: {e}"));
-    let inputs = LowerInputs {
-        tile_attachments: Some([(0, PixelFormat::R32Float)].into()),
-        max_call_stack_depth: Some(8),
-        ..LowerInputs::new()
-    };
-    let compiled = dev
-        .compile_function(&t, &inputs, &b)
-        .unwrap_or_else(|e| panic!("the tile function at 8: {e}"));
-    let fact = RuntimeFact::CallStackDepth { depth: 8 };
-    assert!(compiled.artifact().facts.contains(&fact));
-    link_and_validate(compiled.artifact(), dev.profile())
-        .unwrap_or_else(|e| panic!("the tile function: L3: {e}"));
-    let pipeline = |k| {
-        let d = descriptor(StageSource::Compiled(compiled.clone()), k);
-        dev.compile_tile_pipeline(&d, &b).map(|_| ())
-    };
-    assert_eq!(pipeline(8), Ok(()));
-    assert_eq!(pipeline(1), other_depth(8, 1));
-}
-
 /// A recursion that closes through a function pointer passed as a value: `prec` passes its own
 /// address to `apply`, which calls through it, and the kernel calls `apply` with `prec`'s address
 /// too. The pointer is that constant at every call, so each `apply` calls `prec` itself on the
@@ -1070,7 +856,7 @@ fn recursion_through_a_pointer_passed_as_a_value_makes_one_call_fewer_than_its_d
     let Some(bitcode) = module() else {
         return;
     };
-    let p = profile("moltenvk-m3", crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let none = FunctionConstantValues::defaults();
     for list in [LinkedList::Functions, LinkedList::PrivateFunctions] {
         let mut linked = LinkedSource::new("prec", &bitcode, &none);
@@ -1083,30 +869,5 @@ fn recursion_through_a_pointer_passed_as_a_value_makes_one_call_fewer_than_its_d
             let want: Vec<u32> = ds.iter().map(|&d| sum(d, k)).collect();
             assert_eq!(dispatch(&m, &ds, 1, None), want, "{list:?} at depth {k}");
         }
-    }
-}
-
-/// Recursion through a table holds the frames Metal reached: within them each sum and parity is
-/// Metal's, past them the sum stops and the parity is zero.
-#[test]
-fn table_recursion_reaches_the_frames_metal_reaches() {
-    let Some(bitcode) = module() else {
-        return;
-    };
-    let p = profile("moltenvk-m3", crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
-    for (k, frames) in TABLE_FRAMES {
-        let (_, handles) = pipeline(&bitcode, TABLE, k);
-        let tables = table_inputs(&handles);
-        let m = typed(&bitcode, TABLE, k, &p);
-        let ds = depths(frames);
-        let want: Vec<u32> = ds
-            .iter()
-            .flat_map(|&d| [sum(d, frames), even(d, frames)])
-            .collect();
-        assert_eq!(
-            dispatch(&m, &ds, 2, Some(&tables)),
-            want,
-            "depth {k}: {ds:?}"
-        );
     }
 }

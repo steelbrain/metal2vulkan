@@ -1,43 +1,18 @@
-//! An 8-bit sRGB texel read by the device's decode wherever the device samples the format, and by
-//! the MSL transfer through the device's `Pow` where it holds the format as its UNORM twin.
-//!
-//! - Without a slot's `SrgbTexture` variant every access reads the device's decode through the
-//!   slot's sRGB view, declaring no table: `PrecisionNote::SrgbTexelDecode` under the bound
-//!   format's class.
-//! - Under the variant (a format the device cannot sample, held as its UNORM twin) every access
-//!   decodes what the twin's view reads (one texel's codes, or the device's filter of them) by
-//!   the transfer through the device's `Pow`, declaring no table, and notes `SrgbTexelDecode`
-//!   outright. (The interpreter models no `Pow`, so no decoded value is run here.)
-//! - The binder joins a slot to the plan's variant exactly where the device holds the bound
-//!   format's twin, and its views then view the twin; elsewhere they view the sRGB format.
-//! - Every form validates on every committed profile.
+//! An 8-bit sRGB texel read by the device's decode: every form of access validates on every
+//! committed profile.
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::budget::SPIRV_WORDS;
-use crate::device::DevicePolicy;
 use crate::library::FunctionConstantValues;
 use crate::lower::select::LowerInputs;
-use crate::metal::format::bound_texel_format;
-use crate::metal::PixelFormat;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::sym::{SlotClass, SlotRef, SpecKey, Stage};
-use crate::pipeline::testing::{
-    link_and_validate, llvm_assemble, meter, profile, typed_module_with, AssembleError,
-};
-use crate::pipeline::{PrecisionNote, SpecializedNote};
+use crate::pipeline::testing::{link_and_validate, llvm_assemble, meter, AssembleError};
 use crate::spirv::testing::committed_profiles;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
-const TEXTURE: SlotRef = SlotRef {
-    stage: Stage::Kernel,
-    class: SlotClass::Texture,
-    index: 0,
-};
 
 /// Bitcode of the module `body` (after the AIR header), or `None` without `llvm-as`.
 fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
@@ -202,116 +177,6 @@ fn kernel(access: Access, half: bool) -> String {
     )
 }
 
-/// Lowering inputs with slot 0 in the `SrgbTexture` variant (bound to a format the device holds
-/// as its UNORM twin), or none.
-fn inputs(variant: bool) -> LowerInputs {
-    let mut i = LowerInputs::new();
-    if variant {
-        i.srgb_textures.insert(TEXTURE);
-    }
-    i
-}
-
-fn lavapipe() -> crate::device::profile::DeviceProfile {
-    profile("lavapipe", DevicePolicy::RESIDENT_TABLES).expect("profile")
-}
-
-fn m3() -> crate::device::profile::DeviceProfile {
-    profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile")
-}
-
-/// Every access of an 8-bit sRGB texture slot records `RuntimeFact::SrgbTexture`. Without the
-/// variant every one of them (a read, a fetch, a nearest, linear, mipmapped or bicubic sample, a
-/// gather, a runtime sampler's sample) reads the device's own decode and declares no Metal table:
-/// on lavapipe and MoltenVK it notes `PrecisionNote::SrgbTexelDecode` under the bound format's
-/// class (an `RGBA8Unorm_sRGB` or ASTC sRGB texture's, not an `RGBA8Unorm` one's). Under the
-/// variant every access decodes what the twin's view reads by the MSL transfer through the
-/// device's `Pow`, declaring no table, and notes `SrgbTexelDecode` outright, on both devices. Every
-/// form validates on both devices.
-#[test]
-fn the_device_decodes_every_access_and_a_twin_takes_its_pow() {
-    let nearest = sampler_words(0, 0, false);
-    let linear = sampler_words(1, 0, false);
-    let bicubic = sampler_words(2, 0, false);
-    let fetch = sampler_words(0, 0, true);
-    // Each access, and whether it reads a `half`.
-    let cases = [
-        ("read half", Access::Read, true),
-        ("read float", Access::Read, false),
-        ("fetch half", Access::Sample(fetch), true),
-        ("fetch float", Access::Sample(fetch), false),
-        ("nearest half", Access::Sample(nearest), true),
-        ("nearest float", Access::Sample(nearest), false),
-        (
-            "nearest level",
-            Access::Sample(sampler_words(0, 1, false)),
-            false,
-        ),
-        ("gather red half", Access::Gather(0), true),
-        ("gather alpha half", Access::Gather(3), true),
-        ("gather float", Access::Gather(0), false),
-        ("bicubic half", Access::Sample(bicubic), true),
-        ("bicubic float", Access::Sample(bicubic), false),
-        ("linear half", Access::Sample(linear), true),
-        ("linear float", Access::Sample(linear), false),
-        (
-            "mip linear",
-            Access::Sample(sampler_words(0, 2, false)),
-            false,
-        ),
-        ("runtime half", Access::Runtime, true),
-        ("runtime float", Access::Runtime, false),
-    ];
-    let consts = FunctionConstantValues::defaults();
-    for (name, access, half) in cases {
-        let Some(bc) = assemble(name, &kernel(access, half)) else {
-            return;
-        };
-        for (stem, p) in [("lavapipe", lavapipe()), ("moltenvk-m3", m3())] {
-            for variant in [false, true] {
-                let what = format!("{name} on {stem}, variant {variant}");
-                let (plan, _) = typed_module_with(&bc, "k", &p, &inputs(variant))
-                    .unwrap_or_else(|e| panic!("{what}: {e}"));
-                assert!(
-                    plan.facts
-                        .contains(&RuntimeFact::SrgbTexture { slot: TEXTURE }),
-                    "{what}"
-                );
-                assert!(
-                    plan.precision.contains(&PrecisionNote::SrgbTexelDecode),
-                    "{what}"
-                );
-                let noted = |pf| bound_note(&plan.specialized, pf);
-                for pf in [PixelFormat::RGBA8UnormSRGB, PixelFormat::ASTC4x4SRGB] {
-                    assert_eq!(noted(pf), !variant, "{what} {pf:?}");
-                }
-                assert!(!noted(PixelFormat::RGBA8Unorm), "{what}");
-                let a = compile_bitcode(
-                    &bc,
-                    EntryRef::Name("k"),
-                    &consts,
-                    &p,
-                    &inputs(variant),
-                    &mut meter(),
-                    SPIRV_WORDS,
-                )
-                .unwrap_or_else(|e| panic!("{what}: {e}"));
-                assert!(
-                    !super::engine_fragment::holds_srgb_table(&a.module.words),
-                    "{what}"
-                );
-                // An alpha gather's lanes are alpha's, which no transfer decodes.
-                assert_eq!(
-                    takes_pow(&a.module.words),
-                    variant && name != "gather alpha half",
-                    "{what}"
-                );
-                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-            }
-        }
-    }
-}
-
 /// Whether module `words` takes `GLSL.std.450`'s `Pow` (instruction 26): the transfer's decode.
 pub(super) fn takes_pow(words: &[u32]) -> bool {
     const EXT_INST: u32 = 12;
@@ -325,24 +190,6 @@ pub(super) fn takes_pow(words: &[u32]) -> bool {
         at += count.max(1);
     }
     false
-}
-
-/// Whether `specialized` notes `PrecisionNote::SrgbTexelDecode` where texture slot 0 binds a
-/// texture of `pf`: a clause testing the bound format's class alone, as the runtime reads it.
-fn bound_note(specialized: &[SpecializedNote], pf: PixelFormat) -> bool {
-    specialized
-        .iter()
-        .filter(|s| s.note == PrecisionNote::SrgbTexelDecode)
-        .flat_map(|s| &s.when)
-        .any(|c| {
-            c.all.iter().all(|t| match t.key {
-                SpecKey::BoundTexelFormat(slot) => {
-                    assert_eq!(slot, TEXTURE);
-                    (bound_texel_format(pf) & t.mask == t.bits) == t.equal
-                }
-                _ => false,
-            })
-        })
 }
 
 /// A kernel sampling a `dims`-dimensional texture (`texture1d`, `texture2d`, or `texture3d`) slot 0
@@ -436,8 +283,7 @@ declare {{ {vec4}, i8 }} @air.sample_texture_{name}.{suffix}({args})
     )
 }
 
-/// Every access compiles and validates, with the slot in the variant (decoding the twin's codes)
-/// and without (the device's decode), on every committed profile.
+/// Every access compiles and validates, reading the device's decode, on every committed profile.
 #[test]
 fn every_srgb_form_validates() {
     let consts = FunctionConstantValues::defaults();
@@ -494,18 +340,10 @@ fn every_srgb_form_validates() {
         let Some(bc) = assemble(name, &k) else {
             return;
         };
-        for ((stem, p), (twin, under)) in committed_profiles()
-            .expect("profiles")
-            .into_iter()
-            .flat_map(|sp| {
-                [
-                    (sp.clone(), ("", inputs(false))),
-                    (sp, (" twin", inputs(true))),
-                ]
-            })
-        {
-            let what = format!("{name}{twin} on {stem}");
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let what = format!("{name} on {stem}");
             let entry = EntryRef::Name("k");
+            let under = LowerInputs::new();
             let a = compile_bitcode(&bc, entry, &consts, &p, &under, &mut meter(), SPIRV_WORDS)
                 .unwrap_or_else(|e| panic!("{what}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));

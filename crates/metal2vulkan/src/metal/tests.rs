@@ -266,15 +266,3 @@ fn serde_round_trips_and_rejects_unknown_bits() {
     assert_eq!(back, usage);
     assert!(serde_json::from_str::<TextureUsage>("1024").is_err());
 }
-
-/// A swizzle's word holds each channel's `MTLTextureSwizzle` raw value in three bits, red's
-/// lowest (`SpecKey::TextureSwizzle`).
-#[test]
-fn a_swizzle_word_holds_each_channels_source() {
-    use super::{TextureSwizzle as S, TextureSwizzleChannels as C};
-    assert_eq!(C::DEFAULT_WORD, C::DEFAULT.word());
-    assert_eq!(C::DEFAULT_WORD, 2 | 3 << 3 | 4 << 6 | 5 << 9);
-    let bgr1 = C::new(S::Blue, S::Green, S::Red, S::One);
-    assert_eq!(bgr1.word(), 4 | 3 << 3 | 2 << 6 | 1 << 9);
-    assert_eq!(C::new(S::Zero, S::Zero, S::Zero, S::Zero).word(), 0);
-}

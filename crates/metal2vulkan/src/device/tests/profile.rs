@@ -1,25 +1,23 @@
 //! `Device::from_queries`, profile derivation, the fingerprint, and `requirements ⊆ profile`.
 
 use super::*;
-use crate::device::profile::{BufferAccess, HandleDomain, Independence, PointerDomain};
+use crate::device::profile::{BufferAccess, Independence};
 use crate::device::requirements::{Requirements, StageCreateFlag, VkLimit, VkProperty};
 use crate::error::{Capability, Feature, Needs};
 
 pub(crate) fn device(stem: &str) -> Device {
-    Device::from_queries(profile(stem), DevicePolicy::RESIDENT_TABLES)
-        .expect("committed profile derives")
+    Device::from_queries(profile(stem)).expect("committed profile derives")
 }
 
 #[test]
 fn every_committed_profile_derives() {
     for (stem, text) in committed_profiles() {
         let desc = DeviceDescription::from_khronos_json(&text, None).unwrap();
-        let dev = Device::from_queries(desc.clone(), DevicePolicy::RESIDENT_TABLES)
-            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let dev = Device::from_queries(desc.clone()).unwrap_or_else(|e| panic!("{stem}: {e}"));
         let f = dev.profile().fields();
         assert_eq!(f.api_version, desc.api_version, "{stem}");
         // Deterministic.
-        let again = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).unwrap();
+        let again = Device::from_queries(desc).unwrap();
         assert_eq!(dev.profile(), again.profile(), "{stem}");
         assert_eq!(dev.profile().fingerprint(), again.profile().fingerprint());
         // A profile satisfies the requirements of everything it enabled.
@@ -56,7 +54,7 @@ fn occlusion_query_precise_follows_each_source() {
             stated,
             "{stem}"
         );
-        let dev = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).unwrap();
+        let dev = Device::from_queries(desc).unwrap();
         let enabled = &dev.profile().fields().enabled.features;
         assert_eq!(
             enabled.contains(&VkFeature::OcclusionQueryPrecise),
@@ -89,7 +87,7 @@ fn depth_bias_control_follows_each_source() {
         let desc = DeviceDescription::from_khronos_json(&text, None).unwrap();
         let has_extension = desc.extensions.contains(&VkExtension::ExtDepthBiasControl);
         assert_eq!(has_extension, stated.is_some(), "{stem}");
-        let dev = Device::from_queries(desc.clone(), DevicePolicy::RESIDENT_TABLES).unwrap();
+        let dev = Device::from_queries(desc.clone()).unwrap();
         let enabled = &dev.profile().fields().enabled;
         for (member, feature) in features {
             let want = stated
@@ -139,21 +137,9 @@ fn find_structure(v: &serde_json::Value, name: &str, out: &mut Option<serde_json
     }
 }
 
+/// Every committed profile at or above the runtime's floor reaches its buffers by address.
 #[test]
-fn memory_profiles_follow_bda_and_int64() {
-    // Without either, below the runtime's floor, which requires both.
-    for without in [
-        &[VkFeature::BufferDeviceAddress, VkFeature::ShaderInt64][..],
-        &[VkFeature::ShaderInt64],
-    ] {
-        let dev =
-            Device::from_queries(floor_without(without), DevicePolicy::RESIDENT_TABLES).unwrap();
-        assert_eq!(
-            dev.profile().fields().buffer_access,
-            BufferAccess::Floor,
-            "{without:?}"
-        );
-    }
+fn every_committed_profile_reaches_its_buffers_by_address() {
     for stem in [
         "runtime-floor",
         "moltenvk-m3",
@@ -169,25 +155,6 @@ fn memory_profiles_follow_bda_and_int64() {
         );
         assert_eq!(device(stem).profile().addressed_needs(), vec![], "{stem}");
     }
-}
-
-/// A Profile F refusal names what the device lacks of Profile A, never a feature it has: on
-/// `runtime-floor` without either feature, and without `shaderInt64` alone.
-#[test]
-fn addressed_needs_name_only_the_missing_features() {
-    let bda = Capability::Feature(VkFeature::BufferDeviceAddress);
-    let int64 = Capability::Feature(VkFeature::ShaderInt64);
-    let needs = |without: &[VkFeature]| {
-        Device::from_queries(floor_without(without), DevicePolicy::RESIDENT_TABLES)
-            .unwrap()
-            .profile()
-            .addressed_needs()
-    };
-    assert_eq!(
-        needs(&[VkFeature::BufferDeviceAddress, VkFeature::ShaderInt64]),
-        vec![bda, int64.clone()]
-    );
-    assert_eq!(needs(&[VkFeature::ShaderInt64]), vec![int64]);
 }
 
 /// `runtime-floor` derives the profile of a device at the runtime's floor: addressed buffers,
@@ -243,12 +210,12 @@ fn vertex_layer_and_viewport_outputs_follow_the_features_not_the_extension() {
     assert!(desc
         .extensions
         .contains(&VkExtension::ExtShaderViewportIndexLayer));
-    let full = Device::from_queries(desc.clone(), DevicePolicy::RESIDENT_TABLES).unwrap();
+    let full = Device::from_queries(desc.clone()).unwrap();
     let f = full.profile().fields();
     assert!(f.fragment.output_layer && f.fragment.output_viewport_index);
     assert!(desc.features.remove(&VkFeature::ShaderOutputLayer));
     assert!(desc.features.remove(&VkFeature::ShaderOutputViewportIndex));
-    let lacking = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).unwrap();
+    let lacking = Device::from_queries(desc).unwrap();
     let f = lacking.profile().fields();
     assert!(!f.fragment.output_layer);
     assert!(!f.fragment.output_viewport_index);
@@ -275,7 +242,7 @@ fn moltenvk_m3_derives_its_stride_and_format_usages() {
 fn below_1_2_is_refused() {
     let mut desc = profile("runtime-floor");
     desc.api_version = ApiVersion { major: 1, minor: 1 };
-    match Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES) {
+    match Device::from_queries(desc) {
         Err(Error::Unsupported(u)) => {
             assert_eq!(u.feature, Feature::VulkanVersion);
             assert_eq!(
@@ -287,91 +254,40 @@ fn below_1_2_is_refused() {
     }
 }
 
-/// The identity domains come as a pair (`InvalidDescriptor` for one alone) and need
-/// `bufferDeviceAddress` and `shaderInt64` (`Unsupported{IdentityDomains}` naming both, on a
-/// device without `shaderInt64`). What they lower is `tests::engine_identity`'s.
+/// The identity domains need `bufferDeviceAddress` and `shaderInt64`: a device without either,
+/// below the runtime's floor, which requires both, is refused at `Device::from_queries`:
+/// `Unsupported{IdentityDomains}` naming both. What they lower is `tests::engine_identity`'s.
 #[test]
-fn the_identity_domains_come_as_a_pair_on_a_device_with_addresses() {
-    let identity = DevicePolicy {
-        pointer_domain: PointerDomain::Identity,
-        handle_domain: HandleDomain::Identity,
-        ..DevicePolicy::RESIDENT_TABLES
-    };
-    for half in [
-        DevicePolicy {
-            pointer_domain: PointerDomain::Identity,
-            ..DevicePolicy::RESIDENT_TABLES
-        },
-        DevicePolicy {
-            handle_domain: HandleDomain::Identity,
-            ..DevicePolicy::RESIDENT_TABLES
-        },
+fn the_identity_domains_need_addresses_and_64_bit_integers() {
+    let both = [VkFeature::BufferDeviceAddress, VkFeature::ShaderInt64];
+    let both = both.map(Capability::Feature).to_vec();
+    for without in [
+        &[VkFeature::BufferDeviceAddress, VkFeature::ShaderInt64][..],
+        &[VkFeature::BufferDeviceAddress],
+        &[VkFeature::ShaderInt64],
     ] {
-        assert!(
-            matches!(
-                Device::from_queries(profile("lavapipe"), half),
-                Err(Error::InvalidDescriptor(
-                    DescriptorError::DeviceDescription { .. }
-                ))
-            ),
-            "{half:?}"
-        );
-    }
-    // `runtime-floor` without `shaderInt64`: device addresses, no 64-bit integers.
-    match Device::from_queries(floor_without(&[VkFeature::ShaderInt64]), identity) {
-        Err(Error::Unsupported(u)) => {
-            assert_eq!(u.feature, Feature::IdentityDomains);
-            let both = [VkFeature::BufferDeviceAddress, VkFeature::ShaderInt64];
-            let both = both.map(Capability::Feature).to_vec();
-            assert_eq!(u.needs, Needs::AnyOf(vec![both]));
+        match Device::from_queries(floor_without(without)) {
+            Err(Error::Unsupported(u)) => {
+                assert_eq!(u.feature, Feature::IdentityDomains, "{without:?}");
+                assert_eq!(u.needs, Needs::AnyOf(vec![both.clone()]), "{without:?}");
+            }
+            other => panic!("{without:?}: {:?}", other.map(|_| ())),
         }
-        other => panic!("{other:?}"),
     }
 }
 
+/// The fingerprint covers the description's fields: a feature or a limit changes it.
 #[test]
-fn fingerprint_covers_every_policy_field() {
+fn fingerprint_covers_the_description() {
     let desc = profile("lavapipe");
-    let base = DevicePolicy::RESIDENT_TABLES;
-    let fp = |p: DevicePolicy| {
-        Device::from_queries(desc.clone(), p)
-            .unwrap()
-            .profile()
-            .fingerprint()
-    };
-    let reference = fp(base);
-    let mut variants = Vec::new();
-    let identity = DevicePolicy {
-        pointer_domain: PointerDomain::Identity,
-        handle_domain: HandleDomain::Identity,
-        ..base
-    };
-    variants.push(("domains", identity));
-    let mut seen = vec![reference];
-    for (name, p) in variants {
-        let h = fp(p);
-        assert!(!seen.contains(&h), "{name} did not change the fingerprint");
-        seen.push(h);
-    }
-    // Description-derived fields are covered too.
+    let fp = |d: DeviceDescription| Device::from_queries(d).unwrap().profile().fingerprint();
+    let reference = fp(desc.clone());
     let mut fewer = desc.clone();
     fewer.features.remove(&VkFeature::ShaderInt8);
-    assert_ne!(
-        Device::from_queries(fewer, base)
-            .unwrap()
-            .profile()
-            .fingerprint(),
-        reference
-    );
+    assert_ne!(fp(fewer), reference);
     let mut limits = desc;
     limits.limits.max_texel_offset += 1;
-    assert_ne!(
-        Device::from_queries(limits, base)
-            .unwrap()
-            .profile()
-            .fingerprint(),
-        reference
-    );
+    assert_ne!(fp(limits), reference);
 }
 
 /// The fingerprint streams the `Debug` rendering into the hash; it must equal the hash of the
@@ -449,7 +365,7 @@ fn allocation_sizes_are_no_profile_field() {
         ] {
             let mut other = desc.clone();
             other.allocation = AllocationLimits::new(memory, buffer);
-            let dev = Device::from_queries(other, DevicePolicy::RESIDENT_TABLES).unwrap();
+            let dev = Device::from_queries(other).unwrap();
             assert_eq!(dev.profile(), base.profile(), "{stem}");
             assert_eq!(
                 dev.profile().fingerprint(),
@@ -555,11 +471,7 @@ fn check_reports_the_first_missing_capability() {
     );
     // Stage flags need their enabling features, which the floor requires: the floor without
     // `computeFullSubgroups`, a device below it, names it.
-    let without = Device::from_queries(
-        floor_without(&[VkFeature::ComputeFullSubgroups]),
-        DevicePolicy::RESIDENT_TABLES,
-    )
-    .unwrap();
+    let without = Device::from_queries(floor_without(&[VkFeature::ComputeFullSubgroups])).unwrap();
     assert_eq!(
         without.profile().check(&Requirements {
             stage_flags: [StageCreateFlag::RequireFullSubgroups].into(),
@@ -592,7 +504,6 @@ fn device_is_send_sync_and_cheap_to_clone() {
     fn send_sync<T: Send + Sync + Clone>() {}
     send_sync::<Device>();
     send_sync::<DeviceDescription>();
-    send_sync::<DevicePolicy>();
 }
 
 /// The storage-without-format usages: per format and per image or buffer from
@@ -641,14 +552,14 @@ fn storage_without_format_follows_each_format() {
         U::StorageTexelBufferReadWithoutFormat,
         U::StorageTexelBufferWriteWithoutFormat,
     ];
-    let dev = Device::from_queries(desc.clone(), DevicePolicy::RESIDENT_TABLES).unwrap();
+    let dev = Device::from_queries(desc.clone()).unwrap();
     assert_eq!(usages(&dev, vk::Format::R32_UINT), all);
     assert_eq!(usages(&dev, vk::Format::B8G8R8A8_UNORM), []);
     let mut write_only = desc.clone();
     write_only
         .features
         .remove(&VkFeature::ShaderStorageImageReadWithoutFormat);
-    let dev = Device::from_queries(write_only, DevicePolicy::RESIDENT_TABLES).unwrap();
+    let dev = Device::from_queries(write_only).unwrap();
     assert_eq!(
         usages(&dev, vk::Format::R32_UINT),
         [
@@ -661,7 +572,7 @@ fn storage_without_format_follows_each_format() {
     // extension at 1.2 reports them as Vulkan 1.3 does.
     desc.khr_format_feature_flags2 = true;
     assert!(desc.has_format_feature_flags2());
-    let dev = Device::from_queries(desc.clone(), DevicePolicy::RESIDENT_TABLES).unwrap();
+    let dev = Device::from_queries(desc.clone()).unwrap();
     assert_eq!(
         usages(&dev, vk::Format::R32_UINT),
         [
@@ -677,7 +588,7 @@ fn storage_without_format_follows_each_format() {
             F::STORAGE_READ_WITHOUT_FORMAT,
         ),
     );
-    let dev = Device::from_queries(desc.clone(), DevicePolicy::RESIDENT_TABLES).unwrap();
+    let dev = Device::from_queries(desc.clone()).unwrap();
     assert_eq!(
         usages(&dev, vk::Format::B8G8R8A8_UNORM),
         [
@@ -688,7 +599,7 @@ fn storage_without_format_follows_each_format() {
     // The implication needs the feature.
     desc.features
         .remove(&VkFeature::ShaderStorageImageReadWithoutFormat);
-    let dev = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).unwrap();
+    let dev = Device::from_queries(desc).unwrap();
     assert_eq!(
         usages(&dev, vk::Format::R32_UINT),
         [U::StorageImageWriteWithoutFormat]
@@ -744,7 +655,7 @@ fn from_queries_half_rounding_follows_the_queries_alone() {
     let mut controlled = Vec::new();
     for (stem, text) in committed_profiles() {
         let desc = DeviceDescription::from_khronos_json(&text, None).unwrap();
-        let device = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).unwrap();
+        let device = Device::from_queries(desc).unwrap();
         let p = device.profile();
         if half_controls(p) {
             assert_eq!(quantize_form(p), QuantizeForm::Controlled, "{stem}");

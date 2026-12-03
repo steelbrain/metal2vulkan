@@ -97,10 +97,9 @@ fn recommendations_are_closed_fixed_points_on_every_committed_profile() {
             .clone()
             .with_enabled(&rec)
             .unwrap_or_else(|e| panic!("{stem}: {e}"));
-        let dev = Device::from_queries(restricted, DevicePolicy::RESIDENT_TABLES)
-            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let dev = Device::from_queries(restricted).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert_eq!(dev.required_enables(), rec, "{stem}");
-        let full = Device::from_queries(desc.clone(), DevicePolicy::RESIDENT_TABLES).unwrap();
+        let full = Device::from_queries(desc.clone()).unwrap();
         assert_eq!(full.required_enables(), rec, "{stem}");
         assert_eq!(
             rec.extensions.contains(&VkExtension::KhrPortabilitySubset),
@@ -191,11 +190,7 @@ fn extended_dynamic_state2_is_enabled_below_1_3_and_implied_from_it() {
         assert!(rec.extensions.contains(&extension), "{extension:?}");
         assert!(rec.features.contains(&feature), "{feature:?}");
     }
-    let dev = Device::from_queries(
-        d.clone().with_enabled(&rec).unwrap(),
-        DevicePolicy::RESIDENT_TABLES,
-    )
-    .unwrap();
+    let dev = Device::from_queries(d.clone().with_enabled(&rec).unwrap()).unwrap();
     let enabled = &dev.profile().fields().enabled;
     assert!(enabled.features.contains(&VkFeature::ExtendedDynamicState2));
     assert!(enabled
@@ -328,13 +323,13 @@ fn device_new_refuses_a_feature_without_its_companion() {
         }
         let mut d = floor_with(&[], &[f]);
         d.features.remove(&needs);
-        let e = match Device::from_queries(d.clone(), DevicePolicy::RESIDENT_TABLES) {
+        let e = match Device::from_queries(d.clone()) {
             Err(Error::InvalidDescriptor(DescriptorError::DeviceDescription { detail })) => detail,
             other => panic!("{other:?}"),
         };
         assert!(e.contains(vuid), "{e}");
         d.features.insert(needs);
-        Device::from_queries(d, DevicePolicy::RESIDENT_TABLES).unwrap();
+        Device::from_queries(d).unwrap();
     }
 }
 
@@ -359,7 +354,7 @@ fn device_new_refuses_quad_control_without_maximal_reconvergence() {
         ],
         &[VkFeature::ShaderQuadControl],
     );
-    let e = match Device::from_queries(d.clone(), DevicePolicy::RESIDENT_TABLES) {
+    let e = match Device::from_queries(d.clone()) {
         Err(Error::InvalidDescriptor(DescriptorError::DeviceDescription { detail })) => detail,
         other => panic!("{other:?}"),
     };
@@ -368,7 +363,7 @@ fn device_new_refuses_quad_control_without_maximal_reconvergence() {
         "{e}"
     );
     d.features.insert(VkFeature::ShaderMaximalReconvergence);
-    let device = Device::from_queries(d, DevicePolicy::RESIDENT_TABLES).unwrap();
+    let device = Device::from_queries(d).unwrap();
     let model = &device.profile().fields().subgroup;
     assert!(model.quad_control && model.maximal_reconvergence);
 }
@@ -597,7 +592,7 @@ fn required_enables_follow_version_dependencies_formats_and_flags() {
 fn device_new_refuses_unexposed_features() {
     let mut d = profile("runtime-floor");
     d.features.insert(VkFeature::Maintenance8);
-    let e = match Device::from_queries(d.clone(), DevicePolicy::RESIDENT_TABLES) {
+    let e = match Device::from_queries(d.clone()) {
         Err(Error::InvalidDescriptor(DescriptorError::DeviceDescription { detail })) => detail,
         other => panic!("{other:?}"),
     };
@@ -606,7 +601,7 @@ fn device_new_refuses_unexposed_features() {
         "{e}"
     );
     d.extensions.insert(VkExtension::KhrMaintenance8);
-    Device::from_queries(d, DevicePolicy::RESIDENT_TABLES).unwrap();
+    Device::from_queries(d).unwrap();
 }
 
 /// The profile's format tables hold only formats the description exposes: a queried description
@@ -647,7 +642,7 @@ fn profile_format_tables_hold_only_exposed_formats() {
     let entry = d.formats.formats[&vk::Format::R8_UNORM];
     d.formats.formats.insert(vk::Format::A8_UNORM, entry);
     let a8 = |d: &DeviceDescription| {
-        Device::from_queries(d.clone(), DevicePolicy::RESIDENT_TABLES)
+        Device::from_queries(d.clone())
             .unwrap()
             .profile()
             .supports_format(vk::Format::A8_UNORM, FormatUsage::SampledImage)
@@ -676,13 +671,12 @@ fn a_storage_read_without_a_format_is_enabled_by_the_feature_the_version_or_the_
     reads.spirv_capabilities.insert(SpirvCapability::of(
         crate::spv::Capability::StorageImageReadWithoutFormat,
     ));
-    let policy = DevicePolicy::RESIDENT_TABLES;
     let open = |desc: &DeviceDescription| {
         let enabled = desc.recommended_enables();
         let opened = desc.clone().with_enabled(&enabled).unwrap();
         (
             enabled,
-            Device::from_queries(opened.clone(), policy).unwrap(),
+            Device::from_queries(opened.clone()).unwrap(),
             opened,
         )
     };

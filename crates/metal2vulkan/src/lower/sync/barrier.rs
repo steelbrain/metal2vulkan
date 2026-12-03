@@ -31,10 +31,9 @@
 //!   the widest scope of one logical device) with the order (`seq_cst` is `AcquireRelease`, as in
 //!   Vulkan). A fence that orders nothing another invocation can observe (a relaxed order, no
 //!   memory flag, or thread scope) emits nothing. A `seq_cst` fence, and a program's `seq_cst`
-//!   barrier whose memory scope is the device, is also ordered with the command buffer's other
-//!   such fences ([`seq_cst_order`]): an acquire-release increment of one status word, so two
-//!   threads that each store, fence and load the other's word never both read the old values, as on
-//!   Metal.
+//!   barrier whose memory scope is the device, is refused ([`require_seq_cst`]): Vulkan reads
+//!   `SequentiallyConsistent` as `AcquireRelease`, and Metal's fence forbids the store buffering
+//!   that order allows.
 //! - **Memory model**. Under the Vulkan memory model a barrier or fence that names memory also
 //!   makes it available and visible (`MakeAvailable | MakeVisible`); under `GLSL450` it does not
 //!   (those bits need the Vulkan model). The semantics are computed at emission from the plan's
@@ -129,9 +128,6 @@ pub struct Barrier {
     /// (`dispatch::KernelDecl::rows_may_split`), a condition of specialization constants alone,
     /// so it is uniform and a driver folds it.
     pub rows: bool,
-    /// The program's `seq_cst` barrier orders memory at `Device` scope, past its threadgroup:
-    /// it is also a sequentially consistent fence there ([`seq_cst_order`]).
-    pub seq_cst: bool,
 }
 
 /// Who placed a barrier.
@@ -153,9 +149,6 @@ pub struct Fence {
     pub scope: Scope,
     pub flags: MemFlags,
     pub order: MemoryOrder,
-    /// The fence is `seq_cst`: it is also ordered with the command buffer's other such fences
-    /// ([`seq_cst_order`]).
-    pub seq_cst: bool,
 }
 
 /// A derivative of `value`.
@@ -193,7 +186,6 @@ impl FamilyStrategy for BarrierStrategy {
                 }
                 (_, Origin::LockstepEmulated) => "barrier.lockstep.emulated.threadgroup",
             },
-            BarrierStrategy::Fence(f) if f.seq_cst => "barrier.fence.seq_cst",
             BarrierStrategy::Fence(_) => "barrier.fence",
             BarrierStrategy::NoFence => "barrier.fence.none",
             BarrierStrategy::Derivative(_) => "barrier.derivative",
@@ -202,13 +194,10 @@ impl FamilyStrategy for BarrierStrategy {
 
     fn words(&self) -> u32 {
         match self {
-            // The instruction and its scope and semantics constants; a sequentially consistent
-            // one's status word address and atomic; a guarded one's local-size test and
-            // selection.
-            BarrierStrategy::Barrier(b) => {
-                16 + SEQ_CST_WORDS * u32::from(b.seq_cst) + ROWS_GUARD_WORDS * u32::from(b.rows)
-            }
-            BarrierStrategy::Fence(f) => 12 + SEQ_CST_WORDS * u32::from(f.seq_cst),
+            // The instruction and its scope and semantics constants; a guarded one's local-size
+            // test and selection.
+            BarrierStrategy::Barrier(b) => 16 + ROWS_GUARD_WORDS * u32::from(b.rows),
+            BarrierStrategy::Fence(_) => 12,
             BarrierStrategy::NoFence => 0,
             BarrierStrategy::Derivative(_) => 4,
         }
@@ -420,8 +409,8 @@ fn select_barrier(
         }
     };
     // A program's `seq_cst` barrier ordering memory past its threadgroup is also a sequentially
-    // consistent fence there; within its execution scope the barrier itself orders every
-    // participant.
+    // consistent fence there, which is refused; within its execution scope the barrier itself
+    // orders every participant.
     let seq_cst = origin == Origin::Program
         && air_order == AirOrder::SeqCst
         && memory == Scope::Device
@@ -443,7 +432,6 @@ fn select_barrier(
         order,
         origin,
         rows: false,
-        seq_cst,
     }))
 }
 
@@ -479,13 +467,8 @@ fn select_fence(
         scope,
         flags,
         order,
-        seq_cst,
     }))
 }
-
-/// The words [`seq_cst_order`] adds: the status word's address and the atomic, with its
-/// constants.
-pub const SEQ_CST_WORDS: u32 = 48;
 
 /// The words a guarded barrier ([`Barrier::rows`]) adds: the local-size test
 /// (`dispatch::KernelDecl::rows_may_split`), its constants, and the selection around the barrier.
@@ -495,50 +478,15 @@ pub const ROWS_GUARD_WORDS: u32 = 40;
 /// ([`require_seq_cst`]).
 pub(crate) const SEQ_CST_FORM: &str = "a sequentially consistent fence";
 
-/// What a sequentially consistent fence needs ([`seq_cst_order`]): the command buffer's
-/// `ExecutionStatus` word (`absent::state_status`), and the stage's atomics; a device without them
-/// refuses the fence as `SeqCstFence`, naming what it needs. The identity domains reach no such
-/// word: under them the fence is refused as `IdentityDomains`, not implemented, naming
-/// [`SEQ_CST_FORM`].
-pub fn require_seq_cst(cx: &mut SelectCx<'_>) -> Result<(), Error> {
-    use crate::lower::access::absent::{state_status, status_short, StatusBinding, StatusShort};
-    if crate::lower::access::identity(cx.profile) {
-        return Err(Unsupported::identity(IdentityCause::SeqCstFence)
-            .naming(DiagName::new(SEQ_CST_FORM))
-            .into());
-    }
-    if let Some(StatusShort::Stores(f)) = status_short(cx) {
-        return Err(Unsupported::needs(Feature::SeqCstFence, Capability::Feature(f)).into());
-    }
-    state_status(cx, StatusBinding::Required);
-    Ok(())
-}
-
-/// Order a sequentially consistent fence of `flags`' memories at `scope` with every other such
-/// fence of the command buffer, after the fence's own barrier: an acquire-release increment of
-/// the command buffer's `StatusWord::SeqCstFences` at `scope`, whose semantics are the fence's.
-/// Vulkan has no sequentially consistent order (its memory model reads `SequentiallyConsistent`
-/// as `AcquireRelease`), and an acquire-release fence lets two threads that each store and then
-/// load the other's word both read the old values (store buffering), which Metal's `seq_cst`
-/// fence forbids (none in 13.1 M pairs on an M3, where a relaxed pair showed 2,684).
-/// The increments of one word are totally ordered, and each reads the one before it, so of two
-/// such fences the later synchronizes with the earlier: what preceded the earlier fence happens
-/// before what follows the later one.
-pub fn seq_cst_order(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    scope: Scope,
-    flags: MemFlags,
-) -> BResult<()> {
-    let word = crate::lower::access::absent::status_word(
-        cx,
-        fb,
-        crate::bind::status::StatusWord::SeqCstFences,
-    )?;
-    let sem = semantics(flags, MemoryOrder::AcquireRelease, memory_model(cx.plan));
-    let one = crate::memory::leaf::k32(fb, 1)?;
-    fb.atomic(crate::spirv::ir::AtomicOp::IAdd, word, scope, sem, one)?;
-    Ok(())
+/// A sequentially consistent fence: Vulkan has no sequentially consistent order (its memory model
+/// reads `SequentiallyConsistent` as `AcquireRelease`), and an acquire-release fence lets two
+/// threads that each store and then load the other's word both read the old values (store
+/// buffering), which Metal's `seq_cst` fence forbids. The fence is refused as `IdentityDomains`,
+/// not implemented, naming [`SEQ_CST_FORM`].
+pub fn require_seq_cst(_: &mut SelectCx<'_>) -> Result<(), Error> {
+    Err(Unsupported::identity(IdentityCause::SeqCstFence)
+        .naming(DiagName::new(SEQ_CST_FORM))
+        .into())
 }
 
 fn select_derivative(
@@ -654,18 +602,11 @@ pub fn emit(
                 }
                 None => fb.control_barrier(scope, memory, sem)?,
             }
-            match b.seq_cst {
-                true => seq_cst_order(cx, fb, memory, b.flags),
-                false => Ok(()),
-            }
+            Ok(())
         }
         BarrierStrategy::Fence(f) => {
             let scope = simdgroup_scope(cx.plan, f.scope);
-            fb.memory_barrier(scope, semantics(f.flags, f.order, model))?;
-            match f.seq_cst {
-                true => seq_cst_order(cx, fb, scope, f.flags),
-                false => Ok(()),
-            }
+            fb.memory_barrier(scope, semantics(f.flags, f.order, model))
         }
         BarrierStrategy::NoFence => Ok(()),
         BarrierStrategy::Derivative(d) => {

@@ -17,7 +17,7 @@ use super::query::{
 use crate::device::description::FormatProperties;
 use crate::device::profile::Independence;
 use crate::device::requirements::{ApiVersion, VkExtension, VkFeature};
-use crate::device::{AllocationLimits, Device, DeviceDescription, DevicePolicy, FormatSupport};
+use crate::device::{AllocationLimits, Device, DeviceDescription, FormatSupport};
 use crate::error::{Capability, Error, Feature, Unsupported};
 use crate::vk;
 
@@ -1155,7 +1155,7 @@ fn a_queried_description_derives_a_device() {
     dev.v11_props.subgroup_supported_stages = avk::ShaderStageFlags::ALL;
     dev.v11_props.subgroup_supported_operations = avk::SubgroupFeatureFlags::from_raw(0xff);
     let desc = dev.query().unwrap();
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("queried description derives");
+    Device::from_queries(desc).expect("queried description derives");
 }
 
 #[test]

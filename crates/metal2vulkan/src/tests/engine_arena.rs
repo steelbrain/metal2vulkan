@@ -23,16 +23,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::budget::{Budget, Meter, LEDGER_BYTES, SPIRV_WORDS, WORK_UNITS};
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkLimit;
-use crate::device::DevicePolicy;
-use crate::error::{Capability, Error, Feature, Limit, LowerFamily, Needs, Unsupported};
+use crate::error::{
+    Capability, Cause, Error, Feature, IdentityCause, Limit, LowerFamily, Needs, Unsupported,
+};
 use crate::library::FunctionConstantValues;
 use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{
-    PushField, ResourceKind, ResourceSlot, SpecKey, Stage, SyntheticBinding,
-};
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
     compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
 };
@@ -45,7 +44,7 @@ const PROFILES: [&str; 3] = ["moltenvk-m3", "runtime-floor", "lavapipe"];
 const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
 
 fn p(stem: &str) -> DeviceProfile {
-    profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile")
+    profile(stem).expect("profile")
 }
 
 fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
@@ -100,6 +99,8 @@ fn resources(
             (PushField::SlotBindOffset(_), PushLoc::Push { offset }) => {
                 push[offset as usize..offset as usize + 4].fill(0)
             }
+            // Buffer addresses and lengths (`identity_harness::bind`, in [`run_both`]).
+            (other, _) if super::identity_harness::fills(other) => {}
             other => panic!("unexpected push field {other:?}"),
         }
     }
@@ -125,6 +126,7 @@ fn words(bytes: &[u8]) -> Vec<u32> {
 
 /// Run in both scheduling orders; both must agree. Returns the output words.
 fn run_both(m: &TypedModule, res: &Resources) -> Result<Vec<u32>, InterpError> {
+    let res = &super::identity_harness::bind(m, res.clone(), &BTreeMap::new());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -141,6 +143,18 @@ fn run_both(m: &TypedModule, res: &Resources) -> Result<Vec<u32>, InterpError> {
 fn l3(bc: &[u8], entry: &str, prof: &DeviceProfile, what: &str) {
     let a = compile(bc, entry, prof).unwrap_or_else(|e| panic!("{what}: compile: {e}"));
     link_and_validate(&a, prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+}
+
+/// The refusal of a constant blob past the module's bound (`memory::blob::MODULE_BYTES`).
+fn refused_blob(bc: &[u8], entry: &str, prof: &DeviceProfile, what: &str) {
+    match compile(bc, entry, prof) {
+        Err(Error::Unsupported(u)) => assert_eq!(
+            u.cause,
+            Some(Cause::Identity(IdentityCause::ConstantBlob)),
+            "{what}: {u}"
+        ),
+        other => panic!("{what}: {:?}", other.map(|_| ())),
+    }
 }
 
 /// The 32768-byte static threadgroup array is exactly the arena, so it fits
@@ -1280,10 +1294,11 @@ fn a_struct_dag_is_planned_in_linear_work() {
 /// A struct DAG within the function's room is typed, and keeps its values: `a`'s two words read
 /// back what was stored, and `@g` (all zero) adds nothing. At 14 levels `@g` (planned first) takes
 /// the room and `a` has its place in the private arena; at 15 levels neither fits, so `@g` is in
-/// the constant blob too. Each passes L3, and the values are the same typed (3 levels) and untyped
-/// (15 levels). The CPU interpreter walks a struct type's every path to lay it out, so it does not
-/// run the 14-level typed `@g`. A profile whose Function storage is less than the arena refuses it,
-/// needing that much.
+/// the constant blob too, whose 131,072 bytes are past the module's bound and refused. Each other
+/// passes L3, and the values are the same typed (3 levels) and untyped (14 levels). The CPU
+/// interpreter walks a struct type's every path to lay it out, so it does not run the 14-level
+/// typed `@g`. On a profile whose Function storage is less than the arena the kernel keeps the
+/// arena in the runtime's memory (`ArenaLayout::device`), and passes L3.
 #[test]
 fn a_struct_dag_keeps_its_values_typed_or_untyped() {
     // (levels, typed objects, private arena bytes, blob bytes, run on the interpreter)
@@ -1301,12 +1316,16 @@ fn a_struct_dag_keeps_its_values_typed_or_untyped() {
         };
         for stem in PROFILES {
             let prof = p(stem);
+            if blob.is_some_and(|b| b as u64 > crate::memory::blob::MODULE_BYTES) {
+                refused_blob(&bc, "struct_dag", &prof, &format!("{depth}, {stem}"));
+                continue;
+            }
             let storage = prof.fields().function_storage.bytes();
             if private.is_some_and(|b| b > storage) {
-                match compile(&bc, "struct_dag", &prof) {
-                    Err(Error::Unsupported(u)) if u.feature == Feature::PrivateMemory => {}
-                    other => panic!("{depth}, {stem}: {:?}", other.map(|_| ())),
-                }
+                l3(&bc, "struct_dag", &prof, stem);
+                let (plan, _) = typed_module(&bc, "struct_dag", &prof).expect("module");
+                let local = &plan.families.access.local;
+                assert!(local.private_device, "{depth}, {stem}");
                 continue;
             }
             l3(&bc, "struct_dag", &prof, stem);
@@ -1319,18 +1338,7 @@ fn a_struct_dag_keeps_its_values_typed_or_untyped() {
             if !interpret {
                 continue;
             }
-            let mut res = resources(&plan, 0, 64, 32, &[]);
-            if let Some(b) = constant {
-                res.buffers.push(Buffer {
-                    slot: Some(ResourceSlot {
-                        stage: Stage::Kernel,
-                        kind: ResourceKind::Synthetic(SyntheticBinding::ConstantBlob),
-                        index: 0,
-                    }),
-                    address: None,
-                    bytes: b.bytes.to_vec(),
-                });
-            }
+            let res = resources(&plan, 0, 64, 32, &[]);
             let want: Vec<u32> = (0..32u32).flat_map(|t| [t, 7]).collect();
             assert_eq!(run_both(&m, &res).expect("run"), want, "{depth}, {stem}");
         }
@@ -1380,11 +1388,11 @@ fn room_kernel(extra: u32, constant: bool) -> String {
 
 /// The room's boundary. An object whose type is exactly `alloca::MAX_UNSHARED` (65,536) of unshared
 /// type size is a typed object; one more (an `i32` member added) and an alloca has its place in the
-/// private arena, a closed constant in the blob. Each passes L3 and gives the same values on the
-/// interpreter (one invocation: the interpreter lays out a struct by walking its every path, per
-/// access), for the alloca and for the constant. The profile is MoltenVK on an M3 Max, whose
-/// Function storage (the floor's 16 KiB) does not hold the alloca's 64 KiB arena: that one is
-/// refused, naming the limit.
+/// private arena, a closed constant in the blob, which past the module's bound is refused. Each
+/// other passes L3 and gives the same values on the interpreter (one invocation: the interpreter
+/// lays out a struct by walking its every path, per access). The profile is MoltenVK on an M3 Max, whose
+/// Function storage (the floor's 16 KiB) does not hold the alloca's 64 KiB arena: that one keeps it
+/// in the runtime's memory (`ArenaLayout::device`).
 #[test]
 fn the_typed_room_s_boundary_keeps_the_values() {
     for constant in [false, true] {
@@ -1396,22 +1404,14 @@ fn the_typed_room_s_boundary_keeps_the_values() {
             };
             let prof = p("moltenvk-m3");
             let typed = extra == 17;
+            if !typed && constant {
+                refused_blob(&bc, "room", &prof, &name);
+                continue;
+            }
             if !typed && !constant {
-                match compile(&bc, "room", &prof) {
-                    Err(Error::Unsupported(u)) => {
-                        assert_eq!(u.feature, Feature::PrivateMemory, "{name}");
-                        assert_eq!(
-                            u.needs,
-                            Needs::AnyOf(vec![vec![Capability::Limit {
-                                limit: VkLimit::FunctionStorageBytesPerThread,
-                                required: 65608,
-                                available: 16384,
-                            }]]),
-                            "{name}"
-                        );
-                    }
-                    other => panic!("{name}: {other:?}"),
-                }
+                l3(&bc, "room", &prof, &name);
+                let (plan, _) = typed_module(&bc, "room", &prof).expect("module");
+                assert!(plan.families.access.local.private_device, "{name}");
                 continue;
             }
             l3(&bc, "room", &prof, &name);
@@ -1424,18 +1424,7 @@ fn the_typed_room_s_boundary_keeps_the_values() {
                 access.local.private.is_some()
             };
             assert_eq!(untyped, !typed, "{name}");
-            let mut res = resources(&plan, 0, 2, 1, &[]);
-            if let Some(b) = &access.blob {
-                res.buffers.push(Buffer {
-                    slot: Some(ResourceSlot {
-                        stage: Stage::Kernel,
-                        kind: ResourceKind::Synthetic(SyntheticBinding::ConstantBlob),
-                        index: 0,
-                    }),
-                    address: None,
-                    bytes: b.bytes.to_vec(),
-                });
-            }
+            let res = resources(&plan, 0, 2, 1, &[]);
             assert_eq!(run_both(&m, &res).expect("run"), want, "{name}");
         }
     }
@@ -1466,13 +1455,13 @@ fn arena_bound_kernel(extra: u32) -> String {
     two_word_kernel("arena_bound", &types, body)
 }
 
-/// The private arena's bound is its `u32` offsets. An alloca of `2^32 - 4` bytes has its place in
-/// an arena of that size, which no device's Function storage holds: it is
-/// `Unsupported{PrivateMemory}` needing that much. One of `2^32` bytes is
-/// `LimitExceeded(PrivateArenaBytes)`, a deterministic cap of the input on every device, not a
-/// lowering left to implement, ahead of the device's storage. (A Metal device refuses a compute
-/// function's thread memory far below it.) The interpreter would allocate the arena, so it does not
-/// run.
+/// The private arena's bound is its `u32` offsets. An alloca of `2^32 - 4` bytes is within them,
+/// but no device's Function storage holds it, so its arena is in device memory, one slot a thread
+/// of a 16-byte multiple: `2^32` bytes, past the `u32` the runtime's slot takes. One of `2^32`
+/// bytes is past the offsets themselves. Each is `LimitExceeded(PrivateArenaBytes)`, a
+/// deterministic cap of the input on every device, not a lowering left to implement. (A Metal
+/// device refuses a compute function's thread memory far below it.) The interpreter would
+/// allocate the arena, so it does not run.
 #[test]
 fn the_private_arena_s_bound_is_its_u32_offsets() {
     for extra in [1u32, 2] {
@@ -1481,28 +1470,11 @@ fn the_private_arena_s_bound_is_its_u32_offsets() {
             return;
         };
         for stem in PROFILES {
-            let prof = p(stem);
-            if extra == 1 {
-                let available = prof.fields().function_storage.bytes();
-                assert_eq!(
-                    compile(&bc, "arena_bound", &prof).err(),
-                    Some(Error::Unsupported(Unsupported::needs(
-                        Feature::PrivateMemory,
-                        Capability::Limit {
-                            limit: VkLimit::FunctionStorageBytesPerThread,
-                            required: (1u64 << 32) - 4,
-                            available,
-                        },
-                    ))),
-                    "{name}, {stem}"
-                );
-            } else {
-                assert_eq!(
-                    compile(&bc, "arena_bound", &prof).err(),
-                    Some(Error::LimitExceeded(Limit::PrivateArenaBytes)),
-                    "{name}, {stem}"
-                );
-            }
+            assert_eq!(
+                compile(&bc, "arena_bound", &p(stem)).err(),
+                Some(Error::LimitExceeded(Limit::PrivateArenaBytes)),
+                "{name}, {stem}"
+            );
         }
     }
 }
@@ -1554,16 +1526,7 @@ fn a_vector_constant_s_lanes_are_packed_in_the_blob() {
         let (plan, m) = typed_module(&bc, "packed_lanes", &prof).expect("module");
         let constant = plan.families.access.blob.as_ref().expect("a blob");
         assert_eq!(constant.bytes.to_vec(), blob, "{stem}");
-        let mut res = resources(&plan, 0, 64, 32, &[]);
-        res.buffers.push(Buffer {
-            slot: Some(ResourceSlot {
-                stage: Stage::Kernel,
-                kind: ResourceKind::Synthetic(SyntheticBinding::ConstantBlob),
-                index: 0,
-            }),
-            address: None,
-            bytes: constant.bytes.to_vec(),
-        });
+        let res = resources(&plan, 0, 64, 32, &[]);
         assert_eq!(run_both(&m, &res).expect("run"), want, "{stem}");
     }
 }

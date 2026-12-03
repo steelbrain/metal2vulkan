@@ -7,20 +7,20 @@
 //! `engine/tess_draw_bases`'s `draw_bases_after_tessellation` stores it after tessellation. On
 //! every committed profile that compiles them, each module passes L3 (`spirv-val` and
 //! requirements within the profile), and reads the bases from Vulkan's `BaseVertex` and
-//! `BaseInstance` with `shaderDrawParameters` and from `PushField::BaseVertexInstance` without it;
-//! an evaluation shader, which has no `BaseInstance`, reads the base-instance patch input the
-//! control stage writes with `shaderDrawParameters` and the push field without it. On the CPU
+//! `BaseInstance` under the runtime's floor's `shaderDrawParameters`; an evaluation shader, which
+//! has no `BaseInstance`, reads the base-instance patch input the control stage writes. On the CPU
 //! interpreter, each vertex of a draw from a large first vertex and instance reads the draw's
 //! bases, the narrow entry their low 16 bits. No GPU is used; the runtime's device test
 //! `every_device_reads_a_patch_draw_s_base_instance_after_tessellation` draws the stored form.
 //!
 //! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::budget::SPIRV_WORDS;
 use crate::device::requirements::VkFeature;
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::error::{Error, Feature};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
@@ -30,8 +30,7 @@ use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, profile_without, typed_module_with,
-    AssembleError,
+    engine_dir, link_and_validate, llvm_assemble, meter, typed_module_with, AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
@@ -74,26 +73,18 @@ fn placed(a: &FunctionArtifact, f: PushField) -> bool {
 
 /// On every committed profile with `vertexPipelineStoresAndAtomics` (the fixture stores from its
 /// vertex functions), both vertex entries pass L3 and state the draw's bases as the binder must
-/// supply them: `BaseVertex` and `BaseInstance` (needing `shaderDrawParameters`) on a profile with
-/// it, the `BaseVertexInstance` push field on one without it (`runtime-floor` without it, below
-/// the runtime's floor); the runtime fact either way. A profile without the stores refuses the
-/// entries for them alone.
+/// supply them: `BaseVertex` and `BaseInstance`, needing `shaderDrawParameters`, which the
+/// runtime's floor requires, and the runtime fact. A profile without the stores refuses the entries
+/// for them alone.
 #[test]
-fn vertex_entries_read_the_builtins_or_the_push_lanes() {
+fn vertex_entries_read_the_builtins() {
     let Some(bc) = fixture() else { return };
-    let (mut builtins, mut pushed) = (0, 0);
-    let mut profiles = committed_profiles().expect("committed profiles");
-    profiles.push((
-        "runtime-floor without shaderDrawParameters".into(),
-        profile_without(
-            "runtime-floor",
-            &[VkFeature::ShaderDrawParameters],
-            DevicePolicy::RESIDENT_TABLES,
-        )
-        .expect("below the runtime's floor"),
-    ));
+    let mut builtins = 0;
+    let profiles = committed_profiles().expect("committed profiles");
     for (stem, p) in profiles {
+        // The runtime's floor requires `shaderDrawParameters`.
         let draw = p.fields().draw_parameters;
+        assert!(draw, "{stem}");
         for entry in [WIDE, NARROW] {
             let what = format!("{stem} {entry}");
             let a = match compile(&bc, entry, &p) {
@@ -127,14 +118,10 @@ fn vertex_entries_read_the_builtins_or_the_push_lanes() {
                 draw,
                 "{what}"
             );
-            if draw {
-                builtins += 1;
-            } else {
-                pushed += 1;
-            }
+            builtins += 1;
         }
     }
-    assert!(builtins > 0 && pushed > 0, "{builtins} {pushed}");
+    assert!(builtins > 0, "{builtins}");
 }
 
 /// The words of `bytes`.
@@ -183,6 +170,7 @@ fn each_vertex_reads_its_draw_s_bases() {
                             push[at..at + 4].copy_from_slice(&first[0].to_le_bytes());
                             push[at + 4..at + 8].copy_from_slice(&first[1].to_le_bytes());
                         }
+                        field if super::identity_harness::fills(field) => {}
                         other => panic!("{what}: unexpected push field {other:?}"),
                     }
                 }
@@ -199,6 +187,7 @@ fn each_vertex_reads_its_draw_s_bases() {
                     push,
                     spec: Default::default(),
                 };
+                let res = super::identity_harness::bind_plan(&plan, res, &BTreeMap::new());
                 let cfg = Config {
                     workgroups: [4, 2, 1],
                     first,
@@ -228,32 +217,24 @@ fn each_vertex_reads_its_draw_s_bases() {
 
 /// A post-tessellation vertex function's `[[base_instance]]` (an evaluation shader has no
 /// `BaseInstance`) is the base-instance patch input the control stage writes on every committed
-/// profile with `tessellationShader` and `shaderDrawParameters`, and the push field's second lane
-/// on one without the latter (`runtime-floor` without it, below the runtime's floor); its module
-/// passes L3 either way. A profile without `vertexPipelineStoresAndAtomics` refuses the storing
+/// profile with `tessellationShader` (`shaderDrawParameters` is the runtime's floor's); its module
+/// passes L3. A profile without `vertexPipelineStoresAndAtomics` refuses the storing
 /// entry for its store alone.
 #[test]
-fn the_base_instance_after_tessellation_is_the_patch_input_or_the_push_lane() {
+fn the_base_instance_after_tessellation_is_the_patch_input() {
     let Some(bc) = fixture() else { return };
     let Some(stores) = assemble("tess_draw_bases") else {
         return;
     };
-    let (mut carried, mut pushed) = (0, 0);
-    let mut profiles = committed_profiles().expect("committed profiles");
-    profiles.push((
-        "runtime-floor without shaderDrawParameters".into(),
-        profile_without(
-            "runtime-floor",
-            &[VkFeature::ShaderDrawParameters],
-            DevicePolicy::RESIDENT_TABLES,
-        )
-        .expect("below the runtime's floor"),
-    ));
+    let mut carried = 0;
+    let profiles = committed_profiles().expect("committed profiles");
     for (stem, p) in profiles {
         if !p.fields().fragment.tessellation_shader {
             continue;
         }
+        // The runtime's floor requires `shaderDrawParameters`.
         let draw = p.fields().draw_parameters;
+        assert!(draw, "{stem}");
         for (bc, entry) in [(&bc, TESSELLATED), (&stores, TESSELLATED_STORES)] {
             let what = format!("{stem} {entry}");
             let a = match compile(bc, entry, &p) {
@@ -281,17 +262,13 @@ fn the_base_instance_after_tessellation_is_the_patch_input_or_the_push_lane() {
                     .contains(&StageBuiltin::BaseInstance),
                 "{what}"
             );
-            if draw {
-                super::engine_tessellation::assert_evaluation(
-                    &words,
-                    crate::spv::ExecutionMode::Triangles,
-                    &[TessellationStage::BASE_INSTANCE_LOCATION],
-                );
-                carried += 1;
-            } else {
-                pushed += 1;
-            }
+            super::engine_tessellation::assert_evaluation(
+                &words,
+                crate::spv::ExecutionMode::Triangles,
+                &[TessellationStage::BASE_INSTANCE_LOCATION],
+            );
+            carried += 1;
         }
     }
-    assert!(carried > 0 && pushed > 0, "{carried} {pushed}");
+    assert!(carried > 0, "{carried}");
 }

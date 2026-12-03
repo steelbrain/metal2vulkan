@@ -27,20 +27,21 @@
 //! output alone does not interlock the function, so a function whose groups hold nothing else
 //! compiles on every device, the ones without an interlock included.
 //!
-//! **Color inputs**. A color input reads its input attachment ordered between draws alone, by the
-//! consumer's barriers (under the identity domains, the attachment's pushed texture; `fetch`). A group on such an input, or on a color output of an attachment the
-//! function reads, asks for the order of that read, which is the read's own there: it does not
-//! interlock the function, since the interlock cannot order the attachment's own write, which
-//! happens after the function, and the read's fragments of one draw stay unordered
+//! **Color inputs**. A color input reads the attachment's pushed texture (`fetch`) ordered between
+//! draws alone, by the consumer's barriers. A group on such an input, or on a color output of an
+//! attachment the function reads, asks for the order of that read, which is the read's own there:
+//! it does not interlock the function, since the interlock cannot order the attachment's own write,
+//! which happens after the function, and the read's fragments of one draw stay unordered
 //! (`PrecisionNote::UnorderedFetchWithinDraw`, which the read records). A group on anything else,
 //! memory the function reads and writes, still needs the interlock.
 //!
 //! **Unused inputs**. A group on a parameter the body never uses, such as an input whose reads the
 //! function's constants fold away, orders no access, and neither does a member of a layout only
-//! such a parameter reaches, nor a color output whose attachment only such a color input reads. None
-//! of them interlocks the function: plain Metal makes and draws such a function where the read is
-//! dead as where it is live (`metal2vulkan-conformance/probes/dead_ordered_and_unattached_reads.m`,
-//! an M3 Max under macOS 27.0.1).
+//! such a parameter reaches, nor a color output whose attachment only such a color input reads.
+//! None of them interlocks the function: plain Metal makes and draws such a function where the read
+//! is dead as where it is live
+//! (`metal2vulkan-conformance/probes/dead_ordered_and_unattached_reads.m`, an M3 Max under macOS
+//! 27.0.1).
 //!
 //! **Mode** ([`mode`]). `PixelInterlockOrderedEXT` where the profile has
 //! `fragmentShaderPixelInterlock`: it orders every invocation covering the pixel, which covers

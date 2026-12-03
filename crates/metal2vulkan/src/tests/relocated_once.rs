@@ -33,7 +33,7 @@
 use std::sync::Arc;
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::library::{CompiledFunction, Library};
 use crate::metal::{BlendFactor, BlendOperation, PixelFormat};
 use crate::pipeline::relocate::{relocate, relocated, relocations_done};
@@ -71,7 +71,7 @@ fn device() -> Device {
         .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
     let text = std::fs::read_to_string(&path).expect("committed profile");
     let description = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(description, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(description).expect("device")
 }
 
 /// The fixture's library, or `None` where `llvm-as` is absent.

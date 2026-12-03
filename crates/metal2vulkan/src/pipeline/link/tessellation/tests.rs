@@ -3,13 +3,12 @@
 //! control stage's push range placement.
 
 use super::*;
-use crate::device::DevicePolicy;
 use crate::device::{Device, DeviceDescription};
 use crate::error::Needs;
 use crate::pipeline::interface::PatchDomain;
 
 fn profile(stem: &str) -> DeviceProfile {
-    crate::pipeline::testing::profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile")
+    crate::pipeline::testing::profile(stem).expect("profile")
 }
 
 /// Committed profile `stem` with `maxTessellationGenerationLevel` edited to `level`.
@@ -24,7 +23,7 @@ fn profile_with_level(stem: &str, level: u32) -> DeviceProfile {
     );
     assert_ne!(edited, text, "{stem} states the level");
     let desc = DeviceDescription::from_khronos_json(&edited, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
@@ -78,65 +77,36 @@ fn the_factor_maximum_follows_metals_rules() {
     assert_eq!(plan.desc, TessellationDescriptor::default());
 }
 
-/// A control-point index type adds the control-point index buffer to the control stage's
-/// bindings and to its control stage and state.
+/// A control-point index type goes to the control stage, which reads the indices at their pushed
+/// address, and to its state.
 #[test]
-fn a_control_point_index_type_binds_its_index_buffer() {
+fn a_control_point_index_type_reaches_the_control_stage_and_its_state() {
+    use crate::metal::TessellationControlPointIndexType;
     let p = profile("moltenvk-m3");
     let mut d = TessellationDescriptor::default();
-    let plan = control_plan(Some(&d), stage(), 1, &p).expect("none");
-    assert_eq!(
-        plan.slots(),
-        [control::FACTOR_SLOT, control::PATCH_INDEX_SLOT]
-    );
     for ty in [
         TessellationControlPointIndexType::UInt16,
         TessellationControlPointIndexType::UInt32,
     ] {
         d.control_point_index_type = ty;
         let plan = control_plan(Some(&d), stage(), 1, &p).expect("indexed");
-        assert_eq!(
-            plan.slots(),
-            [
-                control::FACTOR_SLOT,
-                control::PATCH_INDEX_SLOT,
-                control::CONTROL_POINT_INDEX_SLOT
-            ]
-        );
         let c = plan.control(8);
         assert_eq!((c.control_points, c.index_type), (3, ty));
         assert_eq!(plan.state(8).control_point_index_type, ty);
     }
 }
 
-/// Where pointers are device addresses used directly (the identity domains' policy, on each
-/// committed profile with `bufferDeviceAddress` and `shaderInt64`), the control-point indices'
-/// address takes the control stage's push words that hold the factors' instance stride and scale:
+/// On each committed profile the control-point indices' address takes the control stage's push
+/// words that hold the factors' instance stride and scale:
 /// a control-point index type beside a per-instance factor step or a factor scale is refused by
 /// that structure (`IndexedPatchFactors`), and each of those without the index type is planned.
 #[test]
 fn indexed_patches_with_instanced_or_scaled_factors_name_their_cause_on_the_address_form() {
-    use crate::device::requirements::VkFeature;
-    use crate::device::{HandleDomain, PointerDomain};
     use crate::error::TessellationCause;
-    use crate::metal::TessellationFactorStepFunction as Step;
-    let policy = DevicePolicy {
-        pointer_domain: PointerDomain::Identity,
-        handle_domain: HandleDomain::Identity,
-        ..DevicePolicy::RESIDENT_TABLES
-    };
+    use crate::metal::{TessellationControlPointIndexType, TessellationFactorStepFunction as Step};
     let mut tried = 0;
     for (stem, p) in crate::spirv::testing::committed_profiles().expect("committed profiles") {
-        let enabled = &p.fields().enabled.features;
-        if !enabled.contains(&VkFeature::BufferDeviceAddress)
-            || !enabled.contains(&VkFeature::ShaderInt64)
-        {
-            continue;
-        }
-        let desc = crate::pipeline::testing::description(&stem).unwrap_or_else(|e| panic!("{e}"));
-        let dev = Device::from_queries(desc, policy).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        let p = dev.profile();
-        assert!(crate::lower::access::identity(p), "{stem}");
+        let p = &p;
         for (step, scale) in [
             (Step::PerInstance, false),
             (Step::PerPatchAndPerInstance, false),
@@ -158,7 +128,7 @@ fn indexed_patches_with_instanced_or_scaled_factors_name_their_cause_on_the_addr
         }
         tried += 1;
     }
-    assert!(tried > 0, "a committed profile takes the identity domains");
+    assert!(tried > 0, "no committed profile");
 }
 
 /// A factor maximum above the device's generation level needs the level.

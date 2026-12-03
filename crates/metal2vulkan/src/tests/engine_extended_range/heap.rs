@@ -1,69 +1,19 @@
-//! A texture an argument buffer holds, of a form a heap reads (`ExtendedRange::HEAP_READ`): the
-//! binder holds it raw in the unsigned integer class of its shape (its tests in `bind::heap`), and
-//! a function's float read or query of a sampled heap group reaches it there by the form its
-//! handle's class index names.
-//!
-//! - On every committed profile with a sampled heap, a `float` or `half` read declares the float
-//!   class and its unsigned integer twin, defines the decode routine once, and passes L3; a
-//!   query alone declares the twin and no routine.
-//! - A read of an unsigned integer heap group declares no twin and no routine, its query its own
-//!   class's; it declares the float class, which holds a member of a float format that it reads in
-//!   that member's own class.
-//! - A device's reads and queries through an argument buffer are the same texture's through a
-//!   slot, bit for bit, where measured.
-//! - A sample or gather through a constexpr sampler without a mip filter or anisotropy declares the
-//!   twin and the routine and states no `RuntimeFact::HeapRawSamples`; a `half` gather and a
-//!   runtime sampler's sample declare them and state the fact; a mip-filtered sampler's sample
-//!   states it alone. The same lane compares such samples and gathers through an argument buffer
-//!   with the slot's, and checks the bind refusal of the others.
-//! - Each such decode records `PrecisionNote::DevicePackConversion` under one clause, a texture the
-//!   stage's handles can name held raw (`SpecKey::HeapRawTextures`), which a plan gives from the
-//!   textures its command makes resident; a query, a `uint` read and a sample the function does
-//!   not emulate record none.
+//! A texture an argument buffer holds: a `half` read, sample or gather of it rounds its texel
+//! through the device's conversion. An extended-range member of an argument buffer is the
+//! runtime's refusal (its known gaps), so no read here decodes one.
 
 use super::*;
-use crate::error::{Error, Unsupported};
-use crate::library::FunctionArtifact;
-use crate::lower::texture::heap_raw;
-use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::sym::{HandleClass, ImageAccess, ImageDim, ImageHandleClass, SampledType};
-use crate::spirv::testing::committed_profiles;
 
-/// What the kernel's texture holds and what it does with it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Use {
-    /// A `float` read and a width query.
-    Float,
-    /// A `half` read and a width query.
-    Half,
-    /// A width query alone, of a `texture2d<float>`.
-    Query,
-    /// A `uint` read and a width query.
-    Uint,
-}
-
-/// Synthetic AIR written for this test: kernel `k` reads the `texture2d<T, access::read>` its
-/// argument buffer (buffer 1, `{ texture2d<T, access::read> t; }`) holds at texel `(gid, 0)`
-/// (but for [`Use::Query`]), storing the texel's first lane and its width to `out` (buffer 0).
-fn kernel(u: Use) -> String {
-    let (element, vec4, suffix) = match u {
-        Use::Float | Use::Query => ("float", "<4 x float>", "v4f32"),
-        Use::Half => ("half", "<4 x half>", "v4f16"),
-        Use::Uint => ("uint", "<4 x i32>", "u.v4i32"),
-    };
-    let texture = format!("texture2d<{element}, read>");
-    let first = match u {
-        Use::Float => "  %x = extractelement <4 x float> %v, i64 0\n  %b = bitcast float %x to i32\n",
-        Use::Half => "  %x = extractelement <4 x half> %v, i64 0\n  %e = fpext half %x to float\n  %b = bitcast float %e to i32\n",
-        Use::Uint => "  %b = extractelement <4 x i32> %v, i64 0\n",
-        Use::Query => "",
-    };
-    let read = match u {
-        Use::Query => "  %b = add i32 0, 0\n".to_owned(),
-        _ => format!(
-            "  %at = insertelement <2 x i32> zeroinitializer, i32 %gid, i64 0\n  %rs = call ptr addrspace(2) @air.get_read_sampler()\n  %r = call {{ {vec4}, i8 }} @air.read_texture_2d.{suffix}(ptr addrspace(1) %t, ptr addrspace(2) %rs, <2 x i32> %at, <2 x i32> zeroinitializer, i32 0, i32 1)\n  %v = extractvalue {{ {vec4}, i8 }} %r, 0\n{first}"
-        ),
-    };
+/// Synthetic AIR written for this test: kernel `k` reads the `texture2d<half, access::read>` its
+/// argument buffer (buffer 1, `{ texture2d<half, access::read> t; }`) holds at texel `(gid, 0)`,
+/// storing the texel's first lane and its width to `out` (buffer 0).
+fn half_read_kernel() -> String {
+    let (vec4, suffix) = ("<4 x half>", "v4f16");
+    let texture = "texture2d<half, read>";
+    let first = "  %x = extractelement <4 x half> %v, i64 0\n  %e = fpext half %x to float\n  %b = bitcast float %e to i32\n";
+    let read = format!(
+        "  %at = insertelement <2 x i32> zeroinitializer, i32 %gid, i64 0\n  %rs = call ptr addrspace(2) @air.get_read_sampler()\n  %r = call {{ {vec4}, i8 }} @air.read_texture_2d.{suffix}(ptr addrspace(1) %t, ptr addrspace(2) %rs, <2 x i32> %at, <2 x i32> zeroinitializer, i32 0, i32 1)\n  %v = extractvalue {{ {vec4}, i8 }} %r, 0\n{first}"
+    );
     format!(
         r#"%struct.M = type {{ ptr addrspace(1) }}
 
@@ -99,104 +49,13 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
     )
 }
 
-/// The heap image classes the module declares.
-fn heap_classes(a: &FunctionArtifact) -> Vec<ImageHandleClass> {
-    a.interface
-        .descriptors
-        .iter()
-        .filter_map(|d| match d.slot.kind {
-            ResourceKind::Heap(HandleClass::Image(c)) => Some(c),
-            _ => None,
-        })
-        .collect()
-}
-
-/// The sampled 2D heap class of `ty`.
-fn sampled_2d(ty: SampledType) -> impl Fn(&ImageHandleClass) -> bool {
-    move |c| {
-        c.dim == ImageDim::D2
-            && !c.arrayed
-            && !c.multisampled
-            && !c.depth_compare
-            && c.access == ImageAccess::Sampled
-            && c.sampled_type == ty
-    }
-}
-
-/// Each use on every committed profile with a sampled heap (the others refuse the argument
-/// buffer's texture): the classes it declares, the routine, and L3.
-#[test]
-fn heap_reads_reach_a_raw_member_through_the_unsigned_twin() {
-    let consts = FunctionConstantValues::defaults();
-    let entry = EntryRef::Name("k");
-    let inputs = LowerInputs::new();
-    for u in [Use::Float, Use::Half, Use::Query, Use::Uint] {
-        let Some(bc) = assemble("heap", &kernel(u)) else {
-            return;
-        };
-        let mut compiled = 0;
-        for (stem, p) in committed_profiles().expect("profiles") {
-            let what = format!("{u:?} on {stem}");
-            let a = match compile_bitcode(
-                &bc,
-                entry,
-                &consts,
-                &p,
-                &inputs,
-                &mut meter(),
-                SPIRV_WORDS,
-            ) {
-                Ok(a) => a,
-                Err(Error::Unsupported(Unsupported {
-                    feature: Feature::ArgumentBufferTextures,
-                    ..
-                })) => continue,
-                Err(e) => panic!("{what}: {e}"),
-            };
-            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-            let classes = heap_classes(&a);
-            let float = classes
-                .iter()
-                .filter(|c| sampled_2d(SampledType::Float)(c))
-                .count();
-            let uint = classes
-                .iter()
-                .filter(|c| sampled_2d(SampledType::Uint)(c))
-                .count();
-            let routine = a.strategies.entries.contains_key(heap_raw::CENSUS_NAME);
-            match u {
-                Use::Float | Use::Half => {
-                    assert_eq!((float, uint, routine), (1, 1, true), "{what}: {classes:?}")
-                }
-                Use::Query => {
-                    assert_eq!((float, uint, routine), (1, 1, false), "{what}: {classes:?}")
-                }
-                Use::Uint => {
-                    assert_eq!((float, uint, routine), (1, 1, false), "{what}: {classes:?}")
-                }
-            }
-            compiled += 1;
-        }
-        assert!(
-            compiled > 0,
-            "{u:?}: no committed profile has the sampled heap"
-        );
-    }
-}
-
 /// How [`sampling_kernel`] samples.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sampling {
-    /// A sample through a constexpr sampler of these words.
-    Sample(u64),
     /// A `half` sample through a constexpr sampler of these words.
     HalfSample(u64),
-    /// A `float` gather of the red component through a constexpr sampler of these words.
-    Gather(u64),
     /// A `half` gather of the red component through a constexpr sampler of these words.
     HalfGather(u64),
-    /// A sample through the runtime sampler at sampler slot 0.
-    Runtime,
 }
 
 /// A constexpr sampler's words (AIR's `air.sampler_state` layout): clamped to the edge, no mip
@@ -211,32 +70,16 @@ const fn words(linear: bool, mip: bool) -> u64 {
 /// `texture2d<T, access::sample>` its argument buffer (buffer 1) holds at `(gid / 8, 0.5)`,
 /// storing the result's first lane's bits to `out` (buffer 0).
 fn sampling_kernel(s: Sampling) -> String {
-    let half = matches!(s, Sampling::HalfSample(_) | Sampling::HalfGather(_));
-    let (element, vec4, suffix) = match half {
-        true => ("half", "<4 x half>", "v4f16"),
-        false => ("float", "<4 x float>", "v4f32"),
-    };
-    let texture = format!("texture2d<{element}, sample>");
-    let (states, param, sampler, meta, gid, args) = match s {
-        Sampling::Runtime => (
-            String::new(),
-            "ptr addrspace(2) %s, ",
-            "%s",
-            "!6 = !{i32 2, !\"air.sampler\", !\"air.location_index\", i32 0, i32 1, !\"air.arg_type_name\", !\"sampler\", !\"air.arg_name\", !\"s\"}\n".to_owned(),
-            3,
-            "!3, !4, !6, !7",
-        ),
-        Sampling::Sample(w) | Sampling::HalfSample(w) | Sampling::Gather(w) | Sampling::HalfGather(w) => (
-            format!("@__air_sampler_state = internal addrspace(2) constant [2 x i64] [i64 {w}, i64 0], align 8\n"),
-            "",
-            "@__air_sampler_state",
-            "!air.sampler_states = !{!10}\n!10 = !{!\"air.sampler_state\", ptr addrspace(2) @__air_sampler_state}\n".to_owned(),
-            2,
-            "!3, !4, !7",
-        ),
-    };
+    let (vec4, suffix) = ("<4 x half>", "v4f16");
+    let texture = "texture2d<half, sample>";
+    let (Sampling::HalfSample(w) | Sampling::HalfGather(w)) = s;
+    let states = format!(
+        "@__air_sampler_state = internal addrspace(2) constant [2 x i64] [i64 {w}, i64 0], align 8\n"
+    );
+    let (param, sampler, gid, args) = ("", "@__air_sampler_state", 2, "!3, !4, !7");
+    let meta = "!air.sampler_states = !{!10}\n!10 = !{!\"air.sampler_state\", ptr addrspace(2) @__air_sampler_state}\n";
     let (call, decl) = match s {
-        Sampling::Gather(_) | Sampling::HalfGather(_) => (
+        Sampling::HalfGather(_) => (
             format!("@air.gather_texture_2d.{suffix}(ptr addrspace(1) %t, ptr addrspace(2) {sampler}, <2 x float> %uv, i1 true, <2 x i32> zeroinitializer, i32 0, i32 0)"),
             format!("declare {{ {vec4}, i8 }} @air.gather_texture_2d.{suffix}(ptr addrspace(1), ptr addrspace(2), <2 x float>, i1, <2 x i32>, i32, i32)"),
         ),
@@ -245,10 +88,7 @@ fn sampling_kernel(s: Sampling) -> String {
             format!("declare {{ {vec4}, i8 }} @air.sample_texture_2d.{suffix}(ptr addrspace(1), ptr addrspace(2), <2 x float>, i1, <2 x i32>, i1, float, float, i32)"),
         ),
     };
-    let bits = match half {
-        true => "  %e = fpext half %x to float\n  %b = bitcast float %e to i32\n",
-        false => "  %b = bitcast float %x to i32\n",
-    };
+    let bits = "  %e = fpext half %x to float\n  %b = bitcast float %e to i32\n";
     format!(
         r#"%struct.M = type {{ ptr addrspace(1) }}
 {states}
@@ -287,278 +127,6 @@ define void @k(ptr addrspace(1) %out, ptr addrspace(2) %m, {param}i32 %gid) {{
     )
 }
 
-/// A heap sample or gather answers a texture the heap holds by its raw texels alone from the
-/// group's unsigned integer class (`sampler::heap_raw`), on every committed profile with a
-/// sampled heap: a constexpr sampler's nearest or linear sample, `float` or `half`, and its
-/// `float` gather declare the twin, define the decode routine, state no
-/// `RuntimeFact::HeapRawSamples`, and pass L3; a `half`
-/// gather (its non-bfloat forms not measured) and a sample through a runtime sampler slot
-/// declare the twin too and state the fact (with no slot, and naming slot 0); a sample through a
-/// mip-filtered constexpr sampler declares no twin and states the fact with no slot.
-#[test]
-fn heap_samples_reach_a_raw_member_through_the_unsigned_twin() {
-    let consts = FunctionConstantValues::defaults();
-    let entry = EntryRef::Name("k");
-    let inputs = LowerInputs::new();
-    let cases = [
-        (Sampling::Sample(words(false, false)), true, None),
-        (Sampling::Sample(words(true, false)), true, None),
-        (Sampling::HalfSample(words(true, false)), true, None),
-        (Sampling::HalfSample(words(false, false)), true, None),
-        (Sampling::Gather(words(true, false)), true, None),
-        (Sampling::HalfGather(words(false, false)), true, Some(None)),
-        (Sampling::Runtime, true, Some(Some(0))),
-        (Sampling::Sample(words(false, true)), false, Some(None)),
-    ];
-    for (s, twin, fact) in cases {
-        let Some(bc) = assemble("heap_sample", &sampling_kernel(s)) else {
-            return;
-        };
-        let mut compiled = 0;
-        for (stem, p) in committed_profiles().expect("profiles") {
-            let what = format!("{s:?} on {stem}");
-            let a = match compile_bitcode(
-                &bc,
-                entry,
-                &consts,
-                &p,
-                &inputs,
-                &mut meter(),
-                SPIRV_WORDS,
-            ) {
-                Ok(a) => a,
-                Err(Error::Unsupported(Unsupported {
-                    feature: Feature::ArgumentBufferTextures,
-                    ..
-                })) => continue,
-                Err(e) => panic!("{what}: {e}"),
-            };
-            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-            let classes = heap_classes(&a);
-            let uint = classes
-                .iter()
-                .filter(|c| sampled_2d(SampledType::Uint)(c))
-                .count();
-            let routine = a.strategies.entries.contains_key(heap_raw::CENSUS_NAME);
-            assert_eq!((uint == 1, routine), (twin, twin), "{what}: {classes:?}");
-            let stated: Vec<Option<u32>> = a
-                .facts
-                .iter()
-                .filter_map(|f| match f {
-                    RuntimeFact::HeapRawSamples { stage, sampler } => {
-                        assert_eq!(*stage, Stage::Kernel, "{what}");
-                        Some(*sampler)
-                    }
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(stated, fact.into_iter().collect::<Vec<_>>(), "{what}");
-            compiled += 1;
-        }
-        assert!(
-            compiled > 0,
-            "{s:?}: no committed profile has the sampled heap"
-        );
-    }
-}
-
-/// A heap access that decodes a texture the heap holds by its raw texels alone
-/// (`texture::heap_raw`: a `float` or `half` read, and a sample or gather the function emulates,
-/// `sampler::heap_raw`) records `PrecisionNote::DevicePackConversion`, as a slot's decode of the
-/// same texel does, on every committed profile with a sampled heap: specialized on a texture the
-/// stage's handles can name being such a texture (`SpecKey::HeapRawTextures`), its one clause. A
-/// heap access that reaches no such texture records none: a width query alone, a `uint` read, and
-/// a sample through a mip-filtered sampler, which the function does not emulate
-/// (`RuntimeFact::HeapRawSamples`).
-#[test]
-fn heap_decodes_record_the_device_pack_conversion() {
-    use crate::pipeline::{PrecisionNote, SpecClause, SpecTest};
-    let note = PrecisionNote::DevicePackConversion;
-    let raw = SpecClause {
-        all: vec![SpecTest::equal(
-            SpecKey::HeapRawTextures(Stage::Kernel),
-            1,
-            1,
-        )],
-    };
-    let consts = FunctionConstantValues::defaults();
-    let entry = EntryRef::Name("k");
-    let inputs = LowerInputs::new();
-    // (what, the kernel, whether it decodes a raw member).
-    let cases = [
-        ("float read", kernel(Use::Float), true),
-        ("half read", kernel(Use::Half), true),
-        (
-            "nearest sample",
-            sampling_kernel(Sampling::Sample(words(false, false))),
-            true,
-        ),
-        (
-            "float gather",
-            sampling_kernel(Sampling::Gather(words(true, false))),
-            true,
-        ),
-        ("width query", kernel(Use::Query), false),
-        ("uint read", kernel(Use::Uint), false),
-        (
-            "mip-filtered sample",
-            sampling_kernel(Sampling::Sample(words(false, true))),
-            false,
-        ),
-    ];
-    for (name, source, decodes) in &cases {
-        let Some(bc) = assemble("heap_note", source) else {
-            return;
-        };
-        let mut compiled = 0;
-        for (stem, p) in committed_profiles().expect("profiles") {
-            let what = format!("{name} on {stem}");
-            let a = match compile_bitcode(
-                &bc,
-                entry,
-                &consts,
-                &p,
-                &inputs,
-                &mut meter(),
-                SPIRV_WORDS,
-            ) {
-                Ok(a) => a,
-                Err(Error::Unsupported(Unsupported {
-                    feature: Feature::ArgumentBufferTextures,
-                    ..
-                })) => continue,
-                Err(e) => panic!("{what}: {e}"),
-            };
-            assert_eq!(
-                a.precision.contains(&note),
-                *decodes,
-                "{what}: {:?}",
-                a.precision
-            );
-            let when: Vec<&SpecClause> = (a.specialized.iter())
-                .filter(|s| s.note == note)
-                .flat_map(|s| &s.when)
-                .collect();
-            let want: Vec<&SpecClause> = match decodes {
-                true => vec![&raw],
-                false => Vec::new(),
-            };
-            assert_eq!(when, want, "{what}");
-            compiled += 1;
-        }
-        assert!(
-            compiled > 0,
-            "{name}: no committed profile has the sampled heap"
-        );
-    }
-}
-
-/// A heap sample the function emulates (`sampler::heap_raw`) records the filter's note
-/// (`PrecisionNote::BicubicFilterArithmetic`, the device's sum of the decoded taps) as a
-/// specialized note, on every committed profile with a sampled heap: each clause holds only where a
-/// texture the stage's handles can name is held by its raw texels in a form the function filters
-/// (`SpecKey::HeapRawTextures` 2, not a bfloat form's 1 alone, nor 0), and through a runtime
-/// sampler slot only where the word of the sampler bound there filters too
-/// (`SpecKey::BoundSamplerWord`: a linear word, not a nearest one); through a constexpr linear
-/// sampler whatever is bound; through a constexpr nearest sampler, or as a gather, not at all.
-#[test]
-fn a_heap_sample_s_filter_note_follows_the_raw_texture_and_the_bound_sampler_word() {
-    use crate::bind::SamplerDescriptor;
-    use crate::metal::sampler::SamplerWord;
-    use crate::metal::SamplerMinMagFilter as F;
-    use crate::pipeline::{PrecisionNote, SpecClause};
-    let note = PrecisionNote::BicubicFilterArithmetic;
-    let sampler = SlotRef {
-        stage: Stage::Kernel,
-        class: SlotClass::Sampler,
-        index: 0,
-    };
-    let raw = SpecKey::HeapRawTextures(Stage::Kernel);
-    let word = |filter| {
-        let mut d = SamplerDescriptor::new();
-        (d.min_filter, d.mag_filter) = (filter, filter);
-        SamplerWord::of(&d).0
-    };
-    // Whether `clause` holds where the key reads `held` and the bound word is `bound`.
-    let holds = |clause: &SpecClause, held: u32, bound: u32| {
-        assert!(
-            clause.all.iter().any(|t| t.key == raw),
-            "a clause past the raw texture: {clause:?}"
-        );
-        clause.all.iter().all(|t| {
-            let v = match t.key {
-                k if k == raw => held,
-                SpecKey::BoundSamplerWord(s) if s == sampler => bound,
-                k => panic!("{k:?} in {clause:?}"),
-            };
-            ((v & t.mask) == t.bits) == t.equal
-        })
-    };
-    let consts = FunctionConstantValues::defaults();
-    let entry = EntryRef::Name("k");
-    let inputs = LowerInputs::new();
-    // (the sampling, whether it records the note, whether its note tests the bound word).
-    let cases = [
-        (Sampling::Runtime, true, true),
-        (Sampling::Sample(words(true, false)), true, false),
-        (Sampling::HalfSample(words(true, false)), true, false),
-        (Sampling::Sample(words(false, false)), false, false),
-        (Sampling::Gather(words(true, false)), false, false),
-    ];
-    for (s, recorded, bound) in cases {
-        let Some(bc) = assemble("heap_filter_note", &sampling_kernel(s)) else {
-            return;
-        };
-        let mut compiled = 0;
-        for (stem, p) in committed_profiles().expect("profiles") {
-            let what = format!("{s:?} on {stem}");
-            let a = match compile_bitcode(
-                &bc,
-                entry,
-                &consts,
-                &p,
-                &inputs,
-                &mut meter(),
-                SPIRV_WORDS,
-            ) {
-                Ok(a) => a,
-                Err(Error::Unsupported(Unsupported {
-                    feature: Feature::ArgumentBufferTextures,
-                    ..
-                })) => continue,
-                Err(e) => panic!("{what}: {e}"),
-            };
-            assert_eq!(
-                a.precision.contains(&note),
-                recorded,
-                "{what}: {:?}",
-                a.precision
-            );
-            let when: Vec<&SpecClause> = (a.specialized.iter())
-                .filter(|s| s.note == note)
-                .flat_map(|s| &s.when)
-                .collect();
-            assert_eq!(!when.is_empty(), recorded, "{what}: {when:?}");
-            let any = |held, bound| when.iter().any(|c| holds(c, held, bound));
-            let (linear, nearest) = (word(F::Linear), word(F::Nearest));
-            if recorded {
-                assert!(
-                    any(3, linear),
-                    "{what}: a filtered raw texture, a linear word"
-                );
-                assert!(!any(1, linear), "{what}: a bfloat raw texture alone");
-                assert!(!any(0, linear), "{what}: no raw texture");
-                assert_eq!(any(3, nearest), !bound, "{what}: a nearest word");
-            }
-            compiled += 1;
-        }
-        assert!(
-            compiled > 0,
-            "{s:?}: no committed profile has the sampled heap"
-        );
-    }
-}
-
 /// A `half` read, nearest sample or gather of a texture an argument buffer holds rounds its texel
 /// through the device's conversion of the texel's `f32` value (`narrow::round_texel`): the
 /// fetched texel's, merged with the decode routine's texel of a form a heap reads. On
@@ -572,7 +140,7 @@ fn heap_half_texels_round_by_the_device_s_conversion() {
     let entry = EntryRef::Name("k");
     let inputs = LowerInputs::new();
     let cases = [
-        ("read", kernel(Use::Half)),
+        ("read", half_read_kernel()),
         (
             "nearest sample",
             sampling_kernel(Sampling::HalfSample(words(false, false))),
@@ -590,7 +158,7 @@ fn heap_half_texels_round_by_the_device_s_conversion() {
         .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
     let text = std::fs::read_to_string(&path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    let p = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    let p = Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone();

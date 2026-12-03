@@ -29,32 +29,26 @@
 
 use std::collections::BTreeMap;
 
-use crate::budget::Budget;
-use crate::cache::VariantKey;
 use crate::device::profile::DeviceProfile;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
-use crate::error::{Error, Feature, LowerFamily, Needs, RuntimeInput};
-use crate::library::Library;
+use crate::error::{Error, Feature, LowerFamily, Needs};
 use crate::lower::select::LowerInputs;
 use crate::lower::select::Plan;
 use crate::metal::format::storage_image_choice;
 use crate::metal::PixelFormat;
-use crate::pipeline::facts::{Mechanism, RuntimeFact};
+use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
+use crate::pipeline::lower_inputs::StorageImageClass;
 use crate::pipeline::sym::{
-    PushField, ResourceKind, ResourceSlot, SampledType, SlotClass, SlotRef, SpecKey, Stage,
+    PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, SpecKey, Stage,
 };
 use crate::pipeline::testing::{
     engine_dir, fixtures_dir, llvm_assemble, typed_module, typed_module_with, AssembleError,
     Scratch,
 };
-use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
-use crate::spirv::testing::threadgroup_profiles;
 use crate::spirv::testing::{committed_profiles, refuses_threadgroup_memory};
-use crate::vk;
+use crate::tests::identity_harness;
 
 fn assemble(path: std::path::PathBuf) -> Option<Vec<u8>> {
     match llvm_assemble(&path) {
@@ -86,10 +80,12 @@ fn module(bc: &[u8], entry: &str, stem: &str, p: &DeviceProfile) -> Option<(Plan
     }
 }
 
+/// The placeholder slot of an image of texture slot `index`, which `run` places as the plan
+/// reaches the slot.
 fn texture(index: u32) -> ResourceSlot {
     ResourceSlot {
         stage: Stage::Kernel,
-        kind: ResourceKind::Texture,
+        kind: crate::spirv::testing::heap_image(),
         index,
     }
 }
@@ -131,6 +127,8 @@ fn run(
         match (f.field, f.loc) {
             // One region, every buffer bound at its start.
             (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
+            // Filled for the images placed (`identity_harness::bind`).
+            (field, _) if identity_harness::fills(field) => {}
             other => panic!("unexpected push field {other:?}"),
         }
     }
@@ -153,14 +151,18 @@ fn run(
         push,
         spec,
     };
+    // Each texture placed as the plan reaches its slot, its resource ID carrying a four-channel
+    // format's word.
+    let placed = identity_harness::place(plan, images);
+    let res = placed.bind(m, res, |_| identity_harness::word(PixelFormat::RGBA32Float));
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
             order,
             ..Config::default()
         };
-        let (o, imgs) = run_with_images(m, &cfg, res.clone(), images.to_vec()).expect("run");
-        outs.push((o.buffers, imgs));
+        let (o, imgs) = run_with_images(m, &cfg, res.clone(), placed.images.clone()).expect("run");
+        outs.push((o.buffers, placed.unplace(imgs)));
     }
     assert_eq!(outs[0], outs[1], "scheduling orders disagree");
     outs.swap_remove(0)
@@ -645,28 +647,6 @@ fn array_slices_land_at_their_layer() {
     }
 }
 
-/// The storage-format inputs of an entry's texture slots.
-fn formats(slots: &[(u32, vk::Format)]) -> LowerInputs {
-    let mut inputs = LowerInputs::new();
-    for &(index, f) in slots {
-        inputs.storage_images.insert(
-            SlotRef {
-                stage: Stage::Kernel,
-                class: SlotClass::Texture,
-                index,
-            },
-            StorageImageChoice::new(f, StorageImageClass::Identity),
-        );
-    }
-    inputs
-}
-
-/// Whether `r` is the refusal of an integer slice whose class nothing names.
-fn unnamed_class(r: &Result<(Plan, TypedModule), Error>) -> bool {
-    matches!(r, Err(Error::Unsupported(u))
-        if u.feature == Feature::Imageblocks && u.needs == Needs::NotImplemented)
-}
-
 /// The storage-image choices the binder makes for an entry's bound pixel formats on `p`.
 fn choices(p: &DeviceProfile, slots: &[(u32, PixelFormat)]) -> Option<LowerInputs> {
     let mut inputs = LowerInputs::new();
@@ -683,112 +663,6 @@ fn kernel_texture(index: u32) -> SlotRef {
         class: SlotClass::Texture,
         index,
     }
-}
-
-/// An integer slice names no signedness (neither its symbol nor the texture argument's ABI metadata
-/// carries one): the class is the numeric type of the format bound at the slot, the slot's
-/// storage-format input on every profile (`kernel_imageblock_runtime_slice_region` too). Where the
-/// profile writes storage images without a format the binder's choice declares none but keeps the
-/// type; a choice that keeps none names no class and is refused. With a signed format, the `short4`
-/// plane is written sign-extended; the block sizes are the runtime operands, and both blocks start
-/// at the imageblock's origin although the pointer names cell (2, 1). The one-lane `float` plane is
-/// its value and three zeros, as Metal writes it.
-#[test]
-fn an_integer_slice_takes_its_class_from_the_format() {
-    let (Some(bc), Some(authored)) = (owned(), authored("kernel_imageblock_runtime_slice_region"))
-    else {
-        return;
-    };
-    let entry = "imageblock_runtime_region";
-    let mut ran_formatless = 0;
-    let mut ran_keyed = 0;
-    for (stem, p) in threadgroup_profiles().expect("profiles") {
-        for (bc, entry) in [
-            (&bc, entry),
-            (&authored, "kernel_imageblock_runtime_slice_region"),
-        ] {
-            let r = typed_module(bc, entry, &p);
-            assert!(
-                matches!(r, Err(Error::NeedsInput(_))),
-                "{stem} {entry}: {:?}",
-                r.map(|_| ())
-            );
-        }
-        let formatless = formats(&[(0, vk::Format::UNDEFINED), (1, vk::Format::UNDEFINED)]);
-        let r = typed_module_with(&bc, entry, &p, &formatless);
-        assert!(unnamed_class(&r), "{stem}: {:?}", r.map(|_| ()));
-        let Some(inputs) = choices(
-            &p,
-            &[(0, PixelFormat::RGBA16Sint), (1, PixelFormat::R32Float)],
-        ) else {
-            // A format this profile cannot store.
-            continue;
-        };
-        let undeclared =
-            inputs.storage_images[&kernel_texture(0)].vk_format == vk::Format::UNDEFINED;
-        let (plan, m) = match typed_module_with(&bc, entry, &p, &inputs) {
-            Ok(x) => x,
-            // A format this profile cannot declare.
-            Err(Error::Unsupported(_)) if !undeclared => continue,
-            Err(e) => panic!("{stem}: {e}"),
-        };
-        assert!(
-            plan.facts
-                .contains(&RuntimeFact::StorageTextureNumericType {
-                    slot: kernel_texture(0)
-                }),
-            "{stem}"
-        );
-        let (w, h) = (6u32, 4u32);
-        let d = Dispatch {
-            local: [w, h],
-            block: [w, h],
-            buffers: &[],
-            threadgroup: &[],
-        };
-        let imgs = [poisoned(0, [8, 8], 1), poisoned(1, [8, 8], 1)];
-        let (_, imgs) = run(&plan, &m, &d, &imgs);
-        for y in 0..8u32 {
-            for x in 0..8u32 {
-                let code = if x < w / 2 && y < h / 2 {
-                    let (cx, cy) = (x as i32, y as i32);
-                    [3 * cx - 7, -cy, cx + 10 * cy, -300].map(|v| v as u32)
-                } else {
-                    POISON
-                };
-                assert_eq!(texel(&imgs[0], 0, x, y), code, "{stem} code ({x}, {y})");
-                let weight = texel(&imgs[1], 0, x, y);
-                if (1..w).contains(&x) && y < h - 1 {
-                    let (cx, cy) = ((x - 1) as f32, y as f32);
-                    assert_eq!(
-                        weight,
-                        [fl(cx + 0.25 * cy), 0, 0, 0],
-                        "{stem} weight ({x}, {y})"
-                    );
-                } else {
-                    assert_eq!(weight, POISON, "{stem} weight ({x}, {y})");
-                }
-            }
-        }
-        if undeclared {
-            ran_formatless += 1;
-        } else {
-            ran_keyed += 1;
-        }
-    }
-    assert!(
-        ran_formatless > 0 && ran_keyed > 0,
-        "formatless {ran_formatless}, keyed {ran_keyed}"
-    );
-}
-
-fn device(stem: &str) -> Device {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
 }
 
 /// A kernel whose 4x4 threads each store their cell `(x, y, 7, 9)`, then, after the imageblock
@@ -1068,47 +942,4 @@ fn a_cell_holds_the_widest_access_through_its_pointer() {
         }
     }
     assert!(ran > 0);
-}
-
-/// On a profile that writes storage images without a format, an integer slice's slot is keyed
-/// although the formatless declaration would serve its format: the function asks for the slot's
-/// format (`NeedsInput(StorageTextureFormat)`), and compiled under a signed format's choice it
-/// depends on the numeric type the choice keeps (`StorageTextureNumericType`), `Sint`.
-#[test]
-fn a_formatless_profile_keys_an_integer_slice_type() {
-    let Some(bc) = owned() else { return };
-    let dev = device("moltenvk-m3");
-    let images = &dev.profile().fields().images;
-    assert!(images.storage_read_without_format && images.storage_write_without_format);
-    let budget = Budget::standard();
-    let lib = Library::from_air(&bc).expect("library");
-    let f = FunctionDescriptor::new(lib.function("imageblock_runtime_region").expect("function"));
-    match dev.compile_function(&f, &LowerInputs::new(), &budget) {
-        Err(Error::NeedsInput(RuntimeInput::StorageTextureFormat { slot })) => {
-            assert_eq!(slot, kernel_texture(0));
-        }
-        other => panic!("{:?}", other.map(|_| ())),
-    }
-    let mut key = VariantKey::new();
-    let choice = storage_image_choice(PixelFormat::RGBA16Sint, dev.profile()).expect("choice");
-    assert_eq!(choice.vk_format, vk::Format::UNDEFINED);
-    key.storage_images.insert(kernel_texture(0), choice);
-    let compiled = dev
-        .compile_function(&f, &key.lowering_inputs(Stage::Kernel), &budget)
-        .expect("compiles under the choice");
-    let pipe = dev
-        .compile_compute_pipeline(
-            &ComputePipelineDescriptor::new(StageSource::Compiled(compiled)),
-            &budget,
-        )
-        .expect("pipeline");
-    assert!(pipe.dependencies.iter().any(|d| d.fact
-        == RuntimeFact::StorageTextureNumericType {
-            slot: kernel_texture(0)
-        }
-        && d.mechanism == Mechanism::Variant));
-    assert_eq!(
-        key.storage_images[&kernel_texture(0)].numeric,
-        Some(SampledType::Sint)
-    );
 }

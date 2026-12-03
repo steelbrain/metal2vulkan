@@ -5,7 +5,7 @@
 //! `llvm-as` assembles the owned fixtures; a missing tool skips a test visibly.
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::library::{CompiledFunction, FunctionStage, Library};
 use crate::metal;
 use crate::pipeline::artifact::{ComputePipeline, RenderPipeline};
@@ -37,14 +37,14 @@ fn fixture(stem: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// Committed profile `stem` as a device with the resident-table domains.
+/// Committed profile `stem` as a device.
 fn device(stem: &str) -> Device {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/profiles")
         .join(format!("{stem}.json"));
     let text = std::fs::read_to_string(&path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 /// `store_const` compiled on `dev`, with its compute pipeline.
@@ -365,41 +365,6 @@ fn earlier_format_versions_are_stale() {
     }
 }
 
-/// The fact format version 4 added encodes and decodes.
-#[test]
-fn the_heap_numeric_type_fact_round_trips() {
-    use crate::pipeline::facts::RuntimeFact;
-    use crate::pipeline::sym::{
-        ImageAccess, ImageDim, ImageHandleClass, SampledType, StorageFormatClass,
-    };
-    let fact = RuntimeFact::HeapNumericType {
-        class: ImageHandleClass {
-            dim: ImageDim::D2,
-            arrayed: true,
-            multisampled: false,
-            sampled_type: SampledType::Float,
-            depth_compare: false,
-            access: ImageAccess::Storage,
-            format: StorageFormatClass::Unknown,
-        },
-    };
-    assert_eq!(decode::<RuntimeFact>(&encode(&fact)), Ok(fact));
-}
-
-/// The `AnisotropicSampler` fact encodes and decodes.
-#[test]
-fn the_anisotropic_sampler_fact_round_trips() {
-    use crate::pipeline::facts::RuntimeFact;
-    let fact = RuntimeFact::AnisotropicSampler {
-        slot: SlotRef {
-            stage: Stage::Fragment,
-            class: SlotClass::Sampler,
-            index: 3,
-        },
-    };
-    assert_eq!(decode::<RuntimeFact>(&encode(&fact)), Ok(fact));
-}
-
 /// The members format version 178 appends encode and decode, and each decodes as itself:
 /// `VkFeature::Maintenance5` and the three framebuffer `VkLimit`s.
 #[test]
@@ -418,13 +383,10 @@ fn the_version_178_members_round_trip() {
 
 /// The members format version 179 appends encode and decode, and each decodes as itself:
 /// `VkFeature::{OcclusionQueryPrecise, DepthBiasControl, FloatRepresentation, DepthBiasExact}`,
-/// `VkExtension::ExtDepthBiasControl`, and `PushField::IndexCapacity`.
+/// and `VkExtension::ExtDepthBiasControl`.
 #[test]
 fn the_version_179_members_round_trip() {
     use crate::device::requirements::{VkExtension, VkFeature};
-    use crate::pipeline::sym::PushField;
-    let field = PushField::IndexCapacity;
-    assert_eq!(decode::<PushField>(&encode(&field)), Ok(field));
     for feature in [
         VkFeature::OcclusionQueryPrecise,
         VkFeature::DepthBiasControl,
@@ -655,23 +617,6 @@ fn the_version_253_members_round_trip() {
     assert_eq!(decode::<SpecKey>(&encode(&key)), Ok(key));
 }
 
-/// The members format version 267 appends encode and decode as themselves: a sparse texture slot's
-/// constant lanes, as a specialization and as a fact.
-#[test]
-fn the_version_267_members_round_trip() {
-    use crate::pipeline::facts::RuntimeFact;
-    use crate::pipeline::sym::SpecKey;
-    let slot = SlotRef {
-        stage: Stage::Fragment,
-        class: SlotClass::Texture,
-        index: 3,
-    };
-    let key = SpecKey::ConstantLanes(slot);
-    assert_eq!(decode::<SpecKey>(&encode(&key)), Ok(key));
-    let fact = RuntimeFact::ConstantLanes { slot };
-    assert_eq!(decode::<RuntimeFact>(&encode(&fact)), Ok(fact));
-}
-
 /// The member format version 374 appends encodes and decodes as itself: the axes on which a texture
 /// slot's bound view's parent's base-level size, which Metal's texel-offset rule reads, is not a
 /// power of two where the view's own is.
@@ -685,22 +630,6 @@ fn the_version_374_member_round_trips() {
     };
     let key = SpecKey::OffsetBaseAxes(slot);
     assert_eq!(decode::<SpecKey>(&encode(&key)), Ok(key));
-    assert_ne!(encode(&key), encode(&SpecKey::BoundTexelFormat(slot)));
-}
-
-/// The member format version 485 appends encodes and decodes as itself: the word of the sampler
-/// bound at a slot, which a specialized note's test alone reads.
-#[test]
-fn the_version_485_member_round_trips() {
-    use crate::pipeline::sym::SpecKey;
-    let slot = SlotRef {
-        stage: Stage::Fragment,
-        class: SlotClass::Sampler,
-        index: 2,
-    };
-    let key = SpecKey::BoundSamplerWord(slot);
-    assert_eq!(decode::<SpecKey>(&encode(&key)), Ok(key));
-    assert_ne!(encode(&key), encode(&SpecKey::NearestPixelSampler(slot)));
 }
 
 /// The member format version 535 appends encodes and decodes as itself: a kernel's image-only
@@ -741,30 +670,13 @@ fn the_version_602_member_round_trips() {
     assert_eq!(decode::<PrecisionNote>(&encode(&note)), Ok(note));
 }
 
-/// The members format versions 153, 154, 155, 157 and 161 joined from every side encode and
-/// decode together in one render pipeline: `PrecisionNote::CubeGradientFootprint` and
-/// `CombinedSampler`, `RuntimeFact::SrgbTexture` and
-/// `SrgbTexture`, `PrecisionNote::HalfTexelConversion` and `SrgbTexelDecode`,
-/// `HandleClass::Sampler { compare, integer }` and
-/// `SyntheticBinding::SamplerTable`, each beside the others rather than only on its own side's
-/// fixtures.
+/// The precision notes format versions 153, 155 and 161 joined from every side encode and decode
+/// together in one render pipeline: `PrecisionNote::CubeGradientFootprint`,
+/// `HalfTexelConversion` and `SrgbTexelDecode`, each beside the others rather than only on its own
+/// side's fixtures.
 #[test]
 fn the_merged_members_round_trip_in_one_render_pipeline() {
-    use crate::pipeline::artifact::{PrecisionNote, RuntimeDependency, SpecConstant};
-    use crate::pipeline::facts::{Mechanism, RuntimeFact};
-    use crate::pipeline::layout::{BindingSource, DescriptorBinding, DescriptorSetLayout};
-    use crate::pipeline::sym::{
-        CombinedSampler, HandleClass, ResourceKind, SamplerRef, SpecKey, SyntheticBinding,
-    };
-    use crate::vk;
-    let texture = SlotRef {
-        stage: Stage::Fragment,
-        class: SlotClass::Texture,
-        index: 3,
-    };
-    let sampler = CombinedSampler::new(SamplerRef::Slot(1), true, false);
-    let kind = ResourceKind::CombinedTextureSampler(sampler);
-    assert_eq!(decode::<ResourceKind>(&encode(&kind)), Ok(kind));
+    use crate::pipeline::artifact::PrecisionNote;
     let notes = [
         PrecisionNote::CubeGradientFootprint,
         PrecisionNote::HalfTexelConversion,
@@ -784,82 +696,6 @@ fn the_merged_members_round_trip_in_one_render_pipeline() {
         .compile_render_pipeline(&d, &Budget::standard())
         .expect("pipeline");
     p.stages[0].precision_notes.extend(notes);
-    let id = p.stages[0].specialization.constants.len() as u32;
-    p.stages[0].specialization.constants.push(SpecConstant {
-        id,
-        key: SpecKey::BicubicTexels(texture),
-        size: 4,
-        default: 0,
-        unread_bits: 0,
-    });
-    let set = p.layout.sets.len() as u32;
-    p.layout.sets.push(DescriptorSetLayout {
-        set,
-        bindings: vec![
-            DescriptorBinding {
-                binding: 0,
-                ty: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
-                count: 1,
-                stages: vk::ShaderStageFlags::FRAGMENT,
-                source: BindingSource::CombinedTextureSampler { texture, sampler },
-                immutable_sampler: None,
-                flags: vk::DescriptorBindingFlags::empty(),
-                variables: 1,
-                immutable_samplers: Vec::new(),
-            },
-            DescriptorBinding {
-                binding: 1,
-                ty: vk::DescriptorType::SAMPLED_IMAGE,
-                count: 1,
-                stages: vk::ShaderStageFlags::FRAGMENT,
-                source: BindingSource::Texture(texture),
-                immutable_sampler: None,
-                flags: vk::DescriptorBindingFlags::empty(),
-                variables: 1,
-                immutable_samplers: Vec::new(),
-            },
-        ],
-        flags: vk::DescriptorSetLayoutCreateFlags::empty(),
-    });
-    // An argument buffer's sampler array of a comparison use of an integer texel, and the stage's
-    // sampler table.
-    let argument_samplers = vec![
-        DescriptorBinding {
-            binding: 2,
-            ty: vk::DescriptorType::SAMPLER,
-            count: 16,
-            stages: vk::ShaderStageFlags::FRAGMENT,
-            source: BindingSource::Heap(HandleClass::Sampler {
-                compare: true,
-                integer: true,
-            }),
-            immutable_sampler: None,
-            flags: vk::DescriptorBindingFlags::PARTIALLY_BOUND,
-            variables: 1,
-            immutable_samplers: Vec::new(),
-        },
-        DescriptorBinding {
-            binding: 3,
-            ty: vk::DescriptorType::STORAGE_BUFFER,
-            count: 1,
-            stages: vk::ShaderStageFlags::FRAGMENT,
-            source: BindingSource::Synthetic {
-                stage: Stage::Fragment,
-                binding: SyntheticBinding::SamplerTable,
-            },
-            immutable_sampler: None,
-            flags: vk::DescriptorBindingFlags::empty(),
-            variables: 1,
-            immutable_samplers: Vec::new(),
-        },
-    ];
-    if let Some(last) = p.layout.sets.last_mut() {
-        last.bindings.extend(argument_samplers);
-    }
-    p.dependencies.push(RuntimeDependency {
-        fact: RuntimeFact::SrgbTexture { slot: texture },
-        mechanism: Mechanism::Variant,
-    });
     let bytes = encode(&p);
     let back = decode::<RenderPipeline>(&bytes).expect("decoded");
     assert_eq!(back, p);
@@ -869,130 +705,6 @@ fn the_merged_members_round_trip_in_one_render_pipeline() {
     assert!(notes
         .iter()
         .all(|n| sealed.stages[0].precision_notes.contains(n)));
-    assert!(sealed.stages[0]
-        .specialization
-        .constants
-        .iter()
-        .any(|c| c.key == SpecKey::BicubicTexels(texture)));
-    let bindings = sealed.layout.sets.last().map(|s| &s.bindings[..]);
-    assert!(matches!(
-        bindings.map(|b| &b[0].source),
-        Some(BindingSource::CombinedTextureSampler { sampler, .. })
-            if sampler.compare
-    ));
-    assert_eq!(
-        bindings.map(|b| &b[1].source),
-        Some(&BindingSource::Texture(texture))
-    );
-    assert!(matches!(
-        bindings.map(|b| &b[2].source),
-        Some(BindingSource::Heap(HandleClass::Sampler {
-            compare: true,
-            integer: true
-        }))
-    ));
-    assert!(matches!(
-        bindings.map(|b| &b[3].source),
-        Some(BindingSource::Synthetic {
-            binding: SyntheticBinding::SamplerTable,
-            ..
-        })
-    ));
-    let fact = RuntimeFact::SrgbTexture { slot: texture };
-    assert!(
-        sealed.dependencies.iter().any(|d| d.fact == fact),
-        "{fact:?}"
-    );
-}
-
-/// A kernel compiled under the storage-view variant round trips with its uniform-view facts (kept,
-/// viewed, spare, and the alias check), and the decoded pipeline's plan for a shape that binds a
-/// large buffer at the kept slot states the variant, so a cached variant settles as the compiled
-/// one does. Format version 158's members: a pipeline whose stage takes its combined image samplers
-/// apart (`smp_runtime_array` on `moltenvk-m3`) round-trips its separate texture and separate
-/// sampler bindings, and the symbols its relocations name.
-#[test]
-fn the_separate_bindings_round_trip() {
-    use crate::pipeline::layout::BindingSource;
-    let dev = device("moltenvk-m3");
-    let Some(bc) = fixture("smp_runtime_array") else {
-        return;
-    };
-    let f = Library::from_air(&bc)
-        .and_then(|lib| lib.function("smp_runtime_array"))
-        .expect("kernel");
-    let d = ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(f)));
-    let pipeline = dev
-        .compile_compute_pipeline(&d, &Budget::standard())
-        .expect("pipeline");
-    let sources: Vec<_> = pipeline.layout.sets[0]
-        .bindings
-        .iter()
-        .map(|b| b.source)
-        .collect();
-    assert_eq!(
-        sources
-            .iter()
-            .filter(|s| matches!(s, BindingSource::SeparateTexture { .. }))
-            .count(),
-        32
-    );
-    assert!(sources
-        .iter()
-        .any(|s| matches!(s, BindingSource::SeparateSampler { .. })));
-    let decoded = ComputePipeline::from_bytes(&pipeline.to_bytes(), &dev).expect("decoded");
-    assert_eq!(decoded, pipeline);
-    assert_eq!(
-        decoded.to_bytes(),
-        pipeline.to_bytes(),
-        "the encoding is canonical"
-    );
-    // Within the limit the same kernel keeps its combined bindings, which round-trip alike.
-    let within = device("lavapipe");
-    let pipeline = within
-        .compile_compute_pipeline(&d, &Budget::standard())
-        .expect("pipeline");
-    assert_eq!(
-        pipeline.layout.sets[0]
-            .bindings
-            .iter()
-            .filter(|b| matches!(b.source, BindingSource::CombinedTextureSampler { .. }))
-            .count(),
-        32
-    );
-    let decoded = ComputePipeline::from_bytes(&pipeline.to_bytes(), &within).expect("decoded");
-    assert_eq!(decoded, pipeline);
-}
-
-/// A combined binding's symbol and a separate texture's, whose index packs its use above its
-/// texture slot, round-trip through the codec for every use, at the slots' bounds.
-#[test]
-fn combined_and_separate_texture_symbols_round_trip() {
-    use crate::pipeline::sym::{CombinedSampler, ResourceKind, ResourceSlot, SamplerRef};
-    for sampler in [
-        SamplerRef::Slot(3),
-        SamplerRef::Constexpr([u64::MAX >> 1, 7]),
-    ] {
-        for rank in 0..4u32 {
-            let c = CombinedSampler::new(sampler, rank & 2 != 0, rank & 1 != 0);
-            for texture in [0, 127, (1 << 28) - 1] {
-                let combined = ResourceSlot {
-                    stage: Stage::Fragment,
-                    kind: ResourceKind::CombinedTextureSampler(c),
-                    index: texture,
-                };
-                let separate =
-                    ResourceSlot::separate_texture(Stage::Fragment, texture, c).expect("symbol");
-                for s in [combined, separate] {
-                    assert_eq!(decode::<ResourceSlot>(&encode(&s)), Ok(s));
-                }
-                assert_eq!(
-                    decode::<ResourceSlot>(&encode(&separate)).map(|s| s.separate_texture_of()),
-                    Ok(Some((texture, c)))
-                );
-            }
-        }
-    }
 }
 
 /// A body that passes the checksum is still decoded strictly (every byte used) and scanned: a
@@ -1177,39 +889,6 @@ fn a_chunked_encoding_is_the_encoding() {
     short.pop();
     assert_eq!(decode::<Arc<[u8]>>(&short), Err(Malformed));
     assert_eq!(decode::<Vec<u8>>(&short), Err(Malformed));
-}
-
-/// A pipeline whose constant blob is non-zero and longer than a chunk (196,615 bytes) writes
-/// exactly `to_bytes`' bytes, also through a writer that takes 7 bytes per call, and they decode
-/// to the pipeline.
-#[test]
-fn a_pipeline_with_a_long_blob_writes_its_bytes() {
-    /// A writer that takes at most 7 bytes per call.
-    struct Short(Vec<u8>);
-    impl std::io::Write for Short {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            let n = bytes.len().min(7);
-            self.0.extend_from_slice(&bytes[..n]);
-            Ok(n)
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    let dev = device("moltenvk-m3");
-    let Some((_, mut p)) = store_const(&dev) else {
-        return;
-    };
-    let blob: std::sync::Arc<[u8]> = (0..3 * CHUNK + 7).map(|i| (i % 251) as u8 + 1).collect();
-    p.stage.constant_blob = Some(blob);
-    let bytes = p.to_bytes();
-    let mut whole = Vec::new();
-    p.write_to(&mut whole).expect("write");
-    assert_eq!(whole, bytes);
-    let mut short = Short(Vec::new());
-    p.write_to(&mut short).expect("write");
-    assert_eq!(short.0, bytes);
-    assert_eq!(ComputePipeline::from_bytes(&bytes, &dev), Ok(p));
 }
 
 /// The frame layout is stable: a change fails here and needs an `ARTIFACT_FORMAT_VERSION` bump.

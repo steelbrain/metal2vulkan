@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 
 use super::engine_word_phases::{bounds_word, identity_profiles, slot_word};
 use crate::budget::Budget;
-use crate::device::{Device, DevicePolicy, HandleDomain, PointerDomain};
+use crate::device::Device;
 use crate::library::Library;
 use crate::metal::PixelFormat;
 use crate::pipeline::descriptor::{
@@ -166,14 +166,6 @@ fn assemble(inputs: u32) -> Option<Vec<u8>> {
             None
         }
         Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the functions: {why}"),
-    }
-}
-
-fn identity() -> DevicePolicy {
-    DevicePolicy {
-        pointer_domain: PointerDomain::Identity,
-        handle_domain: HandleDomain::Identity,
-        ..DevicePolicy::RESIDENT_TABLES
     }
 }
 
@@ -364,7 +356,7 @@ fn a_render_pair_past_the_floor_spills_both_functions() {
         d.fragment = Some(function("fmany"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         let desc = description(&stem).unwrap_or_else(|e| panic!("{e}"));
-        let device = Device::from_queries(desc, identity()).unwrap_or_else(|e| panic!("{e}"));
+        let device = Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"));
         let p = (device.compile_render_pipeline(&d, &Budget::standard()))
             .unwrap_or_else(|e| panic!("{stem}: {e:?}"));
         let [vertex, fragment] = &p.interface.push[..] else {

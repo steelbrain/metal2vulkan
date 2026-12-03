@@ -15,7 +15,6 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::requirements::VkExtension;
-use crate::device::DevicePolicy;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::interface::SlotInterface;
 use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble, profile, AssembleError};
@@ -165,18 +164,9 @@ fn depth_kernels() -> Vec<(&'static str, String, bool, bool)> {
 #[test]
 fn depth_comparisons_record_the_restricted_range_on_every_device() {
     let profiles = [
-        (
-            "radv",
-            profile("amd-780m-radv", DevicePolicy::RESIDENT_TABLES).expect("radv"),
-        ),
-        (
-            "anv",
-            profile("intel-irisxe-anv", DevicePolicy::RESIDENT_TABLES).expect("anv"),
-        ),
-        (
-            "m3",
-            profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("m3"),
-        ),
+        ("radv", profile("amd-780m-radv").expect("radv")),
+        ("anv", profile("intel-irisxe-anv").expect("anv")),
+        ("m3", profile("moltenvk-m3").expect("m3")),
     ];
     for (form, text, texels, compares) in depth_kernels() {
         let Some(bc) = assemble(form, &text) else {

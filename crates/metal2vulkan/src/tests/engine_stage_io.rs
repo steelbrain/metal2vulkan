@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::budget::SPIRV_WORDS;
-use crate::device::DevicePolicy;
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::metal::{VertexFormat, VertexStepFunction};
@@ -20,7 +19,7 @@ use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::descriptor::{
     VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
-use crate::pipeline::link::vertex::vertex_fetch_projection;
+use crate::pipeline::link::vertex::{vertex_fetch_projection, vertex_fetch_projection_for};
 use crate::pipeline::link::{link, LinkInputs, LinkTable};
 use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetch, VertexFetchProjection};
 use crate::pipeline::relocate::relocate;
@@ -48,7 +47,7 @@ fn fixture() -> Option<Vec<u8>> {
 }
 
 fn prof(stem: &str) -> crate::device::DeviceProfile {
-    profile(stem, DevicePolicy::RESIDENT_TABLES).expect("committed profile")
+    profile(stem).expect("committed profile")
 }
 
 /// Whether `words` hold an `OpDecorate <id> Invariant` (opcode 71, decoration 18).
@@ -262,8 +261,7 @@ fn feature_dependent_entries_name_their_capability() {
     let Some(bc) = fixture() else { return };
     let floor = prof("runtime-floor");
     let needs = |entry: &str, feature: Feature, without: F| {
-        let p = profile_without("runtime-floor", &[without], DevicePolicy::RESIDENT_TABLES)
-            .expect("below the runtime's floor");
+        let p = profile_without("runtime-floor", &[without]).expect("below the runtime's floor");
         match compile(&bc, entry, &p) {
             Err(Error::Unsupported(u)) => {
                 assert_eq!(u.feature, feature, "{entry}");
@@ -303,7 +301,6 @@ fn feature_dependent_entries_name_their_capability() {
             F::ShaderTessellationAndGeometryPointSize,
             F::MultiviewTessellationShader,
         ],
-        DevicePolicy::RESIDENT_TABLES,
     )
     .expect("below the runtime's floor");
     let a = compile(&bc, "stage_io_fragment_primitive", &untessellated).expect("primitive");
@@ -345,11 +342,12 @@ fn feature_dependent_entries_name_their_capability() {
     );
 }
 
-/// The vertex fetch projection: under the identity domains fixed function where the format and
-/// step have an exact Vulkan form (a constant step at a stride of 0, here on a native driver);
-/// outside them pulled, with the source buffer, offset, and step in the key. A pulled attribute
-/// compiles to an in-shader fetch; one whose source buffer is also a buffer argument of the
-/// function reads through that argument's slot, bound once.
+/// The vertex fetch projection: fixed function where the format and step have an exact Vulkan form
+/// (a constant step at a stride of 0, here on a native driver); under a form that pulls every
+/// attribute (`vertex_fetch_projection_for`), pulled, with the source buffer, offset, and step in
+/// the key. A pulled attribute compiles to an in-shader fetch; one whose source buffer is also a
+/// buffer argument of the function reads through that argument's slot, reached once at its device
+/// address (a render stage's buffers are).
 #[test]
 fn the_vertex_fetch_projection_selects_fixed_function_or_pulled() {
     let Some(bc) = fixture() else { return };
@@ -369,12 +367,13 @@ fn the_vertex_fetch_projection_selects_fixed_function_or_pulled() {
     // The function reads both as `float` (the one projection takes the declared classes).
     let floats = BTreeMap::from([(0, IoNumeric::Float), (1, IoNumeric::Float)]);
     // A native driver's: the portability subset's stride rule refuses the binding's stride of 0.
-    let identity = profile("amd-780m-radv", DevicePolicy::default()).expect("committed profile");
+    let identity = profile("amd-780m-radv").expect("committed profile");
     let fixed = vertex_fetch_projection(Some(&desc), &floats, &identity).expect("projection");
     for a in [0, 1] {
         assert_eq!(fixed.attributes[&a], VertexFetch::FixedFunction, "{a}");
     }
-    let proj = vertex_fetch_projection(Some(&desc), &floats, &p).expect("projection");
+    let proj =
+        vertex_fetch_projection_for(Some(&desc), &floats, &identity, true).expect("projection");
     assert_eq!(
         proj.attributes[&0],
         VertexFetch::Pulled {
@@ -440,8 +439,16 @@ fn the_vertex_fetch_projection_selects_fixed_function_or_pulled() {
     );
     let a = run(shared).expect("pulled attribute on an argument's buffer");
     validate(&a, &alone(&a, &p), &p);
-    assert_eq!(a.interface.descriptors.len(), 1, "one binding for buffer 1");
     assert_eq!(a.interface.slots.len(), 1, "one slot for buffer 1");
+    assert!(
+        a.interface.slots.values().all(|s| matches!(
+            s,
+            crate::pipeline::interface::SlotInterface::Buffer(b)
+                if b.form == crate::pipeline::interface::BufferForm::Psb
+        )),
+        "{:?}",
+        a.interface.slots
+    );
 }
 
 /// The variables `words` decorate `BuiltIn PointSize` (`OpDecorate <id> BuiltIn(11) PointSize(1)`)

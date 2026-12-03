@@ -9,9 +9,8 @@
 //! `#[cfg(test)]`, and its inline `#[cfg(test)]` modules. A line [`ALLOWED`] lists may hold what
 //! the scan finds on it, and no other line may: the device type where unified memory is decided,
 //! the stage cache's key, the translator's `DeviceDescription` and the two readers that fill it,
-//! the translator's `DevicePolicy`, Vulkan's enums mirrored, the registry of the translator's
-//! environment variables, the command line's device file, and numbers of a table or a grammar that
-//! equal a vendor's ID.
+//! Vulkan's enums mirrored, the registry of the translator's environment variables, the command
+//! line's device file, and numbers of a table or a grammar that equal a vendor's ID.
 //!
 //! A scan cannot see all that rule 2 forbids, and review covers the rest: a policy switch spelled
 //! as a `bool` field, a constant or a `cfg(feature)` gate reads like any other code, and a `//`
@@ -158,12 +157,6 @@ const ALLOWED: &[(&str, &str)] = &[
     (
         "metal2vulkan/src/device/khronos.rs",
         "desc.device_type = p.enum_value(\"deviceType\", vk::PhysicalDeviceType::from_name)?;",
-    ),
-    // The translator's `DevicePolicy`: its default is the runtime's, and its one other value only
-    // tests build.
-    (
-        "metal2vulkan/src/device/policy.rs",
-        "pub struct DevicePolicy {",
     ),
     // Vulkan's driver enum, mirrored and converted.
     (

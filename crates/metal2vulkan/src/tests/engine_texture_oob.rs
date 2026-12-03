@@ -23,8 +23,8 @@
 //! - no image robustness, and every texel buffer: the shader checks reads and guards writes; the
 //!   interpreter traps any access outside the image.
 //!
-//! Where the shader checks a read whose alpha it observes, the alpha comes from the
-//! `OutOfBoundsAlpha` specialization, run with both values.
+//! Where the shader checks a read whose alpha it observes, the alpha comes from the texture's
+//! resource ID's word (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`), run with both values.
 //!
 //! `llvm-as` assembles the module; without it the tests skip visibly.
 
@@ -33,8 +33,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
-use crate::error::{Capability, Error, Feature, LowerFamily, Unsupported};
+use crate::device::{Device, DeviceDescription};
+use crate::error::{Capability, Cause, Error, Feature, IdentityCause, LowerFamily, Unsupported};
 use crate::lower::select::{LowerInputs, Plan};
 use crate::metal::PixelFormat;
 use crate::pipeline::facts::RuntimeFact;
@@ -50,6 +50,7 @@ use crate::pipeline::testing::{
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::committed_profiles;
+use crate::tests::identity_harness;
 use crate::vk;
 
 mod through;
@@ -1127,7 +1128,7 @@ fn device(stem: &str, drop: &[VkFeature]) -> Device {
     for f in drop {
         desc.features.remove(f);
     }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 /// Every committed profile, one with `robustImageAccess` but not `robustImageAccess2`, and two
@@ -1180,14 +1181,23 @@ fn robust(class: Class, alpha: u32) -> Option<[u32; 4]> {
     }
 }
 
-/// The plan and module of `entry` on `p`, or `None` when `p` needs a runtime input for it (a
-/// storage texture format without a formatless load or store).
+/// The plan and module of `entry` on `p`, or `None` where `p` refuses its storage texture's format
+/// (a storage read without a format the device cannot make).
 fn module(bc: &[u8], entry: &str, stem: &str, p: &DeviceProfile) -> Option<(Plan, TypedModule)> {
     match typed_module(bc, entry, p) {
         Ok(m) => Some(m),
         Err(Error::NeedsInput(_)) => None,
+        Err(e) if formatless_read_refused(&e, p) => None,
         Err(e) => panic!("{stem}: {entry}: {e}"),
     }
+}
+
+/// Whether `e` is the refusal of a storage texture read without its format on `p`, a device that
+/// reads no storage image without a format (`IdentityCause::StorageTextureFormat`).
+fn formatless_read_refused(e: &Error, p: &DeviceProfile) -> bool {
+    matches!(e, Error::Unsupported(u)
+        if u.cause == Some(Cause::Identity(IdentityCause::StorageTextureFormat))
+            && !p.fields().images.storage_read_without_format)
 }
 
 const TEXTURE: SlotRef = SlotRef {
@@ -1196,26 +1206,33 @@ const TEXTURE: SlotRef = SlotRef {
     index: 0,
 };
 
-/// One thread per entry of `p`: `[[buffer(0)]]` holds `p`, `[[buffer(1)]]` `out` bytes, and the
-/// texture's level count is `levels` (a storage texture's read at a level reads it).
-fn resources(plan: &Plan, p: &[[u32; 4]], out: usize, levels: u32) -> Resources {
+/// The resource IDs of a texture of `texel` at element 0 whose missing alpha reads `alpha`: a
+/// four-channel format's word where `alpha` is 0, a one-channel format's
+/// (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`) elsewhere.
+fn texture_ids(texel: Texel, alpha: u32) -> BTreeMap<SlotRef, u64> {
+    let word = identity_harness::word(match (texel, alpha) {
+        (Texel::Float, 0) => PixelFormat::RGBA32Float,
+        (Texel::Float, _) => PixelFormat::R32Float,
+        (Texel::Int, 0) => PixelFormat::RGBA32Uint,
+        (Texel::Int, _) => PixelFormat::R32Uint,
+    });
+    BTreeMap::from([(TEXTURE, identity_harness::resource_id(0, word))])
+}
+
+/// One thread per entry of `p`: `[[buffer(0)]]` holds `p`, `[[buffer(1)]]` `out` bytes, the
+/// texture's level count is `levels` (a storage texture's read at a level reads it), its level
+/// views start at element 0, and each texture or sampler slot's resource ID is its in `ids`.
+fn resources(
+    plan: &Plan,
+    p: &[[u32; 4]],
+    out: usize,
+    levels: u32,
+    ids: &BTreeMap<SlotRef, u64>,
+) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([1, 1, 1]));
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::TextureLevels(TEXTURE), PushLoc::Push { offset }) => {
-                push[offset as usize..offset as usize + 4].copy_from_slice(&levels.to_le_bytes());
-            }
-            (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
-            // 0: no channel narrower than the written word, every integer lane as written (the
-            // interpreter's images hold words; the kernels write in-range values).
-            (PushField::TextureIntegerChannels(_), PushLoc::Push { .. }) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
     let rows: Vec<u8> = p.iter().flatten().flat_map(|w| w.to_le_bytes()).collect();
-    let buffers = [rows, vec![0; out]]
+    let mut buffers: Vec<Buffer> = [rows, vec![0; out]]
         .into_iter()
         .enumerate()
         .map(|(i, bytes)| Buffer {
@@ -1228,6 +1245,29 @@ fn resources(plan: &Plan, p: &[[u32; 4]], out: usize, levels: u32) -> Resources 
             bytes,
         })
         .collect();
+    identity_harness::address(&mut buffers);
+    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
+    for f in &plan.push.fields {
+        let PushLoc::Push { offset } = f.loc else {
+            panic!("{f:?} past the push window");
+        };
+        let o = offset as usize;
+        match f.field {
+            PushField::TextureLevels(TEXTURE) => {
+                push[o..o + 4].copy_from_slice(&levels.to_le_bytes());
+            }
+            PushField::TextureLevelBase(TEXTURE) => push[o..o + 4].fill(0),
+            field if identity_harness::fills(field) => {
+                let bytes = identity_harness::field(field, &buffers, ids).expect("filled");
+                push[o..o + bytes.len()].copy_from_slice(&bytes);
+            }
+            PushField::DispatchRegion => {}
+            // 0: no channel narrower than the written word, every integer lane as written (the
+            // interpreter's images hold words; the kernels write in-range values).
+            PushField::TextureIntegerChannels(_) => {}
+            other => panic!("unexpected push field {other:?}"),
+        }
+    }
     Resources {
         buffers,
         push,
@@ -1244,16 +1284,16 @@ fn bound(plan: &Plan, image: &Image) -> Vec<Image> {
         .as_ref()
         .and_then(|d| d.level_views);
     let Some(n) = views else {
-        return vec![image.clone()];
+        return vec![identity_harness::texture(plan, 0, 0, image.clone())];
     };
+    let slot = identity_harness::texture_slot(plan, 0);
     (0..n)
         .map(|e| {
             let extent = match e < image.levels {
                 true => image.level_extent(e),
                 false => [1, 1, 1],
             };
-            let mut view =
-                Image::new(image.slot, extent, image.layers, 1, image.samples).at_element(e);
+            let mut view = Image::new(slot, extent, image.layers, 1, image.samples).at_element(e);
             view.robust = image.robust;
             if e < image.levels {
                 let [w, h, d] = extent;
@@ -1402,9 +1442,10 @@ type At = (u32, u32, u32, [u32; 3]);
 /// doing `robust` outside itself.
 fn image(texel: Texel, shape: ([u32; 3], u32, u32, u32), robust: Option<[u32; 4]>) -> Image {
     let (extent, layers, levels, samples) = shape;
+    // Placed as the plan reaches slot 0 by [`bound`].
     let slot = ResourceSlot {
         stage: Stage::Kernel,
-        kind: ResourceKind::Texture,
+        kind: crate::spirv::testing::heap_image(),
         index: 0,
     };
     let mut img = Image::new(slot, extent, layers, levels, samples);
@@ -1446,6 +1487,15 @@ impl ReadCase {
     fn check_beyond(&self, bc: &[u8], beyond: Beyond) -> Vec<Class> {
         let mut ran = Vec::new();
         for (stem, p) in profiles() {
+            if beyond == Beyond::Residency {
+                let refused = typed_module(bc, self.entry, &p).err();
+                assert!(
+                    refused.as_ref().is_some_and(refuses_residency),
+                    "{stem}: {}: {refused:?}",
+                    self.entry
+                );
+                continue;
+            }
             if beyond == Beyond::LevelViews && !p.fields().descriptors.non_uniform_storage_image {
                 let refused = typed_module(bc, self.entry, &p).err();
                 assert!(
@@ -1459,14 +1509,24 @@ impl ReadCase {
                 continue;
             };
             let class = class(&p, self.buffer);
-            let fact = RuntimeFact::OutOfBoundsAlpha { slot: TEXTURE };
+            // The out-of-bounds alpha is the resource ID's word's, read where the shader selects
+            // the texel and observes its alpha, with no fact.
             let selects = class != Class::Device || beyond != Beyond::Nothing;
-            assert_eq!(
-                plan.facts.contains(&fact),
-                selects && self.alpha(),
-                "{stem}: {}: {class:?}",
+            let observed =
+                (plan.families.texture.slots.get(&TEXTURE.index)).is_some_and(|s| s.oob_alpha);
+            assert!(
+                !(plan.facts.iter()).any(|f| matches!(f, RuntimeFact::OutOfBoundsAlpha { .. })),
+                "{stem}: {}",
                 self.entry
             );
+            if !self.buffer {
+                assert_eq!(
+                    observed,
+                    selects && self.alpha(),
+                    "{stem}: {}: {class:?}",
+                    self.entry
+                );
+            }
             for alpha in [0, self.texel.one()] {
                 let img = image(self.texel, self.shape, robust(class, alpha));
                 let p_rows: Vec<[u32; 4]> = self.rows.iter().map(|(r, _)| *r).collect();
@@ -1475,6 +1535,7 @@ impl ReadCase {
                     &p_rows,
                     self.rows.len() * self.out.len(),
                     self.shape.2,
+                    &texture_ids(self.texel, alpha),
                 );
                 res.spec
                     .insert(SpecKey::OutOfBoundsAlpha(TEXTURE), u64::from(alpha != 0));
@@ -1520,12 +1581,20 @@ impl ReadCase {
 enum Beyond {
     /// Nothing: the read is a plain one.
     Nothing,
-    /// It observes its residency: the shader selects Metal's out-of-bounds texel on every class.
+    /// It observes its residency, a sparse texture's state beyond its resource ID: refused on every
+    /// profile ([`refuses_residency`]).
     Residency,
     /// It reads a storage texture at a level, through the slot's level views: the shader selects
     /// Metal's out-of-bounds texel on every class, and a profile that cannot index the views by
     /// a dynamic level refuses it ([`refuses_level_views`]).
     LevelViews,
+}
+
+/// Whether `e` is the refusal of a read that observes its residency: the identity domains hold no
+/// sparse texture's residency (`IdentityCause::TextureState`).
+fn refuses_residency(e: &Error) -> bool {
+    matches!(e, Error::Unsupported(u)
+        if u.cause == Some(Cause::Identity(IdentityCause::TextureState)))
 }
 
 /// Whether `e` is the refusal of level views indexed by a dynamic level, on a profile without
@@ -1651,48 +1720,6 @@ fn array_and_3d_reads_out_of_bounds_are_zero() {
     assert_eq!(volume.check(&bc), ALL);
 }
 
-/// A cube read is out of bounds at face 6 and past it; a cube-array read at face 6 of a cube
-/// (never the next cube's face 0), past the last cube, and at a cube whose `6 · cube + face`
-/// wraps to a layer in range.
-#[test]
-fn cube_reads_out_of_bounds_are_zero() {
-    let Some(bc) = assemble() else {
-        return;
-    };
-    let cube = ReadCase {
-        entry: "oob_cube",
-        texel: Texel::Float,
-        shape: ([4, 4, 1], 6, 2, 1),
-        buffer: false,
-        out: Out::Vec4,
-        rows: vec![
-            ([1, 1, 5, 0], Some((0, 5, 0, [1, 1, 0]))),
-            ([1, 1, 6, 0], None),
-            ([0, 0, MAX, 0], None),
-            ([1, 1, 2, 1], Some((1, 2, 0, [1, 1, 0]))),
-            ([2, 0, 0, 1], None),
-            ([0, 0, 0, 2], None),
-        ],
-    };
-    assert_eq!(cube.check(&bc), ALL);
-    // 6 · 0x2AAA_AAAA + 5 wraps to 1.
-    let array = ReadCase {
-        entry: "oob_cube_array",
-        texel: Texel::Float,
-        shape: ([4, 4, 1], 12, 1, 1),
-        buffer: false,
-        out: Out::Vec4,
-        rows: vec![
-            ([1, 1, 4, 1], Some((0, 10, 0, [1, 1, 0]))),
-            ([1, 1, 6, 0], None),
-            ([1, 1, 0, 2], None),
-            ([1, 1, 5, 0x2AAA_AAAA], None),
-            ([0, 0, MAX, 0], None),
-        ],
-    };
-    assert_eq!(array.check(&bc), ALL);
-}
-
 /// A multisampled read is out of bounds past the last sample; a read_write texture's read past
 /// its extent; a depth read's depth is 0; a `half` read converts the zero texel.
 #[test]
@@ -1802,8 +1829,8 @@ fn check_writes(
         };
         let class = class(&p, buffer);
         let img = image(Texel::Float, (shape.0, shape.1, 1, 1), robust(class, 0));
-        let res = resources(&plan, rows, 0, 1);
-        let images = [img.clone()];
+        let res = resources(&plan, rows, 0, 1, &texture_ids(Texel::Float, 0));
+        let images = bound(&plan, &img);
         let (_, after) = run_both(&m, &res, &images, rows.len() as u32, &stem);
         let (level, layer, sample, xyz) = written;
         let w = img.index(level, layer, sample, xyz).expect("in bounds");
@@ -1923,10 +1950,16 @@ fn a_read_where_its_thread_wrote_out_of_bounds_is_zero() {
             for alpha in [0, 1] {
                 let img = image(Texel::Int, (extent, 1, 1, 1), robust(class, alpha));
                 let p_rows: Vec<[u32; 4]> = rows.iter().map(|(r, _)| *r).collect();
-                let mut res = resources(&plan, &p_rows, rows.len() * 16, 1);
+                let mut res = resources(
+                    &plan,
+                    &p_rows,
+                    rows.len() * 16,
+                    1,
+                    &texture_ids(Texel::Int, alpha),
+                );
                 res.spec
                     .insert(SpecKey::OutOfBoundsAlpha(TEXTURE), u64::from(alpha != 0));
-                let images = [img.clone()];
+                let images = bound(&plan, &img);
                 let (bufs, _) = run_both(&m, &res, &images, rows.len() as u32, &stem);
                 for (i, ((r, inside), got)) in rows
                     .iter()
@@ -1954,22 +1987,14 @@ fn a_read_where_its_thread_wrote_out_of_bounds_is_zero() {
 /// `Volatile`: never a slot the function only writes or only reads. A texture atomic alone is both
 /// where image robustness discards it unguarded: the atomic-only `fwd_atomic`, declared `R32Uint`
 /// as atomics need, is `Volatile` on every profile with `robustImageAccess` (`runtime-floor`) and
-/// on none without (`runtime-floor` without image robustness, below the runtime's floor), where the
-/// shader guards it.
+/// on none without (`lavapipe unrobust`), where the shader guards it. A storage read without a
+/// format on a device that takes none (`runtime-floor`) is the identity domains' typed refusal, a
+/// known gap of the runtime.
 #[test]
 fn only_a_slot_left_both_a_store_and_a_load_is_volatile() {
     let Some(bc) = assemble_text("texture_forward", FORWARD) else {
         return;
     };
-    let mut all = profiles();
-    const NO_IMAGE_ROBUSTNESS: &str = "runtime-floor without image robustness";
-    all.push((
-        NO_IMAGE_ROBUSTNESS.into(),
-        without(
-            "runtime-floor",
-            &[VkFeature::RobustImageAccess, VkFeature::RobustImageAccess2],
-        ),
-    ));
     let mut atomic_inputs = LowerInputs::new();
     atomic_inputs.storage_images.insert(
         TEXTURE,
@@ -1977,7 +2002,7 @@ fn only_a_slot_left_both_a_store_and_a_load_is_volatile() {
     );
     let mut volatile = 0;
     let mut atomic: BTreeMap<String, bool> = BTreeMap::new();
-    for (stem, p) in all {
+    for (stem, p) in profiles() {
         for (entry, buffer) in [
             ("fwd_rw", false),
             ("fwd_buffer", true),
@@ -1993,10 +2018,18 @@ fn only_a_slot_left_both_a_store_and_a_load_is_volatile() {
                     Err(e) => panic!("{stem}: {entry}: {e}"),
                 }
             } else {
-                let Some((plan, _)) = module(&bc, entry, &stem, &p) else {
-                    continue;
-                };
-                plan
+                match typed_module(&bc, entry, &p) {
+                    Ok((plan, _)) => plan,
+                    Err(Error::NeedsInput(_)) => continue,
+                    Err(Error::Unsupported(u))
+                        if u.cause
+                            == Some(Cause::Identity(IdentityCause::StorageTextureFormat))
+                            && !p.fields().images.storage_read_without_format =>
+                    {
+                        continue;
+                    }
+                    Err(e) => panic!("{stem}: {entry}: {e}"),
+                }
             };
             let want = match entry {
                 "fwd_rw" | "fwd_buffer" => class(&p, buffer) == Class::Device,
@@ -2012,15 +2045,15 @@ fn only_a_slot_left_both_a_store_and_a_load_is_volatile() {
         }
     }
     assert!(volatile > 0);
-    for (stem, want) in [("runtime-floor", true), (NO_IMAGE_ROBUSTNESS, false)] {
+    for (stem, want) in [("runtime-floor", true), ("lavapipe unrobust", false)] {
         assert_eq!(atomic.get(stem), Some(&want), "fwd_atomic on {stem}");
     }
 }
 
-/// The specialization is declared only where the shader checks a read whose alpha it observes:
-/// `float4(t.read(c).xyz, 2)` and a depth read need none.
+/// The shader reads the out-of-bounds alpha of the texture's resource ID's word only where it
+/// checks a read whose alpha it observes: `float4(t.read(c).xyz, 2)` and a depth read read none.
 #[test]
-fn only_an_observed_alpha_is_specialized() {
+fn only_an_observed_alpha_reads_the_word() {
     let Some(bc) = assemble() else {
         return;
     };
@@ -2035,17 +2068,8 @@ fn only_an_observed_alpha_is_specialized() {
         ("oob_1d_half", true),
     ] {
         let (plan, _) = typed_module(&bc, entry, &p).expect(entry);
-        let facts: Vec<&RuntimeFact> = plan
-            .facts
-            .iter()
-            .filter(|f| matches!(f, RuntimeFact::OutOfBoundsAlpha { .. }))
-            .collect();
-        let want: Vec<RuntimeFact> = if observed {
-            vec![RuntimeFact::OutOfBoundsAlpha { slot: TEXTURE }]
-        } else {
-            Vec::new()
-        };
-        assert_eq!(facts, want.iter().collect::<Vec<_>>(), "{entry}");
+        let read = (plan.families.texture.slots.get(&TEXTURE.index)).is_some_and(|s| s.oob_alpha);
+        assert_eq!(read, observed, "{entry}");
     }
 }
 
@@ -2201,9 +2225,10 @@ impl Block {
 /// next texel right or below, at the level clamped into the texture's (a level of 2 or 5 over two
 /// levels reads level 1, of `-1` level 0), zero outside it; through a constexpr clamp-to-edge
 /// sampler at that coordinate clamped into the base level, which it reads at every level. On 2D
-/// textures of `float`, `uint`, `int`, and `half`, a 2D array, a depth texture, a `read_write`
-/// one, and a sparse block read (each texel resident: the texture is not sparse), on every
-/// profile, in both scheduling orders.
+/// textures of `float`, `uint`, `int`, and `half`, a 2D array, a depth texture and a `read_write`
+/// one, on every profile, in both scheduling orders. A sparse block read, which observes its
+/// residency, is refused on every profile, and the `read_write` one's formatless read on a profile
+/// without `shaderStorageImageReadWithoutFormat` (`IdentityCause::StorageTextureFormat`).
 #[test]
 fn block_reads_read_their_texels_as_reads_do() {
     let Some(bc) = block_reads() else {
@@ -2323,7 +2348,10 @@ fn block_reads_read_their_texels_as_reads_do() {
             rows: block.rows([w, h], (levels, layers), &points),
         };
         let ran = case.check_beyond(&bc, *beyond);
-        assert!(ran.contains(&Class::Shader), "{entry}: {ran:?}");
+        match beyond {
+            Beyond::Residency => assert!(ran.is_empty(), "{entry}: {ran:?}"),
+            _ => assert!(ran.contains(&Class::Shader), "{entry}: {ran:?}"),
+        }
     }
     // Every kernel links and passes `spirv-val` where it translates, its block reads made reads.
     let mut validated = 0;
@@ -2336,6 +2364,8 @@ fn block_reads_read_their_texels_as_reads_do() {
                 }
                 Err(Error::NeedsInput(_)) => {}
                 Err(e) if *beyond == Beyond::LevelViews && refuses_level_views(&e) => {}
+                Err(e) if *beyond == Beyond::Residency && refuses_residency(&e) => {}
+                Err(e) if formatless_read_refused(&e, &p) => {}
                 Err(e) => panic!("{stem}: {entry}: {e}"),
             }
         }

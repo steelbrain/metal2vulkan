@@ -20,83 +20,6 @@ use crate::metal::{
 use crate::pipeline::PrecisionNote;
 use crate::vk;
 
-/// The modes a texture is sampled with (the runtime's extension
-/// `TextureDescriptor::address_mode_map`): for each `MTLSamplerAddressMode` a sampler states, the
-/// mode used in its place. Metal has no such property; a consumer that presents a texture as
-/// another format whose samplers address it otherwise states the measured rule here.
-/// [`IDENTITY`](Self::IDENTITY), the default, maps every mode to itself. A runtime sampler takes it
-/// at bind, and a constexpr sampler through the pipeline variant of the slot it samples
-/// (`VariantKey::address_maps`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct AddressModeMap {
-    /// The mode used for each mode by its raw value, `ClampToEdge` (0) to `ClampToBorderColor` (5).
-    to: [SamplerAddressMode; 6],
-}
-
-impl AddressModeMap {
-    /// Every mode to itself.
-    pub const IDENTITY: AddressModeMap = AddressModeMap {
-        to: [
-            SamplerAddressMode::ClampToEdge,
-            SamplerAddressMode::MirrorClampToEdge,
-            SamplerAddressMode::Repeat,
-            SamplerAddressMode::MirrorRepeat,
-            SamplerAddressMode::ClampToZero,
-            SamplerAddressMode::ClampToBorderColor,
-        ],
-    };
-
-    /// This map with `from` sampled as `to`. A mode past `MTLSamplerAddressMode`'s six keeps
-    /// itself.
-    pub fn with(mut self, from: SamplerAddressMode, to: SamplerAddressMode) -> AddressModeMap {
-        if let Some(slot) = self.to.get_mut(from.as_raw() as usize) {
-            *slot = to;
-        }
-        self
-    }
-
-    /// The mode a sampler stating `from` samples the texture with.
-    pub fn mode(&self, from: SamplerAddressMode) -> SamplerAddressMode {
-        self.to.get(from.as_raw() as usize).copied().unwrap_or(from)
-    }
-
-    /// Whether every mode maps to itself.
-    pub fn is_identity(&self) -> bool {
-        *self == AddressModeMap::IDENTITY
-    }
-
-    /// The mode a constexpr sampler addressing by `from` samples the texture with: the map's, where
-    /// a constexpr sampler can state it (`ClampToEdge`, `Repeat`, `MirrorRepeat`, or `from`
-    /// itself), and `None` where it cannot (`MirrorClampToEdge`, which MSL has no constexpr mode
-    /// for, or a clamp to zero or to the border from another mode, whose border the state's one
-    /// border color decides for every axis).
-    pub fn constexpr_mode(&self, from: SamplerAddressMode) -> Option<SamplerAddressMode> {
-        let to = self.mode(from);
-        let stated = matches!(
-            to,
-            SamplerAddressMode::ClampToEdge
-                | SamplerAddressMode::Repeat
-                | SamplerAddressMode::MirrorRepeat
-        );
-        (to == from || stated).then_some(to)
-    }
-
-    /// `desc` with its three address modes mapped.
-    pub fn sampler(&self, mut desc: SamplerDescriptor) -> SamplerDescriptor {
-        desc.s_address_mode = self.mode(desc.s_address_mode);
-        desc.t_address_mode = self.mode(desc.t_address_mode);
-        desc.r_address_mode = self.mode(desc.r_address_mode);
-        desc
-    }
-}
-
-impl Default for AddressModeMap {
-    fn default() -> AddressModeMap {
-        AddressModeMap::IDENTITY
-    }
-}
-
 /// How a sampler is used with a texture.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -839,11 +762,6 @@ pub(crate) fn border_texels(pf: PixelFormat, swizzle: TextureSwizzleChannels) ->
     Some(bits)
 }
 
-/// The [`border_texels`] of a slot bound to nothing, whose neutral texture reads zero: a
-/// four-channel format's without a swizzle (alpha 1 under opaque black, every channel 1 under
-/// opaque white).
-pub(crate) const NEUTRAL_BORDER_TEXELS: u32 = 0b110_100_100_100;
-
 /// Metal's texel at the border of a texture of `pf` whose channels are `present` (red, green, blue,
 /// alpha), made with `swizzle`, for the border color `color` (`[r, g, b, a]`, each 0 or 1): each
 /// channel the format has is the color's, but `A8Unorm`'s alpha, which is the color's red, and a
@@ -889,10 +807,6 @@ pub(crate) fn border_texel(
     ]
 }
 
-/// The first bit of a `SpecKey::ConstantLanes` word that says a lane is the constant 1: bit
-/// `CONSTANT_ONES + lane`, where bit `lane` says it is a constant.
-pub(crate) const CONSTANT_ONES: u32 = 4;
-
 /// Whether every component of `m` is the identity swizzle (Vulkan's "identity mapping": each
 /// component `IDENTITY` or its own channel).
 pub(crate) fn is_identity(m: vk::ComponentMapping) -> bool {
@@ -906,9 +820,8 @@ fn filter(f: SamplerMinMagFilter) -> vk::Filter {
     match f {
         SamplerMinMagFilter::Nearest => vk::Filter::NEAREST,
         SamplerMinMagFilter::Linear => vk::Filter::LINEAR,
-        // A cubic sample is fetches under its pipeline's cubic-sampler variant
-        // (`VariantKey::cubic_samplers`), as a constexpr bicubic sampler's is, so the Vulkan
-        // sampler holds a nearest placeholder, which no filtered operation reads.
+        // Vulkan's cubic filter is not Metal's bicubic one, so the sampler holds a nearest
+        // placeholder; a constexpr bicubic sampler's samples are fetches, which read no sampler.
         SamplerMinMagFilter::Cubic => vk::Filter::NEAREST,
     }
 }
@@ -1019,19 +932,6 @@ impl SamplerWord {
     pub const CUBIC: u32 = 1 << 30;
     /// Every bit a word may set.
     pub const FIELDS: u32 = (1 << 31) - 1;
-    /// The bits that state a cubic sampler's sample (a min or mag filter `Cubic`) beyond its
-    /// filter, which Metal answers as a constexpr bicubic sampler of the same state: the
-    /// coordinates, the mip filter, the address modes, the border color, the
-    /// reduction mode, and the anisotropy. The plan's `VariantKey::cubic_samplers` holds the bound
-    /// word masked by them, and the function samples through the bicubic filter of that state.
-    pub const CUBIC_STATE: u32 = Self::PIXEL_COORDINATES
-        | Self::MIP_FILTER
-        | Self::ADDRESS[0]
-        | Self::ADDRESS[1]
-        | Self::ADDRESS[2]
-        | Self::BORDER
-        | Self::REDUCTION
-        | Self::ANISOTROPIC;
     /// The bits of the filter Metal's linear rule answers: the word masked by them is
     /// [`LINEAR`](Self::LINEAR) exactly for a sampler whose minification and magnification filters
     /// are linear, without a mip filter, and isotropic. Its reduction does not decide it: a minimum
@@ -1114,7 +1014,7 @@ impl SamplerWord {
 mod tests {
     use super::*;
     use crate::device::requirements::VkExtension;
-    use crate::device::{Device, DevicePolicy};
+    use crate::device::Device;
     use crate::metal::format::tests::committed_descriptions;
     use crate::metal::format::FormatEmulation;
     use crate::metal::SamplerReductionMode;
@@ -1269,7 +1169,7 @@ mod tests {
             desc.features.remove(f);
         }
         desc.limits.max_sampler_anisotropy_bits = 16f32.to_bits();
-        Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).unwrap()
+        Device::from_queries(desc).unwrap()
     }
 
     #[test]
@@ -1312,7 +1212,7 @@ mod tests {
         ];
         let (mut checked, mut past_limit, mut withheld) = (0, 0, 0);
         for (stem, description) in committed_descriptions() {
-            let dev = Device::from_queries(description, DevicePolicy::RESIDENT_TABLES).unwrap();
+            let dev = Device::from_queries(description).unwrap();
             let p = dev.profile();
             let limit = f32::from_bits(p.fields().limits.max_sampler_lod_bias_bits);
             if p.fields()
@@ -1390,7 +1290,7 @@ mod tests {
             .unwrap()
             .1;
         floor.limits.max_sampler_lod_bias_bits = 15.5f32.to_bits();
-        let floor = Device::from_queries(floor, DevicePolicy::RESIDENT_TABLES).unwrap();
+        let floor = Device::from_queries(floor).unwrap();
         let p = floor.profile();
         assert!(!(p.fields().enabled).portability_withholds(VkFeature::SamplerMipLodBias));
         let exact = |b: f32| match device_lod_bias(b, p) {
@@ -1415,12 +1315,7 @@ mod tests {
         assert_eq!(device_lod_bias(-f32::NAN, p).bias().to_bits(), 0);
         let (stem, mvk) = committed_descriptions()
             .into_iter()
-            .map(|(stem, d)| {
-                (
-                    stem,
-                    Device::from_queries(d, DevicePolicy::RESIDENT_TABLES).unwrap(),
-                )
-            })
+            .map(|(stem, d)| (stem, Device::from_queries(d).unwrap()))
             .find(|(_, dev)| {
                 (dev.profile().fields().enabled).portability_withholds(VkFeature::SamplerMipLodBias)
             })
@@ -1446,7 +1341,7 @@ mod tests {
     fn the_device_lod_bias_carries_its_note_where_it_is_not_the_bias() {
         let note = Some(PrecisionNote::CappedLodBias);
         for (stem, d) in committed_descriptions() {
-            let dev = Device::from_queries(d, DevicePolicy::RESIDENT_TABLES).unwrap();
+            let dev = Device::from_queries(d).unwrap();
             let p = dev.profile();
             let withheld = (p.fields().enabled).portability_withholds(VkFeature::SamplerMipLodBias);
             let limit = f32::from_bits(p.fields().limits.max_sampler_lod_bias_bits).max(0.0);
@@ -1585,11 +1480,11 @@ mod tests {
         let mvk = committed("moltenvk-m3");
         assert!(mvk.extensions.contains(&VkExtension::KhrPortabilitySubset));
         assert!(mvk.features.contains(&mutable));
-        let dev = Device::from_queries(mvk.clone(), DevicePolicy::RESIDENT_TABLES).unwrap();
+        let dev = Device::from_queries(mvk.clone()).unwrap();
         assert!(vk_sampler(&d, compare, dev.profile()).is_ok());
         let mut withheld = mvk;
         withheld.features.remove(&mutable);
-        let dev = Device::from_queries(withheld, DevicePolicy::RESIDENT_TABLES).unwrap();
+        let dev = Device::from_queries(withheld).unwrap();
         assert_eq!(
             vk_sampler(&d, compare, dev.profile()),
             Err(Unsupported::needs(Feature::SamplerCompare, Capability::Feature(mutable)).into())
@@ -1597,7 +1492,7 @@ mod tests {
         assert!(vk_sampler(&d, SamplerUse::default(), dev.profile()).is_ok());
         let lavapipe = committed("lavapipe");
         assert!(!lavapipe.features.contains(&mutable));
-        let dev = Device::from_queries(lavapipe, DevicePolicy::RESIDENT_TABLES).unwrap();
+        let dev = Device::from_queries(lavapipe).unwrap();
         assert!(vk_sampler(&d, compare, dev.profile()).is_ok());
     }
 
@@ -1639,7 +1534,7 @@ mod tests {
             .unwrap();
         desc.features.insert(VkFeature::SamplerAnisotropy);
         desc.limits.max_sampler_anisotropy_bits = 16f32.to_bits();
-        let dev = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).unwrap();
+        let dev = Device::from_queries(desc).unwrap();
         {
             for (min, mag) in [
                 (Linear, Linear),
@@ -1787,7 +1682,7 @@ mod tests {
                 VkFeature::BorderColorSwizzle,
                 VkFeature::BorderColorSwizzleFromImage,
             ]);
-            Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).unwrap()
+            Device::from_queries(desc).unwrap()
         };
         let mapping = |format, components, emulation| FormatMapping {
             format,
@@ -1957,7 +1852,7 @@ mod tests {
                 ]);
             }
             desc.rgba4_opaque_black_swizzled = rgba4;
-            Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).unwrap()
+            Device::from_queries(desc).unwrap()
         };
         let direct = FormatMapping {
             format: vk::Format::R4G4B4A4_UNORM_PACK16,
@@ -2045,7 +1940,7 @@ mod tests {
                 ]);
                 desc.features.extend(features.iter().copied());
             }
-            Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).unwrap()
+            Device::from_queries(desc).unwrap()
         };
         let plain = with(&[]);
         let swizzle_only = with(&[VkFeature::BorderColorSwizzle]);
@@ -2467,7 +2362,7 @@ mod tests {
             let mut desc = desc;
             desc.features.insert(VkFeature::SamplerAnisotropy);
             desc.limits.max_sampler_anisotropy_bits = 16f32.to_bits();
-            let dev = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).unwrap();
+            let dev = Device::from_queries(desc).unwrap();
             {
                 let use_ = SamplerUse::new(false, false);
                 let (linear, nearest) = device_anisotropy_by_filters(use_, dev.profile());

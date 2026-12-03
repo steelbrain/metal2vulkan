@@ -93,6 +93,7 @@ fn a_thread_pointer_that_may_be_null_answers_as_metal() {
                     PushField::SlotBindOffset(_) | PushField::DispatchRegion,
                     PushLoc::Push { .. },
                 ) => {}
+                (field, _) if super::identity_harness::fills(field) => {}
                 other => panic!("{stem}: unexpected push field {other:?}"),
             }
         }
@@ -104,6 +105,7 @@ fn a_thread_pointer_that_may_be_null_answers_as_metal() {
             push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
             spec: BTreeMap::from(crate::pipeline::threadgroup_constants([THREADS, 1, 1])),
         };
+        let res = super::identity_harness::bind_plan(&plan, res, &BTreeMap::new());
         let cfg = Config {
             workgroups: [1, 1, 1],
             ..Config::default()

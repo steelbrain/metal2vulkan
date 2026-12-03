@@ -143,16 +143,16 @@ pub fn canonical_inputs(inputs: &LowerInputs) -> LowerInputs {
     out
 }
 
-/// The encoding of the lowering inputs a key has hashed: the vertex-fetch projection, the
-/// storage-image choices, and the device-address slots, written as the derived `Debug` of
+/// The encoding of the lowering inputs a key has hashed: the vertex-fetch projection and the
+/// storage-image choices, written as the derived `Debug` of
 /// `LoweringInputs` wrote them previously added a field. The maps and sets are canonical (ordered,
 /// of plain enums), so their `Debug` form is a total, deterministic encoding of them, as the
 /// profile fingerprint's is of the profile. Later fields are appended by [`function_key`] only when
 /// set.
 pub(crate) fn inputs_encoding(inputs: &LowerInputs) -> String {
     format!(
-        "LoweringInputs {{ vertex_fetch: {:?}, storage_images: {:?}, psb_slots: {:?} }}",
-        inputs.vertex_fetch, inputs.storage_images, inputs.psb_slots
+        "LoweringInputs {{ vertex_fetch: {:?}, storage_images: {:?} }}",
+        inputs.vertex_fetch, inputs.storage_images
     )
 }
 
@@ -221,19 +221,9 @@ pub fn function_key(
         h.bytes(b"merged-draws");
     }
     // Appended only when set, as `signed_color_attachments`.
-    if !inputs.srgb_textures.is_empty() {
-        h.bytes(b"srgb-textures")
-            .bytes(format!("{:?}", inputs.srgb_textures).as_bytes());
-    }
-    // Appended only when set, as `signed_color_attachments`.
     if !inputs.srgb_storage.is_empty() {
         h.bytes(b"srgb-storage")
             .bytes(format!("{:?}", inputs.srgb_storage).as_bytes());
-    }
-    // Appended only when set, as `signed_color_attachments`.
-    if !inputs.texel_buffer_parts.is_empty() {
-        h.bytes(b"texel-buffer-parts")
-            .bytes(format!("{:?}", inputs.texel_buffer_parts).as_bytes());
     }
     // Appended only when set, as `signed_color_attachments`.
     if !inputs.extended_range.is_empty() {
@@ -409,25 +399,9 @@ pub fn function_key(
     if inputs.threadgroup_size_matches_tile_size {
         h.bytes(b"threadgroup-size-matches-tile-size");
     }
-    // Appended only when set, as `signed_color_attachments`: a texture whose map is the identity keeps
-    // every key.
-    if !inputs.address_maps.is_empty() {
-        h.bytes(b"address-maps")
-            .bytes(format!("{:?}", inputs.address_maps).as_bytes());
-    }
-    // Appended only when set, as `signed_color_attachments`.
-    if !inputs.cubic_samplers.is_empty() {
-        h.bytes(b"cubic-samplers")
-            .bytes(format!("{:?}", inputs.cubic_samplers).as_bytes());
-    }
     // Appended only when set: the default mode keeps every key.
     if inputs.texture_write_rounding != crate::metal::TextureWriteRoundingMode::TowardZero {
         h.bytes(b"texture-write-rounding-nearest-even");
-    }
-    // Appended only when set, as `signed_color_attachments`.
-    if !inputs.cross_class.is_empty() {
-        h.bytes(b"cross-class")
-            .bytes(format!("{:?}", inputs.cross_class).as_bytes());
     }
     // Appended only when set, as `signed_color_attachments`: a function bound to no anisotropic
     // sampler keeps every key.

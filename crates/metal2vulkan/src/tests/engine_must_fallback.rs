@@ -33,7 +33,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::device::profile::DeviceProfile;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{DescriptorError, Error};
 use crate::library::Library;
 use crate::lower::select::Plan;
@@ -82,7 +82,7 @@ fn device(stem: &str) -> Device {
         .join(format!("{stem}.json"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let description = DeviceDescription::from_khronos_json(&text, None).expect(stem);
-    Device::from_queries(description, DevicePolicy::RESIDENT_TABLES).expect(stem)
+    Device::from_queries(description).expect(stem)
 }
 
 /// A module that defines no function is a library of none, and asking it for one is refused as
@@ -180,22 +180,27 @@ fn resources(plan: &Plan, bytes: Vec<u8>) -> Resources {
             }
             // A single-region dispatch: the region is unused.
             (PushField::DispatchRegion, PushLoc::Push { .. }) => {}
+            (field, _) if super::identity_harness::fills(field) => {}
             other => panic!("unexpected push field {other:?}"),
         }
     }
-    Resources {
-        buffers: vec![Buffer {
-            slot: Some(ResourceSlot {
-                stage: Stage::Kernel,
-                kind: ResourceKind::Buffer,
-                index: 0,
-            }),
-            address: None,
-            bytes,
-        }],
-        push,
-        spec,
-    }
+    super::identity_harness::bind_plan(
+        plan,
+        Resources {
+            buffers: vec![Buffer {
+                slot: Some(ResourceSlot {
+                    stage: Stage::Kernel,
+                    kind: ResourceKind::Buffer,
+                    index: 0,
+                }),
+                address: None,
+                bytes,
+            }],
+            push,
+            spec,
+        },
+        &BTreeMap::new(),
+    )
 }
 
 /// Profiles that bind buffers, without 8- and 16-bit storage and with them. On each, the aligned

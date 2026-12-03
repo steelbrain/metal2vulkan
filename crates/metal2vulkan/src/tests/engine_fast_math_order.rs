@@ -317,6 +317,7 @@ fn interpret(
         push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
         spec,
     };
+    let resources = super::identity_harness::bind(&module, resources, &Default::default());
     let cfg = Config {
         workgroups: [1, 1, 1],
         order: Order::Forward,

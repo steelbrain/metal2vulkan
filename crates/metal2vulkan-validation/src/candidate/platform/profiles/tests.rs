@@ -402,13 +402,10 @@ fn a_restricted_context_runs_only_on_a_device_that_has_and_reports_its_profile()
     assert_eq!(check(&native, &tools, &queried), Ok(translated.clone()));
     // A profile is every driver's: the profile on lavapipe's identity and on SwiftShader's is one.
     let profile_of = |description: &DeviceDescription| {
-        metal2vulkan::device::Device::from_queries(
-            description.clone(),
-            metal2vulkan::device::DevicePolicy::default(),
-        )
-        .expect("device")
-        .profile()
-        .fingerprint()
+        metal2vulkan::device::Device::from_queries(description.clone())
+            .expect("device")
+            .profile()
+            .fingerprint()
     };
     let mut swiftshader_native = native.clone();
     swiftshader_native.driver_id = Some(vk::DriverId::GOOGLE_SWIFTSHADER);

@@ -1,12 +1,10 @@
 //! The bits of a specialization constant a module can read (`spirv::spec_bits`): a routine's bit
-//! tests of its constant argument leave the other bits unread, a use the analysis does not
-//! recognise keeps every bit, and a bit a specialized note tests stays read.
+//! tests of its constant argument leave the other bits unread, and a use the analysis does not
+//! recognise keeps every bit.
 
 use crate::budget::{Budget, Meter};
-use crate::pipeline::artifact::{SpecClause, SpecTest, SpecializedNote};
 use crate::pipeline::interface::StageSpec;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, SlotClass, SlotRef, SpecKey, Stage};
-use crate::pipeline::PrecisionNote;
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{GlobalId, Value};
@@ -16,8 +14,9 @@ use crate::spirv::ir::{
 };
 use crate::spirv::spec_bits::mark_unread;
 
-/// The constant the tests read: a texture slot's bicubic texel class.
-const KEY: SpecKey = SpecKey::BicubicTexels(SlotRef {
+/// The constant the tests read: a texture slot's swizzle word (a label: the module is built by
+/// hand).
+const KEY: SpecKey = SpecKey::TextureSwizzle(SlotRef {
     stage: Stage::Kernel,
     class: SlotClass::Texture,
     index: 0,
@@ -91,11 +90,11 @@ fn kernel(
     b.finalize()
 }
 
-/// `KEY`'s unread bits in `m`, with `notes`.
-fn unread(m: &TypedModule, notes: &[SpecializedNote]) -> u64 {
+/// `KEY`'s unread bits in `m`.
+fn unread(m: &TypedModule) -> u64 {
     let mut spec = [StageSpec::new(KEY, 4, 0)];
     let mut meter = Meter::new(&Budget::standard());
-    mark_unread(m, &mut spec, notes, &mut meter).expect("analysis");
+    mark_unread(m, &mut spec, &mut meter).expect("analysis");
     spec[0].unread_bits
 }
 
@@ -116,7 +115,7 @@ fn bit_tests(fb: &mut FunctionBuilder<'_>, flags: Value) -> BResult<Value> {
 #[test]
 fn a_routines_bit_tests_leave_the_other_bits_unread() {
     let m = kernel(true, bit_tests).expect("module");
-    assert_eq!(unread(&m, &[]), 0xFFFF_FFFF & !0xF000_030D);
+    assert_eq!(unread(&m), 0xFFFF_FFFF & !0xF000_030D);
 }
 
 /// A use the analysis does not recognise keeps the whole word: the constant stored as it is, added
@@ -124,13 +123,13 @@ fn a_routines_bit_tests_leave_the_other_bits_unread() {
 #[test]
 fn an_unrecognised_use_keeps_every_bit() {
     let stored = kernel(false, bit_tests).expect("module");
-    assert_eq!(unread(&stored, &[]), 0, "stored");
+    assert_eq!(unread(&stored), 0, "stored");
     let added = kernel(true, |fb, flags| {
         let one = k(fb, 1)?;
         fb.binary(BinOp::IAdd, flags, one)
     })
     .expect("module");
-    assert_eq!(unread(&added, &[]), 0, "added");
+    assert_eq!(unread(&added), 0, "added");
     let selected = kernel(true, |fb, flags| {
         let low = bit_tests(fb, flags)?;
         let zero = k(fb, 0)?;
@@ -138,7 +137,7 @@ fn an_unrecognised_use_keeps_every_bit() {
         fb.select(cond, flags, zero)
     })
     .expect("module");
-    assert_eq!(unread(&selected, &[]), 0, "selected");
+    assert_eq!(unread(&selected), 0, "selected");
     let shifted = kernel(true, |fb, flags| {
         let by = fb.binary(BinOp::BitwiseAnd, flags, flags)?;
         let field = fb.binary(BinOp::ShiftRightLogical, flags, by)?;
@@ -146,19 +145,5 @@ fn an_unrecognised_use_keeps_every_bit() {
         fb.binary(BinOp::BitwiseAnd, field, f)
     })
     .expect("module");
-    assert_eq!(unread(&shifted, &[]), 0, "shifted by a value");
-}
-
-/// A bit a specialized note tests stays read though no instruction reads it, so the note's
-/// condition can be read from the value the binder hands the driver.
-#[test]
-fn a_bit_a_note_tests_stays_read() {
-    let m = kernel(true, bit_tests).expect("module");
-    let note = SpecializedNote {
-        note: PrecisionNote::HalfTexelConversion,
-        when: vec![SpecClause {
-            all: vec![SpecTest::equal(KEY, 1 << 10, 0)],
-        }],
-    };
-    assert_eq!(unread(&m, &[note]), 0xFFFF_FFFF & !0xF000_030D & !(1 << 10));
+    assert_eq!(unread(&shifted), 0, "shifted by a value");
 }

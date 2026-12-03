@@ -435,7 +435,7 @@ fn pointer_member(
         }
     }
     found
-        .or(valueless.then_some(DemoteTy::FatPtr { wide: false }))
+        .or(valueless.then_some(DemoteTy::FatPtr))
         .ok_or_else(not_lowered)
 }
 
@@ -615,7 +615,7 @@ fn member_constant(cx: &SelectCx<'_>, c: ConstId, want: &DemoteTy) -> Option<Low
 /// representation, which must be a pointer's.
 fn null_member(cx: &SelectCx<'_>, at: InstId, ty: TypeId) -> Result<ArithStrategy, Error> {
     match cx.lowered_repr(Value::Inst(at), ty)? {
-        d @ (DemoteTy::FatPtr { .. }
+        d @ (DemoteTy::FatPtr
         | DemoteTy::Address
         | DemoteTy::HandleIndex
         | DemoteTy::ArenaOffset) => Ok(ArithStrategy::Null(d)),
@@ -766,10 +766,9 @@ pub fn null_value(
     d: &DemoteTy,
 ) -> BResult<SValue> {
     match d {
-        DemoteTy::FatPtr { .. }
-        | DemoteTy::Address
-        | DemoteTy::HandleIndex
-        | DemoteTy::ArenaOffset => zero_value(cx, fb, d),
+        DemoteTy::FatPtr | DemoteTy::Address | DemoteTy::HandleIndex | DemoteTy::ArenaOffset => {
+            zero_value(cx, fb, d)
+        }
         _ => Err(cx.fail("a null pointer in a representation of no pointer")),
     }
 }
@@ -778,7 +777,7 @@ pub fn null_value(
 /// arith zero, or a composite of its members' zeros.
 fn zero_value(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, d: &DemoteTy) -> BResult<SValue> {
     match d {
-        DemoteTy::FatPtr { .. } | DemoteTy::Address => {
+        DemoteTy::FatPtr | DemoteTy::Address => {
             match crate::lower::access::pointer::null_value(fb, d)? {
                 Some(x) => Ok(x),
                 None => Err(cx.fail("a null fat pointer without a value")),
@@ -790,7 +789,7 @@ fn zero_value(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, d: &DemoteTy) -
             if parts.iter().any(|p| {
                 matches!(
                     p,
-                    DemoteTy::FatPtr { .. }
+                    DemoteTy::FatPtr
                         | DemoteTy::Address
                         | DemoteTy::HandleIndex
                         | DemoteTy::ArenaOffset

@@ -16,11 +16,11 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::error::{Error, Feature, LowerFamily, Needs};
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
 };
@@ -32,12 +32,12 @@ const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16
 const FIRST: u32 = 1;
 const COUNT: u32 = 3;
 
-/// `runtime-floor` and `moltenvk-m3`, under the resident-table domains.
+/// `runtime-floor` and `moltenvk-m3`.
 fn profiles() -> Vec<(String, DeviceProfile)> {
     ["runtime-floor", "moltenvk-m3"]
         .into_iter()
         .map(|stem| {
-            let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("committed profile");
+            let p = profile(stem).expect("committed profile");
             (stem.to_owned(), p)
         })
         .collect()
@@ -94,20 +94,13 @@ fn bound(index: u32, bytes: Vec<u8>) -> Buffer {
     }
 }
 
-/// Push bytes of `plan` with zero residuals (every field is in the push window).
+/// Zero push bytes of `plan` (every field is in the push window), which
+/// `identity_harness::bind` then fills.
 fn push_bytes(plan: &Plan) -> Vec<u8> {
     for f in &plan.push.fields {
         assert!(
             matches!(f.loc, PushLoc::Push { .. }),
             "{:?} in the argument table",
-            f.field
-        );
-        assert!(
-            matches!(
-                f.field,
-                PushField::SlotBindOffset(_) | PushField::DispatchRegion
-            ),
-            "{:?}",
             f.field
         );
     }
@@ -166,6 +159,7 @@ fn constant_table_indices_reach_their_elements_exactly() {
             push: push_bytes(&plan),
             spec: Default::default(),
         };
+        let res = super::identity_harness::bind(&m, res, &Default::default());
         let out = run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{what}: {e:?}"));
         let (e0, e2) = (element_bytes(0), element_bytes(2));
         let sum = word(&e0, 0).wrapping_add(word(&e2, 4));
@@ -226,6 +220,7 @@ fn a_dynamic_table_index_is_exact_and_clamped_into_the_table() {
                     push: push_bytes(&plan),
                     spec: Default::default(),
                 };
+                let res = super::identity_harness::bind(&m, res, &Default::default());
                 let out = run(&m, &Config::default(), res)
                     .unwrap_or_else(|e| panic!("{what} {input}: {e:?}"));
                 let e = element_bytes(element);
@@ -271,6 +266,7 @@ fn a_table_pointer_crossing_blocks_is_exact() {
                 push: push_bytes(&plan),
                 spec: Default::default(),
             };
+            let res = super::identity_harness::bind(&m, res, &Default::default());
             let out = run(&m, &Config::default(), res)
                 .unwrap_or_else(|e| panic!("{what} {input}: {e:?}"));
             let e = element_bytes(input);
@@ -306,6 +302,7 @@ fn a_table_pointer_parked_in_a_private_cell_is_exact() {
                 push: push_bytes(&plan),
                 spec: Default::default(),
             };
+            let res = super::identity_harness::bind(&m, res, &Default::default());
             let out = run(&m, &Config::default(), res)
                 .unwrap_or_else(|e| panic!("{what} {input}: {e:?}"));
             let e = element_bytes(element);
@@ -360,6 +357,7 @@ fn table_and_buffer_pointers_carried_in_a_struct_are_forwarded() {
                 push: push_bytes(&plan),
                 spec: Default::default(),
             };
+            let res = super::identity_harness::bind(&m, res, &Default::default());
             let out = run(&m, &Config::default(), res)
                 .unwrap_or_else(|e| panic!("{what} {input}: {e:?}"));
             let e = element_bytes(element);
@@ -409,6 +407,7 @@ fn a_table_pointer_copied_between_cells_is_exact() {
                 push: push_bytes(&plan),
                 spec: Default::default(),
             };
+            let res = super::identity_harness::bind(&m, res, &Default::default());
             let out = run(&m, &Config::default(), res)
                 .unwrap_or_else(|e| panic!("{what} {input}: {e:?}"));
             let e = element_bytes(element);
@@ -461,6 +460,7 @@ fn check_inout_phi(
                 push: push_bytes(&plan),
                 spec: Default::default(),
             };
+            let res = super::identity_harness::bind(&m, res, &Default::default());
             let out = run(&m, &Config::default(), res)
                 .unwrap_or_else(|e| panic!("{what} {input}: {e:?}"));
             let e = element_bytes(element);
@@ -547,6 +547,7 @@ fn a_phi_member_with_a_null_private_pointer_is_refused() {
                 push: push_bytes(&plan),
                 spec: Default::default(),
             };
+            let res = super::identity_harness::bind(&m, res, &Default::default());
             let out = run(&m, &Config::default(), res)
                 .unwrap_or_else(|e| panic!("{what} {input}: {e:?}"));
             assert_eq!(word(&out.buffers[0], 4), n, "{what} {input}");

@@ -160,7 +160,7 @@ impl TypedTy {
                     let size = leaf(p);
                     round_to(sum, size.next_power_of_two().min(16)).saturating_add(size)
                 }),
-                DemoteTy::FatPtr { .. } => 16,
+                DemoteTy::FatPtr => 16,
                 DemoteTy::Address => 8,
                 DemoteTy::ArenaOffset | DemoteTy::HandleIndex => 4,
             }

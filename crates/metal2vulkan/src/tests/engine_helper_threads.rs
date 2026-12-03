@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 
 use crate::device::requirements::VkFeature;
 use crate::device::subgroup::Tier;
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::lower::fragment::DiscardForm;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
@@ -107,12 +107,12 @@ fn fragment_helper_queries_take_the_form_of_their_discards() {
         return;
     };
     let stem = "intel-arl-anv";
-    let with = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let with = profile(stem).expect("profile");
     let without = {
         let mut desc = crate::pipeline::testing::description(stem).expect("description");
         let demote = VkFeature::ShaderDemoteToHelperInvocation;
         assert!(desc.features.remove(&demote), "{stem} has {demote:?}");
-        crate::device::Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+        crate::device::Device::from_queries(desc)
             .expect("device")
             .profile()
             .clone()
@@ -234,7 +234,7 @@ fn a_vertex_function_s_helper_query_is_false() {
     };
     let entry = "helper_threads_in_a_vertex_function";
     for stem in ["moltenvk-m3", "lavapipe"] {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{entry} on {stem}: {e}"));
         let (_, words) =
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{entry} on {stem}: L3: {e}"));
@@ -269,6 +269,8 @@ fn kernel_words(p: &DeviceProfile, tier: Tier, lanes: SubgroupSize, local: u32) 
         push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
         spec,
     };
+    // The buffer at its slot and at its device address, which the push block carries.
+    let res = super::identity_harness::bind_plan(&plan, res, &BTreeMap::new());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -300,7 +302,7 @@ fn kernel_threads_are_no_helpers(p: &DeviceProfile, tier: Tier, widths: &[Subgro
 
 #[test]
 fn kernel_threads_are_no_helpers_direct() {
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     kernel_threads_are_no_helpers(&p, Tier::Direct, &[SubgroupSize::W32]);
 }
 
@@ -315,7 +317,7 @@ fn kernel_threads_are_no_helpers_cluster32() {
 
 #[test]
 fn kernel_threads_are_no_helpers_emulated() {
-    let p = profile("lavapipe", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("lavapipe").expect("profile");
     kernel_threads_are_no_helpers(
         &p,
         Tier::Emulated,

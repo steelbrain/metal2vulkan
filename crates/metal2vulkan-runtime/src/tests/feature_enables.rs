@@ -12,7 +12,7 @@ use crate::floor::{
 };
 use ash::vk;
 use metal2vulkan::device::{
-    Device, DeviceDescription, DevicePolicy, DeviceProfile, EnableSet, VkExtension, VkFeature,
+    Device, DeviceDescription, DeviceProfile, EnableSet, VkExtension, VkFeature,
     KERNEL_BUFFER_BINDINGS,
 };
 use serde_json::Value;
@@ -389,7 +389,7 @@ fn read_but_withheld(
         .map_err(|error| {
             format!("{name}: the translator's description refuses creation's enables: {error}")
         })?;
-    let base = Device::from_queries(created.clone(), DevicePolicy::default())
+    let base = Device::from_queries(created.clone())
         .map_err(|error| format!("{name}: no translator for creation's enables: {error}"))?;
     let base = facts(base.profile());
     for &feature in VkFeature::ALL {
@@ -405,7 +405,7 @@ fn read_but_withheld(
         else {
             continue;
         };
-        let Ok(device) = Device::from_queries(with, DevicePolicy::default()) else {
+        let Ok(device) = Device::from_queries(with) else {
             continue;
         };
         if facts(device.profile()) != base {

@@ -21,8 +21,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::ir::InstKind;
-use crate::device::profile::{DeviceProfile, HandleDomain, PointerDomain};
-use crate::device::{Device, DevicePolicy, VkFeature};
+use crate::device::profile::DeviceProfile;
+use crate::device::{Device, VkFeature};
 use crate::library::FunctionConstantValues;
 use crate::lower::dispatch::region_bytes;
 use crate::lower::select::LowerInputs;
@@ -44,14 +44,6 @@ use metal2vulkan_devtools::vector_word_phases::{
 
 /// `MemoryAccess`'s `Aligned` bit.
 const ALIGNED: u32 = 0x2;
-
-fn identity() -> DevicePolicy {
-    DevicePolicy {
-        pointer_domain: PointerDomain::Identity,
-        handle_domain: HandleDomain::Identity,
-        ..DevicePolicy::RESIDENT_TABLES
-    }
-}
 
 fn bitcode() -> Option<Vec<u8>> {
     match llvm_assemble(&engine_dir().join(format!("{FIXTURE}.ll"))) {
@@ -111,7 +103,7 @@ fn identity_profiles_with(bound: bool) -> Vec<(String, DeviceProfile)> {
             if !bound {
                 desc.features.remove(&VkFeature::PipelineRobustness);
             }
-            let device = Device::from_queries(desc, identity()).ok()?;
+            let device = Device::from_queries(desc).ok()?;
             Some((stem, device.profile().clone()))
         })
         .collect()

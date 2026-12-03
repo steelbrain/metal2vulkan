@@ -24,8 +24,8 @@
 use crate::budget::Budget;
 use crate::cache::VariantKey;
 use crate::device::requirements::VkFeature as F;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
-use crate::error::{Capability, Error, Feature, Needs};
+use crate::device::{Device, DeviceDescription};
+use crate::error::{Error, Feature, Needs};
 use crate::library::Library;
 use crate::metal::format::tests::committed_devices;
 use crate::metal::PixelFormat;
@@ -111,40 +111,25 @@ fn the_band_takes_flat_varyings_from_the_first_control_point() {
     }
 }
 
-/// Without `tessellationShader` a band is refused needing it, and a fragment function that reads
-/// `[[barycentric_coord]]` is not implemented.
+/// A band whose fragment function reads `[[barycentric_coord]]` is not implemented. (A band needs
+/// `tessellationShader`, which the runtime's floor requires.)
 #[test]
-fn a_band_needs_tessellation_and_no_barycentric_weights() {
+fn a_band_that_reads_barycentric_weights_is_not_implemented() {
     let Some(bc) = assemble("rt6_provoking.ll") else {
         return;
     };
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
     let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
     let budget = Budget::standard();
     let both = render(&bc, "pv_vertex", "pv_both", PixelFormat::RGBA8Unorm);
-    let dev = Device::from_queries(desc.clone(), DevicePolicy::RESIDENT_TABLES).expect("device");
+    let dev = Device::from_queries(desc).expect("device");
     for primitive in PRIMITIVES {
         match dev.compile_render_variant(&both, &band_key(primitive), &budget) {
             Err(Error::Unsupported(u)) => {
                 assert_eq!(u.feature, Feature::WideLines);
                 assert_eq!(u.needs, Needs::NotImplemented);
-            }
-            other => panic!("{primitive:?}: {:?}", other.map(|p| p.key)),
-        }
-    }
-    desc.features.remove(&F::TessellationShader);
-    let dev = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device");
-    let flat = render(&bc, "pv_vertex", "pv_flat", PixelFormat::RGBA8Unorm);
-    for primitive in PRIMITIVES {
-        match dev.compile_render_variant(&flat, &band_key(primitive), &budget) {
-            Err(Error::Unsupported(u)) => {
-                assert_eq!(u.feature, Feature::WideLines);
-                assert_eq!(
-                    u.needs,
-                    Needs::AnyOf(vec![vec![Capability::Feature(F::TessellationShader)]])
-                );
             }
             other => panic!("{primitive:?}: {:?}", other.map(|p| p.key)),
         }

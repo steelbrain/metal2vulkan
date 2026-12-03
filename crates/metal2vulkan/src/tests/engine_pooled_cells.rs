@@ -21,9 +21,6 @@
 //!
 //! `llvm-as` assembles the fixture; a missing tool skips visibly.
 
-use std::collections::BTreeMap;
-
-use crate::device::DevicePolicy;
 use crate::error::{Error, Feature, LowerFamily};
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
@@ -32,6 +29,7 @@ use crate::pipeline::testing::{
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
+use std::collections::BTreeMap;
 
 /// The threads, all in one threadgroup.
 const THREADS: u32 = 8;
@@ -111,6 +109,7 @@ fn answers_as_metal(bc: &[u8], entry: &str, third: Option<Vec<u8>>, metal: &[[f3
                     PushField::SlotBindOffset(_) | PushField::DispatchRegion,
                     PushLoc::Push { .. },
                 ) => {}
+                (field, _) if super::identity_harness::fills(field) => {}
                 other => panic!("{stem} {entry}: unexpected push field {other:?}"),
             }
         }
@@ -126,6 +125,7 @@ fn answers_as_metal(bc: &[u8], entry: &str, third: Option<Vec<u8>>, metal: &[[f3
             push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
             spec: BTreeMap::from(crate::pipeline::threadgroup_constants([THREADS, 1, 1])),
         };
+        let res = super::identity_harness::bind_plan(&plan, res, &BTreeMap::new());
         let cfg = Config {
             workgroups: [1, 1, 1],
             ..Config::default()
@@ -177,7 +177,7 @@ fn a_pointer_copied_into_a_pool_as_data_answers_as_metal_or_is_refused() {
 fn a_context_s_argument_buffer_beside_a_pool_compiles() {
     let Some(bc) = fixture() else { return };
     for stem in ["lavapipe", "amd-780m-radv", "moltenvk-m3"] {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let a = compile(&bc, "pooled_context", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
     }

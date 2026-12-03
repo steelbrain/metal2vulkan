@@ -1,6 +1,5 @@
-//! The pixel interlock under the identity domains (`PointerDomain::Identity` with
-//! `HandleDomain::Identity`): it orders a raster order group on memory the function reads and
-//! writes, and chooses no other form.
+//! The pixel interlock under the identity domains: it orders a raster order group on memory the
+//! function reads and writes, and chooses no other form.
 //!
 //! On lavapipe's profile under the identity domains without rasterization-order color attachment
 //! access (which the runtime does not enable), with `fragmentShaderPixelInterlock` and without it,
@@ -18,7 +17,7 @@
 
 use crate::budget::Budget;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DevicePolicy, HandleDomain, PointerDomain};
+use crate::device::Device;
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::Library;
 use crate::metal::PixelFormat;
@@ -30,14 +29,6 @@ use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{description, engine_dir, llvm_assemble, AssembleError};
 use crate::spirv::testing::check_words_valid;
 use crate::vk;
-
-fn identity() -> DevicePolicy {
-    DevicePolicy {
-        pointer_domain: PointerDomain::Identity,
-        handle_domain: HandleDomain::Identity,
-        ..DevicePolicy::RESIDENT_TABLES
-    }
-}
 
 /// The library of `ll`, under the engine fixtures' directory, or `None` (printed) where `llvm-as`
 /// is missing.
@@ -63,7 +54,7 @@ fn device(interlock: bool) -> Device {
         desc.features
             .remove(&VkFeature::FragmentShaderPixelInterlock);
     }
-    let device = Device::from_queries(desc, identity()).unwrap_or_else(|e| panic!("{e}"));
+    let device = Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
         device.profile().fragment().pixel_interlock,
         interlock,

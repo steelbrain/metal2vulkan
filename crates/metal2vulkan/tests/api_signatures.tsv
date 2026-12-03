@@ -66,7 +66,6 @@ assoc-const	metal2vulkan::bind::AstcDecode::BLOCK_BYTES	pub const BLOCK_BYTES: u
 assoc-const	metal2vulkan::bind::indirect_commands::BufferBinding::MIN_BUFFER_ADDRESS	pub const MIN_BUFFER_ADDRESS: u64
 assoc-const	metal2vulkan::device::ApiVersion::V1_2	pub const V1_2: ApiVersion
 assoc-const	metal2vulkan::device::ApiVersion::V1_3	pub const V1_3: ApiVersion
-assoc-const	metal2vulkan::device::DevicePolicy::RESIDENT_TABLES	pub const RESIDENT_TABLES: DevicePolicy
 assoc-const	metal2vulkan::device::OpBits::ARITHMETIC	pub const ARITHMETIC: OpBits
 assoc-const	metal2vulkan::device::OpBits::BALLOT	pub const BALLOT: OpBits
 assoc-const	metal2vulkan::device::OpBits::BASIC	pub const BASIC: OpBits
@@ -93,7 +92,6 @@ assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PADDIN
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_READ_WRITE	pub const TEXEL_BUFFER_READ_WRITE: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WIDE	pub const TEXEL_BUFFER_WIDE: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WORDS	pub const TEXEL_BUFFER_WORDS: u32
-assoc-const	metal2vulkan::metal::sampler::AddressModeMap::IDENTITY	pub const IDENTITY: AddressModeMap
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::ADDRESS	pub const ADDRESS: [u32; 3]
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::ADDRESS_SHIFT	pub const ADDRESS_SHIFT: [u32; 3]
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::ANISOTROPIC	pub const ANISOTROPIC: u32
@@ -102,7 +100,6 @@ assoc-const	metal2vulkan::metal::sampler::SamplerWord::BORDER_SHIFT	pub const BO
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::COMPARE	pub const COMPARE: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::COMPARE_SHIFT	pub const COMPARE_SHIFT: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::CUBIC	pub const CUBIC: u32
-assoc-const	metal2vulkan::metal::sampler::SamplerWord::CUBIC_STATE	pub const CUBIC_STATE: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::FIELDS	pub const FIELDS: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::LEVEL_MAX	pub const LEVEL_MAX: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::LEVEL_MAX_SHIFT	pub const LEVEL_MAX_SHIFT: u32
@@ -226,7 +223,6 @@ assoc-const-value	metal2vulkan::bind::AstcDecode::BLOCK_BYTES	16
 assoc-const-value	metal2vulkan::bind::indirect_commands::BufferBinding::MIN_BUFFER_ADDRESS	1 <<32
 assoc-const-value	metal2vulkan::device::ApiVersion::V1_2	ApiVersion
 assoc-const-value	metal2vulkan::device::ApiVersion::V1_3	ApiVersion
-assoc-const-value	metal2vulkan::device::DevicePolicy::RESIDENT_TABLES	DevicePolicy
 assoc-const-value	metal2vulkan::device::OpBits::ARITHMETIC	OpBits(1 <<2)
 assoc-const-value	metal2vulkan::device::OpBits::BALLOT	OpBits(1 <<3)
 assoc-const-value	metal2vulkan::device::OpBits::BASIC	OpBits(1 <<0)
@@ -253,7 +249,6 @@ assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_READ_WRITE	1 <<11
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WIDE	1 <<10
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WORDS	0b11_1111 <<Self::TEXEL_BUFFER_CODE_SHIFT
-assoc-const-value	metal2vulkan::metal::sampler::AddressModeMap::IDENTITY	AddressModeMap
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::ADDRESS	[0b111 <<Self::ADDRESS_SHIFT[0], 0b111 <<Self::ADDRESS_SHIFT[1], 0b111 <<Self::ADDRESS_SHIFT[2]]
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::ADDRESS_SHIFT	[5, 8, 11]
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::ANISOTROPIC	1 <<21
@@ -262,7 +257,6 @@ assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::BORDER_SHIFT	14
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::COMPARE	0b111 <<Self::COMPARE_SHIFT
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::COMPARE_SHIFT	16
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::CUBIC	1 <<30
-assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::CUBIC_STATE	Self::PIXEL_COORDINATES | Self::MIP_FILTER | Self::ADDRESS[0] | Self::ADDRESS[1] | Self::ADDRESS[2] | Self::BORDER | Self::REDUCTION | Self::ANISOTROPIC
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::FIELDS	(1 <<31) - 1
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::LEVEL_MAX	0xf <<Self::LEVEL_MAX_SHIFT
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::LEVEL_MAX_SHIFT	26
@@ -664,9 +658,7 @@ enum	metal2vulkan::device::FloatControl	#[derive(Clone, Copy, Debug, PartialEq, 
 enum	metal2vulkan::device::FloatWidth	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum FloatWidth
 enum	metal2vulkan::device::FormatUsage	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum FormatUsage
 enum	metal2vulkan::device::FunctionStorage	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum FunctionStorage
-enum	metal2vulkan::device::HandleDomain	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum HandleDomain
 enum	metal2vulkan::device::Independence	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum Independence
-enum	metal2vulkan::device::PointerDomain	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum PointerDomain
 enum	metal2vulkan::device::ResolveMode	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ResolveMode
 enum	metal2vulkan::device::SimdClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum SimdClass
 enum	metal2vulkan::device::SpirvExtension	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum SpirvExtension
@@ -2022,13 +2014,10 @@ field	metal2vulkan::bind::indirect_commands::RenderDraws.patches	pub patches: bo
 field	metal2vulkan::bind::indirect_commands::RenderDraws.primitives	pub primitives: bool
 field	metal2vulkan::cache::SpecializationKey.data	pub data: Vec<u8>
 field	metal2vulkan::cache::SpecializationKey.entries	pub entries: Vec<vk::SpecializationMapEntry>
-field	metal2vulkan::cache::VariantKey.address_maps	pub address_maps: BTreeMap<SlotRef, crate::metal::sampler::AddressModeMap>
 field	metal2vulkan::cache::VariantKey.addressed_function_tables	pub addressed_function_tables: bool
 field	metal2vulkan::cache::VariantKey.amplification_draws	pub amplification_draws: Option<crate::pipeline::AmplificationDraws>
 field	metal2vulkan::cache::VariantKey.anisotropic_samplers	pub anisotropic_samplers: BTreeSet<SlotRef>
 field	metal2vulkan::cache::VariantKey.call_threadgroups	pub call_threadgroups: bool
-field	metal2vulkan::cache::VariantKey.cross_class	pub cross_class: BTreeMap<SlotRef, crate::pipeline::sym::SampledType>
-field	metal2vulkan::cache::VariantKey.cubic_samplers	pub cubic_samplers: BTreeMap<SlotRef, u32>
 field	metal2vulkan::cache::VariantKey.depth_clamp_range	pub depth_clamp_range: bool
 field	metal2vulkan::cache::VariantKey.dropped_colors	pub dropped_colors: BTreeSet<u32>
 field	metal2vulkan::cache::VariantKey.emulated_simdgroups	pub emulated_simdgroups: bool
@@ -2042,15 +2031,12 @@ field	metal2vulkan::cache::VariantKey.open_cl_lines	pub open_cl_lines: BTreeSet<
 field	metal2vulkan::cache::VariantKey.partial_threadgroups	pub partial_threadgroups: bool
 field	metal2vulkan::cache::VariantKey.primitive_id_indices	pub primitive_id_indices: Option<crate::metal::IndexType>
 field	metal2vulkan::cache::VariantKey.private_list	pub private_list: bool
-field	metal2vulkan::cache::VariantKey.psb_slots	pub psb_slots: BTreeSet<SlotRef>
 field	metal2vulkan::cache::VariantKey.quad_primitive_ids	pub quad_primitive_ids: bool
 field	metal2vulkan::cache::VariantKey.region_viewports	pub region_viewports: bool
 field	metal2vulkan::cache::VariantKey.replay_bindings	pub replay_bindings: bool
 field	metal2vulkan::cache::VariantKey.rotated_weights	pub rotated_weights: bool
-field	metal2vulkan::cache::VariantKey.srgb_textures	pub srgb_textures: BTreeSet<SlotRef>
 field	metal2vulkan::cache::VariantKey.storage_images	pub storage_images: BTreeMap<SlotRef, StorageImageChoice>
 field	metal2vulkan::cache::VariantKey.swizzled_storage	pub swizzled_storage: BTreeSet<SlotRef>
-field	metal2vulkan::cache::VariantKey.texel_buffer_parts	pub texel_buffer_parts: BTreeMap<SlotRef, u32>
 field	metal2vulkan::cache::VariantKey.zeroed_colors	pub zeroed_colors: BTreeMap<u32, crate::metal::PixelFormat>
 field	metal2vulkan::device::AllocationLimits.max_buffer_size	pub max_buffer_size: u64
 field	metal2vulkan::device::AllocationLimits.max_memory_allocation_size	pub max_memory_allocation_size: u64
@@ -2089,8 +2075,6 @@ field	metal2vulkan::device::DeviceDescription.limits	pub limits: Limits
 field	metal2vulkan::device::DeviceDescription.rgba4_opaque_black_swizzled	pub rgba4_opaque_black_swizzled: bool
 field	metal2vulkan::device::DeviceDescription.subgroup	pub subgroup: SubgroupProperties
 field	metal2vulkan::device::DeviceDescription.vendor_id	pub vendor_id: u32
-field	metal2vulkan::device::DevicePolicy.handle_domain	pub handle_domain: HandleDomain
-field	metal2vulkan::device::DevicePolicy.pointer_domain	pub pointer_domain: PointerDomain
 field	metal2vulkan::device::EnableSet.extensions	pub extensions: BTreeSet<VkExtension>
 field	metal2vulkan::device::EnableSet.features	pub features: BTreeSet<VkFeature>
 field	metal2vulkan::device::EnabledCaps.extensions	pub extensions: BTreeSet<VkExtension>
@@ -2163,7 +2147,6 @@ field	metal2vulkan::device::Limits.max_compute_work_group_invocations	pub max_co
 field	metal2vulkan::device::Limits.max_compute_work_group_size	pub max_compute_work_group_size: [u32; 3]
 field	metal2vulkan::device::Limits.max_cull_distances	pub max_cull_distances: u32
 field	metal2vulkan::device::Limits.max_descriptor_set_acceleration_structures	pub max_descriptor_set_acceleration_structures: u32
-field	metal2vulkan::device::Limits.max_descriptor_set_input_attachments	pub max_descriptor_set_input_attachments: u32
 field	metal2vulkan::device::Limits.max_descriptor_set_sampled_images	pub max_descriptor_set_sampled_images: u32
 field	metal2vulkan::device::Limits.max_descriptor_set_samplers	pub max_descriptor_set_samplers: u32
 field	metal2vulkan::device::Limits.max_descriptor_set_storage_buffers	pub max_descriptor_set_storage_buffers: u32
@@ -2193,7 +2176,6 @@ field	metal2vulkan::device::Limits.max_interpolation_offset_bits	pub max_interpo
 field	metal2vulkan::device::Limits.max_multiview_instance_index	pub max_multiview_instance_index: u32
 field	metal2vulkan::device::Limits.max_multiview_view_count	pub max_multiview_view_count: u32
 field	metal2vulkan::device::Limits.max_per_stage_descriptor_acceleration_structures	pub max_per_stage_descriptor_acceleration_structures: u32
-field	metal2vulkan::device::Limits.max_per_stage_descriptor_input_attachments	pub max_per_stage_descriptor_input_attachments: u32
 field	metal2vulkan::device::Limits.max_per_stage_descriptor_sampled_images	pub max_per_stage_descriptor_sampled_images: u32
 field	metal2vulkan::device::Limits.max_per_stage_descriptor_samplers	pub max_per_stage_descriptor_samplers: u32
 field	metal2vulkan::device::Limits.max_per_stage_descriptor_storage_buffers	pub max_per_stage_descriptor_storage_buffers: u32
@@ -2452,8 +2434,6 @@ field	metal2vulkan::pipeline::ComputePipelineMetalInfo.thread_execution_width	pu
 field	metal2vulkan::pipeline::DescriptorBinding.binding	pub binding: u32
 field	metal2vulkan::pipeline::DescriptorBinding.count	pub count: u32
 field	metal2vulkan::pipeline::DescriptorBinding.flags	pub flags: vk::DescriptorBindingFlags
-field	metal2vulkan::pipeline::DescriptorBinding.immutable_sampler	pub immutable_sampler: Option<vk::SamplerDesc>
-field	metal2vulkan::pipeline::DescriptorBinding.immutable_samplers	pub immutable_samplers: Vec<vk::SamplerDesc>
 field	metal2vulkan::pipeline::DescriptorBinding.source	pub source: BindingSource
 field	metal2vulkan::pipeline::DescriptorBinding.stages	pub stages: vk::ShaderStageFlags
 field	metal2vulkan::pipeline::DescriptorBinding.ty	pub ty: vk::DescriptorType
@@ -2485,7 +2465,6 @@ field	metal2vulkan::pipeline::GraphicsState.declares_layer	pub declares_layer: b
 field	metal2vulkan::pipeline::GraphicsState.depth_format	pub depth_format: Option<vk::Format>
 field	metal2vulkan::pipeline::GraphicsState.dynamic_states	pub dynamic_states: Vec<vk::DynamicState>
 field	metal2vulkan::pipeline::GraphicsState.fragment_writes_memory	pub fragment_writes_memory: bool
-field	metal2vulkan::pipeline::GraphicsState.input_attachments	pub input_attachments: Vec<InputAttachmentUse>
 field	metal2vulkan::pipeline::GraphicsState.interpolates_at_sample	pub interpolates_at_sample: bool
 field	metal2vulkan::pipeline::GraphicsState.line_band	pub line_band: Option<LineBandState>
 field	metal2vulkan::pipeline::GraphicsState.logic_op	pub logic_op: Option<vk::LogicOp>
@@ -2509,9 +2488,6 @@ field	metal2vulkan::pipeline::ImageHandleClass.dim	pub dim: ImageDim
 field	metal2vulkan::pipeline::ImageHandleClass.format	pub format: StorageFormatClass
 field	metal2vulkan::pipeline::ImageHandleClass.multisampled	pub multisampled: bool
 field	metal2vulkan::pipeline::ImageHandleClass.sampled_type	pub sampled_type: SampledType
-field	metal2vulkan::pipeline::InputAttachmentUse.color_index	pub color_index: u32
-field	metal2vulkan::pipeline::InputAttachmentUse.format_class	pub format_class: SampledType
-field	metal2vulkan::pipeline::InputAttachmentUse.input_attachment_index	pub input_attachment_index: u32
 field	metal2vulkan::pipeline::LineBandState.primitive	pub primitive: BandPrimitive
 field	metal2vulkan::pipeline::LineBandState.push_offset	pub push_offset: u32
 field	metal2vulkan::pipeline::LinkedFunction.constants	pub constants: FunctionConstantValues
@@ -2524,7 +2500,6 @@ field	metal2vulkan::pipeline::LinkedFunctions.functions	pub functions: Vec<Linke
 field	metal2vulkan::pipeline::LinkedFunctions.groups	pub groups: BTreeMap<String, Vec<LinkedFunction>>
 field	metal2vulkan::pipeline::LinkedFunctions.private_functions	pub private_functions: Vec<LinkedFunction>
 field	metal2vulkan::pipeline::LoweringInputs.absent_varyings	pub absent_varyings: BTreeSet<VaryingKey>
-field	metal2vulkan::pipeline::LoweringInputs.address_maps	pub address_maps: BTreeMap<SlotRef, metal::sampler::AddressModeMap>
 field	metal2vulkan::pipeline::LoweringInputs.addressed_function_tables	pub addressed_function_tables: bool
 field	metal2vulkan::pipeline::LoweringInputs.alpha_in_red_colors	pub alpha_in_red_colors: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.alpha_test	pub alpha_test: Option<crate::metal::CompareFunction>
@@ -2533,8 +2508,6 @@ field	metal2vulkan::pipeline::LoweringInputs.anisotropic_samplers	pub anisotropi
 field	metal2vulkan::pipeline::LoweringInputs.arrayed_fetches	pub arrayed_fetches: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.call_threadgroups	pub call_threadgroups: bool
 field	metal2vulkan::pipeline::LoweringInputs.color_writes	pub color_writes: BTreeMap<u32, [Option<ChannelWrite>; 4]>
-field	metal2vulkan::pipeline::LoweringInputs.cross_class	pub cross_class: BTreeMap<SlotRef, SampledType>
-field	metal2vulkan::pipeline::LoweringInputs.cubic_samplers	pub cubic_samplers: BTreeMap<SlotRef, u32>
 field	metal2vulkan::pipeline::LoweringInputs.depth_clamp_range	pub depth_clamp_range: bool
 field	metal2vulkan::pipeline::LoweringInputs.depth_compare_clamp_mask	pub depth_compare_clamp_mask: u32
 field	metal2vulkan::pipeline::LoweringInputs.dropped_colors	pub dropped_colors: BTreeSet<u32>
@@ -2557,7 +2530,6 @@ field	metal2vulkan::pipeline::LoweringInputs.primitive_id_indices	pub primitive_
 field	metal2vulkan::pipeline::LoweringInputs.primitive_id_varying	pub primitive_id_varying: bool
 field	metal2vulkan::pipeline::LoweringInputs.primitive_varyings	pub primitive_varyings: BTreeSet<VaryingKey>
 field	metal2vulkan::pipeline::LoweringInputs.private_list	pub private_list: bool
-field	metal2vulkan::pipeline::LoweringInputs.psb_slots	pub psb_slots: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.push_base	pub push_base: u32
 field	metal2vulkan::pipeline::LoweringInputs.quad_primitive_ids	pub quad_primitive_ids: bool
 field	metal2vulkan::pipeline::LoweringInputs.region_viewports	pub region_viewports: bool
@@ -2570,11 +2542,9 @@ field	metal2vulkan::pipeline::LoweringInputs.rotated_weights	pub rotated_weights
 field	metal2vulkan::pipeline::LoweringInputs.sample_mask	pub sample_mask: Option<[u32; 4]>
 field	metal2vulkan::pipeline::LoweringInputs.signed_color_attachments	pub signed_color_attachments: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.srgb_storage	pub srgb_storage: BTreeSet<SlotRef>
-field	metal2vulkan::pipeline::LoweringInputs.srgb_textures	pub srgb_textures: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.stage_input	pub stage_input: Option<StageInputDescriptor>
 field	metal2vulkan::pipeline::LoweringInputs.storage_images	pub storage_images: BTreeMap<SlotRef, StorageImageChoice>
 field	metal2vulkan::pipeline::LoweringInputs.swizzled_storage	pub swizzled_storage: BTreeSet<SlotRef>
-field	metal2vulkan::pipeline::LoweringInputs.texel_buffer_parts	pub texel_buffer_parts: BTreeMap<SlotRef, u32>
 field	metal2vulkan::pipeline::LoweringInputs.texture_write_rounding	pub texture_write_rounding: metal::TextureWriteRoundingMode
 field	metal2vulkan::pipeline::LoweringInputs.threadgroup_size_matches_tile_size	pub threadgroup_size_matches_tile_size: bool
 field	metal2vulkan::pipeline::LoweringInputs.tile_attachments	pub tile_attachments: Option<BTreeMap<u32, metal::PixelFormat>>
@@ -2615,8 +2585,6 @@ field	metal2vulkan::pipeline::ModuleStats.instructions	pub instructions: u64
 field	metal2vulkan::pipeline::ModuleStats.loops	pub loops: u32
 field	metal2vulkan::pipeline::ModuleStats.reachable_blocks	pub reachable_blocks: u32
 field	metal2vulkan::pipeline::PipelineInterface.command_writes	pub command_writes: CommandWrites
-field	metal2vulkan::pipeline::PipelineInterface.needs_handle_translation	pub needs_handle_translation: bool
-field	metal2vulkan::pipeline::PipelineInterface.needs_pointer_translation	pub needs_pointer_translation: bool
 field	metal2vulkan::pipeline::PipelineInterface.numbered_samplers	pub numbered_samplers: Vec<(Stage, Vec<NumberedSampler>)>
 field	metal2vulkan::pipeline::PipelineInterface.push	pub push: Vec<PushPlacement>
 field	metal2vulkan::pipeline::PipelineInterface.reaches_command_buffers	pub reaches_command_buffers: bool
@@ -2709,26 +2677,17 @@ field	metal2vulkan::pipeline::ResourceSlot.kind	pub kind: ResourceKind
 field	metal2vulkan::pipeline::ResourceSlot.stage	pub stage: Stage
 field	metal2vulkan::pipeline::RuntimeDependency.fact	pub fact: RuntimeFact
 field	metal2vulkan::pipeline::RuntimeDependency.mechanism	pub mechanism: Mechanism
-field	metal2vulkan::pipeline::SamplerArray.samplers	pub samplers: Vec<crate::pipeline::sym::SamplerRef>
-field	metal2vulkan::pipeline::SamplerArray.slot	pub slot: ResourceSlot
 field	metal2vulkan::pipeline::SamplerSlot.compare	pub compare: bool
 field	metal2vulkan::pipeline::SamplerSlot.coordinate_sensitive	pub coordinate_sensitive: bool
 field	metal2vulkan::pipeline::SlotRef.class	pub class: SlotClass
 field	metal2vulkan::pipeline::SlotRef.index	pub index: u32
 field	metal2vulkan::pipeline::SlotRef.stage	pub stage: Stage
-field	metal2vulkan::pipeline::SpecClause.all	pub all: Vec<SpecTest>
 field	metal2vulkan::pipeline::SpecConstant.default	pub default: u64
 field	metal2vulkan::pipeline::SpecConstant.id	pub id: u32
 field	metal2vulkan::pipeline::SpecConstant.key	pub key: SpecKey
 field	metal2vulkan::pipeline::SpecConstant.size	pub size: u32
 field	metal2vulkan::pipeline::SpecConstant.unread_bits	pub unread_bits: u64
-field	metal2vulkan::pipeline::SpecTest.bits	pub bits: u32
-field	metal2vulkan::pipeline::SpecTest.equal	pub equal: bool
-field	metal2vulkan::pipeline::SpecTest.key	pub key: SpecKey
-field	metal2vulkan::pipeline::SpecTest.mask	pub mask: u32
 field	metal2vulkan::pipeline::SpecializationLayout.constants	pub constants: Vec<SpecConstant>
-field	metal2vulkan::pipeline::SpecializedNote.note	pub note: PrecisionNote
-field	metal2vulkan::pipeline::SpecializedNote.when	pub when: Vec<SpecClause>
 field	metal2vulkan::pipeline::StageInputAttributeDescriptor.buffer_index	pub buffer_index: u32
 field	metal2vulkan::pipeline::StageInputAttributeDescriptor.format	pub format: metal::AttributeFormat
 field	metal2vulkan::pipeline::StageInputAttributeDescriptor.offset	pub offset: u32
@@ -2739,7 +2698,6 @@ field	metal2vulkan::pipeline::StageInputDescriptor.layouts	pub layouts: BTreeMap
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.step_function	pub step_function: metal::StepFunction
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.step_rate	pub step_rate: u32
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.stride	pub stride: Option<u32>
-field	metal2vulkan::pipeline::StageModule.constant_blob	pub constant_blob: Option<Arc<[u8]>>
 field	metal2vulkan::pipeline::StageModule.entry_point	pub entry_point: String
 field	metal2vulkan::pipeline::StageModule.own_pixel_textures	pub own_pixel_textures: Vec<u32>
 field	metal2vulkan::pipeline::StageModule.precision_notes	pub precision_notes: Vec<PrecisionNote>
@@ -2748,7 +2706,6 @@ field	metal2vulkan::pipeline::StageModule.reconvergence	pub reconvergence: Recon
 field	metal2vulkan::pipeline::StageModule.required_subgroup_size	pub required_subgroup_size: Option<u32>
 field	metal2vulkan::pipeline::StageModule.rounded_colors	pub rounded_colors: Vec<u32>
 field	metal2vulkan::pipeline::StageModule.specialization	pub specialization: SpecializationLayout
-field	metal2vulkan::pipeline::StageModule.specialized_notes	pub specialized_notes: Vec<SpecializedNote>
 field	metal2vulkan::pipeline::StageModule.spirv	pub spirv: Arc<[u32]>
 field	metal2vulkan::pipeline::StageModule.stage	pub stage: vk::ShaderStage
 field	metal2vulkan::pipeline::StageModule.stage_flags	pub stage_flags: vk::PipelineShaderStageCreateFlags
@@ -6375,13 +6332,12 @@ method	metal2vulkan::device::Device::compile_mesh_pipeline	pub fn compile_mesh_p
 method	metal2vulkan::device::Device::compile_render_pipeline	pub fn compile_render_pipeline(&self, d: &RenderPipelineDescriptor, b: &Budget) -> Result<RenderPipeline, Error>
 method	metal2vulkan::device::Device::compile_tile_pipeline	pub fn compile_tile_pipeline(&self, d: &TileRenderPipelineDescriptor, b: &Budget) -> Result<ComputePipeline, Error>
 method	metal2vulkan::device::Device::compute_pipeline_key	pub fn compute_pipeline_key(&self, d: &ComputePipelineDescriptor) -> crate::cache::PipelineKey
-method	metal2vulkan::device::Device::from_queries	pub fn from_queries(desc: DeviceDescription, policy: DevicePolicy) -> Result<Device, Error>
+method	metal2vulkan::device::Device::from_queries	pub fn from_queries(desc: DeviceDescription) -> Result<Device, Error>
 method	metal2vulkan::device::Device::function_compile_key	pub fn function_compile_key(&self, f: &FunctionDescriptor, inp: &LoweringInputs) -> FunctionCompileKey
 method	metal2vulkan::device::Device::generated_commands	pub fn generated_commands(&self) -> Option<&GeneratedCommandsProperties>
 method	metal2vulkan::device::Device::kernel_inputs_read	pub fn kernel_inputs_read(&self, f: &FunctionDescriptor, inp: &LoweringInputs, b: &Budget, entries: &StageEntries) -> Result<LoweringInputs, Error>
 method	metal2vulkan::device::Device::kernel_observes_partition	pub fn kernel_observes_partition(&self, f: &FunctionDescriptor, inp: &LoweringInputs, b: &Budget, entries: &StageEntries) -> Result<bool, Error>
 method	metal2vulkan::device::Device::metal_properties	pub fn metal_properties(&self) -> &MetalDeviceProperties
-method	metal2vulkan::device::Device::policy	pub fn policy(&self) -> &DevicePolicy
 method	metal2vulkan::device::Device::profile	pub fn profile(&self) -> &DeviceProfile
 method	metal2vulkan::device::Device::profile_fingerprint	pub fn profile_fingerprint(&self) -> crate::cache::Hash256
 method	metal2vulkan::device::Device::queried_render_descriptor_key	pub fn queried_render_descriptor_key(&self, d: &RenderPipelineDescriptor) -> crate::cache::PipelineKey
@@ -6483,12 +6439,10 @@ method	metal2vulkan::library::CompiledFunction::module_stats	pub fn module_stats
 method	metal2vulkan::library::CompiledFunction::numbered_samplers	pub fn numbered_samplers(&self) -> &[crate::pipeline::NumberedSampler]
 method	metal2vulkan::library::CompiledFunction::observes_threadgroup_partition	pub fn observes_threadgroup_partition(&self) -> bool
 method	metal2vulkan::library::CompiledFunction::precision_notes	pub fn precision_notes(&self) -> &[PrecisionNote]
-method	metal2vulkan::library::CompiledFunction::reads_resident_roots	pub fn reads_resident_roots(&self) -> bool
 method	metal2vulkan::library::CompiledFunction::reconvergence	pub fn reconvergence(&self) -> Reconvergence
 method	metal2vulkan::library::CompiledFunction::required_subgroup_size	pub fn required_subgroup_size(&self) -> Option<u32>
 method	metal2vulkan::library::CompiledFunction::requirements	pub fn requirements(&self) -> &Requirements
 method	metal2vulkan::library::CompiledFunction::requires_full_subgroups	pub fn requires_full_subgroups(&self) -> bool
-method	metal2vulkan::library::CompiledFunction::resolves_handles	pub fn resolves_handles(&self) -> bool
 method	metal2vulkan::library::CompiledFunction::slots	pub fn slots(&self) -> &BTreeMap<SlotRef, SlotInterface>
 method	metal2vulkan::library::CompiledFunction::stage	pub fn stage(&self) -> Stage
 method	metal2vulkan::library::CompiledFunction::strategies	pub fn strategies(&self) -> &StrategyCensus
@@ -6566,11 +6520,6 @@ method	metal2vulkan::metal::format::WordAttachment::pack	pub fn pack(self, codes
 method	metal2vulkan::metal::format::WordAttachment::word_format	pub fn word_format(self) -> vk::Format
 method	metal2vulkan::metal::resource_word::TextureWord::of	pub fn of(pixel_format: PixelFormat, swizzle: TextureSwizzleChannels) -> Option<TextureWord>
 method	metal2vulkan::metal::resource_word::TextureWord::of_texture_buffer	pub fn of_texture_buffer(pixel_format: PixelFormat, width: u32, usage: TextureUsage) -> Option<TextureWord>
-method	metal2vulkan::metal::sampler::AddressModeMap::constexpr_mode	pub fn constexpr_mode(&self, from: SamplerAddressMode) -> Option<SamplerAddressMode>
-method	metal2vulkan::metal::sampler::AddressModeMap::is_identity	pub fn is_identity(&self) -> bool
-method	metal2vulkan::metal::sampler::AddressModeMap::mode	pub fn mode(&self, from: SamplerAddressMode) -> SamplerAddressMode
-method	metal2vulkan::metal::sampler::AddressModeMap::sampler	pub fn sampler(&self, mut desc: SamplerDescriptor) -> SamplerDescriptor
-method	metal2vulkan::metal::sampler::AddressModeMap::with	pub fn with(mut self, from: SamplerAddressMode, to: SamplerAddressMode) -> AddressModeMap
 method	metal2vulkan::metal::sampler::DeviceLodBias::bias	pub fn bias(self) -> f32
 method	metal2vulkan::metal::sampler::DeviceLodBias::note	pub fn note(self) -> Option<PrecisionNote>
 method	metal2vulkan::metal::sampler::SamplerUse::new	pub fn new(compare: bool, integer_texture: bool) -> SamplerUse
@@ -6634,7 +6583,6 @@ method	metal2vulkan::pipeline::IndirectDrawLayout::sequence	pub fn sequence(self
 method	metal2vulkan::pipeline::IndirectDrawLayout::stride	pub fn stride(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::vertex_slot	pub fn vertex_slot(self, slot: u32) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::vertex_slots	pub fn vertex_slots(self) -> u32
-method	metal2vulkan::pipeline::InputAttachmentUse::new	pub fn new(color_index: u32, input_attachment_index: u32, format_class: SampledType) -> InputAttachmentUse
 method	metal2vulkan::pipeline::LinkedFunction::name	pub fn name(&self) -> &str
 method	metal2vulkan::pipeline::LinkedFunction::new	pub fn new(function: Function) -> LinkedFunction
 method	metal2vulkan::pipeline::LinkedFunction::with_constants	pub fn with_constants(mut self, constants: FunctionConstantValues) -> LinkedFunction
@@ -6671,18 +6619,9 @@ method	metal2vulkan::pipeline::RenderPipelineDescriptor::slot_writes	pub fn slot
 method	metal2vulkan::pipeline::RenderPipelineDescriptor::stages_using_direct_arguments	pub fn stages_using_direct_arguments(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Vec<DirectArgumentUse>, Error>
 method	metal2vulkan::pipeline::RenderPipelineDescriptor::unwritten_fragment_inputs	pub fn unwritten_fragment_inputs(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Option<UnwrittenFragmentInputs>, Error>
 method	metal2vulkan::pipeline::RenderPipelineDescriptor::vertex_returns_value	pub fn vertex_returns_value(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<bool, Error>
-method	metal2vulkan::pipeline::ResourceSlot::heap_sampler	pub fn heap_sampler(stage: Stage, c: CombinedSampler) -> ResourceSlot
-method	metal2vulkan::pipeline::ResourceSlot::heap_sampler_use	pub fn heap_sampler_use(&self) -> Option<CombinedSampler>
-method	metal2vulkan::pipeline::ResourceSlot::metal	pub fn metal(slot: SlotRef) -> ResourceSlot
-method	metal2vulkan::pipeline::ResourceSlot::separate_sampler	pub fn separate_sampler(stage: Stage, c: CombinedSampler) -> ResourceSlot
-method	metal2vulkan::pipeline::ResourceSlot::separate_sampler_use	pub fn separate_sampler_use(&self) -> Option<CombinedSampler>
-method	metal2vulkan::pipeline::ResourceSlot::separate_texture	pub fn separate_texture(stage: Stage, texture: u32, c: CombinedSampler) -> Option<ResourceSlot>
-method	metal2vulkan::pipeline::ResourceSlot::separate_texture_of	pub fn separate_texture_of(&self) -> Option<(u32, CombinedSampler)>
 method	metal2vulkan::pipeline::RuntimeDependency::new	pub fn new(fact: RuntimeFact, mechanism: Mechanism) -> RuntimeDependency
 method	metal2vulkan::pipeline::RuntimeFact::name	pub fn name(self) -> &'static str
 method	metal2vulkan::pipeline::SamplerRef::constexpr_address_modes	pub fn constexpr_address_modes(self) -> Option<[crate::metal::SamplerAddressMode; 3]>
-method	metal2vulkan::pipeline::SpecTest::differ	pub fn differ(key: SpecKey, mask: u32, bits: u32) -> SpecTest
-method	metal2vulkan::pipeline::SpecTest::equal	pub fn equal(key: SpecKey, mask: u32, bits: u32) -> SpecTest
 method	metal2vulkan::pipeline::StageEntries::counts	pub fn counts(&self) -> (u64, u64)
 method	metal2vulkan::pipeline::StageEntries::held	pub fn held(&self) -> (u64, u64, u64)
 method	metal2vulkan::pipeline::StageEntries::new	pub fn new() -> StageEntries
@@ -6690,7 +6629,6 @@ method	metal2vulkan::pipeline::StageInputAttributeDescriptor::new	pub fn new(for
 method	metal2vulkan::pipeline::StageInputDescriptor::canonical	pub fn canonical(&self) -> StageInputDescriptor
 method	metal2vulkan::pipeline::StageInputDescriptor::new	pub fn new() -> StageInputDescriptor
 method	metal2vulkan::pipeline::StageInputLayoutDescriptor::new	pub fn new(stride: Option<u32>) -> StageInputLayoutDescriptor
-method	metal2vulkan::pipeline::StageModule::precision_notes_bound	pub fn precision_notes_bound(&self, specialization: &SpecializationKey, bound: &dyn Fn(SpecKey) -> Option<u64>) -> Vec<PrecisionNote>
 method	metal2vulkan::pipeline::StageModule::spirv_bytes	pub fn spirv_bytes(&self) -> Vec<u8>
 method	metal2vulkan::pipeline::StorageImageChoice::new	pub fn new(vk_format: vk::Format, class: StorageImageClass) -> StorageImageChoice
 method	metal2vulkan::pipeline::TextureAccess::new	pub fn new(sample: bool, read: bool, write: bool) -> TextureAccess
@@ -7055,7 +6993,6 @@ struct	metal2vulkan::device::ApiVersion	#[cfg_attr(feature = "serde", derive(ser
 struct	metal2vulkan::device::DescriptorCaps	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct DescriptorCaps
 struct	metal2vulkan::device::Device	#[derive(Clone, Debug)] pub struct Device(Arc<DeviceInner>)
 struct	metal2vulkan::device::DeviceDescription	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct DeviceDescription
-struct	metal2vulkan::device::DevicePolicy	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct DevicePolicy
 struct	metal2vulkan::device::DeviceProfile	#[derive(Clone, Debug, PartialEq, Eq)] pub struct DeviceProfile
 struct	metal2vulkan::device::EnableSet	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct EnableSet
 struct	metal2vulkan::device::EnabledCaps	#[derive(Clone, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct EnabledCaps
@@ -7100,7 +7037,6 @@ struct	metal2vulkan::metal::format::TexelWords	#[derive(Clone, Copy, Debug, Part
 struct	metal2vulkan::metal::format::WordField	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct WordField
 struct	metal2vulkan::metal::format::YCbCrFormat	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct YCbCrFormat
 struct	metal2vulkan::metal::resource_word::TextureWord	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct TextureWord(pub u32)
-struct	metal2vulkan::metal::sampler::AddressModeMap	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct AddressModeMap
 struct	metal2vulkan::metal::sampler::SamplerUse	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct SamplerUse
 struct	metal2vulkan::metal::sampler::SamplerWord	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct SamplerWord(pub u32)
 struct	metal2vulkan::metal::state::DepthBias	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq)] #[non_exhaustive] pub struct DepthBias
@@ -7134,7 +7070,6 @@ struct	metal2vulkan::pipeline::FunctionHandle	#[cfg_attr(feature = "serde", deri
 struct	metal2vulkan::pipeline::GraphicsState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct GraphicsState
 struct	metal2vulkan::pipeline::ImageHandleClass	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct ImageHandleClass
 struct	metal2vulkan::pipeline::IndirectDrawLayout	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct IndirectDrawLayout
-struct	metal2vulkan::pipeline::InputAttachmentUse	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct InputAttachmentUse
 struct	metal2vulkan::pipeline::LineBandState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct LineBandState
 struct	metal2vulkan::pipeline::LinkedFunction	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct LinkedFunction
 struct	metal2vulkan::pipeline::LinkedFunctions	#[derive(Clone, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct LinkedFunctions
@@ -7154,14 +7089,10 @@ struct	metal2vulkan::pipeline::RenderPipelineDescriptor	#[derive(Clone, Debug, P
 struct	metal2vulkan::pipeline::RenderPipelineKeys	#[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct RenderPipelineKeys
 struct	metal2vulkan::pipeline::ResourceSlot	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct ResourceSlot
 struct	metal2vulkan::pipeline::RuntimeDependency	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct RuntimeDependency
-struct	metal2vulkan::pipeline::SamplerArray	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct SamplerArray
 struct	metal2vulkan::pipeline::SamplerSlot	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct SamplerSlot
 struct	metal2vulkan::pipeline::SlotRef	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct SlotRef
-struct	metal2vulkan::pipeline::SpecClause	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct SpecClause
 struct	metal2vulkan::pipeline::SpecConstant	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct SpecConstant
-struct	metal2vulkan::pipeline::SpecTest	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct SpecTest
 struct	metal2vulkan::pipeline::SpecializationLayout	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct SpecializationLayout
-struct	metal2vulkan::pipeline::SpecializedNote	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct SpecializedNote
 struct	metal2vulkan::pipeline::StageEntries	#[derive(Default)] pub struct StageEntries
 struct	metal2vulkan::pipeline::StageInputAttributeDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct StageInputAttributeDescriptor
 struct	metal2vulkan::pipeline::StageInputDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct StageInputDescriptor
@@ -7308,7 +7239,6 @@ trait-impl	metal2vulkan::cache::ArtifactError impl From<Malformed>	impl From<Mal
 trait-impl	metal2vulkan::cache::ArtifactError impl fmt::Display	impl fmt::Display for ArtifactError
 trait-impl	metal2vulkan::cache::ArtifactError impl std::error::Error	impl std::error::Error for ArtifactError
 trait-impl	metal2vulkan::cache::PipelineKey impl fmt::Debug	impl fmt::Debug for PipelineKey
-trait-impl	metal2vulkan::device::DevicePolicy impl Default	impl Default for DevicePolicy
 trait-impl	metal2vulkan::device::SpirvCapability impl Codec	impl Codec for SpirvCapability
 trait-impl	metal2vulkan::device::SpirvCapability impl fmt::Debug	impl fmt::Debug for SpirvCapability
 trait-impl	metal2vulkan::error::Attachment impl fmt::Display	impl fmt::Display for Attachment
@@ -7345,7 +7275,6 @@ trait-impl	metal2vulkan::library::Function impl Eq	impl Eq for Function
 trait-impl	metal2vulkan::library::Function impl PartialEq	impl PartialEq for Function
 trait-impl	metal2vulkan::library::FunctionCompileKey impl fmt::Debug	impl fmt::Debug for FunctionCompileKey
 trait-impl	metal2vulkan::metal::TextureSwizzleChannels impl Default	impl Default for TextureSwizzleChannels
-trait-impl	metal2vulkan::metal::sampler::AddressModeMap impl Default	impl Default for AddressModeMap
 trait-impl	metal2vulkan::metal::state::DepthStencilDescriptor impl Default	impl Default for DepthStencilDescriptor
 trait-impl	metal2vulkan::metal::state::StencilDescriptor impl Default	impl Default for StencilDescriptor
 trait-impl	metal2vulkan::pipeline::ComputePipeline impl PipelineArtifact	impl PipelineArtifact for ComputePipeline
@@ -8484,8 +8413,6 @@ variant	metal2vulkan-runtime::DrawInputCause::ArgumentBlockAddress	ArgumentBlock
 variant	metal2vulkan-runtime::DrawInputCause::ConstexprSampler	ConstexprSampler
 variant	metal2vulkan-runtime::DrawInputCause::DescriptorSet	DescriptorSet
 variant	metal2vulkan-runtime::DrawInputCause::DynamicStride	DynamicStride
-variant	metal2vulkan-runtime::DrawInputCause::HandleTranslation	HandleTranslation
-variant	metal2vulkan-runtime::DrawInputCause::PointerTranslation	PointerTranslation
 variant	metal2vulkan-runtime::DrawInputCause::PushBytes	PushBytes
 variant	metal2vulkan-runtime::DrawInputCause::PushField	PushField
 variant	metal2vulkan-runtime::DrawInputCause::RuntimeFact	RuntimeFact { fact: &'static str }
@@ -8571,8 +8498,6 @@ variant	metal2vulkan-runtime::KernelInputKind::ArgumentBlock	ArgumentBlock
 variant	metal2vulkan-runtime::KernelInputKind::ConstexprSampler	ConstexprSampler
 variant	metal2vulkan-runtime::KernelInputKind::DescriptorSet	DescriptorSet
 variant	metal2vulkan-runtime::KernelInputKind::EntryPoint	EntryPoint
-variant	metal2vulkan-runtime::KernelInputKind::HandleTranslation	HandleTranslation
-variant	metal2vulkan-runtime::KernelInputKind::PointerTranslation	PointerTranslation
 variant	metal2vulkan-runtime::KernelInputKind::PushBytes	PushBytes
 variant	metal2vulkan-runtime::KernelInputKind::PushField	PushField
 variant	metal2vulkan-runtime::KernelInputKind::RuntimeFact	RuntimeFact { fact: &'static str }
@@ -9044,13 +8969,9 @@ variant	metal2vulkan::device::FormatUsage::UniformTexelBuffer	UniformTexelBuffer
 variant	metal2vulkan::device::FormatUsage::VertexBuffer	VertexBuffer
 variant	metal2vulkan::device::FunctionStorage::Assumed	Assumed(u64)
 variant	metal2vulkan::device::FunctionStorage::Measured	Measured(u64)
-variant	metal2vulkan::device::HandleDomain::Identity	Identity
-variant	metal2vulkan::device::HandleDomain::Table	Table
 variant	metal2vulkan::device::Independence::All	All
 variant	metal2vulkan::device::Independence::None	None
 variant	metal2vulkan::device::Independence::Only32Bit	Only32Bit
-variant	metal2vulkan::device::PointerDomain::Identity	Identity
-variant	metal2vulkan::device::PointerDomain::ResidentTable	ResidentTable
 variant	metal2vulkan::device::ResolveMode::Average	Average
 variant	metal2vulkan::device::ResolveMode::Max	Max
 variant	metal2vulkan::device::ResolveMode::Min	Min
@@ -9346,7 +9267,6 @@ variant	metal2vulkan::device::VkLimit::MaxComputeWorkGroupSize	MaxComputeWorkGro
 variant	metal2vulkan::device::VkLimit::MaxComputeWorkgroupSubgroups	MaxComputeWorkgroupSubgroups
 variant	metal2vulkan::device::VkLimit::MaxCullDistances	MaxCullDistances
 variant	metal2vulkan::device::VkLimit::MaxDescriptorSetAccelerationStructures	MaxDescriptorSetAccelerationStructures
-variant	metal2vulkan::device::VkLimit::MaxDescriptorSetInputAttachments	MaxDescriptorSetInputAttachments
 variant	metal2vulkan::device::VkLimit::MaxDescriptorSetSampledImages	MaxDescriptorSetSampledImages
 variant	metal2vulkan::device::VkLimit::MaxDescriptorSetSamplers	MaxDescriptorSetSamplers
 variant	metal2vulkan::device::VkLimit::MaxDescriptorSetStorageBuffers	MaxDescriptorSetStorageBuffers
@@ -9385,7 +9305,6 @@ variant	metal2vulkan::device::VkLimit::MaxMeshWorkGroupTotalCount	MaxMeshWorkGro
 variant	metal2vulkan::device::VkLimit::MaxMultiviewInstanceIndex	MaxMultiviewInstanceIndex
 variant	metal2vulkan::device::VkLimit::MaxMultiviewViewCount	MaxMultiviewViewCount
 variant	metal2vulkan::device::VkLimit::MaxPerStageDescriptorAccelerationStructures	MaxPerStageDescriptorAccelerationStructures
-variant	metal2vulkan::device::VkLimit::MaxPerStageDescriptorInputAttachments	MaxPerStageDescriptorInputAttachments
 variant	metal2vulkan::device::VkLimit::MaxPerStageDescriptorSampledImages	MaxPerStageDescriptorSampledImages
 variant	metal2vulkan::device::VkLimit::MaxPerStageDescriptorSamplers	MaxPerStageDescriptorSamplers
 variant	metal2vulkan::device::VkLimit::MaxPerStageDescriptorStorageBuffers	MaxPerStageDescriptorStorageBuffers
@@ -9703,7 +9622,6 @@ variant	metal2vulkan::error::Feature::SamplerBicubicFilter	SamplerBicubicFilter
 variant	metal2vulkan::error::Feature::SamplerBorderColor	SamplerBorderColor
 variant	metal2vulkan::error::Feature::SamplerCompare	SamplerCompare
 variant	metal2vulkan::error::Feature::SamplerLodBias	SamplerLodBias
-variant	metal2vulkan::error::Feature::SeqCstFence	SeqCstFence
 variant	metal2vulkan::error::Feature::SimdWidth	SimdWidth
 variant	metal2vulkan::error::Feature::SimdgroupMatrix	SimdgroupMatrix
 variant	metal2vulkan::error::Feature::SimdgroupMatrix16x16x16	SimdgroupMatrix16x16x16
@@ -9968,17 +9886,8 @@ variant	metal2vulkan::pipeline::BandPrimitive::Lines	Lines
 variant	metal2vulkan::pipeline::BandPrimitive::Triangles	Triangles
 variant	metal2vulkan::pipeline::BindingSource::AccelerationStructure	AccelerationStructure { slot: SlotRef, level: AccelerationStructureLevel }
 variant	metal2vulkan::pipeline::BindingSource::Buffer	Buffer(SlotRef)
-variant	metal2vulkan::pipeline::BindingSource::CombinedTextureSampler	CombinedTextureSampler { texture: SlotRef, sampler: CombinedSampler }
-variant	metal2vulkan::pipeline::BindingSource::Heap	Heap(HandleClass)
-variant	metal2vulkan::pipeline::BindingSource::HeapSampler	HeapSampler { stage: Stage, sampler: CombinedSampler }
 variant	metal2vulkan::pipeline::BindingSource::IdentityArray	IdentityArray
-variant	metal2vulkan::pipeline::BindingSource::InputAttachment	InputAttachment(u32)
-variant	metal2vulkan::pipeline::BindingSource::Sampler	Sampler(SlotRef)
-variant	metal2vulkan::pipeline::BindingSource::SamplerArray	SamplerArray { stage: Stage, compare: bool, integer: bool }
-variant	metal2vulkan::pipeline::BindingSource::SeparateSampler	SeparateSampler { stage: Stage, sampler: CombinedSampler }
-variant	metal2vulkan::pipeline::BindingSource::SeparateTexture	SeparateTexture { texture: SlotRef, sampler: CombinedSampler }
 variant	metal2vulkan::pipeline::BindingSource::Synthetic	Synthetic { stage: Stage, binding: SyntheticBinding }
-variant	metal2vulkan::pipeline::BindingSource::Texture	Texture(SlotRef)
 variant	metal2vulkan::pipeline::BindingSource::TileAttachment	TileAttachment(u32)
 variant	metal2vulkan::pipeline::BindingSource::TileMap	TileMap(SlotRef)
 variant	metal2vulkan::pipeline::BufferForm::Descriptor	Descriptor
@@ -10030,7 +9939,6 @@ variant	metal2vulkan::pipeline::Mechanism::PushConstant	PushConstant
 variant	metal2vulkan::pipeline::Mechanism::RegionSelected	RegionSelected
 variant	metal2vulkan::pipeline::Mechanism::RenderPassContract	RenderPassContract
 variant	metal2vulkan::pipeline::Mechanism::Specialization	Specialization
-variant	metal2vulkan::pipeline::Mechanism::SyntheticBinding	SyntheticBinding
 variant	metal2vulkan::pipeline::Mechanism::Variant	Variant
 variant	metal2vulkan::pipeline::NumberedSampler::Constexpr	Constexpr([u64; 2])
 variant	metal2vulkan::pipeline::NumberedSampler::Read	Read
@@ -10130,16 +10038,12 @@ variant	metal2vulkan::pipeline::PushField::BaseVertexInstance	BaseVertexInstance
 variant	metal2vulkan::pipeline::PushField::BicubicTexels	BicubicTexels(SlotRef)
 variant	metal2vulkan::pipeline::PushField::CaptureIndexAddress	CaptureIndexAddress
 variant	metal2vulkan::pipeline::PushField::CaptureLayout	CaptureLayout
-variant	metal2vulkan::pipeline::PushField::CommandRecordsAddress	CommandRecordsAddress
 variant	metal2vulkan::pipeline::PushField::ConstexprSampler	ConstexprSampler(CombinedSampler)
 variant	metal2vulkan::pipeline::PushField::ControlPointIndexAddress	ControlPointIndexAddress
 variant	metal2vulkan::pipeline::PushField::ControlPointIndexOffset	ControlPointIndexOffset
 variant	metal2vulkan::pipeline::PushField::DepthClampRange	DepthClampRange
 variant	metal2vulkan::pipeline::PushField::DispatchRegion	DispatchRegion
-variant	metal2vulkan::pipeline::PushField::ExecutionStatusAddress	ExecutionStatusAddress
 variant	metal2vulkan::pipeline::PushField::FetchedColor	FetchedColor { color: u32, texels: SampledType }
-variant	metal2vulkan::pipeline::PushField::HalfBlendColor	HalfBlendColor
-variant	metal2vulkan::pipeline::PushField::IndexCapacity	IndexCapacity
 variant	metal2vulkan::pipeline::PushField::IndirectBase	IndirectBase
 variant	metal2vulkan::pipeline::PushField::IndirectRange	IndirectRange
 variant	metal2vulkan::pipeline::PushField::IndirectSequence	IndirectSequence
@@ -10177,16 +10081,8 @@ variant	metal2vulkan::pipeline::Reconvergence::Guaranteed	Guaranteed
 variant	metal2vulkan::pipeline::Reconvergence::ImplementationDefined	ImplementationDefined
 variant	metal2vulkan::pipeline::ResourceKind::AccelerationStructure	AccelerationStructure(AccelerationStructureLevel)
 variant	metal2vulkan::pipeline::ResourceKind::Buffer	Buffer
-variant	metal2vulkan::pipeline::ResourceKind::CombinedTextureSampler	CombinedTextureSampler(CombinedSampler)
 variant	metal2vulkan::pipeline::ResourceKind::Heap	Heap(HandleClass)
-variant	metal2vulkan::pipeline::ResourceKind::HeapSampler	HeapSampler(SamplerRef)
-variant	metal2vulkan::pipeline::ResourceKind::InputAttachment	InputAttachment(u32)
-variant	metal2vulkan::pipeline::ResourceKind::Sampler	Sampler
-variant	metal2vulkan::pipeline::ResourceKind::SamplerArray	SamplerArray { compare: bool, integer: bool }
-variant	metal2vulkan::pipeline::ResourceKind::SeparateSampler	SeparateSampler(SamplerRef)
-variant	metal2vulkan::pipeline::ResourceKind::SeparateTexture	SeparateTexture(SamplerRef)
 variant	metal2vulkan::pipeline::ResourceKind::Synthetic	Synthetic(SyntheticBinding)
-variant	metal2vulkan::pipeline::ResourceKind::Texture	Texture
 variant	metal2vulkan::pipeline::ResourceKind::TileAttachment	TileAttachment(u32)
 variant	metal2vulkan::pipeline::ResourceKind::TileMap	TileMap
 variant	metal2vulkan::pipeline::RuntimeFact::AccelerationStructureInstanceCount	AccelerationStructureInstanceCount { slot: SlotRef }
@@ -10194,34 +10090,20 @@ variant	metal2vulkan::pipeline::RuntimeFact::AddressAlignment	AddressAlignment {
 variant	metal2vulkan::pipeline::RuntimeFact::AliasedImageblock	AliasedImageblock { data_size: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::AmplificationCount	AmplificationCount
 variant	metal2vulkan::pipeline::RuntimeFact::AmplificationDraws	AmplificationDraws { layered: bool, viewports: bool }
-variant	metal2vulkan::pipeline::RuntimeFact::AnisotropicSampler	AnisotropicSampler { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::BaseVertexInstance	BaseVertexInstance
-variant	metal2vulkan::pipeline::RuntimeFact::BicubicTexels	BicubicTexels { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::BorderTexels	BorderTexels { slot: SlotRef }
-variant	metal2vulkan::pipeline::RuntimeFact::BufferRangeLimit	BufferRangeLimit { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::CallStackDepth	CallStackDepth { depth: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::CallThreadgroups	CallThreadgroups
-variant	metal2vulkan::pipeline::RuntimeFact::ConstantLanes	ConstantLanes { slot: SlotRef }
-variant	metal2vulkan::pipeline::RuntimeFact::ConstexprSampled	ConstexprSampled { slot: SlotRef, modes: [crate::metal::SamplerAddressMode; 3] }
-variant	metal2vulkan::pipeline::RuntimeFact::CrossClassReads	CrossClassReads { slot: SlotRef }
-variant	metal2vulkan::pipeline::RuntimeFact::CubicArgumentSampler	CubicArgumentSampler { stage: Stage }
-variant	metal2vulkan::pipeline::RuntimeFact::CubicSampler	CubicSampler { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::DepthClampRange	DepthClampRange
 variant	metal2vulkan::pipeline::RuntimeFact::DeviceAddresses	DeviceAddresses { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::DispatchGrid	DispatchGrid
 variant	metal2vulkan::pipeline::RuntimeFact::DroppedColor	DroppedColor { color: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::EmulatedSimdgroups	EmulatedSimdgroups
-variant	metal2vulkan::pipeline::RuntimeFact::ExecutionStatus	ExecutionStatus
 variant	metal2vulkan::pipeline::RuntimeFact::FlatGrid	FlatGrid
 variant	metal2vulkan::pipeline::RuntimeFact::FoldedGroups	FoldedGroups
 variant	metal2vulkan::pipeline::RuntimeFact::FramebufferFetch	FramebufferFetch { color: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::FunctionTableRange	FunctionTableRange { addressed: bool }
 variant	metal2vulkan::pipeline::RuntimeFact::GridTiles	GridTiles
-variant	metal2vulkan::pipeline::RuntimeFact::HeapCrossClassNeutral	HeapCrossClassNeutral { stage: Stage, class: ImageHandleClass, every_member: bool }
-variant	metal2vulkan::pipeline::RuntimeFact::HeapNumericType	HeapNumericType { class: ImageHandleClass }
-variant	metal2vulkan::pipeline::RuntimeFact::HeapRawSamples	HeapRawSamples { stage: Stage, sampler: Option<u32> }
-variant	metal2vulkan::pipeline::RuntimeFact::HeapResidency	HeapResidency { stage: Stage }
-variant	metal2vulkan::pipeline::RuntimeFact::HeapStorageReads	HeapStorageReads { stage: Stage, class: ImageHandleClass }
 variant	metal2vulkan::pipeline::RuntimeFact::ImageViewShape	ImageViewShape { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::ImageblockSize	ImageblockSize { cell_bytes: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::IndirectGroupCount	IndirectGroupCount
@@ -10246,22 +10128,14 @@ variant	metal2vulkan::pipeline::RuntimeFact::RobustStorageBuffers	RobustStorageB
 variant	metal2vulkan::pipeline::RuntimeFact::RotatedWeights	RotatedWeights
 variant	metal2vulkan::pipeline::RuntimeFact::RowLockstep	RowLockstep
 variant	metal2vulkan::pipeline::RuntimeFact::SampleCount	SampleCount
-variant	metal2vulkan::pipeline::RuntimeFact::SamplerCoordinates	SamplerCoordinates { slot: SlotRef }
-variant	metal2vulkan::pipeline::RuntimeFact::SamplerReduction	SamplerReduction { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::SimdgroupEmulation	SimdgroupEmulation { bytes_per_simdgroup: u32, arena: Option<u32> }
 variant	metal2vulkan::pipeline::RuntimeFact::SparseTexture	SparseTexture { slot: SlotRef, sparse_arm: bool, tile_map: bool }
-variant	metal2vulkan::pipeline::RuntimeFact::SparseTextureWrites	SparseTextureWrites { slot: SlotRef, atomic: bool }
-variant	metal2vulkan::pipeline::RuntimeFact::SrgbTexture	SrgbTexture { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::StageInRegion	StageInRegion
 variant	metal2vulkan::pipeline::RuntimeFact::StageInStride	StageInStride { layout: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::StencilBitDraws	StencilBitDraws
-variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureFormat	StorageTextureFormat { slot: SlotRef }
-variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureIntegerChannels	StorageTextureIntegerChannels { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureLevelViews	StorageTextureLevelViews { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureLevels	StorageTextureLevels { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureNumericType	StorageTextureNumericType { slot: SlotRef }
-variant	metal2vulkan::pipeline::RuntimeFact::TexelBufferParts	TexelBufferParts { slot: SlotRef }
-variant	metal2vulkan::pipeline::RuntimeFact::TexelBufferRange	TexelBufferRange { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::TextureSwizzle	TextureSwizzle { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::ThreadgroupMemoryLength	ThreadgroupMemoryLength { index: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::ThreadsPerThreadgroup	ThreadsPerThreadgroup
@@ -10287,15 +10161,9 @@ variant	metal2vulkan::pipeline::SlotInterface::Buffer	Buffer(BufferSlot)
 variant	metal2vulkan::pipeline::SlotInterface::Sampler	Sampler(SamplerSlot)
 variant	metal2vulkan::pipeline::SlotInterface::Texture	Texture(TextureSlot)
 variant	metal2vulkan::pipeline::SpecKey::AmplificationCount	AmplificationCount
-variant	metal2vulkan::pipeline::SpecKey::BicubicTexels	BicubicTexels(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::BorderTexels	BorderTexels(SlotRef)
-variant	metal2vulkan::pipeline::SpecKey::BoundSamplerWord	BoundSamplerWord(SlotRef)
-variant	metal2vulkan::pipeline::SpecKey::BoundTexelFormat	BoundTexelFormat(SlotRef)
-variant	metal2vulkan::pipeline::SpecKey::ConstantLanes	ConstantLanes(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::DeepThreadgroup	DeepThreadgroup
 variant	metal2vulkan::pipeline::SpecKey::FlatLocalSize	FlatLocalSize
-variant	metal2vulkan::pipeline::SpecKey::HeapNanFamilies	HeapNanFamilies(Stage)
-variant	metal2vulkan::pipeline::SpecKey::HeapRawTextures	HeapRawTextures(Stage)
 variant	metal2vulkan::pipeline::SpecKey::ImageblockHeight	ImageblockHeight
 variant	metal2vulkan::pipeline::SpecKey::ImageblockWidth	ImageblockWidth
 variant	metal2vulkan::pipeline::SpecKey::LocalSize	LocalSize(Axis)
@@ -10312,7 +10180,6 @@ variant	metal2vulkan::pipeline::SpecKey::RenderAreaWidth	RenderAreaWidth
 variant	metal2vulkan::pipeline::SpecKey::SampleCount	SampleCount
 variant	metal2vulkan::pipeline::SpecKey::SamplerAnisotropy	SamplerAnisotropy(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::SamplerMinLevel	SamplerMinLevel(SlotRef)
-variant	metal2vulkan::pipeline::SpecKey::SamplerState	SamplerState { slot: SlotRef, fields: u32 }
 variant	metal2vulkan::pipeline::SpecKey::SparseTexture	SparseTexture(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::TexelBufferWords	TexelBufferWords { stage: Stage, handles: bool }
 variant	metal2vulkan::pipeline::SpecKey::TextureSwizzle	TextureSwizzle(SlotRef)
@@ -10343,18 +10210,9 @@ variant	metal2vulkan::pipeline::Symbol::Component	Component(VaryingKey)
 variant	metal2vulkan::pipeline::Symbol::DescriptorSet	DescriptorSet(ResourceSlot)
 variant	metal2vulkan::pipeline::Symbol::Location	Location(VaryingKey)
 variant	metal2vulkan::pipeline::Symbol::SpecId	SpecId(SpecKey)
-variant	metal2vulkan::pipeline::SyntheticBinding::ArgumentTable	ArgumentTable
-variant	metal2vulkan::pipeline::SyntheticBinding::ConstantBlob	ConstantBlob
-variant	metal2vulkan::pipeline::SyntheticBinding::ControlPointIndices	ControlPointIndices
-variant	metal2vulkan::pipeline::SyntheticBinding::ExecutionStatus	ExecutionStatus
 variant	metal2vulkan::pipeline::SyntheticBinding::FunctionTableDirectory	FunctionTableDirectory
 variant	metal2vulkan::pipeline::SyntheticBinding::FunctionTableSnapshot	FunctionTableSnapshot
-variant	metal2vulkan::pipeline::SyntheticBinding::HandleTable	HandleTable
 variant	metal2vulkan::pipeline::SyntheticBinding::Imageblock	Imageblock
-variant	metal2vulkan::pipeline::SyntheticBinding::PatchIndices	PatchIndices
-variant	metal2vulkan::pipeline::SyntheticBinding::RootTable	RootTable
-variant	metal2vulkan::pipeline::SyntheticBinding::SamplerTable	SamplerTable
-variant	metal2vulkan::pipeline::SyntheticBinding::TessellationFactors	TessellationFactors
 variant	metal2vulkan::pipeline::SyntheticBinding::TileMemory	TileMemory
 variant	metal2vulkan::pipeline::VertexFetch::FixedFunction	FixedFunction
 variant	metal2vulkan::pipeline::VertexFetch::Pulled	Pulled { format: metal::VertexFormat, buffer_index: u32, offset: u32, step_function: metal::VertexStepFunction, step_rate: u32 }

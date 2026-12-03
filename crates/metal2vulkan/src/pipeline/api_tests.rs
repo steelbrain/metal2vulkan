@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::cache::{PipelineKey, VariantKey};
-use crate::pipeline::sym::{SlotClass, SlotRef, SpecKey, Stage};
+use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
 use crate::{metal, vk};
 
 fn slot(stage: Stage, class: SlotClass, index: u32) -> SlotRef {
@@ -21,8 +21,8 @@ fn slot(stage: Stage, class: SlotClass, index: u32) -> SlotRef {
 fn keys_and_inputs_start_empty() {
     assert!(VariantKey::new().is_empty());
     let mut v = VariantKey::new();
-    v.psb_slots
-        .insert(slot(Stage::Kernel, SlotClass::Buffer, 3));
+    v.swizzled_storage
+        .insert(slot(Stage::Kernel, SlotClass::Texture, 3));
     assert!(!v.is_empty());
     assert_eq!(LoweringInputs::new(), LoweringInputs::default());
     let key = PipelineKey::new([0xab; 32]);
@@ -42,111 +42,15 @@ fn stage_module_bytes_are_little_endian_words() {
         reconvergence: Reconvergence::Guaranteed,
         precision_notes: Vec::new(),
         strategies: StrategyCensus::default(),
-        constant_blob: None,
         rounded_colors: Vec::new(),
         own_pixel_textures: Vec::new(),
         private_bytes: 0,
-        specialized_notes: Vec::new(),
         stats: ModuleStats::default(),
     };
     assert_eq!(
         m.spirv_bytes(),
         [0x03, 0x02, 0x23, 0x07, 0x00, 0x05, 0x01, 0x00]
     );
-}
-
-/// A stage's notes under a specialization: every note no specialized entry names, and each
-/// specialized note one of whose clauses holds, a constant the key leaves out (or gives under
-/// another id) reading its default.
-#[test]
-fn a_stage_s_notes_under_a_specialization_are_its_held_clauses() {
-    use crate::cache::SpecializationKey;
-    let texture = slot(Stage::Kernel, SlotClass::Texture, 0);
-    let sampler = slot(Stage::Kernel, SlotClass::Sampler, 0);
-    let texel = SpecKey::BicubicTexels(texture);
-    let word = SpecKey::SamplerState {
-        slot: sampler,
-        fields: 3,
-    };
-    let constant = |id, key| SpecConstant {
-        id,
-        key,
-        size: 4,
-        default: 0,
-        unread_bits: 0,
-    };
-    let m = StageModule {
-        stage: vk::ShaderStage::COMPUTE,
-        entry_point: "main".into(),
-        spirv: Arc::from(Vec::new()),
-        specialization: SpecializationLayout {
-            constants: vec![constant(3, texel), constant(4, word)],
-        },
-        required_subgroup_size: None,
-        stage_flags: vk::PipelineShaderStageCreateFlags::empty(),
-        reconvergence: Reconvergence::Guaranteed,
-        precision_notes: vec![
-            PrecisionNote::GradFromBias,
-            PrecisionNote::PixelSamplerScaling,
-            PrecisionNote::SrgbTexelDecode,
-        ],
-        strategies: StrategyCensus::default(),
-        constant_blob: None,
-        rounded_colors: Vec::new(),
-        own_pixel_textures: Vec::new(),
-        private_bytes: 0,
-        specialized_notes: vec![
-            SpecializedNote {
-                note: PrecisionNote::PixelSamplerScaling,
-                when: vec![
-                    SpecClause {
-                        all: vec![SpecTest::differ(word, 1, 0)],
-                    },
-                    SpecClause {
-                        all: vec![SpecTest::equal(texel, 1, 1), SpecTest::equal(word, 2, 2)],
-                    },
-                ],
-            },
-            SpecializedNote {
-                note: PrecisionNote::SrgbTexelDecode,
-                when: vec![SpecClause {
-                    all: vec![SpecTest::equal(texel, 0x109, 0)],
-                }],
-            },
-        ],
-        stats: ModuleStats::default(),
-    };
-    let key = |values: &[(u32, u32)]| {
-        let mut k = SpecializationKey::new();
-        for &(id, v) in values {
-            k.entries.push(vk::SpecializationMapEntry {
-                constant_id: id,
-                offset: k.data.len() as u32,
-                size: 4,
-            });
-            k.data.extend(v.to_le_bytes());
-        }
-        k
-    };
-    use PrecisionNote::{GradFromBias as G, PixelSamplerScaling as P, SrgbTexelDecode as H};
-    for (values, want) in [
-        // Every default: the class 0 takes the sRGB note, the word 0 no scaling.
-        (vec![], vec![G, H]),
-        (vec![(3, 0x100)], vec![G]),
-        (vec![(3, 0x100), (4, 1)], vec![G, P]),
-        (vec![(3, 1), (4, 2)], vec![G, P]),
-        (vec![(3, 1), (4, 0)], vec![G]),
-        // A constant under another id leaves the stage's at its default.
-        (vec![(9, 0x100), (4, 0)], vec![G, H]),
-    ] {
-        let mut sorted = m.precision_notes.clone();
-        sorted.retain(|n| want.contains(n));
-        assert_eq!(
-            m.precision_notes_bound(&key(&values), &|_| None),
-            sorted,
-            "{values:?}"
-        );
-    }
 }
 
 /// One populated value of each serde-enabled pipeline and cache type.
@@ -192,10 +96,7 @@ mod serde_round_trips {
         storage_images.insert(slot(Stage::Kernel, SlotClass::Texture, 3), formatless);
         round_trip(&VariantKey {
             storage_images,
-            psb_slots: BTreeSet::from([buffer(1)]),
             emulated_simdgroups: true,
-            srgb_textures: BTreeSet::from([slot(Stage::Kernel, SlotClass::Texture, 4)]),
-            texel_buffer_parts: BTreeMap::from([(slot(Stage::Kernel, SlotClass::Texture, 11), 2)]),
             flat_grid: true,
             call_threadgroups: true,
             replay_bindings: true,
@@ -215,21 +116,9 @@ mod serde_round_trips {
             line_band: Some(crate::pipeline::BandPrimitive::Triangles),
             swizzled_storage: BTreeSet::from([slot(Stage::Kernel, SlotClass::Texture, 6)]),
             addressed_function_tables: true,
-            address_maps: BTreeMap::from([(
-                slot(Stage::Kernel, SlotClass::Texture, 7),
-                metal::sampler::AddressModeMap::IDENTITY.with(
-                    metal::SamplerAddressMode::Repeat,
-                    metal::SamplerAddressMode::ClampToEdge,
-                ),
-            )]),
-            cubic_samplers: BTreeMap::from([(slot(Stage::Fragment, SlotClass::Sampler, 0), 0x2d0)]),
             primitive_id_indices: Some(metal::IndexType::UInt16),
             quad_primitive_ids: true,
             private_list: true,
-            cross_class: BTreeMap::from([(
-                slot(Stage::Kernel, SlotClass::Texture, 8),
-                SampledType::Uint,
-            )]),
             anisotropic_samplers: BTreeSet::from([slot(Stage::Fragment, SlotClass::Sampler, 1)]),
             open_cl_lines: BTreeSet::from([slot(Stage::Kernel, SlotClass::Texture, 1)]),
             region_viewports: true,
@@ -262,7 +151,6 @@ mod serde_round_trips {
         round_trip(&LoweringInputs {
             vertex_fetch: Some(VertexFetchProjection { attributes }),
             storage_images: BTreeMap::new(),
-            psb_slots: BTreeSet::from([buffer(0), buffer(30)]),
             emulated_simdgroups: true,
             stage_input: Some({
                 let mut d = StageInputDescriptor::new();
@@ -285,12 +173,7 @@ mod serde_round_trips {
             multisampled: true,
             replay_bindings: true,
             merged_draws: true,
-            srgb_textures: BTreeSet::from([slot(Stage::Fragment, SlotClass::Texture, 7)]),
             srgb_storage: BTreeSet::from([slot(Stage::Kernel, SlotClass::Texture, 3)]),
-            texel_buffer_parts: BTreeMap::from([(
-                slot(Stage::Fragment, SlotClass::Texture, 11),
-                4,
-            )]),
             viewport_index_varying: true,
             max_call_stack_depth: Some(8),
             open_cl_mode: true,
@@ -379,19 +262,7 @@ mod serde_round_trips {
                 ],
             )]),
             threadgroup_size_matches_tile_size: true,
-            address_maps: BTreeMap::from([(
-                slot(Stage::Fragment, SlotClass::Texture, 9),
-                metal::sampler::AddressModeMap::IDENTITY.with(
-                    metal::SamplerAddressMode::MirrorRepeat,
-                    metal::SamplerAddressMode::ClampToEdge,
-                ),
-            )]),
-            cubic_samplers: BTreeMap::from([(slot(Stage::Fragment, SlotClass::Sampler, 2), 0x2d0)]),
             rotated_blends: BTreeSet::from([4, 6]),
-            cross_class: BTreeMap::from([(
-                slot(Stage::Fragment, SlotClass::Texture, 10),
-                SampledType::Float,
-            )]),
             texture_write_rounding: metal::TextureWriteRoundingMode::NearestEven,
             anisotropic_samplers: BTreeSet::from([slot(Stage::Fragment, SlotClass::Sampler, 3)]),
             open_cl_lines: BTreeSet::from([slot(Stage::Kernel, SlotClass::Texture, 2)]),
@@ -417,10 +288,8 @@ mod serde_round_trips {
                         count: 1,
                         stages: vk::ShaderStageFlags::FRAGMENT,
                         source: BindingSource::Buffer(buffer(0)),
-                        immutable_sampler: None,
                         flags: vk::DescriptorBindingFlags::empty(),
                         variables: 1,
-                        immutable_samplers: Vec::new(),
                     },
                     DescriptorBinding {
                         binding: 1,
@@ -429,12 +298,10 @@ mod serde_round_trips {
                         stages: vk::ShaderStageFlags::FRAGMENT,
                         source: BindingSource::Synthetic {
                             stage: Stage::Fragment,
-                            binding: SyntheticBinding::ExecutionStatus,
+                            binding: SyntheticBinding::FunctionTableDirectory,
                         },
-                        immutable_sampler: None,
                         flags: vk::DescriptorBindingFlags::empty(),
                         variables: 1,
-                        immutable_samplers: Vec::new(),
                     },
                 ],
                 flags: vk::DescriptorSetLayoutCreateFlags::empty(),
@@ -498,11 +365,6 @@ mod serde_round_trips {
             alpha_to_one: false,
             rasterizer_discard: false,
             dynamic_states: vec![vk::DynamicState::VIEWPORT],
-            input_attachments: vec![InputAttachmentUse {
-                color_index: 0,
-                input_attachment_index: 0,
-                format_class: SampledType::Float,
-            }],
             max_vertex_amplification_count: 2,
             declares_layer: true,
             tessellation: Some(TessellationState {
@@ -564,8 +426,6 @@ mod serde_round_trips {
                 index: 0,
                 alignment: 16,
             }],
-            needs_pointer_translation: true,
-            needs_handle_translation: false,
             push: Vec::new(),
             reaches_command_buffers: true,
             command_writes: CommandWrites {
@@ -596,12 +456,6 @@ mod serde_round_trips {
             }],
         });
         round_trip(&RuntimeDependency {
-            fact: RuntimeFact::StorageTextureFormat {
-                slot: slot(Stage::Kernel, SlotClass::Texture, 0),
-            },
-            mechanism: Mechanism::Variant,
-        });
-        round_trip(&RuntimeDependency {
             fact: RuntimeFact::StorageTextureNumericType {
                 slot: slot(Stage::Kernel, SlotClass::Texture, 0),
             },
@@ -610,10 +464,7 @@ mod serde_round_trips {
         round_trip(&SpecializationLayout {
             constants: vec![SpecConstant {
                 id: 0,
-                key: SpecKey::SamplerState {
-                    slot: slot(Stage::Fragment, SlotClass::Sampler, 1),
-                    fields: crate::metal::sampler::SamplerWord::PIXEL_COORDINATES,
-                },
+                key: SpecKey::NearestPixelSampler(slot(Stage::Fragment, SlotClass::Sampler, 1)),
                 size: 4,
                 default: 0,
                 unread_bits: 0,
@@ -646,10 +497,9 @@ mod serde_round_trips {
             StorageImageClass::Identity,
         ))
         .expect("serializes");
-        let once = format!(r#"{{"storage_images":[[{pair},{choice}]],"psb_slots":[]}}"#);
+        let once = format!(r#"{{"storage_images":[[{pair},{choice}]]}}"#);
         assert!(serde_json::from_str::<VariantKey>(&once).is_ok());
-        let twice =
-            format!(r#"{{"storage_images":[[{pair},{choice}],[{pair},{choice}]],"psb_slots":[]}}"#);
+        let twice = format!(r#"{{"storage_images":[[{pair},{choice}],[{pair},{choice}]]}}"#);
         let err = serde_json::from_str::<VariantKey>(&twice).unwrap_err();
         assert!(err.to_string().contains("duplicate map key"), "{err}");
     }

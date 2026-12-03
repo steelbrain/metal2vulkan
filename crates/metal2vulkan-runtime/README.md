@@ -2380,9 +2380,8 @@ made, with no lock, and never rewritten for layouts.
 - A texture buffer held as words is read (through a sampler too, and where the function observes
   its residency), written and asked its width through the words. Its other accesses have no own
   view to take: the translator refuses, on a device that holds some format as words, a function
-  that reads or writes a texture buffer in another numeric class than its texture's
-  (`LoweringInputs::cross_class`, which the runtime never sets), reads an sRGB texture buffer's
-  codes or writes fewer than four lanes; MSL reaches none of them.
+  that reads an sRGB texture buffer's codes or writes fewer than four lanes; MSL reaches
+  neither.
 - `replace_region` and `get_bytes` of a texture without named bytes go through the staging region:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A blit copy between textures of a compressed region of whole blocks that ends inside one
@@ -4449,10 +4448,15 @@ cache is answered compile-required on both.
     imageblocks from the Apple4 family, and both its guests, x86-64 and arm64, answer no Apple
     family;
   - a value from the encoder that the function reads and the identity domains do not source ("an
-    encoder value the function reads as F", `F` the `PushField`: a texture buffer's bind offset,
-    `SlotBindOffset`; the draw's `InstanceCount` or `BaseVertexInstance`; a stage-in stride,
-    `StageInStride`; and the others the translator pushes beside the identity fields): no test
-    yet;
+    encoder value the function reads as F", `F` the `PushField`): a descriptor-form slot's residual
+    bind offset on a device whose kernels do not bind their buffers, `SlotBindOffset`; a bound
+    instance acceleration structure's `InstanceCount`; the draw's `BaseVertexInstance`; a
+    stage-in stride, `StageInStride`; a fragment function's depth clamp range, `DepthClampRange`;
+    a vertex amplification's `AmplificationId`, `AmplificationLayerOffset` and
+    `AmplificationViewportOffset`; the primitive ID's `VerticesPerPrimitive`,
+    `CaptureIndexAddress` and `CaptureLayout`; a merged draw replay's `MergedDrawAddress`; a
+    device-replay dispatch's `ReplayRegionAddress`; and the others the translator pushes beside
+    the identity fields: no test yet;
   - a buffer argument not reached through its device address ("a buffer argument not reached
     through its device address"): no test yet;
   - a texture argument of a type the identity arrays hold no element of, or whose bound texture's
@@ -4473,7 +4477,10 @@ cache is answered compile-required on both.
     the word of the sampler's resource ID (docs/API.md, Accepted differences): the translator test
     `under_the_identity_domains_a_runtime_samplers_query_reads_its_pushed_word`;
   - other state of a bound texture or sampler beyond its resource ID ("state of a bound texture
-    or sampler beyond its resource ID (F)", `F` the `RuntimeFact`): no test yet;
+    or sampler beyond its resource ID (F)", `F` the `RuntimeFact`): a sparse texture's residency,
+    `SparseTexture`; a cube's view shape, `ImageViewShape`; a storage texture's numeric type that
+    nothing in the function states, `StorageTextureNumericType`; and a texture's swizzle,
+    `TextureSwizzle`: no test yet;
   - the residency of a sparse operation on a texture that is not sparse (the `sparse_color` of
     `sparse_sample`, `sparse_gather` or `sparse_read`): the golden table holds the refusal
     (`engine/a2_sparse_status`);
@@ -4491,8 +4498,8 @@ cache is answered compile-required on both.
     `a_bicubic_kernel_reads_each_slots_format_treatment_from_its_pushed_field` asserts the text;
   - a bicubic sample of an extended-range texture through `address::repeat` with a constant texel
     offset: the golden table holds the refusal (`engine/xr_bicubic`'s `xrb_repeat_offset`);
-  - an argument buffer's texture of a type the identity arrays hold no element of (a texture
-    buffer's parts, a cube read as an array, level views, a two-plane, extended-range, RGBX or
+  - an argument buffer's texture of a type the identity arrays hold no element of (a cube read as
+    an array, level views, a two-plane, extended-range, RGBX or
     `ulong` form, or a storage texture with a format), one read through another numeric type than its
     own or as the raw texels of an extended-range member, a read of one that decodes an
     extended-range member, and a handle that reads its table entry beyond its element: no test
@@ -4501,9 +4508,9 @@ cache is answered compile-required on both.
     or a sampler argument: the golden table holds the refusal (`engine/kernel_read_through`'s
     `rt_heap_zero`, `rt_heap_ow` and `rt_heap_arg`);
   - a sequentially consistent fence (`atomic_thread_fence` of `memory_order_seq_cst` beyond the
-    thread, or a `seq_cst` barrier whose memory scope is the device), which the translator
-    orders through a word the identity domains do not reach ("a sequentially consistent
-    fence"): the translator test
+    thread, or a `seq_cst` barrier whose memory scope is the device), which Vulkan has no order
+    for (its memory model reads `SequentiallyConsistent` as acquire-release) ("a sequentially
+    consistent fence"): the translator test
     `a_seq_cst_fence_is_refused_naming_its_form_under_the_identity_domains` asserts the text.
 
   The states-only plays of the 26 kept replay streams on lavapipe, each making every pipeline state

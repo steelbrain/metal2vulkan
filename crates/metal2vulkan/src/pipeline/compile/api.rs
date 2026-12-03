@@ -1572,10 +1572,7 @@ fn stage_module(c: &CompiledFunction, linked: &Linked, i: usize) -> Result<Stage
         reconvergence: a.reconvergence,
         precision_notes,
         strategies: a.strategies.clone(),
-        // Each stage binds its own blob at its `Synthetic(ConstantBlob)` slot.
-        constant_blob: a.blob.clone(),
         rounded_colors,
-        specialized_notes: a.specialized.clone(),
         own_pixel_textures: a.interface.own_pixel_textures.clone(),
         private_bytes: a.interface.private_bytes,
         // Link resolves the module's symbols and adds no instruction, so the function's own
@@ -1709,9 +1706,6 @@ fn note_sample_position(
             m.precision_notes.push(PrecisionNote::MultisamplePosition);
             m.precision_notes.sort_unstable();
         }
-        // Unconditional on the stage: no specialization removes it.
-        m.specialized_notes
-            .retain(|s| s.note != PrecisionNote::MultisamplePosition);
     }
 }
 

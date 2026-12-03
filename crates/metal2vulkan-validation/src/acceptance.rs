@@ -36,7 +36,7 @@ use crate::worker::compile::{
 use crate::worker::{Measured, WorkerFailure};
 use metal2vulkan::device::Independence;
 use metal2vulkan::device::Requirements;
-use metal2vulkan::device::{Device, DeviceDescription, DevicePolicy, DeviceProfile, EnableSet};
+use metal2vulkan::device::{Device, DeviceDescription, DeviceProfile, EnableSet};
 use metal2vulkan::error::{DescriptorError, Error, RuntimeInput};
 use metal2vulkan::library::{FunctionConstantValues, Library};
 use metal2vulkan::pipeline::Stage;
@@ -1002,9 +1002,9 @@ pub fn read_at(
     read
 }
 
-/// The profile of an opened description ([`opened_description`]) under the default policy.
+/// The profile of an opened description ([`opened_description`]).
 pub fn derived_profile(description: DeviceDescription) -> Result<DeviceProfile, String> {
-    Device::from_queries(description, DevicePolicy::default())
+    Device::from_queries(description)
         .map(|device| device.profile().clone())
         .map_err(|error| format!("derive the opened device's profile: {error}"))
 }
@@ -1103,11 +1103,8 @@ mod tests {
         let Some(bitcode) = fixture("kernel_stage_in.ll") else {
             return;
         };
-        let device = Device::from_queries(
-            crate::engine::load_description("moltenvk-m3").unwrap(),
-            DevicePolicy::RESIDENT_TABLES,
-        )
-        .unwrap();
+        let device =
+            Device::from_queries(crate::engine::load_description("moltenvk-m3").unwrap()).unwrap();
         let undefined = FunctionConstantValues::defaults();
         let implied = stage_inputs::implied_descriptor(&bitcode, "stage_in_fetch", &undefined)
             .unwrap()
@@ -1466,7 +1463,7 @@ mod tests {
             ] {
                 description.features.remove(&feature);
             }
-            Device::from_queries(description, DevicePolicy::default()).unwrap()
+            Device::from_queries(description).unwrap()
         };
         let compile_on =
             |device: &Device, entry| compile_row(&bitcode, entry, RowStage::Vertex, device, None);
@@ -1672,8 +1669,7 @@ mod tests {
     /// stage.
     #[test]
     fn a_worker_boundary_failure_is_a_stopped_row() {
-        let device =
-            WorkerDevice::new(description("runtime-floor"), DevicePolicy::default()).unwrap();
+        let device = WorkerDevice::new(description("runtime-floor")).unwrap();
         let worker = CompileWorker::program("/nonexistent/compile-worker");
         for stage in [RowStage::Kernel, RowStage::Vertex, RowStage::Fragment] {
             let (row, measured) = compile_row_in_worker(

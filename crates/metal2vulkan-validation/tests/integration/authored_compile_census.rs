@@ -277,7 +277,6 @@ fn the_census_refuses_command_buffer_cases_by_their_requirements() {
     };
     let lavapipe = metal2vulkan_validation::worker::compile::WorkerDevice::new(
         metal2vulkan_validation::engine::load_description("lavapipe").unwrap(),
-        metal2vulkan::device::DevicePolicy::RESIDENT_TABLES,
     )
     .unwrap();
     let (scratch, case) =
@@ -297,13 +296,13 @@ fn the_census_refuses_command_buffer_cases_by_their_requirements() {
     assert_eq!(cells[0].artifact, None, "{cells:?}");
 }
 
-/// An object or mesh case, which no candidate draws (`mesh_render_pipeline`), still compiles its
-/// mesh render pipeline in the census: a run's preparation refuses the committed public mesh and
-/// object cases by that requirement alone, the census's prepares them, and each one's pipeline,
-/// its partners' stages with it, compiles in the worker as its one compile. Under the resident-table
-/// domains: the identity domains refuse every stage but kernel, vertex and fragment.
+/// An object or mesh case, which no candidate draws (`mesh_render_pipeline`), is still attempted
+/// in the census: a run's preparation refuses the committed public mesh and object cases by that
+/// requirement alone, the census's prepares them, and each one's pipeline, its partners' stages
+/// with it, is the worker's one compile, refused, typed: the one form compiles no stage but
+/// kernel, vertex and fragment.
 #[test]
-fn the_census_compiles_the_mesh_pipelines_no_candidate_draws() {
+fn the_census_refuses_the_mesh_pipelines_no_candidate_draws() {
     use metal2vulkan_validation::authored_compile::compile_case;
     use metal2vulkan_validation::candidate::engine::{case_compile, prepare_case, prepare_compile};
     use metal2vulkan_validation::check::admission::{
@@ -321,7 +320,6 @@ fn the_census_compiles_the_mesh_pipelines_no_candidate_draws() {
     };
     let lavapipe = metal2vulkan_validation::worker::compile::WorkerDevice::new(
         metal2vulkan_validation::engine::load_description("lavapipe").unwrap(),
-        metal2vulkan::device::DevicePolicy::RESIDENT_TABLES,
     )
     .unwrap();
     let device = DeviceType::Cpu;
@@ -349,9 +347,12 @@ fn the_census_compiles_the_mesh_pipelines_no_candidate_draws() {
         case_compile(&prepared).unwrap();
         let cells = compile_case(scratch.path(), &worker, &case, &[&lavapipe]);
         assert_eq!(cells.len(), 1, "{name}");
+        // The one form compiles no object or mesh stage: the pipeline is refused, typed.
         assert_eq!(
             cells[0].outcome,
-            Ok(CellOutcome::Compiled),
+            Ok(CellOutcome::Refused(
+                "not_supported{unsupported:not_implemented IdentityDomains}".into()
+            )),
             "{name}: {cells:?}"
         );
         assert_eq!(cells[0].compiles, 1, "{name}");
@@ -375,7 +376,6 @@ fn the_census_compiles_a_texture_buffer_an_argument_buffer_holds() {
     };
     let lavapipe = metal2vulkan_validation::worker::compile::WorkerDevice::new(
         metal2vulkan_validation::engine::load_description("lavapipe").unwrap(),
-        metal2vulkan::device::DevicePolicy::default(),
     )
     .unwrap();
     let holding = CorpusStore::new(metal2vulkan_validation::source::corpus_root())

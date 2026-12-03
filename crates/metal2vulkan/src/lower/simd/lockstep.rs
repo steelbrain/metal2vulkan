@@ -1,12 +1,11 @@
 //! Lockstep made explicit (device memory too): barriers that order the threadgroup-memory and
 //! device-memory accesses a kernel leaves to the lockstep of Apple's simdgroups.
 //!
-//! **Where it runs.** Under the resident-table domains, which nothing in the tree builds outside
-//! tests. Under the identity domains (`lower::access::identity`, the runtime's) no kernel
-//! is ordered ([`OrderKey::of`]'s key orders nothing): documented Metal orders the threads of a
-//! simdgroup only through barriers and atomics, and calls their conflicting accesses between
-//! barriers a data race (docs/API.md, accepted differences). The pairs are still found there, and
-//! a kernel holding one records `PrecisionNote::SimdgroupAccessOrder` (`Lockstep::unordered`).
+//! **Where it runs.** Nowhere: no kernel is ordered ([`OrderKey::of`]'s key orders nothing):
+//! documented Metal orders the threads of a simdgroup only through barriers and atomics, and calls
+//! their conflicting accesses between barriers a data race (docs/API.md, accepted differences).
+//! The pairs are still found, and a kernel holding one records
+//! `PrecisionNote::SimdgroupAccessOrder` (`Lockstep::unordered`).
 //!
 //! **What Metal guarantees.** The Metal Shading Language specification (4.1, §4.4.1, §5.2.3.6,
 //! §6.10) defines a simdgroup as threads that execute concurrently, and orders threadgroup
@@ -87,8 +86,8 @@
 //! finds that value whichever thread's store landed last), nor a plain store and itself in a later
 //! iteration at an address each thread keeps through the loops holding it, in a block every thread
 //! of the simdgroup runs as often (in every order the last store to a location is one thread's
-//! last there, as under lockstep; a read between is a pair of its own), nor two accesses one thread of a
-//! simdgroup at most runs: both run only where one value that differs between any two threads
+//! last there, as under lockstep; a read between is a pair of its own), nor two accesses one thread
+//! of a simdgroup at most runs: both run only where one value that differs between any two threads
 //! of the simdgroup, as an index above may, equals one value they share (`if (tid == 0)`), both
 //! computed outside every loop holding the pair. Any other pair may conflict, which is the sound
 //! side: the cost of a false conflict is a barrier. Pairs on a path through a loop's back edge are
@@ -148,8 +147,8 @@
 //! device or threadgroup memory, and every barrier it inserts carries `mem_device` beside
 //! `mem_threadgroup` where the threadgroup pass needed one too, so one barrier serves both. Two
 //! bindings of one buffer, or a binding and a pointer loaded from buffer memory into it, are taken
-//! as distinct objects: a pair that meets only through such an overlap is not ordered. `constant` memory is never written; texture memory (`mem_texture`) is
-//! not ordered.
+//! as distinct objects: a pair that meets only through such an overlap is not ordered. `constant`
+//! memory is never written; texture memory (`mem_texture`) is not ordered.
 //!
 //! **Residue.** Lockstep also fixes which thread's store wins when threads of one simdgroup
 //! store to one location in one instruction, and the order in which a simdgroup runs the arms of
@@ -176,11 +175,9 @@ use crate::air::ir::{
 };
 use crate::air::{Entry, Lockstep};
 use crate::budget::{tree_bytes, Meter};
-use crate::device::subgroup::{tier, OpBits, SimdClass, Tier};
 use crate::device::DeviceProfile;
 use crate::error::{Error, InternalError, InternalKind};
 use crate::graph::{LoopForest, PostDomTree};
-use crate::pipeline::sym::Stage;
 
 use super::uniform::{Among, Uniformity};
 use facts::{Access, Accesses, Addr, AddrFacts, Row, Space, Spread, LANE_STEPS_PER_UNIT};
@@ -647,27 +644,12 @@ impl OrderKey {
         self.unordered
     }
 
-    /// The key of a device of profile `p`. Under the identity domains (`lower::access::identity`)
-    /// the key orders nothing: [`order`] finds the kernel's pairs and inserts no barrier.
-    pub fn of(p: &DeviceProfile) -> OrderKey {
-        if crate::lower::access::identity(p) {
-            return OrderKey {
-                tangle: false,
-                unordered: true,
-            };
-        }
-        // A subgroup barrier where the simdgroup's threads diverge orders the threads that run it
-        // together (the tangle) where the entry reconverges maximally on 32-lane subgroups, so no
-        // place needs the `Emulated` tier there.
-        let model = &p.fields().subgroup;
-        let tangle = model.maximal_reconvergence
-            && matches!(
-                tier(&SimdClass::CrossLane(OpBits::BASIC), Stage::Kernel, model),
-                Ok(Tier::Direct | Tier::Cluster32)
-            );
+    /// The key of every device: the identity domains order no pair, so [`order`] finds the
+    /// kernel's pairs and inserts no barrier.
+    pub fn of(_: &DeviceProfile) -> OrderKey {
         OrderKey {
-            tangle,
-            unordered: false,
+            tangle: false,
+            unordered: true,
         }
     }
 }

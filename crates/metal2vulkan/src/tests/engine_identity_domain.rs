@@ -11,15 +11,14 @@
 //! - under the identity domains, in both forms, a run-time -4 at bind offset 16 reads word 3 (byte
 //!   12), and at bind offset 0, before the buffer's start, reads zero; a constant -4 at bind
 //!   offset 16 reads word 3;
-//! - on the resident-table domains the same kernels at bind offset 16 read word 3, as `docs/API.md`
-//!   says a storage view of a whole window does (from the buffer's start).
+//! - on lavapipe, whose kernels bind their buffers as storage views of the whole buffer at a
+//!   pushed bind offset, the same kernels at bind offset 16 read word 3.
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 
 use super::engine_word_phases::{bounds_word, identity_profiles, slot_word};
-use crate::device::DevicePolicy;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{compile_kept, profile, AssembleError};
@@ -142,10 +141,11 @@ fn identity_run(bc: &[u8], entry: &str, bind: u64, k: i32) -> u32 {
     u32::from_le_bytes(got.buffers[1][..4].try_into().expect("a word"))
 }
 
-/// What kernel `entry` stores on the resident-table domains on lavapipe, `data` bound at `bind`
-/// through a descriptor of the whole buffer, `k` the `int` it reads.
-fn default_run(bc: &[u8], entry: &str, bind: u64, k: i32) -> u32 {
-    let p = profile("lavapipe", DevicePolicy::RESIDENT_TABLES).unwrap_or_else(|e| panic!("{e}"));
+/// What kernel `entry` stores on lavapipe, whose kernels bind their buffers
+/// (`DeviceProfile::binds_kernel_buffers`), `data` bound at `bind` through a storage view of the
+/// whole buffer, `k` the `int` it reads.
+fn bound_run(bc: &[u8], entry: &str, bind: u64, k: i32) -> u32 {
+    let p = profile("lavapipe").unwrap_or_else(|e| panic!("{e}"));
     let (_, plan, module) = compile_kept(bc, entry, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));
     let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
     for f in &plan.push.fields {
@@ -159,6 +159,7 @@ fn default_run(bc: &[u8], entry: &str, bind: u64, k: i32) -> u32 {
                 let residual = if s.index == 0 { bind as u32 } else { 0 };
                 push[o..o + 4].copy_from_slice(&residual.to_le_bytes());
             }
+            field if super::identity_harness::fills(field) => {}
             _ => panic!("{entry}: unexpected push field {f:?}"),
         }
     }
@@ -179,6 +180,9 @@ fn default_run(bc: &[u8], entry: &str, bind: u64, k: i32) -> u32 {
         push,
         spec: spec(),
     };
+    let binds = [(0, bind as u32)];
+    let res = super::identity_harness::bind_plan_at(&plan, res, &BTreeMap::new(), &binds);
+    let res = super::identity_harness::with_zero(&plan, res);
     let got = run(&module, &Config::default(), res).unwrap_or_else(|e| panic!("{entry}: {e}"));
     u32::from_le_bytes(got.buffers[1][..4].try_into().expect("a word"))
 }
@@ -208,7 +212,7 @@ fn an_access_before_the_bind_offset_reads_the_buffer_under_the_identity_domains(
 }
 
 #[test]
-fn an_access_before_the_bind_offset_reads_the_buffer_on_the_default_domains() {
+fn an_access_before_the_bind_offset_reads_the_buffer_through_a_bound_view() {
     let Some(bc) = assemble() else {
         return;
     };
@@ -218,6 +222,6 @@ fn an_access_before_the_bind_offset_reads_the_buffer_on_the_default_domains() {
         ("run_bytes", -4),
         ("const_bytes", 0),
     ] {
-        assert_eq!(default_run(&bc, entry, 16, k), word(3), "{entry}");
+        assert_eq!(bound_run(&bc, entry, 16, k), word(3), "{entry}");
     }
 }

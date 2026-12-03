@@ -17,16 +17,18 @@
 //!   read as `float` -- is noted where the render pipeline links, on its vertex stage
 //!   (`PrecisionNote::DeviceVertexConversion`, `PrecisionNote::DeviceNanEncoding`), so no note
 //!   keys a translation (`a_pipeline_notes_what_the_device_converts_from_one_translation`).
-//! - **one module per pulled format.** Outside the identity domains every attribute is decoded in
-//!   the shader, and each decode is its own code: the 45-format sweep is 45 modules. Under them a
-//!   format the fixed-function path cannot fetch is refused: of the 45, `FloatRGB9E5`, on every
-//!   device (`metal::vertex::attribute_fetch`).
-//! - **the step function: nothing, where the device fetches it.** Under the identity domains
-//!   Metal's constant step is a Vulkan vertex-rate binding of stride 0
-//!   (`metal::vertex::attribute_fetch`, `link::vertex::binding_stride`), which is
-//!   `VertexAttribute` and `VertexBinding` state and names no instruction, so a constant-step sweep
-//!   of the integer formats costs exactly what the per-vertex sweep costs. Outside them every
-//!   format is pulled instead and the sweep is one module a creation: 45 of 45 on `moltenvk-m3`.
+//! - **one module per pulled format.** Where a pipeline pulls every attribute (the de-indexed and
+//!   private list forms and a pipeline made for indirect command buffers,
+//!   `pipeline::link::vertex::vertex_fetch_projection_for`) each attribute is decoded in the
+//!   shader, and each decode is its own code: the 44 formats fixed function fetches are 44
+//!   modules. In either form a format the fixed-function path cannot fetch is refused: of the 45,
+//!   `FloatRGB9E5`, on every device (`metal::vertex::attribute_fetch`).
+//! - **the step function: nothing, where the device fetches it.** Metal's constant step is a Vulkan
+//!   vertex-rate binding of stride 0 (`metal::vertex::attribute_fetch`,
+//!   `link::vertex::binding_stride`), which is `VertexAttribute` and `VertexBinding` state and
+//!   names no instruction, so a constant-step sweep of the integer formats costs exactly what the
+//!   per-vertex sweep costs. The portability subset's stride rule refuses that binding
+//!   (`Feature::VertexInputLayout`) on `moltenvk-m3`.
 //!
 //! Counts, not times: a count is the same on a loaded host as on a quiet one. No GPU is used, and
 //! `llvm-as` assembles the fixture, so a missing tool skips visibly.
@@ -35,7 +37,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::budget::SPIRV_WORDS;
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::error::{Error, Feature};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::metal::{VertexFormat, VertexStepFunction};
@@ -44,7 +46,7 @@ use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::descriptor::{
     VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
-use crate::pipeline::link::vertex::vertex_fetch_projection;
+use crate::pipeline::link::vertex::vertex_fetch_projection_for;
 use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetch, VertexFetchProjection};
 use crate::pipeline::stage_io::IoNumeric;
 use crate::pipeline::testing::{engine_dir, llvm_assemble, meter, profile, AssembleError};
@@ -76,12 +78,7 @@ fn fixture() -> Option<Vec<u8>> {
 }
 
 fn prof() -> DeviceProfile {
-    profile(PROFILE, DevicePolicy::RESIDENT_TABLES).expect("committed profile")
-}
-
-/// The venue's profile under the identity domains, the runtime's.
-fn identity() -> DeviceProfile {
-    profile(PROFILE, DevicePolicy::default()).expect("committed profile")
+    profile(PROFILE).expect("committed profile")
 }
 
 /// Every format of the SDK table a float-class attribute can read, as `cases::vertex_formats`
@@ -136,8 +133,26 @@ fn try_projection(
     stride: u32,
     step: VertexStepFunction,
 ) -> Result<VertexFetchProjection, Error> {
+    try_projection_for(p, format, at, stride, step, false)
+}
+
+/// [`try_projection`] under a form that pulls every attribute where `pull_every`
+/// (`vertex_fetch_projection_for`).
+fn try_projection_for(
+    p: &DeviceProfile,
+    format: VertexFormat,
+    at: usize,
+    stride: u32,
+    step: VertexStepFunction,
+    pull_every: bool,
+) -> Result<VertexFetchProjection, Error> {
     let attributes = BTreeMap::from([(0, IoNumeric::Float)]);
-    vertex_fetch_projection(Some(&desc(format, at, stride, step)), &attributes, p)
+    vertex_fetch_projection_for(
+        Some(&desc(format, at, stride, step)),
+        &attributes,
+        p,
+        pull_every,
+    )
 }
 
 /// The projection of attribute 0 for `format` at slot `at` under `step`.
@@ -189,7 +204,15 @@ struct Counted {
     refused: Vec<&'static str>,
 }
 
-fn count(bc: &[u8], p: &DeviceProfile, entry: &str, step: VertexStepFunction) -> Counted {
+/// The counts of the sweep of [`float_readable`] read by `entry` under `step`, every attribute
+/// pulled where `pull_every`.
+fn count(
+    bc: &[u8],
+    p: &DeviceProfile,
+    entry: &str,
+    step: VertexStepFunction,
+    pull_every: bool,
+) -> Counted {
     let formats = float_readable();
     let stride = SLOT * formats.len() as u32;
     let mut projections = BTreeSet::new();
@@ -197,7 +220,7 @@ fn count(bc: &[u8], p: &DeviceProfile, entry: &str, step: VertexStepFunction) ->
     let mut pulled = Vec::new();
     let mut refused = Vec::new();
     for (at, &format) in formats.iter().enumerate() {
-        let proj = match try_projection(p, format, at, stride, step) {
+        let proj = match try_projection_for(p, format, at, stride, step, pull_every) {
             Ok(proj) => proj,
             Err(Error::Unsupported(u)) if u.feature == Feature::Format => {
                 refused.push(format.name());
@@ -220,19 +243,26 @@ fn count(bc: &[u8], p: &DeviceProfile, entry: &str, step: VertexStepFunction) ->
     }
 }
 
-/// `vertex-format-float4`'s own sweep under the identity domains: the device fetches 44 of the 45
-/// formats in fixed function, which share **one** module of one translation, and `FloatRGB9E5`,
-/// which no fixed-function input fetches, is refused, as on every device. Outside them every
-/// format is pulled: one module a creation.
+/// `vertex-format-float4`'s own sweep: the device fetches 44 of the 45 formats in fixed function,
+/// which share **one** module of one translation, and `FloatRGB9E5`, which no fixed-function input
+/// fetches, is refused, as on every device. Where every attribute is pulled every format fixed
+/// function takes is decoded in the shader, one module a creation, and `FloatRGB9E5` is refused
+/// there too: such a form pulls only what fixed function takes.
 #[test]
 fn a_float_read_compiles_one_module_for_the_fetched_formats() {
     let Some(bc) = fixture() else { return };
-    let got = count(&bc, &identity(), TO_FLOAT4, VertexStepFunction::PerVertex);
+    let got = count(
+        &bc,
+        &prof(),
+        TO_FLOAT4,
+        VertexStepFunction::PerVertex,
+        false,
+    );
     assert_eq!(got.creations, 45, "the swept formats");
     assert_eq!(
         (got.pulled.len(), got.refused),
         (0, vec!["MTLVertexFormatFloatRGB9E5"]),
-        "the formats of the sweep pulled and refused on {PROFILE} under the identity domains"
+        "the formats of the sweep pulled and refused on {PROFILE}"
     );
     assert_eq!(
         (got.projections, got.modules),
@@ -240,20 +270,20 @@ fn a_float_read_compiles_one_module_for_the_fetched_formats() {
         "projections and modules of {} creations",
         got.creations
     );
-    let got = count(&bc, &prof(), TO_FLOAT4, VertexStepFunction::PerVertex);
+    let got = count(&bc, &prof(), TO_FLOAT4, VertexStepFunction::PerVertex, true);
     assert_eq!(
-        (got.pulled.len(), got.projections, got.modules),
-        (45, 45, 45),
-        "pulled formats, projections and modules outside the identity domains"
+        (got.pulled.len(), got.projections, got.modules, got.refused),
+        (44, 44, 44, vec!["MTLVertexFormatFloatRGB9E5"]),
+        "pulled formats, projections, modules and refusals where every attribute is pulled"
     );
 }
 
-/// The same sweep read as a `half4`: one module of one translation too, and one a creation
-/// outside the identity domains.
+/// The same sweep read as a `half4`: one module of one translation too, and one a creation of the
+/// 44 fetched formats where every attribute is pulled.
 #[test]
 fn a_half_read_compiles_one_module_for_the_fetched_formats() {
     let Some(bc) = fixture() else { return };
-    let got = count(&bc, &identity(), TO_HALF4, VertexStepFunction::PerVertex);
+    let got = count(&bc, &prof(), TO_HALF4, VertexStepFunction::PerVertex, false);
     assert_eq!(got.creations, 45, "the swept formats");
     assert_eq!(
         (got.refused.len(), got.projections, got.modules),
@@ -261,18 +291,18 @@ fn a_half_read_compiles_one_module_for_the_fetched_formats() {
         "refusals, projections and modules of {} creations",
         got.creations
     );
-    let got = count(&bc, &prof(), TO_HALF4, VertexStepFunction::PerVertex);
+    let got = count(&bc, &prof(), TO_HALF4, VertexStepFunction::PerVertex, true);
     assert_eq!(
-        (got.projections, got.modules),
-        (45, 45),
-        "projections and modules outside the identity domains"
+        (got.refused.len(), got.projections, got.modules),
+        (1, 44, 44),
+        "refusals, projections and modules where every attribute is pulled"
     );
 }
 
 /// A render pipeline notes what the device's fixed-function vertex input converts, from its own
 /// vertex descriptor, on its vertex stage, while one translation of the function serves every
-/// format the device fetches (under the identity domains, where the sweep's attributes are fixed
-/// function and a format the device does not fetch is refused). Over `vertex-format-float4`'s and
+/// format the device fetches (the sweep's attributes are fixed function, and a format the device
+/// does not fetch is refused). Over `vertex-format-float4`'s and
 /// `-half4`'s sweeps, a normalized
 /// format's pipeline records `PrecisionNote::DeviceVertexConversion` whatever width the function
 /// reads it at, on `moltenvk-m3`, lavapipe and RADV alike. A narrow float's records
@@ -295,11 +325,8 @@ fn a_pipeline_notes_what_the_device_converts_from_one_translation() {
     let formats = float_readable();
     let stride = SLOT * formats.len() as u32;
     for stem in [PROFILE, "lavapipe", "amd-780m-radv"] {
-        let dev = Device::from_queries(
-            description(stem).expect("committed description"),
-            DevicePolicy::default(),
-        )
-        .expect("device");
+        let dev = Device::from_queries(description(stem).expect("committed description"))
+            .expect("device");
         for entry in [TO_FLOAT4, TO_HALF4] {
             let function = FunctionDescriptor::new(library.function(entry).expect("entry"));
             let mut keys = BTreeSet::new();
@@ -371,16 +398,14 @@ fn a_pipeline_notes_what_the_device_converts_from_one_translation() {
 }
 
 /// `integer-vertex-attributes`' own sweep on its venue: sixteen unnormalized 8- and 16-bit integer
-/// formats, two entry points and two step functions. Outside the identity domains each of the 64
-/// creations decodes its own format in the shader: 64 modules. Under them all sixteen formats of a
-/// per-vertex creation share one module an entry, and the constant step's binding, of stride 0,
-/// is refused by the portability subset's stride rule. On a native driver the whole sweep is two
-/// modules
+/// formats, two entry points and two step functions. All sixteen formats of a per-vertex creation
+/// share one module an entry, and the constant step's binding, of stride 0, is refused by the
+/// portability subset's stride rule. On a native driver the whole sweep is two modules
 /// (`the_integer_attribute_sweep_compiles_two_modules_where_the_constant_step_is_fixed_function`).
 #[test]
-fn the_integer_attribute_sweep_compiles_one_module_a_creation_outside_the_identity_domains() {
+fn the_integer_attribute_sweep_compiles_one_module_an_entry_on_a_portability_device() {
     let Some(bc) = fixture() else { return };
-    let (p, identity) = (prof(), identity());
+    let p = prof();
     const FORMATS: [VertexFormat; 16] = [
         VertexFormat::UChar,
         VertexFormat::UChar2,
@@ -400,23 +425,15 @@ fn the_integer_attribute_sweep_compiles_one_module_a_creation_outside_the_identi
         VertexFormat::Short4,
     ];
     let stride = SLOT * FORMATS.len() as u32;
-    let mut projections = BTreeSet::new();
-    let mut modules = BTreeSet::new();
-    let (mut creations, mut pulled) = (0, 0);
+    let mut creations = 0;
     let (mut fixed, mut refused) = (BTreeSet::new(), 0);
     for entry in [TO_FLOAT4, TO_HALF4] {
         for step in [VertexStepFunction::PerVertex, VertexStepFunction::Constant] {
             for (at, &format) in FORMATS.iter().enumerate() {
                 creations += 1;
-                let proj = projection(&p, format, at, stride, step);
-                if matches!(proj.attributes[&0], VertexFetch::Pulled { .. }) {
-                    pulled += 1;
-                }
-                modules.insert(words(&bc, &p, entry, &proj));
-                projections.insert((entry, proj));
-                match try_projection(&identity, format, at, stride, step) {
+                match try_projection(&p, format, at, stride, step) {
                     Ok(proj) if step == VertexStepFunction::PerVertex => {
-                        fixed.insert(words(&bc, &identity, entry, &proj));
+                        fixed.insert(words(&bc, &p, entry, &proj));
                     }
                     Err(Error::Unsupported(u))
                         if step == VertexStepFunction::Constant
@@ -424,7 +441,7 @@ fn the_integer_attribute_sweep_compiles_one_module_a_creation_outside_the_identi
                     {
                         refused += 1
                     }
-                    Ok(_) => panic!("{format:?} {step:?}: fetched under the identity domains"),
+                    Ok(_) => panic!("{format:?} {step:?}: fetched on {PROFILE}"),
                     Err(e) => panic!("{format:?} {step:?}: {e}"),
                 }
             }
@@ -432,23 +449,14 @@ fn the_integer_attribute_sweep_compiles_one_module_a_creation_outside_the_identi
     }
     assert_eq!(creations, 64, "the sweep's pipelines");
     assert_eq!(
-        pulled, 64,
-        "every format is pulled outside the identity domains"
-    );
-    assert_eq!(
-        (projections.len(), modules.len()),
-        (64, 64),
-        "projections and modules of {creations} creations"
-    );
-    assert_eq!(
         (fixed.len(), refused),
         (2, 32),
-        "per-vertex modules and constant-step refusals under the identity domains"
+        "per-vertex modules and constant-step refusals"
     );
 }
 
-/// Native drivers, with no portability subset to forbid the stride of 0 the identity domains'
-/// constant-step binding takes.
+/// Native drivers, with no portability subset to forbid the stride of 0 the constant-step
+/// binding takes.
 const NATIVE: [&str; 4] = [
     "intel-arl-anv",
     "nvidia-rtx5080-laptop",
@@ -456,33 +464,11 @@ const NATIVE: [&str; 4] = [
     "intel-irisxe-anv",
 ];
 
-/// `vertex-format-constant-step`'s own sweep on the venue its recordings were taken on: the
-/// portability subset's `minVertexInputBindingStrideAlignment` forbids the stride of 0 a
-/// constant-step binding needs, so every one of the 45 formats is decoded in the shader and the
-/// sweep is **45** modules -- one a creation, the whole explosion. The pulled fetch carries the
-/// format, the offset and the layout, so no two of the 45 share a projection either.
-#[test]
-fn the_constant_step_sweep_pulls_every_format_on_a_portability_device() {
-    let Some(bc) = fixture() else { return };
-    let got = count(&bc, &prof(), TO_FLOAT4, VertexStepFunction::Constant);
-    assert_eq!(got.creations, 45, "the swept formats");
-    assert_eq!(
-        got.pulled.len(),
-        45,
-        "every format of the sweep is pulled on {PROFILE}"
-    );
-    assert_eq!(
-        (got.projections, got.modules),
-        (45, 45),
-        "projections and modules of {} creations",
-        got.creations
-    );
-}
-
-/// The same sweep's pulled decodes note the device's product: a normalized format's decode is the
-/// code times its maximum's reciprocal, and the function records
-/// `PrecisionNote::DeviceVertexConversion` wherever that misses Metal's fetch at some code, on
-/// `moltenvk-m3` too, whose fixed-function conversion is measured to be Metal's: read as a
+/// Pulled decodes (every attribute fixed function takes pulled, `vertex_fetch_projection_for`)
+/// note the device's product: a normalized format's decode is the code times its maximum's reciprocal, and the
+/// function records `PrecisionNote::DeviceVertexConversion` wherever that misses Metal's fetch at
+/// some code, on `moltenvk-m3` too, whose fixed-function conversion is measured to be Metal's: read
+/// as a
 /// `float4`, 18 of the 19 normalized formats (all but `Int1010102Normalized`, whose 10-bit fields
 /// Metal computes as the product), and read as a `half4`, the eight 16-bit ones. No other format
 /// records it.
@@ -495,7 +481,21 @@ fn a_pulled_normalized_decode_notes_the_device_s_product() {
     for (entry, want) in [(TO_FLOAT4, 18), (TO_HALF4, 8)] {
         let mut noted = Vec::new();
         for (at, &format) in formats.iter().enumerate() {
-            let proj = projection(&p, format, at, stride, VertexStepFunction::Constant);
+            // `FloatRGB9E5`, which fixed function does not fetch, is refused here too.
+            let proj = match try_projection_for(
+                &p,
+                format,
+                at,
+                stride,
+                VertexStepFunction::PerVertex,
+                true,
+            ) {
+                Err(Error::Unsupported(u)) if format == VertexFormat::FloatRGB9E5 => {
+                    assert_eq!(u.feature, Feature::Format, "{format:?}");
+                    continue;
+                }
+                r => r.expect("the sweeps' descriptors are valid"),
+            };
             assert!(
                 matches!(proj.attributes[&0], VertexFetch::Pulled { .. }),
                 "{format:?} is pulled on {PROFILE}"
@@ -517,7 +517,7 @@ fn a_pulled_normalized_decode_notes_the_device_s_product() {
     }
 }
 
-/// `integer-vertex-attributes`' sweep under the identity domains, whose constant step is a
+/// `integer-vertex-attributes`' sweep on native drivers, whose constant step is a
 /// binding: the step
 /// function is not key data of a fixed-function fetch, so all 64 creations -- 16 formats, 2 entry points, 2 step functions -- share
 /// **two** modules, one an entry point. 34 modules to 2.
@@ -544,7 +544,7 @@ fn the_integer_attribute_sweep_compiles_two_modules_where_the_constant_step_is_f
     ];
     let stride = SLOT * FORMATS.len() as u32;
     for stem in NATIVE {
-        let p = profile(stem, DevicePolicy::default()).expect("committed profile");
+        let p = profile(stem).expect("committed profile");
         let mut projections = BTreeSet::new();
         let mut modules = BTreeSet::new();
         let mut creations = 0;
@@ -575,13 +575,12 @@ fn the_integer_attribute_sweep_compiles_two_modules_where_the_constant_step_is_f
     }
 }
 
-/// What makes the constant-step binding exact, stated as the fetch it is: under the identity
-/// domains a vertex-rate binding (divisor 1) that link emits with a stride of 0, so element 0 for
-/// every vertex, instance and base instance, as Metal's constant step fetches the layout's first
-/// element whatever they are. Outside them the constant step is pulled on every profile, and on
-/// the recordings' portability venue, whose stride rule forbids a stride of 0.
+/// What makes the constant-step binding exact, stated as the fetch it is: a vertex-rate binding
+/// (divisor 1) that link emits with a stride of 0, so element 0 for every vertex, instance and base
+/// instance, as Metal's constant step fetches the layout's first element whatever they are. On the
+/// recordings' portability venue too: link, not the fetch, refuses the stride of 0 there.
 #[test]
-fn a_constant_step_is_a_zero_stride_vertex_binding_under_the_identity_domains() {
+fn a_constant_step_is_a_zero_stride_vertex_binding() {
     use crate::metal::vertex::{attribute_fetch, AttributeFetch};
     let format = VertexFormat::Float4;
     let fetch = |p: &DeviceProfile| attribute_fetch(format, VertexStepFunction::Constant, 0, p);
@@ -591,10 +590,8 @@ fn a_constant_step_is_a_zero_stride_vertex_binding_under_the_identity_domains() 
         divisor: 1,
     };
     for stem in NATIVE {
-        let identity = profile(stem, DevicePolicy::default()).expect("committed profile");
-        assert_eq!(fetch(&identity), Ok(binding), "{stem}");
-        let tables = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("committed profile");
-        assert_eq!(fetch(&tables), Ok(AttributeFetch::Pulled), "{stem}");
+        let p = profile(stem).expect("committed profile");
+        assert_eq!(fetch(&p), Ok(binding), "{stem}");
     }
-    assert_eq!(fetch(&prof()), Ok(AttributeFetch::Pulled), "{PROFILE}");
+    assert_eq!(fetch(&prof()), Ok(binding), "{PROFILE}");
 }

@@ -19,7 +19,7 @@ use crate::air::{self, SpecRequest};
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
 use crate::device::requirements::VkProperty;
-use crate::device::{Device, DevicePolicy};
+use crate::device::Device;
 use crate::error::{Capability, Error, Feature, LowerFamily, Needs};
 use crate::lower::emit::emit_module;
 use crate::lower::select::{select, LowerInputs};
@@ -1316,7 +1316,7 @@ fn fp8_widenings_are_the_integer_decode_on_every_device() {
     let float8 =
         crate::device::requirements::SpirvCapability::of(crate::spv::Capability::Float8EXT);
     for stem in ["nvidia-rtx50-linux", "lavapipe"] {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -1371,6 +1371,7 @@ fn interpret(bitcode: &[u8], entry: &str, p: &DeviceProfile) -> u32 {
         push: vec![0; 4],
         spec: Default::default(),
     };
+    let res = super::identity_harness::bind(&module, res, &Default::default());
     let out = run(&module, &Config::default(), res)
         .unwrap_or_else(|e| panic!("{entry}: interpreter: {e}"));
     let b = out.buffers.first().expect("buffer");
@@ -1387,7 +1388,7 @@ fn arith_kernels_validate_and_compute_on_every_profile() {
     let (mut met, mut refused) = (Vec::new(), Vec::new());
     let mut computed = 0;
     for stem in PROFILES {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let missing = kk.needs.iter().copied().find(|n| !has(&p, *n));
@@ -1459,7 +1460,7 @@ fn no_module_holds_a_signed_remainder_opcode() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let a = compile(&bitcode, kk.name, &p)
                 .unwrap_or_else(|e| panic!("{} on {stem}: {e}", kk.name));
@@ -1503,7 +1504,7 @@ fn a_funnel_shift_by_a_constant_shifts_by_constants() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let art = compile(&bitcode, NAME, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         let twin = compile(&bitcode, TWIN, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         let words = &art.module.words;
@@ -1516,81 +1517,6 @@ fn a_funnel_shift_by_a_constant_shifts_by_constants() {
             "{stem}"
         );
         assert_eq!(interpret(&bitcode, NAME, &p), want, "{stem}");
-    }
-}
-
-/// The function control of each `OpFunction` in module `words`, in order.
-fn function_controls(words: &[u32]) -> Vec<u32> {
-    let mut i = 5;
-    let mut controls = Vec::new();
-    while i < words.len() {
-        let (len, opcode) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
-        assert!(len > 0 && i + len <= words.len(), "malformed module");
-        if opcode == crate::spv::Op::Function as u32 {
-            controls.push(words[i + 3]);
-        }
-        i += len;
-    }
-    controls
-}
-
-/// Without `shaderInt64` the wide division is one function per lane count, which each wide division
-/// on that many lanes calls, so a module holds it once per lane count, not once per use; with
-/// `shaderInt64` there is no routine. No function takes a control.
-#[test]
-fn wide_divisions_share_one_routine_per_form() {
-    let ks: Vec<Kernel> = kernels()
-        .into_iter()
-        .filter(|kk| kk.name == WIDE_DIVISIONS)
-        .collect();
-    let Some(bitcode) = assemble("divisions", &module(&ks)) else {
-        return;
-    };
-    let cases = [
-        // The runtime's floor without `shaderInt64`, a device below that floor.
-        (
-            "runtime-floor without shaderInt64",
-            crate::pipeline::testing::profile_without(
-                "runtime-floor",
-                &[crate::device::requirements::VkFeature::ShaderInt64],
-                crate::device::DevicePolicy::RESIDENT_TABLES,
-            )
-            .expect("profile"),
-            3,
-            5,
-            0,
-        ),
-        (
-            "amd-780m-radv",
-            profile(
-                "amd-780m-radv",
-                crate::device::DevicePolicy::RESIDENT_TABLES,
-            )
-            .expect("profile"),
-            1,
-            0,
-            0,
-        ),
-    ];
-    for (stem, p, functions, calls, routine_control) in cases {
-        let a = compile(&bitcode, WIDE_DIVISIONS, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        let words = &a.module.words;
-        assert_eq!(
-            (
-                count_op(words, crate::spv::Op::Function),
-                count_op(words, crate::spv::Op::FunctionCall)
-            ),
-            (functions, calls),
-            "{stem}: the entry and one routine per lane count (i64, <2 x i64>), one call per division"
-        );
-        let mut controls = function_controls(words);
-        controls.sort_unstable();
-        let mut want = vec![routine_control; functions - 1];
-        want.insert(0, 0);
-        assert_eq!(
-            controls, want,
-            "{stem}: each routine's control, and none on the entry"
-        );
     }
 }
 
@@ -1631,7 +1557,7 @@ fn fused_multiply_adds_take_the_profiles_route() {
     };
     // Every route is the device's `Fma`.
     for stem in ["moltenvk-m3", "lavapipe", "runtime-floor"] {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let float = kk.name == "fma_float_rounds_once";
             let what = format!("{} on {stem}", kk.name);
@@ -1750,8 +1676,7 @@ fn a_half_fused_multiply_add_is_the_devices_16_bit_fma_on_from_queries() {
     ] {
         let what = format!("fma_half_rounds_once on {stem} (from_queries)");
         let desc = description(stem).expect("description");
-        let device = Device::from_queries(desc, crate::device::DevicePolicy::RESIDENT_TABLES)
-            .unwrap_or_else(|e| panic!("{what}: {e}"));
+        let device = Device::from_queries(desc).unwrap_or_else(|e| panic!("{what}: {e}"));
         let p = device.profile();
         let controls = half_controls(p);
         let route = if controls {
@@ -1921,8 +1846,7 @@ fn dot_is_the_devices_op_dot_on_every_profile() {
     };
     for stem in ["moltenvk-m3", "amd-780m-radv", "lavapipe", "runtime-floor"] {
         {
-            let policy = DevicePolicy::RESIDENT_TABLES;
-            let p = profile(stem, policy).expect("profile");
+            let p = profile(stem).expect("profile");
             for kk in &ks {
                 let what = format!("{} on {stem}", kk.name);
                 let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -1977,7 +1901,7 @@ fn fast_fmod_is_metals_composition() {
         return;
     };
     for stem in ["moltenvk-m3", "lavapipe", "runtime-floor"] {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let kk = &ks[0];
         let what = format!("{} on {stem}", kk.name);
         let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -2031,7 +1955,7 @@ fn an_ordered_not_equal_is_the_negated_unordered_equal() {
         return;
     };
     for stem in ["moltenvk-m3", "lavapipe", "runtime-floor"] {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let kk = &ks[0];
         let what = format!("{} on {stem}", kk.name);
         let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -2097,7 +2021,7 @@ fn an_arcp_division_is_the_devices_quotient() {
         return;
     };
     for stem in ["moltenvk-m3", "lavapipe", "runtime-floor"] {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -2183,7 +2107,7 @@ fn a_fast_division_leaves_its_nans_to_the_device() {
     };
     nans_are_the_device_s(&bitcode, &ks, false, &[], &|_| true);
     for stem in every_profile() {
-        let p = profile(&stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(&stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -2280,7 +2204,7 @@ fn a_division_without_arcp_is_the_devices_quotient() {
         return;
     };
     for stem in ["moltenvk-m3", "lavapipe", "runtime-floor"] {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -2358,7 +2282,7 @@ fn fast_sincos_is_the_devices_sine_and_cosine() {
         return;
     };
     for stem in ["moltenvk-m3", "lavapipe", "runtime-floor"] {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -2414,7 +2338,7 @@ fn device_float_environment_notes_follow_the_operations() {
         return;
     };
     for stem in ["moltenvk-m3", "lavapipe"] {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for (kk, want) in ks.iter().zip(notes) {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -2468,7 +2392,7 @@ fn a_float_remainder_is_the_devices_without_every_flag() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -2521,7 +2445,7 @@ fn unlowered_arithmetic_refuses_as_not_implemented() {
     let Some(bitcode) = assemble("refusals", &text) else {
         return;
     };
-    let p = profile("moltenvk-m3", crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     for kk in &cases {
         match compile(&bitcode, kk.name, &p) {
             Err(Error::Unsupported(u)) => {
@@ -2628,7 +2552,7 @@ fn float_ops_without_contract_and_reassoc_are_no_contraction() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -2776,7 +2700,7 @@ fn opencl_mad_is_its_multiply_and_its_addition() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for pair in ks.chunks(2) {
             let [mad, twin] = pair else {
                 unreachable!("kernels come in pairs")
@@ -2883,7 +2807,7 @@ fn arithmetic_the_air_lets_a_compiler_rewrite_notes_fast_math_rewrites() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for (i, kk) in ks.iter().enumerate() {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -2940,16 +2864,14 @@ fn narrow_float_module_growth_is_bounded() {
         return;
     };
     for stem in PROFILES {
-        let words_on = |policy: DevicePolicy, kk: &Kernel| {
-            let p = profile(stem, policy).expect("profile");
+        let words_on = |kk: &Kernel| {
+            let p = profile(stem).expect("profile");
             let a = compile(&bitcode, kk.name, &p)
                 .unwrap_or_else(|e| panic!("{} on {stem}: {e:?}", kk.name));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{} on {stem}: L3: {e}", kk.name));
             a.module.words.len()
         };
-        let words = ks
-            .each_ref()
-            .map(|kk| words_on(crate::device::DevicePolicy::RESIDENT_TABLES, kk));
+        let words = ks.each_ref().map(words_on);
         eprintln!(
             "half and bfloat growth on {stem}: float {} words, half {} ({:+}), bfloat {} ({:+})",
             words[0],
@@ -3023,7 +2945,7 @@ fn half_rounding_follows_the_operation() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -3179,7 +3101,7 @@ fn a_half_rounding_without_float16_is_the_quantize_alone() {
         return;
     };
     for stem in PROFILES {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for (kk, &(_, _, quantizes)) in ks.iter().zip(&cases) {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -3358,7 +3280,7 @@ fn float_ops_without_fast_flags_preserve_signed_zero_inf_nan() {
     };
     let (mut declared, mut noted) = (0, 0);
     for stem in PROFILES {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         let supported = p.fields().float_controls.f32.signed_zero_inf_nan_preserve;
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
@@ -3391,7 +3313,7 @@ fn float_ops_without_fast_flags_preserve_signed_zero_inf_nan() {
 /// `SignedZeroInfNanPreserve`, at 32 bits or 64: their operands are bits, their calls `fast`.
 #[test]
 fn fused_multiply_adds_keep_no_zero_signs() {
-    use crate::spirv::testing::committed_profiles_with;
+    use crate::spirv::testing::committed_profiles;
     let ks = [
         Kernel {
             name: "fast_fma_float",
@@ -3429,7 +3351,7 @@ fn fused_multiply_adds_keep_no_zero_signs() {
     let Some(bitcode) = assemble("fma-zero-signs", &text) else {
         return;
     };
-    for (stem, p) in committed_profiles_with(DevicePolicy::RESIDENT_TABLES).expect("profiles") {
+    for (stem, p) in committed_profiles().expect("profiles") {
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -3471,7 +3393,7 @@ fn a_convert_tells_a_nan_by_its_bits_where_the_entry_may_assume_none() {
     };
     let mut bits = 0;
     for stem in PROFILES {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -3531,7 +3453,7 @@ fn a_fast_division_is_the_device_s_quotient() {
     let Some(bitcode) = assemble("fast-quotient", &module(&ks)) else {
         return;
     };
-    let p = profile("moltenvk-m3", crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     for (kk, fast_math) in ks.iter().zip(fast_math) {
         {
             let what = kk.name.to_string();
@@ -3644,7 +3566,7 @@ fn nans_are_the_device_s(
     noted: &dyn Fn(&str) -> bool,
 ) {
     for stem in ["lavapipe", "moltenvk-m3"] {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in ks {
             {
                 let what = format!("{} on {stem}", kk.name);
@@ -3840,7 +3762,7 @@ fn float_denormals_are_the_devices_and_noted() {
         return;
     };
     for stem in ["moltenvk-m3", "lavapipe"] {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for (kk, device) in ks.iter().zip(&devices) {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -3950,7 +3872,7 @@ fn a_nan_test_no_float_mode_folds() {
     };
     let (mut bits_tested, mut is_nan_tested) = (0, 0);
     for stem in PROFILES.into_iter().chain(["lavapipe"]) {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -4001,7 +3923,7 @@ fn a_nan_test_no_float_mode_folds() {
             Err(AssembleError::Rejected(e)) => panic!("llvm-as rejected {entry}: {e}"),
         };
         for stem in PROFILES.into_iter().chain(["lavapipe"]) {
-            let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+            let p = profile(stem).expect("profile");
             let what = format!("{entry} on {stem}");
             let a = compile(&bitcode, entry, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
             let (_, words) =
@@ -4252,7 +4174,7 @@ fn half_moves_are_the_devices_bits() {
         return;
     };
     for stem in ["lavapipe", "moltenvk-m3"] {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -4412,7 +4334,7 @@ fn pack_conversions_are_the_devices() {
         return;
     };
     for stem in ["lavapipe", "moltenvk-m3"] {
-        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -4511,7 +4433,7 @@ fn float_sign_operations_are_the_devices_on_every_profile() {
         })
     };
     for stem in PROFILES.iter().copied().chain(["lavapipe"]) {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -4690,7 +4612,7 @@ fn float_min_max_are_the_device_s_on_every_profile() {
         })
     };
     for stem in PROFILES.iter().copied().chain(["lavapipe"]) {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -4782,7 +4704,7 @@ fn half_fmod_is_its_float_remainder_on_every_profile() {
         return;
     };
     for stem in PROFILES.iter().copied().chain(["lavapipe"]) {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
@@ -4877,7 +4799,7 @@ fn mix_is_the_devices_fmix_on_every_profile() {
         .copied()
         .chain(["lavapipe", "amd-780m-radv"])
     {
-        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let p = profile(stem).expect("profile");
         for kk in &ks {
             let what = format!("{} on {stem}", kk.name);
             let a = compile(&bitcode, kk.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));

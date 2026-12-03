@@ -15,7 +15,7 @@
 //!   recorded as `PrecisionNote::DeviceNanEncoding`), so the texel must be the exact widening of
 //!   each value that is not a NaN, and a NaN for each NaN.
 //!
-//! Each runs on every committed profile under the resident-table domains. A module may leave a
+//! Each runs on every committed profile under the identity domains. A module may leave a
 //! NaN's bits to the device, and then says so: a `half` read from its bits by the device's widening
 //! (every profile with `shaderFloat16`) or a NaN's bits left to the device's arithmetic and
 //! conversions, each `PrecisionNote::NativeNanEncoding`, or the native conversion's
@@ -24,12 +24,12 @@
 //! move straight to a buffer reuses the loaded bits). No other pattern may change, nor any where
 //! the module records neither note.
 //!
-//! The profiles and policies compile to a few distinct modules: each runs once, all at once on
+//! The profiles compile to a few distinct modules: each runs once, all at once on
 //! threads of their own.
 //!
 //! The moves the module makes itself are moves too, and keep the bits with no note: four kernels
 //! move the 2048 patterns whose exponent is all ones (both infinities and every NaN) through one
-//! each, straight to a device buffer, on every committed profile under the resident-table domains:
+//! each, straight to a device buffer, on every committed profile under the identity domains:
 //! a contained load of the private arena, a contained load of the constant blob, and the switch
 //! over a pointer's candidate buffers (two device buffers, eight lanes a thread, so the value is
 //! chunked; and a `constant` buffer or the blob, four lanes). Every pattern must come back as its
@@ -41,18 +41,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::device::profile::DeviceProfile;
-use crate::device::DevicePolicy;
 use crate::lower::select::{LowerInputs, Plan};
 use crate::metal::format::storage_image_choice;
 use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{
-    PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage, SyntheticBinding,
-};
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{compile_with, llvm_assemble, typed_module_with, AssembleError};
 use crate::spirv::interp::{run, run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
-use crate::spirv::testing::committed_profiles_with;
+use crate::spirv::testing::committed_profiles;
+use crate::tests::identity_harness;
 
 /// The patterns, the threads (four patterns each), the threads per threadgroup.
 const N: u32 = 1 << 16;
@@ -144,14 +142,16 @@ fn slot(kind: ResourceKind, index: u32) -> ResourceSlot {
 }
 
 /// The resources of one run: the patterns, the output (three blocks of `N` halves), the flag word
-/// 0, and the local size.
-fn resources(plan: &Plan) -> Resources {
+/// 0, the local size, and the texture's resource ID in `ids`.
+fn resources(plan: &Plan, ids: &BTreeMap<SlotRef, u64>) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([LOCAL, 1, 1]));
     let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
     for f in &plan.push.fields {
         match (f.field, f.loc) {
             (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
+            // Filled for the images placed (`identity_harness::bind`).
+            (field, _) if identity_harness::fills(field) => {}
             other => panic!("unexpected push field {other:?}"),
         }
     }
@@ -161,15 +161,19 @@ fn resources(plan: &Plan) -> Resources {
         address: None,
         bytes,
     };
-    Resources {
-        buffers: vec![
-            buffer(0, src),
-            buffer(1, vec![0; 3 * N as usize * 2]),
-            buffer(2, vec![0; 4]),
-        ],
-        push,
-        spec,
-    }
+    super::identity_harness::bind_plan(
+        plan,
+        Resources {
+            buffers: vec![
+                buffer(0, src),
+                buffer(1, vec![0; 3 * N as usize * 2]),
+                buffer(2, vec![0; 4]),
+            ],
+            push,
+            spec,
+        },
+        ids,
+    )
 }
 
 fn is_nan(h: u16) -> bool {
@@ -253,9 +257,17 @@ fn run_once(c: &Compiled, what: &str) -> Found {
         step_limit: 1 << 30,
         ..Config::default()
     };
-    let mut img = Image::new(slot(ResourceKind::Texture, 0), [WIDTH, HEIGHT, 1], 1, 1, 1);
+    let slot = identity_harness::texture_slot(&c.plan, 0);
+    let mut img = Image::new(slot, [WIDTH, HEIGHT, 1], 1, 1, 1);
     img.texels.fill([0xDEAD_0001; 4]);
-    let (o, imgs) = run_with_images(&c.module, &cfg, resources(&c.plan), vec![img])
+    let texture = SlotRef {
+        stage: Stage::Kernel,
+        class: SlotClass::Texture,
+        index: 0,
+    };
+    let word = identity_harness::word(crate::metal::PixelFormat::RGBA16Float);
+    let ids = BTreeMap::from([(texture, identity_harness::resource_id(0, word))]);
+    let (o, imgs) = run_with_images(&c.module, &cfg, resources(&c.plan, &ids), vec![img])
         .unwrap_or_else(|e| panic!("{what}: run: {e:?}"));
     let out: Vec<u16> = o.buffers[1]
         .as_chunks::<2>()
@@ -301,18 +313,15 @@ fn every_half_pattern_moves_as_its_bits() {
     let Some(bc) = assemble("half_moves", KERNEL) else {
         return;
     };
-    // Each (policy, profile) and the module it compiles to; each distinct module runs once.
-    let mut runs: Vec<(&str, String, Arc<[u32]>)> = Vec::new();
+    // Each profile and the module it compiles to; each distinct module runs once.
+    let mut runs: Vec<(String, Arc<[u32]>)> = Vec::new();
     let mut modules: BTreeMap<Arc<[u32]>, Compiled> = BTreeMap::new();
-    {
-        let (policy_name, policy) = ("resident tables", DevicePolicy::RESIDENT_TABLES);
-        for (stem, p) in committed_profiles_with(policy).expect("profiles") {
-            let Some((words, compiled)) = compile_once(&stem, &p, &bc, policy_name) else {
-                continue;
-            };
-            modules.entry(Arc::clone(&words)).or_insert(compiled);
-            runs.push((policy_name, stem, words));
-        }
+    for (stem, p) in committed_profiles().expect("profiles") {
+        let Some((words, compiled)) = compile_once(&stem, &p, &bc, "half_moves") else {
+            continue;
+        };
+        modules.entry(Arc::clone(&words)).or_insert(compiled);
+        runs.push((stem, words));
     }
     let found: BTreeMap<Arc<[u32]>, Found> = std::thread::scope(|s| {
         let handles: Vec<_> = modules
@@ -328,7 +337,7 @@ fn every_half_pattern_moves_as_its_bits() {
     eprintln!("{} runs, {} distinct modules", runs.len(), modules.len());
     let mut report = Vec::new();
     let mut device_nans = Vec::new();
-    for (policy_name, stem, words) in &runs {
+    for (stem, words) in &runs {
         let (c, found) = (&modules[words], &found[words]);
         let notes = &c.notes;
         let noted = notes
@@ -345,7 +354,7 @@ fn every_half_pattern_moves_as_its_bits() {
                 continue;
             }
             report.push(format!(
-                "{policy_name} {stem} move {k}: {} changed, NaNs alone {}, first {:x?}, notes \
+                "{stem} move {k}: {} changed, NaNs alone {}, first {:x?}, notes \
                  {notes:?}",
                 list.len(),
                 nan_only(list),
@@ -354,13 +363,13 @@ fn every_half_pattern_moves_as_its_bits() {
         }
         if !found.texels.is_empty() {
             report.push(format!(
-                "{policy_name} {stem}: {} texel channels, first {:x?}, notes {notes:?}",
+                "{stem}: {} texel channels, first {:x?}, notes {notes:?}",
                 found.texels.len(),
                 &found.texels[..found.texels.len().min(4)]
             ));
         }
         if moved_nans > 0 {
-            device_nans.push(format!("{policy_name} {stem}: {moved_nans} ({notes:?})"));
+            device_nans.push(format!("{stem}: {moved_nans} ({notes:?})"));
         }
     }
     eprintln!("NaN patterns the device's, as noted: {device_nans:#?}");
@@ -518,6 +527,7 @@ fn move_resources(plan: &Plan, threads: u32) -> Resources {
     for f in &plan.push.fields {
         match (f.field, f.loc) {
             (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
+            (field, _) if super::identity_harness::fills(field) => {}
             other => panic!("unexpected push field {other:?}"),
         }
     }
@@ -534,26 +544,26 @@ fn move_resources(plan: &Plan, threads: u32) -> Resources {
         address: None,
         bytes,
     };
-    let mut buffers = vec![
+    let buffers = vec![
         buffer(ResourceKind::Buffer, 0, patterns.clone()),
         buffer(ResourceKind::Buffer, 1, vec![0; patterns.len()]),
         buffer(ResourceKind::Buffer, 2, vec![0; 4 * (threads as usize + 1)]),
         buffer(ResourceKind::Buffer, 3, patterns.clone()),
         buffer(ResourceKind::Buffer, 4, patterns),
     ];
-    if let Some(b) = &plan.families.access.blob {
-        let kind = ResourceKind::Synthetic(SyntheticBinding::ConstantBlob);
-        buffers.push(buffer(kind, 0, b.bytes.to_vec()));
-    }
-    Resources {
-        buffers,
-        push,
-        spec,
-    }
+    super::identity_harness::bind_plan(
+        plan,
+        Resources {
+            buffers,
+            push,
+            spec,
+        },
+        &BTreeMap::new(),
+    )
 }
 
 /// Every pattern whose exponent is all ones comes back as its bits from each move the module makes
-/// itself, on every committed profile under the resident-table domains that compiles the move's
+/// itself, on every committed profile under the identity domains that compiles the move's
 /// kernel, with no note excusing a change: a move is not arithmetic.
 #[test]
 fn our_own_moves_keep_every_half_patterns_bits() {
@@ -566,7 +576,7 @@ fn our_own_moves_keep_every_half_patterns_bits() {
         let inputs = LowerInputs::new();
         // Each distinct module, its plan, and the profiles that compile to it.
         let mut modules: BTreeMap<Arc<[u32]>, (Plan, TypedModule, Vec<String>)> = BTreeMap::new();
-        for (stem, p) in committed_profiles_with(DevicePolicy::RESIDENT_TABLES).expect("profiles") {
+        for (stem, p) in committed_profiles().expect("profiles") {
             let (plan, module) = match typed_module_with(&bc, mv.name, &p, &inputs) {
                 Ok(x) => x,
                 Err(crate::error::Error::NeedsInput(_) | crate::error::Error::Unsupported(_)) => {

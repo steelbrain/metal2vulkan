@@ -188,44 +188,6 @@ pub fn decode(
     value_of_codes(fb, form, c, half)
 }
 
-/// The tile value of raw texel `raw` of a color attachment of `form` (a framebuffer fetch's
-/// read, a `float` and a `half` read alike): a `vec4` of `f32`, red first, each lane a `half`
-/// value. Metal's tile holds no extended-range color code above 1022: a linear form's code and
-/// `BGRA10_XR_sRGB`'s are clamped to 1022 and decoded ([`decode`]), `BGR10_XR_sRGB`'s and the
-/// two-plane twin's decoded and then clamped to the linear values of codes 0 and 1022,
-/// `[-384 / 510, 638 / 510]`; a padded form's every code is decoded as it is (code 1023 is one);
-/// each lane is the device's narrowing of that value to `half`. Alpha is [`decode`]'s. A padded
-/// form's fetch reads so on Metal: each loaded code's value rounded to `half`, a `float` input's
-/// too, an sRGB twin's colour through Metal's table (every code of each padded form on the M3 Max
-/// under macOS 27.0.1, `probes/padded_fetch.m` of the conformance crate).
-pub fn tile_value(fb: &mut FunctionBuilder<'_>, form: ExtendedRange, raw: Value) -> BResult<Value> {
-    let c = codes(fb, form, raw)?;
-    if form.padded() {
-        let v = value_of_codes(fb, form, c, false)?;
-        return narrow::round(fb, halves(), v);
-    }
-    let by_code = !form.srgb() || matches!(form, ExtendedRange::Bgra10 { .. });
-    let c = match by_code {
-        true => {
-            let top = per_lane(fb, [1022, 1022, 1022, u32::MAX])?;
-            fb.glsl(GlslOp::UMin, &[c, top])?
-        }
-        false => c,
-    };
-    let v = value_of_codes(fb, form, c, false)?;
-    let v = match by_code {
-        true => v,
-        false => {
-            let lo = (-384.0f64 / 510.0) as f32;
-            let hi = (638.0f64 / 510.0) as f32;
-            let lo = per_lane_f(fb, [lo, lo, lo, f32::NEG_INFINITY])?;
-            let hi = per_lane_f(fb, [hi, hi, hi, f32::INFINITY])?;
-            fb.glsl(GlslOp::FClamp, &[v, lo, hi])?
-        }
-    };
-    narrow::round(fb, halves(), v)
-}
-
 /// The `ivec4` type.
 fn ivec4(fb: &mut FunctionBuilder<'_>) -> BResult<crate::spirv::ids::TypeId> {
     let i32_ = fb.module().ty(Type::Int {

@@ -101,25 +101,6 @@ pub(super) fn emit(
     Ok(on.planned(analyzed))
 }
 
-/// `r`'s function planned keeping the widest mode's pin or weighing it as `widest` says, emitted as
-/// [`emit`] makes each plan it compares, with its module's bound weight.
-#[cfg(test)]
-pub(super) fn emit_as(
-    r: &Request<'_>,
-    p: &DeviceProfile,
-    widest: WidestPin,
-    m: &mut Meter,
-) -> Result<(Plan, crate::spirv::ir::TypedModule, u64), Error> {
-    let analyzed = analyze_one(r, p, m)?;
-    let Made {
-        plan,
-        emitted,
-        weight,
-        ..
-    } = made(&analyzed, p, widest, m)?;
-    Ok((plan, emitted.module, weight))
-}
-
 /// One plan of an analyzed kernel, its module, the module's bound weight, and what the plan and
 /// module hold of the ledger.
 struct Made {

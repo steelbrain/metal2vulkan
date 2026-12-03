@@ -1815,73 +1815,6 @@ pub(crate) fn compile_bitcode_kept(
     })
 }
 
-/// [`compile_bitcode_kept`] under the stage bounds `bounds` in place of
-/// [`StageBounds::MEASURED`], so a test reaches each bound with a small module.
-#[cfg(test)]
-pub(crate) fn compile_bitcode_bounded(
-    bitcode: &[u8],
-    entry: EntryRef<'_>,
-    p: &DeviceProfile,
-    m: &mut Meter,
-    bounds: StageBounds,
-) -> Result<(CompiledFunction, Plan, TypedModule), Error> {
-    guarded(|| {
-        let consts = FunctionConstantValues::defaults();
-        let inputs = LowerInputs::new();
-        let r = Request::bitcode(bitcode, entry, &consts, &[], &inputs);
-        compile_bounded(&r, p, m, (SPIRV_WORDS, bounds), TypedModule::clone)
-            .map(|(artifact, plan, module)| (CompiledFunction::new(artifact), plan, module))
-    })
-}
-
-/// One plan of `bitcode`'s entry with default lowering inputs, keeping the widest mode's pin or
-/// weighing it as `widest` says, and its module emitted and weighed as the stage bound makes each
-/// plan it compares (`stage_bound`), with that weight.
-#[cfg(test)]
-pub(crate) fn emit_bitcode_as(
-    bitcode: &[u8],
-    entry: EntryRef<'_>,
-    p: &DeviceProfile,
-    widest: crate::lower::simd::WidestPin,
-    m: &mut Meter,
-) -> Result<(Plan, TypedModule, u64), Error> {
-    guarded(|| {
-        let consts = FunctionConstantValues::defaults();
-        let inputs = LowerInputs::new();
-        let r = Request::bitcode(bitcode, entry, &consts, &[], &inputs);
-        stage_bound::emit_as(&r, p, widest, m)
-    })
-}
-
-/// Stage `fd` compiled with default lowering inputs as [`compile_stage`] compiles it, or as
-/// [`compile_stage_from`] compiles it reading `entries` where given, under the stage bounds
-/// `bounds` in place of [`StageBounds::MEASURED`]: so a test reaches each bound with a small
-/// module through either path.
-#[cfg(test)]
-pub(crate) fn compile_stage_bounded(
-    fd: &FunctionDescriptor,
-    p: &DeviceProfile,
-    entries: Option<&StageEntries>,
-    m: &mut Meter,
-    bounds: StageBounds,
-) -> Result<CompiledFunction, Error> {
-    let inputs = LowerInputs::new();
-    let shared = entries.map_or(Shared::Nothing, |e| Shared::Entry(e, fd));
-    guarded(|| {
-        with_request_shared(
-            &fd.function,
-            &fd.constants,
-            (&fd.linked, &fd.libraries),
-            InputsFrom::Given(&inputs),
-            shared,
-            |r| {
-                compile_bounded(r, p, m, (SPIRV_WORDS, bounds), |_| ())
-                    .map(|(artifact, _, ())| CompiledFunction::new(artifact))
-            },
-        )
-    })
-}
-
 /// The stage `fd` compiled for `p` as [`compile_stage`] compiles it (its linked functions and
 /// dynamic libraries included), returning the finished typed module its words were serialized
 /// from, for the CPU interpreter.
@@ -2433,17 +2366,15 @@ pub(crate) fn signed_colors_written(
 }
 
 /// The colors the specialized fragment entry `spec` reads (`[[color(n)]]`) that a render pipeline
-/// whose color attachments are `colors` gives a signed-integer pixel format, under the identity
-/// domains, where an integer read fetches the attachment's own view through an `int` image
-/// (`lower::fragment::color`'s `texture_class`); none elsewhere, where it reads the attachment's
-/// bits through a `uint` input attachment.
+/// whose color attachments are `colors` gives a signed-integer pixel format, where an integer read
+/// fetches the attachment's own view through an `int` image (`lower::fragment::color`'s
+/// `texture_class`).
 fn signed_colors_fetched(
     spec: &air::Entry,
     colors: &[Option<ColorAttachmentDescriptor>],
-    p: &DeviceProfile,
 ) -> BTreeSet<u32> {
     use crate::pipeline::sym::SampledType;
-    if !crate::lower::access::identity(p) || !matches!(spec.ep.stage, AbiStage::Fragment { .. }) {
+    if !matches!(spec.ep.stage, AbiStage::Fragment { .. }) {
         return BTreeSet::new();
     }
     spec.ep
@@ -2665,11 +2596,7 @@ fn lower_inputs(
         InputsFrom::Fragment(d, variant, written, primitive, varyings, uniform) => {
             let mut out = fragment_inputs(d, variant, p);
             out.signed_color_attachments = signed_colors_written(spec, d.color_attachments);
-            out.signed_color_attachments.extend(signed_colors_fetched(
-                spec,
-                d.color_attachments,
-                p,
-            ));
+            (out.signed_color_attachments).extend(signed_colors_fetched(spec, d.color_attachments));
             out.unattached_colors =
                 unattached_colors_written(spec, d.color_attachments, d.alpha_to_coverage);
             let read = raw_indices_read(spec);
@@ -2803,8 +2730,8 @@ fn decoded_module(r: &Request<'_>, m: &mut Meter) -> Result<air::Decoded, Error>
 }
 
 /// [`specialize_one`], then the order Apple's simdgroup lockstep gives threadgroup accesses made
-/// explicit for `p` where its profile takes one ([`OrderKey::of`]; under the identity domains the
-/// specialized entry with its pairs found and none ordered): the entry selection reads, whose instruction indices a refusal's
+/// explicit for `p` where its profile takes one ([`OrderKey::of`]: the specialized entry with its
+/// pairs found and none ordered): the entry selection reads, whose instruction indices a refusal's
 /// location names. [`plan_one`] and `DeviceProfile::specialized_entry` both build it
 /// here, so a tool that resolves a refusal's location reads the compile's own entry.
 ///
@@ -3091,8 +3018,7 @@ fn lower_bounded<K>(
     } = kept_reflection(&spec, &before)?;
     // Decoded AIR is not needed past emission.
     drop(spec);
-    // The function's own side effects; the `ExecutionStatus` buffer's words (the resident-miss
-    // count's) are the product's.
+    // The function's own side effects.
     let writes_memory = crate::spirv::requirements::writes_memory(&module)?;
     // A stencil output drawn by bits runs the function once more for each bit, so its memory
     // writes would be made again.
@@ -3105,7 +3031,6 @@ fn lower_bounded<K>(
     // A `half` rounded through `OpQuantizeToF16` (`QuantizeForm::Device`): the module records the
     // native note on every profile, a result below the smallest normal half the device's.
     let mut precision = plan.precision.clone();
-    let specialized = plan.specialized.clone();
     let quantize = plan.families.arith.quantize;
     // Whether the module computes `half` under the 16-bit float controls
     // (`lower::arith::narrow::half_controls`), whatever its rounding form.
@@ -3196,7 +3121,7 @@ fn lower_bounded<K>(
     let mut symbols =
         crate::pipeline::link::contract::stage_symbols(&module, &plan.families.stage_io.interface)?;
     // The bits of each specialization constant the module never reads.
-    crate::spirv::spec_bits::mark_unread(&module, &mut symbols.spec, &specialized, m)?;
+    crate::spirv::spec_bits::mark_unread(&module, &mut symbols.spec, m)?;
     // The serializer's id tables live while it writes.
     let ids = crate::spirv::serialize::id_table_bytes(&module);
     m.charge(ids)?;
@@ -3293,18 +3218,12 @@ fn lower_bounded<K>(
         precision,
         strategies: census(&plan),
         stats,
-        // The module's own blob (the identity domains) is in its words: the artifact carries a
-        // bound blob's bytes alone.
-        blob: (plan.families.access.blob.as_ref())
-            .filter(|b| b.home == crate::memory::blob::BlobHome::Bound)
-            .map(|b| b.bytes.clone()),
         requirements,
         variant_bits: 0,
         profile: p.fingerprint(),
         kernel,
         reflection,
         slot_writes,
-        specialized,
     });
     Ok((artifact, plan, kept))
 }
@@ -3396,7 +3315,6 @@ fn stage_interface(
     unbound: unbound::Unbound,
 ) -> StageInterface {
     use crate::pipeline::interface::{BufferKind, BufferSlot};
-    use crate::pipeline::sym::PushField;
     let mut slots = std::collections::BTreeMap::new();
     for c in plan.slots.iter().flatten() {
         let mut access = c.access;
@@ -3438,14 +3356,6 @@ fn stage_interface(
         push: plan.push.clone(),
         descriptors: symbols.descriptors,
         spec: symbols.spec,
-        // Every reader of the root table reads its address from this push field.
-        needs_pointer_translation: plan
-            .push
-            .fields
-            .iter()
-            .any(|f| f.field == PushField::RootTableAddress),
-        // A texture handle loaded from an argument buffer reads the handle table.
-        needs_handle_translation: plan.families.access.handle_table.is_some(),
         io: plan.families.stage_io.interface.clone(),
         tessellation: crate::lower::tessellation::interface(plan),
         writes_memory,
@@ -3459,6 +3369,5 @@ fn stage_interface(
         numbered_samplers,
         own_pixel_textures,
         private_bytes: plan.private_bytes,
-        sampler_arrays: crate::lower::sampler::sampler_arrays(plan),
     }
 }

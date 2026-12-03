@@ -21,12 +21,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use crate::device::profile::DeviceProfile;
-use crate::device::DevicePolicy;
 use crate::error::{Error, Feature, LowerFamily, Needs};
 use crate::library::FunctionArtifact;
 use crate::lower::select::Plan;
+use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
     compile, engine_dir, link_and_validate, llvm_assemble, metal_assemble, moltenvk_msl_compile,
     profile, typed_module, AssembleError,
@@ -34,6 +34,7 @@ use crate::pipeline::testing::{
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::committed_profiles;
+use crate::tests::identity_harness;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
@@ -77,7 +78,7 @@ fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
 }
 
 fn m3() -> DeviceProfile {
-    profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile")
+    profile("moltenvk-m3").expect("profile")
 }
 
 fn uses(a: &FunctionArtifact, name: &str) -> u32 {
@@ -219,8 +220,7 @@ fn words(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-/// Resources of a dispatch of one-thread threadgroups: `[[buffer(i)]]` holding `init[i]`, and the
-/// execution status.
+/// Resources of a dispatch of one-thread threadgroups: `[[buffer(i)]]` holding `init[i]`.
 fn resources(plan: &Plan, init: &[Vec<u8>]) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([1, 1, 1]));
@@ -228,6 +228,8 @@ fn resources(plan: &Plan, init: &[Vec<u8>]) -> Resources {
     for f in &plan.push.fields {
         match (f.field, f.loc) {
             (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
+            // Filled for the images placed (`identity_harness::bind`).
+            (field, _) if identity_harness::fills(field) => {}
             other => panic!("unexpected push field {other:?}"),
         }
     }
@@ -264,17 +266,7 @@ fn reads_across_blocks_compute_their_texels_on_the_interpreter() {
     for (stem, p) in committed_profiles().expect("profiles") {
         let (plan, m): (Plan, TypedModule) =
             typed_module(&bc, "read_across_blocks", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        let mut t = Image::new(
-            ResourceSlot {
-                stage: Stage::Kernel,
-                kind: ResourceKind::Texture,
-                index: 0,
-            },
-            [4, 2, 1],
-            1,
-            1,
-            1,
-        );
+        let mut t = Image::new(identity_harness::texture_slot(&plan, 0), [4, 2, 1], 1, 1, 1);
         for y in 0..2 {
             for x in 0..4 {
                 let i = t.index(0, 0, 0, [x, y, 0]).expect("texel");
@@ -282,6 +274,15 @@ fn reads_across_blocks_compute_their_texels_on_the_interpreter() {
             }
         }
         let res = resources(&plan, &[vec![0; 8 * 16], 2u32.to_le_bytes().to_vec()]);
+        let ids = BTreeMap::from([(
+            SlotRef {
+                stage: Stage::Kernel,
+                class: SlotClass::Texture,
+                index: 0,
+            },
+            identity_harness::resource_id(0, identity_harness::word(PixelFormat::RGBA32Float)),
+        )]);
+        let res = identity_harness::bind(&m, res, &ids);
         let mut outs = Vec::new();
         for order in [Order::Forward, Order::Reverse] {
             let cfg = Config {

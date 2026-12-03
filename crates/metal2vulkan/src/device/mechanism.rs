@@ -22,12 +22,7 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         RuntimeFact::ResourcePresence { .. } => Mechanism::Specialization,
         RuntimeFact::SampleCount => Mechanism::Specialization,
         // Keyed by a per-slot StorageImageChoice, a separate per-function compile.
-        RuntimeFact::StorageTextureFormat { .. }
-        | RuntimeFact::StorageTextureNumericType { .. } => Mechanism::Variant,
-        // Keyed by the slots bound to an sRGB format's UNORM twin, whose codes the function decodes.
-        RuntimeFact::SrgbTexture { .. } => Mechanism::Variant,
-        RuntimeFact::SamplerCoordinates { .. } => Mechanism::Specialization,
-        RuntimeFact::SamplerReduction { .. } => Mechanism::PlanTimeCheck,
+        RuntimeFact::StorageTextureNumericType { .. } => Mechanism::Variant,
         RuntimeFact::ImageViewShape { .. } => Mechanism::BinderView,
         RuntimeFact::VertexFetch { .. } => Mechanism::KeyProjection,
         RuntimeFact::VertexBufferStride { .. } => {
@@ -45,24 +40,7 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
             }
         }
         RuntimeFact::DeviceAddresses { .. } => Mechanism::PlanTimeCheck,
-        // F: DescriptorRangeExceeded at plan time; A: a variant that makes the slot PSB.
-        RuntimeFact::BufferRangeLimit { .. } => match f.buffer_access {
-            BufferAccess::Addressed => Mechanism::Variant,
-            BufferAccess::Floor => Mechanism::PlanTimeCheck,
-        },
-        RuntimeFact::TexelBufferRange { .. } => Mechanism::PlanTimeCheck,
         RuntimeFact::FramebufferFetch { .. } => Mechanism::RenderPassContract,
-        // A function that writes the status buffer reaches it at the device address the binder
-        // writes into its push field (`PushField::ExecutionStatusAddress`), or, on a device that
-        // does not address buffers, through the stage's binding of it
-        // (`SyntheticBinding::ExecutionStatus`).
-        RuntimeFact::ExecutionStatus => match f.buffer_access {
-            BufferAccess::Addressed => Mechanism::PushConstant,
-            BufferAccess::Floor => Mechanism::SyntheticBinding,
-        },
-        // The binder writes each heap element from the texture's facts and reports a texture
-        // the class cannot hold.
-        RuntimeFact::HeapNumericType { .. } => Mechanism::BinderView,
         // The scratch's length is a specialization of the local size; the planner checks each
         // region's total against the limit.
         RuntimeFact::SimdgroupEmulation { .. } => Mechanism::PlanTimeCheck,
@@ -86,13 +64,8 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         // The binder specializes the alpha from the bound texture's pixel format.
         RuntimeFact::OutOfBoundsAlpha { .. } => Mechanism::Specialization,
         RuntimeFact::BorderTexels { .. } => Mechanism::Specialization,
-        // The bound format's treatment is specialized; the planner refuses an unmeasured
-        // format.
-        RuntimeFact::BicubicTexels { .. } => Mechanism::Specialization,
         // The binder writes the bound texture's level count per draw or dispatch.
         RuntimeFact::StorageTextureLevels { .. } => Mechanism::PushConstant,
-        // The binder writes the bound texture's integer channel widths.
-        RuntimeFact::StorageTextureIntegerChannels { .. } => Mechanism::PushConstant,
         // The binder views each level of the bound texture at its element.
         RuntimeFact::StorageTextureLevelViews { .. } => Mechanism::BinderView,
         // The bound texture's sparseness selects the sparse form or the tile map where the module
@@ -128,10 +101,6 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         // A pipeline compiled under the flat-grid variant; its plans state it.
         RuntimeFact::FlatGrid => Mechanism::Variant,
         RuntimeFact::CallThreadgroups => Mechanism::Variant,
-        // A sparse texture's writes are dropped under the slot's `SparseTexture` specialization;
-        // at a slot updated atomically the planner refuses one.
-        RuntimeFact::SparseTextureWrites { atomic: false, .. } => Mechanism::Specialization,
-        RuntimeFact::SparseTextureWrites { atomic: true, .. } => Mechanism::PlanTimeCheck,
         // The offsets and the tile memory are specialized; the pass binds its tile memory.
         RuntimeFact::TileThreadgroupMemory { .. } => Mechanism::Specialization,
         // The binder checks the object function's arena with the encoder's lengths, which it
@@ -166,8 +135,6 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         RuntimeFact::StencilBitDraws => Mechanism::PushConstant,
         // The pipeline's robustness, which the consumer states as it makes it.
         RuntimeFact::RobustStorageBuffers => Mechanism::PipelineState,
-        // Keyed by the slots bound to a texture buffer of more texels than one view holds.
-        RuntimeFact::TexelBufferParts { .. } => Mechanism::Variant,
         // The runtime refuses a dispatch whose slot address is not a multiple of the alignment.
         RuntimeFact::AddressAlignment { .. } => Mechanism::PlanTimeCheck,
         // A separate compile of the pipeline, which a pass with colors the pipeline lacks asks
@@ -180,8 +147,6 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         // A separate link of the mesh pipeline's synthesized vertex stage.
         // The binder's region flags a draw whose last object threadgroup along an axis is partial.
         RuntimeFact::PartialObjectThreadgroups => Mechanism::RegionSelected,
-        // The binder specializes the lanes from the bound texture's pixel format and swizzle.
-        RuntimeFact::ConstantLanes { .. } => Mechanism::Specialization,
         // A separate compile that reads the tables' words through their device addresses, which
         // a shape whose tables may pass `maxStorageBufferRange` asks for; without device
         // addresses the binder refuses such a table where it binds it.
@@ -192,29 +157,5 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         // The binder's regions carry the tile as Metal's threadgroup; the tile pipeline checks its
         // descriptor's flag.
         RuntimeFact::TileThreadgroup { .. } => Mechanism::RegionSelected,
-        // Keyed by the slots a constexpr sampler samples whose bound texture's address-mode map
-        // is not the identity.
-        RuntimeFact::ConstexprSampled { .. } => Mechanism::Variant,
-        // Keyed by the slots bound to a cubic sampler, with its state.
-        RuntimeFact::CubicSampler { .. } => Mechanism::Variant,
-        // The planner admits a listed cubic sampler beside the stage's sampler table; the
-        // function marks the `ExecutionStatus` buffer where it reaches one.
-        RuntimeFact::CubicArgumentSampler { .. } => Mechanism::PlanTimeCheck,
-        // The planner refuses a texture a heap holds by its raw texels alone that a plan names
-        // beside the stage; a consumer's own heap announces one.
-        RuntimeFact::HeapRawSamples { .. } => Mechanism::PlanTimeCheck,
-        // Keyed by the slots bound in a format of another numeric class than the declared one,
-        // whose texels the function reads in that class.
-        RuntimeFact::CrossClassReads { .. } => Mechanism::Variant,
-        // The planner reports a member of another numeric class the stage reaches in the class.
-        RuntimeFact::HeapCrossClassNeutral { .. } => Mechanism::PlanTimeCheck,
-        // The planner refuses a sparse texture the stage's handle tables reach.
-        RuntimeFact::HeapResidency { .. } => Mechanism::PlanTimeCheck,
-        // The planner refuses a texture of a dropped or shadowed write the stage reaches in a
-        // storage class it reads.
-        RuntimeFact::HeapStorageReads { .. } => Mechanism::PlanTimeCheck,
-        // Keyed by the slots bound to a sampler whose word states anisotropy, where the
-        // function's samples take Metal's anisotropic filter, emulated.
-        RuntimeFact::AnisotropicSampler { .. } => Mechanism::Variant,
     }
 }

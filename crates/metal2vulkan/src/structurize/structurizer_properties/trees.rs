@@ -197,7 +197,7 @@ fn irreducible_dispatch_survives_structuring() {
 fn the_demotion_plan_lists_every_crossing_value_and_phi() {
     let mut g = TestCfg::from_successors(&[vec![1, 2], vec![3], vec![3], vec![]]);
     let int = DemoteTy::Scalar(ScalarTy::Int { bits: 32 });
-    let pair = DemoteTy::Composite(vec![int.clone(), DemoteTy::FatPtr { wide: true }].into());
+    let pair = DemoteTy::Composite(vec![int.clone(), DemoteTy::FatPtr].into());
     g.cross = vec![
         (ValueId::new(7), int.clone()),
         (ValueId::new(3), pair.clone()),

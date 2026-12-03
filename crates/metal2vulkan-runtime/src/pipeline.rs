@@ -1801,14 +1801,6 @@ pub(crate) fn interface(
         | vk::PipelineShaderStageCreateFlags::ALLOW_VARYING_SUBGROUP_SIZE;
     let unsupplied = [
         (
-            translated.needs_pointer_translation,
-            KernelInputKind::PointerTranslation,
-        ),
-        (
-            translated.needs_handle_translation,
-            KernelInputKind::HandleTranslation,
-        ),
-        (
             views.is_none()
                 || !(pipeline.layout.sets.iter())
                     .all(|set| robust && set.set == 0 || of_the_device(set)),

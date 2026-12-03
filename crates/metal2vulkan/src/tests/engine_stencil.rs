@@ -12,13 +12,11 @@
 
 use crate::budget::Budget;
 use crate::device::requirements::VkExtension;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::{FunctionArtifact, Library};
 use crate::metal::PixelFormat;
-use crate::pipeline::descriptor::{
-    FunctionDescriptor, MeshPipelineDescriptor, RenderPipelineDescriptor, StageSource,
-};
+use crate::pipeline::descriptor::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
 use crate::pipeline::facts::{Mechanism, RuntimeFact};
 use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::sym::PushField;
@@ -120,12 +118,12 @@ fn the_stencil_output_takes_the_extension_or_draws_by_bits() {
 }
 
 /// The device of committed profile `stem` under `policy`.
-fn device(stem: &str, policy: DevicePolicy) -> Device {
+fn device(stem: &str) -> Device {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("../metal2vulkan-validation/profiles/{stem}.json"));
     let text = std::fs::read_to_string(path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, policy).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 fn function(bc: &[u8], name: &str) -> StageSource {
@@ -150,8 +148,8 @@ fn a_render_pipeline_without_stencil_export_draws_the_output_by_bits() {
     ) else {
         return;
     };
-    for policy in [DevicePolicy::default(), DevicePolicy::RESIDENT_TABLES] {
-        let dev = device("nvidia-rtx50-linux", policy);
+    {
+        let dev = device("nvidia-rtx50-linux");
         assert!(!dev.profile().fields().fragment.stencil_export);
         for attached in [true, false] {
             for samples in [1, 4] {
@@ -163,7 +161,7 @@ fn a_render_pipeline_without_stencil_export_draws_the_output_by_bits() {
                     d.stencil_format = Some(PixelFormat::Depth32FloatStencil8);
                 }
                 d.raster_sample_count = samples;
-                let what = format!("{policy:?}, attached {attached}, {samples} samples");
+                let what = format!("attached {attached}, {samples} samples");
                 let pipeline = dev
                     .compile_render_pipeline(&d, &Budget::standard())
                     .unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -233,29 +231,4 @@ fn without_stencil_export_a_function_that_writes_a_color_or_memory_refuses_the_o
         }
     }
     assert!(seen > 0, "no committed profile lacks stencil export");
-}
-
-/// A mesh pipeline whose fragment function writes its stencil, on a device with mesh shading and
-/// without stencil export, refuses the output naming the extension.
-#[test]
-fn without_stencil_export_a_mesh_pipeline_refuses_the_output() {
-    let (Some(outputs), Some(stx)) = (
-        super::engine_mesh::fixture("mesh_outputs"),
-        assemble(&engine_dir().join("stx_stencil.ll")),
-    ) else {
-        return;
-    };
-    let mut seen = 0;
-    for (stem, p) in super::engine_mesh::mesh_profiles() {
-        if p.fields().fragment.stencil_export {
-            continue;
-        }
-        seen += 1;
-        let dev = device(&stem, DevicePolicy::RESIDENT_TABLES);
-        let mut d = MeshPipelineDescriptor::new(function(&outputs, "mesh_outputs_points"));
-        d.fragment = Some(function(&stx, "stx_stencil_by_pixel"));
-        d.stencil_format = Some(PixelFormat::Stencil8);
-        refused(dev.compile_mesh_pipeline(&d, &Budget::standard()), &stem);
-    }
-    assert!(seen > 0, "no mesh profile lacks stencil export");
 }

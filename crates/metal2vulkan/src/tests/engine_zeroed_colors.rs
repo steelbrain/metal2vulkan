@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::metal::PixelFormat;
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::stage_io::{IoNumeric, IoRole};
@@ -44,8 +44,7 @@ fn a_function_writing_a_color_it_would_zero_stores_the_zero_there() {
     let Some(bc) = fixture("stage_io") else {
         return;
     };
-    let dev = Device::from_queries(description("lavapipe"), DevicePolicy::RESIDENT_TABLES)
-        .expect("device");
+    let dev = Device::from_queries(description("lavapipe")).expect("device");
     let p = dev.profile();
     for (format, numeric) in [
         (PixelFormat::RGBA32Uint, IoNumeric::Uint),

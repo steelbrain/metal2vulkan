@@ -1,7 +1,6 @@
 //! Buffers a kernel reaches through a device address held in memory or made from a slot pointer,
-//! under the identity domains (`PointerDomain::Identity` with `HandleDomain::Identity`), on every
-//! committed profile `Device::from_queries` derives there (our own MSL: `engine/ab_pointers` and
-//! `engine/ab_tier2`'s `ab_indexed`).
+//! under the identity domains, on every committed profile `Device::from_queries` derives there (our
+//! own MSL: `engine/ab_pointers` and `engine/ab_tier2`'s `ab_indexed`).
 //!
 //! - `ab_sum` reads two buffers through the two pointer members of an argument buffer,
 //!   `ab_address` one through a `gpuAddress` written into a constant buffer's bytes, and
@@ -99,12 +98,10 @@ fn compiled(
         assert!(a.interface.descriptors.is_empty(), "{stem}: {entry}");
     }
     let fields: Vec<PushField> = plan.push.fields.iter().map(|f| f.field).collect();
-    for absent in [
-        PushField::RootTableAddress,
-        PushField::ExecutionStatusAddress,
-    ] {
-        assert!(!fields.contains(&absent), "{stem}: {entry}: {fields:?}");
-    }
+    assert!(
+        !fields.contains(&PushField::RootTableAddress),
+        "{stem}: {entry}: {fields:?}"
+    );
     link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: {entry}: L3: {e}"));
     (plan, module)
 }

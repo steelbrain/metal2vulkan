@@ -82,7 +82,7 @@ fn from_queries_derives_one_profile_whatever_the_identity() {
                 other.device_type = Some(id.kind);
                 other.device_name = id.name.to_owned();
                 other.driver_version = id.version;
-                Device::from_queries(other, DevicePolicy::RESIDENT_TABLES)
+                Device::from_queries(other)
                     .ok()
                     .map(|d| d.profile().clone())
             })
@@ -165,26 +165,22 @@ entry:
 "#;
 
 /// The push window is the device's `maxPushConstantsSize` up to 256 bytes
-/// (`DeviceProfile::push_window`), and at least 128, Vulkan's least: the Vulkan 1.2 minimum
-/// (`validation/profiles/below-floor/vk12-floor`, this test's input alone) derives at its 128,
-/// with a window of 128, and the same description at 64, which no Vulkan device reports, is
-/// refused: `Unsupported{PushWindow}`, needing `MaxPushConstantsSize` 128. Every committed
-/// profile derives, its window its limit up to 256: `runtime-floor` at Vulkan 1.3's least, 128,
-/// and every profile of a device at 256 (`moltenvk-m3`'s 4,096 included).
+/// (`DeviceProfile::push_window`), and at least 128, Vulkan's least: `runtime-floor`, at Vulkan
+/// 1.3's least, 128, derives with a window of 128, and the same description at 64, which no Vulkan
+/// device reports, is refused: `Unsupported{PushWindow}`, needing `MaxPushConstantsSize` 128.
+/// Every committed profile derives, its window its limit up to 256: every profile of a device at
+/// 256 (`moltenvk-m3`'s 4,096 included).
 #[test]
 fn the_push_window_is_the_device_s_limit_up_to_256_bytes() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/below-floor/vk12-floor.json");
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let least = DeviceDescription::from_khronos_json(&text, None).expect("parses");
+    let least = profile("runtime-floor");
     assert_eq!(least.limits.max_push_constants_size, 128);
     let mut below = least.clone();
     below.limits.max_push_constants_size = 64;
-    match Device::from_queries(least, DevicePolicy::RESIDENT_TABLES) {
+    match Device::from_queries(least) {
         Ok(device) => assert_eq!(device.profile().push_window(), 128),
-        Err(e) => panic!("vk12-floor: {e}"),
+        Err(e) => panic!("runtime-floor: {e}"),
     }
-    match Device::from_queries(below, DevicePolicy::RESIDENT_TABLES) {
+    match Device::from_queries(below) {
         Err(Error::Unsupported(u)) => {
             assert_eq!(u.feature, Feature::PushWindow);
             let limit = Capability::Limit {
@@ -199,7 +195,7 @@ fn the_push_window_is_the_device_s_limit_up_to_256_bytes() {
     for (stem, _) in committed_profiles() {
         let description = profile(&stem);
         let limit = description.limits.max_push_constants_size;
-        let device = Device::from_queries(description, DevicePolicy::RESIDENT_TABLES)
+        let device = Device::from_queries(description)
             .unwrap_or_else(|e| panic!("{stem} is committed but refused: {e}"));
         let window = device.profile().push_window();
         assert_eq!(window, limit.min(256), "{stem}");
@@ -228,7 +224,7 @@ fn from_queries_records_the_device_denormals_of_a_float_product() {
     };
     let mut compiled = 0;
     for (stem, _) in committed_profiles() {
-        let Ok(device) = Device::from_queries(profile(&stem), DevicePolicy::RESIDENT_TABLES) else {
+        let Ok(device) = Device::from_queries(profile(&stem)) else {
             continue;
         };
         let a = compile(&bc, "mixed_products", device.profile())
@@ -288,7 +284,7 @@ fn from_queries_clears_a_narrow_value_by_an_and_on_ga10x() {
             .count();
         (ands, extracts)
     };
-    let queried = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).unwrap();
+    let queried = Device::from_queries(desc).unwrap();
     let (ands, extracts) = counts(queried.profile());
     assert!(ands > 0, "from_queries: no AND");
     assert_eq!(extracts, 0, "from_queries: an extract");

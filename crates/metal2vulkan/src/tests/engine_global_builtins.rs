@@ -278,11 +278,7 @@ fn global_builtins_compile_to_their_parameter_forms_words() {
 /// Every word of buffer 0 (`words` of them) after one workgroup of local size `local` ran the
 /// kernel `bc` on `moltenvk-m3` with 32-wide subgroups, identical in both scheduling orders.
 fn run_kernel(bc: &[u8], local: [u32; 3], words: usize) -> Vec<u32> {
-    let p = crate::pipeline::testing::profile(
-        "moltenvk-m3",
-        crate::device::DevicePolicy::RESIDENT_TABLES,
-    )
-    .expect("profile");
+    let p = crate::pipeline::testing::profile("moltenvk-m3").expect("profile");
     let (plan, m) = typed_module(bc, "k", &p).expect("plan");
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants(local));
@@ -290,7 +286,8 @@ fn run_kernel(bc: &[u8], local: [u32; 3], words: usize) -> Vec<u32> {
     for f in &plan.push.fields {
         assert!(matches!(f.loc, PushLoc::Push { .. }), "{f:?}");
         assert!(
-            matches!(f.field, PushField::SlotBindOffset(_)),
+            super::identity_harness::fills(f.field)
+                || matches!(f.field, PushField::SlotBindOffset(_)),
             "unexpected push field {f:?}"
         );
     }
@@ -307,6 +304,7 @@ fn run_kernel(bc: &[u8], local: [u32; 3], words: usize) -> Vec<u32> {
         push,
         spec,
     };
+    let res = super::identity_harness::bind_plan(&plan, res, &BTreeMap::new());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -389,11 +387,7 @@ fn a_global_builtin_read_at_an_unknown_lane_is_refused() {
     let Some(bc) = assemble("dynamic", &text) else {
         return;
     };
-    let p = crate::pipeline::testing::profile(
-        "moltenvk-m3",
-        crate::device::DevicePolicy::RESIDENT_TABLES,
-    )
-    .expect("profile");
+    let p = crate::pipeline::testing::profile("moltenvk-m3").expect("profile");
     match compile(&bc, "k", &p) {
         Err(Error::Unsupported(u)) => {
             assert_eq!(u.feature, Feature::Lowering(LowerFamily::Dispatch), "{u:?}")

@@ -9,7 +9,6 @@
 
 use crate::air::error::{CanonError, InputErrorKind};
 use crate::device::profile::DeviceProfile;
-use crate::device::DevicePolicy;
 use crate::error::{DiagName, Error, Feature, Location, LowerFamily, Needs, Unsupported};
 use crate::pipeline::testing::{
     compile, link_and_validate, llvm_assemble, profile, AssembleError, Scratch,
@@ -296,58 +295,6 @@ fn imageblocks_are_refused() {
     assert_at_instruction(&u, "k");
 }
 
-/// A fragment function's threadgroup memory (a `[[threadgroup(0)]]` buffer, which the corpus's
-/// splat rasterizers set bits in) is its tile's memory, kept across the render pass: it compiles on
-/// every committed profile with `fragmentStoresAndAtomics`, binding the pass's tile memory buffer
-/// to the fragment stage, depending on its argument's placement, and valid under `spirv-val`. A
-/// profile without the feature refuses it by name.
-#[test]
-fn fragment_threadgroup_memory_is_its_tiles() {
-    use crate::pipeline::facts::RuntimeFact;
-    use crate::pipeline::sym::{ResourceKind, Stage, SyntheticBinding};
-    let text = "define <4 x float> @f(ptr addrspace(3) %0) {\n  %r = call i32 \
-                @air.atomic.local.or.u.i32(ptr addrspace(3) %0, i32 1, i32 0, i32 1, i1 true)\n  \
-                ret <4 x float> zeroinitializer\n}\n\ndeclare i32 \
-                @air.atomic.local.or.u.i32(ptr addrspace(3), i32, i32, i32, i1)\n\n\
-                !air.fragment = !{!0}\n!0 = !{ptr @f, !1, !3}\n!1 = !{!2}\n\
-                !2 = !{!\"air.render_target\", i32 0, i32 0, !\"air.arg_type_name\", \
-                !\"float4\", !\"air.arg_name\", !\"color\"}\n!3 = !{!4}\n\
-                !4 = !{i32 0, !\"air.buffer\", !\"air.location_index\", i32 0, i32 1, \
-                !\"air.read_write\", !\"air.address_space\", i32 3, !\"air.arg_type_size\", i32 4, \
-                !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", \
-                !\"air.arg_name\", !\"bits\"}\n";
-    let Some(bc) = assemble("fragment-threadgroup", text) else {
-        return;
-    };
-    for (stem, p) in committed_profiles().expect("committed profiles") {
-        if !p.fields().leaf.fragment_stores_and_atomics {
-            match compile(&bc, "f", &p) {
-                Err(Error::Unsupported(u)) => {
-                    assert_eq!(u.feature, Feature::StageStoresAndAtomics, "{stem}: {u}")
-                }
-                other => panic!("{stem}: {other:?}"),
-            }
-            continue;
-        }
-        let a = compile(&bc, "f", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        assert!(
-            a.interface
-                .descriptors
-                .iter()
-                .any(|d| d.slot.stage == Stage::Fragment
-                    && d.slot.kind == ResourceKind::Synthetic(SyntheticBinding::TileMemory)),
-            "{stem}: no tile memory binding"
-        );
-        assert!(
-            a.facts
-                .contains(&RuntimeFact::TileThreadgroupMemory { index: 0 }),
-            "{stem}: {:?}",
-            a.facts
-        );
-        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
-    }
-}
-
 /// A threadgroup pointer made from an integer literal (`inttoptr (i64 1024 to ptr addrspace(3))`,
 /// the operand of a corpus kernel's `atomic_fetch_sub`) names a byte of the threadgroup memory
 /// Apple's compiler lays out after AIR, which AIR does not carry: not representable, at the
@@ -474,7 +421,7 @@ fn an_assumed_uniformity_result_is_true() {
                         call i1 @air.is_uniform.i32(i32 0)\n  br label %j\nj:\n  %u = phi i1 [ \
                         %ua, %a ], [ %ub, %b ]\n  br label %k\nk:\n  %w = phi i1 [ %u, %j ]\n  \
                         tail call void @llvm.assume(i1 %w)\n  %s = add i32 %1, 7\n";
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     for (tag, body, calls) in [("assumed", direct, 1u32), ("assumed-phi", through_phis, 2)] {
         let Some(bc) = assemble(tag, &uniform_kernel(body)) else {
             return;

@@ -867,8 +867,9 @@ fn an_integer_observation_takes_its_sign_from_the_target() {
 }
 
 /// Every companion links with the stage it completes in one engine render pipeline: by user
-/// key, at the types the two sides state. Under the resident-table domains, which compile the
-/// mesh and object stages the identity domains refuse.
+/// key, at the types the two sides state. The mesh companions' pipelines (the launch observer's
+/// mesh function under its object function, and the payload object under its mesh function) are
+/// refused: the one form compiles no object or mesh stage.
 #[test]
 fn generated_companions_link_with_their_cases_in_the_engine() {
     use metal2vulkan::library::Library;
@@ -885,7 +886,6 @@ fn generated_companions_link_with_their_cases_in_the_engine() {
     };
     let device = metal2vulkan::device::Device::from_queries(
         crate::engine::load_description("lavapipe").unwrap(),
-        metal2vulkan::device::DevicePolicy::RESIDENT_TABLES,
     )
     .unwrap();
     let function = |bitcode: &[u8], entry: &str| {
@@ -990,11 +990,7 @@ fn generated_companions_link_with_their_cases_in_the_engine() {
     descriptor.color_attachments[0] = Some(metal2vulkan::pipeline::ColorAttachmentDescriptor::new(
         metal2vulkan::metal::PixelFormat::RGBA32Uint,
     ));
-    let linked = device
-        .compile_mesh_pipeline(&descriptor, &metal2vulkan::Budget::standard())
-        .unwrap();
-    // The object, mesh and fragment stages.
-    assert!(linked.stages.len() >= 3, "{}", linked.stages.len());
+    refused_mesh(device.compile_mesh_pipeline(&descriptor, &metal2vulkan::Budget::standard()));
 
     // The payload object under the mesh function that reads its payload, and that mesh
     // function's fragment partner.
@@ -1018,10 +1014,22 @@ fn generated_companions_link_with_their_cases_in_the_engine() {
             metal2vulkan::metal::PixelFormat::RGBA32Uint,
         ));
     }
-    let linked = device
-        .compile_mesh_pipeline(&descriptor, &metal2vulkan::Budget::standard())
-        .unwrap();
-    assert!(linked.stages.len() >= 3, "{}", linked.stages.len());
+    refused_mesh(device.compile_mesh_pipeline(&descriptor, &metal2vulkan::Budget::standard()));
+}
+
+/// The one form's refusal of a mesh pipeline: its object and mesh stages are a stage other than a
+/// kernel, vertex or fragment function (`IdentityCause::ObjectOrMeshStage`).
+fn refused_mesh<T>(r: Result<T, metal2vulkan::error::Error>) {
+    use metal2vulkan::error::{Cause, Error, IdentityCause};
+    match r {
+        Err(Error::Unsupported(u)) => assert_eq!(
+            u.cause,
+            Some(Cause::Identity(IdentityCause::ObjectOrMeshStage)),
+            "{u}"
+        ),
+        Err(e) => panic!("the mesh pipeline: {e}"),
+        Ok(_) => panic!("the mesh pipeline compiled"),
+    }
 }
 
 /// The typed spelling is what the Metal oracle loads: `metal-as` assembles it, `metal-opt`

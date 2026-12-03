@@ -19,15 +19,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::air::ir::print::print_inst;
 use crate::air::ir::InstId;
 use crate::budget::{Budget, SPIRV_WORDS};
-use crate::device::{Device, DeviceDescription, DevicePolicy};
+use crate::device::{Device, DeviceDescription};
 use crate::error::{DescriptorError, Error, Feature, LowerFamily, RuntimeInput};
 use crate::library::{FunctionConstantValue, FunctionConstantValues, FunctionStage, Library};
 use crate::lower::select::LowerInputs;
 use crate::metal::DataType;
 use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
-use crate::pipeline::layout::BindingSource;
-use crate::pipeline::link::{link, LinkInputs};
-use crate::pipeline::sym::{ResourceKind, ResourceSlot, SamplerRef, Stage};
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SamplerRef, Stage};
 use crate::pipeline::testing::{
     engine_dir, link_and_validate, llvm_assemble, meter, profile, specialized_entry,
     typed_module_linked, AssembleError,
@@ -87,7 +85,7 @@ fn device(stem: &str) -> Device {
         .join(format!("{stem}.json"));
     let text = std::fs::read_to_string(path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).expect("device")
+    Device::from_queries(desc).expect("device")
 }
 
 fn needs(symbol: &str) -> Error {
@@ -115,7 +113,7 @@ fn compile_linked(
     linked: &[LinkedSource<'_>],
     stem: &str,
 ) -> Result<std::sync::Arc<crate::library::FunctionArtifact>, Error> {
-    let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile(stem).expect("profile");
     compile_bitcode_linked(
         caller,
         EntryRef::Name(CALLER),
@@ -218,7 +216,7 @@ fn a_linked_kernel_computes_its_linked_functions() {
     };
     let none = FunctionConstantValues::defaults();
     let linked = complete(&caller, &functions, &none);
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let (_, m) = typed_module_linked(&caller, CALLER, &p, &linked).expect("module");
     const N: u32 = 32;
     let buffer = |index| Buffer {
@@ -235,6 +233,8 @@ fn a_linked_kernel_computes_its_linked_functions() {
         push: vec![0; 128],
         spec: Default::default(),
     };
+    // Each buffer at its slot and at its device address, which the push block carries.
+    let res = super::identity_harness::bind(&m, res, &Default::default());
     let cfg = Config {
         workgroups: [N, 1, 1],
         ..Config::default()
@@ -257,7 +257,7 @@ fn a_linked_kernel_computes_its_linked_functions() {
 
 /// The words `words[i]` the caller computes over 32 threads with `linked`.
 fn caller_words(caller: &[u8], linked: &[LinkedSource<'_>]) -> Vec<u32> {
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let (_, m) = typed_module_linked(caller, CALLER, &p, linked).expect("module");
     const N: u32 = 32;
     let buffer = |index| Buffer {
@@ -274,6 +274,8 @@ fn caller_words(caller: &[u8], linked: &[LinkedSource<'_>]) -> Vec<u32> {
         push: vec![0; 128],
         spec: Default::default(),
     };
+    // Each buffer at its slot and at its device address, which the push block carries.
+    let res = super::identity_harness::bind(&m, res, &Default::default());
     let cfg = Config {
         workgroups: [N, 1, 1],
         ..Config::default()
@@ -481,9 +483,9 @@ fn a_linked_function_of_another_signature_links_by_position() {
 
 /// A constexpr sampler inside a linked function links with it: the linked module's
 /// `!air.sampler_states` names the sampler's global, which is imported with the function. The
-/// kernel samples through a constexpr combined binding that the layout bakes as an immutable
-/// sampler, as for a constexpr sampler of its own module, and passes L3 on every committed
-/// profile.
+/// kernel samples through the constexpr sampler's element of the set-1 sampler array its push
+/// field names (`PushField::ConstexprSampler`), whose device sampler is the sampler's state, as
+/// for a constexpr sampler of its own module, and passes L3 on every committed profile.
 #[test]
 fn a_constexpr_sampler_of_a_linked_function_links_with_it() {
     let Some((caller, functions)) = fixtures() else {
@@ -510,23 +512,21 @@ fn a_constexpr_sampler_of_a_linked_function_links_with_it() {
         );
         let a = compile(&p, &linked).unwrap_or_else(|e| panic!("{stem}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
-        let constexpr = a
-            .interface
-            .descriptors
-            .iter()
-            .filter(|d| {
-                matches!(d.slot.kind, ResourceKind::CombinedTextureSampler(c)
-                    if matches!(c.sampler, SamplerRef::Constexpr(_)))
+        let constexpr: Vec<_> = (a.interface.push.fields.iter())
+            .filter_map(|f| match f.field {
+                PushField::ConstexprSampler(c) if matches!(c.sampler, SamplerRef::Constexpr(_)) => {
+                    Some(c)
+                }
+                _ => None,
             })
-            .count();
-        assert_eq!(constexpr, 1, "{stem}");
-        let l = link(&[&a], &LinkInputs::compute(), &p).expect("link");
-        let baked = l.layout.sets[0]
-            .bindings
-            .iter()
-            .find(|b| matches!(b.source, BindingSource::CombinedTextureSampler { .. }))
-            .and_then(|b| b.immutable_sampler)
-            .unwrap_or_else(|| panic!("{stem}: no immutable sampler"));
+            .collect();
+        let [c] = constexpr[..] else {
+            panic!("{stem}: {constexpr:?}");
+        };
+        let baked = c
+            .constexpr_sampler(&p)
+            .unwrap_or_else(|e| panic!("{stem}: {e}"))
+            .unwrap_or_else(|| panic!("{stem}: no device sampler"));
         assert_eq!(
             baked.address_mode_u,
             crate::vk::SamplerAddressMode::REPEAT,
@@ -549,7 +549,7 @@ fn a_linked_module_that_does_not_decode_is_refused_only_at_its_calls() {
         LinkedSource::new("linked_scale", &garbage, &none),
         LinkedSource::new("linked_sample", &functions, &none),
     ];
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let compile = |entry| {
         compile_bitcode_linked(
             &caller,
@@ -593,7 +593,7 @@ fn a_linked_refusal_locates_an_instruction_of_the_specialized_entry() {
     };
     let none = FunctionConstantValues::defaults();
     let linked = complete(&caller, &functions, &none);
-    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("moltenvk-m3").expect("profile");
     let refusal = match compile_linked(&caller, &linked, "moltenvk-m3") {
         Err(Error::Unsupported(u)) => u,
         other => panic!("not refused: {:?}", other.map(|_| ())),
@@ -639,7 +639,7 @@ fn a_linked_function_s_constexpr_sampler_is_numbered() {
         return;
     };
     let none = FunctionConstantValues::defaults();
-    let p = profile("lavapipe", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("lavapipe").expect("profile");
     let compile = |entry: &str, linked: &[LinkedSource<'_>]| {
         compile_bitcode_linked(
             &caller,

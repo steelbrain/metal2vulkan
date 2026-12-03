@@ -17,8 +17,7 @@
 
 use std::collections::BTreeMap;
 
-use super::engine_word_phases::{bounds_word, identity_profiles, slot_word, ZERO_UNMAPPED};
-use crate::device::DevicePolicy;
+use super::engine_word_phases::identity_profiles;
 use crate::lower::dispatch::region_bytes;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
@@ -197,6 +196,7 @@ fn run_words(m: &TypedModule, plan: &Plan, words: &[u32], stem: &str) -> Vec<u32
         push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
         spec: Default::default(),
     };
+    let res = super::identity_harness::bind(m, res, &Default::default());
     let out = run(m, &Config::default(), res).unwrap_or_else(|e| panic!("{stem}: {e}"));
     let b = out.buffers.first().expect("buffer");
     b.as_chunks::<4>()
@@ -211,8 +211,8 @@ fn a_function_applied_twice_is_compiled_once_on_every_profile() {
     let Some(bitcode) = assembled() else {
         return;
     };
-    let floor = profile("runtime-floor", DevicePolicy::RESIDENT_TABLES).expect("profile");
-    let mvk = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let floor = profile("runtime-floor").expect("profile");
+    let mvk = profile("moltenvk-m3").expect("profile");
     // Both compile the AIR inliner's two copies, and both roll them.
     let want = [body(1.0).to_bits(), body(2.0).to_bits()];
     for (p, stem) in [(&floor, "runtime-floor"), (&mvk, "moltenvk-m3")] {
@@ -255,8 +255,8 @@ fn a_chain_of_applications_and_one_by_lane_are_compiled_once_on_every_profile() 
     let Some(bitcode) = assembled() else {
         return;
     };
-    let floor = profile("runtime-floor", DevicePolicy::RESIDENT_TABLES).expect("profile");
-    let mvk = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let floor = profile("runtime-floor").expect("profile");
+    let mvk = profile("moltenvk-m3").expect("profile");
     let chained = (1..=CHAIN).fold(X, |v, j| apply(v, j as f32));
     let lanes = [0.25f32, 1.0, 2.75, 3.5];
     let cases: [(&str, Vec<u32>, Vec<u32>); 2] = [
@@ -308,7 +308,8 @@ fn a_chain_of_applications_and_one_by_lane_are_compiled_once_on_every_profile() 
 const IDENTITY_BUFFER: u64 = 0x1_0000_0000;
 
 /// Run `m` (planned as `plan` under the identity domains) over one buffer of `words` at
-/// [`IDENTITY_BUFFER`], bound at its start, pushing what the identity domains push for it.
+/// [`IDENTITY_BUFFER`], bound at its start, pushing what the identity domains push for it
+/// (`identity_harness::bind`) and the dispatch's region.
 fn run_identity(m: &TypedModule, plan: &Plan, words: &[u32], stem: &str) -> Vec<u32> {
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
@@ -318,13 +319,7 @@ fn run_identity(m: &TypedModule, plan: &Plan, words: &[u32], stem: &str) -> Vec<
         };
         let o = offset as usize;
         match f.field {
-            PushField::SlotGuestBase(_) => {
-                push[o..o + 8].copy_from_slice(&slot_word(IDENTITY_BUFFER).to_le_bytes())
-            }
-            PushField::SlotBounds(_) => {
-                push[o..o + 8].copy_from_slice(&bounds_word(bytes.len(), 0))
-            }
-            PushField::ZeroAddress => push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes()),
+            field if super::identity_harness::fills(field) => {}
             PushField::DispatchRegion => push[o..o + 32]
                 .copy_from_slice(&region_bytes([0; 3], [1, 1, 1], [1, 1, 1]).expect("packs")),
             _ => panic!("{stem}: unexpected push field {f:?}"),
@@ -332,13 +327,18 @@ fn run_identity(m: &TypedModule, plan: &Plan, words: &[u32], stem: &str) -> Vec<
     }
     let res = Resources {
         buffers: vec![Buffer {
-            slot: None,
+            slot: Some(ResourceSlot {
+                stage: Stage::Kernel,
+                kind: ResourceKind::Buffer,
+                index: 0,
+            }),
             address: Some(IDENTITY_BUFFER),
             bytes,
         }],
         push,
         spec: BTreeMap::from(crate::pipeline::threadgroup_constants([1, 1, 1])),
     };
+    let res = super::identity_harness::bind(m, res, &Default::default());
     let out = run(m, &Config::default(), res).unwrap_or_else(|e| panic!("{stem}: {e}"));
     let b = out.buffers.first().expect("buffer");
     b.as_chunks::<4>()
@@ -348,7 +348,7 @@ fn run_identity(m: &TypedModule, plan: &Plan, words: &[u32], stem: &str) -> Vec<
         .collect()
 }
 
-/// Under the identity domains (`DevicePolicy::default`, the runtime's), a function that reads its
+/// Under the identity domains, a function that reads its
 /// buffer after its first operation and before the body's first branch (`@head`), so the first
 /// application's straight-line code makes the slot's address after work of its own, and is
 /// applied three times (`@head_thrice`) is

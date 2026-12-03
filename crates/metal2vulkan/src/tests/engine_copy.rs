@@ -12,11 +12,12 @@
 //!   `memmove` between two slots compares their Metal addresses.
 //! - `i64` lengths (Metal's `size_t`), loaded or scaled from a `uint` count, are exact on every
 //!   profile, with `shaderInt64` and without it (the length is two words there); one of 2³² or more
-//!   counts as `u32::MAX` bytes and every access it makes is contained (the CPU interpreter's step
-//!   limit stops the run; no execution bound does). The Metal-compiled fixture
-//!   `engine/kernel_copy_runtime_ulong_length` pins the same on a runtime `ulong` length.
-//! - A punned or copied constant global lives in the constant blob: the artifact carries its
-//!   bytes, the module binds `Synthetic(ConstantBlob)`, and loads through it are exact.
+//!   counts as `u32::MAX` bytes and every access it makes at a device address is contained (the
+//!   CPU interpreter's step limit stops the run; no execution bound does; a bound buffer's view is
+//!   the device's robust buffer access, which the interpreter does not model). The Metal-compiled
+//!   fixture `engine/kernel_copy_runtime_ulong_length` pins the same on a runtime `ulong` length.
+//! - A punned or copied constant global lives in the constant blob, the module's own words, and
+//!   loads through it are exact.
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
@@ -25,14 +26,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription, DevicePolicy};
 use crate::error::{Capability, Error, Feature, Unsupported};
 use crate::lower::select::Plan;
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{
-    PushField, ResourceKind, ResourceSlot, SpecKey, Stage, SyntheticBinding,
-};
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
     compile, fixtures_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
 };
@@ -54,26 +51,10 @@ fn profiles() -> Vec<(String, DeviceProfile)> {
     PROFILES
         .into_iter()
         .map(|stem| {
-            let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+            let p = profile(stem).expect("profile");
             (stem.to_owned(), p)
         })
         .collect()
-}
-
-/// `stem`, without `shaderInt64` where `no_int64`.
-fn variant(stem: &str, no_int64: bool) -> DeviceProfile {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    if no_int64 {
-        desc.features.remove(&VkFeature::ShaderInt64);
-    }
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
-        .expect("device")
-        .profile()
-        .clone()
 }
 
 fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
@@ -131,8 +112,9 @@ fn words(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-/// Resources of a kernel with `threads` threads, `[[buffer(i)]]` holding `init[i]` (bytes),
-/// `spec` besides the local size, and the blob when the plan reads one.
+/// Resources of a kernel with `threads` threads, `[[buffer(i)]]` holding `init[i]` (bytes), and
+/// `spec` besides the local size; [`run_both`] completes them for the module
+/// (`identity_harness::bind`).
 fn resources(plan: &Plan, init: &[Vec<u8>], threads: u32, spec: &[(SpecKey, u64)]) -> Resources {
     let mut s = BTreeMap::new();
     s.extend(crate::pipeline::threadgroup_constants([threads, 1, 1]));
@@ -145,10 +127,11 @@ fn resources(plan: &Plan, init: &[Vec<u8>], threads: u32, spec: &[(SpecKey, u64)
             }
             // A single-region dispatch: the region is unused.
             (PushField::DispatchRegion, PushLoc::Push { .. }) => {}
+            (other, _) if super::identity_harness::fills(other) => {}
             other => panic!("unexpected push field {other:?}"),
         }
     }
-    let mut buffers: Vec<Buffer> = init
+    let buffers: Vec<Buffer> = init
         .iter()
         .enumerate()
         .map(|(i, b)| Buffer {
@@ -161,19 +144,6 @@ fn resources(plan: &Plan, init: &[Vec<u8>], threads: u32, spec: &[(SpecKey, u64)
             bytes: b.clone(),
         })
         .collect();
-    if let Some(b) = &plan.families.access.blob {
-        let mut bytes = b.bytes.to_vec();
-        bytes.resize(bytes.len().next_multiple_of(16), 0);
-        buffers.push(Buffer {
-            slot: Some(ResourceSlot {
-                stage: Stage::Kernel,
-                kind: ResourceKind::Synthetic(SyntheticBinding::ConstantBlob),
-                index: 0,
-            }),
-            address: None,
-            bytes,
-        });
-    }
     Resources {
         buffers,
         push,
@@ -183,6 +153,7 @@ fn resources(plan: &Plan, init: &[Vec<u8>], threads: u32, spec: &[(SpecKey, u64)
 
 /// Run in both scheduling orders; both must agree. Returns the buffers' bytes.
 fn run_both(m: &TypedModule, res: &Resources) -> Result<Vec<Vec<u8>>, InterpError> {
+    let res = &super::identity_harness::bind(m, res.clone(), &BTreeMap::new());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -212,6 +183,53 @@ fn named(pairs: &[(&str, u32)]) -> Vec<(String, u32)> {
     pairs.iter().map(|&(n, u)| (n.to_owned(), u)).collect()
 }
 
+/// The uses of memory operation `op` in `census`, whatever its sides reach (`op.to_*`,
+/// `op.from_*`).
+fn op_uses(census: &BTreeMap<String, (u32, u64)>, op: &str) -> u32 {
+    (census.iter())
+        .filter(|(name, _)| {
+            name.strip_prefix(op).is_some_and(|rest| {
+                rest.is_empty() || rest.starts_with(".to_") || rest.starts_with(".from_")
+            })
+        })
+        .map(|(_, (uses, _))| uses)
+        .sum()
+}
+
+/// A buffer side in [`census`].
+const BUF: &str = "buffer";
+
+/// `(op, to, from, uses)` as [`intrinsics`] lists them on `prof`: each side named by its token, a
+/// [`BUF`] side by the profile's reach of its buffer arguments (`psb` by device address, none
+/// through a bound buffer's descriptor view).
+fn census<'a>(
+    prof: &DeviceProfile,
+    ops: &[(&str, Option<&'a str>, Option<&'a str>, u32)],
+) -> Vec<(String, u32)> {
+    let bound = prof.binds_kernel_buffers();
+    let side = |t: Option<&'a str>| -> Option<&'a str> {
+        match t {
+            Some(BUF) if bound => None,
+            Some(BUF) => Some("psb"),
+            t => t,
+        }
+    };
+    let mut out: Vec<(String, u32)> = (ops.iter())
+        .map(|&(op, to, from, uses)| {
+            let mut name = op.to_owned();
+            for (at, t) in [(".to_", side(to)), (".from_", side(from))] {
+                if let Some(t) = t {
+                    name.push_str(at);
+                    name.push_str(t);
+                }
+            }
+            (name, uses)
+        })
+        .collect();
+    out.sort();
+    out
+}
+
 fn fl(x: f32) -> u32 {
     x.to_bits()
 }
@@ -227,10 +245,13 @@ fn copy_a_float_run_is_exact() {
         let (plan, m) = typed_module(&bc, "copy_a_float_run", &prof).expect("module");
         assert_eq!(
             intrinsics(&plan),
-            named(&[
-                ("access.memcpy.from_arena", 1),
-                ("access.memcpy.to_arena", 1)
-            ]),
+            census(
+                &prof,
+                &[
+                    ("access.memcpy", Some(BUF), Some("arena"), 1),
+                    ("access.memcpy", Some("arena"), Some(BUF), 1),
+                ]
+            ),
             "{what}"
         );
         let init = [7, fl(1.5), fl(-2.25), fl(3.0), 9, 0, 0, 0];
@@ -264,11 +285,14 @@ fn swap_corners_through_a_local_is_exact() {
         let (plan, m) = typed_module(&bc, "swap_corners_through_a_local", &prof).expect("module");
         assert_eq!(
             intrinsics(&plan),
-            named(&[
-                ("access.memcpy", 1),
-                ("access.memcpy.from_arena", 1),
-                ("access.memcpy.to_arena", 1),
-            ]),
+            census(
+                &prof,
+                &[
+                    ("access.memcpy", Some(BUF), Some(BUF), 1),
+                    ("access.memcpy", Some(BUF), Some("arena"), 1),
+                    ("access.memcpy", Some("arena"), Some(BUF), 1),
+                ]
+            ),
             "{what}"
         );
         let init = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -290,11 +314,14 @@ fn zero_a_struct_prefix_is_exact() {
         let (plan, m) = typed_module(&bc, "zero_a_struct_prefix", &prof).expect("module");
         assert_eq!(
             intrinsics(&plan),
-            named(&[
-                ("access.memcpy.to_arena", 2),
-                ("access.memset", 1),
-                ("access.memset.to_arena", 2),
-            ]),
+            census(
+                &prof,
+                &[
+                    ("access.memcpy", Some("arena"), Some(BUF), 2),
+                    ("access.memset", Some(BUF), None, 1),
+                    ("access.memset", Some("arena"), None, 2),
+                ]
+            ),
             "{what}"
         );
         let src = [fl(1.0), fl(2.0), fl(3.0), fl(4.0)];
@@ -378,8 +405,7 @@ fn long_copies_loop_and_overlapping_moves_are_exact() {
     };
     for (what, prof) in profiles() {
         l3(&bc, "bulk", &prof, &what);
-        let a = compile(&bc, "bulk", &prof).expect("compile");
-        assert!(!a.facts.contains(&RuntimeFact::ExecutionStatus), "{what}");
+        compile(&bc, "bulk", &prof).expect("compile");
         let (plan, m) = typed_module(&bc, "bulk", &prof).expect("module");
         assert_eq!(
             m.loops().len(),
@@ -387,9 +413,9 @@ fn long_copies_loop_and_overlapping_moves_are_exact() {
             "{what}: the copy's and the fill's loops"
         );
         let census = plan.census();
-        assert_eq!(census["access.memcpy.loop"].0, 1, "{what}");
-        assert_eq!(census["access.memset.loop"].0, 1, "{what}");
-        assert_eq!(census["access.memmove"].0, 1, "{what}");
+        assert_eq!(op_uses(&census, "access.memcpy.loop"), 1, "{what}");
+        assert_eq!(op_uses(&census, "access.memset.loop"), 1, "{what}");
+        assert_eq!(op_uses(&census, "access.memmove"), 1, "{what}");
         let src: Vec<u8> = (0..1216u32).map(|i| (i * 7 + 3) as u8).collect();
         let dst: Vec<u8> = vec![0x11; 2256];
         let res = resources(&plan, &[dst.clone(), src.clone()], 1, &[]);
@@ -434,11 +460,10 @@ declare void @llvm.memcpy.p0.p2.i64(ptr, ptr addrspace(2), i64, i1)
 !4 = !{i32 1, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
 "#;
 
-/// A constant global that is copied and punned lives in the blob: the artifact carries its 32
-/// bytes, the module binds the blob, and a copy into a private array and byte loads through the
-/// global are exact (32 threads: every byte of the table).
+/// A constant global that is copied and punned is read exactly: a copy into a private array and
+/// byte loads through the global (32 threads: every byte of the table).
 #[test]
-fn a_copied_constant_global_is_read_from_the_blob() {
+fn a_copied_and_punned_constant_global_is_exact() {
     let Some(bc) = assemble("blob", BLOB) else {
         return;
     };
@@ -455,15 +480,7 @@ fn a_copied_constant_global_is_read_from_the_blob() {
     let table_bytes = to_bytes(&table);
     for (what, prof) in profiles() {
         l3(&bc, "blob", &prof, &what);
-        let a = compile(&bc, "blob", &prof).expect("compile");
-        assert_eq!(a.blob.as_deref(), Some(&table_bytes[..]), "{what}");
         let (plan, m) = typed_module(&bc, "blob", &prof).expect("module");
-        assert!(
-            plan.census()
-                .keys()
-                .any(|k| k.starts_with("access.blob.load")),
-            "{what}"
-        );
         let res = resources(&plan, &[vec![0; 4 * 64]], 32, &[]);
         let out = run_both(&m, &res).expect("run");
         let w = words(&out[0]);
@@ -524,11 +541,11 @@ fn dynamic_lengths_and_long_moves_are_exact() {
         l3(&bc, "dynamic", &prof, &what);
         let (plan, m) = typed_module(&bc, "dynamic", &prof).expect("module");
         let census = plan.census();
-        assert_eq!(census["access.memcpy.dynamic"].0, 1, "{what}");
-        assert_eq!(census["access.memset.dynamic"].0, 1, "{what}");
-        assert_eq!(census["access.memmove.dynamic"].0, 2, "{what}");
-        assert_eq!(census["access.memmove.loop"].0, 1, "{what}");
-        assert_eq!(census["access.memcpy"].0, 1, "{what}");
+        assert_eq!(op_uses(&census, "access.memcpy.dynamic"), 1, "{what}");
+        assert_eq!(op_uses(&census, "access.memset.dynamic"), 1, "{what}");
+        assert_eq!(op_uses(&census, "access.memmove.dynamic"), 2, "{what}");
+        assert_eq!(op_uses(&census, "access.memmove.loop"), 1, "{what}");
+        assert_eq!(op_uses(&census, "access.memcpy"), 1, "{what}");
         for (n, mm, k) in [
             (0u32, 0u32, 0u32),
             (7, 1, 3),
@@ -629,9 +646,8 @@ entry:
 !5 = !{i32 2, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
 "#;
 
-/// A `constant` pointer selected between a program-scope constant (in the blob) and a buffer
-/// parameter is a static fat pointer whose blob candidate has `BLOB_ROOT`; its loads read the blob
-/// or the slot by root, exact for every thread on every profile.
+/// A `constant` pointer selected between a program-scope constant and a buffer parameter reads the
+/// constant or the slot, exact for every thread on every profile.
 #[test]
 fn a_pointer_mixing_the_blob_and_a_slot_reads_both() {
     let Some(bc) = assemble("mixed", MIXED) else {
@@ -639,12 +655,6 @@ fn a_pointer_mixing_the_blob_and_a_slot_reads_both() {
     };
     for (what, prof) in profiles() {
         l3(&bc, "mixed", &prof, &what);
-        let a = compile(&bc, "mixed", &prof).expect("compile");
-        assert_eq!(
-            a.blob.as_deref(),
-            Some(&to_bytes(&[101, 202, 303, 404])[..]),
-            "{what}"
-        );
         let (plan, m) = typed_module(&bc, "mixed", &prof).expect("module");
         let c: Vec<u32> = (0..4).map(|k| 1000 + k).collect();
         let res = resources(&plan, &[to_bytes(&c), vec![0; 4 * 8]], 8, &[]);
@@ -703,7 +713,7 @@ fn a_memcpy_from_a_pointer_mixing_the_blob_and_a_slot_is_exact() {
     for (what, prof) in profiles() {
         l3(&bc, "mixed_copy", &prof, &what);
         let (plan, m) = typed_module(&bc, "mixed_copy", &prof).expect("module");
-        assert_eq!(plan.census()["access.memcpy"].0, 2, "{what}");
+        assert_eq!(op_uses(&plan.census(), "access.memcpy"), 2, "{what}");
         let c: Vec<u32> = (0..8).map(|k| 1000 + k).collect();
         let res = resources(&plan, &[to_bytes(&c), vec![0; 64 + 3 * 8]], 8, &[]);
         let out = run_both(&m, &res).expect("run");
@@ -788,18 +798,6 @@ declare void @llvm.memmove.p1.p1.i64(ptr addrspace(1), ptr addrspace(1), i64, i1
 /// loop runs thousands of words past every binding long before the limit stops it.
 const HUGE_STEPS: u64 = 1 << 18;
 
-/// Every profile of [`PROFILES`] as committed and without `shaderInt64`.
-fn int64_profiles() -> Vec<(String, DeviceProfile)> {
-    let mut out = Vec::new();
-    for stem in PROFILES {
-        for no_int64 in [false, true] {
-            let what = format!("{stem}{}", if no_int64 { " no-int64" } else { "" });
-            out.push((what, variant(stem, no_int64)));
-        }
-    }
-    out
-}
-
 /// Run `m` once per scheduling order on the kernel's three buffers; returns them.
 fn run_wide(m: &TypedModule, plan: &Plan, init: &[Vec<u8>]) -> Vec<Vec<u8>> {
     run_both(m, &resources(plan, init, 1, &[])).expect("run")
@@ -807,9 +805,13 @@ fn run_wide(m: &TypedModule, plan: &Plan, init: &[Vec<u8>]) -> Vec<Vec<u8>> {
 
 /// Run `m` once per scheduling order with a length of 2³² or more in `init`: the interpreter
 /// traps any access outside a binding, so a step-limit trap (and no other) shows that every
-/// access the run made, thousands of words past each binding, was contained.
+/// access the run made, thousands of words past each binding, was contained. The callers run it
+/// where the kernel reaches its buffers at their addresses: a bound buffer's view is contained by
+/// the device's robust buffer access, which the interpreter does not model.
 fn assert_huge_run_is_contained(m: &TypedModule, plan: &Plan, init: &[Vec<u8>], case: &str) {
-    let res = resources(plan, init, 1, &[]);
+    let res = super::identity_harness::bind(m, resources(plan, init, 1, &[]), &BTreeMap::new());
+    // A contained load outside its buffer reads the zero range, which is mapped.
+    let res = super::identity_harness::with_zero(plan, res);
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
             order,
@@ -826,11 +828,10 @@ fn assert_huge_run_is_contained(m: &TypedModule, plan: &Plan, init: &[Vec<u8>], 
 }
 
 /// `memcpy`, `memset`, and directed `memmove`s (forward within one buffer, and backward over an
-/// overlap) of `i64` lengths loaded from a buffer are exact for several lengths on every profile
-/// with `shaderInt64`. A length of 2³² or more counts as `u32::MAX` bytes, and every access its
-/// loop makes is contained (the interpreter traps on any access outside a binding) until the
-/// interpreter's step limit stops the run (no execution bound does). Without `shaderInt64` the
-/// length is two words, whose nonzero high word saturates the same way.
+/// overlap) of `i64` lengths loaded from a buffer are exact for several lengths on every profile.
+/// A length of 2³² or more counts as `u32::MAX` bytes, and every access its loop makes is
+/// contained (the interpreter traps on any access outside a binding) until the interpreter's step
+/// limit stops the run (no execution bound does).
 #[test]
 fn i64_lengths_are_exact_and_contained() {
     let Some(bc) = assemble("wide", WIDE) else {
@@ -839,15 +840,14 @@ fn i64_lengths_are_exact_and_contained() {
     const HUGE: u64 = (1 << 32) + 5;
     let src: Vec<u8> = (0..1728u32).map(|i| (i * 7 + 3) as u8).collect();
     let dst: Vec<u8> = vec![0x11; 1024];
-    let (mut two_words, mut contained) = (0, 0);
-    for (what, prof) in int64_profiles() {
-        two_words += u32::from(!prof.fields().leaf.int64);
+    let mut contained = 0;
+    for (what, prof) in profiles() {
         l3(&bc, "wide", &prof, &what);
         let (plan, m) = typed_module(&bc, "wide", &prof).expect("module");
         let census = plan.census();
-        assert_eq!(census["access.memcpy.dynamic"].0, 1, "{what}");
-        assert_eq!(census["access.memset.dynamic"].0, 1, "{what}");
-        assert_eq!(census["access.memmove.dynamic"].0, 2, "{what}");
+        assert_eq!(op_uses(&census, "access.memcpy.dynamic"), 1, "{what}");
+        assert_eq!(op_uses(&census, "access.memset.dynamic"), 1, "{what}");
+        assert_eq!(op_uses(&census, "access.memmove.dynamic"), 2, "{what}");
         for (n, mm, k, j) in [
             (0u64, 0u64, 0u64, 0u64),
             (7, 1, 3, 2),
@@ -865,6 +865,9 @@ fn i64_lengths_are_exact_and_contained() {
             assert_eq!(out[1], moved, "{what} {n} {mm} {k} {j}: memmove");
             assert_eq!(out[0], want, "{what} {n} {mm} {k} {j}: dst");
         }
+        if prof.binds_kernel_buffers() {
+            continue;
+        }
         // One huge length per run, each call's loop in turn.
         for huge in 0..4 {
             let mut l = [0u64; 4];
@@ -875,13 +878,12 @@ fn i64_lengths_are_exact_and_contained() {
         }
         contained += 1;
     }
-    assert!(two_words > 0 && contained > 0, "{two_words} {contained}");
+    assert!(contained > 0);
 }
 
 /// `i64` lengths that are a `uint` count scaled by `shl` (the length Metal emits for `count *
 /// sizeof(uint)`) are exact for counts below 2³⁰; a count of 2³⁰ or more makes the scaled length
-/// 2³² or more, which counts as `u32::MAX` bytes whose every access is contained, with `shaderInt64`
-/// and as two words without it.
+/// 2³² or more, which counts as `u32::MAX` bytes whose every access is contained.
 #[test]
 fn scaled_i64_counts_are_exact_and_contained() {
     let Some(bc) = assemble("wide_count", WIDE_COUNT) else {
@@ -889,9 +891,8 @@ fn scaled_i64_counts_are_exact_and_contained() {
     };
     let src: Vec<u8> = (0..1728u32).map(|i| (i * 5 + 1) as u8).collect();
     let dst: Vec<u8> = vec![0x22; 1024];
-    let (mut two_words, mut contained) = (0, 0);
-    for (what, prof) in int64_profiles() {
-        two_words += u32::from(!prof.fields().leaf.int64);
+    let mut contained = 0;
+    for (what, prof) in profiles() {
         l3(&bc, "wide_count", &prof, &what);
         let (plan, m) = typed_module(&bc, "wide_count", &prof).expect("module");
         for x in [0u32, 1, 75, 128, 256] {
@@ -906,22 +907,25 @@ fn scaled_i64_counts_are_exact_and_contained() {
             assert_eq!(out[0], want, "{what} {x}: dst");
             assert_eq!(out[1], moved, "{what} {x}: memmove");
         }
+        if prof.binds_kernel_buffers() {
+            continue;
+        }
         // 4 * (2^30 + 1) = 2^32 + 4: the memcpy counts u32::MAX bytes.
         let init = [dst.clone(), src.clone(), to_bytes(&[(1 << 30) + 1])];
         assert_huge_run_is_contained(&m, &plan, &init, &format!("{what} huge"));
         contained += 1;
     }
-    assert!(two_words > 0 && contained > 0, "{two_words} {contained}");
+    assert!(contained > 0);
 }
 
 /// The committed Metal-compiled fixture `kernel_copy_runtime_ulong_length` (`__builtin_memcpy` of a
 /// runtime `ulong` length between word-aligned buffers, then a `__builtin_memset` of a `uint` count
-/// widened to `i64`) is exact on every profile, with `shaderInt64` and without it, where each `i64`
-/// length is two words. The lengths have a high word of 0 and run the tail bytes alone, whole words
-/// alone, and both. A copy length with a nonzero high word (2³² + 5) counts `u32::MAX` bytes: every
-/// access its loop makes is contained until the interpreter's step limit stops the run.
+/// widened to `i64`) is exact on every profile. The lengths have a high word of 0 and run the tail
+/// bytes alone, whole words alone, and both. A copy length with a nonzero high word (2³² + 5)
+/// counts `u32::MAX` bytes: every access its loop makes is contained until the interpreter's step
+/// limit stops the run.
 #[test]
-fn a_runtime_ulong_length_is_exact_in_two_words() {
+fn a_runtime_ulong_length_is_exact() {
     let entry = "kernel_copy_runtime_ulong_length";
     let Some(bc) = fixture(&format!("engine/{entry}")) else {
         return;
@@ -935,14 +939,13 @@ fn a_runtime_ulong_length_is_exact_in_two_words() {
         b.extend([0; 4]);
         b
     };
-    let (mut two_words, mut contained) = (0, 0);
-    for (what, prof) in int64_profiles() {
-        two_words += u32::from(!prof.fields().leaf.int64);
+    let mut contained = 0;
+    for (what, prof) in profiles() {
         l3(&bc, entry, &prof, &what);
         let (plan, m) = typed_module(&bc, entry, &prof).expect("module");
         let census = plan.census();
-        assert_eq!(census["access.memcpy.dynamic"].0, 1, "{what}");
-        assert_eq!(census["access.memset.dynamic"].0, 1, "{what}");
+        assert_eq!(op_uses(&census, "access.memcpy.dynamic"), 1, "{what}");
+        assert_eq!(op_uses(&census, "access.memset.dynamic"), 1, "{what}");
         for (copy, fill) in [
             (0u64, 0u32),
             (1, 1),
@@ -960,11 +963,14 @@ fn a_runtime_ulong_length_is_exact_in_two_words() {
             assert_eq!(out[1], want, "{case}: dst");
             assert_eq!(out[0], src, "{case}: src");
         }
+        if prof.binds_kernel_buffers() {
+            continue;
+        }
         let init = [src.clone(), dst.clone(), lengths((1 << 32) + 5, 7)];
         assert_huge_run_is_contained(&m, &plan, &init, &format!("{what} huge"));
         contained += 1;
     }
-    assert!(two_words > 0 && contained > 0, "{two_words} {contained}");
+    assert!(contained > 0);
 }
 
 /// A kernel copying `len` bytes from `a + 4` to `b` (two private `[4 x i32]`, the copy declared
@@ -1133,7 +1139,7 @@ fn views_of(m: &TypedModule, index: u32) -> usize {
 /// `align 16` moves 16-byte units, each one element of the slot's `uvec4` view (a private endpoint
 /// moves its four words): every copy and move is exact (overlapping ones too, short buffered and
 /// long directed), the copies unroll or loop exactly as their word copies (`align 8`) do, each
-/// storage slot gains its `uvec4` view, and the module is smaller than the word copies'.
+/// bound storage slot gains its `uvec4` view, and the module is smaller than the word copies'.
 #[test]
 fn sixteen_aligned_copies_move_uvec4_units() {
     let (Some(vec4), Some(word)) = (
@@ -1173,18 +1179,28 @@ fn sixteen_aligned_copies_move_uvec4_units() {
             let out = run_both(&module, &res).expect("run");
             assert_eq!(out[0], want, "{what}: dst");
             assert_eq!(out[1], src, "{what}: src");
-            let views = if align == 16 { 2 } else { 1 };
+            // A slot reached at its device address declares no view.
+            let views = match (prof.binds_kernel_buffers(), align) {
+                (false, _) => 0,
+                (true, 16) => 2,
+                (true, _) => 1,
+            };
             for slot in [0, 1] {
                 assert_eq!(views_of(&module, slot), views, "{what}: views of {slot}");
             }
         }
         assert_eq!(census[0], census[1], "{what}: the units unroll as words");
-        assert_eq!(census[0]["access.memcpy"], 2, "{what}");
-        assert_eq!(census[0]["access.memcpy.to_arena"], 1, "{what}");
-        assert_eq!(census[0]["access.memcpy.from_arena"], 1, "{what}");
-        assert_eq!(census[0]["access.memcpy.loop"], 1, "{what}");
-        assert_eq!(census[0]["access.memmove"], 1, "{what}");
-        assert_eq!(census[0]["access.memmove.loop"], 2, "{what}");
+        let ops = [
+            ("access.memcpy", Some(BUF), Some(BUF), 2),
+            ("access.memcpy", Some("arena"), Some(BUF), 1),
+            ("access.memcpy", Some(BUF), Some("arena"), 1),
+            ("access.memcpy.loop", Some(BUF), Some(BUF), 1),
+            ("access.memmove", Some(BUF), Some(BUF), 1),
+            ("access.memmove.loop", Some(BUF), Some(BUF), 2),
+        ];
+        for (name, uses) in self::census(&prof, &ops) {
+            assert_eq!(census[0].get(&name), Some(&uses), "{what}: {name}");
+        }
         assert!(
             words[0] < words[1],
             "{what}: {} >= {} words",
@@ -1195,7 +1211,8 @@ fn sixteen_aligned_copies_move_uvec4_units() {
 }
 
 /// A copy declared `align 16` whose length is not a multiple of 16 moves words, and so does one
-/// with an endpoint declared below 16; neither declares a `uvec4` view.
+/// with an endpoint declared below 16; neither declares a `uvec4` view (a slot reached at its device
+/// address declares none).
 #[test]
 fn a_copy_not_in_whole_sixteen_byte_units_moves_words() {
     const BODY: &str = r#"define void @ragged(ptr addrspace(1) noundef "air-buffer-no-alias" %dst, ptr addrspace(1) noundef "air-buffer-no-alias" %src) {
@@ -1234,7 +1251,9 @@ declare void @llvm.memcpy.p1.p1.i64(ptr addrspace(1), ptr addrspace(1), i64, i1)
         let res = resources(&plan, &[dst.clone(), src.clone()], 1, &[]);
         let out = run_both(&module, &res).expect("run");
         assert_eq!(out[0], want, "{what}");
-        assert_eq!(views_of(&module, 0), 1, "{what}: views of dst");
-        assert_eq!(views_of(&module, 1), 1, "{what}: views of src");
+        // A slot reached at its device address declares no view.
+        let views = usize::from(prof.binds_kernel_buffers());
+        assert_eq!(views_of(&module, 0), views, "{what}: views of dst");
+        assert_eq!(views_of(&module, 1), views, "{what}: views of src");
     }
 }

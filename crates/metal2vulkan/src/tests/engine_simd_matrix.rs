@@ -15,10 +15,9 @@
 //! - products `c + a·b` in every `half`/`float` mix the frontend spells, `bfloat` factors, and
 //!   8-bit float factors (hand-written AIR: MSL has no spelling for them), with filled and
 //!   diagonal matrices;
-//! - blocks whose leading dimension and origin are runtime values, with and without `shaderInt64`,
-//!   a block and plain accesses at constant `getelementptr`s into a threadgroup array, and the
-//!   memory facts of block accesses: a block load reads and a block store writes exactly the hull
-//!   of its cells.
+//! - blocks whose leading dimension and origin are runtime values, a block and plain accesses at
+//!   constant `getelementptr`s into a threadgroup array, and the memory facts of block accesses: a
+//!   block load reads and a block store writes exactly the hull of its cells.
 //!
 //! The data are small integers (or 8-bit floats that are multiples of 1/4 no larger than 4), so
 //! every product and sum is exact and the expectations do not depend on the accumulation's
@@ -33,7 +32,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::air::intrinsics::Fp8;
 use crate::device::requirements::VkFeature;
 use crate::device::subgroup::{self, OpBits, SimdClass, Tier};
-use crate::device::{Device, DeviceDescription, DevicePolicy, DeviceProfile};
+use crate::device::{Device, DeviceDescription, DeviceProfile};
 use crate::error::{Error, Feature, Needs};
 use crate::lower::arith::legal::{f16_to_f64, f64_to_f16};
 use crate::lower::arith::narrow::Fp8Layout;
@@ -74,7 +73,7 @@ fn owned() -> Option<Vec<u8>> {
 }
 
 fn moltenvk() -> DeviceProfile {
-    profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile")
+    profile("moltenvk-m3").expect("profile")
 }
 
 /// A wave64-only compute device: the committed RDNA3 description with its subgroup size range
@@ -86,18 +85,17 @@ fn wave64() -> DeviceProfile {
     let narrowed = text.replace("\"minSubgroupSize\": 32", "\"minSubgroupSize\": 64");
     assert_ne!(narrowed, text, "the description names minSubgroupSize");
     let desc = DeviceDescription::from_khronos_json(&narrowed, None).expect("description");
-    Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
+    Device::from_queries(desc)
         .expect("device")
         .profile()
         .clone()
 }
 
-/// The tiers: (profile, tier, subgroup size, threadgroup sizes). `lavapipe` and `runtime-floor`
-/// without `shaderInt64` (below the runtime's floor, its buffers bound, as the interpreter runs
-/// them), which cannot pin 32 lanes, emulate their simdgroups through workgroup memory, here on 8-
-/// and 16-lane subgroups.
+/// The tiers: (profile, tier, subgroup size, threadgroup sizes). `lavapipe` and `runtime-floor`,
+/// which cannot pin 32 lanes, emulate their simdgroups through workgroup memory, here on 8- and
+/// 16-lane subgroups.
 fn tiers() -> [(DeviceProfile, Tier, SubgroupSize, &'static [u32]); 4] {
-    let committed = |stem| profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let committed = |stem| profile(stem).expect("profile");
     [
         (moltenvk(), Tier::Direct, SubgroupSize::W32, &[32, 64]),
         (wave64(), Tier::Cluster32, SubgroupSize::W64, &[64]),
@@ -107,42 +105,13 @@ fn tiers() -> [(DeviceProfile, Tier, SubgroupSize, &'static [u32]); 4] {
             SubgroupSize::W8,
             &[32, 64],
         ),
-        (floor_words(), Tier::Emulated, SubgroupSize::W16, &[32]),
+        (
+            committed("runtime-floor"),
+            Tier::Emulated,
+            SubgroupSize::W16,
+            &[32],
+        ),
     ]
-}
-
-/// `runtime-floor` without `shaderInt64` (below the runtime's floor): its buffers are bound, not
-/// addressed.
-fn floor_words() -> DeviceProfile {
-    crate::pipeline::testing::profile_without(
-        "runtime-floor",
-        &[VkFeature::ShaderInt64],
-        DevicePolicy::RESIDENT_TABLES,
-    )
-    .expect("below the runtime's floor")
-}
-
-/// The committed `moltenvk-m3` description without `shaderInt64`: 64-bit integers are held as
-/// two words.
-fn moltenvk_words() -> DeviceProfile {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-    let text = std::fs::read_to_string(&path).expect("read the MoltenVK description");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    assert!(desc.features.remove(&VkFeature::ShaderInt64));
-    let p = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES)
-        .expect("device")
-        .profile()
-        .clone();
-    assert!(!p.fields().leaf.int64);
-    p
-}
-
-/// The two tiers and the 32-lane tier without `shaderInt64`.
-fn tiers_and_words() -> Vec<(DeviceProfile, Tier, SubgroupSize, &'static [u32])> {
-    let mut out: Vec<_> = tiers().into_iter().collect();
-    out.push((moltenvk_words(), Tier::Direct, SubgroupSize::W32, &[32]));
-    out
 }
 
 /// A buffer slot's index, access set, and proven window.
@@ -193,6 +162,7 @@ fn run_all(
         push,
         spec,
     };
+    let res = super::identity_harness::bind(m, res, &BTreeMap::new());
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -472,23 +442,16 @@ fn public_block_fixture_matches_the_msl_formulas() {
     }
     for (p, tier, lanes, locals) in tiers() {
         let (plan, m) = typed_module(&bc, stem, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        // The copy loop's stores at `tid + 32 i` may meet between threads of a simdgroup that
-        // share `thread_position_in_threadgroup` (a threadgroup narrower than 32 threads), where
-        // no barrier every thread of the simdgroup reaches orders them: the kernel takes the
-        // `Emulated` tier, but on moltenvk-m3's 32-lane row (`Direct`) and the 64-lane RDNA3 row
-        // (`Cluster32`), whose entries reconverge maximally: a subgroup barrier where the threads
-        // diverge orders the threads that run it together, the lanes Apple's simdgroup runs it for,
-        // so the kernel keeps its tier. The cells below are Metal's on every row.
-        let (tier, key) = match tier {
-            Tier::Direct | Tier::Cluster32 => {
-                assert!(p.fields().subgroup.maximal_reconvergence, "{stem}");
-                (tier, "barrier.lockstep.simdgroup")
-            }
-            _ => (Tier::Emulated, "barrier.lockstep.emulated.simdgroup"),
-        };
+        // The copy loop's stores at `tid + 32 i` could meet only between threads of a simdgroup
+        // that share `thread_position_in_threadgroup` (a threadgroup narrower than 32 threads,
+        // which no row runs); no lockstep barrier orders them, and the kernel keeps its row's
+        // tier. The cells below are Metal's on every row.
         assert_eq!(plan.simd.1, tier, "{stem}");
-        let lockstep = plan.census();
-        assert!(lockstep.contains_key(key), "{stem}: {lockstep:?}");
+        let census = plan.census();
+        assert!(
+            !census.keys().any(|k| k.starts_with("barrier.lockstep")),
+            "{stem}: {census:?}"
+        );
         for &n in locals {
             let out = run_all(&plan, &m, n, lanes, &[f32s(&input), vec![0x7F; 768 * 4]]);
             assert_eq!(read_f32(&out[1]), want, "local {n}");
@@ -661,7 +624,7 @@ fn fp8_factors_multiply_exactly() {
         let want = mad(&a, &b, &[[0.0; 8]; 8]);
         let mut input = ab.clone();
         input.extend(&bb);
-        let rtx50 = profile("nvidia-rtx50-linux", DevicePolicy::RESIDENT_TABLES).expect("profile");
+        let rtx50 = profile("nvidia-rtx50-linux").expect("profile");
         let one: &'static [u32] = &[32];
         let runs = tiers()
             .into_iter()
@@ -836,9 +799,8 @@ fn words(v: &[u32]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
 
-/// A runtime leading dimension and origin address the cells the MSL formula names, natively and
-/// with 64-bit integers held as two words; the blocks' buffers are read and written as a whole (no
-/// constant extent), the descriptor words as loaded.
+/// A runtime leading dimension and origin address the cells the MSL formula names; the blocks'
+/// buffers are read and written as a whole (no constant extent), the descriptor words as loaded.
 #[test]
 fn runtime_descriptors_address_the_formula_cells() {
     let name = "runtime_descriptors";
@@ -855,7 +817,7 @@ fn runtime_descriptors_address_the_formula_cells() {
         }
     }
     let desc = words(&[n as u32, m as u32, ox as u32, oy as u32]);
-    for (p, tier, lanes, locals) in tiers_and_words() {
+    for (p, tier, lanes, locals) in tiers() {
         let (plan, module) = typed_module(&bc, name, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(plan.simd.1, tier, "{name}");
         assert_eq!(
@@ -899,7 +861,7 @@ fn constant_geps_into_the_threadgroup_arena_keep_their_displacement() {
     for l in 0..32 {
         want.push(input[200] + input[100 + l]);
     }
-    for (p, tier, lanes, locals) in tiers_and_words() {
+    for (p, tier, lanes, locals) in tiers() {
         let (plan, module) = typed_module(&bc, name, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(plan.simd.1, tier, "{name}");
         for &l in locals {
@@ -1007,16 +969,15 @@ fn matrix_kernels_compile_or_refuse_with_the_tier() {
     assert!(ok > 0, "{ok} compiled, {refused} refused");
 }
 
-/// A block load or store is named by what its endpoint reaches: a descriptor view
-/// (`simd.matrix_load`, under the profile's buffer encoding), threadgroup memory
-/// (`simd.matrix_load.arena`, an arena checked in the shader in every leg), or a device address
-/// (`simd.matrix_load.psb`, here every slot of a `BufferRangeLimit` variant).
+/// A block load or store is named by what its endpoint reaches: a device address
+/// (`simd.matrix_load.psb`, on `moltenvk-m3`, which reaches a kernel's buffers at their device
+/// addresses), or threadgroup memory (`simd.matrix_load.arena`, an arena checked in the shader in
+/// every leg).
 #[test]
 fn a_block_is_named_by_the_memory_it_reaches() {
     use crate::library::FunctionConstantValues;
     use crate::lower::select::LowerInputs;
     use crate::pipeline::compile::{plan_bitcode, EntryRef};
-    use crate::pipeline::sym::{SlotClass, SlotRef};
     use crate::pipeline::testing::meter;
 
     let Some(bc) = owned() else {
@@ -1050,23 +1011,11 @@ fn a_block_is_named_by_the_memory_it_reaches() {
     let views = LowerInputs::new();
     assert_eq!(
         blocks("matrix_mixed", &views),
-        named(&[("simd.matrix_load", 3), ("simd.matrix_store", 5)])
+        named(&[("simd.matrix_load.psb", 3), ("simd.matrix_store.psb", 5)])
     );
     assert_eq!(
         blocks("matrix_threadgroup_block", &views),
-        named(&[("simd.matrix_load.arena", 2), ("simd.matrix_store", 1)])
-    );
-    let mut addressed = LowerInputs::new();
-    addressed.psb_slots = (0..8)
-        .map(|index| SlotRef {
-            stage: Stage::Kernel,
-            class: SlotClass::Buffer,
-            index,
-        })
-        .collect();
-    assert_eq!(
-        blocks("matrix_mixed", &addressed),
-        named(&[("simd.matrix_load.psb", 3), ("simd.matrix_store.psb", 5)])
+        named(&[("simd.matrix_load.arena", 2), ("simd.matrix_store.psb", 1)])
     );
 }
 
@@ -1090,8 +1039,9 @@ enum Index {
 /// `thread_elements()[1]` (an `insertelement` at 1 and a `shufflevector` taking elements 2..63
 /// from the product, or from the inserted value for a carried `index`), then matrix 0 is
 /// replaced by the last such product, read through a `phi` and a `select` against
-/// `zeroinitializer`, and each matrix `k` is stored as a block at `b1[64 k]`. With `spoil`, each product is stored with element 5 set to 1: the array holds
-/// more than fragments. `index` is how the `insertelement` at 1 spells its index.
+/// `zeroinitializer`, and each matrix `k` is stored as a block at `b1[64 k]`. With `spoil`, each
+/// product is stored with element 5 set to 1: the array holds more than fragments. `index` is how
+/// the `insertelement` at 1 spells its index.
 fn fragment_kernel(name: &str, n: u32, spoil: bool, index: Index) -> String {
     let nn = n * n;
     let arr = format!("[{n} x [{n} x {{ {{ <64 x float> }} }}]]");
@@ -1413,10 +1363,11 @@ fn a_shuffle_into_a_fragment_moves_only_its_two_elements() {
 
 /// The private memory a thread holds counts a matrix held as its fragment as its two elements. On
 /// the RTX 5080's measured 32 KiB a thread, a 16 x 16 array of `float` matrices compiles as
-/// fragments (2 KiB); held whole it is 64 KiB, refused.
+/// fragments (2 KiB) held by the thread; held whole it is 64 KiB, which the kernel keeps in the
+/// runtime's memory (`RuntimeFact::PrivateArena`).
 #[test]
 fn matrices_held_as_fragments_count_their_two_elements() {
-    let p = profile("nvidia-rtx5080-laptop", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let p = profile("nvidia-rtx5080-laptop").expect("profile");
     for spoil in [false, true] {
         let name = if spoil {
             "matrices_whole"
@@ -1426,18 +1377,12 @@ fn matrices_held_as_fragments_count_their_two_elements() {
         let Some(bc) = assemble_text(name, &fragment_kernel(name, 16, spoil, Index::Const)) else {
             return;
         };
-        let r = compile(&bc, name, &p);
-        if !spoil {
-            r.unwrap_or_else(|e| panic!("{name}: {e}"));
-            continue;
-        }
-        match r {
-            Err(Error::Unsupported(u)) => {
-                assert_eq!(u.feature, Feature::PrivateMemory, "{name}");
-                assert!(format!("{u}").contains("required: 65536"), "{name}: {u}");
-            }
-            other => panic!("{name}: {:?}", other.map(|_| ())),
-        }
+        let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let arena = (a.facts.iter()).find_map(|f| match f {
+            crate::pipeline::facts::RuntimeFact::PrivateArena { slot_bytes } => Some(*slot_bytes),
+            _ => None,
+        });
+        assert_eq!(arena, spoil.then_some(65536), "{name}: {:?}", a.facts);
     }
 }
 

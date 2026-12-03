@@ -7,16 +7,17 @@
 //! Each kernel loops over its rows (three operand words a row in `[[buffer(0)]]`) and stores one
 //! answer word a row in `[[buffer(1)]]`. The CPU SPIR-V interpreter keeps denormals, as a device
 //! may, so on each committed profile (one per fused multiply-add route) an entry that records no
-//! `PrecisionNote::DeviceDenormals` must answer every row as Metal did. `llvm-as` assembles the module; without it the tests skip visibly.
+//! `PrecisionNote::DeviceDenormals` must answer every row as Metal did. `llvm-as` assembles the
+//! module; without it the tests skip visibly.
 
-use crate::device::{DevicePolicy, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, link_and_validate, llvm_assemble, typed_module, AssembleError, Scratch,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
-use crate::spirv::testing::committed_profiles_with;
+use crate::spirv::testing::committed_profiles;
 
 /// Metal's words.
 const WORDS: &str = include_str!("metal_denormals_m3.txt");
@@ -253,10 +254,10 @@ fn interpret(bc: &[u8], name: &str, p: &DeviceProfile, rows: &[([u32; 3], [u32; 
         .collect()
 }
 
-/// The first committed profile under `policy` (every one's fused multiply-add is the device's
+/// The first committed profile (every one's fused multiply-add is the device's
 /// `Fma`): each device may keep denormals.
-fn profiles(policy: DevicePolicy) -> Vec<(String, DeviceProfile)> {
-    committed_profiles_with(policy)
+fn profiles() -> Vec<(String, DeviceProfile)> {
+    committed_profiles()
         .expect("profiles")
         .into_iter()
         .take(1)
@@ -308,16 +309,16 @@ fn check(bc: &[u8], stem: &str, p: &DeviceProfile) -> Report {
     report
 }
 
-/// The kernels on each route against Metal's words: no answer off Metal's, and `DeviceDenormals`
-/// recorded by exactly the kernels `noted` names.
-fn run_policy(bc: &[u8], policy: DevicePolicy, what: &str, noted: &[Fun]) -> Vec<String> {
+/// The kernels on the first committed profile against Metal's words: no answer off Metal's, and
+/// `DeviceDenormals` recorded by exactly the kernels `noted` names.
+fn run_profiles(bc: &[u8], what: &str, noted: &[Fun]) -> Vec<String> {
     let want: Vec<String> = kernels()
         .into_iter()
         .filter(|(f, _)| noted.contains(f))
         .map(|(f, fast)| f.name(fast))
         .collect();
     let mut wrong = Vec::new();
-    for (stem, p) in profiles(policy) {
+    for (stem, p) in profiles() {
         let report = check(bc, &stem, &p);
         eprintln!(
             "{what} on {stem}: DeviceDenormals on {:?}; {} other answers off Metal's",
@@ -338,7 +339,7 @@ fn the_default_forms_note_what_they_leave_to_the_device() {
     let Some(bc) = assemble() else {
         return;
     };
-    let wrong = run_policy(&bc, DevicePolicy::RESIDENT_TABLES, "default", &FUNS);
+    let wrong = run_profiles(&bc, "default", &FUNS);
     assert!(
         wrong.is_empty(),
         "{} answers off Metal's, the first: {:#?}",

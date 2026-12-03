@@ -27,7 +27,7 @@
 
 use super::engine_multisample::{description, library, stems};
 use crate::budget::Budget;
-use crate::device::{Device, DevicePolicy};
+use crate::device::Device;
 use crate::error::{Error, Feature, Needs};
 use crate::metal::PixelFormat;
 use crate::pipeline::descriptor::{
@@ -66,8 +66,7 @@ fn an_interpolant_chosen_at_run_time_is_not_lowered() {
     };
     let mut checked = 0;
     for stem in stems() {
-        let dev = Device::from_queries(description(&stem), DevicePolicy::RESIDENT_TABLES)
-            .expect("device");
+        let dev = Device::from_queries(description(&stem)).expect("device");
         for samples in [1, 4] {
             let what = format!("{stem} pm_selected at {samples}");
             let d = render(&lib, "pm_selected", (PixelFormat::RGBA32Float, 1), samples);
@@ -101,8 +100,7 @@ fn an_offset_read_where_the_quad_may_have_left_is_not_lowered() {
     };
     let mut checked = 0;
     for stem in stems() {
-        let dev = Device::from_queries(description(&stem), DevicePolicy::RESIDENT_TABLES)
-            .expect("device");
+        let dev = Device::from_queries(description(&stem)).expect("device");
         for samples in [1, 4] {
             let what = format!("{stem} pm_offset_after_discard at {samples}");
             let d = render(
@@ -145,8 +143,7 @@ fn the_graphics_state_states_whether_the_fragment_module_interpolates_at_a_sampl
     };
     let mut checked = [0; 2];
     for stem in stems() {
-        let dev = Device::from_queries(description(&stem), DevicePolicy::RESIDENT_TABLES)
-            .expect("device");
+        let dev = Device::from_queries(description(&stem)).expect("device");
         for (fragment, want) in [
             ("pm_center", false),
             ("pm_centroid", false),
