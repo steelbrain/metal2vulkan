@@ -203,8 +203,8 @@ fn a_seq_cst_fence_adds_to_its_scope_s_word_and_no_other_fence_does() {
 /// command buffer's reset command, whose index token binds the range with no bytes.
 #[test]
 fn the_fence_word_lies_past_the_zero_range_s_reads() {
-    assert!(ZERO_RANGE_READ <= SEQ_CST_FENCE_WORD);
-    assert_eq!(SEQ_CST_FENCE_WORD % 4, 0);
+    const { assert!(ZERO_RANGE_READ <= SEQ_CST_FENCE_WORD) };
+    const { assert!(SEQ_CST_FENCE_WORD.is_multiple_of(4)) };
     let layout = crate::pipeline::IndirectDrawLayout::new(2, 2).expect("a layout");
     let zero = 0x1000_u64;
     let command = layout.reset_command(0, zero);
