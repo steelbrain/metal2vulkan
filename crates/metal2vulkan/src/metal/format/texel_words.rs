@@ -1,6 +1,7 @@
 //! Texture buffers held as words: a texture buffer of a colour format the device does not hold
-//! directly for every access a texture buffer makes is a view of its bytes as `R32_UINT`, which
-//! shaders read and write by converting each texel themselves.
+//! directly as a uniform texel buffer, a storage texel buffer and a storage texel buffer written
+//! without a format is a view of its bytes as `R32_UINT`, which shaders read and write by
+//! converting each texel themselves.
 //!
 //! A texture buffer's view is of a buffer of both texel-buffer usages, and without
 //! `VK_KHR_maintenance5`, which the floor does not require, a view takes its buffer's usages
@@ -201,8 +202,12 @@ const VIEW_USES: [FormatUsage; 2] = [
 ];
 
 /// The further uses a device holds a format for where a texture buffer of a format with a word
-/// layout is its own view rather than words: the storage texel buffer's write without a format,
-/// with [`VIEW_USES`] every access a texture buffer makes.
+/// layout is its own view rather than words: the storage texel buffer's write without a format.
+/// With [`VIEW_USES`] these are the three checks [`texel_buffer_form`] makes: a read
+/// (`access::read`) through the uniform texel buffer, the storage texel buffer the view's usage
+/// takes, and a write through it declared without a format. A read through that storage texel
+/// buffer (`access::read_write`) is not among them: where the own view lacks the read without a
+/// format, the runtime refuses that read (`Gap::StorageElement`).
 const NATIVE_USES: [FormatUsage; 1] = [FormatUsage::StorageTexelBufferWriteWithoutFormat];
 
 /// How a texture buffer of `pf` holds its texels on a device of `profile`, the one place that
@@ -430,8 +435,8 @@ mod tests {
 
     /// On every committed profile, a format Vulkan requires as a storage texel buffer is its own
     /// view, each format with a word layout is words or its own view, the latter only where the
-    /// profile holds it directly for every access a texture buffer makes, and the module's codes
-    /// are the formats held as words. Prints each profile's formats held as words.
+    /// profile holds it directly for the three uses `NATIVE_USES` and `VIEW_USES` name, and the
+    /// module's codes are the formats held as words. Prints each profile's formats held as words.
     #[test]
     fn each_profile_holds_each_format_one_way() {
         use PixelFormat as P;

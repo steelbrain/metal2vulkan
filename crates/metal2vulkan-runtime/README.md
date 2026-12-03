@@ -2394,6 +2394,14 @@ made, with no lock, and never rewritten for layouts.
   the read bit refuses a read of it through `access::read_write` alike. No further form is built
   for these; that changes on a second device above the floor whose formats lack those buffer
   features, or on a guest's walk that meets the refusal on any device.
+- ANV on an Intel Iris Xe Graphics (RPL-P) holds `BGRA8Unorm`, `B5G6R5Unorm`, `BGR5A1Unorm` and
+  `BGR10A2Unorm` as their own views: their Vulkan formats' buffer features take a uniform texel
+  buffer, a storage texel buffer and `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT`, the
+  three uses `metal::format::texel_buffer_form` asks. They lack
+  `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, the read without a format on the format's
+  own view, so there a draw or dispatch whose function reads a texture buffer of one of them
+  through `access::read_write` at a slot is `Gap::StorageElement` (case `ReadWithoutFormat`; job
+  m3-max-81883).
 - An upload into a 32-bit float depth (`Depth32Float`, or the depth of `Depth32Float_Stencil8`)
   by `replace_region`, `upload_region` or a blit's `copy_from_buffer` is the device's copy into
   the depth aspect, on every device, under the static note `PrecisionNote::RestrictedDepthUpload`

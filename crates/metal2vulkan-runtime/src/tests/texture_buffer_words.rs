@@ -13,8 +13,10 @@
 //!
 //! - in bounds, a read is the texel's value: exact where the format's decode is exact in `f32`,
 //!   within one `f32` ulp for an extended-range format's (`PrecisionNote::DevicePackConversion`),
-//!   within the stated tolerance for the sRGB transfer, and a write stores the code whose value
-//!   it was given; neighbouring threads write neighbouring texels, which share a word where a
+//!   within the stated tolerance for the sRGB transfer, a normalized format held as its own view
+//!   within `PrecisionNote::DeviceTexelConversion`'s recorded bound (the device's conversion:
+//!   ANV widens a 5- or 6-bit field by replicating its bits), and a write stores the code whose
+//!   value it was given; neighbouring threads write neighbouring texels, which share a word where a
 //!   texel is smaller than one, and every one keeps its code;
 //! - past the width (threads 5 to 7), a read is Metal's out-of-bounds texel (zero, with alpha 1
 //!   where the format has none) and a write changes nothing: the bytes after the fifth texel, the
@@ -43,6 +45,7 @@ mod on_device {
         FunctionDescriptor, IndexClass, Library, MemoryClass, PixelFormat, StageSource, Texture,
         TextureDescriptor, TextureType, TextureUsage,
     };
+    use metal2vulkan::device::FormatUsage;
     use metal2vulkan::metal::format as formats;
     use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 
@@ -67,6 +70,13 @@ mod on_device {
         Ulp,
         /// Through the sRGB transfer: within `SRGB_TOLERANCE` of the CPU's value.
         Srgb,
+        /// The device's own conversion of each normalized code, where it holds the format as its
+        /// own view (`PrecisionNote::DeviceTexelConversion`), of the red, green, blue and alpha
+        /// fields of these widths in bits: within that note's recorded bound of the CPU's value
+        /// (docs/API.md, the precision-note catalogue): one `f32` ulp, or, where the device widens
+        /// a field by replicating its bits, 0.18 of a code of a 5- or 6-bit field and 0.015 of a
+        /// code of a 10-bit one.
+        Device([u8; 4]),
     }
 
     /// The largest difference taken from the CPU's decode of an sRGB transfer.
@@ -469,12 +479,77 @@ mod on_device {
 
     /// The lanes `got` read against the CPU's `want`, by `decode`: None where they agree.
     fn differs(got: &[f32], want: [f64; 4], decode: Decode) -> Option<String> {
-        let agree = got.iter().zip(want).all(|(&g, w)| match decode {
-            Decode::Exact => g.to_bits() == (w as f32).to_bits(),
-            Decode::Ulp => (g.to_bits() as i64 - (w as f32).to_bits() as i64).abs() <= 1,
-            Decode::Srgb => (g - w as f32).abs() <= SRGB_TOLERANCE,
-        });
+        let ulp = |g: f32, w: f64| (g.to_bits() as i64 - (w as f32).to_bits() as i64).abs() <= 1;
+        let agree = got
+            .iter()
+            .zip(want)
+            .enumerate()
+            .all(|(c, (&g, w))| match decode {
+                Decode::Exact => g.to_bits() == (w as f32).to_bits(),
+                Decode::Ulp => ulp(g, w),
+                Decode::Srgb => (g - w as f32).abs() <= SRGB_TOLERANCE,
+                Decode::Device(bits) => {
+                    let codes = match bits[c] {
+                        5 | 6 => 0.18,
+                        10 => 0.015,
+                        _ => 0.0,
+                    };
+                    let code = 1.0 / ((1u32 << bits[c]).max(2) - 1) as f32;
+                    ulp(g, w) || (g - w as f32).abs() <= codes * code
+                }
+            });
         (!agree).then(|| format!("read {got:?}, the CPU's {want:?}"))
+    }
+
+    /// How `case`'s texels decode on `device`: where it holds the format's texture buffers as the
+    /// format's own view, a normalized format's fields are the device's conversion
+    /// ([`Decode::Device`]); else, words decoding as the CPU does, the case's own.
+    fn decode_on(device: &Device, case: &Case) -> Decode {
+        let own = matches!(
+            formats::texel_buffer_form(case.format, device.translator().profile()),
+            Some(formats::TexelBufferForm::View(_))
+        );
+        let layout = formats::texel_words(case.format).map(|w| w.layout);
+        match (own, case.decode, layout) {
+            (
+                true,
+                Decode::Exact,
+                Some(formats::WordLayout::Fields {
+                    fields,
+                    kind: formats::FieldKind::Unorm,
+                }),
+            ) => Decode::Device(fields.map(|f| f.map_or(0, |f| f.bits))),
+            _ => case.decode,
+        }
+    }
+
+    /// Whether `device` holds `format`'s texture buffers as the format's own view and that view's
+    /// format lacks a storage texel buffer read without a format
+    /// (`VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`), which a read-written texture
+    /// buffer (`access::read_write`) reads through: the runtime refuses that access
+    /// ([`read_write_gap`]), the runtime README's known gap.
+    fn reads_none_without_format(device: &Device, format: PixelFormat) -> bool {
+        let profile = device.translator().profile();
+        match formats::texel_buffer_form(format, profile) {
+            Some(formats::TexelBufferForm::View(view)) => {
+                !profile.supports_format(view, FormatUsage::StorageTexelBufferReadWithoutFormat)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `error` is the refusal of a read-written texture buffer of `format` at slot 2
+    /// whose own view reads none without a format.
+    fn read_write_gap(error: &crate::Error, format: PixelFormat) -> bool {
+        matches!(
+            error,
+            crate::Error::Unsupported(crate::Gap::StorageElement {
+                slot: Some(2),
+                pixel_format,
+                case: crate::StorageElementCase::ReadWithoutFormat,
+                ..
+            }) if *pixel_format == format
+        )
     }
 
     /// Runs one format's case on `device`: what differs from the CPU's answers, or why the
@@ -543,72 +618,84 @@ mod on_device {
         };
         let counters = &device.core().counters;
         let twins = counters.twin_runs();
-        if let Err(error) = dispatch(
+        let held = matches!(
+            formats::texel_buffer_form(case.format, device.translator().profile()),
+            Some(formats::TexelBufferForm::Words(_))
+        );
+        let out_of_bounds = [0.0, 0.0, 0.0, if case.alpha { 0.0 } else { 1.0 }];
+        // The read-written one (slot 2) is refused where the device's own view of the format reads
+        // none without a format (the runtime README's known gap); the handles' kernel below reads
+        // and writes the format all the same.
+        let refused = reads_none_without_format(device, case.format);
+        match dispatch(
             device,
             &state,
             &[&src, &dst, &rw],
             &[&values, &reads, &rw_reads, &widths],
         ) {
-            return vec![format!("not dispatched: {error}")];
+            Err(error) if refused && read_write_gap(&error, case.format) => {}
+            Err(error) => return vec![format!("not dispatched: {error}")],
+            Ok(()) if refused => wrong.push(
+                "the read-written one dispatched where its own view reads none without a format"
+                    .to_owned(),
+            ),
+            Ok(()) => {}
         }
-        // The words twin runs where the device holds the format as words, the plain pipeline
-        // elsewhere.
-        let held = matches!(
-            formats::texel_buffer_form(case.format, device.translator().profile()),
-            Some(formats::TexelBufferForm::Words(_))
-        );
-        let ran = counters.twin_runs() - twins;
-        if ran != u64::from(held) {
-            wrong.push(format!(
-                "{ran} dispatches ran the words twin, held as words: {held}"
-            ));
-        }
-        let out_of_bounds = [0.0, 0.0, 0.0, if case.alpha { 0.0 } else { 1.0 }];
-        let (reads, rw_reads) = (floats(&reads), floats(&rw_reads));
-        for t in 0..THREADS {
-            let (want, rw_want) = match t < WIDTH {
-                true => (
-                    (case.value)(&texel(&case.texels, t)),
-                    (case.value)(&texel(&reversed, t)),
-                ),
-                false => (out_of_bounds, out_of_bounds),
-            };
-            let decode = if t < WIDTH {
-                case.decode
-            } else {
-                Decode::Exact
-            };
-            if let Some(d) = differs(&reads[4 * t..4 * t + 4], want, decode) {
-                wrong.push(format!("texel {t} of the read one: {d}"));
-            }
-            if let Some(d) = differs(&rw_reads[4 * t..4 * t + 4], rw_want, decode) {
-                wrong.push(format!("texel {t} of the read-written one: {d}"));
-            }
-        }
-        let all = bytes(&data);
-        for (what, at, before) in [
-            ("read", src_at, &case.texels),
-            ("written", dst_at, &case.texels),
-            ("read-written", rw_at, &case.texels),
-        ] {
-            if all[at..at + len] != before[..] {
-                let got = &all[at..at + len];
+        if !refused {
+            // The words twin runs where the device holds the format as words, the plain pipeline
+            // elsewhere.
+            let ran = counters.twin_runs() - twins;
+            if ran != u64::from(held) {
                 wrong.push(format!(
-                    "the {what} one's bytes {got:02x?}, the codes {before:02x?}"
+                    "{ran} dispatches ran the words twin, held as words: {held}"
                 ));
             }
-            // The rest of the last texel's word and what follows keep theirs.
-            if all[at + len..at + len + 64].iter().any(|&b| b != SENTINEL) {
-                let got = &all[at + len..at + len + 16];
-                wrong.push(format!("past the {what} one's texels: {got:02x?}"));
+            let (reads, rw_reads) = (floats(&reads), floats(&rw_reads));
+            for t in 0..THREADS {
+                let (want, rw_want) = match t < WIDTH {
+                    true => (
+                        (case.value)(&texel(&case.texels, t)),
+                        (case.value)(&texel(&reversed, t)),
+                    ),
+                    false => (out_of_bounds, out_of_bounds),
+                };
+                let decode = if t < WIDTH {
+                    decode_on(device, case)
+                } else {
+                    Decode::Exact
+                };
+                if let Some(d) = differs(&reads[4 * t..4 * t + 4], want, decode) {
+                    wrong.push(format!("texel {t} of the read one: {d}"));
+                }
+                if let Some(d) = differs(&rw_reads[4 * t..4 * t + 4], rw_want, decode) {
+                    wrong.push(format!("texel {t} of the read-written one: {d}"));
+                }
             }
-        }
-        let widths = bytes(&widths);
-        let widths: Vec<u32> = (widths.as_chunks::<4>().0.iter().take(3))
-            .map(|&c| u32::from_le_bytes(c))
-            .collect();
-        if widths != [5, 5, 5] {
-            wrong.push(format!("widths {widths:?}"));
+            let all = bytes(&data);
+            for (what, at, before) in [
+                ("read", src_at, &case.texels),
+                ("written", dst_at, &case.texels),
+                ("read-written", rw_at, &case.texels),
+            ] {
+                if all[at..at + len] != before[..] {
+                    let got = &all[at..at + len];
+                    wrong.push(format!(
+                        "the {what} one's bytes {got:02x?}, the codes {before:02x?}"
+                    ));
+                }
+                // The rest of the last texel's word and what follows keep theirs.
+                if all[at + len..at + len + 64].iter().any(|&b| b != SENTINEL) {
+                    let got = &all[at + len..at + len + 16];
+                    wrong.push(format!("past the {what} one's texels: {got:02x?}"));
+                }
+            }
+            let widths = bytes(&widths);
+            let widths: Vec<u32> = (widths.as_chunks::<4>().0.iter().take(3))
+                .map(|&c| u32::from_le_bytes(c))
+                .collect();
+            if widths != [5, 5, 5] {
+                wrong.push(format!("widths {widths:?}"));
+            }
         }
         // Through an argument buffer's handles: the written one cleared first.
         let args_reads = place((13312, 256));
@@ -656,7 +743,10 @@ mod on_device {
         let args_reads = floats(&args_reads);
         for t in 0..THREADS {
             let (want, decode) = match t < WIDTH {
-                true => ((case.value)(&texel(&case.texels, t)), case.decode),
+                true => (
+                    (case.value)(&texel(&case.texels, t)),
+                    decode_on(device, case),
+                ),
                 false => (out_of_bounds, Decode::Exact),
             };
             if let Some(d) = differs(&args_reads[4 * t..4 * t + 4], want, decode) {
@@ -709,7 +799,14 @@ mod on_device {
                     None => "refused",
                 };
                 let wrong = run(&device, &library, &case);
+                let refused = reads_none_without_format(&device, case.format);
                 match wrong.is_empty() {
+                    true if refused => println!(
+                        "{name}: {:?} ({form}): every answer the CPU's; read_write refused \
+                         (Gap::StorageElement, ReadWithoutFormat), its own view reads none \
+                         without a format",
+                        case.format
+                    ),
                     true => println!("{name}: {:?} ({form}): every answer the CPU's", case.format),
                     false => {
                         for w in &wrong {

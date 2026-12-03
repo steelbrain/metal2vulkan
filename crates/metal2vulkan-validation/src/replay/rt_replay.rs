@@ -153,6 +153,10 @@
 //!   decode to the CPU's values bit for bit; an own view's values are the device's own conversion
 //!   of each code, `PrecisionNote::DeviceTexelConversion`, which the fixture's state records, within
 //!   that note's recorded bound of the CPU's (lavapipe multiplies by the reciprocal: one ulp).
+//!   Where the device holds a format as its own view and that view reads none without a format
+//!   (the Iris Xe's `BGRA8Unorm` and `B5G6R5Unorm`), the play ends at the dispatch in the runtime's
+//!   refusal of the read-written one by name (`Gap::StorageElement`, `ReadWithoutFormat`, the
+//!   runtime README's known gap), with no `id` line before it.
 //!
 //! The runtime's device is opened behind the hang tripwire, as every device open in this crate
 //! is (`gpu.rs`), its kernels kept in a cache the test owns ([`ScratchCache`]). Every device a test
@@ -170,6 +174,7 @@ use crate::replay::{
     StreamReader, StreamWriter, Value, HELD, WAIT_COMPLETED,
 };
 use crate::ScratchDir;
+use metal2vulkan::device::FormatUsage;
 use metal2vulkan::metal::format::{texel_buffer_form, TexelBufferForm};
 use metal2vulkan::metal::resource_word::TextureWord;
 use metal2vulkan_devtools::metallib::{metallib, wrap, MtlbFunction};
@@ -2539,12 +2544,62 @@ fn texture_buffers_play_with_their_recorded_ids_and_the_cpu_s_texels() {
         let path = texture_buffer_stream(&dir, &case);
         let cache = ScratchCache::new().unwrap();
         let device = rt_device(&cache);
-        let form = match texel_buffer_form(case.format, device.translator().profile()) {
+        let profile = device.translator().profile();
+        let form = match texel_buffer_form(case.format, profile) {
             Some(TexelBufferForm::Words(_)) => "words",
             Some(TexelBufferForm::View(_)) => "own view",
             None => "refused",
         };
         let test = format!("texture-buffers-{:?}", case.format);
+        // Where the device's own view of the format reads none without a format, the runtime
+        // refuses the read-written one (`access::read_write`) at the dispatch, by name
+        // (`Gap::StorageElement`, `StorageElementCase::ReadWithoutFormat`): the runtime README's
+        // known gap. The textures before it play with their recorded IDs all the same.
+        let reads_none = match texel_buffer_form(case.format, profile) {
+            Some(TexelBufferForm::View(view)) => {
+                !profile.supports_format(view, FormatUsage::StorageTexelBufferReadWithoutFormat)
+            }
+            _ => false,
+        };
+        if reads_none {
+            let mut backend = NewRuntime::new(device, gpu::TEST_DEVICE).unwrap();
+            let mut reader = StreamReader::open(std::slice::from_ref(&path), None).unwrap();
+            let (report, ended) = Player::new(&mut backend).play(&mut reader);
+            let ids: Vec<String> = (report.lines().iter())
+                .filter(|l| l.starts_with("id "))
+                .cloned()
+                .collect();
+            let refusal = format!(
+                "texture slot 2, which a function writes or reads as storage, bound to a {:?} \
+                 texture with no storage element on this device, or one it cannot read without a \
+                 format",
+                case.format
+            );
+            match ended {
+                Err(PlayError::Runtime { selector, error })
+                    if ids.is_empty()
+                        && selector == "dispatchThreads:threadsPerThreadgroup:"
+                        && error.starts_with(&refusal) =>
+                {
+                    eprintln!(
+                        "TEXTURE-BUFFERS {:?} ({form}): recorded IDs; the read-written one refused \
+                         (Gap::StorageElement, ReadWithoutFormat): its own view reads none without \
+                         a format",
+                        case.format
+                    );
+                }
+                other => {
+                    eprintln!(
+                        "TEXTURE-BUFFERS {:?} ({form}): not the read-written one's refusal: IDs \
+                         {ids:?}, {other:?}",
+                        case.format
+                    );
+                    failed.push(case.format);
+                }
+            }
+            drop(cache);
+            continue;
+        }
         let (report, lines, read) = play_on(device, &test, &path, |backend| {
             [10, 12, 13, 14].map(|object| backend.read(object).unwrap())
         });

@@ -1,7 +1,8 @@
 //! Texture buffers held as words (`metal::format::texel_buffer_form`).
 //!
 //! Under the identity domains a texture buffer of a colour format the device does not hold
-//! directly for every access a texture buffer makes is a view of its bytes as `R32_UINT`. Its
+//! directly as a uniform texel buffer, a storage texel buffer and a storage texel buffer written
+//! without a format is a view of its bytes as `R32_UINT`. Its
 //! resource ID's word carries, on every device, its format's code wherever the format has a word
 //! layout, its texels per word, whether a texel is two words, and the texels its last word holds
 //! past its width (`resource_word::TextureWord::of_texture_buffer`); the module takes the codes its
