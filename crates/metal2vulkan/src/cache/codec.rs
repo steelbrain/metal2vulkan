@@ -1247,8 +1247,6 @@ codec_enum! {
         CubicArgumentSampler { stage },
         HeapRawSamples { stage, sampler },
         CrossClassReads { slot },
-        StorageTextureWriteRounding { slot, float },
-        HeapWriteRounding { stage, float },
         HeapCrossClassNeutral { stage, class, every_member },
         HeapResidency { stage },
         HeapStorageReads { stage, class },

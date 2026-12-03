@@ -135,6 +135,9 @@ pub struct WordsPlan {
     /// The codes the profile holds as words: bit `c` for code `c`
     /// (`metal::format::texel_buffer_word_codes`).
     pub codes: u64,
+    /// Its writes store an `RGB9E5Float` word's mantissas rounded half up (`Write::half_up`: a
+    /// fragment function's, in a pipeline of `textureWriteRoundingMode` 2), else toward zero.
+    pub half_up: bool,
 }
 
 /// The formats of `codes` ([`WordsPlan::codes`]) with their word layouts.
@@ -265,7 +268,9 @@ pub(super) fn wrap(
         ) => None,
         _ => return Ok(s),
     };
+    let half_up = matches!(&s, TextureStrategy::Write(w) if w.half_up);
     let plan = &mut cx.families.texture.words;
+    plan.half_up |= half_up;
     match storage {
         true => plan.storage = true,
         false => plan.uniform = true,
@@ -403,7 +408,12 @@ pub(super) fn declare(
                     storage: true,
                     nonuniform,
                 };
-                define_write(mb, (class, plan.codes), array, (coherence, volatile))?
+                define_write(
+                    mb,
+                    (class, plan.codes, plan.half_up),
+                    array,
+                    (coherence, volatile),
+                )?
             }
         };
         d.routines.insert(r, f);
@@ -836,7 +846,7 @@ fn define_read(
 /// `codes`.
 fn define_write(
     mb: &mut ModuleBuilder,
-    (class, codes): (TexelClass, u64),
+    (class, codes, half_up): (TexelClass, u64, bool),
     array: Array,
     (coherence, volatile): (Coherence, bool),
 ) -> BResult<FuncId> {
@@ -868,7 +878,7 @@ fn define_write(
         cases.push((
             vec![w.code],
             Box::new(move |fb, _| {
-                let (lo, hi) = write_texel(fb, layout, v)?;
+                let (lo, hi) = write_texel(fb, (layout, half_up), v)?;
                 Ok(ArmEnd::FallThrough(vec![lo, hi]))
             }),
         ));
@@ -1012,10 +1022,11 @@ fn read_texel(
 }
 
 /// The words `(lo, hi)` of the texel of `layout` that a write of `v` (a `vec4` of `f32` for the
-/// float class, of `u32` for an integer one) stores, a narrow texel's bits at the bottom of `lo`.
+/// float class, of `u32` for an integer one) stores, a narrow texel's bits at the bottom of `lo`;
+/// an `RGB9E5Float` word's mantissas rounded half up where `half_up` (`emit::rgb9e5_word`).
 fn write_texel(
     fb: &mut FunctionBuilder<'_>,
-    layout: WordLayout,
+    (layout, half_up): (WordLayout, bool),
     v: SValue,
 ) -> BResult<(SValue, SValue)> {
     let f4 = Form {
@@ -1085,7 +1096,7 @@ fn write_texel(
             placed(fb, fields, c)
         }
         WordLayout::SharedExponent => {
-            let word = super::emit::rgb9e5_word(fb, v)?;
+            let word = super::emit::rgb9e5_word(fb, v, half_up)?;
             let zero = ku(fb, 0)?;
             Ok((word, zero))
         }

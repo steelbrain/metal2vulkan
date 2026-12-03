@@ -2118,7 +2118,10 @@ category, and says what makes an operation carry the note and what may differ. E
   `float` texel written, in a pipeline of `TextureWriteRoundingMode::NearestEven`, to a storage
   texture that may hold a half-float or `RG11B10Float` format, which Metal's mode 2 rounds to
   nearest even (`RG11B10Float` held at its largest finite value) and the device's store as at the
-  default mode, with the same bound; and a fragment function's
+  default mode, with the same bound (a `half` texel's `RG11B10Float` channel too; measured on an
+  Apple M3 Max, macOS 27.0.1, by the conformance crate's probe `texture_write_rounding_storage`:
+  262,112 half-float channels and 196,583 `RG11B10Float` channels of each texel type, each within
+  one code of the default's); and a fragment function's
   blend into an `ARGB8Unorm` attachment over its input attachment where no Vulkan blend state on its rotated
   image gives Metal's (a destination alpha in a color factor, say), whose result the attachment's
   write converts; and a render pipeline's private logic operation that the fragment function

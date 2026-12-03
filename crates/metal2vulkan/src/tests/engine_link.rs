@@ -807,22 +807,18 @@ fn half_attachments_round_to_nearest_even_under_mode_two() {
 /// texture buffer) records the mode it compiled under in `StageIo::texture_write_rounding` where
 /// its slot's storage choice declares no format (none at all, or `UNDEFINED`), a half-float format
 /// (by the profile's class, and rounding toward zero) or a packed small-float one (`RGB9E5Float`
-/// through its word alias too), and nothing where it declares another (`R8G8B8A8_UNORM`). At the
-/// default mode such a stage links, valid. Under `NearestEven` one whose choice declares a
-/// half-float or `RG11B10Float` format is the device's conversion: it records
-/// `PrecisionNote::DeviceColorConversion`, states no fact, and links, valid. One whose choice
-/// declares `RGB9E5Float`, whose mode-2 rounding was not measured, is refused naming
-/// `PrivateRenderField::TextureWriteRounding`, and one whose bound texture decides states
-/// `RuntimeFact::StorageTextureWriteRounding` (`float`: a `float` write) and links, valid, for the
-/// binder to refuse such a texture at the draw. A stage compiled under the other mode does not link
-/// (`NeedsInput(ColorWrites)`). A stage that records nothing, and a fragment function that writes
-/// no texture (`tob_solid`), compile and link alike at either mode.
+/// through its word alias too), and nothing where it declares another (`R8G8B8A8_UNORM`). At either
+/// mode such a stage compiles and links, valid; a stage compiled under the other mode does not link
+/// (`NeedsInput(ColorWrites)`). Over an `RGBA32Float` attachment, whose output records no note, a
+/// declared half-float format records `PrecisionNote::DeviceColorConversion` at either mode (the
+/// device's rounding toward zero, where Metal's mode 2 rounds to nearest even), a declared
+/// `RG11B10Float` format only under `NearestEven`, and an `RGB9E5Float` word, which the module
+/// computes as Metal stores it at either mode, never. A stage that records nothing, and a fragment
+/// function that writes no texture (`tob_solid`), compile and link alike at either mode.
 #[test]
-fn mode_two_refuses_fragment_texture_writes_it_would_round() {
-    use crate::error::PrivateRenderField;
+fn mode_two_fragment_texture_writes_round_as_metal_or_the_device() {
     use crate::metal::TextureWriteRoundingMode as Mode;
     use crate::pipeline::artifact::PrecisionNote;
-    use crate::pipeline::facts::RuntimeFact;
     use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
     let Some(bc) = assemble("tob_renders.ll") else {
         return;
@@ -832,61 +828,53 @@ fn mode_two_refuses_fragment_texture_writes_it_would_round() {
         class: SlotClass::Texture,
         index: 0,
     };
-    let refused = |e: &Error| {
-        matches!(e, Error::Unsupported(u) if u.feature
-            == Feature::PrivateRenderState(PrivateRenderField::TextureWriteRounding)
-            && u.needs == Needs::NotImplemented)
-    };
-    let stated = RuntimeFact::StorageTextureWriteRounding { slot, float: true };
     let choice = |f: vk::Format, c: StorageImageClass| Some(StorageImageChoice::new(f, c));
     let identity = StorageImageClass::Identity;
-    // Where the write goes: the bound texture decides, the choice declares a format whose mode-2
-    // rounding is the device's conversion, one whose mode-2 rounding was not measured, or another.
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    enum Goes {
-        Bound,
-        Device,
-        Declared,
-        Other,
-    }
+    // Whether the write records the mode, and whether it records the note at the default mode
+    // and at mode 2 (`None`: not held, a formatless slot's note being its clauses').
     for stem in ["lavapipe", "amd-780m-radv"] {
         let p = prof(stem);
         let v = compile(&bc, "tob_rect", &p).expect("vertex");
         let mut r = RenderLinkInputs::new();
-        r.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        r.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
         let mut two = r.clone();
         two.texture_write_rounding_mode = Mode::NearestEven;
         let cases = [
-            ("tob_write", None, Goes::Bound),
+            ("tob_write", None, true, None),
             (
                 "tob_write",
                 choice(vk::Format::UNDEFINED, identity),
-                Goes::Bound,
+                true,
+                None,
             ),
             (
                 "tob_write",
                 choice(vk::Format::R16G16B16A16_SFLOAT, identity),
-                Goes::Device,
+                true,
+                Some([true, true]),
             ),
             (
                 "tob_write",
                 choice(vk::Format::B10G11R11_UFLOAT_PACK32, identity),
-                Goes::Device,
+                true,
+                Some([false, true]),
             ),
             (
                 "tob_write",
                 choice(vk::Format::R32_UINT, StorageImageClass::SharedExponentBits),
-                Goes::Declared,
+                true,
+                Some([false, false]),
             ),
             (
                 "tob_write",
                 choice(vk::Format::R8G8B8A8_UNORM, identity),
-                Goes::Other,
+                false,
+                None,
             ),
-            ("tob_write_buffer", None, Goes::Bound),
-            ("tob_solid", None, Goes::Other),
+            ("tob_write_buffer", None, true, None),
+            ("tob_solid", None, false, Some([false, false])),
         ];
-        for (entry, choice, goes) in cases {
+        for (entry, choice, records, notes) in cases {
             let what = format!("{stem} {entry} {choice:?}");
             let inputs = |r: &RenderLinkInputs| {
                 let mut inputs = fragment_inputs(r, &p);
@@ -897,49 +885,33 @@ fn mode_two_refuses_fragment_texture_writes_it_would_round() {
                 inputs.push_base = (v.interface.push.push_range).map_or(0, |(at, size)| at + size);
                 inputs
             };
-            // The default mode: recorded where it may be such, linked, valid.
-            let f =
-                compile_with(&bc, entry, &p, &inputs(&r)).unwrap_or_else(|e| panic!("{what}: {e}"));
-            assert_eq!(
-                f.interface.io.texture_write_rounding,
-                (goes != Goes::Other).then_some(Mode::TowardZero),
-                "{what}"
-            );
-            assert!(!f.facts.contains(&stated), "{what}");
-            let l = link(&[&v, &f], &render(&r), &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-            validate_all(&l, &[&v, &f], &p);
-            // Compiled under the default's mode, into a pipeline of mode 2.
-            match link(&[&v, &f], &render(&two), &p) {
-                Err(e) if goes != Goes::Other => {
-                    assert_eq!(e, Error::NeedsInput(RuntimeInput::ColorWrites), "{what}")
+            for (k, mode, ri, ro) in [
+                (0, Mode::TowardZero, &r, &two),
+                (1, Mode::NearestEven, &two, &r),
+            ] {
+                let what = format!("{what} {mode:?}");
+                // Recorded where it may be such, linked, valid.
+                let f = compile_with(&bc, entry, &p, &inputs(ri))
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert_eq!(
+                    f.interface.io.texture_write_rounding,
+                    records.then_some(mode),
+                    "{what}"
+                );
+                if let Some(notes) = notes {
+                    let noted = f.precision.contains(&PrecisionNote::DeviceColorConversion);
+                    assert_eq!(noted, notes[k], "{what}: {:?}", f.precision);
                 }
-                Ok(_) if goes == Goes::Other => {}
-                other => panic!("{what}: {other:?}"),
-            }
-            // Mode 2: refused where declared unmeasured, the device's conversion where declared
-            // measured, stated where the bound texture decides.
-            match (compile_with(&bc, entry, &p, &inputs(&two)), goes) {
-                (Err(e), Goes::Declared) => assert!(refused(&e), "{what}: {e}"),
-                (Ok(f), Goes::Bound | Goes::Device | Goes::Other) => {
-                    let bound = goes == Goes::Bound;
-                    assert_eq!(
-                        f.interface.io.texture_write_rounding,
-                        (goes != Goes::Other).then_some(Mode::NearestEven),
-                        "{what}"
-                    );
-                    assert_eq!(f.facts.contains(&stated), bound, "{what}");
-                    if goes == Goes::Device {
-                        assert!(
-                            f.precision.contains(&PrecisionNote::DeviceColorConversion),
-                            "{what}: {:?}",
-                            f.precision
-                        );
+                let l = link(&[&v, &f], &render(ri), &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                validate_all(&l, &[&v, &f], &p);
+                // Compiled under one mode, into a pipeline of the other.
+                match link(&[&v, &f], &render(ro), &p) {
+                    Err(e) if records => {
+                        assert_eq!(e, Error::NeedsInput(RuntimeInput::ColorWrites), "{what}")
                     }
-                    let l = link(&[&v, &f], &render(&two), &p)
-                        .unwrap_or_else(|e| panic!("{what}: mode 2: {e}"));
-                    validate_all(&l, &[&v, &f], &p);
+                    Ok(_) if !records => {}
+                    other => panic!("{what}: {other:?}"),
                 }
-                (other, _) => panic!("{what}: mode 2: {:?}", other.map(|_| ())),
             }
         }
     }
