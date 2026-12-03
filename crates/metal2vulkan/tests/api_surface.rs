@@ -414,6 +414,7 @@ surface! {
         enum ImageDim N;
         struct ImageHandleClass N;
         enum PushField N;
+        const SEQ_CST_FENCE_WORD;
         enum ResourceKind N;
         struct ResourceSlot E;
         enum SampledType N;
