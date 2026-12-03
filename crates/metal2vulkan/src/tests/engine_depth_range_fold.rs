@@ -12,6 +12,9 @@
 //!   function's own clip distances plus two refuses the variant (`Unsupported` naming
 //!   `Feature::ClipDistance` and the limit), and compiles the function without it.
 //! - A fragment function compiles as without the input.
+//! - Under the identity domains (`Device::from_queries`, the runtime's), a render pipeline whose
+//!   vertex function is folded (`VariantKey::depth_range_fold`) is made: its push field is one
+//!   the identity domains push.
 //!
 //! What the fold stores is the Apple M3 Max's (the conformance crate's
 //! `probes/viewport_depth_past_unit.m`); the runtime's device test draws it. `llvm-as` assembles
@@ -19,11 +22,16 @@
 
 use std::path::Path;
 
+use crate::budget::Budget;
+use crate::cache::VariantKey;
 use crate::device::requirements::VkLimit;
 use crate::device::{Device, DeviceDescription, DeviceProfile};
 use crate::error::{Capability, Error, Feature, Unsupported};
 use crate::library::FunctionArtifact;
+use crate::library::Library;
+use crate::metal;
 use crate::pipeline::artifact::PrecisionNote;
+use crate::pipeline::descriptor::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::LoweringInputs;
@@ -196,5 +204,32 @@ fn a_fold_past_the_clip_distance_limits_is_refused() {
         );
         compile_with(&fan, "fan_clip_triangle", &p, &inputs(false))
             .unwrap_or_else(|e| panic!("{past:?}: {e}"));
+    }
+}
+
+/// Under the identity domains, on the runtime's devices' profiles, a render pipeline of a folded
+/// vertex function into a depth attachment is made, and states the fold.
+#[test]
+fn a_folded_render_pipeline_is_made_under_the_identity_domains() {
+    let Some(viewports) = fixture("rfb_viewports") else {
+        return;
+    };
+    let vertex = (Library::from_air(&viewports).expect("library"))
+        .function("rfb_full")
+        .expect("vertex");
+    let mut key = VariantKey::new();
+    key.depth_range_fold = true;
+    for stem in ["moltenvk-m3", "lavapipe"] {
+        let dev = Device::from_queries(description(stem)).expect("device");
+        let mut d = RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
+            vertex.clone(),
+        )));
+        d.depth_format = Some(metal::PixelFormat::Depth32Float);
+        let p = (dev.compile_render_variant(&d, &key, &Budget::standard()))
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert!(
+            (p.dependencies.iter()).any(|d| d.fact == RuntimeFact::DepthRangeFold),
+            "{stem}"
+        );
     }
 }
