@@ -129,6 +129,10 @@ pub(crate) enum FirstUse {
     /// A render content's pipeline for the depth clip mode `Clamp` or the triangle fill mode
     /// `Lines`, at its first draw under them ([`Metrics::first_use_raster_waits`]).
     Raster,
+    /// A render content's pipeline with the attachment feedback loop's colour flag, at its first
+    /// draw that reads an attachment of its pass through the loop
+    /// ([`Metrics::first_use_loop_waits`]).
+    Loop,
     /// A state's main pipeline, which its `finish_pipeline` makes, met by a dispatch or a draw
     /// before that make ended ([`Metrics::first_use_unfinished_waits`]).
     Unfinished,
@@ -1970,11 +1974,12 @@ impl Counters {
         };
         let first_use =
             |site: FirstUse| (a.first_use_sites[site as usize].each_ref()).map(|n| n.load(Relaxed));
-        let [variant, lines, points, raster, unfinished] = [
+        let [variant, lines, points, raster, looped, unfinished] = [
             FirstUse::Variant,
             FirstUse::Lines,
             FirstUse::Points,
             FirstUse::Raster,
+            FirstUse::Loop,
             FirstUse::Unfinished,
         ]
         .map(first_use);
@@ -2111,6 +2116,9 @@ impl Counters {
             first_use_raster_waits: raster[0],
             first_use_raster_wait_nanos: raster[1],
             first_use_raster_wait_max_nanos: raster[2],
+            first_use_loop_waits: looped[0],
+            first_use_loop_wait_nanos: looped[1],
+            first_use_loop_wait_max_nanos: looped[2],
             first_use_unfinished_waits: unfinished[0],
             first_use_unfinished_wait_nanos: unfinished[1],
             first_use_unfinished_wait_max_nanos: unfinished[2],
@@ -2769,6 +2777,16 @@ pub struct Metrics {
     /// The longest of the [`first_use_raster_waits`](Self::first_use_raster_waits), in
     /// nanoseconds; a maximum since the device was made.
     pub first_use_raster_wait_max_nanos: u64,
+    /// Of the [`first_use_waits`](Self::first_use_waits), those for a render content's pipeline
+    /// with the attachment feedback loop's colour flag
+    /// (`VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`), made by its first draw that
+    /// reads an attachment of its pass through the loop, under any raster state.
+    pub first_use_loop_waits: u64,
+    /// The nanoseconds of the [`first_use_loop_waits`](Self::first_use_loop_waits), in total.
+    pub first_use_loop_wait_nanos: u64,
+    /// The longest of the [`first_use_loop_waits`](Self::first_use_loop_waits), in nanoseconds;
+    /// a maximum since the device was made.
+    pub first_use_loop_wait_max_nanos: u64,
     /// Of the [`first_use_waits`](Self::first_use_waits), those for a state's main pipeline (the
     /// one its `finish_pipeline` makes:
     /// [`ComputePipelineState::finish_pipeline`](crate::ComputePipelineState::finish_pipeline),

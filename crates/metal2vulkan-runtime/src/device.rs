@@ -271,8 +271,8 @@ pub(crate) struct Core {
     /// `VK_EXT_calibrated_timestamps`, the floor's: the GPU's clock read with the host's.
     pub(crate) calibrated: ash::ext::calibrated_timestamps::Device,
     /// Device creation enabled the attachment feedback loop (`floor::Capabilities::feedback_loop`):
-    /// every render pipeline takes its colour flag, and a draw reads an attachment of its pass
-    /// with the image in the feedback layout.
+    /// a draw reads an attachment of its pass with the image in the feedback layout, through a
+    /// pipeline that takes the loop's colour flag (`crate::render::Raster`'s `loops`).
     pub(crate) feedback_loop: bool,
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).

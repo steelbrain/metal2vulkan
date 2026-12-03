@@ -34,9 +34,11 @@
 //! attachment layout, the rest from home), and the rendering begins again with the attachment in
 //! that layout; the pass's second barrier moves the whole image home. While it is there, every
 //! draw of the pass reads the image's textures through their elements in that layout
-//! (`crate::arrays`). Every render pipeline is made with the feedback loop's colour flag
-//! (`VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`), so any draw may read an
-//! attachment in the feedback layout and a draw that reads none needs nothing set.
+//! (`crate::arrays`). A draw that reads an attachment through the loop draws with a pipeline made
+//! with the loop's colour flag (`VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`),
+//! which its content makes at the first such draw where its main pipelines lack it (`Raster`'s
+//! `loops`, counted in `Metrics::first_use_loop_waits`); a draw that reads none draws with one
+//! made without it, the attachment in the feedback layout or not, and needs nothing set.
 //!
 //! What such a draw reads that an earlier draw of the pass rendered, Metal orders by a memory
 //! barrier between the two. A memory barrier after draws that wrote no memory, where the pass
@@ -2972,7 +2974,22 @@ impl RenderCommandEncoder {
         };
         // Points Metal does not rasterize: the vertex function runs, behind an empty scissor.
         let hidden = topology == vk::PrimitiveTopology::POINT_LIST && !compiled.rasterizes_points();
-        let pipeline = compiled.pipeline(topology, self.raster)?;
+        // The pipeline takes the attachment feedback loop's colour flag where the draw reads an
+        // attachment of its pass through the loop: through a texture it binds or a colour it
+        // fetches, or beyond its slots while a read declaration covers an attachment the pass
+        // holds out of its home layout (`Metrics::unslotted_attachment_reads`). An execution's
+        // commands bind their own slots, so an execution takes it wherever the device has the
+        // loop, as its part does ([`execution_part`](Self::execution_part)).
+        let executes = matches!(call, Call::Commands { .. });
+        let loops = self.core.feedback_loop
+            && (executes
+                || reads.as_ref().is_some_and(|reads| reads.reads)
+                || (self.declared.held && draws.reads_unbound));
+        let raster = Raster {
+            loops,
+            ..self.raster
+        };
+        let pipeline = compiled.pipeline(topology, raster)?;
         let discards = compiled.discards();
         let writes_memory = draws.writes_memory;
         let building = (self.building.as_ref())
@@ -2989,7 +3006,7 @@ impl RenderCommandEncoder {
                 };
                 let shape = (indirect).shape(
                     &self.core,
-                    (compiled, self.raster, pipeline),
+                    (compiled, raster, pipeline),
                     buffer.layout(),
                     buffer.size(),
                 )?;
@@ -3470,8 +3487,14 @@ impl RenderCommandEncoder {
             }));
         };
         let (topology, _) = primitives(PrimitiveType::Triangle);
-        let pipeline = compiled.pipeline(topology, self.raster)?;
-        let made = (&**compiled, self.raster, pipeline);
+        // An execution's pipeline takes the attachment feedback loop's colour flag wherever the
+        // device has the loop, as its draw's does ([`draw`](Self::draw)).
+        let raster = Raster {
+            loops: self.core.feedback_loop,
+            ..self.raster
+        };
+        let pipeline = compiled.pipeline(topology, raster)?;
+        let made = (&**compiled, raster, pipeline);
         let shape = indirect.shape(&self.core, made, buffer.layout(), buffer.size())?;
         Ok(shape.part)
     }
