@@ -5831,8 +5831,9 @@ pass's end orders its writes before every later command.
   proportion to the last answer, until it is. Before each part the execution pushes the part's
   first command, which the vertex function adds to the sequence index. The device keeps 64 command
   layouts, one per shape of tokens, and 256 execution shapes, each with its part, one per state,
-  raster state (the depth clip and triangle fill modes, which choose the state's pipeline), layout,
-  kind of draw and capacity.
+  pipeline the execution binds (the depth clip and triangle fill modes choose the state's
+  pipeline, and so does a texture buffer held as words, its words twin's), layout, kind of draw
+  and capacity.
 - `execute_commands_in_buffer_with_range` reads the range (`MTLIndirectCommandBufferExecutionRange`)
   where a buffer holds it when the command runs, the one form for every range the GPU reads,
   location 0 included: the rendering ends, the device's count kernel (the translator's

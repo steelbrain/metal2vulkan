@@ -2023,7 +2023,7 @@ mod on_device {
             let layout =
                 |vertex, fragment| IndirectDrawLayout::new(vertex, fragment).expect("a layout");
             // A pipeline of another raster state sizes its own shape (the preprocess requirements
-            // are queried with the execution's pipeline).
+            // are queried with the execution's pipeline, the shape's key).
             let clamped = Raster {
                 clamp: true,
                 ..Raster::default()
@@ -2037,7 +2037,7 @@ mod on_device {
                 name,
                 indirect.shape(
                     core,
-                    (compiled, Raster::default(), pipeline),
+                    (compiled, pipeline),
                     (layout(3, 1), CommandDraw::Indexed),
                     1,
                 ),
@@ -2046,7 +2046,7 @@ mod on_device {
                 name,
                 indirect.shape(
                     core,
-                    (compiled, clamped, other),
+                    (compiled, other),
                     (layout(3, 1), CommandDraw::Indexed),
                     1,
                 ),
@@ -2054,7 +2054,7 @@ mod on_device {
             assert_eq!(
                 indirect.held().1,
                 before + 2,
-                "{name}: a shape for each raster state"
+                "{name}: a shape for each pipeline, one for each raster state here"
             );
             for vertex in 0..=TEMPLATES as u32 {
                 ok(name, indirect.template(core, layout(vertex, 0)));
@@ -2064,7 +2064,7 @@ mod on_device {
                     name,
                     indirect.shape(
                         core,
-                        (compiled, Raster::default(), pipeline),
+                        (compiled, pipeline),
                         (layout(3, 1), CommandDraw::Indexed),
                         capacity,
                     ),
@@ -2077,7 +2077,7 @@ mod on_device {
                     name,
                     indirect.shape(
                         core,
-                        (compiled, Raster::default(), pipeline),
+                        (compiled, pipeline),
                         (layout(vertex, fragment), CommandDraw::Indexed),
                         1,
                     ),
@@ -2185,7 +2185,7 @@ mod on_device {
                         name,
                         indirect.shape(
                             core,
-                            (compiled, Raster::default(), pipeline),
+                            (compiled, pipeline),
                             (layout, CommandDraw::Indexed),
                             capacity,
                         ),

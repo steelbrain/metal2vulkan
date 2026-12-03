@@ -3027,7 +3027,7 @@ impl RenderCommandEncoder {
                 };
                 let shape = (indirect).shape(
                     &self.core,
-                    (compiled, self.raster, pipeline),
+                    (compiled, pipeline),
                     (buffer.layout(), buffer.draw()),
                     buffer.size(),
                 )?;
@@ -3526,10 +3526,9 @@ impl RenderCommandEncoder {
                 .is_some_and(|t| t.held_as_words())
         });
         let pipeline = compiled.pipeline(topology, self.raster, words)?;
-        let made = (&**compiled, self.raster, pipeline);
         let shape = indirect.shape(
             &self.core,
-            made,
+            (&**compiled, pipeline),
             (buffer.layout(), buffer.draw()),
             buffer.size(),
         )?;

@@ -33,7 +33,7 @@ use crate::kernel_map::Lru;
 use crate::memory::{self, Block};
 use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
 use crate::record::{self, Reach};
-use crate::render::{DrawPlace, Draws, Raster, RenderCompiled, VERTEX};
+use crate::render::{DrawPlace, Draws, RenderCompiled, VERTEX};
 use crate::submit::Held;
 use crate::{Device, MemoryClass};
 
@@ -44,7 +44,7 @@ pub(crate) const TEMPLATE_BYTES: u32 = 65536;
 /// The most command layouts (`VkIndirectCommandsLayoutEXT`) a device keeps, one per shape of
 /// tokens ([`Tokens`]).
 pub(crate) const LAYOUTS: usize = 64;
-/// The most execution shapes (a content, a raster state, a record layout and a command count)
+/// The most execution shapes (a content's pipeline, a record layout and a command count)
 /// whose layout and preprocess requirements a device keeps ([`Shape`]).
 pub(crate) const SHAPES: usize = 256;
 /// The most preprocess bytes one `vkCmdExecuteGeneratedCommandsEXT` takes, as
@@ -243,9 +243,11 @@ impl IndirectCommandBuffer {
     }
 }
 
-/// What tells execution shapes apart: the content's id, the raster state, the record layout, the
-/// draw the layout's tokens make and the command count.
-type ShapeKey = (u64, Raster, IndirectDrawLayout, CommandDraw, u32);
+/// What tells execution shapes apart: the content's id, the pipeline the execution binds (one
+/// per class and raster state, and the words twin's apart from the plain one's), the record
+/// layout, the draw the layout's tokens make and the command count. A content's pipelines live as
+/// long as it does, and its id is never another's.
+type ShapeKey = (u64, vk::Pipeline, IndirectDrawLayout, CommandDraw, u32);
 
 /// The device's state for indirect command buffers, where it enabled
 /// `VK_EXT_device_generated_commands` (`floor::INDIRECT_COMMANDS`).
@@ -424,10 +426,11 @@ impl Indirect {
     }
 
     /// The shape of an execution of at most `capacity` commands of `layout` drawing `draw` with
-    /// `compiled`'s `pipeline`, made under `raster`: the device's, or one made now, its layout the
-    /// device's for its tokens ([`tokens`]) or one made now, and its part and a part's preprocess
-    /// requirements queried with the pipeline ([`part`](Self::part)), which an execution with
-    /// another of the content's pipelines does not reuse.
+    /// `compiled`'s `pipeline`: the device's, or one made now, its layout the device's for its
+    /// tokens ([`tokens`]) or one made now, and its part and a part's preprocess requirements
+    /// queried with the pipeline ([`part`](Self::part)), which an execution with another of the
+    /// content's pipelines (another raster state's, or the words twin's) does not reuse
+    /// (`VUID-VkGeneratedCommandsInfoEXT-preprocessSize-11071`).
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] where [`tokens`] answers a kind, and of
     /// [`IndirectCommandsKind::Tokens`] for more tokens than the device takes; [`Error::Vulkan`]
@@ -435,11 +438,11 @@ impl Indirect {
     pub(crate) fn shape(
         &self,
         core: &Core,
-        (compiled, raster, pipeline): (&RenderCompiled, Raster, vk::Pipeline),
+        (compiled, pipeline): (&RenderCompiled, vk::Pipeline),
         (layout, draw): (IndirectDrawLayout, CommandDraw),
         capacity: u32,
     ) -> Result<Shape, Error> {
-        let key = (compiled.id, raster, layout, draw, capacity);
+        let key = (compiled.id, pipeline, layout, draw, capacity);
         if let Some(shape) = lock(&self.shapes).get(&key) {
             return Ok(shape);
         }

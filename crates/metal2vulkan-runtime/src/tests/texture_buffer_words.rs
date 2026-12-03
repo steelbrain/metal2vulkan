@@ -1051,13 +1051,8 @@ mod on_device {
             let layout = IndirectDrawLayout::new(0, 0).expect("a layout");
             let before = indirect.held().1;
             for pipeline in [plain, twin] {
-                (indirect.shape(
-                    core,
-                    (compiled, Raster::default(), pipeline),
-                    (layout, CommandDraw::Plain),
-                    1,
-                ))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                (indirect.shape(core, (compiled, pipeline), (layout, CommandDraw::Plain), 1))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
             }
             let shapes = indirect.held().1 - before;
             println!("texture buffer words shapes: {name}: plain and twin sized {shapes} shapes");
