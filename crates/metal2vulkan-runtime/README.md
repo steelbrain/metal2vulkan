@@ -2578,7 +2578,9 @@ made, with no lock, and never rewritten for layouts.
   against 2.108 and 2.106 ms in a Private heap, in two rounds of 7, the build before it alternated
   with this one in the same job, whose Shared heap took 203.355 and 203.266 ms (job m3-max-84221);
   on the RTX 3090 (NVIDIA 620.70.06), whose build before it refused the Shared heap's texture
-  (`Gap::HeapTexture`), 1.907 and 1.913 ms against 1.912 and 1.912 ms (job m3-max-84144).
+  (`Gap::HeapTexture`), 1.907 and 1.913 ms against 1.912 and 1.912 ms (job m3-max-84144). On
+  the Iris Xe Graphics (Mesa 26.2.6), an integrated device, the texture stays in its heap, as
+  before: 24.697 and 28.540 ms against 24.673 and 28.533 ms (job m3-max-84238).
 - A heap texture whose bytes another resource of its heap wrote moves out of
   `VK_IMAGE_LAYOUT_UNDEFINED` before its next use that writes it (`Metrics::heap_moves`), as
   Vulkan's memory aliasing asks: "each of those image subresources must have its layout
