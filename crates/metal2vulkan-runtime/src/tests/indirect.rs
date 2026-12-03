@@ -30,6 +30,11 @@
 //!     same four executions; a buffer of patch and plain draws together is
 //!     `IndirectCommandsKind::CommandTypes`, and a buffer of patch draws on a device whose
 //!     executions run no tessellation stage `IndirectCommandsKind::TessellationStages`.
+//!   - four indexed patch draws a kernel encodes (`engine/icb_merged_ipatches.ll`: as the patch
+//!     draws, each patch of four control points stored out of order and named in order by its
+//!     16-bit control-point indices) draw what the same draws direct draw, in the same four
+//!     executions; a buffer of indexed patch and patch draws together is
+//!     `IndirectCommandsKind::CommandTypes`.
 //!   - an execution of three parts and eight commands (a part the most commands whose preprocess
 //!     bytes the device puts at or under 2 MiB), its scene in a block sized from the part, draws
 //!     as its draws direct, each arm printed as it passes: a CPU range across three parts; ranges
@@ -231,16 +236,18 @@ mod on_device {
         CullMode, Device, DeviceOptions, DispatchType, DrawInputCause, DrawKind, Error,
         FunctionDescriptor, Gap, HostBytes, IndexBuffer, IndexClass, IndexType,
         IndirectCommandBuffer, IndirectCommandBufferDescriptor, IndirectCommandType,
-        IndirectCommandsKind, Library, MemoryClass, PixelFormat, PrimitiveType, Refusal, Region,
-        RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineKind, RenderPipelineState,
-        Resource, ResourceUsage, StageSource, TextureDescriptor, TextureType, TextureUsage,
-        VisibilityResultMode,
+        IndirectCommandsKind, Library, MemoryClass, PatchIndexBuffers, PixelFormat, PrimitiveType,
+        Refusal, Region, RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineKind,
+        RenderPipelineState, Resource, ResourceUsage, StageSource, TextureDescriptor, TextureType,
+        TextureUsage, VisibilityResultMode,
     };
     use ash::vk;
-    use metal2vulkan::metal::VertexFormat;
+    use metal2vulkan::metal::{
+        TessellationControlPointIndexType, VertexFormat, VertexStepFunction,
+    };
     use metal2vulkan::pipeline::{
-        IndirectDrawLayout, VertexAttributeDescriptor, VertexBufferLayoutDescriptor,
-        VertexDescriptor,
+        IndirectDrawLayout, TessellationDescriptor, VertexAttributeDescriptor,
+        VertexBufferLayoutDescriptor, VertexDescriptor,
     };
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
     use std::time::{Duration, Instant};
@@ -748,16 +755,24 @@ mod on_device {
         [i, 1, 1 + i % 2, i]
     }
 
+    /// Where an indexed patch scene stores corner `j` of patch `i`'s four points: point
+    /// `4i + PLACES[j]`, which the control-point index at `4i + j` names.
+    const PLACES: [u32; 4] = [2, 0, 3, 1];
+
     /// The patch scene's buffers ([`patch_draw`]): the argument buffer holding the commands'
-    /// `gpuResourceID`, each command's patch draw and mark, the frame, each patch's rectangle
-    /// over band `i` (its top left and bottom right corners), and a quad factor record of `half`
-    /// 1.0 (four edge and two inside factors) for each patch.
+    /// `gpuResourceID`, each command's patch draw and mark, the frame, vertex buffer 2, and a quad
+    /// factor record of `half` 1.0 (four edge and two inside factors) for each patch. Vertex
+    /// buffer 2 holds each patch's rectangle over band `i` (its top left and bottom right
+    /// corners); for indexed patch draws it holds instead each patch's four corners (top left,
+    /// top right, bottom left, bottom right) at their [`PLACES`], and `points` the 16-bit
+    /// control-point indices that name them in order.
     struct PatchScene {
         arguments: Buffer,
         draws: Buffer,
         marks: Buffer,
         frame: Buffer,
         xy: Buffer,
+        points: Option<Buffer>,
         factors: Buffer,
     }
 
@@ -766,14 +781,32 @@ mod on_device {
             device: &Device,
             buffers: &mut Buffers,
             commands: &IndirectCommandBuffer,
+            indexed: bool,
         ) -> PatchScene {
             let draws: Vec<u32> = (0..N).flat_map(patch_draw).collect();
-            let xy: Vec<f32> = (0..N)
-                .flat_map(|i| {
-                    let [x0, top, x1, _, _, _, _, bottom] = quad(i);
-                    [x0, top, x1, bottom]
-                })
-                .collect();
+            let (xy, points) = match indexed {
+                false => {
+                    let xy: Vec<f32> = (0..N)
+                        .flat_map(|i| {
+                            let [x0, top, x1, _, _, _, _, bottom] = quad(i);
+                            [x0, top, x1, bottom]
+                        })
+                        .collect();
+                    (xy, None)
+                }
+                true => {
+                    let mut corners = vec![0f32; 8 * N as usize];
+                    let mut points = Vec::new();
+                    for i in 0..N {
+                        for (j, xy) in quad(i).chunks(2).enumerate() {
+                            let at = 4 * i + PLACES[j];
+                            corners[2 * at as usize..][..2].copy_from_slice(xy);
+                            points.extend((at as u16).to_le_bytes());
+                        }
+                    }
+                    (corners, Some(buffers.of(device, &points)))
+                }
+            };
             let marks: Vec<u32> = (0..N).map(|i| MARK + i).collect();
             // `half` 1.0 is 0x3c00.
             let factors: Vec<u8> = ([0x3c00u16; 6].repeat(N as usize).iter())
@@ -785,8 +818,23 @@ mod on_device {
                 marks: buffers.of(device, &words(&marks)),
                 frame: buffers.of(device, &floats(&[8.0, 8.0, 0.0, 0.0])),
                 xy: buffers.of(device, &floats(&xy)),
+                points,
                 factors: buffers.of(device, &factors),
             }
+        }
+
+        /// The kernel's buffers, from buffer 0.
+        fn bound(&self) -> Vec<&Buffer> {
+            let mut bound = vec![
+                &self.arguments,
+                &self.draws,
+                &self.marks,
+                &self.frame,
+                &self.xy,
+            ];
+            bound.extend(&self.points);
+            bound.push(&self.factors);
+            bound
         }
 
         /// Command `i` drawn direct.
@@ -802,8 +850,45 @@ mod on_device {
                 e.set_tessellation_factor_buffer(Some(&self.factors), 0, 0),
             );
             let [start, count, instances, base] = patch_draw(i);
-            ok(name, e.draw_patches(1, start, count, None, instances, base));
+            match &self.points {
+                None => ok(name, e.draw_patches(1, start, count, None, instances, base)),
+                Some(points) => {
+                    let indices = PatchIndexBuffers {
+                        patches: None,
+                        control_points: (points, 0),
+                    };
+                    let result = e.draw_indexed_patches(4, start, count, indices, instances, base);
+                    ok(name, result)
+                }
+            }
         }
+    }
+
+    /// A state of `engine/icb_merged_ipatches.ll`'s indexed patch functions into an `RGBA32Uint`
+    /// target, made for indirect command buffers: a `float2` corner at attribute 0 of vertex
+    /// buffer 2, stepped per patch control point at 8 bytes, under the `UInt16` control-point
+    /// index type.
+    fn indexed_patch_state(name: &str, device: &Device, library: &Library) -> RenderPipelineState {
+        let vertex = function(library, "icb_merged_ipatch_vertex");
+        let mut d = RenderPipelineDescriptor::new(vertex);
+        d.fragment = Some(function(library, "icb_merged_ipatch_fragment"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+        d.support_indirect_command_buffers = true;
+        let mut v = VertexDescriptor::new();
+        v.attributes.insert(
+            0,
+            VertexAttributeDescriptor::new(VertexFormat::Float2, 0, 2),
+        );
+        let mut corners = VertexBufferLayoutDescriptor::new(Some(8));
+        corners.step_function = VertexStepFunction::PerPatchControlPoint;
+        v.layouts.insert(2, corners);
+        d.vertex_descriptor = Some(v);
+        let mut t = TessellationDescriptor::default();
+        t.control_point_index_type = TessellationControlPointIndexType::UInt16;
+        d.tessellation = Some(t);
+        let made = state(name, device, &d);
+        assert!(made.support_indirect_command_buffers(), "{name}");
+        made
     }
 
     /// Four patch draws a kernel encodes (`engine/icb_merged_patches.ll`'s `icb_merged_patches`:
@@ -817,12 +902,45 @@ mod on_device {
     /// executions run no tessellation stage (`IndirectCommandsKind::TessellationStages`).
     #[test]
     fn every_device_draws_encoded_patch_draws_as_their_draws_direct() {
-        let Some(patches) = library(&engine_dir().join("icb_merged_patches.ll")) else {
+        encoded_patch_draws(false);
+    }
+
+    /// Four indexed patch draws a kernel encodes (`engine/icb_merged_ipatches.ll`'s
+    /// `icb_merged_ipatches`: as the patch draws, but each patch of four control points, its
+    /// corners stored out of order and named in order by its 16-bit control-point indices) draw
+    /// what the same draws direct draw, in the same executions; a patch that read other indices
+    /// than its own would draw off its band. A buffer of indexed patch draws and patch draws
+    /// together is refused (`IndirectCommandsKind::CommandTypes`), and a buffer of indexed patch
+    /// draws on a device whose executions run no tessellation stage
+    /// (`IndirectCommandsKind::TessellationStages`).
+    #[test]
+    fn every_device_draws_encoded_indexed_patch_draws_as_their_draws_direct() {
+        encoded_patch_draws(true);
+    }
+
+    /// The patch draws' test ([`every_device_draws_encoded_patch_draws_as_their_draws_direct`]),
+    /// of indexed patch draws where `indexed`.
+    fn encoded_patch_draws(indexed: bool) {
+        let (fixture, kind, other, test) = match indexed {
+            false => (
+                "icb_merged_patches",
+                IndirectCommandType::DRAW_PATCHES,
+                IndirectCommandType::DRAW,
+                "icb_encoded_patch_draws",
+            ),
+            true => (
+                "icb_merged_ipatches",
+                IndirectCommandType::DRAW_INDEXED_PATCHES,
+                IndirectCommandType::DRAW_PATCHES,
+                "icb_encoded_indexed_patch_draws",
+            ),
+        };
+        let Some(patches) = library(&engine_dir().join(format!("{fixture}.ll"))) else {
             return;
         };
-        each_device("icb_encoded_patch_draws", |name, _, device| {
+        each_device(test, |name, _, device| {
             let mut both = descriptor(3, 0);
-            both.command_types = IndirectCommandType::DRAW_PATCHES | IndirectCommandType::DRAW;
+            both.command_types = kind | other;
             match device.new_indirect_command_buffer(&both, N).err() {
                 Some(Error::Unsupported(Gap::IndirectCommandBuffers {
                     kind: IndirectCommandsKind::CommandTypes,
@@ -830,10 +948,10 @@ mod on_device {
                 Some(Error::Unsupported(Gap::IndirectCommandBuffers {
                     kind: IndirectCommandsKind::Extension,
                 })) if device.core().indirect.is_none() => {}
-                other => panic!("{name}: patch and plain draws together: {other:?}"),
+                other => panic!("{name}: two kinds of draws together: {other:?}"),
             }
             let mut d = descriptor(3, 0);
-            d.command_types = IndirectCommandType::DRAW_PATCHES;
+            d.command_types = kind;
             let indirect = device.core().indirect.as_ref();
             if indirect.is_some_and(|i| !i.limits.tessellation_stages) {
                 match device.new_indirect_command_buffer(&d, N).err() {
@@ -849,15 +967,18 @@ mod on_device {
             let Some(commands) = commands(name, &device, &d, N) else {
                 return;
             };
-            let state = flagged(
-                name,
-                &device,
-                &patches,
-                ("icb_merged_patch_vertex", "icb_merged_patch_fragment"),
-            );
-            let kernel = kernel(name, &device, &patches, "icb_merged_patches");
+            let state = match indexed {
+                false => flagged(
+                    name,
+                    &device,
+                    &patches,
+                    ("icb_merged_patch_vertex", "icb_merged_patch_fragment"),
+                ),
+                true => indexed_patch_state(name, &device, &patches),
+            };
+            let kernel = kernel(name, &device, &patches, fixture);
             let mut buffers = Buffers::new(&device);
-            let s = PatchScene::new(&device, &mut buffers, &commands);
+            let s = PatchScene::new(&device, &mut buffers, &commands, indexed);
             let queue = device.new_command_queue(4).expect("a queue");
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut e = ok(
@@ -865,15 +986,7 @@ mod on_device {
                 command_buffer.compute_command_encoder(DispatchType::Serial),
             );
             ok(name, e.set_compute_pipeline_state(&kernel));
-            let bound = [
-                &s.arguments,
-                &s.draws,
-                &s.marks,
-                &s.frame,
-                &s.xy,
-                &s.factors,
-            ];
-            for (index, buffer) in bound.into_iter().enumerate() {
+            for (index, buffer) in s.bound().into_iter().enumerate() {
                 ok(name, e.set_buffer(Some(buffer), 0, index as u32));
             }
             ok(
@@ -919,11 +1032,19 @@ mod on_device {
                 ok(name, e.execute_commands_in_buffer(&commands, 3..N));
             });
             assert_eq!(mixed, all, "{name}: a direct draw after an execution");
-            println!(
-                "{name}: four encoded patch draws, commands 1 and 2, the range 2 and 3 a buffer \
-                 holds, and executions around a direct draw each draw as their draws direct; \
-                 patch and plain draws together refused"
-            );
+            let what = match indexed {
+                false => {
+                    "patch draws, commands 1 and 2, the range 2 and 3 a buffer holds, and \
+                          executions around a direct draw each draw as their draws direct; patch \
+                          and plain draws together refused"
+                }
+                true => {
+                    "indexed patch draws, commands 1 and 2, the range 2 and 3 a buffer holds, \
+                         and executions around a direct draw each draw as their draws direct; \
+                         indexed patch and patch draws together refused"
+                }
+            };
+            println!("{name}: four encoded {what}");
         });
     }
 
