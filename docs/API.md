@@ -1194,9 +1194,8 @@ A grid Metal draws nothing for (an axis past 65,535 threadgroups, or more than 1
 measured on the M3 Max) draws nothing: an object function's wrapper launches nothing for such a
 grid.
 
-An object grid runs at any count Metal runs, past the task stage's limits too, on a device with
-`multiDrawIndirect` and `drawIndirectCount` (every committed profile with the extension): the
-object function is compiled folded, its object stage reading the
+An object grid runs at any count Metal runs, past the task stage's limits too: an object function
+is always compiled folded, its one grid form, its object stage reading the
 threadgroups Metal runs and its grid from a 32-byte region record at its
 `PushField::ReplayRegionAddress`, so a draw runs its grid in pieces within the task limits. Metal's
 threads per grid wrap to 32 bits along each axis, as its builtins report them. The lowering takes

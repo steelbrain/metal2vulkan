@@ -508,10 +508,7 @@ impl Device {
         let payload_length = d.payload_memory_length.filter(|&bytes| bytes > 0);
         let object = match &d.object {
             Some(o) => {
-                // An object function on a device that folds its grids runs any object grid in
-                // pieces within the task stage's limits (`bind::mesh_arguments`).
                 let mut inputs = v.lowering_inputs(Stage::Object);
-                inputs.folded_groups = crate::lower::mesh::folds_object_grids(p);
                 inputs.object_payload = payload_length;
                 Some(self.stage(o, InputsFrom::Given(&inputs), m)?)
             }

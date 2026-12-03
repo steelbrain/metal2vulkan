@@ -34,7 +34,6 @@ fn plan(form: LocalSizeForm, multi_region: bool) -> DispatchPlan {
         keys: SpecKey::dispatch_keys(Stage::Kernel),
         folded_groups: false,
         draw_pieces: false,
-        object_grid: false,
         partial_groups: false,
         grid_edge: false,
         pinned_subgroup_size: None,
@@ -365,14 +364,12 @@ fn thread_regions(threads: [u32; 3], l: [u32; 3]) -> Vec<Region> {
 }
 
 /// `MultiRegion = 0`: a `Threadgroups` dispatch reads `NumWorkgroups` and no push field, in both
-/// local-size forms and both modelled subgroup widths; so does an object function's grid
-/// (`DispatchPlan::object_grid`), whose threads per grid here wrap on no axis.
+/// local-size forms and both modelled subgroup widths.
 #[test]
 fn single_region_builtins_match_metal() {
     for form in [LocalSizeForm::Spec, LocalSizeForm::Flat] {
-        for (mr, object) in [(false, false), (true, false), (false, true), (true, true)] {
-            let mut dp = plan(form, mr);
-            dp.object_grid = object;
+        for mr in [false, true] {
+            let dp = plan(form, mr);
             let m = module(&dp);
             for sg in [SubgroupSize::W32, SubgroupSize::W64] {
                 // Flattened tiers need N % S = 0 (LocalSizeConstraint); 64 fits both widths.

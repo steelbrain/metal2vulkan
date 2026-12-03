@@ -2502,9 +2502,12 @@ fn instanced_attributes(
 /// The caller's inputs `i` for the specialized entry `spec`, its object payload kept only where it
 /// widens an object or mesh function's payload arena (`LoweringInputs::object_payload`): any other
 /// function, and one whose own arena holds it, compiles as without it. OpenCL mode is kept for a
-/// kernel alone (`LoweringInputs::open_cl_mode`).
+/// kernel alone (`LoweringInputs::open_cl_mode`). An object function is always folded
+/// (`LoweringInputs::folded_groups`): its draws run any object grid Metal runs in pieces within the
+/// task stage's limits (`bind::mesh_arguments`), its one grid form.
 fn given_inputs(spec: &air::Entry, i: &LowerInputs) -> LowerInputs {
     let mut out = i.clone();
+    out.folded_groups = i.folded_groups || matches!(spec.ep.stage, AbiStage::Object { .. });
     out.open_cl_mode = i.open_cl_mode && matches!(spec.ep.stage, AbiStage::Kernel { .. });
     if !out.open_cl_mode {
         out.open_cl_lines = BTreeSet::new();

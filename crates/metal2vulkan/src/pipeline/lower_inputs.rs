@@ -363,8 +363,9 @@ pub struct LoweringInputs {
     /// Metal's last threadgroup returns before the body, as a whole. So a kernel that observes its
     /// threadgroup partition runs any group counts on one variant of the call's threadgroup size.
     /// It needs device addresses, and refuses a stage-input region, a tile function, `flat_grid`
-    /// and `replay_bindings` (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`). Any other
-    /// function compiles as without it.
+    /// and `replay_bindings` (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`). An object
+    /// function is folded whatever this says: its draws run its grid in pieces
+    /// (`bind::mesh_arguments`), its one grid form. Any other function compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub folded_groups: bool,
     /// The kernel runs a `dispatchThreads` grid that is not a whole number of threadgroups in the

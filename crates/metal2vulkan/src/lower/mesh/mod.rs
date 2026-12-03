@@ -342,21 +342,6 @@ fn missing_caps(p: &DeviceProfile) -> Vec<Capability> {
     missing
 }
 
-/// Whether profile `p` runs object and mesh functions: it enables `VK_EXT_mesh_shader` and every
-/// one of [`FEATURES`].
-pub fn mesh_stages(p: &DeviceProfile) -> bool {
-    missing_caps(p).is_empty()
-}
-
-/// Whether profile `p` compiles an object function folded (`LoweringInputs::folded_groups`), so
-/// that its draws run any object grid Metal runs in pieces within the task stage's limits
-/// (`bind::mesh_arguments`): it runs mesh functions ([`mesh_stages`], whose `multiDrawIndirect`
-/// takes a direct draw's pieces, with `maxDrawIndirectCount` at least 65,535, and whose
-/// `drawIndirectCount` an indirect draw's).
-pub fn folds_object_grids(p: &DeviceProfile) -> bool {
-    mesh_stages(p)
-}
-
 /// The bytes of the entry's payload (`air.payload`'s `air.arg_type_size`), if it has one.
 pub fn payload_size(e: &Entry) -> Option<u64> {
     e.ep.params.iter().find_map(|b| match b.role {

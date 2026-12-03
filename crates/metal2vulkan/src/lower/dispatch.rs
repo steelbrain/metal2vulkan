@@ -76,10 +76,7 @@
 //! `thread_position_in_grid = (base + WorkgroupId) · L + position in threadgroup` (an edge axis
 //! has one group), and `threadgroups_per_grid = ⌈threads_per_grid / L⌉`. Both forms are
 //! evaluated and selected by the specialization constant; the packing never yields a zero divisor,
-//! so the unselected form is always defined. An unfolded object function's single-region
-//! `threadgroups_per_grid` is `⌈threads_per_grid / L⌉` too, of `NumWorkgroups · L` wrapped at 2^32
-//! as Metal's object grid is (measured: an indirect draw runs every threadgroup and reports the
-//! grid its wrapped threads fill); it is `NumWorkgroups` wherever no axis wraps.
+//! so the unselected form is always defined.
 //!
 //! Every dispatch states its region, and the region's grid selects the grid builtins' form: a
 //! dispatch the host knows (`dispatchThreads`, `dispatchThreadgroups`, and each piece of a split of
@@ -497,12 +494,6 @@ pub struct DispatchPlan {
     /// threadgroups, so its threadgroup's number adds `DrawIndex · nx · ny · nz`
     /// ([`KernelDecl::folded`]).
     pub draw_pieces: bool,
-    /// An unfolded object function: its single-region `threadgroups_per_grid` is Metal's object
-    /// grid's, the threadgroups its threads per grid fill once each axis wraps at 2^32
-    /// (`bind::metal_object_grid`, measured): `⌈(NumWorkgroups · L mod 2^32) / L⌉`, which is
-    /// `NumWorkgroups` unless an axis's threads wrap, as an indirect draw's may (Metal runs every
-    /// threadgroup of it and reports the wrapped grid).
-    pub object_grid: bool,
     /// An object function, or a kernel under `LoweringInputs::partial_threadgroups`
     /// (`lower::mesh::plan_partial_groups`): where its region says so ([`NONUNIFORM`]), its
     /// threadgroup runs only the threads Metal's partial threadgroup has (the module docs). It
@@ -703,7 +694,6 @@ pub fn plan_kernel(cx: &mut SelectCx<'_>, tier: Tier) -> Result<DispatchPlan, Er
         keys: SpecKey::dispatch_keys(cx.stage),
         folded_groups,
         draw_pieces: folded_groups && cx.stage == crate::pipeline::sym::Stage::Object,
-        object_grid: !folded_groups && cx.stage == crate::pipeline::sym::Stage::Object,
         partial_groups,
         grid_edge,
         pinned_subgroup_size,
@@ -971,8 +961,6 @@ pub struct KernelDecl {
     subgroup_local: Option<GlobalId>,
     /// The subgroup size the pipeline pins ([`DispatchPlan::pinned_subgroup_size`]).
     pinned_subgroup_size: Option<u32>,
-    /// An unfolded object function's grid ([`DispatchPlan::object_grid`]).
-    object_grid: bool,
     /// A function whose threadgroup may be partial ([`DispatchPlan::partial_groups`]).
     partial_groups: bool,
     /// Its threadgroups run whole, its invocations past the grid return
@@ -1334,7 +1322,6 @@ impl KernelDecl {
             )?,
             subgroup_local: var(subgroups, B::SubgroupLocalInvocationId, u32_)?,
             pinned_subgroup_size: dp.pinned_subgroup_size,
-            object_grid: dp.object_grid,
             partial_groups: dp.partial_groups,
             grid_edge: dp.grid_edge,
         })
@@ -2101,7 +2088,7 @@ impl KernelDecl {
     /// bits. A kernel's counts are `threads_per_grid / (sx, sy, sz)` (`region[1].xyz`); a folded
     /// object function's are the record's base words (`region[0].xyz`, which no folded variant
     /// reads as a base), since its threads per grid are Metal's, wrapped to 32 bits
-    /// (`bind::metal_object_grid`). Every value it reads is the workgroup's, so the whole workgroup
+    /// (`bind::mesh_arguments`). Every value it reads is the workgroup's, so the whole workgroup
     /// is inside or past. Inside the grid each axis's position is below its
     /// count, so it fits its `u32`; past it the position is unused. A count of zero runs no
     /// workgroup (the preprocess writes a zero dispatch), so no running invocation divides by it.
@@ -2309,13 +2296,7 @@ impl KernelDecl {
                 }
             }
             K::ThreadgroupsPerGrid => {
-                let mut groups = self.load(fb, self.num_workgroups)?;
-                // An object function's grid: the threadgroups its wrapped threads fill.
-                if self.object_grid {
-                    let s = self.size3(fb)?;
-                    let threads = fb.binary(BinOp::IMul, groups, s)?;
-                    groups = self.ceil_div(fb, threads, s)?;
-                }
+                let groups = self.load(fb, self.num_workgroups)?;
                 match self.region_threads(fb, region)? {
                     Some((mr, t)) => {
                         let (_, l) = self.region(fb, region)?;
