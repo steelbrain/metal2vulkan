@@ -97,7 +97,7 @@ impl Aliases {
 
 impl Handed {
     /// Whether `self` and `other` are the same resource.
-    fn is(&self, other: &Handed) -> bool {
+    pub(crate) fn is(&self, other: &Handed) -> bool {
         match (self, other) {
             (Handed::Image(a), Handed::Image(b)) => Arc::ptr_eq(a, b),
             (Handed::Block(a), Handed::Block(b)) => Arc::ptr_eq(a, b),

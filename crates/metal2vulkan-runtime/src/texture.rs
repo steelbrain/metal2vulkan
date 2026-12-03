@@ -847,7 +847,7 @@ enum Keep {
     /// the homing takes and its upload then holds; each copy counts for `kind` in the bytes of
     /// `class`. `shared` is set where the upload went ahead of a group's command buffers with
     /// uploads that use memory another API shares, which then go as a part of their own, with
-    /// their own acquire and release of that memory (`crate::submit`), before the
+    /// their own acquire of that memory (`crate::submit`), before the
     /// `vkQueueSubmit2` that carries it
     /// ([`Metrics::restoring_makes_shared`](crate::Metrics::restoring_makes_shared)).
     Restore {
@@ -7025,7 +7025,7 @@ impl TextureObject for Arc<TextureInner> {
 /// write-back, to the upload of the next commit, has that upload go at once in the submit thread's
 /// next submission (its own, or a group's, in a batch of its own ahead of the group's command
 /// buffers, with a signal of its own, and where an upload in it uses memory another API shares,
-/// that memory's own acquire and release around it), waits for that upload's batch, and calls
+/// a part of its own that acquires that memory), waits for that upload's batch, and calls
 /// [`after`](Self::after). The span between the two calls holds the save, the move and the
 /// write-back, the uploads of other threads that go with them, and the GPU work submitted ahead of
 /// them since the make's first wait, but none of a group's command buffers that go in the same

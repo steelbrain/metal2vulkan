@@ -876,9 +876,9 @@ command buffers (of its first part, where the group goes member by member), in t
 `vkQueueSubmit2`, which signals a progress value of its own, so the make waits for none of those
 command buffers. Where an upload that goes with it uses memory another API shares (an exported
 block or a surface), that batch is a part of its own in the same call, which acquires that memory
-at its head and releases it at its end, the release signalling the batch's value, ahead of the
-group's first part and its own hand-over, so the make again waits for none of the group's command
-buffers. The upload
+at its head and releases at its end, ahead of its signal of the batch's value, what the group's
+first part does not use; that part acquires only what the batch did not. So the make again waits
+for none of the group's command buffers. The upload
 records a barrier from every earlier
 command's writes (earlier submissions on the runtime's one queue among them) to the save, the save,
 the move in a barrier that waits for the save's reads, the write-back, and a barrier from it to
@@ -917,7 +917,7 @@ already submitted, before `before`, and `restoring_make_wait_nanos`, its wait fo
 the span, with the runtime's submissions not yet seen complete as that wait began in
 `restoring_make_wait_submissions` (more than one for a make: work submitted ahead of its batch). A
 make whose batch went ahead of a group's command buffers with an upload that uses memory another
-API shares, and so as a part of its own with that memory's acquire and release, also counts in
+API shares, and so as a part of its own that acquires that memory, also counts in
 `restoring_makes_shared`, its wait in `restoring_make_shared_wait_nanos`. A caller that can have such a writer fences it
 there; a caller without one passes nothing, through the calls without a fence. Vulkan documents no form that keeps the bytes without the write-back: an acquire keeps a
 resource's bytes only after a release by their other owner (section 12.10.1, "Release exclusive
@@ -995,8 +995,8 @@ where it is not yet made, so it returns with no command buffer committed, and re
 making has completed. Where the submission went before the call, that is once the submission has;
 where the call sends it, once the batch at its head that carries the making and the uploads has,
 ahead of the command buffers of a group that goes in it, which the call does not wait for (where an
-upload in that batch uses memory another API shares, the batch is a part of its own, with that
-memory's acquire and release). It counts in `Metrics::surface_waits` as a surface's wait does (Exported
+upload in that batch uses memory another API shares, the batch is a part of its own, which
+acquires that memory). It counts in `Metrics::surface_waits` as a surface's wait does (Exported
 surfaces). A block that is not exported is `Refusal::NotExported`.
 
 **Each submission hands it over.** From its making the other API owns the block between the
@@ -1013,10 +1013,12 @@ member, hands over in each member's call what that member uses; the uploads' cop
 first. Uploads the host waits for (a restoring make's, `Texture::get_bytes` of a texture with no
 named bytes, a ready wait's, and a call's wait for room in the uploads or the staging region) that
 go ahead of a group's command buffers and use the block hand it over in a part of their own at
-the head of the call: an acquire, the uploads, and a release that takes their own signal, the
-progress value the host waits for, then the group's first part with its own acquire and release.
-The host's wait so ends with the block the other API's again, and none of the group's command
-buffers in it. So every acquire has a release before it, the making's or a submission's of the runtime's
+the head of the call: an acquire, the uploads, and, where the group's first part does not use the
+block, a release that takes their own signal, the progress value the host waits for; then the
+group's first part, which acquires what the uploads did not and releases everything it uses at
+its end. A block both use so stays the runtime's from the uploads' acquire to that part's release,
+one acquire and one release, as in a submission of both. The host's wait ends with none of the
+group's command buffers in it, and with a block the uploads alone used the other API's again. So every acquire has a release before it, the making's or a submission's of the runtime's
 or the other API's own (`VUID-vkQueueSubmit2-commandBuffer-03879`), whatever order the consumer's
 calls arrive in.
 

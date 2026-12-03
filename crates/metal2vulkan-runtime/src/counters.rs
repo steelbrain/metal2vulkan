@@ -3579,16 +3579,18 @@ pub struct Metrics {
     /// and to every stage; both counted in [`barriers`](Self::barriers). A call is one part,
     /// except where uploads the host waits for go ahead of a group's command buffers and use any:
     /// they are a part of their own, at the call's head, and the group's first part follows them
-    /// in the call. A group sent member by member acquires in each of its calls that uses any.
+    /// in the call, acquiring only what they did not acquire. A group sent member by member acquires in each of its calls that uses any.
     /// Also one for each texture in place over a buffer in a dma-buf's import
     /// (`Device::import_dma_buf`, on Unix), whose move home acquires its image and the buffer's
     /// range under it from the foreign queue family, in the barrier of the upload's moves home.
     /// No Metal counterpart: an IOSurface needs no hand-over between APIs.
     pub external_acquires: u64,
     /// Releases of memory another API shares: one for each part of a `vkQueueSubmit2` that
-    /// acquired it ([`external_acquires`](Self::external_acquires)), one barrier of what it
-    /// acquired, in a command buffer of the runtime's own after everything in the part, which
-    /// takes the part's last signals; and one for each submission that carries the making of
+    /// uses it ([`external_acquires`](Self::external_acquires)), one barrier of what it uses, in
+    /// a command buffer of the runtime's own after everything in the part, which takes the part's
+    /// last signals, where uploads the host waits for go as a part of their own, of what they use
+    /// that the group's first part does not, and none where it uses all of it, that part's release
+    /// handing back what both used; and one for each submission that carries the making of
     /// exported memory
     /// ([`Device::new_exported_block`](crate::Device::new_exported_block),
     /// [`Device::new_exported_surface`](crate::Device::new_exported_surface)), one barrier of
@@ -3697,9 +3699,9 @@ pub struct Metrics {
     /// or surface's, which an upload writes or holds, as a new buffer's zero fill in one, or which
     /// a group's copy into a texture's image reads): such uploads go as a part of their own, ahead
     /// of the group's first part in the same `vkQueueSubmit2`, which acquires that memory at its
-    /// head and releases it at its end, the release signalling the value the make waits for, so
-    /// the make waited for one more acquire and release than other restoring makes and for none
-    /// of the group's command buffers.
+    /// head and releases at its end what that first part does not use, ahead of its signal of the
+    /// value the make waits for, so the make waited for that acquire and release and for none of
+    /// the group's command buffers.
     pub restoring_makes_shared: u64,
     /// The nanoseconds of [`restoring_make_wait_nanos`](Self::restoring_make_wait_nanos) that
     /// the [`restoring_makes_shared`](Self::restoring_makes_shared) waited.
