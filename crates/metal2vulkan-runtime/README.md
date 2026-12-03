@@ -4564,7 +4564,13 @@ cache is answered compile-required on both.
   times); on a Radeon RX 7900 XTX 0.0143 against 0.0205 ms at 0 (1.43 times) and 1.005 times at
   64; on an Iris Xe 1.015 times at 0 and 1.032 at 64; within 1% on all three from N = 1024. A
   kernel that does little but such fences runs slower by that much; the threadgroup and simdgroup
-  fences' cost is read from these device rows, not measured apart.
+  fences' cost is read from these device rows, not measured apart. The add is a memory write of
+  the function's (`StageInterface::writes_memory`), so a function whose only write it is counts as
+  one that writes memory: a dispatch of such a kernel runs where a kernel without writes runs
+  nothing, such a fragment function in a pipeline of more than one sample carries
+  `PrecisionNote::DeviceFragmentRuns` and takes the sample mask a function with writes takes, and
+  on a device that draws a `[[stencil]]` output by bits its pipeline is refused
+  (`Feature::StencilExport`).
 - A 64-bit texture atomic (`atomic_min` or `atomic_max` on a `ulong` texture), which Metal's
   feature set tables give the Apple8 family and later ("GPU devices in the Apple8 family support
   64-bit atomic minimum and maximum using ulong, on both buffers and textures, only on macOS"),
