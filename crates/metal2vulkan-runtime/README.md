@@ -5505,6 +5505,16 @@ cache is answered compile-required on both.
   Metal's render area is unmeasured; here a resolving pass resolves that band too, so after a
   `Load` pass the band of the resolve texture takes the resolve of the samples the attachment held
   there.
+- A `DontCare` store action stores (`VK_ATTACHMENT_STORE_OP_STORE`), as `Store` does. Vulkan
+  fixes a rendering's store operation as the rendering begins, and a pass may become several
+  renderings: it ends its rendering before the encoder ends and begins it again, loading what it
+  stored, for commands the encoder meets after the pass begins (a memory barrier after a draw
+  that wrote memory, or a copy a draw needs first). So on a tile-based GPU the runtime writes
+  back attachments Metal lets a program discard. Not measured on a tile-based phone GPU; no such device in the lab. Two replay streams
+  of guest programs begin 5.74 and 4.72 passes a frame with a `DontCare` store (6,401 of 80,906
+  passes over 1,115 frames, 7.9%, and 4,886 of 73,212 over 1,036 frames, 6.7%); each of those
+  passes stores one colour attachment and does not care about a second one or its stencil
+  attachment.
 - An attachment whose home layout is shader-read-only (a texture of shader-read and render-target
   usage) is moved to the attachment layout and back by every pass that renders into it. A pass
   that reads it through a texture moves the whole image to the feedback layout at its first
