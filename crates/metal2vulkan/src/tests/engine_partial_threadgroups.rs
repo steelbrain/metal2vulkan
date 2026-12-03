@@ -187,6 +187,101 @@ fn each_structure_the_variant_does_not_take_names_its_cause() {
     }
 }
 
+/// The variant takes an imageblock slice write every invocation shares (`engine_imageblock`'s
+/// `shared_slice` under its origin guard: 4x4 threadgroups and a 4x4 imageblock, each thread
+/// storing `(x, y, 7, 9)` in its cell before the barrier, the slice written at its threadgroup's
+/// origin). Over a grid of 6x7 threads, whose 2x2 threadgroups are partial in x, in y and in the
+/// corner, each cell of one of Metal's threads lands its `(x, y, 7, 9)` and every other cell of the
+/// slice lands zero, as the M3 Max recorded (the probe `imageblock_slice_past_the_grid`): the
+/// invocations past Metal's threads, which would store a nonzero cell too, store nothing (the
+/// predicated walk), and their cells hold the threadgroup's zeroed imageblock memory. On every
+/// committed profile that lowers the plain kernel, in both scheduling orders.
+#[test]
+fn a_partial_threadgroup_s_shared_slice_holds_zero_past_its_threads() {
+    use super::engine_imageblock::{fl, poisoned, shared_slice_kernel, texel, ORIGIN_GUARD};
+    use crate::lower::dispatch::nonuniform_region_bytes;
+    use crate::metal::PixelFormat;
+    use crate::pipeline::interface::PushLoc;
+    use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
+    use crate::spirv::interp::{run_with_images, Buffer, Config, Order, Resources};
+    use crate::spirv::testing::committed_profiles;
+    use crate::tests::identity_harness;
+    use std::collections::BTreeMap;
+    const L: u32 = 4;
+    const GRID: [u32; 2] = [6, 7];
+    let Some(bc) = assemble_text("shared_slice", &shared_slice_kernel("", ORIGIN_GUARD)) else {
+        return;
+    };
+    let groups = GRID.map(|g| g.div_ceil(L));
+    let extent = groups.map(|g| g * L);
+    let region = nonuniform_region_bytes([0; 3], [GRID[0], GRID[1], 1], [L, L, 1]).expect("packs");
+    let mut checked = 0;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        if typed_module_with(&bc, "shared_slice", &p, &LoweringInputs::new()).is_err() {
+            continue;
+        }
+        let mut inputs = LoweringInputs::new();
+        inputs.partial_threadgroups = true;
+        let (plan, m) = typed_module_with(&bc, "shared_slice", &p, &inputs)
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
+        for f in &plan.push.fields {
+            match (f.field, f.loc) {
+                (PushField::DispatchRegion, PushLoc::Push { offset }) => {
+                    let o = offset as usize;
+                    push[o..o + 32].copy_from_slice(&region);
+                }
+                (field, _) if identity_harness::fills(field) => {}
+                other => panic!("{stem}: unexpected push field {other:?}"),
+            }
+        }
+        let mut spec = BTreeMap::from(crate::pipeline::threadgroup_constants([L, L, 1]));
+        spec.insert(SpecKey::ImageblockWidth, u64::from(L));
+        spec.insert(SpecKey::ImageblockHeight, u64::from(L));
+        let log = Buffer {
+            slot: Some(ResourceSlot {
+                stage: Stage::Kernel,
+                kind: ResourceKind::Buffer,
+                index: 0,
+            }),
+            address: None,
+            bytes: vec![0; 16],
+        };
+        let res = Resources {
+            buffers: vec![log],
+            push,
+            spec,
+        };
+        let placed = identity_harness::place(&plan, &[poisoned(0, extent, 1)]);
+        let res = placed.bind(&m, res, |_| {
+            identity_harness::word(PixelFormat::RGBA32Float)
+        });
+        for order in [Order::Forward, Order::Reverse] {
+            let cfg = Config {
+                workgroups: [groups[0], groups[1], 1],
+                order,
+                ..Config::default()
+            };
+            let (_, imgs) = run_with_images(&m, &cfg, res.clone(), placed.images.clone())
+                .unwrap_or_else(|e| panic!("{stem} {order:?}: {e}"));
+            let img = &placed.unplace(imgs)[0];
+            for y in 0..extent[1] {
+                for x in 0..extent[0] {
+                    // Metal's threads are the grid's; a cell's thread is at its position in the
+                    // threadgroup.
+                    let want = match x < GRID[0] && y < GRID[1] {
+                        true => [fl((x % L) as f32), fl((y % L) as f32), fl(7.0), fl(9.0)],
+                        false => [0; 4],
+                    };
+                    assert_eq!(texel(img, 0, x, y), want, "{stem} {order:?} ({x}, {y})");
+                }
+            }
+        }
+        checked += 1;
+    }
+    assert!(checked > 0, "no profile lowers the plain kernel");
+}
+
 /// The variant is refused with another form of the kernel's: a flat grid, folded groups, or a
 /// replay's bindings, naming its cause, `OtherForm`. With emulated simdgroups it is made, its exchanges walked
 /// (`engine_identity`'s `an_emulated_partial_threadgroup_exchanges_among_metal_s_threads`).

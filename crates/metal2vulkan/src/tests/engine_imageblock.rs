@@ -177,20 +177,20 @@ fn words(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-fn fl(x: f32) -> u32 {
+pub(super) fn fl(x: f32) -> u32 {
     x.to_bits()
 }
 
 /// A texel the kernels never write: every test checks the texels outside a block keep it.
-const POISON: [u32; 4] = [0xDEAD_0001, 0xDEAD_0002, 0xDEAD_0003, 0xDEAD_0004];
+pub(super) const POISON: [u32; 4] = [0xDEAD_0001, 0xDEAD_0002, 0xDEAD_0003, 0xDEAD_0004];
 
-fn poisoned(slot: u32, extent: [u32; 2], layers: u32) -> Image {
+pub(super) fn poisoned(slot: u32, extent: [u32; 2], layers: u32) -> Image {
     let mut img = Image::new(texture(slot), [extent[0], extent[1], 1], layers, 1, 1);
     img.texels.fill(POISON);
     img
 }
 
-fn texel(img: &Image, layer: u32, x: u32, y: u32) -> [u32; 4] {
+pub(super) fn texel(img: &Image, layer: u32, x: u32, y: u32) -> [u32; 4] {
     img.texels[img.index(0, layer, 0, [x, y, 0]).expect("texel")]
 }
 
