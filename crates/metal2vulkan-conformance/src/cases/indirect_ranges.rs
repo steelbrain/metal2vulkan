@@ -319,13 +319,17 @@ impl Case for GpuRange {
     fn allowances(&self) -> Vec<Allowance> {
         // No value is loosened. The plain draws' vertex function writes `[[point_size]]`, so their
         // render state carries the static note `device-point-size` on a device whose largest point
-        // is below Metal's, whatever primitive it draws; that notice is declared. The indexed and
-        // the patch draws' vertex functions write none.
+        // is below Metal's, whatever primitive it draws; that notice is declared. The indexed
+        // draws' vertex function writes none. The patch draws' tessellating pipeline announces the
+        // tessellation notices every row that draws a patch declares
+        // (`tessellation_sweeps::tessellation_notices`): none moves a texel of a quad patch of
+        // level 1, whose two triangles cover its rectangle in any order and winding.
         match self.draws {
-            Draws::Indexed | Draws::Patches => Vec::new(),
+            Draws::Indexed => Vec::new(),
             Draws::Plain => vec![crate::replay::notice_allowance(
                 Degradation::DevicePointSize.code(),
             )],
+            Draws::Patches => super::tessellation_sweeps::tessellation_notices(),
         }
     }
 
