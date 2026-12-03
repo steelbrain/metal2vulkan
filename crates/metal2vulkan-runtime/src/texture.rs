@@ -1964,6 +1964,11 @@ impl Device {
         };
         // Over a buffer in place, the memory its image lies in (`check_over`).
         let mut laid = None;
+        // Where it would not lie in place, whether it is the counted copy or refused.
+        let unplaced = match &source {
+            Source::Over(.., unplaced) => *unplaced,
+            _ => Unplaced::Copy,
+        };
         let (named, first, home) = match &source {
             Source::Plain | Source::Heap(..) => (None, vk::ImageLayout::UNDEFINED, plan.home()),
             Source::Managed(bytes, places) => {
@@ -1975,9 +1980,12 @@ impl Device {
                 };
                 (Some(named), vk::ImageLayout::UNDEFINED, plan.home())
             }
-            Source::Over(buffer, offset, bytes_per_row) => {
+            Source::Over(buffer, offset, bytes_per_row, _) => {
                 let checked =
                     check_over(core, &d, &shape, &mut plan, buffer, *offset, *bytes_per_row)?;
+                if let (Err(cause), Unplaced::Refuse) = (checked, unplaced) {
+                    return Err(Error::Refused(Refusal::TextureNotInPlace { cause }));
+                }
                 laid = checked.ok();
                 let named = Named {
                     buffer: Arc::clone(buffer.object()),
@@ -2024,7 +2032,7 @@ impl Device {
             {
                 (Bind::Pooled, None)
             }
-            Source::Over(buffer, offset, bytes_per_row) => {
+            Source::Over(buffer, offset, bytes_per_row, _) => {
                 let over = over_bind(
                     core,
                     &d,
@@ -2060,8 +2068,11 @@ impl Device {
             unsafe { make(core, &d, &shape, plan, bind) }
         });
         // Where the device's linear image does not take the texture's layout, an image of its own
-        // that the submissions copy the bytes into and back.
+        // that the submissions copy the bytes into and back, or, asked in place alone, none.
         if let (Err(Unmade::Unfit(cause)), Some(named)) = (&made, &mut named) {
+            if let Unplaced::Refuse = unplaced {
+                return Err(Error::Refused(Refusal::TextureNotInPlace { cause: *cause }));
+            }
             named.form = Form::Copied(*cause);
             (first, home) = (vk::ImageLayout::UNDEFINED, plan.home());
             block = None;
@@ -3890,8 +3901,19 @@ enum Source<'a> {
     Managed(&'a Buffer, &'a [BytesPlace]),
     /// A block, a heap's range of it, and the texture's offset in the heap.
     Heap(Arc<Block>, HeapRange, u64),
-    /// A buffer, the texture's offset in it and its rows' pitch.
-    Over(&'a Buffer, u64, u64),
+    /// A buffer, the texture's offset in it, its rows' pitch, and what the making does where the
+    /// device's linear image does not take it.
+    Over(&'a Buffer, u64, u64, Unplaced),
+}
+
+/// What [`Device::texture`] does with a texture over a buffer that it would not make in place.
+#[derive(Clone, Copy)]
+enum Unplaced {
+    /// It makes the counted copy, an image of its own ([`Form::Copied`]):
+    /// [`Buffer::new_texture`].
+    Copy,
+    /// It refuses ([`Refusal::TextureNotInPlace`]): [`Buffer::new_texture_in_place`].
+    Refuse,
 }
 
 /// Where [`make`] binds the image.
@@ -6846,10 +6868,29 @@ impl Buffer {
         offset: u64,
         bytes_per_row: u64,
     ) -> Result<Texture, Error> {
-        self.texture_over(descriptor, Reach::Index(index), offset, bytes_per_row)
+        let reach = Reach::Index(index);
+        self.texture_over(descriptor, reach, (offset, bytes_per_row), Unplaced::Copy)
     }
 
-    /// [`Buffer::new_texture`], in place alone.
+    /// `newTextureWithDescriptor:offset:bytesPerRow:`, a texture made from a buffer, in place
+    /// alone: [`Buffer::new_texture`] where it makes the texture in place, the device's linear
+    /// image bound in the buffer's own bytes, and a refusal where it would make the counted copy,
+    /// an image of its own that the device copies the bytes into and back. The one decision is
+    /// `new_texture`'s own, made by the same code: its queries, its layout and, over host
+    /// memory's import, rule 2's unified-memory query (the device's type). A texture buffer
+    /// (`MTLTextureTypeTextureBuffer`), a view of the buffer's bytes, is never copied, and is
+    /// made as `new_texture` makes it. Metal makes every texture over a buffer in place; a
+    /// consumer that keeps a texture of its own where the runtime would copy asks with this call,
+    /// and asks [`Buffer::texture_copy_cause`] for the same answer without making a texture.
+    ///
+    /// Err: as [`Buffer::new_texture`]; [`Refusal::TextureNotInPlace`], naming the cause its
+    /// copies would count under ([`OverCause`]), where `new_texture` would make the counted copy:
+    /// another pitch, an offset off the linear image's memory alignment, a format or usage the
+    /// linear tiling lacks, memory that spilled, a render target whose advertised subresource
+    /// passes its rows or the buffer, an import the external query does not take, a dma-buf's on
+    /// a device without the foreign queue family, host memory's on a discrete or virtual device,
+    /// an import over several dma-bufs, and an exported block. Such a refusal makes no texture
+    /// and counts no copy.
     pub fn new_texture_in_place(
         &self,
         descriptor: &TextureDescriptor,
@@ -6857,7 +6898,8 @@ impl Buffer {
         offset: u64,
         bytes_per_row: u64,
     ) -> Result<Texture, Error> {
-        self.texture_over(descriptor, Reach::Index(index), offset, bytes_per_row)
+        let reach = Reach::Index(index);
+        self.texture_over(descriptor, reach, (offset, bytes_per_row), Unplaced::Refuse)
     }
 
     /// No Metal counterpart, as Metal makes every texture over a buffer in place: whether
@@ -6869,9 +6911,11 @@ impl Buffer {
     /// layout (two, where the first, made for a draw's reads through the attachment feedback loop,
     /// does not lie in place), the image `new_texture` would bind; it makes no texture, binds
     /// nothing and records nothing. The answer is a prediction that holds for the life of the
-    /// buffer's block: the same call over the same buffer answers the same, and `new_texture` makes
-    /// the form it answers. A texture buffer (`MTLTextureTypeTextureBuffer`), a view of the
-    /// buffer's bytes, is never copied: `None`, its descriptor unchecked.
+    /// buffer's block: the same call over the same buffer answers the same, `new_texture` makes
+    /// the form it answers, and [`Buffer::new_texture_in_place`] makes the texture where it answers
+    /// `None` and refuses for the cause it answers elsewhere. A texture buffer
+    /// (`MTLTextureTypeTextureBuffer`), a view of the buffer's bytes, is never copied: `None`, its
+    /// descriptor unchecked.
     ///
     /// Err: as [`Buffer::new_texture`], but for its index's refusals.
     pub fn texture_copy_cause(
@@ -6901,21 +6945,23 @@ impl Buffer {
             Some(_) => Reach::Index(index),
             None => Reach::Views,
         };
-        self.texture_over(descriptor, reach, offset, bytes_per_row)
+        self.texture_over(descriptor, reach, (offset, bytes_per_row), Unplaced::Copy)
     }
 
+    /// A texture of `descriptor` over this buffer at `offset`, rows `bytes_per_row` apart,
+    /// reached as `reach` says; where it would not lie in place, as `unplaced` says.
     fn texture_over(
         &self,
         descriptor: &TextureDescriptor,
         reach: Reach,
-        offset: u64,
-        bytes_per_row: u64,
+        (offset, bytes_per_row): (u64, u64),
+        unplaced: Unplaced,
     ) -> Result<Texture, Error> {
         let d = self.over_descriptor(descriptor);
         if d.texture_type == TextureType::TextureBuffer {
             return (self.device()).texel_texture(&d, reach, self, offset, bytes_per_row, false);
         }
-        let over = Source::Over(self, offset, bytes_per_row);
+        let over = Source::Over(self, offset, bytes_per_row, unplaced);
         self.device().texture(&d, reach, over)
     }
 

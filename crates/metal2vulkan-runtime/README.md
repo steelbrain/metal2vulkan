@@ -2086,6 +2086,12 @@ made, with no lock, and never rewritten for layouts.
   width from 1 to 4096, height of 1, 2038 and 2048 and usage `minimum_linear_texture_alignment`
   asks (probe jobs m3-max-79849 on the RTX 3090, m3-max-79850 on the Iris Xe, m3-max-79851 on
   lavapipe and m3-max-79852 on the RX 7900 XTX, over a Shared buffer).
+- `Buffer::new_texture_in_place(descriptor, index, offset, bytes_per_row)` makes the texture
+  `Buffer::new_texture` makes where that texture is in place, and makes none where `new_texture`
+  would make the counted copy: there it refuses with `Refusal::TextureNotInPlace`, naming the
+  `OverCause` the copies would count under, with no texture made and no copy counted. Both calls
+  take that decision in the same code, so a consumer that keeps a texture of its own where the
+  runtime would copy gets the runtime's in-place texture everywhere else.
 - The staging region is 16 MiB of the Shared type in an allocation of its own, made by the
   block-maker thread as its first work and kept for the device's life, so no copy allocates
   memory. Its bytes are never zeroed:
