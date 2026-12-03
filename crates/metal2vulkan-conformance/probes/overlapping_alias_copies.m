@@ -30,6 +30,14 @@
 //                      (`newTextureWithDescriptor:offset:bytesPerRow:`): `copyFromTexture:toTexture:`
 //                      from the heap texture to the linear one
 //   tex-inplace-from   the same, from the linear texture to the heap texture
+//   buf-alias-<way>-<n>
+//                      two buffers at offset 0 of a Private placement heap, 64 KiB and 4 KiB more
+//                      each: `copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:` of
+//                      64 KiB from the first to the second, the destination <n> bytes past the
+//                      source (`up`) or the source <n> bytes past the destination (`down`)
+//   buf-one-up-4       control: one such buffer into itself, the destination 4 bytes past the
+//                      source, which Apple's page for the copy allows only where the size is less
+//                      than the offsets' distance
 //   surface-in-up      a 64x16 BGRA8Unorm IOSurface's plane texture and a no-copy buffer over the
 //                      surface's bytes: buffer rows 1-15 into texture rows 0-14
 //   surface-in-down    buffer rows 0-14 into texture rows 1-15
@@ -106,6 +114,8 @@ static const char *kCases[] = {
     "tex-shift",              "tex-half",               "tex-region",
     "tex-region-half",        "tex-region-part",        "tex-inplace-to",
     "tex-inplace-from",
+    "buf-alias-up-4",         "buf-alias-down-4",       "buf-alias-up-4096",
+    "buf-alias-down-4096",    "buf-one-up-4",
     "surface-in-up",          "surface-in-down",        "surface-in-right",
     "surface-out-up",         "surface-out-down",       "surface-out-right",
 };
@@ -370,6 +380,85 @@ static int tex_case(int at, Method method, int inPlace, const char *name) {
     return 0;
 }
 
+// ---- buffer to buffer in a Private placement heap ------------------------------------------
+
+/// A copy of 64 KiB between two buffers at offset 0 of a placement heap (one buffer where `one`),
+/// the destination `shift` bytes past the source (before it where negative). A third buffer over
+/// the same bytes writes them first and reads them after; each round prints how many of the bytes
+/// the copy's two ranges cover hold memmove's answer ("source") and how many do not ("other").
+static int buf_case(long shift, BOOL one, const char *name) {
+    enum { SIZE = 64 << 10, MORE = 4 << 10, SPAN = SIZE + MORE };
+    MTLResourceOptions bo = MTLResourceStorageModePrivate | MTLResourceHazardTrackingModeTracked;
+    MTLSizeAndAlign bs = [gDevice heapBufferSizeAndAlignWithLength:SPAN options:bo];
+    printf("READ buffer_size %lu buffer_align %lu\n", (unsigned long)bs.size,
+           (unsigned long)bs.align);
+    MTLHeapDescriptor *hd = [MTLHeapDescriptor new];
+    hd.type = MTLHeapTypePlacement;
+    hd.storageMode = MTLStorageModePrivate;
+    hd.hazardTrackingMode = MTLHazardTrackingModeTracked;
+    hd.size = round_up(bs.size, 1u << 16) + (1u << 16);
+    id<MTLHeap> heap = [gDevice newHeapWithDescriptor:hd];
+    id<MTLBuffer> whole = [heap newBufferWithLength:SPAN options:bo offset:0];
+    id<MTLBuffer> first = [heap newBufferWithLength:SPAN options:bo offset:0];
+    id<MTLBuffer> second = one ? first : [heap newBufferWithLength:SPAN options:bo offset:0];
+    if (!heap || !whole || !first || !second) {
+        printf("READ resource nil\n");
+        return 2;
+    }
+    id<MTLBuffer> src = [gDevice newBufferWithLength:SPAN options:MTLResourceStorageModeShared];
+    id<MTLBuffer> out = [gDevice newBufferWithLength:SPAN options:MTLResourceStorageModeShared];
+    NSUInteger from = shift < 0 ? (NSUInteger)-shift : 0, to = shift < 0 ? 0 : (NSUInteger)shift;
+    uint8_t *want = malloc(SPAN);
+    int wholeRounds = 0;
+    for (uint32_t round = 0; round < ROUNDS; round++) {
+        uint8_t *bytes = (uint8_t *)src.contents;
+        for (uint32_t i = 0; i < SPAN; i++) bytes[i] = (uint8_t)(i * 131u + i / 251u + round * 17u);
+        memcpy(want, bytes, SPAN);
+        memmove(want + to, want + from, SIZE);
+        memset(out.contents, 0xEE, SPAN);
+
+        id<MTLCommandBuffer> cb = [gQueue commandBuffer];
+        id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
+        [blit copyFromBuffer:src sourceOffset:0 toBuffer:whole destinationOffset:0 size:SPAN];
+        [blit endEncoding];
+        run(cb, "write");
+
+        cb = [gQueue commandBuffer];
+        blit = [cb blitCommandEncoder];
+        [blit copyFromBuffer:first sourceOffset:from toBuffer:second destinationOffset:to size:SIZE];
+        [blit endEncoding];
+        run(cb, "copy");
+
+        cb = [gQueue commandBuffer];
+        blit = [cb blitCommandEncoder];
+        [blit copyFromBuffer:whole sourceOffset:0 toBuffer:out destinationOffset:0 size:SPAN];
+        [blit endEncoding];
+        run(cb, "read");
+
+        const uint8_t *got = (const uint8_t *)out.contents;
+        int source = 0, other = 0;
+        long firstOther = -1;
+        for (long i = 0; i < SPAN; i++) {
+            if (got[i] == want[i]) {
+                source++;
+            } else {
+                other++;
+                if (firstOther < 0) firstOther = i;
+            }
+        }
+        printf("READ %s round %u source %d other %d", name, round, source, other);
+        if (firstOther >= 0)
+            printf(" first_other %ld byte 0x%02x want 0x%02x", firstOther, got[firstOther],
+                   want[firstOther]);
+        printf(" fnv %016llx\n", (unsigned long long)fnv(out.contents, SPAN));
+        fflush(stdout);
+        if (other == 0) wholeRounds++;
+    }
+    free(want);
+    printf("SUMMARY %s whole %d of %d\n", name, wholeRounds, ROUNDS);
+    return 0;
+}
+
 // ---- surface cases -------------------------------------------------------------------------
 
 /// A copy of `w` by `h` texels from `(sx, sy)` to `(dx, dy)` on the plane's grid of words, done
@@ -546,6 +635,12 @@ int main(int argc, char **argv) {
             char base[8] = {0};
             strncpy(base, shape, 3);
             rc = heap_case(mode, base, strstr(shape, "-apart") != NULL, name);
+        } else if (strncmp(name, "buf-", 4) == 0) {
+            BOOL one = strncmp(name, "buf-one-", 8) == 0;
+            const char *way = name + (one ? 8 : 10);
+            BOOL up = strncmp(way, "up-", 3) == 0;
+            long n = atol(way + (up ? 3 : 5));
+            rc = buf_case(up ? n : -n, one, name);
         } else if (strncmp(name, "tex-", 4) == 0) {
             const char *t = name + 4;
             if (strcmp(t, "shift") == 0) rc = tex_case(1, WHOLE, 0, name);
