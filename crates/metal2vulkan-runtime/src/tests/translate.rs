@@ -31,15 +31,16 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, within};
+    use crate::tests::command::on_device::{each_device, each_device_with, finished, within};
     use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
     use crate::StageInKind;
     use crate::{
         host_time, Block, Buffer, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, Gauges, Library, Limit,
-        MemoryClass, PartialThreadgroupsSite, PrecisionNote, Refusal, Region, StageSource,
+        DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, Gauges, Instance, Library,
+        Limit, MemoryClass, PartialThreadgroupsSite, PrecisionNote, Refusal, Region, StageSource,
         MAX_BUFFER_LENGTH,
     };
+    use metal2vulkan::device::{DeviceDescription, VkFeature};
     use metal2vulkan::metal::{AttributeFormat, IndexType, StepFunction};
     use metal2vulkan::pipeline::{
         KernelVariant, RuntimeFact, StageEntries, StageInputAttributeDescriptor,
@@ -6073,12 +6074,25 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
 !5 = !{i32 2, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
 "#;
 
-    /// [`ADDRESSED_AND_VIEWED`] in one threadgroup of 64 threads on every device: `wide[0]` ends
-    /// at the sum of the threads' indices and `words[0]` at 64, each atomic exact; each thread
-    /// other than 0 stored a value of `words[0]` from after its own add, 1 to 64; thread 0 a low
-    /// word of `wide[0]` no larger than the sum; and no word past the last thread's changed. The
-    /// select's load reads inside both buffers, so a checked load there reads the slot's memory,
-    /// never the zero range.
+    /// A device's description without `pipelineRobustness`: its translator reaches a kernel's
+    /// buffers at their device addresses (`DeviceProfile::binds_kernel_buffers`), the form of a
+    /// device that does not answer the bound form's query.
+    fn address_form() -> DeviceOptions {
+        DeviceOptions {
+            described: Some(|mut d: DeviceDescription| {
+                d.features.remove(&VkFeature::PipelineRobustness);
+                d
+            }),
+            ..DeviceOptions::default()
+        }
+    }
+
+    /// [`ADDRESSED_AND_VIEWED`] in one threadgroup of 64 threads on every device, in the device's
+    /// own form and in the address form ([`address_form`]): `wide[0]` ends at the sum of the
+    /// threads' indices and `words[0]` at 64, each atomic exact; each thread other than 0 stored a
+    /// value of `words[0]` from after its own add, 1 to 64; thread 0 a low word of `wide[0]` no
+    /// larger than the sum; and no word past the last thread's changed. The select's load reads
+    /// inside both buffers, so a checked load there reads the slot's memory, never the zero range.
     #[test]
     fn every_device_loads_through_a_select_of_a_typed_atomic_s_slot_and_another() {
         const SIZE: u32 = 64;
@@ -6098,7 +6112,11 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
             FunctionDescriptor::new(function),
         ));
         let sum: u64 = (0..u64::from(SIZE)).sum();
-        each_device("compute_addressed_and_viewed", |name, _, device| {
+        let body = |name: &str, _: &Instance, device: Device| {
+            let form = match device.translator().profile().binds_kernel_buffers() {
+                true => "bound form",
+                false => "address form",
+            };
             let queue = device.new_command_queue(4).expect("a queue");
             let state = state(name, &device, &descriptor);
             let mut buffers = Buffers::new(&device, 1 << 16);
@@ -6152,10 +6170,22 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
                 "{name}: past the last thread"
             );
             println!(
-                "{name}: a load through a select of a typed atomic's slot and another read both \
-                 slots' memory in 64 threads"
+                "{name}: {form}: a load through a select of a typed atomic's slot and another read \
+                 both slots' memory in 64 threads"
             );
-        });
+        };
+        each_device("compute_addressed_and_viewed", body);
+        each_device_with(
+            "compute_addressed_and_viewed_address_form",
+            address_form,
+            |n, i, d| {
+                assert!(
+                    !d.translator().profile().binds_kernel_buffers(),
+                    "{n}: the address form"
+                );
+                body(n, i, d)
+            },
+        );
     }
 
     /// A kernel of 64 threads that observes its threadgroups through two barriers in a loop of four
