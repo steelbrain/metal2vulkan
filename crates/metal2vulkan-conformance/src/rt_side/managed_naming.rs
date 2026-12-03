@@ -129,7 +129,7 @@ impl RtSide<'_> {
     ) -> Answer<()> {
         let on = self.on;
         let of_rt = |error: rt::Error| on.failure(&error);
-        let state = self.kernel(libraries.examples, "scale_and_offset")?;
+        let state = self.compute_state(libraries.examples, "scale_and_offset")?;
         let mut encoder =
             (reader.compute_command_encoder(rt::DispatchType::Serial)).map_err(of_rt)?;
         encoder.set_compute_pipeline_state(&state).map_err(of_rt)?;
@@ -156,7 +156,7 @@ impl RtSide<'_> {
     ) -> Answer<(rt::Buffer, rt::Block)> {
         let on = self.on;
         let of_rt = |error: rt::Error| on.failure(&error);
-        let state = self.kernel(libraries.pointers, "ab_address")?;
+        let state = self.compute_state(libraries.pointers, "ab_address")?;
         let block = (on.device.take_block(rt::MemoryClass::Shared, 8)).map_err(of_rt)?;
         let address = (on.device.new_buffer(block.id, 0, 8, Some(0))).map_err(of_rt)?;
         write(&address, &managed.gpu_address().to_le_bytes())?;
@@ -187,16 +187,9 @@ impl RtSide<'_> {
     ) -> Answer<(rt::Buffer, rt::Block)> {
         let on = self.on;
         let of_rt = |error: rt::Error| on.failure(&error);
-        let library = self.held_library(libraries.examples)?;
-        let stage = |name: &str| -> Answer<rt::StageSource> {
-            let function =
-                (library.function(name)).map_err(|error| on.translation_failure(&error))?;
-            Ok(rt::StageSource::Function(rt::FunctionDescriptor::new(
-                function,
-            )))
-        };
-        let mut d = rt::RenderPipelineDescriptor::new(stage("colored_vertex")?);
-        d.fragment = Some(stage("colored_fragment")?);
+        let mut d =
+            rt::RenderPipelineDescriptor::new(self.kernel(libraries.examples, "colored_vertex")?);
+        d.fragment = Some(self.kernel(libraries.examples, "colored_fragment")?);
         d.color_attachments[0] = Some(rt::ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         let state = (on.device)
             .new_render_pipeline_state(&d, |samplers| Ok(on.sampler_ids(samplers)))
@@ -239,17 +232,13 @@ impl RtSide<'_> {
     }
 
     /// The compute pipeline state of `entry` of library `library`.
-    fn kernel(
+    fn compute_state(
         &mut self,
         library: crate::case::Handle,
         entry: &str,
     ) -> Answer<rt::ComputePipelineState> {
+        let descriptor = rt::ComputePipelineDescriptor::new(self.kernel(library, entry)?);
         let on = self.on;
-        let function = (self.held_library(library)?.function(entry))
-            .map_err(|error| on.translation_failure(&error))?;
-        let descriptor = rt::ComputePipelineDescriptor::new(rt::StageSource::Function(
-            rt::FunctionDescriptor::new(function),
-        ));
         (on.device)
             .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
             .map_err(|error| on.failure(&error))
