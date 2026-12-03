@@ -1077,8 +1077,9 @@ contract (below) where the surface is made, and each check matches where the sta
   play `setRenderPipelineState:`, `setDepthStencilState:`, the vertex and fragment stages'
   buffers, offsets, bytes, textures and sampler states, the viewport, scissor, cull mode, winding,
   blend color and stencil references, the draws (indexed or not, with instance counts, base
-  vertex and base instance), fences and memory barriers (their stages are the runtime's to
-  order). A bind of a range (`withRange:`) of buffers, textures or sampler states plays as the
+  vertex and base instance), the patch draws (`drawPatches:` and `drawIndexedPatches:`, each
+  direct or from an indirect buffer, with a patch index buffer or nil), fences and memory
+  barriers (their stages are the runtime's to order). A bind of a range (`withRange:`) of buffers, textures or sampler states plays as the
   single-slot bind of each, from the range's location, on render and compute encoders alike.
   Compute encoders play `setStageInRegion:` (the runtime takes it and it changes nothing a
   dispatch of a kernel without a stage-in argument does, the only kernel it builds) and
