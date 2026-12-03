@@ -453,6 +453,15 @@ impl Unsupported {
             ..Unsupported::not_implemented(Feature::IdentityDomains)
         }
     }
+
+    /// The partial-threadgroups variant's refusal of the structure `cause` names
+    /// (`Feature::PartialThreadgroups`, not implemented).
+    pub(crate) fn partial_threadgroups(cause: PartialThreadgroupsCause) -> Unsupported {
+        Unsupported {
+            cause: Some(Cause::PartialThreadgroups(cause)),
+            ..Unsupported::not_implemented(Feature::PartialThreadgroups)
+        }
+    }
 }
 
 impl fmt::Display for Unsupported {
@@ -596,13 +605,11 @@ pub enum Feature {
         axis: Option<Axis>,
     },
     /// A kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`) that the
-    /// lowering cannot make: a tile function, a kernel that reads a stage-input region, one with
-    /// compute derivatives or a cooperative imageblock slice write; a kernel whose simdgroups run
-    /// on the emulated tier (its profile's subgroups, its lockstep order or its large body's
-    /// pinned width give it that tier), whose exchanges are not walked past the grid; a body whose
+    /// lowering cannot make, its cause named (`PartialThreadgroupsCause`): a tile function, one
+    /// with compute derivatives or an imageblock slice write every invocation shares, a body whose
     /// uniform barriers need a vote word that the stage's workgroup memory cannot hold beside its
-    /// static arena; or the input beside `flat_grid`, `folded_groups`, `replay_bindings` or
-    /// `emulated_simdgroups`. The kernel's dispatches keep the plain module's exact split.
+    /// static arena, or the input beside `flat_grid`, `folded_groups` or `replay_bindings`. The
+    /// kernel's dispatches keep the plain module's exact split.
     PartialThreadgroups,
     /// An irreducible region containing a convergent instruction.
     IrreducibleConvergent,
@@ -1057,6 +1064,8 @@ pub enum Cause {
     /// The identity domains' refusal of a form they do not lower (`Feature::IdentityDomains`,
     /// [`Needs::NotImplemented`]).
     Identity(IdentityCause),
+    /// A kernel's partial-threadgroups variant's refusal (`Feature::PartialThreadgroups`).
+    PartialThreadgroups(PartialThreadgroupsCause),
 }
 
 impl fmt::Display for Cause {
@@ -1066,6 +1075,7 @@ impl fmt::Display for Cause {
             Cause::Tessellation(cause) => write!(f, "{cause:?}"),
             Cause::Imageblocks(cause) => write!(f, "{cause:?}"),
             Cause::Identity(cause) => write!(f, "{cause:?}"),
+            Cause::PartialThreadgroups(cause) => write!(f, "{cause:?}"),
         }
     }
 }
@@ -1348,6 +1358,33 @@ pub enum ImageblockCause {
     /// A kernel with more than one explicit imageblock, or more than one implicit one:
     /// `air.imageblock_data` names none of them.
     TwoImageblocks,
+}
+
+/// The structure a kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`)
+/// does not take (`Feature::PartialThreadgroups`): what the kernel holds, or the form the variant
+/// was asked beside. Each is [`Needs::NotImplemented`] but `VoteWord`, which names the limit the
+/// word passes. Refusals that meet the same structure name the same cause, wherever the
+/// translator meets it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PartialThreadgroupsCause {
+    /// Compute derivatives: the quads of a threadgroup whose invocations past the grid return
+    /// would be left partial.
+    ComputeDerivatives,
+    /// The variant asked beside `LoweringInputs::flat_grid`, `folded_groups` or `replay_bindings`:
+    /// each runs a dispatch other than the direct `dispatchThreads` whose invocations past the
+    /// grid the variant walks.
+    OtherForm,
+    /// An imageblock slice write every invocation of the threadgroup shares, each writing a
+    /// strided share of the slice's cells after a threadgroup barrier: invocations past the grid
+    /// would write no share.
+    SharedSliceWrite,
+    /// A tile function (`LoweringInputs::tile_attachments`): its threadgroups are its tile's.
+    TileFunction,
+    /// Workgroup-uniform barriers that the walk takes to with a vote word, which the stage's
+    /// workgroup memory cannot hold beside the kernel's static threadgroup memory: the refusal
+    /// needs `maxComputeSharedMemorySize` at the bytes of both.
+    VoteWord,
 }
 
 /// A pipeline input that the caller did not supply.

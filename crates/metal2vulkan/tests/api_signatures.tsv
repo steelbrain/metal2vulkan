@@ -636,6 +636,7 @@ enum	metal2vulkan-runtime::MultisampleDepthResolveFilter	#[derive(Clone, Copy, D
 enum	metal2vulkan-runtime::MultisampleStencilResolveFilter	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum MultisampleStencilResolveFilter
 enum	metal2vulkan-runtime::NumberedSampler	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum NumberedSampler
 enum	metal2vulkan-runtime::OverCause	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum OverCause
+enum	metal2vulkan-runtime::PartialThreadgroupsCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum PartialThreadgroupsCause
 enum	metal2vulkan-runtime::PartialThreadgroupsSite	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum PartialThreadgroupsSite
 enum	metal2vulkan-runtime::PrecisionNote	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum PrecisionNote
 enum	metal2vulkan-runtime::RangeKind	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum RangeKind
@@ -725,6 +726,7 @@ enum	metal2vulkan::error::LowerFamily	#[derive(Clone, Copy, Debug, PartialEq, Eq
 enum	metal2vulkan::error::MeshPipelineProblem	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum MeshPipelineProblem
 enum	metal2vulkan::error::MetalAnswer	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum MetalAnswer
 enum	metal2vulkan::error::Needs	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum Needs
+enum	metal2vulkan::error::PartialThreadgroupsCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum PartialThreadgroupsCause
 enum	metal2vulkan::error::PrivateRenderField	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum PrivateRenderField
 enum	metal2vulkan::error::RefusalBasis	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum RefusalBasis
 enum	metal2vulkan::error::Retry	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum Retry
@@ -8591,7 +8593,13 @@ variant	metal2vulkan-runtime::OverCause::RenderReach	RenderReach
 variant	metal2vulkan-runtime::OverCause::Spilled	Spilled
 variant	metal2vulkan-runtime::OverCause::Surface	Surface
 variant	metal2vulkan-runtime::OverCause::ViewStorage	ViewStorage
+variant	metal2vulkan-runtime::PartialThreadgroupsCause::ComputeDerivatives	ComputeDerivatives
+variant	metal2vulkan-runtime::PartialThreadgroupsCause::OtherForm	OtherForm
+variant	metal2vulkan-runtime::PartialThreadgroupsCause::SharedSliceWrite	SharedSliceWrite
+variant	metal2vulkan-runtime::PartialThreadgroupsCause::TileFunction	TileFunction
+variant	metal2vulkan-runtime::PartialThreadgroupsCause::VoteWord	VoteWord
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::SimdGroups	SimdGroups { width: u32 }
+variant	metal2vulkan-runtime::PartialThreadgroupsSite::Structure	Structure { cause: PartialThreadgroupsCause }
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::Translator	Translator
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::VoteWord	VoteWord { static_length: u32, max: u32 }
 variant	metal2vulkan-runtime::PrecisionNote::AnisotropicFilter	AnisotropicFilter
@@ -9504,6 +9512,7 @@ variant	metal2vulkan::error::Capability::Property	Property(VkProperty)
 variant	metal2vulkan::error::Cause::Access	Access(AccessCause)
 variant	metal2vulkan::error::Cause::Identity	Identity(IdentityCause)
 variant	metal2vulkan::error::Cause::Imageblocks	Imageblocks(ImageblockCause)
+variant	metal2vulkan::error::Cause::PartialThreadgroups	PartialThreadgroups(PartialThreadgroupsCause)
 variant	metal2vulkan::error::Cause::Tessellation	Tessellation(TessellationCause)
 variant	metal2vulkan::error::ComputePipelineProblem::MaxThreadsDiffer	MaxThreadsDiffer { specified: u32, max: u32 }
 variant	metal2vulkan::error::ComputePipelineProblem::MaxThreadsOverLimit	MaxThreadsOverLimit { max: u32, limit: u32 }
@@ -9787,6 +9796,11 @@ variant	metal2vulkan::error::MetalAnswer::NilWithError	NilWithError
 variant	metal2vulkan::error::Needs::AnyOf	AnyOf(Vec<Vec<Capability>>)
 variant	metal2vulkan::error::Needs::NotImplemented	NotImplemented
 variant	metal2vulkan::error::Needs::NotRepresentable	NotRepresentable
+variant	metal2vulkan::error::PartialThreadgroupsCause::ComputeDerivatives	ComputeDerivatives
+variant	metal2vulkan::error::PartialThreadgroupsCause::OtherForm	OtherForm
+variant	metal2vulkan::error::PartialThreadgroupsCause::SharedSliceWrite	SharedSliceWrite
+variant	metal2vulkan::error::PartialThreadgroupsCause::TileFunction	TileFunction
+variant	metal2vulkan::error::PartialThreadgroupsCause::VoteWord	VoteWord
 variant	metal2vulkan::error::PrivateRenderField::AlphaTest	AlphaTest
 variant	metal2vulkan::error::PrivateRenderField::ExplicitVisibilityGroup	ExplicitVisibilityGroup
 variant	metal2vulkan::error::PrivateRenderField::FragmentDepthCompareClamp	FragmentDepthCompareClamp

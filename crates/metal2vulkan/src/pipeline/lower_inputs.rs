@@ -388,7 +388,8 @@ pub struct LoweringInputs {
     /// `flat_grid`, `folded_groups` and `replay_bindings` are `Unsupported{PartialThreadgroups,
     /// NotImplemented}`, and a body whose uniform barriers' vote word its workgroup memory cannot
     /// hold is `Unsupported{PartialThreadgroups}` needing the `Limit` of
-    /// `maxComputeSharedMemorySize` the word passes. Any other function compiles as without it,
+    /// `maxComputeSharedMemorySize` the word passes, each naming its cause
+    /// (`PartialThreadgroupsCause`). Any other function compiles as without it,
     /// but for its reconvergence: its tangled instructions take the profile's mode even where
     /// the plain module's are reached together, since its invocations past the grid return before
     /// the body and SPIR-V reconverges only over all invocations, those that returned included

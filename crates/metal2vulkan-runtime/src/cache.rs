@@ -59,7 +59,8 @@
 //! function's AIR, entry, constants and linked functions, its lowering inputs, the device
 //! profile's fingerprint and the translator's semantics version. The bytes are the translator's
 //! self-checking encoding (`CompiledFunction::to_bytes`), and bytes that do not decode for the key
-//! are a miss. A partial-threadgroups variant the translator refused is kept too, as a marker, and
+//! are a miss. A partial-threadgroups variant the translator refused is kept too, as a marker of
+//! why (the vote word, the structure the refusal names, or another refusal), and
 //! so is the translator's answer that a kernel observes its threadgroup partition, under its
 //! variant's key, until that variant's lowering replaces it.
 //!
@@ -137,6 +138,7 @@ use crate::pipeline::VariantRefusal;
 use crate::times::host_time;
 use ash::vk;
 use metal2vulkan::cache::{Hash256, ARTIFACT_FORMAT_VERSION, SEMANTICS_VERSION};
+use metal2vulkan::error::PartialThreadgroupsCause;
 use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
@@ -181,20 +183,46 @@ pub(crate) const BLOBS_KEPT: usize = 4;
 /// waits, so the heaviest kernels, the costliest to lower again, are kept too.
 pub(crate) const PENDING_BYTES: u64 = 8 << 20;
 /// What a translation file holds where the translator refused the lowering, but for the vote word
-/// ([`REFUSED_VOTE`]): bytes no lowering encodes to, and that a file cut short is not.
+/// ([`REFUSED_VOTE`]) or a structure of the kernel's ([`REFUSALS`]): bytes no lowering encodes
+/// to, and that a file cut short is not.
 const REFUSED: &[u8] = b"m2v-refused";
+/// Each refusal of a partial-threadgroups variant the cache directory keeps
+/// ([`VariantRefusal`]), with the marker its translation file holds: the vote word's
+/// ([`REFUSED_VOTE`]), one for each structure of the kernel's the translator names, and any
+/// other refusal's ([`REFUSED`]). The markers are bytes no lowering encodes to, no two alike nor
+/// [`OBSERVES`], and none a file cut short.
+pub(crate) const REFUSALS: [(VariantRefusal, &[u8]); 6] = [
+    (VariantRefusal::VoteWord, REFUSED_VOTE),
+    (
+        VariantRefusal::Structure(PartialThreadgroupsCause::ComputeDerivatives),
+        b"m2v-refused-derivatives",
+    ),
+    (
+        VariantRefusal::Structure(PartialThreadgroupsCause::OtherForm),
+        b"m2v-refused-form",
+    ),
+    (
+        VariantRefusal::Structure(PartialThreadgroupsCause::SharedSliceWrite),
+        b"m2v-refused-slice",
+    ),
+    (
+        VariantRefusal::Structure(PartialThreadgroupsCause::TileFunction),
+        b"m2v-refused-tile",
+    ),
+    (VariantRefusal::Translator, REFUSED),
+];
 /// What a partial-threadgroups variant's translation file holds where the translator refused it
 /// for its predicated walk's vote word ([`VariantRefusal::VoteWord`]): bytes no lowering encodes
 /// to, nor [`REFUSED`] or [`OBSERVES`], and that a file cut short is not.
 pub(crate) const REFUSED_VOTE: &[u8] = b"m2v-refused-vote";
 /// What a partial-threadgroups variant's translation file holds where the translator answered
 /// that the kernel observes its threadgroup partition, until the variant is lowered over it:
-/// bytes no lowering encodes to, nor [`REFUSED`] or [`REFUSED_VOTE`], and that a file cut short is
+/// bytes no lowering encodes to, nor another marker, and that a file cut short is
 /// not. The file is named by the variant's `FunctionCompileKey`, which covers everything that changes the answer:
 /// the kernel's AIR, entry, constants and linked functions, its lowering inputs, the device
 /// profile's fingerprint and the translator's semantics version, which a change to the answer
 /// bumps. It is 12 bytes, written and counted as a lowering is, within the store's cap.
-const OBSERVES: &[u8] = b"m2v-observes";
+pub(crate) const OBSERVES: &[u8] = b"m2v-observes";
 /// The translations' directory, under a generation.
 const TRANSLATIONS: &str = "translations";
 /// The render contents' records' directory, under a generation.
@@ -1143,11 +1171,13 @@ fn keep(core: &Core, file: String, bytes: Vec<u8>) {
 /// Hands the translator's refusal of the lowering of key digest `key`, and `why`, to the reaper,
 /// as [`keep_translation`] does a lowering.
 pub(crate) fn keep_refusal(core: &Core, key: &[u8], why: VariantRefusal) {
-    let marker = match why {
-        VariantRefusal::VoteWord => REFUSED_VOTE,
-        VariantRefusal::Translator => REFUSED,
-    };
-    keep_translation(core, key, marker.to_vec());
+    keep_translation(core, key, refusal_marker(why).to_vec());
+}
+
+/// The marker [`REFUSALS`] keeps for `why`; [`REFUSED`] for a structure it holds none of.
+pub(crate) fn refusal_marker(why: VariantRefusal) -> &'static [u8] {
+    let kept = REFUSALS.iter().find(|&&(refusal, _)| refusal == why);
+    kept.map_or(REFUSED, |&(_, marker)| marker)
 }
 
 /// Hands the translator's answer that a kernel observes its threadgroup partition to the reaper,
@@ -1502,8 +1532,10 @@ impl Caches {
         decode: impl FnOnce(&[u8]) -> Option<T>,
     ) -> Option<T> {
         let file = Caches::translation_file(key);
+        let refusal = |bytes: &[u8]| REFUSALS.iter().any(|&(_, marker)| marker == bytes);
         let kept = self.store.as_ref()?.get(&file, |bytes| match bytes {
-            REFUSED | REFUSED_VOTE | OBSERVES => Some(None),
+            OBSERVES => Some(None),
+            marker if refusal(marker) => Some(None),
             lowering => decode(lowering).map(Some),
         });
         kept.flatten()
@@ -1537,12 +1569,10 @@ impl Caches {
     pub(crate) fn refused(&self, key: &[u8]) -> Option<VariantRefusal> {
         let store = self.store.as_ref()?;
         let file = Caches::translation_file(key);
-        if store.holds(&file, REFUSED_VOTE) {
-            return Some(VariantRefusal::VoteWord);
-        }
-        store
-            .holds(&file, REFUSED)
-            .then_some(VariantRefusal::Translator)
+        REFUSALS
+            .iter()
+            .find(|&&(_, marker)| store.holds(&file, marker))
+            .map(|&(why, _)| why)
     }
 
     /// Whether the translator answered on a device before that the kernel whose

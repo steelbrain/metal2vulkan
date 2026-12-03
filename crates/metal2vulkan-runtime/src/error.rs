@@ -100,6 +100,11 @@ pub enum Error {
 /// `docs/REFUSALS.md` lists.
 pub use metal2vulkan::error::RefusalBasis;
 
+/// The structure of a kernel's that the translator's partial-threadgroups variant does not take
+/// ([`PartialThreadgroupsSite::Structure`]): the translator's type. Metal has no counterpart:
+/// Metal runs every partial threadgroup.
+pub use metal2vulkan::error::PartialThreadgroupsCause;
+
 /// A call Metal refuses, with what it was asked.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2318,9 +2323,14 @@ pub enum PartialThreadgroupsSite {
         /// held against.
         max: u32,
     },
-    /// The translator refused the variant for another of the kernel's structures: compute
-    /// derivatives, an imageblock slice write every invocation shares, or another refusal of the
-    /// variant's lowering or compile.
+    /// The translator refused the variant for a structure of the kernel's that it names: compute
+    /// derivatives, an imageblock slice write every invocation shares, or a tile function.
+    Structure {
+        /// The structure.
+        cause: PartialThreadgroupsCause,
+    },
+    /// The translator refused the variant with a refusal that names no structure of the
+    /// kernel's: another refusal of the variant's lowering or compile.
     Translator,
     /// The threadgroup is not whole SIMD groups of the variant, whose tier runs only whole ones,
     /// and the translator refused the variant on emulated SIMD groups that runs such a

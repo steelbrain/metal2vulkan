@@ -89,9 +89,9 @@ pub use device::{Device, DeviceOptions, RawDevice};
 pub use encoder::{ComputeCommandEncoder, Dispatch, DispatchType, Resource, ResourceUsage};
 pub use error::{
     DrawInputCause, DrawKind, Error, Gap, IndirectCommandsKind, KernelInputKind, Limit,
-    PartialThreadgroupsSite, Refusal, RefusalBasis, RenderPassKind, RenderPipelineKind,
-    SamplePositionsKind, StageGap, StageInKind, StorageElementCase, TextureBacking,
-    TextureBytesCause, TextureViewKind,
+    PartialThreadgroupsCause, PartialThreadgroupsSite, Refusal, RefusalBasis, RenderPassKind,
+    RenderPipelineKind, SamplePositionsKind, StageGap, StageInKind, StorageElementCase,
+    TextureBacking, TextureBytesCause, TextureViewKind,
 };
 pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};

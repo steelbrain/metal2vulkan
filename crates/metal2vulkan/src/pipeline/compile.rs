@@ -2894,7 +2894,8 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
     if inputs.partial_threadgroups
         && (inputs.flat_grid || inputs.folded_groups || inputs.replay_bindings)
     {
-        return Err(Unsupported::not_implemented(Feature::PartialThreadgroups).into());
+        let other_form = crate::error::PartialThreadgroupsCause::OtherForm;
+        return Err(Unsupported::partial_threadgroups(other_form).into());
     }
     // A flat variant runs its grid in threadgroups of its own: only a kernel that does not observe
     // its partition computes the same there; one of the call's threadgroups, also a kernel that

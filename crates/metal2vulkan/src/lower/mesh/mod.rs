@@ -88,7 +88,9 @@ use crate::air::Entry;
 use crate::bind::mesh_arguments::{METAL_MESH_GRID_AXIS, METAL_MESH_GRID_TOTAL};
 use crate::device::requirements::{VkExtension, VkFeature, VkLimit};
 use crate::device::DeviceProfile;
-use crate::error::{Capability, Error, Feature, LowerFamily, Unsupported};
+use crate::error::{
+    Capability, Error, Feature, LowerFamily, PartialThreadgroupsCause, Unsupported,
+};
 use crate::lower::dispatch::KernelBuiltin;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{Plan, SelectCx};
@@ -432,17 +434,23 @@ pub fn check_payload(cx: &SelectCx<'_>, size: u64) -> Result<(), Error> {
 /// (`lower::stage_io::stage_in`). A tile function, one with compute derivatives (whose quads a
 /// returned lane would leave partial) and one with a cooperative imageblock slice write
 /// (`texture::cooperative`, whose cells every invocation of the workgroup shares) are refused the
-/// kernel's input, `Unsupported{PartialThreadgroups, NotImplemented}`. Called before the push
-/// fields are placed.
+/// kernel's input, `Unsupported{PartialThreadgroups, NotImplemented}` naming the structure
+/// (`PartialThreadgroupsCause`). Called before the push fields are placed.
 pub fn plan_partial_groups(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     match cx.stage {
         Stage::Object => {}
         Stage::Kernel if cx.inputs.partial_threadgroups => {
-            if crate::lower::access::tile::is_tile(cx)
-                || cx.families.barrier.compute_derivatives
-                || !cx.families.texture.cooperative.is_empty()
-            {
-                return Err(Unsupported::not_implemented(Feature::PartialThreadgroups).into());
+            let cause = if crate::lower::access::tile::is_tile(cx) {
+                Some(PartialThreadgroupsCause::TileFunction)
+            } else if cx.families.barrier.compute_derivatives {
+                Some(PartialThreadgroupsCause::ComputeDerivatives)
+            } else if !cx.families.texture.cooperative.is_empty() {
+                Some(PartialThreadgroupsCause::SharedSliceWrite)
+            } else {
+                None
+            };
+            if let Some(cause) = cause {
+                return Err(Unsupported::partial_threadgroups(cause).into());
             }
         }
         _ => return Ok(()),

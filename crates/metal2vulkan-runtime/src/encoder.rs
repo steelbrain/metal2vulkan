@@ -1656,6 +1656,7 @@ pub(crate) fn decide<'a>(
                 static_length: compiled.static_length(),
                 max,
             },
+            VariantRefusal::Structure(cause) => PartialThreadgroupsSite::Structure { cause },
             VariantRefusal::Translator => PartialThreadgroupsSite::Translator,
         })
     };

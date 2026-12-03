@@ -4726,8 +4726,12 @@ cache is answered compile-required on both.
   refused (`Gap::PartialThreadgroups`) at a threadgroup that is not whole subgroups of a kernel
   that runs only whole subgroups where the translator refuses its partial-threadgroups variant on
   emulated SIMD groups (site `SimdGroups`), and for a kernel that observes its threadgroup
-  partition and whose partial-threadgroups variant the translator refuses. It refuses the
-  variant of a kernel whose barriers in a
+  partition and whose partial-threadgroups variant the translator refuses, the site naming why:
+  the vote word below (`VoteWord`), a structure of the kernel's the variant does not take
+  (`Structure`, its `PartialThreadgroupsCause`: compute derivatives, an imageblock slice write
+  every invocation shares, a tile function), or another refusal of the variant's (`Translator`).
+  The cache directory keeps the site with the refusal. It refuses the variant of a kernel whose
+  barriers in a
   loop need a vote word that does not fit beside its threadgroup memory in
   `maxComputeSharedMemorySize`, which `Device::max_threadgroup_memory_length` leaves room for: a
   kernel that takes more threadgroup memory than that answer, as one built for a Mac's 32,768

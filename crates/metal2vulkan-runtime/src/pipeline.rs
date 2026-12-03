@@ -75,8 +75,10 @@ use crate::stage::{Create, Heavy};
 use crate::times::host_time;
 use ash::vk;
 use metal2vulkan::cache::Hash256;
-use metal2vulkan::device::{VkLimit, KERNEL_BUFFER_BINDINGS};
-use metal2vulkan::error::{Capability, Error as TranslationError, Feature, Needs, Unsupported};
+use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
+use metal2vulkan::error::{
+    Cause, Error as TranslationError, Feature, PartialThreadgroupsCause, Unsupported,
+};
 use metal2vulkan::library::{CompiledFunction, FunctionCompileKey};
 use metal2vulkan::metal::{BindingAccess, BindingType, TextureType, TextureUsage};
 use metal2vulkan::pipeline::{
@@ -442,7 +444,7 @@ pub(crate) enum Lowered {
     /// The module, and the translator's notes of it.
     Made(Box<Kernel>, Vec<PrecisionNote>),
     /// The translator refused the variant (`Unsupported`), now or on a device on the cache
-    /// directory before (which keeps that it refused, and whether for the vote word): the need's
+    /// directory before (which keeps that it refused, and why: `VariantRefusal`): the need's
     /// own refusal, the variant's gap.
     Refused(VariantRefusal),
     /// The translator's lowering or compile of the variant failed otherwise, a translator bug or
@@ -459,30 +461,26 @@ pub(crate) enum Lowered {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum VariantRefusal {
     /// Its predicated walk's vote word does not fit beside the kernel's threadgroup memory:
-    /// `Unsupported{PartialThreadgroups}` needing the `Limit` of `maxComputeSharedMemorySize`.
+    /// `Unsupported{PartialThreadgroups}` of cause `VoteWord`, needing the `Limit` of
+    /// `maxComputeSharedMemorySize`.
     VoteWord,
+    /// A structure of the kernel's the variant does not take: `Unsupported{PartialThreadgroups}`
+    /// of another cause.
+    Structure(PartialThreadgroupsCause),
     /// Any other refusal of its lowering or compile.
     Translator,
 }
 
 impl VariantRefusal {
-    /// Why the translator's refusal `refused` refused the variant.
+    /// Why the translator's refusal `refused` refused the variant: the partial-threadgroups
+    /// cause it names, if any.
     pub(crate) fn of(refused: &Unsupported) -> VariantRefusal {
-        let shared_memory = |capability: &Capability| {
-            matches!(
-                capability,
-                Capability::Limit {
-                    limit: VkLimit::MaxComputeSharedMemorySize,
-                    ..
-                }
-            )
-        };
-        let vote = refused.feature == Feature::PartialThreadgroups
-            && matches!(&refused.needs, Needs::AnyOf(alternatives)
-                if alternatives.iter().flatten().any(shared_memory));
-        match vote {
-            true => VariantRefusal::VoteWord,
-            false => VariantRefusal::Translator,
+        match refused.cause {
+            Some(Cause::PartialThreadgroups(PartialThreadgroupsCause::VoteWord)) => {
+                VariantRefusal::VoteWord
+            }
+            Some(Cause::PartialThreadgroups(cause)) => VariantRefusal::Structure(cause),
+            _ => VariantRefusal::Translator,
         }
     }
 }

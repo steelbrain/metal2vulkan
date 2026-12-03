@@ -61,7 +61,7 @@ use std::collections::BTreeMap;
 use crate::air::ir::{BlockId, Idx, InstKind, Value, ValueId};
 use crate::budget::Meter;
 use crate::device::subgroup::Tier;
-use crate::error::{Error, Feature, Location, Needs, Unsupported};
+use crate::error::{Cause, Error, Feature, Location, Needs, PartialThreadgroupsCause, Unsupported};
 use crate::graph::LoopForest;
 use crate::lower::select::SelectCx;
 use crate::lower::strategy::{FamilyStrategy, Strategy};
@@ -261,8 +261,8 @@ pub const VOTE_BYTES: u32 = 4;
 /// barriers are uniform and whose word does not fit runs no partial threadgroup instead
 /// (`MeshPlan::partial_groups` cleared, so the binder refuses such a draw), and a kernel's
 /// partial-threadgroups variant (`LoweringInputs::partial_threadgroups`) is refused,
-/// `Unsupported{PartialThreadgroups}` needing the `Limit` of `maxComputeSharedMemorySize` its
-/// arena and word pass.
+/// `Unsupported{PartialThreadgroups}` of cause `VoteWord` needing the `Limit` of
+/// `maxComputeSharedMemorySize` its arena and word pass.
 pub fn barriers(
     cx: &mut SelectCx<'_>,
     strategy: &[Option<Strategy>],
@@ -335,9 +335,12 @@ pub fn barriers(
                 ..
             })) if !divergent => {
                 if cx.stage == Stage::Kernel {
-                    return Err(
-                        Unsupported::needs_any_of(Feature::PartialThreadgroups, limit).into(),
-                    );
+                    let cause = PartialThreadgroupsCause::VoteWord;
+                    return Err(Unsupported {
+                        cause: Some(Cause::PartialThreadgroups(cause)),
+                        ..Unsupported::needs_any_of(Feature::PartialThreadgroups, limit)
+                    }
+                    .into());
                 }
                 cx.families.mesh.partial_groups = false;
                 return Ok(());
