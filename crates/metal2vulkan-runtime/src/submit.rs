@@ -1043,11 +1043,26 @@ impl Work {
         Ok(())
     }
 
+    /// A Managed buffer with a device copy made with its first `end` bytes the consumer's: the
+    /// next commit copies them in ([`capture`](Self::capture)), whatever its encoders name, where
+    /// the buffer still lives. It allocates nothing past the entry.
+    ///
+    /// Err: [`Error::Quiesced`].
+    pub(crate) fn made(&self, buffer: &Arc<BufferInner>, end: u64) -> Result<(), Error> {
+        let mut state = self.lock();
+        if state.closed {
+            return Err(Error::Quiesced);
+        }
+        state.changes.made(buffer, end);
+        Ok(())
+    }
+
     /// At every commit, with commands or none, on the committing thread, under the work lock
-    /// `state`, which it keeps: takes the ranges named and not yet taken of each Managed buffer the
-    /// committing command buffer's encoders name (`names`, `crate::capture`) into one copy-in, GPU
-    /// copies from the consumers' blocks into the device copies, recorded into a command buffer of
-    /// its own ([`capture::copy_in`]); none where it names no such buffer. Every other buffer's
+    /// `state`, which it keeps: takes the first bytes of the Managed buffers made since the last
+    /// commit ([`made`](Self::made)) and the ranges named and not yet taken of each Managed buffer
+    /// the committing command buffer's encoders name (`names`, `crate::capture`) into one copy-in,
+    /// GPU copies from the consumers' blocks into the device copies, recorded into a command
+    /// buffer of its own ([`capture::copy_in`]); none where there are none. Every other buffer's
     /// ranges stay named. It waits at the committing command buffer's number, the next in the
     /// commit order ([`WorkState::seq`]), for the first command buffer submitted that is numbered
     /// at or after it ([`capture::Captured`]). A commit that fails after its capture leaves it

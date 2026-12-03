@@ -5629,9 +5629,9 @@ impl Texture {
     }
 
     /// The image's bytes of `region` of `level` and `slice`, as [`Texture::get_bytes`] reads them
-    /// from a texture without named bytes, once a commit has taken the Managed buffers' named
-    /// ranges (`crate::capture`) and the uploads not yet submitted have run: for the tests of one
-    /// with them.
+    /// from a texture without named bytes, once a commit whose encoder declares the texture has
+    /// taken the named ranges of the buffer it lies over (`crate::capture`) and the uploads not yet
+    /// submitted have run: for the tests of one with them.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn image_bytes(
         &self,
@@ -5645,7 +5645,9 @@ impl Texture {
         let core = &self.inner.core;
         let queue = self.device.new_command_queue(1)?;
         let command_buffer = queue.command_buffer()?;
-        command_buffer.record_for_test(&[], |_, _| {})?;
+        let mut encoder = command_buffer.compute_command_encoder(crate::DispatchType::Serial)?;
+        encoder.use_resource(crate::Resource::Texture(self), crate::ResourceUsage::READ)?;
+        encoder.end_encoding();
         command_buffer.commit()?;
         command_buffer.wait_until_completed()?;
         drop((command_buffer, queue));

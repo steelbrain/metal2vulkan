@@ -3,20 +3,22 @@
 //! names a range ([`Changes::add`]), and the first commit on any queue of a command buffer whose
 //! encoders name the buffer ([`Names`]) takes its ranges named and not yet taken, once each
 //! ([`Work::capture`](crate::submit::Work::capture)); a commit that does not name it takes nothing
-//! of it. Its copy-in ([`copy_in`]) is a command buffer of its own, [`CopyIn`]: GPU copies of each
-//! range from the consumer's block into the device copy, then the copies in the textures over the
-//! ranges in images of their own take (`crate::over::ManagedOvers`). It waits in [`Captured`] at
-//! the capturing commit's number, a point in the commit order, and the first command buffer
-//! submitted whose commit number is at or after it takes it ([`taker`]): it goes in that command
-//! buffer's submission, as a part of its own ahead of its commands and outside its waits. A command
-//! buffer with nothing for the GPU that it waits for ([`Captured::waits_for`]) takes a submission
-//! for it alone, and completes once the copies have run. A command buffer committed before the
-//! capture leaves it pending, so it never goes ahead of older work of the queue that may write the
-//! range. The submission keeps each consumer's block and device copy until it retires. A copy-in
-//! records no barrier before its copies: the one that ends every earlier segment, upload, fill and
-//! copy-in on the queue puts every earlier command first, as it does for a segment (`record::end`),
-//! and the submission that carries it makes the host's writes before it visible to the copies
-//! (Vulkan's host write ordering guarantee).
+//! of it. A buffer's first bytes at its making go at the next commit, whatever it names
+//! ([`Changes::made`]), as Metal's device copy holds them from the making. Its copy-in
+//! ([`copy_in`]) is a command buffer of its own, [`CopyIn`]: GPU copies of each range from the
+//! consumer's block into the device copy, then the copies in the textures over the ranges in images
+//! of their own take (`crate::over::ManagedOvers`). It waits in [`Captured`] at the capturing
+//! commit's number, a point in the commit order, and the first command buffer submitted whose
+//! commit number is at or after it takes it ([`taker`]): it goes in that command buffer's
+//! submission, as a part of its own ahead of its commands and outside its waits. A command buffer
+//! with nothing for the GPU that it waits for ([`Captured::waits_for`]) takes a submission for it
+//! alone, and completes once the copies have run. A command buffer committed before the capture
+//! leaves it pending, so it never goes ahead of older work of the queue that may write the range.
+//! The submission keeps each consumer's block and device copy until it retires. A copy-in records
+//! no barrier before its copies: the one that ends every earlier segment, upload, fill and copy-in
+//! on the queue puts every earlier command first, as it does for a segment (`record::end`), and the
+//! submission that carries it makes the host's writes before it visible to the copies (Vulkan's
+//! host write ordering guarantee).
 //!
 //! A write of such a texture that runs before the copy-in keeps its texels outside the ranges, as
 //! Metal's device copy keeps a GPU write outside a `didModifyRange:`'s range: the copies back it
@@ -109,6 +111,13 @@ pub(crate) struct Changes {
     named: Vec<Named>,
     /// Each buffer's place in `named`, by its address, which a weak hold keeps from reuse.
     at: HashMap<usize, usize>,
+    /// The first bytes of the buffers made since the last commit, which Metal's device copy holds
+    /// from the making: the next commit takes them, whatever its encoders name
+    /// ([`made`](Self::made)).
+    made: Vec<Named>,
+    /// The length of `made` at which the next [`made`](Self::made) first drops the entries of
+    /// buffers gone, as `sweep_at` does for `named`.
+    made_sweep_at: usize,
     /// The length of `named` at which the next [`add`](Self::add) of a new buffer first drops the
     /// entries of buffers gone: twice the entries left by the last sweep, at least
     /// [`SWEEP_FLOOR`], so the entries never exceed twice the live buffers with ranges named, or
@@ -126,6 +135,8 @@ impl Default for Changes {
         Changes {
             named: Vec::new(),
             at: HashMap::new(),
+            made: Vec::new(),
+            made_sweep_at: SWEEP_FLOOR,
             sweep_at: SWEEP_FLOOR,
             captured: Captured::default(),
         }
@@ -150,6 +161,20 @@ impl Changes {
         });
     }
 
+    /// Names the first `end` bytes of `buffer`, a Managed buffer with a device copy just made with
+    /// them, for the next commit, whatever its encoders name: Metal's device copy holds a buffer's
+    /// bytes from its making, before any command names it.
+    pub(crate) fn made(&mut self, buffer: &Arc<BufferInner>, end: u64) {
+        if self.made.len() >= self.made_sweep_at {
+            self.made.retain(|made| made.buffer.strong_count() > 0);
+            self.made_sweep_at = (2 * self.made.len()).max(SWEEP_FLOOR);
+        }
+        self.made.push(Named {
+            buffer: Arc::downgrade(buffer),
+            ranges: vec![(0, end)],
+        });
+    }
+
     /// Drops the entries of buffers gone, whose ranges nothing can take: no command buffer names a
     /// buffer gone.
     fn sweep(&mut self) {
@@ -161,24 +186,43 @@ impl Changes {
         self.sweep_at = (2 * self.named.len()).max(SWEEP_FLOOR);
     }
 
-    /// The ranges named of the buffers `names` holds, taken, each holding its buffer's blocks from
-    /// here; every other buffer's stay named, for a later commit that names it. It looks up each
-    /// buffer and texture the command buffer keeps, and allocates only where it takes a range.
+    /// The first bytes of the buffers made since the last commit, and the ranges named of the
+    /// buffers `names` holds, taken, each holding its buffer's blocks from here; every other
+    /// buffer's ranges stay named, for a later commit that names it. A buffer made and named both
+    /// is taken once, its ranges merged. It looks up each buffer and texture the command buffer
+    /// keeps, and allocates only where it takes a range.
     pub(crate) fn take(&mut self, names: &Names<'_>) -> Vec<Modified> {
-        if self.named.is_empty() {
+        if self.named.is_empty() && self.made.is_empty() {
             return Vec::new();
         }
-        let over = (names.textures.iter()).filter_map(|texture| texture.over_buffer());
-        let mut taken: Vec<usize> = (names.buffers.iter().chain(over))
-            .filter_map(|buffer| self.at.get(&(Arc::as_ptr(buffer) as usize)).copied())
-            .collect();
-        if taken.is_empty() {
-            return Vec::new();
+        let mut taken: Vec<usize> = Vec::new();
+        if !self.named.is_empty() {
+            let over = (names.textures.iter()).filter_map(|texture| texture.over_buffer());
+            taken.extend(
+                (names.buffers.iter().chain(over))
+                    .filter_map(|buffer| self.at.get(&(Arc::as_ptr(buffer) as usize)).copied()),
+            );
+            taken.sort_unstable();
+            taken.dedup();
         }
-        taken.sort_unstable();
-        taken.dedup();
+        let mut modified = Vec::with_capacity(taken.len() + self.made.len());
+        let made: Vec<Named> = self.made.drain(..).collect();
+        for made in made {
+            let index = self.at.get(&(Weak::as_ptr(&made.buffer) as usize)).copied();
+            match index.filter(|index| taken.binary_search(index).is_ok()) {
+                Some(index) => {
+                    for (start, end) in made.ranges {
+                        merge(&mut self.named[index].ranges, start, end);
+                    }
+                }
+                None => {
+                    if let Some(buffer) = made.buffer.upgrade() {
+                        modified.extend(buffer.modified(made.ranges));
+                    }
+                }
+            }
+        }
         // The last first, so each index left to take stays where it was; `at` follows each move.
-        let mut modified = Vec::with_capacity(taken.len());
         for &index in taken.iter().rev() {
             let named = self.named.swap_remove(index);
             self.at.remove(&(Weak::as_ptr(&named.buffer) as usize));
@@ -210,6 +254,7 @@ impl Changes {
     pub(crate) fn clear(&mut self) -> Vec<CopyIn> {
         self.at.clear();
         self.named.clear();
+        self.made.clear();
         let captured = self.captured.0.drain(..).map(|(_, copy_in)| copy_in);
         captured.collect()
     }

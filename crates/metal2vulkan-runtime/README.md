@@ -510,7 +510,8 @@ in its memory.
   places a Private buffer (`Refusal::ManagedCopyMissing` for none, `Refusal::ManagedCopyNotPrivate`
   for a Shared block, `Refusal::ManagedCopyExported` for an exported one). Either offset is any byte, and `gpu_address` is the block's address plus
   it. The copy's rest past its first `copied` bytes is zeroed in the upload, and those bytes are
-  named as `did_modify_range` names a range.
+  copied in at the next commit, whatever its encoders name, as Metal's device copy holds a
+  buffer's bytes from its making.
   `Buffer::did_modify_range(start, length)` names a range changed (`Refusal::ModifiedRange` past
   the buffer), merged with the buffer's others where they overlap or touch, and submits and
   allocates nothing. The first commit, on any queue, of a command buffer whose encoders name the

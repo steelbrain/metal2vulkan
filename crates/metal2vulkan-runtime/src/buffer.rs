@@ -308,9 +308,11 @@ impl Device {
     ///   Private block the consumer holds, its [`Buffer::gpu_address`] that block's address plus
     ///   the offset. The rest past its first `copied` bytes is zeroed, ahead of every command
     ///   buffer committed after this call, and those first bytes (all of them where `copied` is
-    ///   the length or more) are named as [`Buffer::did_modify_range`] names a range: the next
-    ///   commit copies them from the consumer's bytes on the GPU. The consumer's own bytes are as
-    ///   it wrote them. The consumer's block lives until every copy from it has run.
+    ///   the length or more) are copied from the consumer's bytes on the GPU at the next commit,
+    ///   whatever its encoders name, as Metal's device copy holds a buffer's bytes from its
+    ///   making; a range [`Buffer::did_modify_range`] names waits for a commit that names the
+    ///   buffer. The consumer's own bytes are as it wrote them. The consumer's block lives until
+    ///   every copy from it has run.
     ///
     /// Metal keeps such a copy on a Mac with a discrete GPU, and places it itself. Here the
     /// consumer places both, as it places every buffer ([`Device::new_buffer`]): any byte offset,
@@ -331,8 +333,7 @@ impl Device {
     /// [`Refusal::ManagedCopyExported`] for one in an exported block; for a device copy,
     /// [`Error::Quiesced`], and [`Error::Vulkan`] where the upload's command buffer cannot be made,
     /// or what making the zero source returns where the fill copies from it and the block-maker
-    /// thread made none; for one whose first bytes are copied, what [`Buffer::did_modify_range`]
-    /// returns.
+    /// thread made none; for one whose first bytes are copied, [`Error::Quiesced`].
     pub fn new_managed_buffer(
         &self,
         bytes: (BlockId, u64),
@@ -403,7 +404,7 @@ impl Device {
         }
         let buffer = self.buffer(block, offset, length, contents, Some(copy), None);
         if copied > 0 {
-            buffer.did_modify_range(0, copied)?;
+            core.work.made(&buffer.inner, copied)?;
         }
         Ok(buffer)
     }
