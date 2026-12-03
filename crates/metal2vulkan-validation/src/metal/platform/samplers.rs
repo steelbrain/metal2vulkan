@@ -28,6 +28,9 @@ pub(super) fn make_samplers(
             descriptor.setMagFilter(metal_filter(resource.mag_filter));
             descriptor.setMipFilter(metal_mip_filter(resource.mip_filter));
             descriptor.setNormalizedCoordinates(resource.normalized_coordinates);
+            let (min, max) = resource.lod_clamps();
+            descriptor.setLodMinClamp(min);
+            descriptor.setLodMaxClamp(max);
             let sampler = device
                 .newSamplerStateWithDescriptor(&descriptor)
                 .ok_or_else(|| format!("create Metal sampler {}", resource.binding))?;

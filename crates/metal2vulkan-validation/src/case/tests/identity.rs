@@ -102,3 +102,104 @@ fn missing_and_unknown_manifest_fields_are_rejected() {
     value.as_object_mut().unwrap().remove("output");
     assert!(serde_json::from_value::<AuthoredCase>(value).is_err());
 }
+
+/// A sampler's LOD clamps are part of its case's identity where authored, and absent clamps are
+/// left out of the case's JSON, so a case written before the clamps existed keeps its identity.
+#[test]
+fn a_samplers_absent_lod_clamps_keep_its_identity_and_authored_ones_change_it() {
+    let mut case = example();
+    case.samplers.push(SamplerResource {
+        binding: 0,
+        address_mode: SamplerAddressMode::ClampToEdge,
+        min_filter: SamplerFilter::Linear,
+        mag_filter: SamplerFilter::Linear,
+        mip_filter: SamplerMipFilter::Nearest,
+        normalized_coordinates: true,
+        lod_min_clamp: None,
+        lod_max_clamp: None,
+    });
+    let id = case.computed_case_id().unwrap();
+    case.case_id = id.clone();
+    let json = serde_json::to_string(&case).unwrap();
+    assert!(
+        !json.contains("lod_min_clamp") && !json.contains("lod_max_clamp"),
+        "{json}"
+    );
+    let reparsed: AuthoredCase = serde_json::from_str(&json).unwrap();
+    assert_eq!(reparsed.computed_case_id().unwrap(), id);
+    let mut clamped = case.clone();
+    clamped.samplers[0].lod_min_clamp = Some(LodClamp(2.7));
+    let min = clamped.computed_case_id().unwrap();
+    assert_ne!(min, id);
+    clamped.samplers[0].lod_max_clamp = Some(LodClamp(4.0));
+    let both = clamped.computed_case_id().unwrap();
+    assert_ne!(both, min);
+    assert_ne!(both, id);
+    let json = serde_json::to_string(&clamped).unwrap();
+    let reparsed: AuthoredCase = serde_json::from_str(&json).unwrap();
+    assert_eq!(reparsed.samplers[0].lod_clamps(), (2.7, 4.0));
+    assert_eq!(reparsed.computed_case_id().unwrap(), both);
+}
+
+/// Inverted or NaN LOD clamps are refused, as Metal's descriptor takes neither.
+#[test]
+fn a_samplers_lod_clamps_are_an_ordered_pair_of_numbers() {
+    let mut case = example();
+    case.samplers.push(SamplerResource {
+        binding: 0,
+        address_mode: SamplerAddressMode::ClampToEdge,
+        min_filter: SamplerFilter::Nearest,
+        mag_filter: SamplerFilter::Nearest,
+        mip_filter: SamplerMipFilter::Nearest,
+        normalized_coordinates: true,
+        lod_min_clamp: Some(LodClamp(3.0)),
+        lod_max_clamp: Some(LodClamp(1.0)),
+    });
+    case.case_id = case.computed_case_id().unwrap();
+    let errors = case.validate_literal_resources().unwrap_err().join("\n");
+    assert!(errors.contains("sampler 0 LOD clamps (3, 1)"), "{errors}");
+    case.samplers[0].lod_max_clamp = Some(LodClamp(f32::NAN));
+    case.case_id = case.computed_case_id().unwrap();
+    let errors = case.validate_literal_resources().unwrap_err().join("\n");
+    assert!(errors.contains("sampler 0 LOD clamps"), "{errors}");
+    case.samplers[0].lod_max_clamp = Some(LodClamp(4.0));
+    case.case_id = case.computed_case_id().unwrap();
+    case.validate_literal_resources().unwrap();
+}
+
+/// Every committed case's stored `case_id` is the identity its manifest computes to: a change to
+/// the case schema that moved any existing case's identity fails here. Reads `corpus/cases` by
+/// name, never the corpus root (`prose`'s module docs say why).
+#[test]
+fn every_committed_case_computes_to_its_stored_identity() {
+    let dir = metal2vulkan_devtools::validation_dir().join("corpus/cases");
+    let mut shards: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
+        .collect();
+    shards.sort();
+    let mut checked = 0usize;
+    let mut moved = Vec::new();
+    for shard in &shards {
+        let text = std::fs::read_to_string(shard).unwrap();
+        for line in text.lines().filter(|line| !line.trim().is_empty()) {
+            let case: AuthoredCase = serde_json::from_str(line)
+                .unwrap_or_else(|error| panic!("{}: {error}", shard.display()));
+            if case.computed_case_id().unwrap() != case.case_id {
+                moved.push(case.case_id.clone());
+            }
+            checked += 1;
+        }
+    }
+    println!(
+        "committed cases checked: {checked} in {} shards",
+        shards.len()
+    );
+    assert!(
+        checked > 0,
+        "no committed case read under {}",
+        dir.display()
+    );
+    assert_eq!(moved, Vec::<String>::new(), "of {checked} committed cases");
+}

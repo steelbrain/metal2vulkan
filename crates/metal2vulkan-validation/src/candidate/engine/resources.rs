@@ -137,7 +137,7 @@ pub fn bound_textures(
 }
 
 /// The `MTLSamplerDescriptor` the Metal oracle creates for `sampler`: the defaults, with the
-/// authored address mode on every axis, the filters, and the coordinate mode.
+/// authored address mode on every axis, the filters, the coordinate mode and the LOD clamps.
 pub fn sampler_descriptor(sampler: &SamplerResource) -> SamplerDescriptor {
     let address = match sampler.address_mode {
         SamplerAddressMode::ClampToEdge => metal::SamplerAddressMode::ClampToEdge,
@@ -161,6 +161,7 @@ pub fn sampler_descriptor(sampler: &SamplerResource) -> SamplerDescriptor {
     desc.t_address_mode = address;
     desc.r_address_mode = address;
     desc.normalized_coordinates = sampler.normalized_coordinates;
+    (desc.lod_min_clamp, desc.lod_max_clamp) = sampler.lod_clamps();
     desc
 }
 
@@ -175,6 +176,8 @@ pub fn argument_sampler_descriptor(sampler: &ArgumentBufferSamplerResource) -> S
         mag_filter: sampler.mag_filter,
         mip_filter: sampler.mip_filter,
         normalized_coordinates: sampler.normalized_coordinates,
+        lod_min_clamp: None,
+        lod_max_clamp: None,
     });
     desc.compare_function = match sampler.compare_function {
         None | Some(SamplerCompareFunction::Never) => metal::CompareFunction::Never,
@@ -255,16 +258,20 @@ mod tests {
         }
     }
 
+    /// A sampler is Metal's default descriptor with the authored modes, and with each authored
+    /// LOD clamp; an absent clamp is Metal's default (0, `FLT_MAX`).
     #[test]
     fn samplers_are_metals_defaults_with_the_authored_modes() {
-        let desc = sampler_descriptor(&SamplerResource {
+        let mut sampler = SamplerResource {
             binding: 0,
             address_mode: SamplerAddressMode::MirroredRepeat,
             min_filter: SamplerFilter::Linear,
             mag_filter: SamplerFilter::Nearest,
             mip_filter: SamplerMipFilter::Linear,
             normalized_coordinates: false,
-        });
+            lod_min_clamp: None,
+            lod_max_clamp: None,
+        };
         let mut expected = SamplerDescriptor::new();
         expected.min_filter = metal::SamplerMinMagFilter::Linear;
         expected.mip_filter = metal::SamplerMipFilter::Linear;
@@ -272,7 +279,13 @@ mod tests {
         expected.t_address_mode = metal::SamplerAddressMode::MirrorRepeat;
         expected.r_address_mode = metal::SamplerAddressMode::MirrorRepeat;
         expected.normalized_coordinates = false;
-        assert_eq!(desc, expected);
+        assert_eq!(sampler_descriptor(&sampler), expected);
+        sampler.lod_min_clamp = Some(crate::case::LodClamp(1.5));
+        expected.lod_min_clamp = 1.5;
+        assert_eq!(sampler_descriptor(&sampler), expected);
+        sampler.lod_max_clamp = Some(crate::case::LodClamp(3.0));
+        expected.lod_max_clamp = 3.0;
+        assert_eq!(sampler_descriptor(&sampler), expected);
     }
 
     /// Selections read the final contents in the literal's packing: layers of a 2D array by

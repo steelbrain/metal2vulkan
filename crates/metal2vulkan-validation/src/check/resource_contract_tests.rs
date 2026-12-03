@@ -1542,6 +1542,8 @@ fn every_required_slot_is_authored_and_every_authored_slot_is_declared() {
         mag_filter: crate::case::SamplerFilter::Nearest,
         mip_filter: crate::case::SamplerMipFilter::NotMipmapped,
         normalized_coordinates: true,
+        lod_min_clamp: None,
+        lod_max_clamp: None,
     });
     assert_eq!(
         errors(&sampler),
