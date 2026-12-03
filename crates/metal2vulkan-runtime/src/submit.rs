@@ -370,6 +370,10 @@ pub(crate) struct Upload {
     homes: Vec<Weak<Image>>,
     /// The length of `homes` at which the dead are dropped from it.
     prune_at: usize,
+    /// The flags of the restores it recorded ([`restore`](Self::restore)), each set where it goes
+    /// ahead of a group's command buffers with uploads that signal no value of their own
+    /// (`submit`): the restoring make then waits for the group's first part too.
+    restores: Vec<Arc<AtomicBool>>,
     /// The buffer ranges its zero fills wrote since its last barrier ([`Work::fill`]), at most
     /// one a call ([`UPLOAD_ENTRIES`]).
     filled: Vec<Filled>,
@@ -433,6 +437,7 @@ impl Upload {
                 created_prune_at: HOMES_PRUNE,
                 homes: Vec::new(),
                 prune_at: HOMES_PRUNE,
+                restores: Vec::new(),
                 filled: Vec::new(),
                 leading: None,
                 stamps: times::begin_own(core, command),
@@ -580,6 +585,7 @@ impl Upload {
                 .iter()
                 .map(|restore| Held::Block(Arc::clone(&restore.scratch))),
         );
+        (self.restores).extend(restores.iter().map(|restore| Arc::clone(&restore.shared)));
     }
 
     /// A new upload that hands `handed`, resources in memory another API shares, over
@@ -3192,7 +3198,13 @@ fn submit(core: &Core, value: u64, alone: Option<u64>, mut uploads: Vec<Upload>,
     // (`infos`): a part of no command where none recorded anything. Uploads that use memory
     // another API shares signal none: the wait is for the first part's value, above theirs, past
     // its release, so the memory is the other API's again once it returns, as at a submission of
-    // theirs alone.
+    // theirs alone. A restore among them is so waited for past the part's command buffers too,
+    // which its make counts (`Metrics::restoring_makes_shared`), told before the call.
+    if alone.is_some() && shares {
+        for shared in uploads.iter().flat_map(|upload| &upload.restores) {
+            shared.store(true, Ordering::Release);
+        }
+    }
     let mut ahead = uploads.len();
     if let Some(at) = alone.filter(|_| !shares) {
         let signal = vk::SemaphoreSubmitInfo::default()

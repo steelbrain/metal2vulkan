@@ -909,8 +909,15 @@ and `after` the runtime saves, moves and writes back the block's bytes, so a hos
 that span is lost, and a host read of them then may see them undefined. The span holds the upload's
 batch and the GPU work submitted ahead of it since the make's first wait. It holds no command buffer
 of a group that goes in the same submission, except where an upload in that batch uses memory
-another API shares. A caller that can have such a writer fences it there; a caller without one
-passes nothing, through the calls without a fence. Vulkan documents no form that keeps the bytes without the write-back: an acquire keeps a
+another API shares. Each restoring make counts in `Metrics::restoring_makes` once its wait returns,
+with its two waits apart: `restoring_make_drain_nanos`, the fenced make's wait for the GPU work
+already submitted, before `before`, and `restoring_make_wait_nanos`, its wait for the batch, inside
+the span, with the runtime's submissions not yet seen complete as that wait began in
+`restoring_make_wait_submissions` (more than one for a make: work submitted ahead of its batch). A
+make whose batch went ahead of a group's command buffers with an upload that uses memory another
+API shares, and so waited for the group's first part too, also counts in `restoring_makes_shared`,
+its wait in `restoring_make_shared_wait_nanos`. A caller that can have such a writer fences it
+there; a caller without one passes nothing, through the calls without a fence. Vulkan documents no form that keeps the bytes without the write-back: an acquire keeps a
 resource's bytes only after a release by their other owner (section 12.10.1, "Release exclusive
 ownership from the source instance or API", and section 7.7.6, the release and acquire of an
 ownership transfer), and the other owner of host memory is the host itself, whose accesses Vulkan

@@ -1269,6 +1269,24 @@ impl Counters {
         a.surface_wait_submissions.fetch_add(submissions, Relaxed);
     }
 
+    /// One more restoring make ([`Metrics::restoring_makes`]): `drained` nanoseconds waiting for
+    /// the GPU work already submitted (0 without a fence), then `waited` waiting for its restore,
+    /// for `submissions` of the runtime's submissions; `shared` where its restore went ahead of a
+    /// group's command buffers with uploads that use memory another API shares.
+    pub(crate) fn restoring_make(&self, drained: u64, waited: u64, submissions: u64, shared: bool) {
+        let a = &self.atomics;
+        a.restoring_makes.fetch_add(1, Relaxed);
+        a.restoring_make_drain_nanos.fetch_add(drained, Relaxed);
+        a.restoring_make_wait_nanos.fetch_add(waited, Relaxed);
+        a.restoring_make_wait_submissions
+            .fetch_add(submissions, Relaxed);
+        if shared {
+            a.restoring_makes_shared.fetch_add(1, Relaxed);
+            a.restoring_make_shared_wait_nanos
+                .fetch_add(waited, Relaxed);
+        }
+    }
+
     /// A commit that waited `nanos` nanoseconds to take the submission lock
     /// ([`Metrics::commit_lock_wait_nanos`]).
     pub(crate) fn commit_lock_wait(&self, nanos: u64) {

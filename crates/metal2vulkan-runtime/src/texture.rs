@@ -812,7 +812,7 @@ pub(crate) struct Homing {
 /// under the image, `size` bytes of `buffer` from `offset`, copied into `scratch` before the
 /// image's move out of the undefined layout and back after it, each copy counted for `kind` in the
 /// bytes of `class` ([`Counters::over_copied`]). The upload that records it holds `scratch` until
-/// it retires.
+/// it retires. `shared` is its make's ([`Keep::Restore`]).
 pub(crate) struct Restoring {
     pub(crate) buffer: vk::Buffer,
     pub(crate) offset: u64,
@@ -820,6 +820,7 @@ pub(crate) struct Restoring {
     pub(crate) scratch: Arc<Block>,
     pub(crate) kind: OverCopyKind,
     pub(crate) class: MemoryClass,
+    pub(crate) shared: Arc<AtomicBool>,
 }
 
 /// An image in place over an import's memory ([`Laid::DmaBuf`], [`Laid::HostMemory`]): the
@@ -842,11 +843,16 @@ enum Keep {
     /// acquire from: the move is between a copy of the range into `scratch` and a copy of it back
     /// ([`Restoring`]). `scratch` is a Private block of the runtime's, taken at the making, which
     /// the homing takes and its upload then holds; each copy counts for `kind` in the bytes of
-    /// `class`.
+    /// `class`. `shared` is set where the upload went ahead of a group's command buffers with
+    /// uploads that use memory another API shares, which signal no value of their own
+    /// (`crate::submit`), before the `vkQueueSubmit2` that carries it: the make then waited for
+    /// the group's first part too
+    /// ([`Metrics::restoring_makes_shared`](crate::Metrics::restoring_makes_shared)).
     Restore {
         scratch: Mutex<Option<Arc<Block>>>,
         kind: OverCopyKind,
         class: MemoryClass,
+        shared: Arc<AtomicBool>,
     },
 }
 
@@ -1067,6 +1073,7 @@ impl Image {
                 scratch,
                 kind,
                 class,
+                shared,
             } = &imported.keep
             else {
                 let first = first.old_layout(self.home);
@@ -1114,6 +1121,7 @@ impl Image {
                     scratch,
                     kind: *kind,
                     class: *class,
+                    shared: Arc::clone(shared),
                 }),
             });
         };
@@ -2117,6 +2125,7 @@ impl Device {
                         usage: d.usage,
                     },
                     class: MemoryClass::Shared,
+                    shared: Arc::default(),
                 },
                 _ => Keep::Acquire,
             },
@@ -2291,23 +2300,28 @@ impl Device {
         // them once the make returns is the program's, which no later submission, from any queue,
         // may revert. The submit thread makes that submission, so the make is refused in a
         // scheduled handler, which runs there.
-        let restored = matches!(
-            texture.inner.imaged().imported,
+        let shared = match &texture.inner.imaged().imported {
             Some(Imported {
-                keep: Keep::Restore { .. },
+                keep: Keep::Restore { shared, .. },
                 ..
-            })
-        );
+            }) => Some(Arc::clone(shared)),
+            _ => None,
+        };
+        let restored = shared.is_some();
         if restored {
             crate::command::not_in_scheduled_handler()?;
         }
         // The caller's fence, on a restored make alone ([`RestoreFence`]): once the GPU work
         // already submitted completed, its `before`, ahead of the move home, since a commit from
         // another thread may carry the upload out as soon as the move is in it; its `after` as
-        // `fenced` drops, once the write-back completed or the make failed after `before`.
+        // `fenced` drops, once the write-back completed or the make failed after `before`. That
+        // first wait's time counts in `Metrics::restoring_make_drain_nanos`.
+        let mut drained = 0;
         let fenced = match fence {
             Some(fence) if restored => {
+                let began = crate::host_time();
                 core.done.wait(core, core.work.progress())?;
+                drained = crate::host_time().saturating_sub(began);
                 (fence.before())
                     .map_err(|reason| Error::Refused(Refusal::RestoreFenceRefused { reason }))?;
                 Some(Fenced(fence))
@@ -2320,9 +2334,19 @@ impl Device {
         if texture.inner.imaged().imported.is_some() {
             core.counters.count(Metric::TexturesInPlaceOverImports);
         }
-        if restored {
+        // The wait for the restore, counted with the submissions not yet seen complete as it began
+        // and whether the restore went ahead of a group's command buffers with uploads that use
+        // memory another API shares, which the submit thread set before its `vkQueueSubmit2`
+        // (`Metrics::restoring_makes`).
+        if let Some(shared) = shared {
+            let began = crate::host_time();
+            let completed = core.done.completed();
             let value = core.work.flush();
             core.done.wait(core, value)?;
+            let waited = crate::host_time().saturating_sub(began);
+            let behind = shared.load(Ordering::Acquire);
+            let submissions = value.saturating_sub(completed);
+            (core.counters).restoring_make(drained, waited, submissions, behind);
         }
         drop(fenced);
         // Over a Managed buffer's device copy, its buffer keeps what Metal's Managed events owe it
