@@ -4466,7 +4466,10 @@ cache is answered compile-required on both.
   - a texture argument sampled through a sampler the identity sampling does not take ("a texture
     argument sampled through a sampler the identity sampling does not take"), and a sampler
     argument whose minimum level or emulated filter the function specializes ("a sampler argument
-    whose minimum level or emulated filter the function specializes"): no test yet;
+    whose minimum level or emulated filter the function specializes"): no test yet. A clamped LOD
+    query outside a fragment function through a sampler argument is lowered, its level read from
+    the word of the sampler's resource ID (docs/API.md, Accepted differences): the translator test
+    `under_the_identity_domains_a_runtime_samplers_query_reads_its_pushed_word`;
   - other state of a bound texture or sampler beyond its resource ID ("state of a bound texture
     or sampler beyond its resource ID (F)", `F` the `RuntimeFact`): no test yet;
   - program-scope constant data past 64 KiB read through memory ("constant data of N bytes read

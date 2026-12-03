@@ -560,7 +560,12 @@ pub const OFFSET_ARM_WORDS: u32 = 24;
 pub enum MinLevel {
     /// A constexpr sampler's, known when the function is compiled.
     Const(u32),
-    /// The runtime sampler of slot `n`'s, its `SpecKey::SamplerMinLevel` specialization.
+    /// The runtime sampler of slot `n`'s, its `SpecKey::SamplerMinLevel` specialization, or under
+    /// the identity domains 0 where the word of its pushed resource ID states no mip filter, else
+    /// the whole level a nearest mip filter reads at its `lodMinClamp` (`SamplerWord::LEVEL_MIN`):
+    /// Metal's answer under a nearest mip filter and none, and under a linear one where the clamp
+    /// is a whole level or past the texture's last level. MSL leaves the query undefined outside a
+    /// fragment function (MSL 6.13).
     Slot(u32),
 }
 
@@ -1119,7 +1124,8 @@ pub struct RuntimeSlot {
     /// A cube's explicit gradients take their footprint by its word (`CubeFootprint::Word`): the
     /// function reads whether its word is anisotropic.
     pub anisotropy: bool,
-    /// A clamped LOD query outside a fragment function reads it ([`SampleOp::QueryLevel`]), or an
+    /// A clamped LOD query outside a fragment function reads it ([`SampleOp::QueryLevel`]) other
+    /// than under the identity domains, where the query reads its word ([`MinLevel::Slot`]), or an
     /// extended-range sample whose linear mip filter blends two levels (`extended::Level::Word`):
     /// the function reads its `SpecKey::SamplerMinLevel` specialization.
     pub min_level: bool,

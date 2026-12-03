@@ -224,7 +224,8 @@ fn query_level_measured(cx: &SelectCx<'_>, shape: ImageShape, integer: bool) -> 
 
 /// The level a clamped LOD query outside a fragment function answers through `stat` before the
 /// texture's last level bounds it: a constexpr sampler's from its state, a runtime slot's by its
-/// `SamplerMinLevel` specialization. An argument buffer's sampler states its clamp in no table the
+/// `SamplerMinLevel` specialization, or under the identity domains by the word of its pushed
+/// resource ID ([`MinLevel::Slot`]). An argument buffer's sampler states its clamp in no table the
 /// function reads, so its query is not implemented.
 fn query_min_level(
     cx: &mut SelectCx<'_>,
@@ -237,13 +238,16 @@ fn query_min_level(
         Some((SamplerRef::Constexpr(words), _)) => Ok(MinLevel::Const(
             super::constexpr::query_min_level(&super::state_of(words)?)?,
         )),
-        Some((SamplerRef::Slot(n), _)) => match cx.families.sampler.slots.get_mut(&n) {
-            Some(s) => {
-                s.min_level = true;
-                Ok(MinLevel::Slot(n))
+        Some((SamplerRef::Slot(n), _)) => {
+            let identity = crate::lower::access::identity(cx.profile);
+            match cx.families.sampler.slots.get_mut(&n) {
+                Some(s) => {
+                    s.min_level |= !identity;
+                    Ok(MinLevel::Slot(n))
+                }
+                None => Err(cx.invariant("an unplanned sampler slot")),
             }
-            None => Err(cx.invariant("an unplanned sampler slot")),
-        },
+        }
         None => Err(Unsupported::not_implemented(Feature::ImplicitLodOutsideFragment).into()),
     }
 }

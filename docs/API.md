@@ -3057,6 +3057,14 @@ named states the rule in full.
   0xcc)` through an `RGBA8Unorm` view of `(Blue, Green, Red, Alpha)` leaves `(0xb3, 0x66, 0x33,
   0xcc)`, `crates/metal2vulkan-conformance/probes/swizzled_view_stores.m`) and Metal's validation
   refuses the write, the view reporting no `ShaderWrite` usage.
+- **A kernel's or vertex function's `calculate_clamped_lod` through a sampler argument answers
+  from the sampler's resource ID word** under the identity domains (the runtime): 0 where the
+  sampler has no mip filter, else the level a nearest mip filter reads at its `lodMinClamp`,
+  bounded by the texture's last level; `calculate_unclamped_lod` there answers 0. The MSL
+  specification leaves both undefined outside a fragment function (section 6.13, "otherwise, the
+  behavior is undefined"). An Apple M3 Max and an M4 were measured to answer the same, except
+  under a linear mip filter with an `lodMinClamp` between whole levels, where they answer the
+  clamp truncated onto sixty-fourths of a level (0.3 reads 19/64).
 
 **Thread memory**
 

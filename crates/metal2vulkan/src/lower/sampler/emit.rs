@@ -2007,7 +2007,8 @@ fn metal_offset(
 
 /// Metal's answer to a LOD query outside a fragment function: 0 for the unclamped level (`min`
 /// `None`), and for the clamped one the sampler's minimum level in sixty-fourths bounded by the
-/// last level of `si`'s image.
+/// last level of `si`'s image; under the identity domains a runtime sampler's from its word
+/// ([`MinLevel::Slot`], [`word_min_level`]).
 fn query_level(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -2017,6 +2018,10 @@ fn query_level(
     let min = match min {
         None | Some(MinLevel::Const(0)) => return f32_const(fb, 0),
         Some(MinLevel::Const(v)) => f32_const(fb, (v as f32 / 64.0).to_bits())?,
+        Some(MinLevel::Slot(n)) if cx.plan.families.access.identity => {
+            let word = sampler_word(cx, fb, Pixel::Spec(n))?;
+            word_min_level(fb, word)?
+        }
         Some(MinLevel::Slot(n)) => {
             let Some(v) = cx.decl.families.sampler.min_levels.get(&n).copied() else {
                 return Err(cx.fail(format!("sampler slot {n} has no minimum level")));
@@ -2035,6 +2040,31 @@ fn query_level(
     let f = f32_ty(fb)?;
     let last = fb.convert(ConvOp::ConvertUToF, last, f)?;
     fb.glsl(GlslOp::FMin, &[min, last])
+}
+
+/// The level (an `f32`) a clamped LOD query outside a fragment function answers through the
+/// runtime sampler of word `word` (a `u32`) before the texture's last level bounds it: 0 where the
+/// word states no mip filter, else the level a nearest mip filter reads at its `lodMinClamp`
+/// (`SamplerWord::LEVEL_MIN`). The word holds no finer level, so under a linear mip filter with a
+/// clamp between whole levels this is not the clamp Metal was measured to answer
+/// (`metal::sampler::query_min_level`); MSL leaves the query undefined outside a fragment function
+/// (MSL 6.13).
+fn word_min_level(fb: &mut FunctionBuilder<'_>, word: SValue) -> BResult<SValue> {
+    let u32_const = |fb: &mut FunctionBuilder<'_>, v: u32| -> BResult<SValue> {
+        let c = fb.u32_const(v)?;
+        fb.module().const_value(c)
+    };
+    let shift = u32_const(fb, SamplerWord::LEVEL_MIN_SHIFT)?;
+    let level = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
+    let mask = u32_const(fb, SamplerWord::LEVEL_MIN >> SamplerWord::LEVEL_MIN_SHIFT)?;
+    let level = fb.binary(BinOp::BitwiseAnd, level, mask)?;
+    let mip = u32_const(fb, SamplerWord::MIP_FILTER)?;
+    let mip = fb.binary(BinOp::BitwiseAnd, word, mip)?;
+    let zero = u32_const(fb, 0)?;
+    let none = fb.binary(BinOp::IEqual, mip, zero)?;
+    let level = fb.select(none, zero, level)?;
+    let f = f32_ty(fb)?;
+    fb.convert(ConvOp::ConvertUToF, level, f)
 }
 
 /// The `f32` constant with bits `bits`.
