@@ -56,10 +56,15 @@
 //!
 //! A play also writes progress lines to the standard error, for a caller whose watchdog may end
 //! it: at the end of every tenth frame and of the last frame it plays to,
-//! `progress frame N of M ended at T s`, and on SIGTERM (Unix), `progress SIGTERM at T s: frame N
-//! of M ended last` (or `no frame ended`), after which SIGTERM ends the process as it would have.
-//! `M` is the play's last frame (`--until-frame` or the recording range), `the stream's end` where
-//! it has none; `T` is the seconds since the command began.
+//! `progress frame N of M ended at T s`. On SIGTERM (Unix) it writes `progress SIGTERM at T s:
+//! frame N of M ended last` (or `no frame ended`) and stops after the frame then playing ends
+//! (`Player::stopping_on`), as at `--until-frame`, so the play ends at a frame and its device is
+//! torn down as at any end: it then writes `progress stopped after SIGTERM: frame N of M ended
+//! last at T s`, writes no judged metric, ends its report with `stopped SIGTERM after frame N,
+//! short of its range` in place of `ok` or `ids: ...`, and its exit status is 1. A play whose
+//! frame never ends (a call that never returns) is left to the caller's kill. `M` is the play's
+//! last frame (`--until-frame` or the recording range), `the stream's end` where it has none; `T`
+//! is the seconds since the command began.
 //!
 //! With `--state-log FILE`, each pipeline state's make is written as it happens, for a driver that
 //! ends the process inside one: `M2V-STATE begin SEQ THREAD WHAT` before its first driver call,
@@ -136,7 +141,7 @@ use metal2vulkan_validation::replay::{
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -443,6 +448,8 @@ impl std::io::Write for ReportFile {
 static FRAMES_ENDED: AtomicUsize = AtomicUsize::new(0);
 /// The play's last frame, `usize::MAX` where it plays to the stream's end.
 static LAST_FRAME: AtomicUsize = AtomicUsize::new(usize::MAX);
+/// Set on SIGTERM: the play stops after the frame then playing (`Player::stopping_on`).
+static STOP: AtomicBool = AtomicBool::new(false);
 /// When the command began.
 static BEGAN: OnceLock<Instant> = OnceLock::new();
 
@@ -462,24 +469,36 @@ impl std::io::Write for FrameOut<'_> {
         let frame = FRAMES_ENDED.fetch_add(1, Relaxed);
         let last = LAST_FRAME.load(Relaxed);
         if (frame + 1).is_multiple_of(10) || frame == last {
-            let of = match last {
-                usize::MAX => "the stream's end".to_owned(),
-                last => last.to_string(),
-            };
-            let seconds = BEGAN
-                .get()
-                .map_or(0.0, |began| began.elapsed().as_secs_f64());
-            eprintln!("progress frame {frame} of {of} ended at {seconds:.1} s");
+            eprintln!(
+                "progress frame {frame} of {} ended at {:.1} s",
+                of_last(),
+                seconds()
+            );
         }
         self.report.flush()
     }
 }
 
+/// The `of M` of a progress line: the play's last frame, or the stream's end.
+fn of_last() -> String {
+    match LAST_FRAME.load(Relaxed) {
+        usize::MAX => "the stream's end".to_owned(),
+        last => last.to_string(),
+    }
+}
+
+/// The seconds since the command began.
+fn seconds() -> f64 {
+    BEGAN
+        .get()
+        .map_or(0.0, |began| began.elapsed().as_secs_f64())
+}
+
 /// The SIGTERM line (the module's docs), written without allocating or locking, as a signal
-/// handler must.
+/// handler must, and the stop flag set.
 #[cfg(unix)]
 mod sigterm {
-    use super::{FRAMES_ENDED, LAST_FRAME};
+    use super::{FRAMES_ENDED, LAST_FRAME, STOP};
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
     /// The monotonic clock when the command began, in nanoseconds.
@@ -529,7 +548,7 @@ mod sigterm {
         }
     }
 
-    extern "C" fn on_term(signal: libc::c_int) {
+    extern "C" fn on_term(_: libc::c_int) {
         let mut line = Line {
             bytes: [0; 160],
             len: 0,
@@ -552,16 +571,13 @@ mod sigterm {
                 line.text(b" ended last");
             }
         }
-        line.text(b"\n");
-        // SAFETY: write, signal and raise are async-signal-safe; the bytes are the line's own.
-        unsafe {
-            libc::write(2, line.bytes.as_ptr().cast(), line.len);
-            libc::signal(signal, libc::SIG_DFL);
-            libc::raise(signal);
-        }
+        line.text(b"; the play stops at the next frame end\n");
+        STOP.store(true, Relaxed);
+        // SAFETY: write is async-signal-safe; the bytes are the line's own.
+        unsafe { libc::write(2, line.bytes.as_ptr().cast(), line.len) };
     }
 
-    /// Notes the command's start and writes the SIGTERM line on SIGTERM.
+    /// Notes the command's start, and on SIGTERM writes the SIGTERM line and sets the stop flag.
     pub(super) fn install() {
         BEGAN.store(monotonic_nanos(), Relaxed);
         let handler: extern "C" fn(libc::c_int) = on_term;
@@ -966,7 +982,7 @@ fn run<B: Backend>(
     let mut frames = FrameOut {
         report: &mut *report,
     };
-    let player = Player::new(backend).with_frame_lines(&mut frames);
+    let player = (Player::new(backend).with_frame_lines(&mut frames)).stopping_on(&STOP);
     let player = match states_only {
         true => player.states_only(),
         false => player,
@@ -985,6 +1001,16 @@ fn run<B: Backend>(
         false => player.checking_presents(presents).keeping_presents(kept),
     };
     let (played, ended) = player.play(reader);
+    let stopped = STOP.load(Relaxed) && ended.is_ok();
+    if stopped {
+        let last = played.frames.len().checked_sub(1);
+        let last = last.map_or("no frame".to_owned(), |last| format!("frame {last}"));
+        eprintln!(
+            "progress stopped after SIGTERM: {last} of {} ended last at {:.1} s",
+            of_last(),
+            seconds()
+        );
+    }
     let counters = backend.counters();
     // The objects whose ID the program saw that the runtime gives otherwise: a word that names one
     // in the program's memory names something else in the play. The IDs nothing in the play can
@@ -1039,7 +1065,8 @@ fn run<B: Backend>(
     if !gaps.is_empty() {
         report.line(&format!("gaps {}", gaps.join(" ")));
     }
-    if let Some(first) = judged {
+    // A play SIGTERM stopped did not finish its range: no judged metric.
+    if let Some(first) = judged.filter(|_| !stopped) {
         for line in judged_records(first, &played, &ended, until) {
             report.line(&line);
         }
@@ -1048,6 +1075,14 @@ fn run<B: Backend>(
         }
     }
     match ended {
+        // Stopped at a frame end after SIGTERM (`Player::stopping_on`): no verdict of the range.
+        Ok(()) if stopped => {
+            let last = played.frames.len().saturating_sub(1);
+            report.line(&format!(
+                "stopped SIGTERM after frame {last}, short of its range{note}"
+            ));
+            1
+        }
         // Played to the end, the IDs a shader reads differing from the program's: no fault, hang
         // or refusal, its own status.
         Ok(()) if differing_ids > 0 => {

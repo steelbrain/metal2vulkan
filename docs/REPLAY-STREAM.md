@@ -537,7 +537,13 @@ are made with in place of the recorded ones (where it is not given, the recorded
 by default; docs/VALIDATION.md, the hang tripwire), which a play on a CPU device raises. It
 writes each frame's `frame` and `end` lines as the frame ends, flushed, so a play that never ends
 leaves every frame it finished. Every line it writes to `report.txt`, the frame lines among them, it writes to
-its standard error too, so a caller that loses the directory keeps the report.
+its standard error too, so a caller that loses the directory keeps the report. It also writes
+`progress frame N of M ended at T s` to its standard error at every tenth frame's end and at its
+last frame's. On SIGTERM (Unix), as a watchdog sends it, it writes `progress SIGTERM at T s: ...`,
+stops after the frame then playing ends (as at `--until-frame`), tears its device down as at any
+end, writes `progress stopped after SIGTERM: frame N of M ended last at T s`, and ends its report
+with `stopped SIGTERM after frame N, short of its range` and exit status 1; a frame that never
+ends is left to the caller's kill.
 It takes no `m2v.privateBytes` snapshot: each such dispatch plays as it is, counted on the
 `unsnapshotted` line, so two plays do the same work and their times and memory compare. With `--until-frame F` it stops after frame `F`'s present (frames
 counted from 0), completes the work committed so far that can complete, reports as at the stream's end and says

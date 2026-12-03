@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -1010,6 +1011,9 @@ pub struct Player<'b, B: Backend> {
     report: Report,
     /// The last frame to play (`until_frame`), counted from 0 as `Report::frames` counts them.
     last_frame: Option<usize>,
+    /// The flag that stops the play at its next frame end (`stopping_on`), and the frame that was
+    /// playing when the player first saw it set.
+    stop: Option<(&'b AtomicBool, Option<usize>)>,
     /// Whether the player plays the state records and presents alone (`states_only`).
     states_only: bool,
     /// The frames whose shown texture the player checks at their `m2v.present`
@@ -1246,6 +1250,7 @@ impl<'b, B: Backend> Player<'b, B> {
             resources: HashSet::new(),
             report,
             last_frame: None,
+            stop: None,
             states_only: false,
             checked_presents: BTreeSet::new(),
             presents_dir: None,
@@ -1266,6 +1271,15 @@ impl<'b, B: Backend> Player<'b, B> {
     /// stop may signal it.
     pub fn until_frame(mut self, last: usize) -> Self {
         self.last_frame = Some(last);
+        self
+    }
+
+    /// The player that, once `flag` is set (a caller's signal handler sets it), stops after the
+    /// frame then playing ends, as [`until_frame`](Self::until_frame) stops after its last frame:
+    /// the play ends at a frame and the caller tears its device down as at any end, where a kill
+    /// would end it inside one. A call that never returns keeps it from stopping.
+    pub fn stopping_on(mut self, flag: &'b AtomicBool) -> Self {
+        self.stop = Some((flag, None));
         self
     }
 
@@ -1390,8 +1404,14 @@ impl<'b, B: Backend> Player<'b, B> {
                 *self.fixed.entry(key).or_default() += count;
             }
             self.dump_completed(left_out)?;
-            if (self.last_frame).is_some_and(|last| self.report.frames.len() > last) {
+            let ended = self.report.frames.len();
+            if (self.last_frame).is_some_and(|last| ended > last) {
                 return Ok(true);
+            }
+            if let Some((flag, playing)) = &mut self.stop {
+                if flag.load(Ordering::Relaxed) && ended > *playing.get_or_insert(ended) {
+                    return Ok(true);
+                }
             }
         }
     }
