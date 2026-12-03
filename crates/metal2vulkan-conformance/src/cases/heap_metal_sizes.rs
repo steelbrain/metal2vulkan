@@ -249,19 +249,14 @@ fn unspecialized() -> HeapSizeCase {
     }
 }
 
-/// The formats Metal describes no texture of alone: `RGBA16Float_XR`, `AnyDepth`, `AnyStencil` and
-/// a two-plane YCbCr format. Each answers 0 bytes at its texture type's alignment, and no texture.
+/// The formats Metal describes no texture of alone
+/// ([`WITHOUT_TEXTURES`](crate::texture_query::WITHOUT_TEXTURES)). Each answers 0 bytes at its texture type's alignment, and no texture.
 ///
 /// `AnyDepth` and `AnyStencil` are asked in the 2D and cube types alone: Metal's validation stops a
 /// one-dimensional, 3D or buffer descriptor of either, which ends its process.
 fn formats_without_textures() -> HeapSizeCase {
     let mut queries = Vec::new();
-    for format in [
-        PixelFormat::RGBA16FloatXR,
-        PixelFormat::AnyDepth,
-        PixelFormat::AnyStencil,
-        PixelFormat::YCBCR84202P,
-    ] {
+    for format in crate::texture_query::WITHOUT_TEXTURES {
         let any_depth = matches!(format, PixelFormat::AnyDepth | PixelFormat::AnyStencil);
         for (texture_type, depth, slices) in STACKABLE_TYPES {
             let one_dimensional =

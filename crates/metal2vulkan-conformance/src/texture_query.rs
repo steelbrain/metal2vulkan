@@ -15,6 +15,20 @@
 
 use metal2vulkan::metal::{PixelFormat, TextureType, TextureUsage};
 
+/// The formats Metal makes no texture of from a descriptor alone: `RGBA16Float_XR`, `AnyDepth`,
+/// `AnyStencil` and a two-plane YCbCr format.
+///
+/// Measured on an Apple M3 Max under macOS 27.0.1: `newTextureWithDescriptor:` answers nil for
+/// each (`heap-sizes-formats-without-textures`), and `newSharedTextureWithDescriptor:` answers nil
+/// for `RGBA16Float_XR` in `Private` storage at 1, 4 and 8 samples
+/// (`shared-creator-extended-range-samples`).
+pub const WITHOUT_TEXTURES: [PixelFormat; 4] = [
+    PixelFormat::RGBA16FloatXR,
+    PixelFormat::AnyDepth,
+    PixelFormat::AnyStencil,
+    PixelFormat::YCBCR84202P,
+];
+
 /// The storage mode a case asks a resource for: three of Metal's four modes, and the suite's one
 /// spelling of them.
 ///
