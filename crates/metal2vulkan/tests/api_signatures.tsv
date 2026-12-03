@@ -9726,7 +9726,6 @@ variant	metal2vulkan::error::IdentityCause::ConstantBlob	ConstantBlob
 variant	metal2vulkan::error::IdentityCause::Descriptor	Descriptor
 variant	metal2vulkan::error::IdentityCause::EncoderValue	EncoderValue
 variant	metal2vulkan::error::IdentityCause::HeapResource	HeapResource
-variant	metal2vulkan::error::IdentityCause::ObjectOrMeshStage	ObjectOrMeshStage
 variant	metal2vulkan::error::IdentityCause::SamplerState	SamplerState
 variant	metal2vulkan::error::IdentityCause::StorageTextureFormat	StorageTextureFormat
 variant	metal2vulkan::error::IdentityCause::TextureState	TextureState

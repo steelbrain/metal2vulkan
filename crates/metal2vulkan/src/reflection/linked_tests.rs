@@ -718,8 +718,8 @@ fn a_dropped_unwritten_fragment_input_is_absent_from_the_compiled_fragment() {
 /// A post-tessellation vertex function's and a mesh function's unwritten fragment input are
 /// answered as a vertex function's. Metal refuses with color 0 attached and makes without (on an M4
 /// under macOS 27.0.1). Kept, the descriptors name the input and the link
-/// refuses the pair; dropped, the tessellated compile reads it as zero (no input variable) and
-/// links. A mesh pipeline's compile is the identity domains' typed refusal of its mesh function.
+/// refuses the pair; dropped, the tessellated compile and the mesh compile each read it as zero
+/// (no input variable) and link.
 #[test]
 fn tessellated_and_mesh_pipelines_answer_an_unwritten_fragment_input_as_a_vertex_function_s() {
     use crate::device::{Device, DeviceDescription};
@@ -777,11 +777,16 @@ fn tessellated_and_mesh_pipelines_answer_an_unwritten_fragment_input_as_a_vertex
             (false, other) => panic!("tessellated: {other:?}"),
         }
         if !attached {
-            match device.compile_mesh_pipeline(&meshed, &budget) {
-                Err(crate::error::Error::Unsupported(u)) => {
-                    assert_eq!(u.feature, crate::error::Feature::IdentityDomains, "mesh");
-                }
-                other => panic!("mesh: {:?}", other.map(|p| p.stages.len())),
+            let compiled = device
+                .compile_mesh_pipeline(&meshed, &budget)
+                .map(|p| p.stages.last().map(|s| s.spirv.clone()));
+            match compiled {
+                Ok(Some(spirv)) => assert_eq!(
+                    input_locations(&spirv),
+                    Vec::<u32>::new(),
+                    "mesh: the absent input has a variable"
+                ),
+                other => panic!("mesh: {:?}", other.map(|s| s.map(|w| w.len()))),
             }
         }
     }

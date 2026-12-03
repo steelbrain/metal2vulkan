@@ -1075,9 +1075,6 @@ pub enum IdentityCause {
     /// decoded, a texture read through another numeric type than its own, or a handle that reads
     /// its table entry beyond its element.
     HeapResource,
-    /// A function of a stage other than a kernel, vertex or fragment function: an object or mesh
-    /// function.
-    ObjectOrMeshStage,
     /// A sample through a sampler the identity sampling does not take: a sampler argument whose
     /// minimum level the function specializes.
     SamplerState,

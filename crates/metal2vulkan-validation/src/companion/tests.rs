@@ -990,7 +990,7 @@ fn generated_companions_link_with_their_cases_in_the_engine() {
     descriptor.color_attachments[0] = Some(metal2vulkan::pipeline::ColorAttachmentDescriptor::new(
         metal2vulkan::metal::PixelFormat::RGBA32Uint,
     ));
-    refused_mesh(device.compile_mesh_pipeline(&descriptor, &metal2vulkan::Budget::standard()));
+    compiled_mesh(device.compile_mesh_pipeline(&descriptor, &metal2vulkan::Budget::standard()));
 
     // The payload object under the mesh function that reads its payload, and that mesh
     // function's fragment partner.
@@ -1014,21 +1014,14 @@ fn generated_companions_link_with_their_cases_in_the_engine() {
             metal2vulkan::metal::PixelFormat::RGBA32Uint,
         ));
     }
-    refused_mesh(device.compile_mesh_pipeline(&descriptor, &metal2vulkan::Budget::standard()));
+    compiled_mesh(device.compile_mesh_pipeline(&descriptor, &metal2vulkan::Budget::standard()));
 }
 
-/// The one form's refusal of a mesh pipeline: its object and mesh stages are a stage other than a
-/// kernel, vertex or fragment function (`IdentityCause::ObjectOrMeshStage`).
-fn refused_mesh<T>(r: Result<T, metal2vulkan::error::Error>) {
-    use metal2vulkan::error::{Cause, Error, IdentityCause};
-    match r {
-        Err(Error::Unsupported(u)) => assert_eq!(
-            u.cause,
-            Some(Cause::Identity(IdentityCause::ObjectOrMeshStage)),
-            "{u}"
-        ),
-        Err(e) => panic!("the mesh pipeline: {e}"),
-        Ok(_) => panic!("the mesh pipeline compiled"),
+/// A mesh pipeline of the companion's stages compiles under the identity domains: its object,
+/// mesh and fragment stages link.
+fn compiled_mesh<T>(r: Result<T, metal2vulkan::error::Error>) {
+    if let Err(e) = r {
+        panic!("the mesh pipeline: {e}");
     }
 }
 

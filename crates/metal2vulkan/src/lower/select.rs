@@ -1811,16 +1811,16 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
 /// program reaches it, which [`identity_admits`]'s refusal names (diagnostics only); `None` where
 /// it holds none.
 fn identity_refusal(plan: &Plan) -> Option<(IdentityCause, String)> {
-    if !matches!(plan.stage, Stage::Kernel | Stage::Vertex | Stage::Fragment) {
-        return Some((
-            IdentityCause::ObjectOrMeshStage,
-            "a function of a stage other than a kernel, vertex or fragment function".to_owned(),
-        ));
-    }
     // A kernel on a device that binds its buffer arguments reaches each storage view at its
     // pushed bind offset (`AccessPlan::robust_views`).
     let views = plan.families.access.robust_views;
-    let field = (plan.push.fields.iter()).find(|f| !identity_pushes(f.field, f.loc, views));
+    let field = (plan.push.fields.iter()).find(|f| {
+        // An object function's grid is folded: its region is the record its draw's pieces read
+        // (`lower::mesh`'s object grid, `bind::mesh_arguments`).
+        let object_region =
+            matches!(f.field, PushField::ReplayRegionAddress) && plan.stage == Stage::Object;
+        !object_region && !identity_pushes(f.field, f.loc, views)
+    });
     if let Some(f) = field {
         return Some((
             IdentityCause::EncoderValue,
