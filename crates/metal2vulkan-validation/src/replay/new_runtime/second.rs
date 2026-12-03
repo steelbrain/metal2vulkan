@@ -132,15 +132,6 @@ impl Seconds {
         }
     }
 
-    /// Whether `command_buffer`'s commit has ranges to copy.
-    pub(super) fn named(&self, command_buffer: u64) -> bool {
-        let Some(used) = self.users.get(&command_buffer) else {
-            return false;
-        };
-        let second = |id| self.buffers.get(id).or_else(|| self.leaving.get(id));
-        (used.iter().filter_map(second)).any(|second| !second.named.is_empty())
-    }
-
     /// The ranges named and not yet taken of the buffers `command_buffer`'s encoders named, taken,
     /// each widened to the whole 4-byte words inside its buffer, counted; and the places of the
     /// released buffers no command buffer or texture can take ranges of any more, for the commit
