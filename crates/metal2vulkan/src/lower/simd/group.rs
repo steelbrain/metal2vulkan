@@ -76,6 +76,17 @@ pub(super) fn half_tree(g: &GroupPlan) -> bool {
         && g.form.float_fmt() == Some(FloatFmt::Half)
 }
 
+/// Whether the module computes a `half` operation of form `f` on the device's 16-bit instructions,
+/// as it computes `half` `+` and `*` (`lower::arith`): it computes `half` under the 16-bit float
+/// controls (`narrow::half_controls`) and `f` is a `half` of one to four lanes, the forms
+/// `ops::f16_binary` takes. The 16-bit instruction keeps its rounding on a driver that folds a
+/// conversion's round trip, where an `f32` operation rounded by the conversion pair would not.
+pub(super) fn sixteen_bit_half(fb: &mut FunctionBuilder<'_>, f: Form) -> bool {
+    f.float_fmt() == Some(FloatFmt::Half)
+        && (1..=4).contains(&f.lanes)
+        && fb.module().half_controls()
+}
+
 /// Whether `g` is an operation this module emits with the form it was selected for: a `bool`
 /// vote or `is_first`, a simdgroup's 64-bit ballot and active mask, a quad's 32-bit-container
 /// (`ushort`) ballot and active mask, and a combining operation for every reduction and prefix
@@ -768,15 +779,15 @@ fn half_fold(
     tree.leave(fb, acc)
 }
 
-/// How [`half_fold`]'s tree holds its partials. Where the module computes `half` under the 16-bit
-/// float controls (`half_controls`), at 16 bits: the operand narrowed once on the way in and the
-/// result widened once on the way out, both exact since they are `half` values; each step the
-/// device's 16-bit instruction (`ops::f16_instruction`, the instruction `half` `+` and `*` are
+/// How [`half_fold`]'s tree holds its partials. Where the module computes `half` on the device's
+/// 16-bit instructions ([`sixteen_bit_half`]), at 16 bits: the operand narrowed once on the way in
+/// and the result widened once on the way out, both exact since they are `half` values; each step
+/// the device's 16-bit instruction (`ops::f16_instruction`, the instruction `half` `+` and `*` are
 /// there), whose rounding a driver that folds a conversion's round trip keeps; and each shuffle
 /// moves the partial's lanes two to a 32-bit word, an odd lane count padded with a zero lane the
 /// tree drops. Elsewhere, held in `f32`: each step the `f32` operation rounded by the module's
-/// rounding (`ops::float_binary`), as `half` arithmetic is (`lower::arith`), and each shuffle
-/// moves the `f32` lanes.
+/// rounding (`ops::float_binary`), as `half` arithmetic is (`lower::arith`), and each shuffle moves
+/// the `f32` lanes.
 struct HalfTree {
     op: AirBin,
     form: Form,
@@ -785,7 +796,7 @@ struct HalfTree {
 
 impl HalfTree {
     fn new(fb: &mut FunctionBuilder<'_>, form: Form, op: AirBin) -> Self {
-        let sixteen = fb.module().half_controls() && (1..=4).contains(&form.lanes);
+        let sixteen = sixteen_bit_half(fb, form);
         HalfTree { op, form, sixteen }
     }
 

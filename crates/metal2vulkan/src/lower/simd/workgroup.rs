@@ -78,7 +78,7 @@
 //! `Reconvergence::Guaranteed`.
 
 use crate::air::intrinsics::{GroupOp, MemFlags};
-use crate::air::ir::ValueId;
+use crate::air::ir::{BinOp as AirBin, ValueId};
 use crate::budget::Meter;
 use crate::error::{Error, Feature, LowerFamily, Unsupported};
 use crate::lower::arith::legal::{Form, Held};
@@ -97,14 +97,15 @@ use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::{ConstId, DemoteTy, GlobalId, TypeId, Value as SValue};
 use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ConvOp, GlslOp, GroupArith, MemAccess, MemoryOrder, Scope,
-    Semantics, SpecOp, StorageClass, Type,
+    BinOp, ConstBits, Constant, Contraction, ConvOp, GlslOp, GroupArith, MemAccess, MemoryOrder,
+    Scope, Semantics, SpecOp, StorageClass, Type,
 };
 
 use super::agx::AgxStrategy;
 use super::divergent;
 use super::group::{
-    bin_k, fill_source, k, minus_zero_unless, nth, post, pre, quad_tree, Exchange, Lane, SIMD_WIDTH,
+    bin_k, fill_source, k, minus_zero_unless, nth, post, pre, quad_tree, sixteen_bit_half,
+    Exchange, Lane, SIMD_WIDTH,
 };
 use super::matrix::MatrixStrategy;
 use super::uniform::Uniformity;
@@ -968,7 +969,10 @@ fn quad_scan(
     post(fb, g, acc)
 }
 
-/// `a op b` for the combining operation of a reduction.
+/// `a op b` for the combining operation of a reduction. A `half` sum or product rounds to `half`:
+/// the device's 16-bit instruction, kept apart, where the module computes `half` on it
+/// (`group::sixteen_bit_half`), else the `f32` operation rounded by the module's rounding
+/// ([`narrow::round`]).
 pub(super) fn combine(
     fb: &mut FunctionBuilder<'_>,
     g: &GroupPlan,
@@ -977,6 +981,13 @@ pub(super) fn combine(
 ) -> BResult<SValue> {
     use GroupArith as A;
     match g.arith.ok_or_else(dangling)? {
+        op @ (A::FAdd | A::FMul) if sixteen_bit_half(fb, g.form) => {
+            let op = match op {
+                A::FAdd => AirBin::FAdd,
+                _ => AirBin::FMul,
+            };
+            ops::f16_binary(fb, op, g.form.lanes, Contraction::Forbidden, a, b)
+        }
         A::IAdd => fb.binary(BinOp::IAdd, a, b),
         A::FAdd => {
             let s = fb.binary(BinOp::FAdd, a, b)?;

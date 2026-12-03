@@ -793,9 +793,12 @@ fn validate(stem: &str, bc: &[u8], kernel: &str) {
 
 /// The emulated tier's `half` simdgroup sums and products are Metal's trees of rounded `half`
 /// operations (`metal2vulkan_devtools::half_simd_reductions`, whose kernels and M3 Max readings
-/// these are), in a block every lane executes and over a mask of lanes, at every subgroup width.
+/// these are), in a block every lane executes and over a mask of lanes, at every subgroup width:
+/// each step the device's 16-bit instruction on lavapipe's profile, which computes `half` under
+/// the 16-bit float controls, and the `f32` operation rounded to `half` on the runtime floor's.
 #[test]
 fn half_simd_sums_and_products_are_metals_trees_emulated() {
+    use crate::lower::arith::narrow::half_controls;
     use metal2vulkan_devtools::half_simd_reductions::{self as h, FULL, MASKED, THREADS};
     let Some(bc) = assemble_text("half-reductions", &h::module()) else {
         return;
@@ -804,6 +807,7 @@ fn half_simd_sums_and_products_are_metals_trees_emulated() {
         [(FULL, THREADS, h::full), (MASKED, 3 * THREADS, h::masked)];
     for stem in PROFILES {
         let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        assert_eq!(half_controls(&p), stem == "lavapipe", "{stem}");
         for (kernel, n, want) in cases {
             let (plan, m) = typed_module(&bc, kernel, &p).expect("typed module");
             check_emulated(stem, kernel, &plan, None);
