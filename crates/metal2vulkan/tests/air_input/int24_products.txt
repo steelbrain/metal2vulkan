@@ -1,0 +1,374 @@
+target triple = "air64_v28-apple-macosx26.0.0"
+source_filename = "-"
+; datalayout DataLayout { endian: Little, pointers: {0: PointerSpec { size_bits: 64, abi_bits: 64, pref_bits: 64, index_bits: 64 }}, ints: {1: AlignSpec { abi_bits: 8, pref_bits: 8 }, 8: AlignSpec { abi_bits: 8, pref_bits: 8 }, 16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }}, floats: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }}, vectors: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 24: AlignSpec { abi_bits: 32, pref_bits: 32 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 48: AlignSpec { abi_bits: 64, pref_bits: 64 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 96: AlignSpec { abi_bits: 128, pref_bits: 128 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }, 192: AlignSpec { abi_bits: 256, pref_bits: 256 }, 256: AlignSpec { abi_bits: 256, pref_bits: 256 }, 512: AlignSpec { abi_bits: 512, pref_bits: 512 }, 1024: AlignSpec { abi_bits: 1024, pref_bits: 1024 }}, aggregate: AlignSpec { abi_bits: 0, pref_bits: 64 }, native_ints: [8, 16, 32], stack_align_bits: None, alloca_space: 0, program_space: 0, globals_space: 0, mangling: None, fn_ptr_align: None, non_integral: [] }
+%t4 = type void (ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), i32)
+%t5 = type i32 (i32, i32)
+%t6 = type i32 (i32, i32, i32)
+%t8 = type <2 x i32> (<2 x i32>, <2 x i32>)
+%t9 = type <2 x i32> (<2 x i32>, <2 x i32>, <2 x i32>)
+%t11 = type <3 x i32> (<3 x i32>, <3 x i32>)
+%t12 = type <3 x i32> (<3 x i32>, <3 x i32>, <3 x i32>)
+%t14 = type <4 x i32> (<4 x i32>, <4 x i32>)
+%t15 = type <4 x i32> (<4 x i32>, <4 x i32>, <4 x i32>)
+%t17 = type [2 x i32]
+c19 = %t17 [27, 2]
+
+define %t4 @f0 "int24_products" memory(ModRef, NoModRef, NoModRef) "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a0( Ref nocapture "air-buffer-no-alias"="" ) %a1( Ref nocapture "air-buffer-no-alias"="" ) %a2( Ref nocapture "air-buffer-no-alias"="" ) %a3( Mod nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = urem i32 %a4, i32 12
+  %i1 = zext %i0 to i64
+  %i2 = getelementptr inbounds i32, %a0, %i1
+  %i3 = load i32, %i2, align 4
+  %i4 = add i32 %a4, i32 1
+  %i5 = urem i32 %i4, i32 12
+  %i6 = zext %i5 to i64
+  %i7 = getelementptr inbounds i32, %a0, %i6
+  %i8 = load i32, %i7, align 4
+  %i9 = add i32 %a4, i32 2
+  %i10 = urem i32 %i9, i32 12
+  %i11 = zext %i10 to i64
+  %i12 = getelementptr inbounds i32, %a0, %i11
+  %i13 = load i32, %i12, align 4
+  %i14 = add i32 %a4, i32 3
+  %i15 = urem i32 %i14, i32 12
+  %i16 = zext %i15 to i64
+  %i17 = getelementptr inbounds i32, %a0, %i16
+  %i18 = load i32, %i17, align 4
+  %i19 = add i32 %a4, i32 5
+  %i20 = urem i32 %i19, i32 12
+  %i21 = zext %i20 to i64
+  %i22 = getelementptr inbounds i32, %a0, %i21
+  %i23 = load i32, %i22, align 4
+  %i24 = add i32 %a4, i32 7
+  %i25 = urem i32 %i24, i32 12
+  %i26 = zext %i25 to i64
+  %i27 = getelementptr inbounds i32, %a0, %i26
+  %i28 = load i32, %i27, align 4
+  %i29 = add i32 %a4, i32 9
+  %i30 = urem i32 %i29, i32 12
+  %i31 = zext %i30 to i64
+  %i32 = getelementptr inbounds i32, %a0, %i31
+  %i33 = load i32, %i32, align 4
+  %i34 = add i32 %a4, i32 11
+  %i35 = urem i32 %i34, i32 12
+  %i36 = zext %i35 to i64
+  %i37 = getelementptr inbounds i32, %a0, %i36
+  %i38 = load i32, %i37, align 4
+  %i39 = getelementptr inbounds i32, %a1, %i1
+  %i40 = load i32, %i39, align 4
+  %i41 = getelementptr inbounds i32, %a1, %i6
+  %i42 = load i32, %i41, align 4
+  %i43 = getelementptr inbounds i32, %a1, %i11
+  %i44 = load i32, %i43, align 4
+  %i45 = getelementptr inbounds i32, %a1, %i16
+  %i46 = load i32, %i45, align 4
+  %i47 = getelementptr inbounds i32, %a1, %i21
+  %i48 = load i32, %i47, align 4
+  %i49 = getelementptr inbounds i32, %a1, %i26
+  %i50 = load i32, %i49, align 4
+  %i51 = getelementptr inbounds i32, %a1, %i31
+  %i52 = load i32, %i51, align 4
+  %i53 = getelementptr inbounds i32, %a1, %i36
+  %i54 = load i32, %i53, align 4
+  %i55 = getelementptr inbounds i32, %a2, %i1
+  %i56 = load i32, %i55, align 4
+  %i57 = add i32 %a4, i32 4
+  %i58 = urem i32 %i57, i32 12
+  %i59 = zext %i58 to i64
+  %i60 = getelementptr inbounds i32, %a2, %i59
+  %i61 = load i32, %i60, align 4
+  %i62 = add i32 %a4, i32 8
+  %i63 = urem i32 %i62, i32 12
+  %i64 = zext %i63 to i64
+  %i65 = getelementptr inbounds i32, %a2, %i64
+  %i66 = load i32, %i65, align 4
+  %i67 = add i32 %a4, i32 10
+  %i68 = urem i32 %i67, i32 12
+  %i69 = zext %i68 to i64
+  %i70 = getelementptr inbounds i32, %a2, %i69
+  %i71 = load i32, %i70, align 4
+  %i72 = mul i32 %a4, i32 40
+  %i73 = zext %i72 to i64
+  %i74 = getelementptr inbounds i32, %a3, %i73
+  %i75 = tail call i32 @f1 [air Math(Math { f: Mul24(Unsigned), precision: Precise, ty: NumTy { elem: I32, lanes: 1 } })](%i3, %i8)
+  store %i75, %i74, align 4
+  %i77 = tail call i32 @f2 [air Math(Math { f: Mad24(Unsigned), precision: Precise, ty: NumTy { elem: I32, lanes: 1 } })](%i3, %i8, %i56)
+  %i78 = getelementptr inbounds i32, %i74, i64 1
+  store %i77, %i78, align 4
+  %i80 = tail call i32 @f3 [air Math(Math { f: Mul24(Signed), precision: Precise, ty: NumTy { elem: I32, lanes: 1 } })](%i40, %i42)
+  %i81 = getelementptr inbounds i32, %i74, i64 2
+  store %i80, %i81, align 4
+  %i83 = tail call i32 @f4 [air Math(Math { f: Mad24(Signed), precision: Precise, ty: NumTy { elem: I32, lanes: 1 } })](%i40, %i42, %i56)
+  %i84 = getelementptr inbounds i32, %i74, i64 3
+  store %i83, %i84, align 4
+  %i86 = insertelement <2 x i32> undef, %i13, i64 0
+  %i87 = insertelement %i86, %i23, i64 1
+  %i88 = insertelement <2 x i32> undef, %i18, i64 0
+  %i89 = insertelement %i88, %i28, i64 1
+  %i90 = tail call <2 x i32> @f5 [air Math(Math { f: Mul24(Unsigned), precision: Precise, ty: NumTy { elem: I32, lanes: 2 } })](%i87, %i89)
+  %i91 = insertelement <2 x i32> undef, %i61, i64 0
+  %i92 = insertelement %i91, %i66, i64 1
+  %i93 = tail call <2 x i32> @f6 [air Math(Math { f: Mad24(Unsigned), precision: Precise, ty: NumTy { elem: I32, lanes: 2 } })](%i87, %i89, %i92)
+  %i94 = extractelement %i90, i64 0
+  %i95 = getelementptr inbounds i32, %i74, i64 4
+  store %i94, %i95, align 4
+  %i97 = extractelement %i90, i64 1
+  %i98 = getelementptr inbounds i32, %i74, i64 5
+  store %i97, %i98, align 4
+  %i100 = extractelement %i93, i64 0
+  %i101 = getelementptr inbounds i32, %i74, i64 6
+  store %i100, %i101, align 4
+  %i103 = extractelement %i93, i64 1
+  %i104 = getelementptr inbounds i32, %i74, i64 7
+  store %i103, %i104, align 4
+  %i106 = insertelement <3 x i32> undef, %i8, i64 0
+  %i107 = insertelement %i106, %i23, i64 1
+  %i108 = insertelement %i107, %i33, i64 2
+  %i109 = insertelement <3 x i32> undef, %i28, i64 0
+  %i110 = insertelement %i109, %i38, i64 1
+  %i111 = insertelement %i110, %i3, i64 2
+  %i112 = tail call <3 x i32> @f7 [air Math(Math { f: Mul24(Unsigned), precision: Precise, ty: NumTy { elem: I32, lanes: 3 } })](%i108, %i111)
+  %i113 = insertelement <3 x i32> undef, %i66, i64 0
+  %i114 = insertelement %i113, %i71, i64 1
+  %i115 = insertelement %i114, %i56, i64 2
+  %i116 = tail call <3 x i32> @f8 [air Math(Math { f: Mad24(Unsigned), precision: Precise, ty: NumTy { elem: I32, lanes: 3 } })](%i108, %i111, %i115)
+  %i117 = extractelement %i112, i64 0
+  %i118 = getelementptr inbounds i32, %i74, i64 8
+  store %i117, %i118, align 4
+  %i120 = extractelement %i112, i64 1
+  %i121 = getelementptr inbounds i32, %i74, i64 9
+  store %i120, %i121, align 4
+  %i123 = extractelement %i112, i64 2
+  %i124 = getelementptr inbounds i32, %i74, i64 10
+  store %i123, %i124, align 4
+  %i126 = extractelement %i116, i64 0
+  %i127 = getelementptr inbounds i32, %i74, i64 11
+  store %i126, %i127, align 4
+  %i129 = extractelement %i116, i64 1
+  %i130 = getelementptr inbounds i32, %i74, i64 12
+  store %i129, %i130, align 4
+  %i132 = extractelement %i116, i64 2
+  %i133 = getelementptr inbounds i32, %i74, i64 13
+  store %i132, %i133, align 4
+  %i135 = insertelement <4 x i32> undef, %i3, i64 0
+  %i136 = insertelement %i135, %i13, i64 1
+  %i137 = insertelement %i136, %i23, i64 2
+  %i138 = insertelement %i137, %i33, i64 3
+  %i139 = insertelement <4 x i32> undef, %i38, i64 0
+  %i140 = insertelement %i139, %i28, i64 1
+  %i141 = insertelement %i140, %i18, i64 2
+  %i142 = insertelement %i141, %i8, i64 3
+  %i143 = tail call <4 x i32> @f9 [air Math(Math { f: Mul24(Unsigned), precision: Precise, ty: NumTy { elem: I32, lanes: 4 } })](%i138, %i142)
+  %i144 = insertelement <4 x i32> undef, %i71, i64 0
+  %i145 = insertelement %i144, %i66, i64 1
+  %i146 = insertelement %i145, %i61, i64 2
+  %i147 = insertelement %i146, %i56, i64 3
+  %i148 = tail call <4 x i32> @f10 [air Math(Math { f: Mad24(Unsigned), precision: Precise, ty: NumTy { elem: I32, lanes: 4 } })](%i138, %i142, %i147)
+  %i149 = extractelement %i143, i64 0
+  %i150 = getelementptr inbounds i32, %i74, i64 14
+  store %i149, %i150, align 4
+  %i152 = extractelement %i143, i64 1
+  %i153 = getelementptr inbounds i32, %i74, i64 15
+  store %i152, %i153, align 4
+  %i155 = extractelement %i143, i64 2
+  %i156 = getelementptr inbounds i32, %i74, i64 16
+  store %i155, %i156, align 4
+  %i158 = extractelement %i143, i64 3
+  %i159 = getelementptr inbounds i32, %i74, i64 17
+  store %i158, %i159, align 4
+  %i161 = extractelement %i148, i64 0
+  %i162 = getelementptr inbounds i32, %i74, i64 18
+  store %i161, %i162, align 4
+  %i164 = extractelement %i148, i64 1
+  %i165 = getelementptr inbounds i32, %i74, i64 19
+  store %i164, %i165, align 4
+  %i167 = extractelement %i148, i64 2
+  %i168 = getelementptr inbounds i32, %i74, i64 20
+  store %i167, %i168, align 4
+  %i170 = extractelement %i148, i64 3
+  %i171 = getelementptr inbounds i32, %i74, i64 21
+  store %i170, %i171, align 4
+  %i173 = insertelement <2 x i32> undef, %i44, i64 0
+  %i174 = insertelement %i173, %i48, i64 1
+  %i175 = insertelement <2 x i32> undef, %i46, i64 0
+  %i176 = insertelement %i175, %i50, i64 1
+  %i177 = tail call <2 x i32> @f11 [air Math(Math { f: Mul24(Signed), precision: Precise, ty: NumTy { elem: I32, lanes: 2 } })](%i174, %i176)
+  %i178 = tail call <2 x i32> @f12 [air Math(Math { f: Mad24(Signed), precision: Precise, ty: NumTy { elem: I32, lanes: 2 } })](%i174, %i176, %i92)
+  %i179 = extractelement %i177, i64 0
+  %i180 = getelementptr inbounds i32, %i74, i64 22
+  store %i179, %i180, align 4
+  %i182 = extractelement %i177, i64 1
+  %i183 = getelementptr inbounds i32, %i74, i64 23
+  store %i182, %i183, align 4
+  %i185 = extractelement %i178, i64 0
+  %i186 = getelementptr inbounds i32, %i74, i64 24
+  store %i185, %i186, align 4
+  %i188 = extractelement %i178, i64 1
+  %i189 = getelementptr inbounds i32, %i74, i64 25
+  store %i188, %i189, align 4
+  %i191 = insertelement <3 x i32> undef, %i42, i64 0
+  %i192 = insertelement %i191, %i48, i64 1
+  %i193 = insertelement %i192, %i52, i64 2
+  %i194 = insertelement <3 x i32> undef, %i50, i64 0
+  %i195 = insertelement %i194, %i54, i64 1
+  %i196 = insertelement %i195, %i40, i64 2
+  %i197 = tail call <3 x i32> @f13 [air Math(Math { f: Mul24(Signed), precision: Precise, ty: NumTy { elem: I32, lanes: 3 } })](%i193, %i196)
+  %i198 = tail call <3 x i32> @f14 [air Math(Math { f: Mad24(Signed), precision: Precise, ty: NumTy { elem: I32, lanes: 3 } })](%i193, %i196, %i115)
+  %i199 = extractelement %i197, i64 0
+  %i200 = getelementptr inbounds i32, %i74, i64 26
+  store %i199, %i200, align 4
+  %i202 = extractelement %i197, i64 1
+  %i203 = getelementptr inbounds i32, %i74, i64 27
+  store %i202, %i203, align 4
+  %i205 = extractelement %i197, i64 2
+  %i206 = getelementptr inbounds i32, %i74, i64 28
+  store %i205, %i206, align 4
+  %i208 = extractelement %i198, i64 0
+  %i209 = getelementptr inbounds i32, %i74, i64 29
+  store %i208, %i209, align 4
+  %i211 = extractelement %i198, i64 1
+  %i212 = getelementptr inbounds i32, %i74, i64 30
+  store %i211, %i212, align 4
+  %i214 = extractelement %i198, i64 2
+  %i215 = getelementptr inbounds i32, %i74, i64 31
+  store %i214, %i215, align 4
+  %i217 = insertelement <4 x i32> undef, %i40, i64 0
+  %i218 = insertelement %i217, %i44, i64 1
+  %i219 = insertelement %i218, %i48, i64 2
+  %i220 = insertelement %i219, %i52, i64 3
+  %i221 = insertelement <4 x i32> undef, %i54, i64 0
+  %i222 = insertelement %i221, %i50, i64 1
+  %i223 = insertelement %i222, %i46, i64 2
+  %i224 = insertelement %i223, %i42, i64 3
+  %i225 = tail call <4 x i32> @f15 [air Math(Math { f: Mul24(Signed), precision: Precise, ty: NumTy { elem: I32, lanes: 4 } })](%i220, %i224)
+  %i226 = tail call <4 x i32> @f16 [air Math(Math { f: Mad24(Signed), precision: Precise, ty: NumTy { elem: I32, lanes: 4 } })](%i220, %i224, %i147)
+  %i227 = extractelement %i225, i64 0
+  %i228 = getelementptr inbounds i32, %i74, i64 32
+  store %i227, %i228, align 4
+  %i230 = extractelement %i225, i64 1
+  %i231 = getelementptr inbounds i32, %i74, i64 33
+  store %i230, %i231, align 4
+  %i233 = extractelement %i225, i64 2
+  %i234 = getelementptr inbounds i32, %i74, i64 34
+  store %i233, %i234, align 4
+  %i236 = extractelement %i225, i64 3
+  %i237 = getelementptr inbounds i32, %i74, i64 35
+  store %i236, %i237, align 4
+  %i239 = extractelement %i226, i64 0
+  %i240 = getelementptr inbounds i32, %i74, i64 36
+  store %i239, %i240, align 4
+  %i242 = extractelement %i226, i64 1
+  %i243 = getelementptr inbounds i32, %i74, i64 37
+  store %i242, %i243, align 4
+  %i245 = extractelement %i226, i64 2
+  %i246 = getelementptr inbounds i32, %i74, i64 38
+  store %i245, %i246, align 4
+  %i248 = extractelement %i226, i64 3
+  %i249 = getelementptr inbounds i32, %i74, i64 39
+  store %i248, %i249, align 4
+  ret void
+}
+
+declare %t5 @f1 "air.mul24.u.i32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t6 @f2 "air.mad24.u.i32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t5 @f3 "air.mul24.s.i32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t6 @f4 "air.mad24.s.i32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t8 @f5 "air.mul24.u.v2i32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t9 @f6 "air.mad24.u.v2i32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t11 @f7 "air.mul24.u.v3i32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t12 @f8 "air.mad24.u.v3i32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t14 @f9 "air.mul24.u.v4i32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t15 @f10 "air.mad24.u.v4i32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t8 @f11 "air.mul24.s.v2i32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t9 @f12 "air.mad24.s.v2i32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t11 @f13 "air.mul24.s.v3i32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t12 @f14 "air.mad24.s.v3i32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t14 @f15 "air.mul24.s.v4i32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t15 @f16 "air.mad24.s.v4i32" memory(NoModRef, NoModRef, NoModRef)
+!md0 = !"SDK Version"
+!md1 = !"wchar_size"
+!md2 = !"frame-pointer"
+!md3 = !"air.max_device_buffers"
+!md4 = !"air.max_constant_buffers"
+!md5 = !"air.max_threadgroup_buffers"
+!md6 = !"air.max_textures"
+!md7 = !"air.max_read_write_textures"
+!md8 = !"air.max_samplers"
+!md9 = !"air.buffer"
+!md10 = !"air.location_index"
+!md11 = !"air.read"
+!md12 = !"air.address_space"
+!md13 = !"air.arg_type_size"
+!md14 = !"air.arg_type_align_size"
+!md15 = !"air.arg_type_name"
+!md16 = !"uint"
+!md17 = !"air.arg_name"
+!md18 = !"ux"
+!md19 = !"int"
+!md20 = !"sx"
+!md21 = !"zs"
+!md22 = !"air.read_write"
+!md23 = !"out"
+!md24 = !"air.thread_position_in_grid"
+!md25 = !"i"
+!md26 = !"air.compile.denorms_disable"
+!md27 = !"air.compile.fast_math_enable"
+!md28 = !"air.compile.framebuffer_fetch_enable"
+!md29 = !"Apple metal version 32023.922 (metalfe-32023.922.4)"
+!md30 = !"Metal"
+!md31 = i32 2
+!md32 = %t17 c19
+!md33 = i32 1
+!md34 = i32 4
+!md35 = i32 7
+!md36 = i32 31
+!md37 = i32 128
+!md38 = i32 8
+!md39 = i32 16
+!md40 = ptr addrspace(0) @f0
+!md41 = i32 0
+!md42 = i32 3
+!md43 = !{!md31, !md0, !md32}
+!md44 = !{!md33, !md1, !md34}
+!md45 = !{!md35, !md2, !md31}
+!md46 = !{!md35, !md3, !md36}
+!md47 = !{!md35, !md4, !md36}
+!md48 = !{!md35, !md5, !md36}
+!md49 = !{!md35, !md6, !md37}
+!md50 = !{!md35, !md7, !md38}
+!md51 = !{!md35, !md8, !md39}
+!md52 = !{}
+!md53 = !{!md41, !md9, !md10, !md41, !md33, !md11, !md12, !md33, !md13, !md34, !md14, !md34, !md15, !md16, !md17, !md18}
+!md54 = !{!md33, !md9, !md10, !md33, !md33, !md11, !md12, !md33, !md13, !md34, !md14, !md34, !md15, !md19, !md17, !md20}
+!md55 = !{!md31, !md9, !md10, !md31, !md33, !md11, !md12, !md33, !md13, !md34, !md14, !md34, !md15, !md16, !md17, !md21}
+!md56 = !{!md42, !md9, !md10, !md42, !md33, !md22, !md12, !md33, !md13, !md34, !md14, !md34, !md15, !md16, !md17, !md23}
+!md57 = !{!md34, !md24, !md15, !md16, !md17, !md25}
+!md58 = !{!md53, !md54, !md55, !md56, !md57}
+!md59 = !{!md40, !md52, !md58}
+!md60 = !{!md26}
+!md61 = !{!md27}
+!md62 = !{!md28}
+!md63 = !{!md29}
+!md64 = !{!md31, !md38, !md41}
+!md65 = !{!md30, !md34, !md41, !md41}
+!"llvm.module.flags" = !{!md43, !md44, !md45, !md46, !md47, !md48, !md49, !md50, !md51}
+!"air.kernel" = !{!md59}
+!"air.compile_options" = !{!md60, !md61, !md62}
+!"llvm.ident" = !{!md63}
+!"air.version" = !{!md64}
+!"air.language_version" = !{!md65}
