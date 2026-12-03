@@ -2865,7 +2865,10 @@ impl RenderCommandEncoder {
     /// which reads the counts and launches the mesh grid. Nothing ends the pass, and the runtime
     /// reads nothing back. It binds the state's functions' fields as a draw of primitives does
     /// ([`draw_primitives`](Self::draw_primitives)), the object and mesh functions' from the
-    /// object and mesh tables (`set_object_*`, `set_mesh_*`).
+    /// object and mesh tables (`set_object_*`, `set_mesh_*`). Each recorded draw is counted by its
+    /// form: [`Metrics::mesh_draws_launched`](crate::Metrics::mesh_draws_launched),
+    /// [`Metrics::mesh_object_grids_whole`](crate::Metrics::mesh_object_grids_whole) or
+    /// [`Metrics::mesh_object_grids_in_pieces`](crate::Metrics::mesh_object_grids_in_pieces).
     ///
     /// Err: [`Refusal::NoPipeline`]; [`Refusal::MeshDraw`] for a state of a vertex function;
     /// [`Refusal::ThreadgroupSize`] for a threadgroup of no threads or past Metal's maximum for its
@@ -2960,10 +2963,22 @@ impl RenderCommandEncoder {
         if let Some((buffer, offset)) = arguments {
             self.arguments_checked(buffer, offset, u64::from(mesh_draw::RECORD))?;
         }
+        // The form a recorded draw takes, counted once it is recorded; an empty grid records
+        // nothing.
+        let form = match (threads.object, call.launch) {
+            _ if call.empty => None,
+            (None, _) => Some(Metric::MeshDrawsLaunched),
+            (Some(_), Launch::Direct(_)) => Some(Metric::MeshObjectGridsWhole),
+            (Some(_), Launch::Pieces { .. }) => Some(Metric::MeshObjectGridsInPieces),
+        };
         // A mesh pipeline has no input assembly: the topology is not recorded
         // (`record_state`), and its class picks the content's one `VkPipeline`.
         let triangles = (vk::PrimitiveTopology::TRIANGLE_LIST, false);
-        self.draw(triangles, Call::Mesh(call, arguments), Some([1, 0]))
+        self.draw(triangles, Call::Mesh(call, arguments), Some([1, 0]))?;
+        if let Some(metric) = form {
+            self.building().count(metric);
+        }
+        Ok(())
     }
 
     /// `setTessellationFactorBuffer:offset:instanceStride:`. `None` unbinds it. A draw of

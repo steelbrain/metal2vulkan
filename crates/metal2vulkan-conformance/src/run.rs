@@ -44,7 +44,9 @@ pub fn selected(names: &[String]) -> Result<Vec<Box<dyn Case>>, String> {
 /// venue's surfaces took, and a case whose whole grids ran an observing kernel's
 /// partial-threadgroups variant prints how many (`Metrics::partial_variant_whole_grids`), and a
 /// case whose dispatches and draws pushed a storage texture's level fields prints how many
-/// (`Metrics::level_field_commands`), and each pass prints its dispatches by the form their kernels
+/// (`Metrics::level_field_commands`), and a case that drew mesh draws prints how many of each form
+/// (`Metrics::mesh_draws_launched`, `Metrics::mesh_object_grids_whole`,
+/// `Metrics::mesh_object_grids_in_pieces`), and each pass prints its dispatches by the form their kernels
 /// reached their buffers in (`Metrics::bound_dispatches`, `Metrics::address_dispatches`): nothing
 /// in a verdict reads any of them.
 pub fn replay_rt_on_under(
@@ -76,6 +78,17 @@ pub fn replay_rt_on_under(
             if whole > 0 {
                 println!(
                     "dispatch forms: {} on {}: {whole} whole grids on the partial-threadgroups variant",
+                    case.name(),
+                    device.venue().device
+                );
+            }
+            let launched = after.mesh_draws_launched - before.mesh_draws_launched;
+            let grids = after.mesh_object_grids_whole - before.mesh_object_grids_whole;
+            let pieces = after.mesh_object_grids_in_pieces - before.mesh_object_grids_in_pieces;
+            if launched + grids + pieces > 0 {
+                println!(
+                    "mesh forms: {} on {}: {launched} launched, {grids} object grids whole, \
+                     {pieces} in pieces",
                     case.name(),
                     device.venue().device
                 );

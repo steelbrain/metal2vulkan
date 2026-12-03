@@ -5265,7 +5265,9 @@ cache is answered compile-required on both.
   Metal draws it: its object grid is the GPU's, and one past the device's task limits runs in pieces
   whose number only the counts decide, which the runtime never reads on the host and no command
   inside the pass can write. An indirect draw of a state without an object function is drawn through
-  the launcher. No guest has met either refusal: no replay stream or live session has used a mesh
+  the launcher. Each recorded draw is counted by its form (`Metrics::mesh_draws_launched`,
+  `Metrics::mesh_object_grids_whole`, `Metrics::mesh_object_grids_in_pieces`). No guest has met
+  either refusal: no replay stream or live session has used a mesh
   state. Each creation compiles its content: the translator gives no key of a mesh descriptor before
   its compile, so neither the device's map of contents nor the cache directory holds one, and a
   guest that makes one state many times compiles it each time. An object or mesh function with a

@@ -377,6 +377,14 @@ mod on_device {
                         }
                     }
                     let arguments = buffers.of(&device, &arguments);
+                    let forms = |metrics: crate::Metrics| {
+                        [
+                            metrics.mesh_draws_launched,
+                            metrics.mesh_object_grids_whole,
+                            metrics.mesh_object_grids_in_pieces,
+                        ]
+                    };
+                    let before = forms(device.counters().metrics());
                     ok(match *draw {
                         Draw::Groups(grid, lo, lm) => encoder.draw_mesh_threadgroups(grid, lo, lm),
                         Draw::Threads(grid, lo, lm) => encoder.draw_mesh_threads(grid, lo, lm),
@@ -386,6 +394,19 @@ mod on_device {
                     });
                     encoder.end_encoding();
                     run(&case, &command_buffer);
+                    // Each recorded draw is counted by its form: the launcher's for a state
+                    // without an object function (an indirect draw is recorded whatever its
+                    // counts), the object grid whole for these small grids; a grid the host
+                    // knows is empty records nothing.
+                    let after = forms(device.counters().metrics());
+                    let counted = [0, 1, 2].map(|at| after[at] - before[at]);
+                    let empty = want.is_empty() && !matches!(draw, Draw::Indirect(..));
+                    let expected = match (object.is_some(), empty) {
+                        (_, true) => [0, 0, 0],
+                        (false, false) => [1, 0, 0],
+                        (true, false) => [0, 1, 0],
+                    };
+                    assert_eq!(counted, expected, "{case} {draw:?}: the mesh forms counted");
                     let [a, b] = colors.map(|color| {
                         let texels = read(&color, 16);
                         (texels.as_chunks::<16>().0.iter())
