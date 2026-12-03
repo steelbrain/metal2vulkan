@@ -30,7 +30,10 @@
 //!   decoration covers every shared resource, not only the ones the coherent accesses reach: a
 //!   stronger guarantee than Metal's default threadgroup coherence, which Metal permits. A
 //!   coherent access through a device address has no variable to decorate, so it needs the Vulkan
-//!   model on every profile.
+//!   model on every profile: through a wide pointer it selects the model itself, and a function
+//!   whose coherent accesses took the `GLSL450` form and that reaches a slot at its device address
+//!   selects it once the slots are placed ([`finish_coherent_slots`]); a device without
+//!   `vulkanMemoryModel` and its device scope refuses both, naming the feature.
 //! - **Accesses under the Vulkan model** ([`coherence`]). The model orders only `NonPrivatePointer`
 //!   accesses between invocations, so every ordinary word access of shared memory (buffer views,
 //!   device addresses, the threadgroup arena) carries it, keeping the ordering barriers give it
@@ -49,7 +52,7 @@
 //!   device-address, and storage-image access carries `MakePointer*`/`MakeTexel*` at `Device`
 //!   scope ([`coherence`]). A body that reaches memory through a device address (a slot lowered
 //!   to its device address, or a wide pointer), which no decoration covers, selects the Vulkan
-//!   model once the slots are placed ([`finish_interlock`]); a device without
+//!   model once the slots are placed ([`finish_coherent_slots`]); a device without
 //!   `vulkanMemoryModel` and its device scope refuses it, naming the feature.
 //! - **Requirements** ([`finish`], [`check`]). The Vulkan model needs `vulkanMemoryModel`; under
 //!   it, every `Device`-scope operation (a device fence, a device atomic, and the two relaxed
@@ -225,12 +228,18 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     check(&cx.families.memory_model, cx.profile)
 }
 
-/// Complete an interlocked body's model once its slots are placed (`slots`): a body that reaches
-/// memory through a device address (a slot lowered to its device address) selects the Vulkan
-/// model, whose per-access operands make those accesses coherent; `GLSL450` has no decoration for
-/// them.
-pub fn finish_interlock(cx: &mut SelectCx<'_>, slots: &[Option<SlotChoice>]) -> Result<(), Error> {
-    if !interlocked(&cx.families) || cx.families.memory_model.model == BarrierModel::Vulkan {
+/// Complete the model of an interlocked body, or of a function whose coherent accesses took the
+/// `GLSL450` form, once its slots are placed (`slots`): one that reaches memory through a device
+/// address (a slot lowered to its device address) selects the Vulkan model, whose per-access
+/// operands make those accesses coherent; `GLSL450` has no decoration for them. A device without
+/// `vulkanMemoryModel` and its device scope refuses it ([`check`]).
+pub fn finish_coherent_slots(
+    cx: &mut SelectCx<'_>,
+    slots: &[Option<SlotChoice>],
+) -> Result<(), Error> {
+    let model = &cx.families.memory_model;
+    let coherent = interlocked(&cx.families) || model.coherent_resources;
+    if !coherent || model.model == BarrierModel::Vulkan {
         return Ok(());
     }
     let addressed = slots.iter().flatten().any(|s| s.form == BufferForm::Psb);

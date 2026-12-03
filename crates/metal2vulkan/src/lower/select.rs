@@ -1579,7 +1579,7 @@ fn finish(
     // plan then reads from its record; so do a kernel's under its input.
     mesh::plan_partial_groups(&mut cx)?;
     let slots = access::finish_slots(&mut cx, m)?;
-    sync::memory_model::finish_interlock(&mut cx, &slots)?;
+    sync::memory_model::finish_coherent_slots(&mut cx, &slots)?;
     charge_facts(&cx, fact_bytes, m)?;
     let descriptors = cx.descriptors;
     if let Some((limit, required, available)) = descriptors.exceeded(&p.fields().limits) {
