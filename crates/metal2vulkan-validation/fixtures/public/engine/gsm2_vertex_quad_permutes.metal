@@ -1,8 +1,8 @@
 // Owned fixture (written for this repository): quad broadcasts and
-// quad shuffle-xors by a constant lane or mask in vertex functions, which the translation emits as
-// Vulkan's quad instructions where the stage takes them and as shuffles elsewhere (MoltenVK's
-// vertex stage). Rasterization-disabled points; vertex v reads in[v], a float whose bits differ
-// from every other vertex's.
+// quad shuffle-xors by a constant lane or mask in vertex functions, which the translation lowers to
+// a subgroup shuffle through the ballot of the live lanes on every device, never to Vulkan's quad
+// instructions: a vertex quad may lack a lane past the draw's vertex count. Rasterization-disabled
+// points; vertex v reads in[v], a float whose bits differ from every other vertex's.
 // - quad_permutes_in_a_vertex_function writes out[12v .. 12v + 11]: the broadcasts of each quad
 //   lane 0 to 3 and the shuffle-xors by masks 1, 2 and 3 of in[v]; a float2's broadcast of lane 3;
 //   a half's shuffle-xor by 2; an int's broadcast of lane 1; a short's shuffle-xor by 3; a uchar's
