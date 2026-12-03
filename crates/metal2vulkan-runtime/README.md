@@ -870,10 +870,13 @@ match ("Importing memory from a host pointer shares ownership of the memory betw
 Vulkan implementation", section 11.2.6). So the image's one move home goes between a copy of the
 bytes bound under it into a Private block of the runtime's and a copy of them back, inside the
 make: the make has the upload that holds them go at once, in the submit thread's next submission,
-and returns once that submission completed. That submission is the runtime's own where no queue's
-group goes at that turn; otherwise it is a group's, the upload ahead of the group's command buffers
-(of its first part, where the group goes member by member), so the make waits for those command
-buffers too. The upload records a barrier from every earlier
+and returns once that upload completed. That submission is the runtime's own where no queue's group
+goes at that turn; otherwise it is a group's, the upload in a batch of its own ahead of the group's
+command buffers (of its first part, where the group goes member by member), in the same
+`vkQueueSubmit2`, which signals a progress value of its own, so the make waits for none of those
+command buffers. Where an upload that goes with it uses memory another API shares (an exported
+block or a surface), the make waits for the group's first part, whose release ends it. The upload
+records a barrier from every earlier
 command's writes (earlier submissions on the runtime's one queue among them) to the save, the save,
 the move in a barrier that waits for the save's reads, the write-back, and a barrier from it to
 every later command and the host. Nothing of the consumer's runs between the save and the
@@ -901,12 +904,13 @@ The caller's fence. `Buffer::new_texture_fenced` and `Buffer::new_texture_in_pla
 texture as `new_texture` and `new_texture_in_place` do, and take a `RestoreFence`, two calls of the
 caller's that the runtime makes on this make alone, the one that restores, on the make's thread. In
 order: the make waits for the GPU work already submitted, calls `before`, adds the image's move home
-to the upload, flushes it, waits for the submission that carries it, and calls `after`. Between
-`before` and `after` the runtime saves, moves and writes back the block's bytes, so a host write to
-them in that span is lost, and a host read of them then may see them undefined. The span holds that
-whole submission, a group's command buffers too where one carries the upload. A caller that can have
-such a writer fences it there; a caller without one passes nothing, through the calls without a
-fence. Vulkan documents no form that keeps the bytes without the write-back: an acquire keeps a
+to the upload, flushes it, waits for the batch that carries it, and calls `after`. Between `before`
+and `after` the runtime saves, moves and writes back the block's bytes, so a host write to them in
+that span is lost, and a host read of them then may see them undefined. The span holds the upload's
+batch and the GPU work submitted ahead of it since the make's first wait. It holds no command buffer
+of a group that goes in the same submission, except where an upload in that batch uses memory
+another API shares. A caller that can have such a writer fences it there; a caller without one
+passes nothing, through the calls without a fence. Vulkan documents no form that keeps the bytes without the write-back: an acquire keeps a
 resource's bytes only after a release by their other owner (section 12.10.1, "Release exclusive
 ownership from the source instance or API", and section 7.7.6, the release and acquire of an
 ownership transfer), and the other owner of host memory is the host itself, whose accesses Vulkan
@@ -977,9 +981,12 @@ opaque handle, `VK_QUEUE_FAMILY_FOREIGN_EXT` for a dma-buf), one buffer barrier 
 `Metrics::external_releases`, in a command buffer of the runtime's own at the head of the
 runtime's submission that carries the next commit, ahead of every command buffer committed after
 the make. The make submits nothing and waits for nothing. Before the other API's first access,
-the consumer calls `Block::wait_until_ready()` on its own thread: it returns once that submission
-has completed, and has it go at once where it is not yet made, so it returns with no command
-buffer committed. It counts in `Metrics::surface_waits` as a surface's wait does (Exported
+the consumer calls `Block::wait_until_ready()` on its own thread: it has that submission go at once
+where it is not yet made, so it returns with no command buffer committed, and returns once the
+making has completed. Where the submission went before the call, that is once the submission has;
+where the call sends it, once the batch at its head that carries the making and the uploads has,
+ahead of the command buffers of a group that goes in it, which the call waits for only where an
+upload in that batch uses memory another API shares. It counts in `Metrics::surface_waits` as a surface's wait does (Exported
 surfaces). A block that is not exported is `Refusal::NotExported`.
 
 **Each submission hands it over.** From its making the other API owns the block between the
@@ -1117,9 +1124,9 @@ command buffer of the runtime's own at the head of the runtime's submission that
 commit, ahead of every command buffer committed after the make and of any acquire. That move may
 discard what the memory holds, so the other API accesses the surface's memory only once the
 making has completed: before the other API's first access, the consumer calls
-`Surface::wait_until_ready()` on its own thread, which returns once the making's submission has
-completed and has that submission go at once where it is not yet made. The runtime's own commands
-need no wait. Each call that waits, in either form, is counted in `Metrics::surface_waits`, with
+`Surface::wait_until_ready()` on its own thread, which has the making's submission go at once where
+it is not yet made and returns once the making has completed, as `Block::wait_until_ready()` does
+(above). The runtime's own commands need no wait. Each call that waits, in either form, is counted in `Metrics::surface_waits`, with
 its time in `surface_wait_nanos`, the longest in `surface_wait_max_nanos`, and in
 `surface_wait_submissions` the runtime's submissions it waited for: those not yet complete as it
 began, the one that carries the making among them unless it completed first (a submission made
@@ -1501,8 +1508,9 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   nothing: the save and the write-back of the bytes bound under its image around its move out of
   the undefined layout, the layout Vulkan makes such an image start in
   (`VUID-vkBindImageMemory-memory-02989`, `VUID-VkImageCreateInfo-pNext-01443`) and lets that move
-  discard the bytes. The make runs the pair in the submit thread's next submission, its own or a
-  group's, and returns once it completed (Imported blocks), so a host write before the make, or after it returns, holds. A
+  discard the bytes. The make runs the pair in the submit thread's next submission, its own or, in a
+  batch of its own ahead of the group's command buffers, a group's, and returns once that batch
+  completed (Imported blocks), so a host write before the make, or after it returns, holds. A
   host write to those bytes from another thread while the make runs may be lost, and a host read
   of them then may see them undefined, where Metal's make touches no bytes; the make waits for the
   GPU work already submitted, as well as for its own. A caller that can have such a writer gives
@@ -1519,10 +1527,12 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   M3 Max (KosmicKrisp 26.3.1, job m3-max-82721), 603 and 877 on the Radeon 780M (RADV PHOENIX,
   Mesa 26.2.6, job m3-max-82720) and 3267 and 3504 on the Iris Xe (ANV, Mesa 26.2.6, job
   m3-max-82734); for 16 by 4 RGBA8Unorm texels 328 and 396, 120 and 169, and 507 and 934. The
-  span holds the whole submission that carries the restore, so another thread's command buffers
-  in it lengthen it. In place, every read of the texture is a read of a linear image, as of
-  any texture over a Shared buffer in place, where the copy's image is optimal. The device type
-  chooses because of what a frame costs each way. Measured with a 1920 by 1080 RGBA8Unorm texture
+  span holds the batch that carries the restore and the GPU work submitted ahead of it since the
+  make's first wait, so another thread's command buffers submitted in that time lengthen it. A
+  group's command buffers that go in the same submission, behind the restore's batch, do not,
+  except where an upload in that batch uses memory another API shares. In place, every read of the
+  texture is a read of a linear image, as of any texture over a Shared buffer in place, where the
+  copy's image is optimal. The device type chooses because of what a frame costs each way. Measured with a 1920 by 1080 RGBA8Unorm texture
   over host memory that the CPU writes whole each frame and a 1080p pass of 1 or 4 draws that read
   its every texel, the per-use copy against in place, in microseconds a frame (median of six
   alternating runs of 300 frames each):

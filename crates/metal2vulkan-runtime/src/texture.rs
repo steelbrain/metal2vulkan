@@ -2278,9 +2278,10 @@ impl Device {
             inner: Arc::new(inner),
             device: self.clone(),
         };
-        // In place over host memory's import, its move home, between the save of the bytes under
-        // it and their write-back, runs in the submit thread's next submission, the runtime's own
-        // or a group's, which the make waits for: Metal's make touches no bytes, and a CPU write to
+        // In place over host memory's import, its move home, between the save of the bytes under it
+        // and their write-back, runs in the submit thread's next submission, the runtime's own or,
+        // in a batch of its own ahead of the group's command buffers, a group's, and the make waits
+        // for that batch alone (`crate::submit`): Metal's make touches no bytes, and a CPU write to
         // them once the make returns is the program's, which no later submission, from any queue,
         // may revert. The submit thread makes that submission, so the make is refused in a
         // scheduled handler, which runs there.
@@ -6845,16 +6846,20 @@ impl TextureObject for Arc<TextureInner> {
 ///
 /// [`Buffer::new_texture_fenced`] and [`Buffer::new_texture_in_place_fenced`] take one. On a make
 /// that restores, on the make's thread and in this order, the make waits for the GPU work already
-/// submitted, calls [`before`](Self::before), adds the image's move home, between the save and
-/// the write-back, to the upload of the next commit, has that upload go at once in the submit
-/// thread's next submission (its own, or a group's, ahead of the group's command buffers), waits
-/// for that submission, and calls [`after`](Self::after). Every save, move and write-back of the
-/// make lies between the two calls, so a caller that fences its host writers there loses no
-/// write to those bytes; a caller with no such writer gives no fence. A make that restores
-/// nothing (any other buffer, a discrete or virtual device, the counted copy, a texture buffer)
-/// calls neither, and so does a refusal ahead of the restore
-/// ([`Refusal::InScheduledHandler`], the descriptor's, [`Refusal::TextureNotInPlace`]). The make
-/// is the same with a fence or without one.
+/// submitted, calls [`before`](Self::before), adds the image's move home, between the save and the
+/// write-back, to the upload of the next commit, has that upload go at once in the submit thread's
+/// next submission (its own, or a group's, in a batch of its own ahead of the group's command
+/// buffers, with a signal of its own), waits for that upload's batch, and calls
+/// [`after`](Self::after). The span between the two calls holds the save, the move and the
+/// write-back, the uploads of other threads that go with them, and the GPU work submitted ahead of
+/// them since the make's first wait, but none of a group's command buffers that go in the same
+/// submission behind them, unless an upload in that batch uses memory another API shares. Every
+/// save, move and write-back of the make lies between the two calls, so a caller that fences its
+/// host writers there loses no write to those bytes; a caller with no such writer gives no fence. A
+/// make that restores nothing (any other buffer, a discrete or virtual device, the counted copy, a
+/// texture buffer) calls neither, and so does a refusal ahead of the restore
+/// ([`Refusal::InScheduledHandler`], the descriptor's, [`Refusal::TextureNotInPlace`]). The make is
+/// the same with a fence or without one.
 pub trait RestoreFence {
     /// Opens the span: the runtime records the save only after this returns `Ok`. `Err(reason)`
     /// refuses the make ([`Refusal::RestoreFenceRefused`] with `reason`): nothing is saved, moved
@@ -6910,20 +6915,20 @@ impl Buffer {
     /// Over a buffer in host memory's import ([`Device::import_host_memory`]), the image is so on
     /// an integrated or CPU device ([`Device::has_unified_memory`]) where the device's external
     /// image query takes a linear image made for host memory's handle (importable, compatible and
-    /// not dedicated-only): made undefined, as Vulkan requires of an image for imported memory,
-    /// and moved home once, inside the make, between a copy of the bytes under it into a block of
-    /// the runtime's and a copy of them back, since Vulkan lets a move out of the undefined layout
+    /// not dedicated-only): made undefined, as Vulkan requires of an image for imported memory, and
+    /// moved home once, inside the make, between a copy of the bytes under it into a block of the
+    /// runtime's and a copy of them back, since Vulkan lets a move out of the undefined layout
     /// discard them. The make has them go at once, in the submit thread's next submission (the
-    /// runtime's own, or a group's, ahead of its command buffers), after the GPU work already
-    /// submitted, and returns once it completed: one pair of copies in the texture's life,
-    /// counted in
+    /// runtime's own, or a group's, in a batch of their own ahead of its command buffers), after
+    /// the GPU work already submitted, and returns once that batch completed: one pair of copies in
+    /// the texture's life, counted in
     /// [`Metrics::over_copies_host_memory_restore`](crate::Metrics::over_copies_host_memory_restore)
     /// ([`OverCause::HostMemoryRestore`]), and none at its uses. A host write to those bytes from
     /// another thread while the make runs may be lost, and a host read of them then may see them
     /// undefined; one before the make or after it returns holds. A caller that can have such a
     /// writer makes the texture with [`Buffer::new_texture_fenced`], and the runtime calls the
-    /// caller's [`RestoreFence`] around that span. Metal copies nothing here. A
-    /// texture in place over either import counts in
+    /// caller's [`RestoreFence`] around that span. Metal copies nothing here. A texture in place
+    /// over either import counts in
     /// [`Metrics::textures_in_place_over_imports`](crate::Metrics::textures_in_place_over_imports).
     ///
     /// Where the device's linear image does not take the texture (another pitch, an offset off

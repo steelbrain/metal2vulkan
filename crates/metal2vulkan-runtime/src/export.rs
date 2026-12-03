@@ -309,9 +309,12 @@ impl Block {
     /// The block is the runtime's until its making: the release of its buffer to the other API's
     /// queue family, which [`Device::new_exported_block`] records for the runtime's first
     /// submission after the make and does not wait for. The other API's first access of the
-    /// block comes after that submission. The call returns once it has completed, and has it go
-    /// at once where it is not yet made, so it returns with no command buffer committed. The
-    /// runtime's own commands need no such wait: the making goes ahead of every command buffer
+    /// block comes after the making. The call has that submission go at once where it is not yet
+    /// made, so it returns with no command buffer committed, and returns once the making has
+    /// completed: once that submission has, where it went before the call; else once the batch
+    /// at its head that carries the making and the uploads has, ahead of the command buffers of
+    /// a group that goes in it, which the call waits for only where an upload in that batch uses
+    /// memory another API shares. The runtime's own commands need no such wait: the making goes ahead of every command buffer
     /// committed after the make. Each call counts in
     /// [`Metrics::surface_waits`](crate::Metrics::surface_waits), with its time and the
     /// submissions it waited for.

@@ -29,7 +29,11 @@
 //! one its waiters take as submitted. One that waits on a semaphore leads a new
 //! group, the one held going first. A group is one submission with one signal of the progress
 //! semaphore, or member by member one a member, which the completion thread follows in commit
-//! order; its queue counts it one submission in flight. A command buffer that takes no
+//! order; its queue counts it one submission in flight. Uploads the host waits for that go with a
+//! group ([`Work::flush`]) end a batch of their own ahead of the group's, in the same
+//! `vkQueueSubmit2`, with a signal of their own, the value below the group's, so that wait waits
+//! for none of the group's command buffers; where they use memory another API shares, the first
+//! part's release, after its command buffers, ends their wait. A command buffer that takes no
 //! submission of its own (one with nothing for the GPU that no copy-in waits for, or one ended
 //! with an error) and finds a
 //! group held joins it, and the group goes at once: what it retires behind is then submitted, so
@@ -244,7 +248,9 @@ pub(crate) struct WorkState {
     /// and that submission's progress value ([`Work::settled`]). At most the command buffers
     /// the queues hold at once.
     carried: VecDeque<(u64, u64)>,
-    /// The progress value of the last submission that took an upload, 0 before the first.
+    /// The progress value at which the uploads the last submission to take any took complete:
+    /// that submission's, or the one their own batch signals where the host waits for them
+    /// ([`WorkState::close`]); 0 before the first.
     uploaded: u64,
     /// The upload recording: zero fills, copies and new textures' moves to a home layout, the
     /// calls made since the last commit, or before it where none has been made since
@@ -253,8 +259,12 @@ pub(crate) struct WorkState {
     /// Uploads a later call or a flush ended the recording of, oldest first, not yet submitted.
     sealed: VecDeque<Upload>,
     /// How many of `sealed`, from the oldest, the next submission takes whatever its command
-    /// buffers, alone where no group goes ([`Work::flush`]); 0 for none.
+    /// buffers, alone where no group goes ([`flush`](WorkState::flush)); 0 for none.
     flush: usize,
+    /// Whether the host waits for the uploads `flush` sends ([`Work::flush`]): where a group goes,
+    /// they then end a batch of their own ahead of the group's, which signals a progress value of
+    /// its own ([`close`](WorkState::close)).
+    awaited: bool,
     /// The staging region, from the first copy on.
     region: Option<Region>,
     /// The Managed buffers' ranges named since the last commit.
@@ -802,6 +812,7 @@ impl Work {
                 upload: None,
                 sealed: VecDeque::new(),
                 flush: 0,
+                awaited: false,
                 region: None,
                 changes: Changes::default(),
                 dirty: false,
@@ -1075,7 +1086,7 @@ impl Work {
             if !state.full(staging, released) {
                 return Ok(state);
             }
-            let value = state.flush();
+            let value = state.flush_awaited();
             drop(state);
             self.wake();
             core.counters.count(Metric::UploadWaits);
@@ -1285,7 +1296,7 @@ impl Work {
             };
             let value = match oldest {
                 Oldest::Submitted(value) => value,
-                Oldest::Pending => state.flush(),
+                Oldest::Pending => state.flush_awaited(),
                 // Another call finishes writing or reading its span: its release wakes this one.
                 Oldest::Busy => {
                     if state.lost() {
@@ -1550,11 +1561,15 @@ impl Work {
         })
     }
 
-    /// Has every upload not yet submitted go at once, alone where no group goes: the progress
-    /// value at which everything recorded into uploads so far has completed and is visible to the
-    /// host, for [`Done::wait`](crate::complete::Done::wait).
+    /// Has every upload not yet submitted go at once, in the submit thread's next submission:
+    /// alone where no group goes, else in a batch of their own ahead of the group's, which
+    /// signals a progress value of its own ([`WorkState::close`]). The progress value at which
+    /// everything recorded into uploads so far has completed and is visible to the host, for
+    /// [`Done::wait`](crate::complete::Done::wait): a wait for it waits for no command buffer of
+    /// a group that goes in that submission, except where those uploads use memory another API
+    /// shares, which is that API's again only at the release that ends the group's first part.
     pub(crate) fn flush(&self) -> u64 {
-        let value = self.lock().flush();
+        let value = self.lock().flush_awaited();
         self.wake();
         value
     }
@@ -1632,7 +1647,7 @@ impl Work {
         // A submission takes the upload under this lock, setting the point as it does.
         match point.load(Ordering::Relaxed) {
             0 => {
-                let value = state.flush();
+                let value = state.flush_awaited();
                 drop(state);
                 self.wake();
                 value
@@ -1737,9 +1752,9 @@ impl WorkState {
         self.next_seq
     }
 
-    /// Has every upload not yet submitted go at once, alone where no group goes: the progress
-    /// value at which everything recorded into uploads so far has completed. The upload
-    /// recording ends here; a later call begins the next. The caller wakes the thread.
+    /// Has every upload not yet submitted go at once, alone where no group goes, else with the
+    /// group's command buffers, which no host waits for. The upload recording ends here; a later
+    /// call begins the next. The caller wakes the thread.
     fn flush(&mut self) -> u64 {
         self.sealed.extend(self.upload.take());
         if self.sealed.is_empty() {
@@ -1750,6 +1765,17 @@ impl WorkState {
         self.dirty = true;
         // The next submission takes them.
         self.progress + 1
+    }
+
+    /// [`flush`](Self::flush), for a caller that waits for the uploads on the host: where a group
+    /// goes, they end a batch of their own ahead of the group's ([`Work::flush`]). The progress
+    /// value at which everything recorded into uploads so far has completed. The caller wakes
+    /// the thread.
+    fn flush_awaited(&mut self) -> u64 {
+        let value = self.flush();
+        // Nothing to send is nothing to wait for.
+        self.awaited |= self.flush > 0;
+        value
     }
 
     /// The upload a call made now records into: the one of the next commit, numbered as that
@@ -1817,6 +1843,7 @@ impl WorkState {
             .count();
         let count = within.max(self.flush).min(self.sealed.len());
         self.flush = 0;
+        self.awaited = false;
         let mut taken: Vec<Upload> = self.sealed.drain(..count).collect();
         if self.sealed.is_empty() {
             taken.extend(self.upload.take_if(|upload| upload.number <= through));
@@ -1861,6 +1888,7 @@ impl WorkState {
         let mut dropped: Vec<Upload> = self.sealed.drain(..).collect();
         dropped.extend(self.upload.take());
         self.flush = 0;
+        self.awaited = false;
         if let Some(region) = &mut self.region {
             for upload in &dropped {
                 for &number in &upload.spans {
@@ -2330,13 +2358,14 @@ impl WorkState {
 
     /// The FIFO at `index`'s group, given the next progress value and the uploads of the commits
     /// up to its last command buffer's ([`take_uploads`](Self::take_uploads)): the submission it
-    /// makes.
+    /// makes, with the progress value its uploads signal ahead of the group where the host waits
+    /// for a flush of them ([`Work::flush`]).
     fn close(
         &mut self,
         index: usize,
         core: &Core,
         released: &AtomicU64,
-    ) -> Option<(u64, Vec<Upload>, Batch)> {
+    ) -> Option<(u64, Option<u64>, Vec<Upload>, Batch)> {
         let fifo = &mut self.fifos[index];
         let mut batch = fifo.group.take()?;
         // The bound again, with the expected run as it now stands: a completion since a join may
@@ -2398,14 +2427,23 @@ impl WorkState {
         // One progress value, or, where it goes member by member, one for each part, the last
         // part's the highest (`submit`): each command buffer retires at its own part's, so one
         // ahead of a long one is seen complete at its own end. The queue counts it one submission
-        // in flight, at its last value.
+        // in flight, at its last value. Where the host waits for a flush of the uploads not yet
+        // submitted, they take the value below the group's first, which the flush gave: they
+        // signal it at their own end, in a batch ahead of the group's in the same
+        // `vkQueueSubmit2` (`submit`), so that wait waits for none of the group's command
+        // buffers.
         let parts = match batch.apart {
             true => batch.starts.len() as u64 + 1,
             false => 1,
         };
-        self.progress += parts;
+        let alone = self.awaited;
+        self.progress += parts + u64::from(alone);
         let value = self.progress;
         let first = value + 1 - parts;
+        let uploaded = match alone {
+            true => first - 1,
+            false => value,
+        };
         fifo.in_flight.push_back((value, batch.run));
         if batch.partial {
             if let Some(Entry {
@@ -2428,8 +2466,8 @@ impl WorkState {
             .extend((batch.finished.iter()).map(|(_, pending, _)| (pending.seq, pending.value)));
         (self.carried)
             .extend((batch.finished.iter()).map(|(_, pending, _)| (pending.seq, pending.value)));
-        let uploads = self.take_uploads(core, released, value, through);
-        Some((value, uploads, batch))
+        let uploads = self.take_uploads(core, released, uploaded, through);
+        Some((value, alone.then_some(uploaded), uploads, batch))
     }
 
     /// The first FIFO whose group goes at the end of a pass ([`Fifo::goes`]).
@@ -2753,14 +2791,14 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
             }
             None => index,
         };
-        let Some((value, uploads, batch)) = state.close(index, core, &work.released) else {
+        let Some((value, alone, uploads, batch)) = state.close(index, core, &work.released) else {
             continue;
         };
         drop(state);
         // Scheduled handlers run here, with no lock held, before the submission they are in.
         scheduled(&mut joined);
         core.done.end_all(core, std::mem::take(&mut ended));
-        submit(core, value, uploads, batch);
+        submit(core, value, alone, uploads, batch);
         sent = true;
         state = work.lock();
     }
@@ -2770,7 +2808,7 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
         if !uploads.is_empty() {
             state.progress = value;
             drop(state);
-            submit(core, value, uploads, Batch::empty());
+            submit(core, value, None, uploads, Batch::empty());
             state = work.lock();
         }
     }
@@ -2936,8 +2974,14 @@ pub(crate) fn parts<P>(
             .semaphore(progress)
             .value(*at)
             .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS);
+        // A batch signals a timeline semaphore once (Vulkan 1.4, section 7.2): where the
+        // uploads' own value ends the part, nothing follows them, and the part's value takes its
+        // place, above it.
         if let Some(last) = part.last_mut() {
-            last.signals.push(signal);
+            match (last.signals.iter_mut()).find(|own| own.semaphore == progress) {
+                Some(own) => *own = signal,
+                None => last.signals.push(signal),
+            }
         }
     }
     parts
@@ -2979,9 +3023,12 @@ fn scheduled(joined: &mut Vec<Joined>) {
 
 /// Submits a group: its uploads first, oldest first, then each segment in order, the last
 /// signalling the progress `value`, and where it goes member by member each part before it its
-/// own lower value. Whatever was passed to `vkQueueSubmit2` goes to the completion thread as in
-/// flight; a failed submission is taken as a loss.
-fn submit(core: &Core, value: u64, mut uploads: Vec<Upload>, batch: Batch) {
+/// own lower value. Where the host waits for a flush of the uploads, they end their own batch
+/// signalling `alone`, the value the flush gave, ahead of the group's batch in the same
+/// `vkQueueSubmit2` (`WorkState::close`), unless they use memory another API shares. Whatever was
+/// passed to `vkQueueSubmit2` goes to the completion thread as in flight; a failed submission is
+/// taken as a loss.
+fn submit(core: &Core, value: u64, alone: Option<u64>, mut uploads: Vec<Upload>, batch: Batch) {
     let Batch {
         mut segments,
         mut finished,
@@ -3100,6 +3147,9 @@ fn submit(core: &Core, value: u64, mut uploads: Vec<Upload>, batch: Batch) {
         })
         .cloned()
         .collect();
+    // Whether the uploads use memory another API shares, which is that API's again only at the
+    // first part's release, after the part's command buffers.
+    let mut shares = !read.is_empty();
     for item in read {
         item.keep(&mut handed[0]);
     }
@@ -3112,6 +3162,7 @@ fn submit(core: &Core, value: u64, mut uploads: Vec<Upload>, batch: Batch) {
                 }
                 _ => continue,
             };
+            shares = true;
             if handed.is_empty() {
                 handed.push(Vec::new());
             }
@@ -3137,6 +3188,32 @@ fn submit(core: &Core, value: u64, mut uploads: Vec<Upload>, batch: Batch) {
             ..Staged::default()
         }),
     );
+    // Uploads the host waits for signal their own value at their end, which ends their batch
+    // (`infos`): a part of no command where none recorded anything. Uploads that use memory
+    // another API shares signal none: the wait is for the first part's value, above theirs, past
+    // its release, so the memory is the other API's again once it returns, as at a submission of
+    // theirs alone.
+    let mut ahead = uploads.len();
+    if let Some(at) = alone.filter(|_| !shares) {
+        let signal = vk::SemaphoreSubmitInfo::default()
+            .semaphore(core.done.progress)
+            .value(at)
+            .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS);
+        match ahead.checked_sub(1).and_then(|last| segments.get_mut(last)) {
+            Some(last) => last.signals.push(signal),
+            None => {
+                let signals = vec![signal];
+                segments.insert(
+                    0,
+                    Staged {
+                        signals,
+                        ..Staged::default()
+                    },
+                );
+                ahead = 1;
+            }
+        }
+    }
     let leads = match apart {
         true => &starts[..],
         false => &[][..],
@@ -3144,7 +3221,7 @@ fn submit(core: &Core, value: u64, mut uploads: Vec<Upload>, batch: Batch) {
     let mut hands = Vec::new();
     let mut parts = self::parts(
         segments,
-        uploads.len(),
+        ahead,
         leads,
         (core.done.progress, value),
         &handed,

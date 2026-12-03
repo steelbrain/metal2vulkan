@@ -3,7 +3,9 @@
 //! at its head and releases them at its end, the release taking that part's last signals, its
 //! progress value among them, so it adds no submit info; a part that uses none takes neither,
 //! and a group sent as one part acquires once ahead of everything and releases once after
-//! everything.
+//! everything. Uploads that signal a progress value of their own end a batch of their own, and
+//! where nothing follows them in their part, the part's value takes the place of theirs, since a
+//! batch signals the progress semaphore once.
 
 use crate::submit::{infos, parts, Staged};
 use ash::vk::{self, Handle};
@@ -173,4 +175,36 @@ fn a_group_sent_as_one_part_hands_its_planes_over_once() {
         ]
     );
     assert!(asked.is_empty());
+}
+
+/// Uploads the host waits for signal the progress value below the group's at their end
+/// (`WorkState::close`): a batch of their own ahead of the group's segments, or, where nothing
+/// follows them in their part, one signal of the part's value in place of theirs.
+#[test]
+fn uploads_with_a_value_of_their_own_end_a_batch_that_signals_it_once() {
+    let uploads = |follow: bool| {
+        let mut segments = vec![staged(90, &[PROGRESS])];
+        if follow {
+            segments.push(staged(1, &[]));
+        }
+        segments
+    };
+    let (parts, _) = shape(uploads(true), 1, &[], &[]);
+    assert_eq!(
+        parts,
+        [(
+            10,
+            vec![
+                (vec![90], vec![(PROGRESS, 1)]),
+                (vec![1], vec![(PROGRESS, 10)])
+            ]
+        )],
+        "the uploads end a batch that signals their own value, ahead of the group's"
+    );
+    let (parts, _) = shape(uploads(false), 1, &[], &[]);
+    assert_eq!(
+        parts,
+        [(10, vec![(vec![90], vec![(PROGRESS, 10)])])],
+        "a batch signals the progress semaphore once: the part's value in place of the uploads'"
+    );
 }
