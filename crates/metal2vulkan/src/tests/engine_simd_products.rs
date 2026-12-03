@@ -9,7 +9,10 @@
 //! exclusive product of a simdgroup's first active lane is 1 (Metal's, measured); rotate up by `d`
 //! reads lane `(l - d) mod 32`. The products run over full simdgroups, a partial one (40
 //! threads), and the non-contiguous active lanes of divergent control flow; rotate up over full
-//! simdgroups, as its cases do. The committed cases' Metal rows were qualified on the M3 Max and
+//! simdgroups, as its cases do. Each tier runs at the threadgroup sizes its variant is dispatched
+//! at: the `Direct` and `Cluster32` variants require a local size that is a multiple of the
+//! subgroup size (`subgroup::requirement`), and a threadgroup of any other size runs the kernel's
+//! emulated variant, so the partial simdgroup runs on the `Emulated` tier. The committed cases' Metal rows were qualified on the M3 Max and
 //! the M4. No GPU is used.
 //!
 //! `llvm-as` assembles the fixture; a missing tool skips visibly.
@@ -17,7 +20,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use crate::device::subgroup::Tier;
+use crate::device::subgroup::{self, Tier};
 use crate::device::{DevicePolicy, DeviceProfile};
 use crate::lower::arith::legal::f64_to_f16;
 use crate::lower::select::Plan;
@@ -185,7 +188,8 @@ const PRODUCTS: [&str; 4] = [
 ];
 
 /// Every kernel of the fixture under `p`, planned in `tier`, at each of `widths`: the products
-/// over 64, 96 and 40 threads, rotate up over 64 and 96.
+/// over 64, 96 and 40 threads, rotate up over 64 and 96, each at the sizes the tier's requirement
+/// admits (a multiple of its `local_size_multiple`).
 fn run_kernels(p: &DeviceProfile, tier: Tier, widths: &[SubgroupSize]) {
     let bc = match llvm_assemble(&engine_dir().join("gsm2_simd_products.ll")) {
         Ok(b) => b,
@@ -202,8 +206,10 @@ fn run_kernels(p: &DeviceProfile, tier: Tier, widths: &[SubgroupSize]) {
     for (entry, locals) in entries {
         let (plan, m) = typed_module(&bc, entry, p).unwrap_or_else(|e| panic!("{entry}: {e}"));
         assert_eq!(plan.simd.1, tier, "{entry}");
+        let multiple =
+            subgroup::requirement(tier, Stage::Kernel, &p.fields().subgroup).local_size_multiple;
         for &lanes in widths {
-            for &local in locals {
+            for &local in locals.iter().filter(|&&local| local % multiple == 0) {
                 let got = run_entry(entry, &plan, &m, local, lanes);
                 assert_eq!(
                     got,
