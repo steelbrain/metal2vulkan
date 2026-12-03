@@ -14,9 +14,10 @@
 #       environment named here. The checkout is mounted read-only at its own path, except each
 #       DIR, which is writable; each PATH outside it is mounted read-only. The host's
 #       cargo-nextest is mounted read-only, as the image's.
-#   lavapipe-image nextest ARCHIVE FILTERS [ARG]...
+#   lavapipe-image nextest [--write DIR]... [--env NAME=VALUE]... ARCHIVE FILTERS [ARG]...
 #       Run the tests of the nextest archive ARCHIVE that FILTERS holds (a filterset a line, as
-#       only_in.py prints them) in the image, with LP_NUM_THREADS=1 and nextest's ARGs.
+#       only_in.py prints them) in the image, with LP_NUM_THREADS=1, each --env and --write as for
+#       `run`, and nextest's ARGs.
 #   lavapipe-image udmabuf
 #       Say whether the containers get /dev/udmabuf, and exit 0 where they do.
 #
@@ -276,9 +277,21 @@ udmabuf)
     say_udmabuf
     ;;
 nextest)
-    [ $# -ge 3 ] || die "usage: $0 nextest ARCHIVE FILTERS [ARG]..."
-    archive=$(realpath "$2") filters=$(realpath "$3")
-    shift 3
+    shift
+    options=()
+    while [ $# -gt 0 ]; do
+        case $1 in
+        --write | --env)
+            [ $# -ge 2 ] || die "nextest: $1 needs a value"
+            options+=("$1" "$2")
+            shift 2
+            ;;
+        *) break ;;
+        esac
+    done
+    [ $# -ge 2 ] || die "usage: $0 nextest [--write DIR]... [--env NAME=VALUE]... ARCHIVE FILTERS [ARG]..."
+    archive=$(realpath "$1") filters=$(realpath "$2")
+    shift 2
     if ! has_udmabuf; then
         kept=$(mktemp)
         trap 'rm -f "$kept"' EXIT
@@ -291,7 +304,7 @@ nextest)
         done < <(needs_udmabuf test)
         filters=$kept
     fi
-    run --read "$archive" --read "$filters" --env LP_NUM_THREADS=1 -- bash -c '
+    run --read "$archive" --read "$filters" --env LP_NUM_THREADS=1 ${options[@]+"${options[@]}"} -- bash -c '
         archive=$1 filters=$2 root=$3
         shift 3
         sets=()

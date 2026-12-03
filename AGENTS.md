@@ -349,7 +349,8 @@ cargo test --workspace --all-features --doc
   clippy (all features, each feature alone, `--cfg m2v_gpu`), Rustdoc, the API reference check
   (`scripts/api-docs`), packaging, the suites, doctests, and on Linux clippy of the published
   crates and devtools for `x86_64-pc-windows-gnullvm` and `x86_64-pc-windows-msvc`, the device
-  tests and public case qualification on lavapipe.
+  tests (the runtime's twice: at lavapipe's own width, and at 128-bit vectors, subgroups of 4, with
+  a Mesa shader cache of their own) and public case qualification on lavapipe.
 - On Linux, CI's steps that execute on a device (the `m2v_cpu_icd` device tests, the conformance
   replay and public case qualification) run on lavapipe in the image `scripts/lavapipe-image`
   builds from `scripts/lavapipe-image/pin` (the Arch Linux bootstrap tarball's sha256, one Arch

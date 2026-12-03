@@ -280,6 +280,29 @@ jobs:
           echo "$(wc -l < "$out/device-tests") device tests"
           scripts/lavapipe-image/lavapipe-image nextest "$out/cpu-icd.tar.zst" "$out/device-tests" --no-fail-fast
 
+      # The runtime's device tests again, the step above's archive, with llvmpipe at 128-bit vectors
+      # (LP_NATIVE_VECTOR_WIDTH=128): the width arm64 lavapipe runs at, where a fragment or compute
+      # subgroup is 4 lanes. The leg's Mesa shader cache is a directory of its own in the workspace:
+      # llvmpipe keys its disk cache without the vector width (Mesa 26.2.4), so a cache it shared
+      # with a 256-bit run would hand a 128-bit shader a 256-bit texture function. vulkaninfo's
+      # device name and subgroup sizes are printed first, and the step fails unless they show 128
+      # bits and subgroups of 4.
+      - name: Test the runtime on the CPU Vulkan ICD at 128-bit vectors (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          out=$RUNNER_TEMP/cpu-icd
+          cache=$PWD/target/mesa-shader-cache-128
+          mkdir -p "$cache"
+          scripts/lavapipe-image/lavapipe-image run --env LP_NATIVE_VECTOR_WIDTH=128 -- vulkaninfo > "$out/vulkaninfo-128.txt"
+          grep -E 'deviceName|subgroupSize|minSubgroupSize|maxSubgroupSize' "$out/vulkaninfo-128.txt" | sort -u
+          grep -q 'deviceName *= llvmpipe .*128 bits' "$out/vulkaninfo-128.txt"
+          grep -Eq 'maxSubgroupSize *= 4$' "$out/vulkaninfo-128.txt"
+          grep '^binary_id(=metal2vulkan-runtime[):]' "$out/device-tests" > "$out/device-tests-runtime"
+          echo "$(wc -l < "$out/device-tests-runtime") runtime device tests at 128-bit vectors"
+          scripts/lavapipe-image/lavapipe-image nextest --write "$cache" --env LP_NATIVE_VECTOR_WIDTH=128 \
+            --env MESA_SHADER_CACHE_DIR="$cache" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
+
       # The conformance suite's replay leg on lavapipe, in the image: it reads the committed
       # recordings, runs the runtime side and compares, with no Metal present. Its exit status is 0
       # only where the run holds no surprise: no unrecorded case, no stale recording, and exactly

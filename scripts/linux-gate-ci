@@ -49,6 +49,17 @@ cpu_icd_tests() {
         --build-jobs "$jobs"
 }
 
+cpu_icd_tests_128() {
+    # The runtime's again, with llvmpipe at 128-bit vectors (subgroups of 4) and a Mesa shader cache
+    # of its own: llvmpipe keys its disk cache without the vector width.
+    local cache="${CARGO_TARGET_DIR}-cpu-icd/mesa-shader-cache-128"
+    mkdir -p "$cache"
+    CARGO_TARGET_DIR="${CARGO_TARGET_DIR}-cpu-icd" \
+        RUSTFLAGS='-Dwarnings --cfg m2v_cpu_icd' LP_NUM_THREADS=1 LP_NATIVE_VECTOR_WIDTH=128 \
+        MESA_SHADER_CACHE_DIR="$cache" \
+        cargo nextest run -p metal2vulkan-runtime --all-features --build-jobs "$jobs"
+}
+
 feature_clippy() {
     local features
     for features in "" serde ash cli; do
@@ -95,5 +106,6 @@ step "Test validation suite" \
     cargo nextest run -p metal2vulkan-validation --all-features --build-jobs "$jobs"
 step "Doc tests" cargo test --workspace --all-features --doc -j "$jobs"
 step "Test validation suite and the runtime on the CPU Vulkan ICD (Linux)" cpu_icd_tests
+step "Test the runtime on the CPU Vulkan ICD at 128-bit vectors (Linux)" cpu_icd_tests_128
 step "Qualify public cases on native Vulkan (Linux)" qualify_public_cases
 echo "::: linux-gate: all ci.yml Linux steps passed ($((SECONDS - gate_start)) s)"

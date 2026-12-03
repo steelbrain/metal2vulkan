@@ -379,7 +379,11 @@ scripts/linux-gate --cpus N [--slot NAME] [--platform amd64|arm64] \
 - `scripts/qualify-public-cases` (also run by CI) runs the public cases on lavapipe against their
   committed Metal rows, and fails on anything but a match.
 - lavapipe's vector width follows the host (128 bits on arm64, 256 on x86 with AVX2);
-  `LP_NATIVE_VECTOR_WIDTH=256` forces the wider one.
+  `LP_NATIVE_VECTOR_WIDTH=256` forces the wider one, and `LP_NATIVE_VECTOR_WIDTH=128` the narrower
+  (subgroups of 4), at which CI runs the runtime's device tests a second time. Give a run at a
+  forced width a Mesa shader cache directory of its own (`MESA_SHADER_CACHE_DIR`): llvmpipe keys
+  its disk cache without the width (Mesa 26.2.4), and a cache shared between widths hands a shader
+  texture functions of the other width, which read wrong texels or fault.
 
 ## The private corpus
 
