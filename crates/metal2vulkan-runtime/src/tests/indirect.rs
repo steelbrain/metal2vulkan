@@ -711,6 +711,178 @@ mod on_device {
         });
     }
 
+    /// Command `i` of the patch scene: its patch draw (patch start, patch count, instances, base
+    /// instance), patch `i` alone, two instances for an odd command, drawn over each other.
+    fn patch_draw(i: u32) -> [u32; 4] {
+        [i, 1, 1 + i % 2, i]
+    }
+
+    /// The patch scene's buffers ([`patch_draw`]): the argument buffer holding the commands'
+    /// `gpuResourceID`, each command's patch draw and mark, the frame, each patch's rectangle
+    /// over band `i` (its top left and bottom right corners), and a quad factor record of `half`
+    /// 1.0 (four edge and two inside factors) for each patch.
+    struct PatchScene {
+        arguments: Buffer,
+        draws: Buffer,
+        marks: Buffer,
+        frame: Buffer,
+        xy: Buffer,
+        factors: Buffer,
+    }
+
+    impl PatchScene {
+        fn new(
+            device: &Device,
+            buffers: &mut Buffers,
+            commands: &IndirectCommandBuffer,
+        ) -> PatchScene {
+            let draws: Vec<u32> = (0..N).flat_map(patch_draw).collect();
+            let xy: Vec<f32> = (0..N)
+                .flat_map(|i| {
+                    let [x0, top, x1, _, _, _, _, bottom] = quad(i);
+                    [x0, top, x1, bottom]
+                })
+                .collect();
+            let marks: Vec<u32> = (0..N).map(|i| MARK + i).collect();
+            // `half` 1.0 is 0x3c00.
+            let factors: Vec<u8> = ([0x3c00u16; 6].repeat(N as usize).iter())
+                .flat_map(|f| f.to_le_bytes())
+                .collect();
+            PatchScene {
+                arguments: buffers.of(device, &commands.gpu_resource_id().to_le_bytes()),
+                draws: buffers.of(device, &words(&draws)),
+                marks: buffers.of(device, &words(&marks)),
+                frame: buffers.of(device, &floats(&[8.0, 8.0, 0.0, 0.0])),
+                xy: buffers.of(device, &floats(&xy)),
+                factors: buffers.of(device, &factors),
+            }
+        }
+
+        /// Command `i` drawn direct.
+        fn direct(&self, name: &str, e: &mut RenderCommandEncoder, i: u32) {
+            ok(
+                name,
+                e.set_vertex_buffer(Some(&self.marks), 4 * u64::from(i), 0),
+            );
+            ok(name, e.set_vertex_buffer(Some(&self.frame), 0, 1));
+            ok(name, e.set_vertex_buffer(Some(&self.xy), 0, 2));
+            ok(
+                name,
+                e.set_tessellation_factor_buffer(Some(&self.factors), 0, 0),
+            );
+            let [start, count, instances, base] = patch_draw(i);
+            ok(name, e.draw_patches(1, start, count, None, instances, base));
+        }
+    }
+
+    /// Four patch draws a kernel encodes (`engine/icb_merged_patches.ll`'s `icb_merged_patches`:
+    /// three vertex buffers each, one quad patch of one control point from patch `i`, no patch
+    /// index buffer, factors of level 1, one or two instances and a base instance of their own,
+    /// which the fragment function returns beside the mark, the patch index and the instance)
+    /// draw what the same draws direct draw: an execution of all four, of commands 1 and 2, of
+    /// the range 2 and 3 a buffer holds, and of commands 0 and 1, then a direct draw of command
+    /// 2, then command 3. A buffer of patch draws and plain draws together is refused
+    /// (`IndirectCommandsKind::CommandTypes`).
+    #[test]
+    fn every_device_draws_encoded_patch_draws_as_their_draws_direct() {
+        let Some(patches) = library(&engine_dir().join("icb_merged_patches.ll")) else {
+            return;
+        };
+        each_device("icb_encoded_patch_draws", |name, _, device| {
+            let mut both = descriptor(3, 0);
+            both.command_types = IndirectCommandType::DRAW_PATCHES | IndirectCommandType::DRAW;
+            match device.new_indirect_command_buffer(&both, N).err() {
+                Some(Error::Unsupported(Gap::IndirectCommandBuffers {
+                    kind: IndirectCommandsKind::CommandTypes,
+                })) => {}
+                Some(Error::Unsupported(Gap::IndirectCommandBuffers {
+                    kind: IndirectCommandsKind::Extension,
+                })) if device.core().indirect.is_none() => {}
+                other => panic!("{name}: patch and plain draws together: {other:?}"),
+            }
+            let mut d = descriptor(3, 0);
+            d.command_types = IndirectCommandType::DRAW_PATCHES;
+            let Some(commands) = commands(name, &device, &d, N) else {
+                return;
+            };
+            let state = flagged(
+                name,
+                &device,
+                &patches,
+                ("icb_merged_patch_vertex", "icb_merged_patch_fragment"),
+            );
+            let kernel = kernel(name, &device, &patches, "icb_merged_patches");
+            let mut buffers = Buffers::new(&device);
+            let s = PatchScene::new(&device, &mut buffers, &commands);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut e = ok(
+                name,
+                command_buffer.compute_command_encoder(DispatchType::Serial),
+            );
+            ok(name, e.set_compute_pipeline_state(&kernel));
+            let bound = [
+                &s.arguments,
+                &s.draws,
+                &s.marks,
+                &s.frame,
+                &s.xy,
+                &s.factors,
+            ];
+            for (index, buffer) in bound.into_iter().enumerate() {
+                ok(name, e.set_buffer(Some(buffer), 0, index as u32));
+            }
+            ok(
+                name,
+                e.use_resource(
+                    Resource::IndirectCommandBuffer(&commands),
+                    ResourceUsage::WRITE,
+                ),
+            );
+            ok(name, e.dispatch_threads([N, 1, 1], [N, 1, 1]));
+            e.end_encoding();
+            run(name, &command_buffer);
+            let direct_of = |range: std::ops::Range<u32>| {
+                drawn(name, &device, &state, |e| {
+                    for i in range {
+                        s.direct(name, e, i);
+                    }
+                })
+            };
+            let all = drawn(name, &device, &state, |e| {
+                ok(name, e.execute_commands_in_buffer(&commands, 0..N))
+            });
+            assert_eq!(all, direct_of(0..N), "{name}: all four");
+            assert_eq!(marks(name, &all), want(&[0, 1, 2, 3]), "{name}");
+            let middle = drawn(name, &device, &state, |e| {
+                ok(name, e.execute_commands_in_buffer(&commands, 1..3))
+            });
+            assert_eq!(middle, direct_of(1..3), "{name}: commands 1 and 2");
+            assert_eq!(marks(name, &middle), want(&[1, 2]), "{name}");
+            // The range a buffer holds 8 bytes in: location 2, length 2.
+            let range = buffers.of(&device, &words(&[7, 7, 2, 2]));
+            let held = drawn(name, &device, &state, |e| {
+                ok(
+                    name,
+                    e.execute_commands_in_buffer_with_range(&commands, &range, 8),
+                )
+            });
+            assert_eq!(held, direct_of(2..N), "{name}: the range the buffer holds");
+            assert_eq!(marks(name, &held), want(&[2, 3]), "{name}");
+            let mixed = drawn(name, &device, &state, |e| {
+                ok(name, e.execute_commands_in_buffer(&commands, 0..2));
+                s.direct(name, e, 2);
+                ok(name, e.execute_commands_in_buffer(&commands, 3..N));
+            });
+            assert_eq!(mixed, all, "{name}: a direct draw after an execution");
+            println!(
+                "{name}: four encoded patch draws, commands 1 and 2, the range 2 and 3 a buffer \
+                 holds, and executions around a direct draw each draw as their draws direct; \
+                 patch and plain draws together refused"
+            );
+        });
+    }
+
     /// An execution of more commands than one part holds runs its parts in order, each command
     /// tested against the range as its own, against the same draws direct, at the device's own
     /// part, in this order, each arm printed as it passes: (a) over a CPU range across three parts;

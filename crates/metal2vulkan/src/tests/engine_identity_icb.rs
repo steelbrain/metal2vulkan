@@ -1,5 +1,5 @@
 //! Indirect command buffers under the identity domains: GPU-encoded plain and indexed triangle
-//! draws.
+//! draws, and patch draws.
 //!
 //! - The owned fixture `engine/icb_merged_indexed.ll`'s kernels, which bind three vertex buffers
 //!   and a fragment buffer of each command and draw indexed triangles of 16-bit and of 32-bit
@@ -10,6 +10,9 @@
 //!   compile and validate on the same profiles; its plain draws of points and of lines
 //!   (`icb_merged_points`, `icb_merged_lines`) are refused,
 //!   `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`.
+//! - A kernel's patch draws (`engine/icb_merged_patches.ll`'s `icb_merged_patches`: three vertex
+//!   buffers of each command, no patch index buffer, factors of its own) compile and validate on
+//!   the same profiles.
 //! - An access past an argument buffer whose first member is a command buffer, by a signed
 //!   run-time index that may reach the command buffer's field (`engine/icb_encoder_tail.ll`), is a
 //!   plain access of the field's word: it compiles and validates; under the resident-table domains
@@ -90,6 +93,22 @@ fn a_kernels_plain_triangle_draws_into_commands_compile_under_the_identity_domai
     for stem in PROFILES {
         let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{e}"));
         let entry = "icb_merged_triangles";
+        let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e:?}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
+    }
+}
+
+/// A kernel's patch draws into an indirect command buffer, with each command's three vertex
+/// buffers and its factors' address, compile and validate under the identity domains on every
+/// profile.
+#[test]
+fn a_kernels_patch_draws_into_commands_compile_under_the_identity_domains() {
+    let Some(bc) = assemble("icb_merged_patches") else {
+        return;
+    };
+    for stem in PROFILES {
+        let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{e}"));
+        let entry = "icb_merged_patches";
         let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e:?}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
     }
