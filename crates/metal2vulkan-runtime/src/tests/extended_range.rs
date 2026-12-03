@@ -18,6 +18,16 @@
 //!   at its `half` member and a `BGR10_XR` one at its `float` member), a nearest sample at each
 //!   texel's centre through a constexpr sampler and through the sampler at slot 0 answers the
 //!   texel's value, a `half` one within a `half` step.
+//! - as an 8 by 8 render target of each format, of shared storage read by `getBytes` and of private
+//!   storage read by a blit into a buffer: a pass that clears it to a color, and one that loads it
+//!   and draws `rt6_samples`' `half4` fill over 64 values across and past the codes' range (a NaN,
+//!   the infinities and both zeros among them), store the codes Metal stores, bit for bit: the
+//!   clear through `half`, each output's kernel-write code, `BGRA10_XR`'s six low bits zero and
+//!   `BGR10_XR`'s two top bits ones; and a draw through a pipeline that blends there with one and
+//!   zero, added, stores the codes Metal's blend stores of the output it clamps (each color channel
+//!   to codes 0 to 1022, a NaN to code 0; alpha to `[0, 1]`); over a shared `BGR10_XR` target whose
+//!   words' two top bits are zero, a draw under straight alpha-over, whose factors read the
+//!   source's alpha, writes those bits as ones, as every store of Metal's does.
 //!
 //! `llvm-as` assembles the kernels; without it the test skips visibly.
 
@@ -485,6 +495,321 @@ mod on_device {
             }
             drop((command_buffer, queue, state, nearest, h, f));
             println!("{name}: extended-range textures sampled through an argument buffer");
+        });
+    }
+
+    /// The 64 `half` outputs of the draw, red, green, blue and alpha of each: codes' values and
+    /// their neighbours a `half` step either side, the ends of the range and past them, NaN, the
+    /// infinities and both zeros.
+    fn outputs() -> Vec<[u16; 4]> {
+        use metal2vulkan::metal::format::ExtendedRange;
+        let half = |v: f32| half_bits(v);
+        let specials = [
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            0.0,
+            -0.0,
+            -0.752_941_2,
+            1.252_941_2,
+            -2.0,
+            3.0,
+            1.0,
+            0.5,
+            -0.5,
+        ];
+        let x = ExtendedRange::Bgra10 { srgb: false };
+        let mut values: Vec<f32> = specials.to_vec();
+        for c in (0..1024).step_by(23) {
+            let v = x.read_value(c, false).expect("a code's value");
+            values.push(v);
+            values.push(f32::from_bits(v.to_bits() + 1));
+            values.push(f32::from_bits(v.to_bits().saturating_sub(1)));
+        }
+        (0..64)
+            .map(|i| {
+                let at = |k: usize| half(values[(i * 4 + k * 17) % values.len()]);
+                [at(0), at(1), at(2), at(3)]
+            })
+            .collect()
+    }
+
+    /// The `half` bits nearest `v`, ties to even, a NaN a quiet one.
+    fn half_bits(v: f32) -> u16 {
+        if v.is_nan() {
+            return 0x7e00;
+        }
+        let b = v.to_bits();
+        let sign = ((b >> 16) & 0x8000) as u16;
+        let a = v.abs();
+        if a >= 65520.0 {
+            return sign | 0x7c00;
+        }
+        if a < 6.103_515_6e-5 {
+            let q = (a / 5.960_464_5e-8).round_ties_even() as u16;
+            return sign | q;
+        }
+        let e = (a.to_bits() >> 23) as i32 - 127;
+        let m = a / 2f32.powi(e) - 1.0;
+        let q = (m * 1024.0).round_ties_even() as u32;
+        let (e, q) = if q == 1024 { (e + 1, 0) } else { (e, q) };
+        sign | (((e + 15) as u16) << 10) | q as u16
+    }
+
+    /// The `f32` value of `half` bits `h`.
+    fn half_value(h: u16) -> f32 {
+        let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+        let e = i32::from((h >> 10) & 0x1f);
+        let m = f32::from(h & 0x3ff);
+        match e {
+            0 => sign * m * 5.960_464_5e-8,
+            31 if m == 0.0 => sign * f32::INFINITY,
+            31 => f32::NAN,
+            _ => sign * (1.0 + m / 1024.0) * 2f32.powi(e - 15),
+        }
+    }
+
+    /// The bytes Metal stores for the codes `codes` (red first) in `format`: `BGR10_XR`'s word
+    /// with its top two bits ones, `BGRA10_XR`'s four fields, blue first, each code times 64.
+    fn stored(format: PixelFormat, codes: [u32; 4]) -> Vec<u8> {
+        let [r, g, b, a] = codes;
+        match format {
+            PixelFormat::BGR10XR => (b | g << 10 | r << 20 | 3 << 30).to_le_bytes().to_vec(),
+            _ => [b, g, r, a]
+                .iter()
+                .flat_map(|c| ((c << 6) as u16).to_le_bytes())
+                .collect(),
+        }
+    }
+
+    /// The codes Metal stores for the value `v` of each channel (red first).
+    fn codes(v: [f32; 4]) -> [u32; 4] {
+        let x = metal2vulkan::metal::format::ExtendedRange::Bgra10 { srgb: false };
+        std::array::from_fn(|c| x.write_code(v[c], c == 3).expect("a code"))
+    }
+
+    /// The codes Metal's blend of one and zero, added, stores for the value `v` of each channel
+    /// (red first): the value clamped as its blend clamps its source, each color channel to the
+    /// values of codes 0 and 1022, a NaN to code 0's, alpha to `[0, 1]`, a NaN to 0.
+    fn blended_codes(v: [f32; 4]) -> [u32; 4] {
+        let low = (-384.0f64 / 510.0) as f32;
+        let high = (638.0f64 / 510.0) as f32;
+        codes(std::array::from_fn(|c| {
+            let (lo, hi) = match c {
+                3 => (0.0, 1.0),
+                _ => (low, high),
+            };
+            match v[c].is_nan() {
+                true => lo,
+                false => v[c].clamp(lo, hi),
+            }
+        }))
+    }
+
+    /// Every device renders `BGR10_XR` and `BGRA10_XR` targets as Metal stores them, of shared and
+    /// of private storage: a clear through `half`, a draw of each `half` output's kernel-write code,
+    /// and a draw that blends with one and zero, added, of its clamped output's (the module docs).
+    #[test]
+    fn every_device_renders_extended_range_targets_as_metal_stores_them() {
+        use crate::tests::draw::on_device::{run, Buffers};
+        use crate::{
+            BufferLayout, ClearColor, ColorAttachmentDescriptor, LoadAction, PrimitiveType,
+            RenderPassDescriptor, RenderPipelineDescriptor, TexturePlace,
+        };
+        use metal2vulkan::metal::BlendFactor;
+        let Some(library) = library_at(&engine_dir().join("rt6_samples.ll")) else {
+            return;
+        };
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                library.function(name).expect("the function"),
+            ))
+        };
+        const SIDE: u32 = 8;
+        let outputs = outputs();
+        let clear = [0.25, -0.25, 1.175_490_196_078_431_4, 0.75];
+        each_device("extended-range targets", |name, _, device| {
+            for format in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR] {
+                let unit = match format {
+                    PixelFormat::BGR10XR => 4,
+                    _ => 8,
+                };
+                let state = |blended: bool| {
+                    let mut d = RenderPipelineDescriptor::new(function("rt6_fill_vertex"));
+                    d.fragment = Some(function("rt6_fill_rgba16float"));
+                    let mut a = ColorAttachmentDescriptor::new(format);
+                    // Metal's default factors: one and zero, added.
+                    a.blending_enabled = blended;
+                    d.color_attachments[0] = Some(a);
+                    let state = (device
+                        .new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers))
+                    .unwrap_or_else(|e| panic!("{name}: {format:?}: {e}"));
+                    (state.finish_pipeline()).unwrap_or_else(|e| panic!("{name}: {format:?}: {e}"));
+                    state
+                };
+                let states = [state(false), state(true)];
+                // Straight alpha-over, whose color factors read the source's alpha.
+                let over = {
+                    let mut d = RenderPipelineDescriptor::new(function("rt6_fill_vertex"));
+                    d.fragment = Some(function("rt6_fill_rgba16float"));
+                    let mut a = ColorAttachmentDescriptor::new(format);
+                    a.blending_enabled = true;
+                    a.source_rgb_blend_factor = BlendFactor::SourceAlpha;
+                    a.destination_rgb_blend_factor = BlendFactor::OneMinusSourceAlpha;
+                    a.destination_alpha_blend_factor = BlendFactor::OneMinusSourceAlpha;
+                    d.color_attachments[0] = Some(a);
+                    let state = (device
+                        .new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers))
+                    .unwrap_or_else(|e| panic!("{name}: {format:?} over: {e}"));
+                    (state.finish_pipeline())
+                        .unwrap_or_else(|e| panic!("{name}: {format:?} over: {e}"));
+                    state
+                };
+                for storage in [StorageMode::Shared, StorageMode::Private] {
+                    let what = format!("{format:?} {storage:?}");
+                    let mut t = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
+                    t.usage = TextureUsage::RENDER_TARGET;
+                    t.storage_mode = storage;
+                    let target = (device.new_texture_for_views(&t))
+                        .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
+                    let mut buffers = Buffers::new(&device);
+                    let values: Vec<u8> = outputs
+                        .iter()
+                        .flat_map(|o| o.iter().flat_map(|h| h.to_le_bytes()))
+                        .collect();
+                    let values = buffers.of(&device, &values);
+                    let shape =
+                        buffers.of(&device, &[SIDE.to_le_bytes(), 1u32.to_le_bytes()].concat());
+                    let row = SIDE as usize * unit;
+                    let out = buffers.of(&device, &vec![0; row * SIDE as usize]);
+                    let queue = device.new_command_queue(4).expect("a queue");
+                    // The target's bytes: `getBytes` of a shared one, a blit of a private one.
+                    let read = || {
+                        let mut bytes = vec![0; row * SIDE as usize];
+                        if storage == StorageMode::Shared {
+                            let region = Region {
+                                origin: [0; 3],
+                                size: [SIDE, SIDE, 1],
+                            };
+                            let image = (row * SIDE as usize) as u64;
+                            (target.get_bytes(&mut bytes, row as u64, image, region, 0, 0))
+                                .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
+                            return bytes;
+                        }
+                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
+                        let layout = BufferLayout {
+                            offset: 0,
+                            bytes_per_row: row as u64,
+                            bytes_per_image: 0,
+                        };
+                        (blit.copy_from_texture_to_buffer(
+                            &target,
+                            TexturePlace::default(),
+                            [SIDE, SIDE, 1],
+                            &out,
+                            layout,
+                        ))
+                        .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
+                        blit.end_encoding();
+                        run(name, &command_buffer);
+                        let contents = out.contents().expect("a Shared buffer");
+                        // SAFETY: the buffer holds the bytes, and its command buffer completed.
+                        unsafe {
+                            contents
+                                .as_ptr()
+                                .copy_to_nonoverlapping(bytes.as_mut_ptr(), bytes.len())
+                        };
+                        bytes
+                    };
+                    // The clear alone.
+                    let mut p = RenderPassDescriptor::default();
+                    let c = &mut p.color_attachments[0];
+                    c.texture = Some(target.clone());
+                    c.load_action = LoadAction::Clear;
+                    c.clear_color = ClearColor::new(clear[0], clear[1], clear[2], clear[3]);
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer.render_command_encoder(&p))
+                        .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
+                    encoder.end_encoding();
+                    run(name, &command_buffer);
+                    let through_half = clear.map(|v| half_value(half_bits(v as f32)));
+                    let want = stored(format, codes(through_half)).repeat((SIDE * SIDE) as usize);
+                    assert_eq!(read(), want, "{name}: {what}: the clear's codes");
+                    // The draws over the cleared target, unblended then blended.
+                    p.color_attachments[0].load_action = LoadAction::Load;
+                    for (blended, state) in [false, true].into_iter().zip(&states) {
+                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        let mut encoder = (command_buffer.render_command_encoder(&p))
+                            .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
+                        let draw = |r: Result<(), crate::Error>| {
+                            r.unwrap_or_else(|e| panic!("{name}: {e}"))
+                        };
+                        draw(encoder.set_render_pipeline_state(state));
+                        draw(encoder.set_fragment_buffer(Some(&values), 0, 0));
+                        draw(encoder.set_fragment_buffer(Some(&shape), 0, 1));
+                        draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                        encoder.end_encoding();
+                        run(name, &command_buffer);
+                        let want: Vec<u8> = outputs
+                            .iter()
+                            .flat_map(|o| {
+                                let v = o.map(half_value);
+                                stored(format, if blended { blended_codes(v) } else { codes(v) })
+                            })
+                            .collect();
+                        let got = read();
+                        assert_eq!(
+                            got, want,
+                            "{name}: {what}: the draw's codes, blended {blended}"
+                        );
+                    }
+                    // `BGR10_XR`'s blend over words whose two top bits are zero, which Metal's
+                    // blend writes as ones like every store of the format.
+                    if format == PixelFormat::BGR10XR && storage == StorageMode::Shared {
+                        let words: Vec<u8> = (0..SIDE * SIDE)
+                            .flat_map(|_| (384u32 << 20 | 384 << 10 | 384).to_le_bytes())
+                            .collect();
+                        let whole = Region {
+                            origin: [0; 3],
+                            size: [SIDE, SIDE, 1],
+                        };
+                        (target.replace_region(
+                            whole,
+                            0,
+                            0,
+                            HostBytes::from(&words[..]),
+                            row as u64,
+                            0,
+                        ))
+                        .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
+                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        let mut encoder = (command_buffer.render_command_encoder(&p))
+                            .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
+                        let draw = |r: Result<(), crate::Error>| {
+                            r.unwrap_or_else(|e| panic!("{name}: {e}"))
+                        };
+                        draw(encoder.set_render_pipeline_state(&over));
+                        draw(encoder.set_fragment_buffer(Some(&values), 0, 0));
+                        draw(encoder.set_fragment_buffer(Some(&shape), 0, 1));
+                        draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                        encoder.end_encoding();
+                        run(name, &command_buffer);
+                        let got = read();
+                        let tops: Vec<u32> = got
+                            .chunks(4)
+                            .map(|w| u32::from_le_bytes(w.try_into().expect("a word")) >> 30)
+                            .collect();
+                        assert!(
+                            tops.iter().all(|&t| t == 3),
+                            "{name}: {what}: over: the words' top bits {tops:?}"
+                        );
+                    }
+                    drop((queue, target));
+                }
+                drop((states, over));
+            }
+            println!("{name}: extended-range targets render as Metal stores them");
         });
     }
 }
