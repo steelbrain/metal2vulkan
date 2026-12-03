@@ -2284,7 +2284,12 @@ made, with no lock, and never rewritten for layouts.
   away: a program that binds a texture buffer pays it at each such state's make. On lavapipe
   (llvmpipe, job m3-max-80997) a kernel state of the fixture `tb_word_formats` spent 16.9 to
   23.5 ms making its twin (specialization and driver create) against at least 2.9 to 5.3 ms
-  creating its plain pipeline, about 4 to 7 times as long, over five formats.
+  creating its plain pipeline, about 4 to 7 times as long, over five formats. The twin's words
+  read a `B5G6R5Unorm` texture buffer held as words in 2.3% more GPU time than the same words
+  compiled with no stage constant, in the function's only pipeline, on an RTX 3090 (p50 167.6 us
+  against 163.8 us, harness row `texel_buffer_b5g6r5_read`, job m3-max-81336) and 2.1% more on an
+  RX 7900 XTX (93.1 us against 91.2 us, job m3-max-81364); they write it within 0.4% of those
+  words on both.
 - A texture buffer held as words is read, written and asked its width through the words alone: a
   function that reaches one by any other access, a read through a sampler (MSL 4.1's
   `read(sampler, coord)`) among them, reads the texture's own view, which such a texture buffer
