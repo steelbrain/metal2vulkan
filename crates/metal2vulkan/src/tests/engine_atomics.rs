@@ -817,6 +817,43 @@ fn a_device_address_access_is_named_apart_from_a_descriptor_access() {
     expect(&found, &want, "lavapipe");
 }
 
+/// Under the identity domains, in the address form and the bound form alike, on every committed
+/// profile, the kernel whose load may reach a typed atomic's device-address slot or another slot
+/// compiles and links: every push field its strategies read is placed
+/// (`lower::access::table_field` refuses a read of one that is not).
+#[test]
+fn every_push_field_a_mixed_load_reads_is_placed() {
+    let Some(bc) = assemble("addressed_and_viewed", ADDRESSED_AND_VIEWED) else {
+        return;
+    };
+    let entry = "addressed_and_viewed";
+    let address = super::engine_word_phases::identity_profiles();
+    let bound = super::engine_word_phases::bound_identity_profiles();
+    let forms = (address
+        .into_iter()
+        .map(|(s, p)| (format!("{s}, address form"), p)))
+    .chain(
+        bound
+            .into_iter()
+            .map(|(s, p)| (format!("{s}, bound form"), p)),
+    );
+    let mut failed = Vec::new();
+    let mut ran = 0;
+    for (what, prof) in forms {
+        ran += 1;
+        match compile(&bc, entry, &prof) {
+            Ok(a) => {
+                if let Err(e) = link_and_validate(&a, &prof) {
+                    failed.push(format!("{what}: L3: {e}"));
+                }
+            }
+            Err(e) => failed.push(format!("{what}: {e}")),
+        }
+    }
+    assert!(ran > 0, "no identity profile");
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
 const ADDRESSED_COPIES: &str = r#"define void @addressed_copies(ptr addrspace(1) %wide, ptr addrspace(1) %words, i32 %t) {
 entry:
   %o0 = atomicrmw add ptr addrspace(1) %wide, i64 1 monotonic, align 8
