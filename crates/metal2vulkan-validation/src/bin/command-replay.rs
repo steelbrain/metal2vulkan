@@ -54,6 +54,13 @@
 //! a harness failure (a bad command line, no device, an unreadable stream or sidecar) and 3 for
 //! `ids`.
 //!
+//! A play also writes progress lines to the standard error, for a caller whose watchdog may end
+//! it: at the end of every tenth frame and of the last frame it plays to,
+//! `progress frame N of M ended at T s`, and on SIGTERM (Unix), `progress SIGTERM at T s: frame N
+//! of M ended last` (or `no frame ended`), after which SIGTERM ends the process as it would have.
+//! `M` is the play's last frame (`--until-frame` or the recording range), `the stream's end` where
+//! it has none; `T` is the seconds since the command began.
+//!
 //! With `--state-log FILE`, each pipeline state's make is written as it happens, for a driver that
 //! ends the process inside one: `M2V-STATE begin SEQ THREAD WHAT` before its first driver call,
 //! `M2V-STATE modules SEQ THREAD` once its shader modules are made and before its `VkPipeline` is,
@@ -129,6 +136,9 @@ use metal2vulkan_validation::replay::{
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::OnceLock;
+use std::time::Instant;
 
 const USAGE: &str = "usage: command-replay play --stream FILE --out DIR --device-type cpu|gpu \
                      --shader-cache DIR [--blobs DIR] \
@@ -429,7 +439,141 @@ impl std::io::Write for ReportFile {
     }
 }
 
+/// The frames the play has ended, for the progress lines (the module's docs).
+static FRAMES_ENDED: AtomicUsize = AtomicUsize::new(0);
+/// The play's last frame, `usize::MAX` where it plays to the stream's end.
+static LAST_FRAME: AtomicUsize = AtomicUsize::new(usize::MAX);
+/// When the command began.
+static BEGAN: OnceLock<Instant> = OnceLock::new();
+
+/// The writer of the play's frame lines (`Player::with_frame_lines`): the report's, and at each
+/// frame's end, which the player marks with the one flush it makes a frame, a count of the frames
+/// ended and, at every tenth and at the last, a progress line.
+struct FrameOut<'a> {
+    report: &'a mut ReportFile,
+}
+
+impl std::io::Write for FrameOut<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.report.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        let frame = FRAMES_ENDED.fetch_add(1, Relaxed);
+        let last = LAST_FRAME.load(Relaxed);
+        if (frame + 1).is_multiple_of(10) || frame == last {
+            let of = match last {
+                usize::MAX => "the stream's end".to_owned(),
+                last => last.to_string(),
+            };
+            let seconds = BEGAN
+                .get()
+                .map_or(0.0, |began| began.elapsed().as_secs_f64());
+            eprintln!("progress frame {frame} of {of} ended at {seconds:.1} s");
+        }
+        self.report.flush()
+    }
+}
+
+/// The SIGTERM line (the module's docs), written without allocating or locking, as a signal
+/// handler must.
+#[cfg(unix)]
+mod sigterm {
+    use super::{FRAMES_ENDED, LAST_FRAME};
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+    /// The monotonic clock when the command began, in nanoseconds.
+    static BEGAN: AtomicU64 = AtomicU64::new(0);
+
+    /// The monotonic clock in nanoseconds (`clock_gettime` is async-signal-safe).
+    fn monotonic_nanos() -> u64 {
+        let mut t = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: `t` is a timespec to write.
+        unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut t) };
+        let seconds = u64::try_from(t.tv_sec).unwrap_or(0);
+        let nanos = u64::try_from(t.tv_nsec).unwrap_or(0);
+        seconds.saturating_mul(1_000_000_000).saturating_add(nanos)
+    }
+
+    /// A line's bytes, built in place.
+    struct Line {
+        bytes: [u8; 160],
+        len: usize,
+    }
+
+    impl Line {
+        fn text(&mut self, text: &[u8]) {
+            for &b in text {
+                if self.len < self.bytes.len() {
+                    self.bytes[self.len] = b;
+                    self.len += 1;
+                }
+            }
+        }
+
+        fn number(&mut self, mut n: u64) {
+            let mut digits = [0u8; 20];
+            let mut at = digits.len();
+            loop {
+                at -= 1;
+                digits[at] = b'0' + (n % 10) as u8;
+                n /= 10;
+                if n == 0 {
+                    break;
+                }
+            }
+            self.text(&digits[at..]);
+        }
+    }
+
+    extern "C" fn on_term(signal: libc::c_int) {
+        let mut line = Line {
+            bytes: [0; 160],
+            len: 0,
+        };
+        let tenths = monotonic_nanos().saturating_sub(BEGAN.load(Relaxed)) / 100_000_000;
+        line.text(b"progress SIGTERM at ");
+        line.number(tenths / 10);
+        line.text(b".");
+        line.number(tenths % 10);
+        match FRAMES_ENDED.load(Relaxed) {
+            0 => line.text(b" s: no frame ended"),
+            ended => {
+                line.text(b" s: frame ");
+                line.number(ended as u64 - 1);
+                line.text(b" of ");
+                match LAST_FRAME.load(Relaxed) {
+                    usize::MAX => line.text(b"the stream's end"),
+                    last => line.number(last as u64),
+                }
+                line.text(b" ended last");
+            }
+        }
+        line.text(b"\n");
+        // SAFETY: write, signal and raise are async-signal-safe; the bytes are the line's own.
+        unsafe {
+            libc::write(2, line.bytes.as_ptr().cast(), line.len);
+            libc::signal(signal, libc::SIG_DFL);
+            libc::raise(signal);
+        }
+    }
+
+    /// Notes the command's start and writes the SIGTERM line on SIGTERM.
+    pub(super) fn install() {
+        BEGAN.store(monotonic_nanos(), Relaxed);
+        let handler: extern "C" fn(libc::c_int) = on_term;
+        // SAFETY: the handler reads atomics and makes async-signal-safe calls only.
+        unsafe { libc::signal(libc::SIGTERM, handler as libc::sighandler_t) };
+    }
+}
+
 fn play(options: &BTreeMap<String, String>) -> i32 {
+    let _ = BEGAN.set(Instant::now());
+    #[cfg(unix)]
+    sigterm::install();
     let out = PathBuf::from(&options["out"]);
     if let Err(error) = std::fs::create_dir_all(&out) {
         eprintln!("command-replay: {}: {error}", out.display());
@@ -818,7 +962,11 @@ fn run<B: Backend>(
         bool,
     ),
 ) -> i32 {
-    let player = Player::new(backend).with_frame_lines(&mut *report);
+    LAST_FRAME.store(until.unwrap_or(usize::MAX), Relaxed);
+    let mut frames = FrameOut {
+        report: &mut *report,
+    };
+    let player = Player::new(backend).with_frame_lines(&mut frames);
     let player = match states_only {
         true => player.states_only(),
         false => player,
