@@ -33,7 +33,7 @@
 //!
 //! **What is compared.** The recording is the M3 Max's. Every element compares exactly, except
 //! where the 630's answer differs from the M3 Max's: there the element may hold the 630's value as
-//! well, under docs/API.md's accepted difference [`DEPTH_AS_COLOUR`]. The runtime's answer is the
+//! well, under docs/API.md's accepted difference `DEPTH_AS_COLOUR`. The runtime's answer is the
 //! device's view of the depth aspect, Vulkan's `(D, 0, 0, 1)` (the specification's conversion to
 //! RGBA and component substitution), which is the 630's. The `depth2d` reads compare exactly.
 //!
