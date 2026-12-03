@@ -33,7 +33,8 @@ use crate::device::profile::DeviceProfile;
 use crate::device::DevicePolicy;
 use crate::device::{Device, DeviceDescription, Requirements, VkFeature};
 use crate::error::{
-    AbiError, Error, Feature, InputErrorKind, LowerFamily, Needs, RuntimeInput, Unsupported,
+    AbiError, Cause, Error, Feature, ImageblockCause, InputErrorKind, LowerFamily, Needs,
+    RuntimeInput, Unsupported,
 };
 use crate::library::{FunctionArtifact, Library};
 use crate::metal::sampler::SamplerWord;
@@ -2622,7 +2623,11 @@ fn an_imageblock_slice_writes_an_argument_buffer_texture() {
     let u = unsupported(compile(&bc, "heap_slice", &m3()).expect_err("heap_slice_integer"));
     assert_eq!(u.feature, Feature::Imageblocks);
     assert_eq!(u.needs, Needs::NotImplemented);
-    assert!(u.to_string().contains("Imageblocks: SliceWrite;"), "{u}");
+    assert_eq!(
+        u.cause,
+        Some(Cause::Imageblocks(ImageblockCause::SliceWrite)),
+        "{u}"
+    );
 }
 
 pub(super) const OP_IMAGE_SAMPLE_DREF_EXPLICIT_LOD: u16 = 90;
