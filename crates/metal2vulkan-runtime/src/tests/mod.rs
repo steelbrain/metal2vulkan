@@ -92,6 +92,8 @@ mod managed;
 mod memory;
 mod min_lod;
 mod mipmaps;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod multisample_bytes;
 mod narrow;
 mod nil_slots;
 mod no_attachment;
