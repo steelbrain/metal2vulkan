@@ -432,8 +432,9 @@ fn select_barrier(
         }
     };
     // A program's `seq_cst` barrier ordering memory past its threadgroup is also a sequentially
-    // consistent fence there, which is refused; within its execution scope the barrier itself
-    // orders every participant.
+    // consistent fence there, which adds to the device's fence word ([`total_order`]); within its
+    // execution scope the barrier itself orders every participant, so one ordering memory no
+    // further adds nothing.
     let seq_cst = origin == Origin::Program
         && air_order == AirOrder::SeqCst
         && memory == Scope::Device

@@ -154,7 +154,12 @@ fn a_seq_cst_fence_adds_to_its_scope_s_word_and_no_other_fence_does() {
     ];
     let mut kernels = Vec::new();
     for (fence, want) in cases {
-        let Some(bc) = assemble(&store_buffering(fence)) else {
+        // The litmus declares the fence; the MSL 4.1 barrier's declaration is the test's.
+        let mut text = store_buffering(fence);
+        if fence.contains("@air.wg.barrier") {
+            text.push_str("\ndeclare void @air.wg.barrier(i32, i32, i32)\n");
+        }
+        let Some(bc) = assemble(&text) else {
             return;
         };
         kernels.push((fence, want, bc));
