@@ -694,11 +694,14 @@ pub(crate) mod on_device {
         });
     }
 
-    /// A texture over a buffer in an imported block of host memory, read and written by shaders,
-    /// is the counted copy on every device: a blit's read of it into a Shared buffer finds the
-    /// host's rows, a blit's write to it reaches the host's memory, and the copies between the
-    /// buffer and its image count in `Metrics::over_copies` and, being over an imported block, in
-    /// `Metrics::over_copies_imported`, each its texels' bytes.
+    /// A texture over a buffer in an imported block of host memory, read and written by shaders: a
+    /// blit's read of it into a Shared buffer finds the host's rows, and a blit's write to it
+    /// reaches the host's memory. In place where the device's external image query offers its
+    /// linear image for host memory's handle (on lavapipe), its move home's save and write-back
+    /// are the two copies counted, both in the first command buffer, and the write copies
+    /// nothing; else it is the counted copy, its copies between the buffer and its image each its
+    /// texels' bytes. Either way each copy counts in `Metrics::over_copies` and, being over an
+    /// imported block, in `Metrics::over_copies_imported`.
     #[test]
     fn every_device_makes_a_texture_over_an_imported_buffer() {
         each_device("import_texture", |name, _, device| {
@@ -733,7 +736,13 @@ pub(crate) mod on_device {
                 StorageMode::Shared,
                 "{name}"
             );
-            assert!(texture.copied_over().is_some(), "{name}: copied");
+            let in_place = texture.copied_over().is_none();
+            if cfg!(m2v_cpu_icd) {
+                assert!(
+                    in_place,
+                    "{name}: lavapipe offers the linear image: in place"
+                );
+            }
             let copies = || device.counters().metrics().over_copies;
             let start = device.counters().metrics();
             let before = copies();
@@ -786,7 +795,10 @@ pub(crate) mod on_device {
                 "{name}: the image read the host's bytes"
             );
             let copied_in = copies();
-            assert!(copied_in > before, "{name}: the bytes copied in, counted");
+            match in_place {
+                true => assert_eq!(copied_in - before, 2, "{name}: the save and write-back"),
+                false => assert!(copied_in > before, "{name}: the bytes copied in, counted"),
+            }
 
             // Write: a blit from a plain texture reaches the host's memory.
             let mut plain_d = d;
@@ -820,10 +832,13 @@ pub(crate) mod on_device {
                 packed(&host) == source,
                 "{name}: the write reached the host"
             );
-            assert!(
-                copies() > copied_in,
-                "{name}: the image copied back, counted"
-            );
+            match in_place {
+                true => assert_eq!(copies(), copied_in, "{name}: in place, nothing copied back"),
+                false => assert!(
+                    copies() > copied_in,
+                    "{name}: the image copied back, counted"
+                ),
+            }
             let counted = copies() - before;
             // Each copy is over the imported block: counted on the imported side too, each of
             // the texture's texels.
@@ -831,11 +846,21 @@ pub(crate) mod on_device {
             let imported = end.over_copies_imported - start.over_copies_imported;
             let imported_bytes = end.over_copy_bytes_imported - start.over_copy_bytes_imported;
             assert_eq!(imported, counted, "{name}: imported copies");
-            assert_eq!(
-                (imported_bytes, end.over_copy_bytes - start.over_copy_bytes),
-                (counted * row * rows, counted * row * rows),
-                "{name}: imported bytes"
-            );
+            let all_bytes = end.over_copy_bytes - start.over_copy_bytes;
+            match in_place {
+                // The pair copies the bytes bound under the image, its rows' span at least.
+                true => assert!(
+                    imported_bytes == all_bytes
+                        && all_bytes % 2 == 0
+                        && all_bytes / 2 >= (rows - 1) * pitch + row,
+                    "{name}: imported bytes {imported_bytes} of {all_bytes}"
+                ),
+                false => assert_eq!(
+                    (imported_bytes, all_bytes),
+                    (counted * row * rows, counted * row * rows),
+                    "{name}: imported bytes"
+                ),
+            }
             drop((
                 command_buffer,
                 queue,

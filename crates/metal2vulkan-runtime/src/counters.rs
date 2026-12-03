@@ -329,6 +329,8 @@ pub(crate) enum Metric {
     SurfacesInPlace,
     /// [`Metrics::surfaces_copied`].
     SurfacesCopied,
+    /// [`Metrics::textures_in_place_over_imports`].
+    TexturesInPlaceOverImports,
     /// [`Metrics::exported_blocks_addressed`].
     ExportedBlocksAddressed,
     /// [`Metrics::texture_clear_barriers`].
@@ -423,6 +425,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::D3d11PlaneParts,
     Metric::SurfacesInPlace,
     Metric::SurfacesCopied,
+    Metric::TexturesInPlaceOverImports,
     Metric::ExportedBlocksAddressed,
     Metric::TextureClearBarriers,
     Metric::AttachmentLoopReads,
@@ -652,7 +655,9 @@ const SITES: usize = Site::PrivateArena as usize + 1;
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverCause {
-    /// The buffer's bytes are in host memory's import ([`Metrics::over_copies_host_memory`]).
+    /// The buffer's bytes are in host memory's import, and the device's external image query
+    /// offers no linear image of the texture's format and usage for its handle; also the cause
+    /// of the save and write-back of a texture in place there ([`Metrics::over_copies_host_memory`]).
     HostMemory,
     /// A dma-buf's one import that takes no image here ([`Metrics::over_copies_dma_buf`]).
     DmaBuf,
@@ -908,6 +913,7 @@ struct Atomics {
     d3d11_plane_parts: AtomicU64,
     surfaces_in_place: AtomicU64,
     surfaces_copied: AtomicU64,
+    textures_in_place_over_imports: AtomicU64,
     exported_blocks_addressed: AtomicU64,
     surface_waits: AtomicU64,
     surface_wait_nanos: AtomicU64,
@@ -1125,6 +1131,7 @@ impl Counters {
             Metric::D3d11PlaneParts => &a.d3d11_plane_parts,
             Metric::SurfacesInPlace => &a.surfaces_in_place,
             Metric::SurfacesCopied => &a.surfaces_copied,
+            Metric::TexturesInPlaceOverImports => &a.textures_in_place_over_imports,
             Metric::ExportedBlocksAddressed => &a.exported_blocks_addressed,
             Metric::TextureClearBarriers => &a.texture_clear_barriers,
             Metric::AttachmentLoopReads => &a.attachment_loop_reads,
@@ -2245,6 +2252,7 @@ impl Counters {
             d3d11_plane_parts: a.d3d11_plane_parts.load(Relaxed),
             surfaces_in_place: a.surfaces_in_place.load(Relaxed),
             surfaces_copied: a.surfaces_copied.load(Relaxed),
+            textures_in_place_over_imports: a.textures_in_place_over_imports.load(Relaxed),
             exported_blocks_addressed: a.exported_blocks_addressed.load(Relaxed),
             surface_waits: a.surface_waits.load(Relaxed),
             surface_wait_nanos: a.surface_wait_nanos.load(Relaxed),
@@ -2834,7 +2842,9 @@ pub struct Metrics {
     /// took an allocation of their own, not a place in a texture block: an image the device
     /// requires an allocation of its own for or whose memory types leave out the Private type,
     /// and one made where device-local memory had no texture block left. A texture's shadow and
-    /// a counted copy's image are among them.
+    /// a counted copy's image are among them, and so are the Private blocks textures in place over
+    /// host memory's import save their bytes in at their move home where no free range of the
+    /// pool fit one.
     pub texture_allocations: SiteAllocations,
     /// Those of texture blocks: a texture's place that no texture block had room for took a
     /// Private block, and no free range of the pool, which the block-maker thread keeps a wholly
@@ -3183,10 +3193,13 @@ pub struct Metrics {
     /// shaders reach are in Shared memory ([`MemoryClass::Shared`], `MTLStorageModeShared`), an
     /// imported block's among them; the rest are over a Managed buffer's device copy.
     pub over_copy_bytes_shared: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in host memory's import
-    /// ([`Device::import_host_memory`](crate::Device::import_host_memory)): Vulkan shares that memory's
-    /// ownership with the host, and an image made for it starts undefined, a layout whose move
-    /// keeps no bytes.
+    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in host memory's
+    /// import ([`Device::import_host_memory`](crate::Device::import_host_memory)). In place, two in
+    /// the texture's life: an image made for that memory starts undefined, and its move from there
+    /// may discard the bytes, so the move comes between a save of the bytes under it and their
+    /// write-back ([`textures_in_place_over_imports`](Self::textures_in_place_over_imports)).
+    /// Where the device's external image query offers no linear image of the texture's format and
+    /// usage for host memory's handle, the texture's copies in and back at its uses.
     pub over_copies_host_memory: u64,
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
     pub over_copy_bytes_host_memory: u64,
@@ -3400,6 +3413,15 @@ pub struct Metrics {
     /// ([`Device::new_exported_surface`](crate::Device::new_exported_surface),
     /// [`SurfaceForm::Copy`](crate::SurfaceForm::Copy)).
     pub surfaces_copied: u64,
+    /// Textures over a buffer in an imported block made in place in the import's own memory, each
+    /// counted at its making ([`Buffer::new_texture`](crate::Buffer::new_texture)): over a
+    /// dma-buf's one import (`Device::import_dma_buf`, on Unix), whose move home is an acquire
+    /// ([`external_acquires`](Self::external_acquires)), and over host memory's import
+    /// ([`Device::import_host_memory`](crate::Device::import_host_memory)), whose move home is
+    /// between a save of the bytes under it and their write-back, two copies in
+    /// [`over_copies_host_memory`](Self::over_copies_host_memory). No Metal counterpart: Metal's
+    /// texture over a no-copy buffer is its bytes, with no move.
+    pub textures_in_place_over_imports: u64,
     /// Exported blocks a public call handed out a device address of, each counted at the first:
     /// [`Buffer::gpu_address`](crate::Buffer::gpu_address) answering an address in one, and a
     /// texture buffer's storage element at an index over its bytes; the block's own handle states

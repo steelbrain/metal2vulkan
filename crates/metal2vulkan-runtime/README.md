@@ -821,7 +821,8 @@ undefined, as Vulkan requires of an image for imported memory
 (`VUID-VkImageCreateInfo-pNext-01443`). Its move home, in the upload ahead of the next commit,
 is the acquire from the foreign queue family (`VK_QUEUE_FAMILY_FOREIGN_EXT`) of the image, from
 the general layout to the general layout, and of the buffer's range under it, in one barrier. It
-is counted in `Metrics::external_acquires`. Vulkan's external resource sharing keeps the bytes through it: "To
+is counted in `Metrics::external_acquires`, and the texture in
+`Metrics::textures_in_place_over_imports` at its making. Vulkan's external resource sharing keeps the bytes through it: "To
 make the contents of the underlying memory accessible in the destination instance or API,
 applications must ... Acquire exclusive ownership in the destination instance or API". The
 acquire's old layout is the general layout, the one the runtime's own hand-overs name (The
@@ -840,12 +841,43 @@ as the old layout of a move after host writes through an alias. The buffer's ran
 barrier because an acquire of the image alone would leave undefined "the contents of any portion of
 another resource which aliases memory that is bound to" it. From then on, the image stays in the
 general layout, a host-accessible alias of the buffer, as in place over a Shared block. A second
-texture over the same bytes acquires them again at its own move home. Anything else is the
-counted copy of a texture over a buffer: an image of its own, which the device copies the
-buffer's bytes into before the submissions that use it and back after a command writes it
-(`Metrics::over_copies`, `Metrics::over_copies_imported`). That covers a texture over host
-memory's import, over several dma-bufs, or where a query does not take it (Known gaps of memory
-blocks). In both forms the buffer stays the import itself.
+texture over the same bytes acquires them again at its own move home.
+
+A texture over a buffer in host memory's import (`import_host_memory`) is in place too, where the
+external image query for host memory's handle
+(`VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT`, of the linear tiling, format, usage
+and flags) answers it importable, compatible and not dedicated-only at the texture's extent, and
+the image meets the layout, alignment and feature tests of any texture over a buffer in place.
+Its image is the device's linear image made for that handle, bound in the import's memory at the
+texture's place, in the import's memory type. Vulkan's rule for such an image is two sentences:
+an image bound in imported memory names the import's handle type when it is made
+(`VUID-vkBindImageMemory-memory-02989`), and an image made with a handle type starts in the
+undefined layout (`VUID-VkImageCreateInfo-pNext-01443`). A move out of the undefined layout may
+discard the bytes ("If the old layout is VK_IMAGE_LAYOUT_UNDEFINED, the contents of that range
+may be discarded", section 7.1.1), and host memory has no other side whose release an acquire
+could match ("Importing memory from a host pointer shares ownership of the memory between the
+host and the Vulkan implementation", section 11.2.6). So the image's one move home goes between a
+copy of the bytes bound under it into a Private block of the runtime's and a copy of them back,
+all in the upload ahead of the first command buffer submitted after the texture's making, from
+any queue: a barrier from every earlier command's writes (earlier submissions on the runtime's
+one queue among them) to the save, the save, the move in a barrier that waits for the save's
+reads, the write-back, and a barrier from it to every later command and the host. Nothing of the
+consumer's runs between the save and the write-back. The bytes the host wrote before the commit,
+and those the commands submitted before it wrote, are what the image holds after it (the save
+runs on the GPU after the submission, section 7.9). The two copies count in
+`Metrics::over_copies_host_memory`, each of the bytes bound under the image (and in
+`over_copies`, `over_copies_imported` and `bytes_copied`), the block goes back once the upload
+retires, and the texture counts in `Metrics::textures_in_place_over_imports` at its making. From
+then on the image stays in the general layout, a host-accessible alias of the buffer (section
+12.11): a later use copies nothing, and the host and the device see each other's writes through
+it as through the buffer. While that upload runs, a host write to those bytes may be lost and a
+host read of them may see them undefined (Known gaps of memory blocks).
+
+Anything else is the counted copy of a texture over a buffer: an image of its own, which the
+device copies the buffer's bytes into before the submissions that use it and back after a
+command writes it (`Metrics::over_copies`, `Metrics::over_copies_imported`). That covers a
+texture over several dma-bufs, or where a query does not take it (Known gaps of memory blocks).
+In every form the buffer stays the import itself.
 
 ### Exported blocks
 
@@ -885,7 +917,7 @@ block-maker thread frees its memory. An import of the
 handle may outlive the block, unused. Neither `BlockMappings` hook runs for an exported block, and
 its bytes are undefined until written, as a taken block's are. No image is made in its memory,
 which is dedicated to its buffer (`VUID-vkBindImageMemory-memory-10926`): a texture over a buffer
-in it is the counted copy, as over host memory's import, and a heap texture's image in it is
+in it is the counted copy, as over several dma-bufs' import, and a heap texture's image in it is
 `Gap::HeapTexture` (a heap's texture buffer, which has no image, is made there). The `Block`
 handle states no address (`BlockInfo::gpu_address` is `None`): an address of the block's memory
 goes out only as `Buffer::gpu_address` of a buffer in it, which counts in
@@ -1412,51 +1444,26 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   arguments) or of the index size (indexed draws), which documented Metal does not allow, its
   pointer being page-aligned. The consumer places every other buffer at an aligned byte. Such a
   buffer is still made and its other uses run; only the dispatch or draw is refused.
-- A texture over a buffer in host memory's import (`Device::import_host_memory`) is the counted
-  copy of a texture over a buffer on every device (`Metrics::over_copies`,
-  `Metrics::over_copies_imported`): its bytes are copied into an image of its own before the
-  submissions that use it, and back after a command writes it. This is by handle type, not by
-  host: the guest pages of the Mac and Windows hosts, which import by address, and on Linux any
+- A texture over a buffer in host memory's import (`Device::import_host_memory`) in place
+  (Imported blocks) costs one pair of counted copies in its life, where Metal copies nothing: the
+  save and the write-back of the bytes bound under its image around its move out of the undefined
+  layout, the layout Vulkan makes such an image start in (`VUID-vkBindImageMemory-memory-02989`,
+  `VUID-VkImageCreateInfo-pNext-01443`) and lets that move discard the bytes. While the upload that
+  carries the pair runs, a host write to those bytes may be lost, which races the guest's own use
+  of the texture, as Metal leaves it; and a host read of them may see them undefined, where Metal
+  would answer the bytes. Where the device's external image query offers no linear image of the
+  texture's format and usage for host memory's handle, the texture stays the counted copy at each
+  use (`Metrics::over_copies_host_memory`), its bytes copied into an image of its own before the
+  submissions that use it and back after a command writes it. Asked of lavapipe, RADV and ANV of
+  Mesa 26.2.6, NVIDIA's 620.70.06 and Mesa 26.3.1's Mac driver over 13 colour formats, read,
+  written and rendered, the query offers host memory's handle a linear image of every format and
+  usage it offers one of without a handle. So that copy stays where the linear tiling offers no
+  image of the format and usage at all, as over a Shared block, and on the Mac driver (KosmicKrisp)
+  for every texture with render-target usage, since it makes no linear colour attachment with or
+  without a handle. Those pages are the Mac and Windows hosts' imports by address and, on Linux,
   pages not imported as a dma-buf (on the RTX 3090, all of them; on the Iris Xe, those one dma-buf
-  cannot hold, Imported blocks). An image bound
-  in imported memory is made for the import's handle, so "initialLayout must be
-  `VK_IMAGE_LAYOUT_UNDEFINED`" (`VUID-VkImageCreateInfo-pNext-01443`), and a move out of the
-  undefined layout keeps no bytes. Over a dma-buf, an acquire from the other side keeps them
-  (Imported blocks). Host memory has no other side to acquire from: "Importing memory from a host
-  pointer shares ownership of the memory between the host and the Vulkan implementation. The
-  application can continue to access the memory through the host pointer but it is the
-  application's responsibility to synchronize device and non-device access to the payload as
-  defined in Host Access to Device Memory Objects" (Vulkan 1.4, Host External Memory). The host
-  reaches a linear image only in a host-accessible layout, which such an image cannot be made in.
-  The drivers would make that image: for host memory's handle the external image query offers a
-  linear image of every format and usage it offers one of without a handle (13 colour formats,
-  read, written and rendered, asked of lavapipe, RADV and ANV of Mesa 26.2.6, NVIDIA's 620.70.06
-  and Mesa 26.3.1's Mac driver, which makes no linear render target with or without one), and
-  each one asked binds in a host-memory import, so the bar is the undefined start that
-  `VUID-VkImageCreateInfo-pNext-01443` makes mandatory, not the driver. In a guest walk on an M3
-  Max on Mesa's Mac driver (rt at 306d357141, job m3-max-66271), whose guest pages are imported
-  by address (20 steps, 5,969 presents in 481 s), these copies came to 4.67 GB, 97.2% of the
-  walk's 4.81 GB of over-copies, every one over a no-copy buffer on a guest program's own pages.
-  On average that is 9.7% of a 1080p frame's bytes a present, and from 0.44% to 45.7% a present in
-  the steps that present more than once. In a census of the consumer's on the same Mac (rt at
-  d122da6ae3, jobs m3-max-80100 and m3-max-80121, a guest decoding video in software, then on the
-  host's decoder, each run with two 30 s 1080p screen recordings), these copies came to
-  12,178,324,736 and 12,624,820,212 bytes (`Metrics::over_copy_bytes_host_memory`). In the second
-  run that is 99.3% of its host-memory and Linear over-copy bytes, a share derived here from the
-  census's counts: the rest is ten Linear copies of a 1080p `BGRA8Unorm` render target, 82,944,000
-  bytes, beside Pitch copies of small textures that the census does not total. On KosmicKrisp the
-  one handle type with an owner to acquire from is `MTLHEAP` (job m3-max-80267), but the driver
-  lists no `VK_EXT_queue_family_foreign`, whose queue family an acquire of another driver's writes
-  names, and makes no linear colour attachment, so on that driver the copy has no other form until
-  it lists that extension or offers that attachment. On a discrete card the copy's time follows
-  the link's state. On the RTX 5080 Laptop GPU idling at P8, where its driver keeps PCIe at
-  Gen1 x8, the runtime's own command buffers moved 553.5 MB in 362.4 ms (1.53 GB/s), so one
-  copy-in of a 10,240,000-byte texture took about 6.7 ms. At P0, P2 and P4 the same card's link
-  runs Gen5 x8. In a 30 s scrolling step of a guest walk (job m3-max-72689) these copies came to
-  534.8 MB in 52 copies of 20 textures, and 26 of the step's 50 GPU starts that came 8 ms or more
-  after their scheduling fell in 50 ms intervals holding such a copy of 10.24 MB or more.
-  Documented Metal asks for no call before a CPU write to a Shared buffer reaches a texture
-  over it, so the runtime has no call to hold the copy for.
+  cannot hold, Imported blocks). Documented Metal asks for no call before a CPU write to a Shared
+  buffer reaches a texture over it, so the runtime has no call to hold a copy for.
 - A texture over a buffer in a dma-buf's one import is the counted copy too on a device that
   offers no linear image for a dma-buf import without a dedicated allocation (Imported blocks).
   On the Radeon 780M (RADV) the external image query refuses the dma-buf handle with linear
@@ -1469,12 +1476,11 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   memory (Imported blocks), so its pages take the host-memory import above. On the Iris Xe (ANV)
   a dma-buf is imported into type 1, and a texture over a buffer in that import is in place, its
   move home one acquire and no copy, at a pitch of 256 bytes and as a render target at 32 (job
-  m3-max-78694). There the consumer's no-copy pages stay the counted copy where one dma-buf cannot
-  hold them: one dma-buf holds only what udmabuf's stock limit of 1,024 runs allows (about 4 MiB
-  of a guest buffer), and the runtime binds several dma-bufs behind one buffer only where the
-  device has a granule, which the Iris Xe has not (Imported blocks), so such pages take the
-  host-memory import above. Each of these is a known gap, reopened only by a measured copied share
-  above 5% of a frame on that card.
+  m3-max-78694). There the consumer's no-copy pages that one dma-buf cannot hold take the
+  host-memory import above: one dma-buf holds only what udmabuf's stock limit of 1,024 runs allows
+  (about 4 MiB of a guest buffer), and the runtime binds several dma-bufs behind one buffer only
+  where the device has a granule, which the Iris Xe has not (Imported blocks). Each of these is a
+  known gap, reopened only by a measured copied share above 5% of a frame on that card.
 - A texture over a buffer in an import over several dma-bufs (`Device::import_dma_bufs`) is the
   counted copy too: the block's buffer is sparse, bound to one import per dma-buf.
 - A texture over a buffer in an exported block is the counted copy of a texture over a buffer on

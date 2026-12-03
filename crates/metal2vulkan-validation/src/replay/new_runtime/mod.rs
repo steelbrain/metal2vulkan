@@ -3423,6 +3423,10 @@ impl Backend for NewRuntime {
             ("sparse_binds", metrics.sparse_binds),
             ("surfaces_in_place", metrics.surfaces_in_place),
             ("surfaces_copied", metrics.surfaces_copied),
+            (
+                "textures_in_place_over_imports",
+                metrics.textures_in_place_over_imports,
+            ),
             ("surface_waits", metrics.surface_waits),
             ("skipped_encoders", self.skips.encoders),
             ("skipped_objects", self.skips.objects),

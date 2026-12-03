@@ -10,7 +10,10 @@
 //! (where the device imports host memory). A copied one moves the totals by its one copy in, its
 //! texels' bytes, its cause's pair and its buffer's memory class's bytes alike, every other
 //! cause's pair and the other class's bytes still; one in place moves nothing. On lavapipe each is
-//! copied for the cause it was made for: pitch (twice), alignment, render reach and host memory.
+//! copied for the cause it was made for: pitch (twice), alignment and render reach. The one over
+//! host memory's import is in place there, where the external image query offers its linear
+//! image: its move home's save and write-back, carried by a command buffer ahead of its read, move
+//! host memory's pair by two copies and no other.
 //! lavapipe's linear tiling has its optimal tiling's features for every color format (Mesa's
 //! `lvp_formats.c`), so no texture here is copied for a format or usage.
 
@@ -393,6 +396,30 @@ mod on_device {
                 let imported = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
                 let usage = TextureUsage::SHADER_READ;
                 let texture = over(name, &imported, (height, usage), first + 3, (0, pitch));
+                // In place, its move home's save and write-back go in the upload ahead of the
+                // next commit: one of its own, so that the read counts none.
+                if texture.copied_over().is_none() {
+                    let counters = device.counters();
+                    let before = counters.metrics();
+                    let carrier = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = carrier.blit_command_encoder().expect("an encoder");
+                    (encoder.fill_buffer(&target_buffer, 0..4, 7))
+                        .unwrap_or_else(|error| panic!("{name}: a fill: {error}"));
+                    encoder.end_encoding();
+                    carrier.commit().expect("a commit");
+                    finished(name, &carrier);
+                    let after = counters.metrics();
+                    for (other, (copies, _)) in moved(&before, &after) {
+                        let expected = match other {
+                            OverCause::HostMemory => 2,
+                            _ => 0,
+                        };
+                        assert_eq!(
+                            copies, expected,
+                            "{name}: host memory's move home: {other:?}"
+                        );
+                    }
+                }
                 let cause = read_once(
                     (name, "host memory"),
                     &device,
@@ -400,7 +427,9 @@ mod on_device {
                     &texture,
                     (height, true, MemoryClass::Shared),
                 );
-                assert_eq!(cause, Some(OverCause::HostMemory), "{name}: host memory");
+                if lavapipe {
+                    assert_eq!(cause, None, "{name}: host memory, in place");
+                }
                 found.push(("host memory", cause));
                 drop((texture, imported, import));
                 wait_until(&device, "the release", || released.load(Ordering::SeqCst));

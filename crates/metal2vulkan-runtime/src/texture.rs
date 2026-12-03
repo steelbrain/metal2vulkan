@@ -572,15 +572,14 @@ pub(crate) struct Image {
     /// stand-in instead ([`StandIns`]). `None` for every other image.
     stand_ins: Option<Box<StandIns>>,
     /// The layout its move home starts from, the one it is made in: undefined; preinitialized for
-    /// a texture over a buffer in place, whose move home keeps the bytes the host wrote. Over a
-    /// dma-buf's import, undefined, as an image made with external memory info is, and its move
-    /// home is an acquire that names the general layout instead (`foreign`, [`homing`](Self::homing)).
+    /// a texture over a buffer in place, whose move home keeps the bytes the host wrote. Over an
+    /// import, undefined, as an image made with external memory info is, and its move home keeps
+    /// the bytes by the import's own means (`imported`, [`homing`](Self::homing)).
     first: vk::ImageLayout,
-    /// In place over a dma-buf's import (`Device::import_dma_buf`, on Unix): the import's buffer
-    /// and the range of it the image's memory is, which its move home acquires from the foreign
-    /// queue family (`VK_QUEUE_FAMILY_FOREIGN_EXT`) in one barrier with the image, so that both
-    /// keep the bytes. `None` for every other image.
-    foreign: Option<(vk::Buffer, u64, u64)>,
+    /// In place over an import's memory: the import's buffer, the range of it the image's memory
+    /// is, and how its move home keeps the bytes there ([`Imported`]). `None` for every other
+    /// image.
+    imported: Option<Imported>,
     /// An upload recorded its move from `first` to `home`. Read and set under the work lock. A
     /// Direct3D 11 plane is made with it set: it owes no move, as each acquire takes it from the
     /// general layout ([`handed`](Self::handed)). So is a heap texture's image placed over another
@@ -795,6 +794,51 @@ pub(crate) struct Homing {
     pub(crate) buffer: Option<vk::BufferMemoryBarrier2<'static>>,
     /// Where the image is zeroed: its zeroing, its memory's bytes, and its move home after it.
     pub(crate) zero: Option<Zeroing>,
+    /// In place over host memory's import: the save of the range under the image before `first`,
+    /// and its write-back after it.
+    pub(crate) restore: Option<Restoring>,
+}
+
+/// The move home of an image in place over host memory's import ([`Homing`]): the import's range
+/// under the image, `size` bytes of `buffer` from `offset`, copied into `scratch` before the
+/// image's move out of the undefined layout and back after it, each copy counted for `kind` in the
+/// bytes of `class` ([`Counters::over_copied`]). The upload that records it holds `scratch` until
+/// it retires.
+pub(crate) struct Restoring {
+    pub(crate) buffer: vk::Buffer,
+    pub(crate) offset: u64,
+    pub(crate) size: u64,
+    pub(crate) scratch: Arc<Block>,
+    pub(crate) kind: OverCopyKind,
+    pub(crate) class: MemoryClass,
+}
+
+/// An image in place over an import's memory ([`Laid::DmaBuf`], [`Laid::HostMemory`]): the
+/// import's buffer and the range of it the image's memory is, `size` bytes from `offset`, and how
+/// its move home keeps the bytes there.
+pub(crate) struct Imported {
+    buffer: vk::Buffer,
+    offset: u64,
+    size: u64,
+    keep: Keep,
+}
+
+/// How an image made undefined over an import's memory keeps the bytes through its move home.
+enum Keep {
+    /// A dma-buf's one import (`Device::import_dma_buf`, on Unix): the move is the acquire, from
+    /// the foreign queue family (`VK_QUEUE_FAMILY_FOREIGN_EXT`), of the image from the general
+    /// layout and of the range under it, in one barrier, so that both keep the bytes.
+    Acquire,
+    /// Host memory's import (`Device::import_host_memory`), whose memory has no other side to
+    /// acquire from: the move is between a copy of the range into `scratch` and a copy of it back
+    /// ([`Restoring`]). `scratch` is a Private block of the runtime's, taken at the making, which
+    /// the homing takes and its upload then holds; each copy counts for `kind` in the bytes of
+    /// `class`.
+    Restore {
+        scratch: Mutex<Option<Arc<Block>>>,
+        kind: OverCopyKind,
+        class: MemoryClass,
+    },
 }
 
 /// A new image's zeroing in its move home ([`Homing`]).
@@ -1001,29 +1045,66 @@ impl Image {
             // image made with external memory info names the preinitialized layout. An acquire of
             // one alone would leave undefined "the contents of any portion of another resource
             // which aliases memory that is bound to" it.
-            let Some((buffer, offset, size)) = self.foreign else {
+            let Some(imported) = &self.imported else {
                 return Some(Homing {
                     first,
                     buffer: None,
                     zero: None,
+                    restore: None,
                 });
             };
-            let first = first.old_layout(self.home);
-            let family = self.core.family;
-            let acquire = vk::BufferMemoryBarrier2::default()
-                .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                .dst_access_mask(every)
-                .src_queue_family_index(vk::QUEUE_FAMILY_FOREIGN_EXT)
-                .dst_queue_family_index(family)
-                .buffer(buffer)
-                .offset(offset)
-                .size(size);
+            let (buffer, offset, size) = (imported.buffer, imported.offset, imported.size);
+            let Keep::Restore {
+                scratch,
+                kind,
+                class,
+            } = &imported.keep
+            else {
+                let first = first.old_layout(self.home);
+                let family = self.core.family;
+                let acquire = vk::BufferMemoryBarrier2::default()
+                    .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                    .dst_access_mask(every)
+                    .src_queue_family_index(vk::QUEUE_FAMILY_FOREIGN_EXT)
+                    .dst_queue_family_index(family)
+                    .buffer(buffer)
+                    .offset(offset)
+                    .size(size);
+                return Some(Homing {
+                    first: first
+                        .src_queue_family_index(vk::QUEUE_FAMILY_FOREIGN_EXT)
+                        .dst_queue_family_index(family),
+                    buffer: Some(acquire),
+                    zero: None,
+                    restore: None,
+                });
+            };
+            // Over host memory's import, which has no other side to acquire from, the move out of
+            // the undefined layout "may" discard the bytes (Vulkan 1.4, section 7.1.1): it comes
+            // after a copy of the range under the image into the save block and before the copy
+            // of it back (`crate::submit::Upload::home`), so it waits for the save's reads and the
+            // write-back for it. From then on the image stays general, a host-accessible alias of
+            // the buffer (section 12.11).
+            let Some(scratch) = lock(scratch).take() else {
+                unreachable!(
+                    "an image moves home once, and its move home alone takes its save block"
+                )
+            };
             return Some(Homing {
                 first: first
-                    .src_queue_family_index(vk::QUEUE_FAMILY_FOREIGN_EXT)
-                    .dst_queue_family_index(family),
-                buffer: Some(acquire),
+                    .src_stage_mask(vk::PipelineStageFlags2::COPY)
+                    .dst_stage_mask(vk::PipelineStageFlags2::COPY)
+                    .dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE),
+                buffer: None,
                 zero: None,
+                restore: Some(Restoring {
+                    buffer,
+                    offset,
+                    size,
+                    scratch,
+                    kind: *kind,
+                    class: *class,
+                }),
             });
         };
         // Cleared or copied over in the transfer destination layout, then moved home: the
@@ -1052,6 +1133,7 @@ impl Image {
                     .old_layout(transfer)
                     .new_layout(self.home),
             }),
+            restore: None,
         })
     }
 
@@ -1072,7 +1154,7 @@ impl Image {
     /// that it and the buffer are aliases that interpret their bytes alike (Vulkan's memory
     /// aliasing); `transfer` for any other image.
     pub(crate) fn copy_layout(&self, transfer: vk::ImageLayout) -> vk::ImageLayout {
-        let in_place = self.first == vk::ImageLayout::PREINITIALIZED || self.foreign.is_some();
+        let in_place = self.first == vk::ImageLayout::PREINITIALIZED || self.imported.is_some();
         match in_place || self.surface() {
             true => self.home,
             false => transfer,
@@ -1136,7 +1218,7 @@ impl Image {
             homed: AtomicBool::new(false),
             released: Mutex::new(None),
             zero: None,
-            foreign: None,
+            imported: None,
             drawable: None,
             _under: None,
         });
@@ -1761,7 +1843,7 @@ impl Device {
             // No move home until the consumer acquires it.
             homed: AtomicBool::new(true),
             released: Mutex::new(None),
-            foreign: None,
+            imported: None,
             zero: None,
             drawable: Some(Drawable {
                 turn: Mutex::new(Turn::New),
@@ -1916,7 +1998,7 @@ impl Device {
         // A texture the runtime places reads zero until written ([`Zero`]): not one in a heap's
         // memory or over a buffer's bytes.
         let placed = matches!(source, Source::Plain | Source::Managed(..));
-        // Over a dma-buf's import in place, the import's buffer and the image's offset in it.
+        // Over an import in place, the import's buffer and the image's offset in it.
         let mut acquired = None;
         // In place, where its linear image takes the attachment usage for resolves, the bytes
         // from its first texel a resolve into it may reach (`render_reach`).
@@ -1953,9 +2035,11 @@ impl Device {
                     laid,
                 );
                 // The host reaches the image's memory too: general, from preinitialized, the
-                // layout of bytes the host wrote. Over a dma-buf's import the image is made with
-                // the import's handle, so undefined (`VUID-VkImageCreateInfo-pNext-01443`), and
-                // its acquire names the general layout (`Image::homing`).
+                // layout of bytes the host wrote. Over an import the image is made with the
+                // import's handle, so undefined (`VUID-VkImageCreateInfo-pNext-01443`), and its
+                // move home keeps the bytes by the import's means: a dma-buf's acquire names the
+                // general layout; host memory's move comes between a save and a write-back
+                // (`Image::homing`).
                 home = vk::ImageLayout::GENERAL;
                 if let Bind::InPlace { handle: None, .. } = over.bind {
                     first = vk::ImageLayout::PREINITIALIZED;
@@ -1987,7 +2071,25 @@ impl Device {
         }
         let (image, backing, bytes, sampled, storage) = made.map_err(|unmade| unmade.error(&d))?;
         // The import's range the image's memory is: its bytes from its place.
-        let foreign = acquired.map(|(buffer, offset)| (buffer, offset, bytes));
+        let imported = acquired.map(|(buffer, offset)| Imported {
+            buffer,
+            offset,
+            size: bytes,
+            keep: match laid {
+                Some(Laid::HostMemory { .. }) => Keep::Restore {
+                    scratch: Mutex::new(None),
+                    kind: OverCopyKind {
+                        cause: OverCause::HostMemory,
+                        pixel_format: d.pixel_format,
+                        width: d.width,
+                        height: d.height,
+                        usage: d.usage,
+                    },
+                    class: MemoryClass::Shared,
+                },
+                _ => Keep::Acquire,
+            },
+        });
         core.counters.rise(Gauge::Textures);
         // A clear zeroes it in its move home.
         let zero = placed.then(|| Zero::of(&plan, d.mipmap_level_count, &shape));
@@ -2074,7 +2176,7 @@ impl Device {
             cube: plan.cube,
             stand_ins: None,
             first,
-            foreign,
+            imported,
             // Unmoved, it owes the uploads no move (`crate::alias`).
             homed: AtomicBool::new(unmoved),
             released: Mutex::new(None),
@@ -2082,6 +2184,18 @@ impl Device {
             drawable: None,
             _under: block,
         });
+        // In place over host memory's import, the block its move home saves the bytes under it
+        // in: taken here, on the making's thread, rather than where the upload records the move,
+        // and given back once that upload retires.
+        if let Some(Imported {
+            keep: Keep::Restore { scratch, .. },
+            size,
+            ..
+        }) = &image.imported
+        {
+            let memory = core.take_memory(MemoryClass::Private, *size, Site::Texture)?;
+            *lock(scratch) = Some(Arc::new(Block::new(memory, Arc::clone(core))));
+        }
         let shadow = ShadowView::of(&image, &plan, index, shape.view_type, whole);
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
         // image as `image` drops.
@@ -2141,6 +2255,9 @@ impl Device {
         };
         if !unmoved {
             core.work.home(core, texture.inner.imaged())?;
+        }
+        if texture.inner.imaged().imported.is_some() {
+            core.counters.count(Metric::TexturesInPlaceOverImports);
         }
         // Over a Managed buffer's device copy, its buffer keeps what Metal's Managed events owe it
         // (`crate::over::ManagedOvers`), once the move to its home layout goes ahead of every
@@ -2532,12 +2649,14 @@ fn check_over(
     // import, in place: the move home acquires the bytes from the foreign queue family, which
     // Vulkan's external resource sharing keeps ("To make the contents of the underlying memory
     // accessible in the destination instance or API, applications must ... Acquire exclusive
-    // ownership"). Over host memory, the copy: Vulkan shares that memory's ownership with the host
-    // ("Importing memory from a host pointer shares ownership of the memory between the host and
-    // the Vulkan implementation"), whose accesses are host accesses, never a release that an
-    // acquire could match. Over several dma-bufs, the copy: the block's buffer is sparse, bound to
-    // many imports. Over an exported block, the copy too: its memory is dedicated to its buffer,
-    // and no image is bound in it (VUID-vkBindImageMemory-memory-10926).
+    // ownership"). Over host memory, in place too, restored: Vulkan shares that memory's ownership
+    // with the host ("Importing memory from a host pointer shares ownership of the memory between
+    // the host and the Vulkan implementation"), whose accesses are host accesses, never a release
+    // that an acquire could match, so the move home comes between a save of the bytes and their
+    // write-back, one counted pair in the texture's life (`Image::homing`). Over several dma-bufs,
+    // the copy: the block's buffer is sparse, bound to many imports. Over an exported block, the
+    // copy too: its memory is dedicated to its buffer, and no image is bound in it
+    // (VUID-vkBindImageMemory-memory-10926).
     let laid = match (copy, block.memory.own) {
         (Some(_), _) | (None, None) => Laid::Own,
         (
@@ -2547,6 +2666,13 @@ fn check_over(
                 memory_type,
             }),
         ) if core.exports.foreign => Laid::DmaBuf { memory_type },
+        (
+            None,
+            Some(Own::Import {
+                handle: ImportHandle::HostMemory,
+                memory_type,
+            }),
+        ) => Laid::HostMemory { memory_type },
         (None, Some(own)) => return Ok(Err(memory_cause(own))),
     };
     let spilled = copy.is_none() && block.memory.spilled();
@@ -2596,9 +2722,10 @@ fn check_over(
     Ok(if spilled {
         Err(OverCause::Spilled)
     } else if !extent {
-        // A dma-buf's linear image is asked of its external query for the handle.
+        // An import's linear image is asked of its external query for the handle.
         Err(match laid {
             Laid::DmaBuf { .. } => OverCause::DmaBuf,
+            Laid::HostMemory { .. } => OverCause::HostMemory,
             Laid::Own => OverCause::Linear,
         })
     } else if !features {
@@ -2613,6 +2740,8 @@ fn check_over(
 fn memory_cause(own: Own) -> OverCause {
     match own {
         Own::Import { handle, .. } => match handle {
+            // Unreached: host memory's import is in place, or names this cause where its external
+            // query offers no linear image (`check_over`).
             ImportHandle::HostMemory => OverCause::HostMemory,
             // On a device without the foreign queue family.
             ImportHandle::DmaBuf => OverCause::DmaBuf,
@@ -2637,6 +2766,10 @@ enum Laid {
     /// is made for the dma-buf, undefined, and its move home acquires the bytes from the foreign
     /// queue family, from the general layout ([`Image::homing`]).
     DmaBuf { memory_type: u32 },
+    /// Host memory's import (`Device::import_host_memory`), in its memory type: the image is made
+    /// for host memory's handle, undefined, and its move home comes between a save of the bytes
+    /// under it and their write-back ([`Image::homing`]).
+    HostMemory { memory_type: u32 },
 }
 
 impl Laid {
@@ -2645,6 +2778,7 @@ impl Laid {
         match self {
             Laid::Own => None,
             Laid::DmaBuf { .. } => Some(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT),
+            Laid::HostMemory { .. } => Some(vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT),
         }
     }
 }
@@ -3687,8 +3821,8 @@ unsafe fn in_place_fit(
 /// A texture over a buffer in place, as [`over_bind`] lays it.
 struct OverBind {
     bind: Bind,
-    /// Over a dma-buf's import, the import's buffer and the image's offset in it, which its move
-    /// home acquires.
+    /// Over an import (a dma-buf's one import, or host memory's), the import's buffer and the
+    /// image's offset in it: the range its move home keeps.
     acquired: Option<(vk::Buffer, u64)>,
     /// Where its linear image takes the attachment usage for resolves, the bytes from its first
     /// texel a resolve into it may reach ([`render_reach`]).
@@ -3713,9 +3847,8 @@ fn over_bind(
         (block, None) => (&block.memory, block.memory.class, buffer.offset()),
     };
     let (memory_type, handle, acquired) = match laid {
-        Some(Laid::DmaBuf { memory_type }) => {
-            let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
-            (memory_type, Some(handle), Some(memory.range(at + offset)))
+        Some(laid @ (Laid::DmaBuf { memory_type } | Laid::HostMemory { memory_type })) => {
+            (memory_type, laid.handle(), Some(memory.range(at + offset)))
         }
         _ => (core.memory_type(class), None, None),
     };
@@ -4397,7 +4530,7 @@ impl TextureInner {
         let image = self.imaged();
         let own = image.first == vk::ImageLayout::UNDEFINED
             && !image.surface()
-            && image.foreign.is_none();
+            && image.imported.is_none();
         let Some(level) = placed.level.checked_sub(self.base()[0]) else {
             return false;
         };
@@ -6639,13 +6772,24 @@ impl Buffer {
     /// under it, in one barrier, which keeps the bytes (Vulkan's external resource sharing),
     /// counted in [`Metrics::external_acquires`](crate::Metrics::external_acquires).
     ///
+    /// Over a buffer in host memory's import ([`Device::import_host_memory`]), the image is so
+    /// where the device's external image query takes a linear image made for host memory's
+    /// handle (importable, compatible and not dedicated-only): made undefined, as Vulkan requires
+    /// of an image for imported memory, and moved home once, in the upload ahead of the first
+    /// command buffer submitted after the making, from any queue, between a copy of the bytes
+    /// under it into a block of the runtime's and a copy of them back, since Vulkan lets a move
+    /// out of the undefined layout discard them: one pair of copies in the texture's life, counted
+    /// in [`Metrics::over_copies_host_memory`](crate::Metrics::over_copies_host_memory), and none
+    /// at its later uses. While that upload runs, a host write to those bytes may be lost and a
+    /// host read of them may see them undefined. Metal copies nothing here. A texture in place
+    /// over either import counts in
+    /// [`Metrics::textures_in_place_over_imports`](crate::Metrics::textures_in_place_over_imports).
+    ///
     /// Where the device's linear image does not take the texture (another pitch, an offset off
     /// its memory alignment, a format or usage its linear tiling lacks, memory that spilled, a
-    /// render target whose advertised subresource passes its rows or the buffer, a dma-buf's
-    /// import the external query or the foreign queue family does not take), over a buffer in
-    /// host memory's import ([`Device::import_host_memory`]: Vulkan shares that memory's
-    /// ownership with the host, and an image for it is made undefined, a layout whose move keeps
-    /// no bytes), over a buffer in an import over several dma-bufs
+    /// render target whose advertised subresource passes its rows or the buffer, an import the
+    /// external query does not take, a dma-buf's on a device without the foreign queue family),
+    /// over a buffer in an import over several dma-bufs
     /// (`Device::import_dma_bufs` on Unix, whose buffer is sparse), and over a buffer in an
     /// exported block ([`Device::new_exported_block`], whose memory is dedicated to its buffer), the
     /// texture is an optimal image of its own, which the device copies the bytes shaders reach
@@ -7363,7 +7507,7 @@ impl Device {
             // (`Image::handed`). An exported one's is its making's (`Image::making_move`).
             homed: AtomicBool::new(general),
             released: Mutex::new(None),
-            foreign: None,
+            imported: None,
             zero: None,
             drawable: None,
             _under: Some(Under::Surface {

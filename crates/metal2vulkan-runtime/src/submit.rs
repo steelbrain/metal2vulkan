@@ -78,7 +78,7 @@ use crate::over::{self, ExportedOvers, Leans};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
 use crate::staging::{At, Oldest, Region, Stage, Staging, REGION_LEN};
-use crate::texture::{Homing, Image, OverCopy, TextureInner, TextureObject, Zeroing};
+use crate::texture::{Homing, Image, OverCopy, Restoring, TextureInner, TextureObject, Zeroing};
 use crate::times;
 use ash::vk;
 use std::collections::VecDeque;
@@ -423,12 +423,17 @@ impl Upload {
     }
 
     /// Records `homes`, images' moves from undefined to their home layouts
-    /// ([`Image::homing`]): in one barrier, with the acquires of the buffers' ranges under images
-    /// over a dma-buf's import (each such image's move counted in
+    /// ([`Image::homing`]): those in place over host memory's import between the saves and
+    /// write-backs of the bytes under them ([`restore`](Self::restore)); the others in one
+    /// barrier, with the acquires of the buffers' ranges under images over a dma-buf's import
+    /// (each such image's move counted in
     /// [`Metrics::external_acquires`](crate::Metrics::external_acquires)), and where any is
     /// zeroed, its zeroing after that barrier and its move home in a second, each counted in
     /// `core`'s counters; the upload holds each image.
-    fn home(&self, core: &Core, homes: &[Homing]) {
+    fn home(&mut self, core: &Core, homes: &[Homing]) {
+        let (restored, homes): (Vec<&Homing>, Vec<&Homing>) =
+            homes.iter().partition(|home| home.restore.is_some());
+        self.restore(core, &restored);
         if homes.is_empty() {
             return;
         }
@@ -450,7 +455,9 @@ impl Upload {
         for _ in &acquires {
             core.counters.count(Metric::ExternalAcquires);
         }
-        let zeroings: Vec<&Zeroing> = homes.iter().filter_map(|home| home.zero.as_ref()).collect();
+        let zeroings: Vec<&Zeroing> = (homes.iter())
+            .filter_map(|home| home.zero.as_ref())
+            .collect();
         if zeroings.is_empty() {
             return;
         }
@@ -465,6 +472,92 @@ impl Upload {
         let moves: Vec<_> = zeroings.iter().map(|zeroing| zeroing.home).collect();
         barrier(moves.as_slice(), &[]);
         core.counters.count(Metric::TextureClearBarriers);
+    }
+
+    /// Records `restored`, the moves home of images in place over host memory's import
+    /// ([`Restoring`]), which may discard the bytes under them (Vulkan 1.4, section 7.1.1: "If the
+    /// old layout is VK_IMAGE_LAYOUT_UNDEFINED, the contents of that range may be discarded"):
+    /// a barrier from every earlier command's writes, those of earlier submissions on the one
+    /// queue among them, to the saves; each range's save into its block; one barrier with every
+    /// image's move, after the saves' reads, that makes the saves' writes visible to the
+    /// write-backs; each range's write-back, a barrier between each two, as two imports of the
+    /// same pages may meet; and a barrier from the write-backs to every later command and the
+    /// host. Each copy counts as an over-copy of host memory ([`Counters::over_copied`]), and the
+    /// upload holds each block until it retires. Nothing of the consumer's runs between a save and
+    /// its write-back: they are in this one command buffer.
+    fn restore(&mut self, core: &Core, restored: &[&Homing]) {
+        let restores: Vec<&Restoring> = (restored.iter())
+            .filter_map(|home| home.restore.as_ref())
+            .collect();
+        if restores.is_empty() {
+            return;
+        }
+        type Stage = vk::PipelineStageFlags2;
+        type Access = vk::AccessFlags2;
+        let (device, command) = (&core.device, self.command);
+        let barrier = |moves: &[vk::ImageMemoryBarrier2<'static>],
+                       (from, wrote): (Stage, Access),
+                       (to, reach): (Stage, Access)| {
+            let memory = [vk::MemoryBarrier2::default()
+                .src_stage_mask(from)
+                .src_access_mask(wrote)
+                .dst_stage_mask(to)
+                .dst_access_mask(reach)];
+            let dependency = vk::DependencyInfo::default()
+                .memory_barriers(&memory)
+                .image_memory_barriers(moves);
+            // SAFETY: the upload's command buffer is recording, under the work lock, outside any
+            // render pass; each image is the device's and held by the upload.
+            unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
+            core.counters.count(Metric::UploadBarriers);
+        };
+        let copy = |from: (vk::Buffer, u64), to: (vk::Buffer, u64), restore: &Restoring| {
+            let region = [vk::BufferCopy {
+                src_offset: from.1,
+                dst_offset: to.1,
+                size: restore.size,
+            }];
+            // SAFETY: as above; the import's buffer spans its memory, which holds the range, and
+            // the block holds `size` bytes, both held by the upload.
+            unsafe { device.cmd_copy_buffer(command, from.0, to.0, &region) };
+            (core.counters).over_copied(restore.size, true, Some(restore.class), restore.kind);
+        };
+        let copy_writes = (Stage::COPY, Access::TRANSFER_WRITE);
+        barrier(
+            &[],
+            (Stage::ALL_COMMANDS, Access::MEMORY_WRITE),
+            (Stage::COPY, Access::TRANSFER_READ),
+        );
+        for restore in &restores {
+            let saved = restore.scratch.memory.range(0);
+            copy((restore.buffer, restore.offset), saved, restore);
+        }
+        let moves: Vec<_> = restored.iter().map(|home| home.first).collect();
+        barrier(
+            &moves,
+            copy_writes,
+            (Stage::COPY, Access::TRANSFER_READ | Access::TRANSFER_WRITE),
+        );
+        for (at, restore) in restores.iter().enumerate() {
+            if at > 0 {
+                barrier(&[], copy_writes, copy_writes);
+            }
+            let saved = restore.scratch.memory.range(0);
+            copy(saved, (restore.buffer, restore.offset), restore);
+        }
+        barrier(
+            &[],
+            copy_writes,
+            (
+                Stage::ALL_COMMANDS | Stage::HOST,
+                Access::MEMORY_READ | Access::MEMORY_WRITE,
+            ),
+        );
+        (self.held).extend(
+            restores
+                .iter()
+                .map(|restore| Held::Block(Arc::clone(&restore.scratch))),
+        );
     }
 
     /// A new upload that hands `handed`, resources in memory another API shares, over

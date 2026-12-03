@@ -9,16 +9,19 @@
 //! it and their write-back: one pair of counted copies (`Metrics::over_copies_host_memory`), no
 //! other. Three command buffers, each read exact:
 //!
-//! - the CPU wrote the pages before the texture's making and again after it, before the commit: a
-//!   blit reads both writes through the texture (the save runs on the GPU, after the commit's
-//!   submission), and the pair is the command buffer's only copies;
+//! - the CPU wrote the pages before the texture's making and again after it, before the commit, and
+//!   a fill of one row through the buffer, committed before the making and not waited for, wrote
+//!   them too: a blit reads all three writes through the texture (the save runs on the GPU, after
+//!   the commit's submission and after every command submitted before it), and the pair is the
+//!   command buffer's only copies;
 //! - the CPU writes the pages again: a blit reads the new bytes, and no copy is counted;
 //! - a blit writes the texture: once the command buffer completed, the pages hold its texels at the
 //!   pitch, every other byte as the CPU wrote it, and no copy is counted.
 //!
 //! No command names the image in the preinitialized layout, and its move home comes before any
-//! command that names it. Where the query offers no such image, the texture is the counted copy,
-//! printed, and the same reads hold.
+//! command that names it. The texture counts once in `Metrics::textures_in_place_over_imports`, at
+//! its making. Where the query offers no such image, the texture is the counted copy, printed,
+//! counted there not at all, and the same reads hold.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -119,6 +122,13 @@ mod on_device {
                 (device.new_buffer(out_block.id, out_len, out_len, None)).expect("a buffer");
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
+            // A fill of row 3 through the buffer, submitted before the making and not waited for.
+            let fill = queue.command_buffer().expect("a command buffer");
+            let mut encoder = fill.blit_command_encoder().expect("an encoder");
+            (encoder.fill_buffer(&buffer, 3 * pitch..3 * pitch + ROW, 0x77))
+                .unwrap_or_else(|error| panic!("{name}: the fill: {error}"));
+            encoder.end_encoding();
+            fill.commit().expect("a commit");
             let start = counters.metrics();
             let mut d =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
@@ -136,6 +146,12 @@ mod on_device {
                     "{name}: lavapipe offers the linear image: in place"
                 );
             }
+            let made = counters.metrics();
+            assert_eq!(
+                made.textures_in_place_over_imports - start.textures_in_place_over_imports,
+                u64::from(in_place),
+                "{name}: {taken}: counted at its making"
+            );
 
             // The CPU's second bytes, after the making and before the commit.
             write_row(pointer, pitch, 1, 0xa5);
@@ -144,6 +160,11 @@ mod on_device {
             assert!(
                 first_read == texels(pointer, pitch),
                 "{name}: {taken}: the first read holds the CPU's writes before the commit"
+            );
+            let filled = (3 * ROW) as usize..(4 * ROW) as usize;
+            assert!(
+                first_read[filled].iter().all(|&byte| byte == 0x77),
+                "{name}: {taken}: the first read holds the fill submitted before the making"
             );
             let after = counters.metrics();
             let pair = host_pair(&before, &after);
@@ -252,6 +273,7 @@ mod on_device {
             );
             drop((
                 queue,
+                fill,
                 command_buffer,
                 texture,
                 out,
