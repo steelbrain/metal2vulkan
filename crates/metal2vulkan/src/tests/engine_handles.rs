@@ -558,17 +558,17 @@ entry:
     )
 }
 
-/// A switch-at-use is named by the check its arms take, as a read, write, or query of one slot is.
-/// A texel buffer's clamp or guard follows the buffer encoding and an image's the image encoding: a
-/// read is left to the device only where its robustness returns Metal's out-of-bounds texel
-/// (`robustBufferAccess2`, `robustImageAccess2`), and a write only where it discards the write
-/// (`robustBufferAccess2`, `robustImageAccess`). On `runtime-floor` without image robustness
+/// A switch-at-use is named by the check its arms take, as a read, write, or query of one slot is;
+/// a texture buffer's read or write, a `lower::texture::words` access, by its access through its
+/// own view. A texel buffer's clamp or guard follows the buffer encoding and an image's the image
+/// encoding: a read is left to the device only where its robustness returns Metal's out-of-bounds
+/// texel (`robustBufferAccess2`, `robustImageAccess2`), and a write only where it discards the
+/// write (`robustBufferAccess2`, `robustImageAccess`). On `runtime-floor` without image robustness
 /// (`robustBufferAccess` alone, a device below the runtime's floor) every read and write is checked
-/// in the shader; on `moltenvk-m3` (`robustBufferAccess` and
-/// `robustImageAccess2`) a texel buffer's are and an image's are not. A size query at a level the
-/// thread names answers from the first level on every profile, and a texture atomic is guarded
-/// exactly without image
-/// robustness. The floor, without formatless storage, compiles a storage slot under its format
+/// in the shader; on `moltenvk-m3` (`robustBufferAccess` and `robustImageAccess2`) a texel
+/// buffer's are and an image's are not. A size query at a level the thread names answers from the
+/// first level on every profile, and a texture atomic is guarded exactly without image robustness.
+/// The floor, without formatless storage, compiles a storage slot under its format
 /// (`RGBA32Float`), as the runtime compiles the variant of the bound texture's format.
 #[test]
 fn a_switch_is_named_by_the_check_its_arms_take() {
@@ -582,6 +582,7 @@ fn a_switch_is_named_by_the_check_its_arms_take() {
             .collect()
     };
     let floor = without_robust_images("runtime-floor");
+    let mut wrong = Vec::new();
     for (op, on_floor, on_m3) in [
         (
             TexelRead,
@@ -619,9 +620,13 @@ fn a_switch_is_named_by_the_check_its_arms_take() {
             let a = compile_given_storage_format(&bc, "switched", p, PixelFormat::RGBA32Float)
                 .unwrap_or_else(|e| panic!("{op:?} on {stem}: compile: {e}"));
             link_and_validate(&a, p).unwrap_or_else(|e| panic!("{op:?} on {stem}: L3: {e}"));
-            assert_eq!(switches(&a), [(want.into(), 1)], "{op:?} on {stem}");
+            let got = switches(&a);
+            if got != [(want.to_string(), 1)] {
+                wrong.push(format!("{op:?} on {stem}: {got:?}, not {want}"));
+            }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
     let Some(bc) = assemble("switched", &switched(AtomicMax)) else {
         return;
     };
