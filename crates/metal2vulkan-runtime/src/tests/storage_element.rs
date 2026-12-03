@@ -928,6 +928,10 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         }
     }
 
+    /// A memory a texture over a buffer lies in: what it is called, the buffer, and what reads
+    /// its bytes.
+    type Memory<'a> = (&'a str, &'a Buffer, Box<dyn Fn() -> Vec<u8> + 'a>);
+
     /// A dma-buf's one import of a memfd, through `/dev/udmabuf`, and a buffer over it.
     #[cfg(target_os = "linux")]
     struct DmaImport {
@@ -1037,7 +1041,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             let host = HostImport::new(name, &device, len);
             #[cfg(target_os = "linux")]
             let dma = DmaImport::new(name, &device, len);
-            let mut memories: Vec<(&str, &Buffer, Box<dyn Fn() -> Vec<u8> + '_>)> =
+            let mut memories: Vec<Memory<'_>> =
                 vec![("a Shared block", &shared, Box::new(shared_bytes))];
             if let Some(host) = &host {
                 let pointer = host.pointer;
