@@ -322,11 +322,6 @@ pub(super) fn select(
         && !other_class
         && !swizzled
         && matches!(image, ImageRef::Slot(_));
-    // Out of reach, the device's filter, at the footprint the cube's form hands it
-    // (`PrecisionNote::CubeGradientFootprint`).
-    if anisotropy && !reached {
-        return Ok(None);
-    }
     let note = match reached {
         true => PrecisionNote::AnisotropicFilter,
         false => PrecisionNote::DeviceAnisotropicFilter,

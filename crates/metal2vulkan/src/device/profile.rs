@@ -536,7 +536,6 @@ pub struct LeafCaps {
     pub shared_int64_atomics: bool,
     pub vertex_stores_and_atomics: bool,
     pub fragment_stores_and_atomics: bool,
-    pub zero_initialize_workgroup_memory: bool,
 }
 
 /// Image and sampler capabilities ([`DeviceProfile::images`]). Each field without its own note is
