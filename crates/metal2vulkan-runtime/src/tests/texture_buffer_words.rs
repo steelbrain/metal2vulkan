@@ -637,7 +637,8 @@ mod on_device {
             device,
             &state,
             &[],
-            &[&values, &args_reads, &rw_reads, &args_widths, &args],
+            // Slot 2 is unused by the kernel.
+            &[&values, &args_reads, &values, &args_widths, &args],
         ) {
             wrong.push(format!("not dispatched through handles: {error}"));
             return wrong;
