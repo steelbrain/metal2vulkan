@@ -1095,6 +1095,41 @@ mod tests {
         assert_eq!(seen[1], 5 * 3 * 3);
     }
 
+    /// Of the pixel samplers the device's unnormalized sampler reads, a runtime sampler slot reads
+    /// through its unnormalized twin only one of linear filters. One of nearest filters (or
+    /// Metal's raw value 2, which filters as nearest) keeps the texel centre over the size, which
+    /// reads Metal's texel at a texel's edge and at a subnormal coordinate, where a device's
+    /// unnormalized sampler handed the coordinate itself reads another (an RX 550 at a texel's
+    /// edge, an RTX 3090 at a negative subnormal: the conformance `pixel-samplers` family).
+    #[test]
+    fn only_a_linear_pixel_samplers_word_reads_unnormalized() {
+        for &min_filter in SamplerMinMagFilter::ALL {
+            for &mag_filter in SamplerMinMagFilter::ALL {
+                for mode in [
+                    SamplerAddressMode::ClampToEdge,
+                    SamplerAddressMode::ClampToZero,
+                    SamplerAddressMode::ClampToBorderColor,
+                ] {
+                    let desc = SamplerDescriptor {
+                        normalized_coordinates: false,
+                        min_filter,
+                        mag_filter,
+                        s_address_mode: mode,
+                        t_address_mode: mode,
+                        ..metal_default()
+                    };
+                    let linear = min_filter == SamplerMinMagFilter::Linear
+                        && mag_filter == SamplerMinMagFilter::Linear;
+                    assert_eq!(
+                        SamplerWord::of(&desc).reads_unnormalized(),
+                        linear,
+                        "{desc:?}"
+                    );
+                }
+            }
+        }
+    }
+
     /// Bind-time clamps read as the descriptor's own where each bound held to the levels a sample
     /// can read is the descriptor's: a replay's `(0, 1000)` over a state's `(0, FLT_MAX)` among
     /// them. Each pair that reads alike gives the descriptor's word and its device sampler's
