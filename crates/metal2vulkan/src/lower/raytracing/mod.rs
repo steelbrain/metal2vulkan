@@ -37,10 +37,9 @@
 //! (`get_instance_count()`) of an entry argument's instance structure reads the push field
 //! `PushField::InstanceCount` of its slot (`RuntimeFact::AccelerationStructureInstanceCount`):
 //! no Vulkan instruction reads a structure's instance count, and the consumer that holds the
-//! Metal structure knows it, so the binder writes it (`StageTable::acceleration_structures`, 0
-//! for an unbound slot). A structure argument whose every reader is such a query needs no
-//! descriptor, so no ray tracing feature: its count is exact on every device wherever the
-//! consumer knows the count when it records the command (`bind::BoundAccelerationStructure`).
+//! Metal structure knows it, so the binder writes it (0 for an unbound slot). A structure argument
+//! whose every reader is such a query needs no descriptor, so no ray tracing feature: its count is
+//! exact on every device wherever the consumer knows the count when it records the command.
 //! The other queries of a structure (its instances' primitive structures, its instance
 //! descriptors) stay refused.
 //!

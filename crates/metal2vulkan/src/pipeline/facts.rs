@@ -186,9 +186,8 @@ pub enum RuntimeFact {
     /// The function reads the instance count of the instance acceleration structure bound at the
     /// buffer slot (`get_instance_count()`, `PushField::InstanceCount`): no Vulkan instruction
     /// reads a structure's instance count, and the consumer that built the Metal structure knows
-    /// it, so the binder writes the count `StageTable::acceleration_structures` states for the
-    /// slot, and 0 for an unbound slot (the structure of no instances the binder stands in for
-    /// one). A slot read only this way needs no acceleration-structure descriptor, so no ray
+    /// it, so the binder writes the count of the structure bound at the slot, and 0 for an unbound
+    /// slot (the structure of no instances the binder stands in for one). A slot read only this way needs no acceleration-structure descriptor, so no ray
     /// tracing feature.
     AccelerationStructureInstanceCount { slot: SlotRef },
     /// The kernel's predicated walk votes in a workgroup word of its own
@@ -495,12 +494,11 @@ pub enum RuntimeFact {
     /// writes `metal::format::integer_channels_word` of the bound format, and 0 for a neutral.
     StorageTextureIntegerChannels { slot: SlotRef },
     /// An object function's `[[threadgroup(n)]]` arguments, whose lengths the render encoder sets
-    /// (`setObjectThreadgroupMemoryLength:atIndex:`, the object stage's
-    /// `StageTable::threadgroup_lengths`), each a `ThreadgroupMemoryLength`: the static part of
-    /// its threadgroup arena (`memory::arena::TgShape::static_bytes`) and its payload's bytes
-    /// (`lower::mesh::payload_extent`), beside which the binder places the lengths, each rounded
-    /// up to 16, and checks the total against the object stage's workgroup memory limit
-    /// (`lower::mesh::stage_workgroup_limit`).
+    /// (`setObjectThreadgroupMemoryLength:atIndex:`), each a `ThreadgroupMemoryLength`: the
+    /// static part of its threadgroup arena (`memory::arena::TgShape::static_bytes`) and its
+    /// payload's bytes (`lower::mesh::payload_extent`), beside which the binder places the
+    /// lengths, each rounded up to 16, and checks the total against the object stage's workgroup
+    /// memory limit (`lower::mesh::stage_workgroup_limit`).
     ObjectThreadgroupArena {
         static_bytes: u32,
         payload: Option<u32>,
