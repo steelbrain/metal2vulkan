@@ -15,7 +15,8 @@
 //! texture's, Private as Metal keeps one, which the run renders sample by sample (`runtime_multisample`), made for rendering and for views of
 //! another pixel format too. Each sampler is the oracle's descriptor of it (`engine::resources::sampler_descriptor`,
 //! `argument_sampler_descriptor`), at an index of the run's sampler grant counted down from its
-//! top, so it never meets the constexpr samplers the pipeline numbers up from the bottom. A
+//! top, so it never meets the constexpr samplers the pipeline numbers up from the bottom, and is
+//! bound with the LOD clamps the case binds it with, as the oracle binds it. A
 //! member's `gpuResourceID` is the word its owner holds at its field ([`Bound::words`]), as a
 //! program writes one into an argument buffer. A texture output is read back as the oracle reads
 //! it (`getBytes:`): the selected region of level 0, slice by slice.
@@ -41,7 +42,9 @@ use std::collections::BTreeMap;
 /// indices are taken from.
 pub(super) struct Bound {
     pub(super) textures: BTreeMap<u32, rt::Texture>,
-    pub(super) samplers: BTreeMap<u32, rt::SamplerState>,
+    /// Each bound sampler's state, with the LOD clamps it is bound with
+    /// (`SamplerResource::bind_clamps`, `None` for the plain bind).
+    pub(super) samplers: BTreeMap<u32, (rt::SamplerState, Option<(f32, f32)>)>,
     pub(super) members: BTreeMap<FieldKey, rt::Texture>,
     member_samplers: BTreeMap<FieldKey, rt::SamplerState>,
     /// The buffer each bound texture buffer that is a guarded out-of-bounds target lies in,
@@ -229,7 +232,7 @@ pub(super) fn make(
         let state = device
             .new_sampler_state(&resources::sampler_descriptor(sampler), indices.sampler()?)
             .map_err(|e| error(&format!("sampler {binding}"), e))?;
-        samplers.insert(binding, state);
+        samplers.insert(binding, (state, sampler.bind_clamps()));
     }
     let mut member_samplers = BTreeMap::new();
     for (&key, sampler) in wanted.member_samplers {

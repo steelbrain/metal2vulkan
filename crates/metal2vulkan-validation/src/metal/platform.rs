@@ -448,8 +448,19 @@ fn execute_compute(
             unsafe { encoder.setTexture_atIndex(Some(&**texture), *binding as usize + element) };
         }
     }
-    for (binding, sampler) in &samplers {
-        unsafe { encoder.setSamplerState_atIndex(Some(&**sampler), *binding as usize) };
+    for (binding, sampler, clamps) in &samplers {
+        let index = *binding as usize;
+        match *clamps {
+            None => unsafe { encoder.setSamplerState_atIndex(Some(&**sampler), index) },
+            Some((min, max)) => unsafe {
+                encoder.setSamplerState_lodMinClamp_lodMaxClamp_atIndex(
+                    Some(&**sampler),
+                    min,
+                    max,
+                    index,
+                )
+            },
+        }
     }
     for resource in &case.threadgroup_memory {
         // An out-of-bounds target's shadow past it.
@@ -719,9 +730,18 @@ fn execute_fragment(
             }
         }
     }
-    for (binding, sampler) in &samplers {
-        unsafe {
-            encoder.setFragmentSamplerState_atIndex(Some(&**sampler), *binding as usize);
+    for (binding, sampler, clamps) in &samplers {
+        let index = *binding as usize;
+        match *clamps {
+            None => unsafe { encoder.setFragmentSamplerState_atIndex(Some(&**sampler), index) },
+            Some((min, max)) => unsafe {
+                encoder.setFragmentSamplerState_lodMinClamp_lodMaxClamp_atIndex(
+                    Some(&**sampler),
+                    min,
+                    max,
+                    index,
+                )
+            },
         }
     }
     let draw = case.draw.as_ref().expect("validated fragment draw");
@@ -1060,8 +1080,19 @@ fn execute_vertex(
             }
         }
     }
-    for (binding, sampler) in &samplers {
-        unsafe { encoder.setVertexSamplerState_atIndex(Some(&**sampler), *binding as usize) };
+    for (binding, sampler, clamps) in &samplers {
+        let index = *binding as usize;
+        match *clamps {
+            None => unsafe { encoder.setVertexSamplerState_atIndex(Some(&**sampler), index) },
+            Some((min, max)) => unsafe {
+                encoder.setVertexSamplerState_lodMinClamp_lodMaxClamp_atIndex(
+                    Some(&**sampler),
+                    min,
+                    max,
+                    index,
+                )
+            },
+        }
     }
     if let (Some(tessellation), Some(draw)) = (&resources.tessellation, &case.tessellation) {
         // The factors, control points, patch start, base instance, and cull mode the engine

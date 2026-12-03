@@ -181,16 +181,35 @@ impl StageSetters<'_> {
         }
     }
 
-    fn sampler(self, sampler: &ProtocolObject<dyn objc2_metal::MTLSamplerState>, index: u32) {
+    /// Binds `sampler` at `index`, with the LOD clamps `clamps` where they are `Some`.
+    fn sampler(
+        self,
+        sampler: &ProtocolObject<dyn objc2_metal::MTLSamplerState>,
+        clamps: Option<(f32, f32)>,
+        index: u32,
+    ) {
         let index = index as usize;
-        match self.stage {
-            Stage::Object => unsafe {
-                self.encoder
-                    .setObjectSamplerState_atIndex(Some(sampler), index)
+        let encoder = self.encoder;
+        match (self.stage, clamps) {
+            (Stage::Object, None) => unsafe {
+                encoder.setObjectSamplerState_atIndex(Some(sampler), index)
             },
-            _ => unsafe {
-                self.encoder
-                    .setMeshSamplerState_atIndex(Some(sampler), index)
+            (Stage::Object, Some((min, max))) => unsafe {
+                encoder.setObjectSamplerState_lodMinClamp_lodMaxClamp_atIndex(
+                    Some(sampler),
+                    min,
+                    max,
+                    index,
+                )
+            },
+            (_, None) => unsafe { encoder.setMeshSamplerState_atIndex(Some(sampler), index) },
+            (_, Some((min, max))) => unsafe {
+                encoder.setMeshSamplerState_lodMinClamp_lodMaxClamp_atIndex(
+                    Some(sampler),
+                    min,
+                    max,
+                    index,
+                )
             },
         }
     }
@@ -317,8 +336,8 @@ pub(super) fn execute_mesh(
             stage.texture(texture, *binding + element as u32);
         }
     }
-    for (binding, sampler) in &samplers {
-        stage.sampler(sampler, *binding);
+    for (binding, sampler, clamps) in &samplers {
+        stage.sampler(sampler, *clamps, *binding);
     }
     // Only an object function's threadgroup memory has a setter; the case schema refuses a mesh
     // case's.

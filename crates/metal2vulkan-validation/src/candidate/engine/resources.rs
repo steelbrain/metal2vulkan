@@ -178,6 +178,7 @@ pub fn argument_sampler_descriptor(sampler: &ArgumentBufferSamplerResource) -> S
         normalized_coordinates: sampler.normalized_coordinates,
         lod_min_clamp: None,
         lod_max_clamp: None,
+        bind_lod_clamps: None,
     });
     desc.compare_function = match sampler.compare_function {
         None | Some(SamplerCompareFunction::Never) => metal::CompareFunction::Never,
@@ -259,7 +260,8 @@ mod tests {
     }
 
     /// A sampler is Metal's default descriptor with the authored modes, and with each authored
-    /// LOD clamp; an absent clamp is Metal's default (0, `FLT_MAX`).
+    /// LOD clamp; an absent clamp is Metal's default (0, `FLT_MAX`). The clamps it is bound with
+    /// are the bind's, not the descriptor's.
     #[test]
     fn samplers_are_metals_defaults_with_the_authored_modes() {
         let mut sampler = SamplerResource {
@@ -271,6 +273,7 @@ mod tests {
             normalized_coordinates: false,
             lod_min_clamp: None,
             lod_max_clamp: None,
+            bind_lod_clamps: None,
         };
         let mut expected = SamplerDescriptor::new();
         expected.min_filter = metal::SamplerMinMagFilter::Linear;
@@ -285,6 +288,8 @@ mod tests {
         assert_eq!(sampler_descriptor(&sampler), expected);
         sampler.lod_max_clamp = Some(crate::case::LodClamp(3.0));
         expected.lod_max_clamp = 3.0;
+        assert_eq!(sampler_descriptor(&sampler), expected);
+        sampler.bind_lod_clamps = Some([crate::case::LodClamp(0.5), crate::case::LodClamp(2.0)]);
         assert_eq!(sampler_descriptor(&sampler), expected);
     }
 

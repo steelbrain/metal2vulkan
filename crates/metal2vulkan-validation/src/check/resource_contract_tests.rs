@@ -1544,6 +1544,7 @@ fn every_required_slot_is_authored_and_every_authored_slot_is_declared() {
         normalized_coordinates: true,
         lod_min_clamp: None,
         lod_max_clamp: None,
+        bind_lod_clamps: None,
     });
     assert_eq!(
         errors(&sampler),

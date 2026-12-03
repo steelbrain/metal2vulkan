@@ -464,10 +464,17 @@ impl Stages {
                 }
                 .map_err(fail("a texture"))?;
             }
-            for (&index, sampler) in &bound.samplers {
-                match vertex {
-                    true => encoder.set_vertex_sampler_state(Some(sampler), index),
-                    false => encoder.set_fragment_sampler_state(Some(sampler), index),
+            for (&index, (sampler, clamps)) in &bound.samplers {
+                let sampler = Some(sampler);
+                match (vertex, *clamps) {
+                    (true, None) => encoder.set_vertex_sampler_state(sampler, index),
+                    (false, None) => encoder.set_fragment_sampler_state(sampler, index),
+                    (true, Some((min, max))) => {
+                        encoder.set_vertex_sampler_state_with_lod_clamps(sampler, min, max, index)
+                    }
+                    (false, Some((min, max))) => {
+                        encoder.set_fragment_sampler_state_with_lod_clamps(sampler, min, max, index)
+                    }
                 }
                 .map_err(fail("a sampler"))?;
             }

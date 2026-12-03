@@ -13,10 +13,16 @@ use objc2_metal::{
 
 pub(super) type Sampler = Retained<ProtocolObject<dyn MTLSamplerState>>;
 
+/// A case's sampler state, by the binding it is bound at, with the LOD clamps it is bound with
+/// (`SamplerResource::bind_clamps`): `None` binds it through the stage's
+/// `set*SamplerState:atIndex:`, `Some` through `set*SamplerState:lodMinClamp:lodMaxClamp:atIndex:`.
+pub(super) type BoundSampler = (u32, Sampler, Option<(f32, f32)>);
+
+/// The case's sampler states, each of its descriptor.
 pub(super) fn make_samplers(
     device: &ProtocolObject<dyn MTLDevice>,
     case: &AuthoredCase,
-) -> Result<Vec<(u32, Sampler)>, String> {
+) -> Result<Vec<BoundSampler>, String> {
     case.samplers
         .iter()
         .map(|resource| {
@@ -34,7 +40,7 @@ pub(super) fn make_samplers(
             let sampler = device
                 .newSamplerStateWithDescriptor(&descriptor)
                 .ok_or_else(|| format!("create Metal sampler {}", resource.binding))?;
-            Ok((resource.binding, sampler))
+            Ok((resource.binding, sampler, resource.bind_clamps()))
         })
         .collect()
 }

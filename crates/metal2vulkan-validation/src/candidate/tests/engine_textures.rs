@@ -439,6 +439,7 @@ fn a_runtime_sampler_samples_the_bound_texture() {
             normalized_coordinates: true,
             lod_min_clamp: None,
             lod_max_clamp: None,
+            bind_lod_clamps: None,
         },
     );
     let bitcode = fixture("sampling.ll");

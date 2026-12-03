@@ -103,8 +103,9 @@ fn missing_and_unknown_manifest_fields_are_rejected() {
     assert!(serde_json::from_value::<AuthoredCase>(value).is_err());
 }
 
-/// A sampler's LOD clamps are part of its case's identity where authored, and absent clamps are
-/// left out of the case's JSON, so a case written before the clamps existed keeps its identity.
+/// A sampler's LOD clamps, of its descriptor and of its bind, are part of its case's identity where
+/// authored, and absent clamps are left out of the case's JSON, so a case written before the
+/// clamps existed keeps its identity.
 #[test]
 fn a_samplers_absent_lod_clamps_keep_its_identity_and_authored_ones_change_it() {
     let mut case = example();
@@ -117,12 +118,15 @@ fn a_samplers_absent_lod_clamps_keep_its_identity_and_authored_ones_change_it() 
         normalized_coordinates: true,
         lod_min_clamp: None,
         lod_max_clamp: None,
+        bind_lod_clamps: None,
     });
     let id = case.computed_case_id().unwrap();
     case.case_id = id.clone();
     let json = serde_json::to_string(&case).unwrap();
     assert!(
-        !json.contains("lod_min_clamp") && !json.contains("lod_max_clamp"),
+        !json.contains("lod_min_clamp")
+            && !json.contains("lod_max_clamp")
+            && !json.contains("bind_lod_clamps"),
         "{json}"
     );
     let reparsed: AuthoredCase = serde_json::from_str(&json).unwrap();
@@ -139,9 +143,19 @@ fn a_samplers_absent_lod_clamps_keep_its_identity_and_authored_ones_change_it() 
     let reparsed: AuthoredCase = serde_json::from_str(&json).unwrap();
     assert_eq!(reparsed.samplers[0].lod_clamps(), (2.7, 4.0));
     assert_eq!(reparsed.computed_case_id().unwrap(), both);
+    let mut bound = case.clone();
+    bound.samplers[0].bind_lod_clamps = Some([LodClamp(2.7), LodClamp(4.0)]);
+    let bind = bound.computed_case_id().unwrap();
+    assert!(![&id, &min, &both].contains(&&bind));
+    let json = serde_json::to_string(&bound).unwrap();
+    let reparsed: AuthoredCase = serde_json::from_str(&json).unwrap();
+    assert_eq!(reparsed.samplers[0].lod_clamps(), (0.0, f32::MAX));
+    assert_eq!(reparsed.samplers[0].bind_clamps(), Some((2.7, 4.0)));
+    assert_eq!(reparsed.computed_case_id().unwrap(), bind);
 }
 
-/// Inverted or NaN LOD clamps are refused, as Metal's descriptor takes neither.
+/// Inverted or NaN LOD clamps are refused, as Metal's descriptor takes neither. A bind's clamps may
+/// be inverted, but not NaN, for which Metal documents no answer.
 #[test]
 fn a_samplers_lod_clamps_are_an_ordered_pair_of_numbers() {
     let mut case = example();
@@ -154,6 +168,7 @@ fn a_samplers_lod_clamps_are_an_ordered_pair_of_numbers() {
         normalized_coordinates: true,
         lod_min_clamp: Some(LodClamp(3.0)),
         lod_max_clamp: Some(LodClamp(1.0)),
+        bind_lod_clamps: None,
     });
     case.case_id = case.computed_case_id().unwrap();
     let errors = case.validate_literal_resources().unwrap_err().join("\n");
@@ -165,6 +180,16 @@ fn a_samplers_lod_clamps_are_an_ordered_pair_of_numbers() {
     case.samplers[0].lod_max_clamp = Some(LodClamp(4.0));
     case.case_id = case.computed_case_id().unwrap();
     case.validate_literal_resources().unwrap();
+    case.samplers[0].bind_lod_clamps = Some([LodClamp(3.0), LodClamp(1.0)]);
+    case.case_id = case.computed_case_id().unwrap();
+    case.validate_literal_resources().unwrap();
+    case.samplers[0].bind_lod_clamps = Some([LodClamp(f32::NAN), LodClamp(1.0)]);
+    case.case_id = case.computed_case_id().unwrap();
+    let errors = case.validate_literal_resources().unwrap_err().join("\n");
+    assert!(
+        errors.contains("sampler 0 binds with LOD clamps (NaN, 1)"),
+        "{errors}"
+    );
 }
 
 /// Every committed case's stored `case_id` is the identity its manifest computes to: a change to

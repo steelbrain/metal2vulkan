@@ -215,8 +215,19 @@ pub(super) fn execute_tile(
             };
         }
     }
-    for (binding, sampler) in &samplers {
-        unsafe { encoder.setTileSamplerState_atIndex(Some(&**sampler), *binding as usize) };
+    for (binding, sampler, clamps) in &samplers {
+        let index = *binding as usize;
+        match *clamps {
+            None => unsafe { encoder.setTileSamplerState_atIndex(Some(&**sampler), index) },
+            Some((min, max)) => unsafe {
+                encoder.setTileSamplerState_lodMinClamp_lodMaxClamp_atIndex(
+                    Some(&**sampler),
+                    min,
+                    max,
+                    index,
+                )
+            },
+        }
     }
     for ((binding, length), (offset, _)) in case
         .threadgroup_memory

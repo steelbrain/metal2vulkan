@@ -1030,10 +1030,14 @@ fn dispatched(
                     .set_texture(Some(texture), index)
                     .map_err(fail("a texture"))?;
             }
-            for (&index, sampler) in &bound.samplers {
-                encoder
-                    .set_sampler_state(Some(sampler), index)
-                    .map_err(fail("a sampler"))?;
+            for (&index, (sampler, clamps)) in &bound.samplers {
+                match *clamps {
+                    None => encoder.set_sampler_state(Some(sampler), index),
+                    Some((min, max)) => {
+                        encoder.set_sampler_state_with_lod_clamps(Some(sampler), min, max, index)
+                    }
+                }
+                .map_err(fail("a sampler"))?;
             }
             for (index, table) in tables {
                 encoder

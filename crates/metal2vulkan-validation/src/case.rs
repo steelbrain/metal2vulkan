@@ -1355,6 +1355,12 @@ pub struct SamplerResource {
     /// `MTLSamplerDescriptor.lodMaxClamp`; absent is Metal's default, `FLT_MAX`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lod_max_clamp: Option<LodClamp>,
+    /// The LOD clamps `[lodMinClamp, lodMaxClamp]` the sampler is bound with, through the stage's
+    /// `set*SamplerState:lodMinClamp:lodMaxClamp:atIndex:`; absent is the plain bind,
+    /// `set*SamplerState:atIndex:`. Left out of the case's JSON where absent, so a case without it
+    /// keeps its identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bind_lod_clamps: Option<[LodClamp; 2]>,
 }
 
 /// A sampler's LOD clamp bound, equal to another when its bits are.
@@ -1377,6 +1383,12 @@ impl SamplerResource {
             self.lod_min_clamp.map_or(0.0, |c| c.0),
             self.lod_max_clamp.map_or(f32::MAX, |c| c.0),
         )
+    }
+
+    /// The LOD clamps the sampler is bound with ([`Self::bind_lod_clamps`]); `None` for the plain
+    /// bind.
+    pub fn bind_clamps(&self) -> Option<(f32, f32)> {
+        self.bind_lod_clamps.map(|[min, max]| (min.0, max.0))
     }
 }
 
@@ -3822,6 +3834,15 @@ impl AuthoredCase {
                     "sampler {} LOD clamps ({min}, {max}) are not an ordered pair of numbers",
                     sampler.binding
                 ));
+            }
+            // A bind's pair may be inverted, but Metal documents no answer for a NaN bound.
+            if let Some((min, max)) = sampler.bind_clamps() {
+                if min.is_nan() || max.is_nan() {
+                    errors.push(format!(
+                        "sampler {} binds with LOD clamps ({min}, {max}), which are not numbers",
+                        sampler.binding
+                    ));
+                }
             }
         }
         ensure_unique(
