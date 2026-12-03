@@ -1,9 +1,10 @@
 //! A texture over a buffer in host memory's import (`Device::import_host_memory`), under a device
 //! cfg, on every device of the cfg's kind that imports host memory: an RGBA8Unorm texture of 16 by
-//! 4 texels at the device's linear pitch, over a buffer that spans the import. Where the device's
-//! external image query offers its linear image for host memory's handle (on lavapipe, every
-//! image: Mesa's `lvp_formats.c` answers that handle importable), the texture is in place: its
-//! image is bound in the import's own memory, made undefined, as an image for imported memory is
+//! 4 texels at the device's linear pitch, over a buffer that spans the import. Where the device is
+//! integrated or CPU (`Device::has_unified_memory`, rule 2's query) and its external image query
+//! offers its linear image for host memory's handle (on lavapipe, every image: Mesa's
+//! `lvp_formats.c` answers that handle importable), the texture is in place: its image is bound in
+//! the import's own memory, made undefined, as an image for imported memory is
 //! (`VUID-VkImageCreateInfo-pNext-01443`), and moved to the general layout once, in the upload
 //! ahead of the first command buffer submitted after its making, between a save of the bytes under
 //! it and their write-back: one pair of counted copies (`Metrics::over_copies_host_memory`), no
@@ -20,8 +21,9 @@
 //!
 //! No command names the image in the preinitialized layout, and its move home comes before any
 //! command that names it. The texture counts once in `Metrics::textures_in_place_over_imports`, at
-//! its making. Where the query offers no such image, the texture is the counted copy, printed,
-//! counted there not at all, and the same reads hold.
+//! its making. Elsewhere, the texture is the counted copy, printed, counted there not at all, and
+//! the same reads hold. A second test runs each device in both forms and checks that the device
+//! type alone chooses.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {

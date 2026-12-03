@@ -2649,11 +2649,15 @@ fn check_over(
     // import, in place: the move home acquires the bytes from the foreign queue family, which
     // Vulkan's external resource sharing keeps ("To make the contents of the underlying memory
     // accessible in the destination instance or API, applications must ... Acquire exclusive
-    // ownership"). Over host memory, in place too, restored: Vulkan shares that memory's ownership
+    // ownership"). Over host memory, in place too on an integrated or CPU device (rule 2's
+    // unified-memory query, Vulkan's device type), restored: Vulkan shares that memory's ownership
     // with the host ("Importing memory from a host pointer shares ownership of the memory between
     // the host and the Vulkan implementation"), whose accesses are host accesses, never a release
     // that an acquire could match, so the move home comes between a save of the bytes and their
-    // write-back, one counted pair in the texture's life (`Image::homing`). Over several dma-bufs,
+    // write-back, one counted pair in the texture's life (`Image::homing`). On a discrete or
+    // virtual device, the copy at each use: its shaders would read the host's memory across the
+    // device's link at each use, slower than the copy (the crate's README, known gaps of memory
+    // blocks). Over several dma-bufs,
     // the copy: the block's buffer is sparse, bound to many imports. Over an exported block, the
     // copy too: its memory is dedicated to its buffer, and no image is bound in it
     // (VUID-vkBindImageMemory-memory-10926).
@@ -2672,7 +2676,7 @@ fn check_over(
                 handle: ImportHandle::HostMemory,
                 memory_type,
             }),
-        ) => Laid::HostMemory { memory_type },
+        ) if core.unified_memory() => Laid::HostMemory { memory_type },
         (None, Some(own)) => return Ok(Err(memory_cause(own))),
     };
     let spilled = copy.is_none() && block.memory.spilled();
@@ -2740,8 +2744,8 @@ fn check_over(
 fn memory_cause(own: Own) -> OverCause {
     match own {
         Own::Import { handle, .. } => match handle {
-            // Unreached: host memory's import is in place, or names this cause where its external
-            // query offers no linear image (`check_over`).
+            // On a discrete or virtual device: in place only on an integrated or CPU one
+            // (`check_over`).
             ImportHandle::HostMemory => OverCause::HostMemory,
             // On a device without the foreign queue family.
             ImportHandle::DmaBuf => OverCause::DmaBuf,
@@ -6772,9 +6776,10 @@ impl Buffer {
     /// under it, in one barrier, which keeps the bytes (Vulkan's external resource sharing),
     /// counted in [`Metrics::external_acquires`](crate::Metrics::external_acquires).
     ///
-    /// Over a buffer in host memory's import ([`Device::import_host_memory`]), the image is so
-    /// where the device's external image query takes a linear image made for host memory's
-    /// handle (importable, compatible and not dedicated-only): made undefined, as Vulkan requires
+    /// Over a buffer in host memory's import ([`Device::import_host_memory`]), the image is so on
+    /// an integrated or CPU device ([`Device::has_unified_memory`]) where the device's external
+    /// image query takes a linear image made for host memory's handle (importable, compatible and
+    /// not dedicated-only): made undefined, as Vulkan requires
     /// of an image for imported memory, and moved home once, in the upload ahead of the first
     /// command buffer submitted after the making, from any queue, between a copy of the bytes
     /// under it into a block of the runtime's and a copy of them back, since Vulkan lets a move
@@ -6788,7 +6793,9 @@ impl Buffer {
     /// Where the device's linear image does not take the texture (another pitch, an offset off
     /// its memory alignment, a format or usage its linear tiling lacks, memory that spilled, a
     /// render target whose advertised subresource passes its rows or the buffer, an import the
-    /// external query does not take, a dma-buf's on a device without the foreign queue family),
+    /// external query does not take, a dma-buf's on a device without the foreign queue family,
+    /// host memory's on a discrete or virtual device, whose shaders would read it across the
+    /// device's link at each use),
     /// over a buffer in an import over several dma-bufs
     /// (`Device::import_dma_bufs` on Unix, whose buffer is sparse), and over a buffer in an
     /// exported block ([`Device::new_exported_block`], whose memory is dedicated to its buffer), the

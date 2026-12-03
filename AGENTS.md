@@ -62,7 +62,9 @@ order, and a lower one never overrides a higher one.
    atomics, 64-bit floats, SIMD groups (the subgroup size range with its stages and operations,
    and maximal reconvergence), unified memory (decided by
    Vulkan's physical device type alone: one copy of a Managed buffer on an integrated or CPU
-   device, two elsewhere), the attachment feedback loop (a device without it reads a render
+   device, two elsewhere, and a texture over a host-pointer import in place on an integrated or
+   CPU device, after one counted copy pair at its first use, and through its per-use counted copy
+   elsewhere), the attachment feedback loop (a device without it reads a render
    target through a counted copy of that target, recorded as a known gap), run-time texel
    offsets (a device with the maintenance8 feature takes a run-time texel offset as the sampling
    or read instruction's own operand; a device without it branches over the offset's values, and
@@ -109,10 +111,11 @@ order, and a lower one never overrides a higher one.
    rule 2's query takes them), nothing copied that Metal would not copy. Optimal images have two
    exceptions. A texture over a Shared buffer: a linear image on that buffer's memory, in the
    device's own layout, created so its first use keeps the bytes, and where that memory is a
-   host-pointer import, whose images must start undefined, a counted copy pair once at the
-   texture's first use restores the bytes, with the alignment the guest reads from Metal's minimum
-   linear texture alignment, and where a format query offers no linear image for the format and
-   usage, a counted copy at commit. A plane texture of an exported
+   host-pointer import on an integrated or CPU device (rule 2's unified memory), whose images
+   must start undefined, a counted copy pair once at the texture's first use restores the bytes,
+   with the alignment the guest reads from Metal's minimum linear texture alignment, and where a
+   format query offers no linear image for the format and usage, a counted copy at commit. A
+   plane texture of an exported
    surface: a linear image on the surface's own exported memory, at the pitch and plane starts the
    surface's export states, and where the device offers no such image or cannot meet the layout
    the consumer asked for, the copy form of the same call, counted and recorded as a known gap.

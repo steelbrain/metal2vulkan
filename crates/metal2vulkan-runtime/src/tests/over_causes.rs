@@ -11,9 +11,9 @@
 //! texels' bytes, its cause's pair and its buffer's memory class's bytes alike, every other
 //! cause's pair and the other class's bytes still; one in place moves nothing. On lavapipe each is
 //! copied for the cause it was made for: pitch (twice), alignment and render reach. The one over
-//! host memory's import is in place there, where the external image query offers its linear
-//! image: its move home's save and write-back, carried by a command buffer ahead of its read, move
-//! host memory's pair by two copies and no other.
+//! host memory's import is in place there, a CPU device whose external image query offers its
+//! linear image: its move home's save and write-back, carried by a command buffer ahead of its
+//! read, move host memory's pair by two copies and no other.
 //! lavapipe's linear tiling has its optimal tiling's features for every color format (Mesa's
 //! `lvp_formats.c`), so no texture here is copied for a format or usage.
 

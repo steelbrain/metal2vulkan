@@ -655,9 +655,11 @@ const SITES: usize = Site::PrivateArena as usize + 1;
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverCause {
-    /// The buffer's bytes are in host memory's import, and the device's external image query
-    /// offers no linear image of the texture's format and usage for its handle; also the cause
-    /// of the save and write-back of a texture in place there ([`Metrics::over_copies_host_memory`]).
+    /// The buffer's bytes are in host memory's import, and the device is discrete or virtual
+    /// ([`Device::has_unified_memory`](crate::Device::has_unified_memory) false) or its external
+    /// image query offers no linear image of the texture's format and usage for its handle; also
+    /// the cause of the save and write-back of a texture in place there
+    /// ([`Metrics::over_copies_host_memory`]).
     HostMemory,
     /// A dma-buf's one import that takes no image here ([`Metrics::over_copies_dma_buf`]).
     DmaBuf,
@@ -3194,12 +3196,15 @@ pub struct Metrics {
     /// imported block's among them; the rest are over a Managed buffer's device copy.
     pub over_copy_bytes_shared: u64,
     /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in host memory's
-    /// import ([`Device::import_host_memory`](crate::Device::import_host_memory)). In place, two in
-    /// the texture's life: an image made for that memory starts undefined, and its move from there
-    /// may discard the bytes, so the move comes between a save of the bytes under it and their
-    /// write-back ([`textures_in_place_over_imports`](Self::textures_in_place_over_imports)).
-    /// Where the device's external image query offers no linear image of the texture's format and
-    /// usage for host memory's handle, the texture's copies in and back at its uses.
+    /// import ([`Device::import_host_memory`](crate::Device::import_host_memory)). In place, on an
+    /// integrated or CPU device
+    /// ([`Device::has_unified_memory`](crate::Device::has_unified_memory)), two in the texture's
+    /// life: an image made for that memory starts undefined, and its move from there may discard
+    /// the bytes, so the move comes between a save of the bytes under it and their write-back
+    /// ([`textures_in_place_over_imports`](Self::textures_in_place_over_imports)). On a discrete
+    /// or virtual device, and where the device's external image query offers no linear image of
+    /// the texture's format and usage for host memory's handle, the texture's copies in and back
+    /// at its uses.
     pub over_copies_host_memory: u64,
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
     pub over_copy_bytes_host_memory: u64,
@@ -3417,8 +3422,9 @@ pub struct Metrics {
     /// counted at its making ([`Buffer::new_texture`](crate::Buffer::new_texture)): over a
     /// dma-buf's one import (`Device::import_dma_buf`, on Unix), whose move home is an acquire
     /// ([`external_acquires`](Self::external_acquires)), and over host memory's import
-    /// ([`Device::import_host_memory`](crate::Device::import_host_memory)), whose move home is
-    /// between a save of the bytes under it and their write-back, two copies in
+    /// ([`Device::import_host_memory`](crate::Device::import_host_memory)) on an integrated or CPU
+    /// device, whose move home is between a save of the bytes under it and their write-back, two
+    /// copies in
     /// [`over_copies_host_memory`](Self::over_copies_host_memory). No Metal counterpart: Metal's
     /// texture over a no-copy buffer is its bytes, with no move.
     pub textures_in_place_over_imports: u64,

@@ -1,12 +1,11 @@
 //! Two textures over the same bytes of host memory's import, as a drawer and a compositor hold a
 //! shared surface: T1, a render target shaders also read, and T2, a texture shaders read, made
 //! second and first, over one buffer, and apart, each over a buffer of its own over the same bytes
-//! of the import; each in place where the device's external image query offers its linear image
-//! for host memory's handle, its move home between a save of the bytes under it and their
-//! write-back, else in an image of its own, the form printed. Under a device cfg, on every device
-//! of the cfg's kind that imports host memory, in
-//! BGRA8Unorm and then in RGBA16Float, 32 by 16 texels at 256-byte rows. Three command buffers, each
-//! read exact:
+//! of the import; each in place on an integrated or CPU device where its external image query
+//! offers its linear image for host memory's handle, its move home between a save of the bytes
+//! under it and their write-back, else in an image of its own, the form printed. Under a device
+//! cfg, on every device of the cfg's kind that imports host memory, in BGRA8Unorm and then in
+//! RGBA16Float, 32 by 16 texels at 256-byte rows. Three command buffers, each read exact:
 //!
 //! - the CPU writes the pages, T1 unused, and a kernel reads T2: the CPU's texels;
 //! - the CPU writes the pages again, and a kernel reads T2: the new texels;

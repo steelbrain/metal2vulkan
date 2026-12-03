@@ -696,12 +696,12 @@ pub(crate) mod on_device {
 
     /// A texture over a buffer in an imported block of host memory, read and written by shaders: a
     /// blit's read of it into a Shared buffer finds the host's rows, and a blit's write to it
-    /// reaches the host's memory. In place where the device's external image query offers its
-    /// linear image for host memory's handle (on lavapipe), its move home's save and write-back
-    /// are the two copies counted, both in the first command buffer, and the write copies
-    /// nothing; else it is the counted copy, its copies between the buffer and its image each its
-    /// texels' bytes. Either way each copy counts in `Metrics::over_copies` and, being over an
-    /// imported block, in `Metrics::over_copies_imported`.
+    /// reaches the host's memory. In place on an integrated or CPU device where its external image
+    /// query offers its linear image for host memory's handle (on lavapipe), its move home's save
+    /// and write-back are the two copies counted, both in the first command buffer, and the write
+    /// copies nothing; else it is the counted copy, its copies between the buffer and its image
+    /// each its texels' bytes. Either way each copy counts in `Metrics::over_copies` and, being
+    /// over an imported block, in `Metrics::over_copies_imported`.
     #[test]
     fn every_device_makes_a_texture_over_an_imported_buffer() {
         each_device("import_texture", |name, _, device| {
