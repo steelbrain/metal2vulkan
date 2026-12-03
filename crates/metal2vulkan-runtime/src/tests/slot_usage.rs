@@ -17,6 +17,9 @@
 //!   made for shader writes, whose usage is its texture's too (the runtime's known gap of
 //!   swizzles: the write runs and stores the texel unswizzled, where Metal answers the view's
 //!   usage as `ShaderRead` and `PixelFormatView` alone and its validation stops the write). A
+//!   destination of `ShaderRead | RenderTarget | BlockWritesOnly` (`0x10005`) is written too:
+//!   Metal's validation takes the private bit `0x10000` as granting a kernel's write, and plain
+//!   Metal's write lands (an Apple M3 Max, macOS 27.0.1, job m3-max-83917). A
 //!   source made for render-target use alone (a colour target, which has an index and null
 //!   elements) and a destination made for shader reads alone (which has no storage element) each
 //!   refuse the dispatch, `Refusal::TextureUsageAtSlot` with the kernel's stage, the slot and the
@@ -165,6 +168,7 @@ mod on_device {
                 (TextureUsage::SHADER_READ, TextureUsage::SHADER_WRITE);
             let (view_usage, target_usage) =
                 (TextureUsage::PIXEL_FORMAT_VIEW, TextureUsage::RENDER_TARGET);
+            let block_writes = TextureUsage::BLOCK_WRITES_ONLY;
             let source = |usage, index| texture(&device, 4, usage, index, TEXEL);
             let destination = |usage, index| texture(&device, 2, usage, index, [FILL; 4]);
             let plain = |usage, index| {
@@ -229,6 +233,12 @@ mod on_device {
                     readable.clone(),
                     plain(shader_read, Some(10)),
                     refused(Stage::Kernel, 1, shader_read),
+                ),
+                (
+                    "a destination of render-target, shader-read and block-write usage",
+                    readable.clone(),
+                    plain(shader_read | target_usage | block_writes, Some(15)),
+                    None,
                 ),
                 (
                     "a swizzled view's destination",
