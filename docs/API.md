@@ -2317,7 +2317,12 @@ category, and says what makes an operation carry the note and what may differ. E
   addressing, and a negative pixel one as texel -1). That includes a linear sample of a two-plane
   YCbCr texture, whose texels hold Metal's reads exactly: the device's filter of them lands within
   1.183 codes (1/255) of Metal's sum on the format's grid, so a draw binding such a texture makes no
-  pipeline of its own.
+  pipeline of its own. A linear sample through the device's unnormalized sampler (a pixel
+  sampler's sample at its coordinate as given, where `pixel-sampler-scaling` is not recorded)
+  takes the device's sub-texel step: RADV (Mesa 26.2.6; RX 7900 XTX, Radeon 780M, RX 550) rounds a
+  position at a half step of the `1/256` grid to the even step, where Metal rounds it up, within
+  1.906 codes of Metal's answer on seven linear downscales by 8; NVIDIA (RTX 3090) and ANV (Iris
+  Xe) take Metal's step there.
 - `metal2vulkan-degrade-native-transcendentals` (precision). `PrecisionNote::NativeTranscendentals`:
   Native device maths: the module computes a `float` or `half` math-library function by the device's
   own `GLSL.std.450` instruction (`exp`, `log`, `pow`, `sinh`, `cosh` and `tanh` among them; a

@@ -1143,6 +1143,18 @@ pub enum PrecisionNote {
     /// the probe's coordinates on NVIDIA and ANV, 0.02% on RADV, none on lavapipe. Level selection,
     /// anisotropy, cube maps, 3D textures, gathers, comparisons and offsets are not measured.
     ///
+    /// A linear sample through the device's unnormalized sampler (a pixel sampler's sample of a 1D
+    /// or 2D texture at its coordinate as given, where [`PrecisionNote::PixelSamplerScaling`] is
+    /// not recorded) takes the device's sub-texel step of that coordinate. Measured against an
+    /// Apple M3 Max on seven linear downscales by 8 of `RGBA8Unorm` textures 1000 to 1920 texels
+    /// wide: RADV (Mesa 26.2.6; RX 7900 XTX, Radeon 780M, RX 550) rounds a position at a half step
+    /// of the `1/256` grid to the even step, where Metal rounds it up (172,665 such coordinates:
+    /// every even one, none odd), a largest difference of 1.906 codes where both axes do so, and
+    /// takes another step than Metal's at 1.5% of 172,665 coordinates `2^-21` apart, 0.945 codes.
+    /// NVIDIA's 620.70.06 (RTX 3090) and ANV (Mesa 26.2.6, Iris Xe of RPL-P) answer there as their
+    /// normalized sampler at the coordinate on Metal's step, and KosmicKrisp (Apple M3 Max) as
+    /// Metal; lavapipe (Mesa 26.2.4) takes its own step, within 1.375 codes in the compared windows.
+    ///
     /// A linear sample of a two-plane YCbCr texture is the device's filter of its converted
     /// texels: the texels hold Metal's reads exactly, but Metal sums their steps on the format's
     /// grid at its own weights, each term truncated. Against that sum, at 65,536 random coordinates on each of five
