@@ -3280,7 +3280,8 @@ pub struct Metrics {
     pub over_copy_bytes_host_memory: u64,
     /// Of [`over_copies`](Self::over_copies), those of a texture in place over a buffer in host
     /// memory's import, on an integrated or CPU device: two in the texture's life, inside its
-    /// make, which runs them in a submission of the runtime's own and returns once it completed.
+    /// make, which has them go in the submit thread's next submission, the runtime's own or a
+    /// group's, and returns once it completed.
     /// An image made for that memory starts undefined, and its move from there may discard the
     /// bytes, so the move comes between a save of the bytes under it and their write-back
     /// ([`textures_in_place_over_imports`](Self::textures_in_place_over_imports)).

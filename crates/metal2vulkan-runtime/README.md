@@ -869,8 +869,11 @@ be discarded", section 7.1.1), and host memory has no other side whose release a
 match ("Importing memory from a host pointer shares ownership of the memory between the host and the
 Vulkan implementation", section 11.2.6). So the image's one move home goes between a copy of the
 bytes bound under it into a Private block of the runtime's and a copy of them back, inside the
-make: the make has the upload that holds them go at once, alone, in a submission of the runtime's
-own, and returns once that submission completed. The upload records a barrier from every earlier
+make: the make has the upload that holds them go at once, in the submit thread's next submission,
+and returns once that submission completed. That submission is the runtime's own where no queue's
+group goes at that turn; otherwise it is a group's, the upload ahead of the group's command buffers
+(of its first part, where the group goes member by member), so the make waits for those command
+buffers too. The upload records a barrier from every earlier
 command's writes (earlier submissions on the runtime's one queue among them) to the save, the save,
 the move in a barrier that waits for the save's reads, the write-back, and a barrier from it to
 every later command and the host. Nothing of the consumer's runs between the save and the
@@ -1475,8 +1478,8 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   nothing: the save and the write-back of the bytes bound under its image around its move out of
   the undefined layout, the layout Vulkan makes such an image start in
   (`VUID-vkBindImageMemory-memory-02989`, `VUID-VkImageCreateInfo-pNext-01443`) and lets that move
-  discard the bytes. The make runs the pair in a submission of the runtime's own and returns once
-  it completed (Imported blocks), so a host write before the make, or after it returns, holds. A
+  discard the bytes. The make runs the pair in the submit thread's next submission, its own or a
+  group's, and returns once it completed (Imported blocks), so a host write before the make, or after it returns, holds. A
   host write to those bytes from another thread while the make runs may be lost, and a host read
   of them then may see them undefined, where Metal's make touches no bytes; the make waits for the
   GPU work already submitted, as well as for its own. The pair copies the texture's bytes out and

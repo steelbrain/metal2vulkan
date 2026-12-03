@@ -2272,10 +2272,11 @@ impl Device {
             device: self.clone(),
         };
         // In place over host memory's import, its move home, between the save of the bytes under
-        // it and their write-back, runs in a submission of the runtime's own that the make waits
-        // for: Metal's make touches no bytes, and a CPU write to them once the make returns is
-        // the program's, which no later submission, from any queue, may revert. The submit thread
-        // makes that submission, so the make is refused in a scheduled handler, which runs there.
+        // it and their write-back, runs in the submit thread's next submission, the runtime's own
+        // or a group's, which the make waits for: Metal's make touches no bytes, and a CPU write to
+        // them once the make returns is the program's, which no later submission, from any queue,
+        // may revert. The submit thread makes that submission, so the make is refused in a
+        // scheduled handler, which runs there.
         let restored = matches!(
             texture.inner.imaged().imported,
             Some(Imported {
@@ -6844,8 +6845,9 @@ impl Buffer {
     /// not dedicated-only): made undefined, as Vulkan requires of an image for imported memory,
     /// and moved home once, inside the make, between a copy of the bytes under it into a block of
     /// the runtime's and a copy of them back, since Vulkan lets a move out of the undefined layout
-    /// discard them. The make runs them in a submission of the runtime's own, after the GPU work
-    /// already submitted, and returns once it completed: one pair of copies in the texture's life,
+    /// discard them. The make has them go at once, in the submit thread's next submission (the
+    /// runtime's own, or a group's, ahead of its command buffers), after the GPU work already
+    /// submitted, and returns once it completed: one pair of copies in the texture's life,
     /// counted in
     /// [`Metrics::over_copies_host_memory_restore`](crate::Metrics::over_copies_host_memory_restore)
     /// ([`OverCause::HostMemoryRestore`]), and none at its uses. A host write to those bytes from
