@@ -415,8 +415,10 @@ mod on_device {
     /// writes done before a commit, then with the CPU writing for 20 ms while the other queue
     /// commits. On a discrete or virtual device the ordinary make is the counted copy, with no
     /// pair, and the same bytes hold; the make in place alone is refused there. Then sixteen
-    /// makes of the ordinary call, each over the import alone, are timed, and their median and
-    /// largest printed.
+    /// makes of the ordinary call, each over the import alone, are timed, and sixteen of a
+    /// 1920x1080 BGRA8 texture, a video frame's size, over an import of its own, since the pair
+    /// copies the texture's bytes out and back; each set's median and largest are printed, with
+    /// the frames' restore pairs and their bytes.
     #[test]
     fn each_device_restores_a_texture_over_host_memory_inside_its_make() {
         each_device_in_both_forms("host_make", |name, _, device| {
@@ -437,7 +439,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
             let buffer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
             let first = IndexClass::Texture.range().start;
-            (device.grant_indices(IndexClass::Texture, first, 24)).expect("a grant");
+            (device.grant_indices(IndexClass::Texture, first, 40)).expect("a grant");
             let mut index = first;
             let out_len = ROW * u64::from(HEIGHT);
             let out_block = (device.take_block(MemoryClass::Shared, out_len + 256))
@@ -573,9 +575,60 @@ mod on_device {
                 times[8],
                 times[15]
             );
+
+            // Sixteen makes of a video frame's size over an import of its own, timed.
+            let (frame_width, frame_height) = (1920, 1080);
+            let frame_answer = (device.minimum_linear_texture_alignment(PixelFormat::BGRA8Unorm))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let frame_pitch = (u64::from(frame_width) * 4).next_multiple_of(frame_answer);
+            let frame_len = (frame_pitch * u64::from(frame_height)).next_multiple_of(alignment);
+            let (frame_pointer, frame_mapping) = host_memory(frame_len, alignment);
+            let (frame_release, frame_released) = releasing();
+            // SAFETY: the memory is the test's, allocated until it frees it after the import's
+            // release.
+            let (frame_import, _) =
+                unsafe { device.import_host_memory(frame_pointer, frame_len, frame_release) }
+                    .unwrap_or_else(|error| panic!("{name}: the frame's import: {error}"));
+            let frame_buffer =
+                (device.new_buffer(frame_import.id, 0, frame_len, None)).expect("a buffer");
+            let mut frame = TextureDescriptor::new(
+                TextureType::Type2D,
+                PixelFormat::BGRA8Unorm,
+                frame_width,
+                frame_height,
+            );
+            frame.usage = TextureUsage::SHADER_READ;
+            let (mut frame_times, mut in_place) = (Vec::new(), true);
+            let before = counters.metrics();
+            for at in index + 16..index + 32 {
+                let start = Instant::now();
+                let texture = (frame_buffer.new_texture(&frame, Some(at), 0, frame_pitch))
+                    .unwrap_or_else(|error| panic!("{name}: a timed frame's make: {error}"));
+                frame_times.push(start.elapsed().as_micros());
+                in_place &= texture.copied_over().is_none();
+                drop(texture);
+            }
+            let (pairs, bytes) = restore_pair(&before, &counters.metrics());
+            frame_times.sort_unstable();
+            println!(
+                "host_make: {name}: unified memory {unified}: a make of {frame_width}x{frame_height} \
+                 BGRA8Unorm over host memory, in place {in_place}, 16 times: median {} us, \
+                 largest {} us; restore copies {pairs}, {bytes} bytes",
+                frame_times[8],
+                frame_times[15]
+            );
+            assert_eq!(
+                pairs,
+                32 * u64::from(in_place),
+                "{name}: a frame's make in place restores its bytes inside it"
+            );
             drop((queue, other_queue, out, other, out_block, buffer, import));
-            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+            drop((frame_buffer, frame_import));
+            wait_until(&device, "the releases", || {
+                released.load(Ordering::SeqCst) && frame_released.load(Ordering::SeqCst)
+            });
             free(mapping);
+            free(frame_mapping);
         });
     }
 }
