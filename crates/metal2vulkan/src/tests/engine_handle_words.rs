@@ -113,15 +113,22 @@ fn refusal(bc: &[u8], entry: &str) -> Unsupported {
     }
 }
 
-/// Each merge is held as the handle index: the element's load is the clamped element, the merge
-/// a handle `select` or a copy into the phi, and each `inttoptr` a copy of it.
+/// Each merge is held as the handle index: the element's load is the element (the sampler
+/// array's one, the texture array's clamped one at its run-time index), the merge a handle `select`
+/// or a copy into the phi, and each `inttoptr` a copy of it.
 #[test]
 fn merged_handle_words_are_handle_indices() {
     let Some(bc) = fixture() else { return };
     let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
     for entry in JOINS {
         let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));
-        assert_eq!(uses(&a, "access.handle.array_load.clamped"), 1, "{entry}");
+        let clamped = u32::from(entry == "texture_word_join");
+        assert_eq!(
+            uses(&a, "access.handle.array_load.clamped"),
+            clamped,
+            "{entry}"
+        );
+        assert_eq!(uses(&a, "access.handle.array_load"), 1 - clamped, "{entry}");
         let (select, copies) = match entry {
             // The merged integer's `inttoptr`.
             "sampler_word_join" => (0, 1),
