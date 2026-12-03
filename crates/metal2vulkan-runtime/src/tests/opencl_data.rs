@@ -32,7 +32,9 @@
 //!   `air.mad.v4f32`, `air.mad.f16`) where a fused and an unfused `a * a + c` differ: at
 //!   `a = 1 + 2^-12`, `c = -(1 + 2^-11)` the M3 Max's GPU answers 0 (`fma` `2^-24`), on the scalar
 //!   and on each lane, and of `half` at `a = 1 + 2^-6`, `c = -(1 + 2^-5)` 0 (`fma` `2^-12`), run
-//!   through the OpenCL framework (macOS 27.0.1); the crate answers +0 on every device.
+//!   through the OpenCL framework (macOS 27.0.1); the crate answers +0 on every device, but for
+//!   the `half` where the module records `NativeHalfConversion`: a driver that folds the
+//!   conversion pair rounding the product (lavapipe's) answers the fused `2^-12` there.
 //!
 //! Under a device cfg, on every device of the cfg's kind. The modules are LLVM text written here;
 //! `llvm-as` assembles them, and without it the tests skip visibly.
@@ -540,11 +542,15 @@ fn opencl_mode_mad_rounds_its_product_and_its_sum() {
             [0; 5],
             "{name}: float and float4 mad {got:#x?}, unfused 0, fused 0x33800000"
         );
-        assert_eq!(
-            halves(&ho),
-            [0],
-            "{name}: half mad, unfused 0, fused 0x0c00"
+        // Where the module records `NativeHalfConversion`, the device's conversion pair rounds the
+        // `half` product, and a driver that folds that pair leaves it unrounded: the sum then
+        // answers the fused 0x0c00, within the note. Without the note the answer is 0.
+        let notes = s.precision_notes();
+        let half = halves(&ho)[0];
+        assert!(
+            half == 0 || (half == 0x0c00 && notes.contains(&PrecisionNote::NativeHalfConversion)),
+            "{name}: half mad {half:#06x}, unfused 0, fused 0x0c00, notes {notes:?}"
         );
-        println!("{name}: mad rounds its product and its sum, as the M3 Max");
+        println!("{name}: mad rounds its product and its sum; half {half:#06x}, notes {notes:?}");
     });
 }
