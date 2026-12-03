@@ -2437,7 +2437,7 @@ fn slice<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, s: &Slice) -> BR
     Ok(())
 }
 
-/// The cells of slice `s` this invocation writes ([`slice`]): all of them, or a cooperative
+/// The cells of slice `s` this invocation writes ([`slice()`]): all of them, or a cooperative
 /// slice's share.
 fn slice_cells<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, s: &Slice) -> BResult<()> {
     let Loaded {
