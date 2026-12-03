@@ -72,6 +72,23 @@ cases=(
     2172332f380f4dd6a7ef3166e1148863511532c4aea0677805fdc20f0a60a3a1
     a8649cab0d387804f325ea8fa65e10d7064d06fa076a9d4cfba1a15fe2ca41b1
     d7b7b490f2dfc6a3cbf669b4e3c6ad9d30c93623dca57acc28755923ff3f9427
+    # calculate_clamped_lod and calculate_unclamped_lod in a kernel (engine/rfs_kernel_lod) over
+    # 2D, 2D-array, 3D and cube textures and in a vertex function, through a runtime sampler without
+    # a clamp and with clamps under each mip filter, the clamped level read from the sampler's word.
+    ecf328dab422c8a91d4c4ca895bbe95af2e8dfae989a43ee978dc0963d918848
+    8f5ff12827c6e096106e8415c6a031818cab0c3b982159fa31f2e8218fcede86
+    f46b514ad4907484a4552a7b8fcc9061478a8de4078fce6085fa474ff209a74c
+    268ec7e1f6e8e2e00b7e60af234ea2f5ca6ff176a4bcf7301dce5f68aae16d9b
+    36313efb0d5bc19b9817d5574c4126c8a0cb242d616825b4898d2da1221ce184
+    7ab89b0e1656651a2a07a7e88a2e2361c0e9982c8a3de0ea864246fbfba73798
+    47c4985389ccdfe32383df0f0413313bbd59fbff43d1d7d3002ddd87de6b2685
+    77869a88dc284419e30cb87528985f6a031e911fbb2a2074116650e1fae0f7d7
+    fc4a9ce88fc47734cd9ebd8cc4f38f454b5fb17af7890341a2bbbeb572aff7b4
+    fc0539a14aabbb9c8c2ee400bcaabc745d76093eef51858716fc88d95d8e253e
+    c2710071e11451fe902a368186bbdfa2899c097edc7881f165f50a807cdbcb98
+    805d404243e91650837d93f6787268d8f0833b9aaeaa1ef289ee3f1950d31555
+    34bffa47d2d5331f2f6e72db8e0b18f173c04573fb6904a27bda7be45545e292
+    436e2dee4c0ad2590acf0b702d0538176293e90443045120cd47ca1376800eae
 )
 
 for case_id in "${cases[@]}"; do
