@@ -1167,7 +1167,15 @@ go:
   %back = load ptr addrspace(1), ptr addrspace(1) %q2, align 8
   %o2 = call i32 @air.atomic.global.add.u.i32(ptr addrspace(1) %back, i32 2, i32 0, i32 2, i1 true)
   %nul = load ptr addrspace(1), ptr addrspace(1) %q3, align 8
-  %v = load i32, ptr addrspace(1) %nul, align 4
+  %isnull = icmp eq ptr addrspace(1) %nul, null
+  br i1 %isnull, label %done, label %deref
+
+deref:
+  %w = load i32, ptr addrspace(1) %nul, align 4
+  br label %done
+
+done:
+  %v = phi i32 [ 0, %go ], [ %w, %deref ]
   %q4 = getelementptr inbounds i32, ptr addrspace(1) %b3, i64 %tz
   store i32 %v, ptr addrspace(1) %q4, align 4
   ret void
@@ -1193,9 +1201,11 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
 
 /// Stored and converted pointers are guest addresses (the slot's `SlotGuestBase` plus the
 /// displacement), and a pointer read back from a buffer or a threadgroup cell is read at the
-/// address it holds. With every pointer store and load volatile, the guest addresses' words are
-/// volatile accesses of the slot (a storage view where the device binds a kernel's buffers, else
-/// its device address) and the threadgroup arena, and nothing else is.
+/// address it holds; the null pointer read back is tested before anything reads through it, as a
+/// read through it is undefined in Metal, and its thread stores 0. With every pointer store and
+/// load volatile, the guest addresses are volatile accesses of the slot and the threadgroup arena,
+/// and nothing else is: two words each through a storage view (where the device binds a kernel's
+/// buffers) and in the arena, one `u64` each at a device address.
 #[test]
 fn stored_pointers_are_guest_addresses_that_resolve_back() {
     let volatile = ROUND_TRIP
@@ -1228,10 +1238,14 @@ fn check_round_trip(bc: &[u8], form: &str, want_volatile: &(ByClass, ByClass)) {
     for (what, p) in profiles() {
         let what = format!("{what} {form}");
         let (plan, m) = checked(bc, "round_trip", &p, &LowerInputs::new(), &what);
+        // The pointers are stored into and read back from `b2`, by the form its plan gives it.
+        let b2 = (plan.slots.iter().flatten())
+            .find(|c| c.slot.index == 2)
+            .expect("planned slot");
         let buffer = |by: &ByClass| -> ByClass {
             (by.iter())
-                .map(|&(c, n)| match (c, p.binds_kernel_buffers()) {
-                    (SB, false) => (StorageClass::PhysicalStorageBuffer, n),
+                .map(|&(c, n)| match (c, b2.form) {
+                    (SB, BufferForm::Psb) => (StorageClass::PhysicalStorageBuffer, n / 2),
                     other => (other.0, n),
                 })
                 .collect()
@@ -1394,7 +1408,8 @@ fn volatiles(m: &TypedModule) -> (ByClass, ByClass) {
 /// Metal address its pointer converts to and is stored as includes the bind offset (`guest +
 /// bind_offset + offset`), an access through the slot reaches the allocation's bytes at
 /// `bind_offset + offset`, and the stored pointer read back is read at the address it holds, the
-/// same bytes, where an atomic and a load act.
+/// same bytes, where an atomic and a load act. On a device that binds a kernel's buffers the slot
+/// is its bound view, compiled and checked for its form; the run covers the device-address form.
 #[test]
 fn a_slot_bound_inside_an_allocation_stores_its_metal_address() {
     let body = "  %p = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 1
@@ -1435,6 +1450,11 @@ fn a_slot_bound_inside_an_allocation_stores_its_metal_address() {
             false => BufferForm::Psb,
         };
         assert_eq!(b0.form, form, "{what}");
+        // The harness places a slot inside an allocation only at its device address: a bound
+        // view's buffer is the binder's to place (`resources_bound`).
+        if form == BufferForm::Descriptor {
+            continue;
+        }
         let mem = Memory {
             slots: vec![vec![0; 16], vec![0; 24]],
             allocs: vec![vec![0x11; 128]],

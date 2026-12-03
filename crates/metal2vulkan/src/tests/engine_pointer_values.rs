@@ -23,7 +23,7 @@ use crate::error::Error;
 use crate::library::FunctionConstantValues;
 use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::interface::PushLoc;
+use crate::pipeline::interface::{BufferForm, PushLoc};
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, link_and_validate, llvm_assemble, meter, typed_module_with, AssembleError,
@@ -657,8 +657,9 @@ const CONVERT_BODY: &str = "  %p = getelementptr inbounds i8, ptr addrspace(1) %
 
 /// A static pointer converts to, and is stored as, its Metal address `SlotGuestBase +
 /// displacement` (the guest base `0x1_FFFF_FFF8` makes the displacement carry into the high word),
-/// and every result is exact. With the pointer stores volatile, each stored address's two words
-/// are volatile stores of the slot, and nothing else is.
+/// and every result is exact. With the pointer stores volatile, each stored address is stored
+/// volatile into the slot, as its two words through a storage view and as one `u64` at a device
+/// address, and nothing else is volatile.
 #[test]
 fn static_pointers_convert_to_their_metal_addresses() {
     let volatile = CONVERT_BODY.replace("  store ptr", "  store volatile ptr");
@@ -686,13 +687,20 @@ fn check_convert(bc: &[u8], form: &str, want_volatile: &(ByClass, ByClass)) {
         // addresses (every device the one form compiles for), is the dynamic family's.
         assert_eq!(uses(&plan, "access.pointer.store_pointer"), 1, "{what}");
         assert_eq!(uses(&plan, "access.dynamic.store_pointer"), 1, "{what}");
-        let class = match p.binds_kernel_buffers() {
-            true => SB,
-            false => StorageClass::PhysicalStorageBuffer,
+        // Each stored address is two words through `b0`'s storage view, and one `u64` at its
+        // device address.
+        let b0 = (plan.slots.iter().flatten())
+            .find(|c| c.slot.index == 0)
+            .expect("planned slot");
+        let (class, per) = match b0.form {
+            BufferForm::Psb => (StorageClass::PhysicalStorageBuffer, 1),
+            _ => (SB, 2),
         };
         let want_volatile = (
             want_volatile.0.clone(),
-            (want_volatile.1.iter()).map(|&(_, n)| (class, n)).collect(),
+            (want_volatile.1.iter())
+                .map(|&(_, n)| (class, n / 2 * per))
+                .collect(),
         );
         assert_eq!(volatiles(&m), want_volatile, "{what}");
         let b1: Vec<u32> = (0..8).map(|i| 50 + i).collect();
