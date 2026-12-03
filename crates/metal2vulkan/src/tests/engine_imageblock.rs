@@ -872,7 +872,7 @@ fn kernel_texture(index: u32) -> SlotRef {
 /// barrier and `between`, under the guard `guard` (which defines `%g`), write the whole imageblock
 /// to texture 0 at their threadgroup's position times 4: the shape `texture::cooperative` shares
 /// out when the guard selects local id 0 right after the barrier.
-fn shared_slice_kernel(between: &str, guard: &str) -> String {
+pub(super) fn shared_slice_kernel(between: &str, guard: &str) -> String {
     format!(
         r#"%"struct.metal::_imageblock_base" = type {{ ptr addrspace(4) }}
 
@@ -918,7 +918,7 @@ declare void @air.write_imageblock_slice_to_texture_2d.i16.v4f32(ptr addrspace(1
 }
 
 /// The guard `(lid.x | lid.y) == 0`, which holds at local id 0 alone.
-const ORIGIN_GUARD: &str = "  %o = or i16 %x, %y\n  %g = icmp eq i16 %o, 0\n";
+pub(super) const ORIGIN_GUARD: &str = "  %o = or i16 %x, %y\n  %g = icmp eq i16 %o, 0\n";
 
 /// Run `shared_slice` (one threadgroup of 4x4 threads, a 4x4 imageblock) on every profile that
 /// compiles it without inputs: whether its slice is shared (`TexturePlan::cooperative`), and the

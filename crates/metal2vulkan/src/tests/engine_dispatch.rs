@@ -330,7 +330,7 @@ fn barrier_kernels_run_on_the_interpreter() {
 
 /// `store_const` with extra calls before its return (a synthetic kernel: Metal does not expose
 /// derivatives in kernels), assembled from a scratch copy of the owned fixture.
-fn store_const_with(tag: &str, calls: &[&str], decls: &[&str]) -> Option<Vec<u8>> {
+pub(super) fn store_const_with(tag: &str, calls: &[&str], decls: &[&str]) -> Option<Vec<u8>> {
     let text = std::fs::read_to_string(engine_dir().join("store_const.ll")).expect("read");
     let body = format!("{}\n  ret void\n}}", calls.join("\n"));
     let text = text.replacen("  ret void\n}", &body, 1);
@@ -351,8 +351,8 @@ fn store_const_with(tag: &str, calls: &[&str], decls: &[&str]) -> Option<Vec<u8>
     }
 }
 
-const DFDX: &str = "  %d = tail call float @air.dfdx.f32(float 1.000000e+00)";
-const DFDX_DECL: &str = "declare float @air.dfdx.f32(float)";
+pub(super) const DFDX: &str = "  %d = tail call float @air.dfdx.f32(float 1.000000e+00)";
+pub(super) const DFDX_DECL: &str = "declare float @air.dfdx.f32(float)";
 const SIMD_BARRIER: &str = "  tail call void @air.simdgroup.barrier(i32 0, i32 4)";
 const SIMD_BARRIER_DECL: &str = "declare void @air.simdgroup.barrier(i32, i32)";
 const QUAD_SHUFFLE: &str = "  %q = tail call i32 @air.quad_shuffle.u.i32(i32 1, i16 1)\n  store i32 %q, ptr addrspace(1) %0, align 4";

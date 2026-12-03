@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::budget::Budget;
 use crate::device::{Device, DeviceDescription};
-use crate::error::{Error, Feature};
+use crate::error::{Error, Feature, Unsupported};
 use crate::library::Library;
 use crate::pipeline::testing::{llvm_assemble, typed_module_with, AssembleError};
 use crate::pipeline::{
@@ -119,8 +119,76 @@ fn pipeline(
     Ok((pipe, m))
 }
 
+/// The cause a refusal names: its text between the feature and the needs (`Unsupported`'s
+/// `Display`), `None` where it names none.
+fn cause(u: &Unsupported) -> Option<String> {
+    let text = u.to_string();
+    let (_, rest) = text.split_once(": ")?;
+    let (cause, _) = rest.split_once(';')?;
+    Some(cause.to_owned())
+}
+
+/// Each kernel structure the variant does not take is refused naming it, on every committed
+/// profile that lowers the plain kernel: an imageblock slice write every invocation shares
+/// (`engine_imageblock`'s `shared_slice` under its origin guard, `SharedSliceWrite`), compute
+/// derivatives (`engine_dispatch`'s `store_const` with a `dfdx`, `ComputeDerivatives`) and a tile
+/// function (`store_const` compiled under a tile attachment, `TileFunction`).
+#[test]
+fn each_structure_the_variant_does_not_take_names_its_cause() {
+    use super::engine_dispatch::{store_const_with, DFDX, DFDX_DECL};
+    use super::engine_imageblock::{shared_slice_kernel, ORIGIN_GUARD};
+    use crate::metal::PixelFormat;
+    use crate::spirv::testing::committed_profiles;
+    use std::collections::BTreeMap;
+    let Some(slice) = assemble_text("shared_slice", &shared_slice_kernel("", ORIGIN_GUARD)) else {
+        return;
+    };
+    let Some(derivatives) = store_const_with("ptg-dfdx", &[DFDX], &[DFDX_DECL]) else {
+        return;
+    };
+    let Some(tile) = store_const_with("ptg-tile", &[], &[]) else {
+        return;
+    };
+    let mut tile_inputs = LoweringInputs::new();
+    tile_inputs.tile_attachments = Some(BTreeMap::from([(0, PixelFormat::RGBA8Unorm)]));
+    let kernels = [
+        (
+            slice,
+            "shared_slice",
+            LoweringInputs::new(),
+            "SharedSliceWrite",
+        ),
+        (
+            derivatives,
+            "store_const",
+            LoweringInputs::new(),
+            "ComputeDerivatives",
+        ),
+        (tile, "store_const", tile_inputs, "TileFunction"),
+    ];
+    for (bc, entry, plain, want) in &kernels {
+        let mut checked = 0;
+        for (stem, p) in committed_profiles().expect("profiles") {
+            if typed_module_with(bc, entry, &p, plain).is_err() {
+                continue;
+            }
+            let mut inputs = plain.clone();
+            inputs.partial_threadgroups = true;
+            match typed_module_with(bc, entry, &p, &inputs) {
+                Err(Error::Unsupported(u)) => {
+                    assert_eq!(u.feature, Feature::PartialThreadgroups, "{want} on {stem}");
+                    assert_eq!(cause(&u).as_deref(), Some(*want), "{want} on {stem}: {u}");
+                }
+                other => panic!("{want} on {stem}: {:?}", other.map(|_| ())),
+            }
+            checked += 1;
+        }
+        assert!(checked > 0, "{want}: no profile lowers the plain kernel");
+    }
+}
+
 /// The variant is refused with another form of the kernel's: a flat grid, folded groups, or a
-/// replay's bindings. With emulated simdgroups it is made, its exchanges walked
+/// replay's bindings, naming its cause, `OtherForm`. With emulated simdgroups it is made, its exchanges walked
 /// (`engine_identity`'s `an_emulated_partial_threadgroup_exchanges_among_metal_s_threads`).
 #[test]
 fn partial_threadgroups_are_refused_with_another_form() {
@@ -140,6 +208,7 @@ fn partial_threadgroups_are_refused_with_another_form() {
         match pipeline(&dev, &bc, "neighbour", &inputs) {
             Err(Error::Unsupported(u)) => {
                 assert_eq!(u.feature, Feature::PartialThreadgroups, "form {n}");
+                assert_eq!(cause(&u).as_deref(), Some("OtherForm"), "form {n}: {u}");
             }
             other => panic!("form {n}: {:?}", other.map(|_| ())),
         }
@@ -196,8 +265,8 @@ attributes #0 = {{ convergent mustprogress nounwind willreturn }}\n\n\
 
 /// The variant of a kernel whose barriers in a loop take the vote word beside its threadgroup
 /// memory is refused where the two pass the device's `maxComputeSharedMemorySize` (32,768 bytes
-/// on the MoltenVK M3 profile), naming that limit and the bytes, Metal's own 32 KiB and the word;
-/// with 16 bytes less memory it is made.
+/// on the MoltenVK M3 profile), naming that limit and the bytes, Metal's own 32 KiB and the word,
+/// and its cause, `VoteWord`; with 16 bytes less memory it is made.
 #[test]
 fn a_vote_word_past_the_shared_memory_limit_refuses_the_variant_naming_the_limit() {
     use crate::device::VkLimit;
@@ -217,6 +286,7 @@ fn a_vote_word_past_the_shared_memory_limit_refuses_the_variant_naming_the_limit
                 available: 32_768,
             };
             assert_eq!(u.needs, Needs::AnyOf(vec![vec![limit]]));
+            assert_eq!(cause(&u).as_deref(), Some("VoteWord"), "{u}");
         }
         other => panic!("32,768 bytes: {:?}", other.map(|_| ())),
     }
