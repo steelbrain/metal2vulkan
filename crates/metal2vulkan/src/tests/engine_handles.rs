@@ -297,7 +297,8 @@ fn tangled_samples_hoist_their_gradients_out_of_the_switch() {
     assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), 0);
     assert_eq!(count(&a, OP_DPDX), 2);
     assert_eq!(count(&a, OP_DPDY), 2);
-    assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 4);
+    // Each candidate's gradient sample, and its level-0 arm's.
+    assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 8);
     assert_no_tangled_in_a_switch(&a);
 }
 

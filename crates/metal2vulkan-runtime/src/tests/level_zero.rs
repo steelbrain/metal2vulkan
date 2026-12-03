@@ -136,7 +136,7 @@ mod on_device {
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the buffer holds a float4 a texel, and no GPU work uses it.
         let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), 16 * (W * H) as usize) };
-        (bytes.chunks_exact(16))
+        (bytes.as_chunks::<16>().0.iter())
             .map(|c| {
                 std::array::from_fn(|k| f32::from_le_bytes(c[4 * k..][..4].try_into().unwrap()))
             })
@@ -317,7 +317,7 @@ mod on_device {
             encoder.end_encoding();
             run(name, &command_buffer);
             let texels = read(&color, 4);
-            let wrong = (texels.chunks_exact(4))
+            let wrong = (texels.as_chunks::<4>().0.iter())
                 .filter(|t| **t != texel(0, 0))
                 .count();
             assert_eq!(wrong, 0, "{name}: of {} pixels, {texels:?}", SIDE * SIDE);

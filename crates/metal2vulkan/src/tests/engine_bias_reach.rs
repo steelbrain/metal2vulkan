@@ -408,7 +408,8 @@ fn a_base_level_takes_the_whole_bias() {
         let a = ok(&bc, "sample_bias_kernel", &p(stem));
         let s = shape(&a);
         assert_eq!(s.glsl_count(GLSL_FCLAMP), 3, "{stem}");
-        assert_eq!(s.count(OP_IMAGE_SAMPLE_EXPLICIT_LOD), 3, "{stem}");
+        // Each sample's, and its level-0 arm's.
+        assert_eq!(s.count(OP_IMAGE_SAMPLE_EXPLICIT_LOD), 6, "{stem}");
     }
 }
 
