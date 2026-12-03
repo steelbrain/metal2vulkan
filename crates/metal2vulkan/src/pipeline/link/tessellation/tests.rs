@@ -109,6 +109,43 @@ fn a_control_point_index_type_binds_its_index_buffer() {
     }
 }
 
+/// Where pointers are device addresses used directly, the control-point indices' address takes
+/// the control stage's push words that hold the factors' instance stride and scale: a
+/// control-point index type beside a per-instance factor step or a factor scale is refused by that
+/// structure (`IndexedPatchFactors`), and each of those without the index type is planned.
+#[test]
+fn indexed_patches_with_instanced_or_scaled_factors_name_their_cause_on_the_address_form() {
+    use crate::error::TessellationCause;
+    use crate::metal::TessellationFactorStepFunction as Step;
+    let mut tried = 0;
+    for (stem, p) in crate::spirv::testing::committed_profiles().expect("committed profiles") {
+        if !crate::lower::access::identity(&p) {
+            continue;
+        }
+        for (step, scale) in [
+            (Step::PerInstance, false),
+            (Step::PerPatchAndPerInstance, false),
+            (Step::PerPatch, true),
+        ] {
+            let mut d = TessellationDescriptor {
+                factor_step_function: step,
+                factor_scale_enabled: scale,
+                ..TessellationDescriptor::default()
+            };
+            control_plan(Some(&d), stage(), 1, &p)
+                .unwrap_or_else(|e| panic!("{stem}: {step:?}, scale {scale}: {e}"));
+            d.control_point_index_type = TessellationControlPointIndexType::UInt32;
+            assert_eq!(
+                control_plan(Some(&d), stage(), 1, &p).err(),
+                Some(Unsupported::tessellation(TessellationCause::IndexedPatchFactors).into()),
+                "{stem}: {step:?}, scale {scale}"
+            );
+        }
+        tried += 1;
+    }
+    assert!(tried > 0, "a committed profile takes the identity domains");
+}
+
 /// A factor maximum above the device's generation level needs the level.
 #[test]
 fn the_generation_level_is_refused_typed() {

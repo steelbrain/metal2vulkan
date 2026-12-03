@@ -1217,6 +1217,11 @@ pub enum TessellationCause {
     /// A post-tessellation vertex function's control-point input used other than as the operand of
     /// a call to its control-point function, or that function called on another pointer.
     ControlPointInput,
+    /// A control-point index type beside tessellation factors that step per instance or are
+    /// scaled, on a device whose pointers are device addresses used directly: there the
+    /// control-point indices' address takes the control stage's push words that hold the
+    /// factors' instance stride and scale.
+    IndexedPatchFactors,
     /// A patch attribute that steps per instance at a rate above 1.
     InstanceStepRate,
     /// A patch input (a patch's or its control points' stage input) or a patch builtin (the
