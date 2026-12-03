@@ -65,7 +65,9 @@ fn a_lowering_error_is_not_reported_as_the_variant_s_gap() {
 /// (`VariantRefusal::of`): the vote word, each structure of the kernel's the translator names
 /// (`PartialThreadgroupsCause`), and any other refusal, which names none. The cache directory
 /// keeps each under a marker of its own (`cache::REFUSALS`), no two alike and none the observer's
-/// answer, so a refusal read back from it names the same cause.
+/// answer, so a refusal read back from it names the same cause. The causes are read from the
+/// translator's source ([`partial_threadgroups_causes`]), so a cause the translator adds without
+/// a marker here fails the test.
 #[test]
 fn a_variant_refusal_keeps_the_translator_s_cause() {
     use crate::cache::{refusal_marker, OBSERVES, REFUSALS};
@@ -79,11 +81,28 @@ fn a_variant_refusal_keeps_the_translator_s_cause() {
     let vote = Cause::PartialThreadgroups(PartialThreadgroupsCause::VoteWord);
     assert_eq!(of(Some(vote)), VariantRefusal::VoteWord);
     assert_eq!(of(None), VariantRefusal::Translator);
-    let structures = [
-        PartialThreadgroupsCause::ComputeDerivatives,
-        PartialThreadgroupsCause::OtherForm,
-        PartialThreadgroupsCause::TileFunction,
-    ];
+    // Each cause the translator declares is kept under exactly one marker: the vote word's, or
+    // its structure's.
+    let causes = partial_threadgroups_causes();
+    assert!(causes.iter().any(|name| name == "VoteWord"), "{causes:?}");
+    for name in &causes {
+        let kept: Vec<VariantRefusal> = (REFUSALS.iter())
+            .map(|&(why, _)| why)
+            .filter(|why| match why {
+                VariantRefusal::VoteWord => name == "VoteWord",
+                VariantRefusal::Structure(cause) => format!("{cause:?}") == *name,
+                VariantRefusal::Translator => false,
+            })
+            .collect();
+        assert_eq!(kept.len(), 1, "{name}: kept under {kept:?}");
+    }
+    let structures: Vec<PartialThreadgroupsCause> = (REFUSALS.iter())
+        .filter_map(|&(why, _)| match why {
+            VariantRefusal::Structure(cause) => Some(cause),
+            VariantRefusal::VoteWord | VariantRefusal::Translator => None,
+        })
+        .collect();
+    assert_eq!(structures.len() + 1, causes.len(), "{causes:?}");
     let mut kept = vec![VariantRefusal::VoteWord, VariantRefusal::Translator];
     for cause in structures {
         let why = of(Some(Cause::PartialThreadgroups(cause)));
@@ -101,4 +120,21 @@ fn a_variant_refusal_keeps_the_translator_s_cause() {
     let markers: BTreeSet<&[u8]> = REFUSALS.iter().map(|&(_, marker)| marker).collect();
     assert_eq!(markers.len(), REFUSALS.len());
     assert!(!markers.contains(OBSERVES));
+}
+
+/// The variants of the translator's `PartialThreadgroupsCause`, in declaration order, read from
+/// its source (`error/mod.rs`): each line of the enum's body that is not a comment or an
+/// attribute names one.
+fn partial_threadgroups_causes() -> Vec<String> {
+    let path = crate::tests::crate_dir().join("../metal2vulkan/src/error/mod.rs");
+    let text = (std::fs::read_to_string(&path))
+        .unwrap_or_else(|error| panic!("reading {}: {error}", path.display()));
+    let start = (text.find("pub enum PartialThreadgroupsCause {"))
+        .unwrap_or_else(|| panic!("{}: no PartialThreadgroupsCause", path.display()));
+    let body = &text[start..];
+    let body = &body[body.find('{').expect("the body") + 1..body.find("\n}").expect("its end")];
+    (body.lines().map(str::trim))
+        .filter(|line| !(line.is_empty() || line.starts_with("//") || line.starts_with("#[")))
+        .map(|line| line.trim_end_matches(',').to_owned())
+        .collect()
 }
