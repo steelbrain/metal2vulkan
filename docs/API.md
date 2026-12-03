@@ -1596,7 +1596,9 @@ the translated module, the pixel format, the descriptor or the state, on every d
   resolves;
 - `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE` (`DeviceFilteredMipmaps`, of `generate_mipmaps`),
   `RenderCommandEncoder::DEPTH_BIAS_NOTE` (`DeviceDepthBias`, of a draw of triangles under a depth
-  bias), `RenderCommandEncoder::LINE_NOTE` (`DeviceLineRasterization`, of a draw of lines or a line
+  bias), `RenderCommandEncoder::DEPTH_RANGE_NOTE` (`DeviceArithmetic`, of every draw through a depth
+  range twin: a draw under a viewport depth range past `[0, 1]` that its depth attachment or
+  fragment function reads), `RenderCommandEncoder::LINE_NOTE` (`DeviceLineRasterization`, of a draw of lines or a line
   strip, and of a draw of triangles under the `Lines` fill mode) and
   `RenderCommandEncoder::VISIBILITY_NOTE` (`DeviceOcclusionCount`, of a `Boolean` or `Counting`
   visibility result).
@@ -1853,7 +1855,9 @@ category, and says what makes an operation carry the note and what may differ. E
   compile, whatever the range: its position's z is `znear * w + (zfar - znear) * z`, which the
   device then divides by `w`, where Metal's viewport transform computes
   `znear + z / w * (zfar - znear)`; the two round differently, so the depth a draw of it stores,
-  tests and reads in `[[position]].z` can differ from Metal's in its last bits.
+  tests and reads in `[[position]].z` can differ from Metal's in its last bits. In
+  `metal2vulkan-runtime` every draw through a depth range twin carries it, statically
+  (`RenderCommandEncoder::DEPTH_RANGE_NOTE`).
 - `metal2vulkan-degrade-device-signed-zero-inf-nan` (precision).
   `PrecisionNote::DeviceSignedZeroInfNan`: Float operations LLVM requires to keep signed zeros,
   infinities, and NaNs run without `SignedZeroInfNanPreserve`, which the device does not support at

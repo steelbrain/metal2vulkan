@@ -5513,15 +5513,26 @@ cache is answered compile-required on both.
   Metal stores it.
 - A viewport depth range past `[0, 1]` (OpenGL's `[-1, 1]`) is set, as Metal and its API
   validation take it. Metal maps clip space's z through it unclamped into a fragment function's
-  `[[position]].z`, and a depth attachment stores that, and a `[[depth]]` output, clamped to
-  `[0, 1]` (an Apple M3 Max, macOS 27.0.1: the conformance crate's
+  `[[position]].z`, a depth attachment stores that, and a `[[depth]]` output, clamped to
+  `[0, 1]`, the depth test compares the clamped value, and clip space's `0 <= z <= w` clips
+  whatever the range (an Apple M3 Max, macOS 27.0.1: the conformance crate's
   `probes/viewport_depth_past_unit.m`). The runtime enables no `VK_EXT_depth_range_unrestricted`,
   so it records the range cut to `[0, 1]`, which shows nowhere in a draw whose pass has no depth
   attachment and whose fragment function reads no `[[position]]` z or w, since clipping is in
-  clip space; such a draw draws as Metal's. Every other draw while such a range is set is a known
-  gap, refused at the draw (`DrawKind::Viewport`). Whether a range is past `[0, 1]` is found when
-  the viewports are set, and whether a draw is refused for it when they or the pipeline state
-  are set, so a draw reads one field for it.
+  clip space; such a draw draws through the state's own content, as Metal's. Every other draw
+  under the `Clip` depth clip mode draws through the state's depth range twin: its content
+  lowered again, its vertex function storing `znear * w + (zfar - znear) * z` as its position's
+  z and its clip space's z bounds, `z` and `w - z`, as two clip distances after its own, drawn
+  with the viewport at `[0, 1]` and the device's depth clamp (`depthClamp`, Floor). So it clips,
+  reads, stores and tests what Metal does, through the device's arithmetic
+  (`RenderCommandEncoder::DEPTH_RANGE_NOTE`). The twin folds the first viewport's range: a vertex
+  function that writes `[[viewport_array_index]]` draws through it where every viewport set has
+  that range. A twin is made by the first draw of its content that needs it, on the encoding
+  thread (`Metrics::depth_range_twins`, timed as a make at encode), and is held with that
+  content for the content's life; no map of its own keeps it. Whether a range is past `[0, 1]`
+  is found when the viewports are set, and whether a draw is refused or goes through the twin
+  when they, the pipeline state or the depth clip mode are set, so a draw reads one field for
+  it.
 - `set_viewports` and `set_scissor_rects` are `setViewports:count:` and
   `setScissorRects:count:`, 1 to 16 each, recorded with their count (`vkCmdSetViewportWithCount`,
   `vkCmdSetScissorWithCount`, so no pipeline is made for a count). A vertex function's
@@ -5647,6 +5658,21 @@ cache is answered compile-required on both.
 
 ### Known gaps of render encoders
 
+- A draw under a viewport depth range past `[0, 1]` that its depth attachment or fragment
+  function reads draws through its state's depth range twin (`set_viewport`, above), whose
+  lowering and `VkPipeline` compile are a stall of the first such draw of each content:
+  TWIN_STALL. The twin holds `VkPipeline`s of its own beside its content's: at most 8 (the
+  triangle class's 4, the line and the point class's 2 each, as the `Clamp` mode never reaches
+  it), and as many again for its words twin where the content has one, so a content and its twin
+  hold at most 48 where the content alone holds 32, for the content's life. Its two clip
+  distances need the device's `maxClipDistances` and `maxCombinedClipAndCullDistances` to take
+  the vertex function's own and 2 more: a draw of a function past them is refused with the
+  translator's limit refusal (`Error::Translation`), kept with the content so a later draw
+  answers it without lowering again. Under the `Clamp` depth clip mode, which stores the depth
+  clamped to the range's part in `[0, 1]` (the probe above), such a draw is refused
+  (`DrawKind::Viewport`), as is a draw of a vertex function that writes `[[viewport_array_index]]`
+  while the viewports set have different ranges, one of them past `[0, 1]` (the twin folds one
+  range), and a draw of a vertex function the consumer compiled, which has no AIR to fold.
 - On a device with the attachment feedback loop, every pipeline of a state whose functions can
   read a texture takes the loop's colour flag, whether or not a draw hands it an attachment of
   its pass, and one whose functions read none takes no flag. What the flag costs a draw that reads
@@ -5706,7 +5732,10 @@ cache is answered compile-required on both.
   the largest extent past either side of the origin, is a viewport wider or taller than
   `maxViewportDimensions` over the area, or one whose edge lies inside the last pixel of an area of
   that largest size; at a draw, a viewport depth range past `[0, 1]` where the draw's pass has a
-  depth attachment or its fragment function may read `[[position]]`'s z or w (above); a pipeline
+  depth attachment or its fragment function may read `[[position]]`'s z or w and no depth range
+  twin draws it (under the `Clamp` mode, for a vertex function that writes
+  `[[viewport_array_index]]` under viewports of different ranges, or for a vertex function the
+  consumer compiled: above, and the depth range twin's known gap below); a pipeline
   state whose formats are not the pass's attachments' (but for colours
   past the pass's last colour attachment, above), a draw that binds a texture whose image the pass
   renders, where neither the feedback loop nor a copy reads it: on a device without the attachment

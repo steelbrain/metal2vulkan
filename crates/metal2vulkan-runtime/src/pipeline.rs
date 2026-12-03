@@ -1077,6 +1077,10 @@ pub(crate) enum FieldValue {
     /// past which a vertex function's `[[viewport_array_index]]` stores `ViewportIndex` 0
     /// (`PushField::ViewportCount`).
     ViewportCount,
+    /// Two `f32`s: the near depth of the encoder's first viewport and its far depth less its
+    /// near, which a depth range twin's vertex function folds into its position
+    /// (`PushField::DepthRangeFold`, `crate::RenderPipelineState::folded`).
+    DepthRangeFold,
     /// A `u64`: the address of the execution range the vertex function of a state made for
     /// indirect command buffers tests its command against (`PushField::IndirectRange`): the
     /// ring's range of every command (`Ring::whole`) for a direct draw and an execution over a

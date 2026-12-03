@@ -2154,6 +2154,7 @@ impl Parameters {
                 | FieldValue::FetchedColor(_)
                 | FieldValue::RenderTargetArrayLength
                 | FieldValue::ViewportCount
+                | FieldValue::DepthRangeFold
                 | FieldValue::IndirectRange
                 | FieldValue::IndirectSequence
                 | FieldValue::IndirectBase => {}

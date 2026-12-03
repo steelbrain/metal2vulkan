@@ -2088,8 +2088,12 @@ pub enum DrawKind {
     /// mirrors the draw), or bounds past the device's viewport limits (`maxViewportDimensions`,
     /// `viewportBoundsRange`), refused where it is set; or, at a draw, a depth range past
     /// `[0, 1]` where the draw's pass has a depth attachment or its fragment function may read
-    /// `[[position]]`'s z or w. No Vulkan viewport maps clip space as it does. One that covers no
-    /// pixel draws nothing, as Metal's.
+    /// `[[position]]`'s z or w, and no depth range twin draws it: under the `Clamp` depth clip
+    /// mode, for a vertex function that writes `[[viewport_array_index]]` while the viewports set
+    /// have different ranges, or for a vertex function the consumer compiled
+    /// ([`RenderCommandEncoder::set_viewport`](crate::RenderCommandEncoder::set_viewport)). No
+    /// Vulkan viewport maps clip space as it does. One that covers no pixel draws nothing, as
+    /// Metal's.
     Viewport,
     /// A pipeline state whose colour, depth or stencil formats are not its pass's attachments',
     /// or whose `rasterSampleCount` is not their sample count: Metal's validation stops such

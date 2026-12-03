@@ -158,6 +158,9 @@ pub(crate) struct RenderInner {
     /// a pass that lacks colours past its last colour attachment, or that fetches a 2D array
     /// attachment, is made of it ([`RenderPipelineState::for_pass`]).
     descriptor: RenderPipelineDescriptor,
+    /// The state of the content's depth range twin ([`RenderPipelineState::folded`]), made at the
+    /// state's first draw that needs it.
+    folded: OnceLock<RenderPipelineState>,
 }
 
 /// The vertex function's index in a draw's tables, and the fragment function's.
@@ -453,6 +456,15 @@ pub(crate) struct RenderCompiled {
     /// The content's number, which no other content of the process takes: the key of its
     /// executions' shapes (`crate::indirect`), which outlive no content they name.
     pub(crate) id: u64,
+    /// What the content was made for beside its descriptor: the colours its fragment function
+    /// fetches through 2D array views, the buffer slots it holds to 4, and the texture slots it
+    /// encodes sRGB writes at ([`Device::render_pipeline_state`]'s), which its depth range twin
+    /// is made for too.
+    content: (u8, u64, [u128; 2]),
+    /// The content's depth range twin ([`RenderPipelineState::folded`]), made at the first draw
+    /// that needs it and held as long as the content: no map of its own keeps it. Or the
+    /// translator's refusal of it, which every later such draw answers without lowering again.
+    twin: OnceLock<Result<Arc<RenderCompiled>, metal2vulkan::error::Error>>,
 }
 
 /// What the render encoder sets that a `VkPipeline` bakes: `setDepthClipMode:` and
@@ -691,6 +703,11 @@ struct Fixed {
     /// The depth and the stencil attachment's formats, `UNDEFINED` for none.
     depth: vk::Format,
     stencil: vk::Format,
+    /// Whether the vertex function folds the viewport's depth range into its position
+    /// (`RuntimeFact::DepthRangeFold`): its clip distances clip what Metal's clip volume clips,
+    /// and every `VkPipeline` of the content takes `depthClampEnable`, which clamps the depth to
+    /// the viewport's `[0, 1]` as Metal stores it, in place of the depth clip.
+    fold: bool,
 }
 
 impl crate::Device {
@@ -795,59 +812,19 @@ impl crate::Device {
                         true => recorded(core, descriptor, content),
                         false => None,
                     };
+                    let made_for = (arrays, words, srgb);
                     let lowered = match record {
                         Some(lowered) => lowered,
                         None => {
-                            let entries = &core.entries;
-                            let mut keys = translating(core, || {
-                                (core.translator).render_variant_key(
-                                    descriptor,
-                                    &VariantKey::new(),
-                                    &budget,
-                                    entries,
-                                )
-                            })
-                            .map_err(Error::translation)?;
-                            let word_bound = |stage, first: u32| {
-                                (0..BUFFER_SLOTS)
-                                    .filter(|&index| words >> (first + index) & 1 == 1)
-                                    .map(|index| SlotRef {
-                                        stage,
-                                        class: SlotClass::Buffer,
-                                        index,
-                                    })
-                                    .collect()
-                            };
-                            let encoded = |stage, slots: u128| {
-                                (0..TEXTURE_SLOTS)
-                                    .filter(|&index| slots >> index & 1 == 1)
-                                    .map(|index| SlotRef {
-                                        stage,
-                                        class: SlotClass::Texture,
-                                        index,
-                                    })
-                                    .collect()
-                            };
-                            if let Some(inputs) = keys.vertex_inputs.as_mut() {
-                                inputs.word_bound_buffers = word_bound(Stage::Vertex, 0);
-                                inputs.srgb_storage = encoded(Stage::Vertex, srgb[0]);
-                            }
-                            if let Some(inputs) = keys.fragment_inputs.as_mut() {
-                                inputs.arrayed_fetches =
-                                    (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
-                                inputs.word_bound_buffers = word_bound(Stage::Fragment, 32);
-                                inputs.srgb_storage = encoded(Stage::Fragment, srgb[1]);
-                            }
-                            let lowered = lower_stages(core, descriptor, &keys, &budget, entries);
-                            core.note_entries();
-                            let (lowered, lowerings) = lowered?;
+                            let (lowered, lowerings) =
+                                lowered_content(core, descriptor, made_for, false, &budget)?;
                             if own {
                                 cache::keep_record(core, content, &lowerings);
                             }
                             lowered
                         }
                     };
-                    let compiled = RenderCompiled::of(core, &lowered, arrays, &budget)?;
+                    let compiled = RenderCompiled::of(core, &lowered, made_for, &budget)?;
                     Ok((core.kernels).keep_render(key, Arc::new(compiled), &core.counters))
                 })();
                 if encode {
@@ -868,6 +845,7 @@ impl crate::Device {
                 compiled,
                 numbered,
                 descriptor: descriptor.clone(),
+                folded: OnceLock::new(),
             }),
         })
     }
@@ -974,6 +952,9 @@ fn draws(
             // A fragment function's stencil output on a device without stencil export, which each
             // draw takes by bits through its push field (`Draws::stencil_bit`).
             RuntimeFact::StencilBitDraws => {}
+            // A depth range twin's vertex function, which folds the range its push field holds
+            // (`FieldValue::DepthRangeFold`) into its position (`Fixed::fold`).
+            RuntimeFact::DepthRangeFold => {}
             // `RuntimeFact` is non-exhaustive: a fact this match does not name is one a draw does
             // not supply, and the refusal names it.
             fact => {
@@ -1172,6 +1153,9 @@ fn draws(
                 // The encoder's viewport count, below which the vertex function's index selects
                 // its viewport.
                 PushField::ViewportCount if at == VERTEX => FieldValue::ViewportCount,
+                // The viewport's depth range, which a depth range twin's vertex function folds
+                // into its position.
+                PushField::DepthRangeFold if at == VERTEX => FieldValue::DepthRangeFold,
                 // The execution range and the command a vertex function of a state made for
                 // indirect command buffers reads (`crate::indirect`).
                 PushField::IndirectRange if at == VERTEX => FieldValue::IndirectRange,
@@ -1404,6 +1388,8 @@ impl Fixed {
             colors,
             depth: format(g.depth_format),
             stencil: format(g.stencil_format),
+            fold: (pipeline.dependencies.iter())
+                .any(|dependency| dependency.fact == RuntimeFact::DepthRangeFold),
         }
     }
 }
@@ -1444,6 +1430,61 @@ fn lower_stages(
     Ok((lowered, lowerings))
 }
 
+/// `descriptor` with each `Function` stage lowered ([`lower_stages`]) under the translator's keys
+/// of it, and under what the content is made for beside it ([`RenderCompiled::content`]): the
+/// colours of `arrays` fetched through 2D array views, the buffer slots of `words` held to what
+/// their accesses need and the texture slots of `srgb` encoding their writes
+/// ([`Device::render_pipeline_state`](crate::Device)), and, where `fold`, the vertex function
+/// folding the viewport's depth range into its position (`VariantKey::depth_range_fold`,
+/// [`RenderPipelineState::folded`]).
+fn lowered_content(
+    core: &Core,
+    descriptor: &RenderPipelineDescriptor,
+    (arrays, words, srgb): (u8, u64, [u128; 2]),
+    fold: bool,
+    budget: &Budget,
+) -> Result<(RenderPipelineDescriptor, Lowerings), Error> {
+    let entries = &core.entries;
+    let mut variant = VariantKey::new();
+    variant.depth_range_fold = fold;
+    let mut keys = translating(core, || {
+        (core.translator).render_variant_key(descriptor, &variant, budget, entries)
+    })
+    .map_err(Error::translation)?;
+    let word_bound = |stage, first: u32| {
+        (0..BUFFER_SLOTS)
+            .filter(|&index| words >> (first + index) & 1 == 1)
+            .map(|index| SlotRef {
+                stage,
+                class: SlotClass::Buffer,
+                index,
+            })
+            .collect()
+    };
+    let encoded = |stage, slots: u128| {
+        (0..TEXTURE_SLOTS)
+            .filter(|&index| slots >> index & 1 == 1)
+            .map(|index| SlotRef {
+                stage,
+                class: SlotClass::Texture,
+                index,
+            })
+            .collect()
+    };
+    if let Some(inputs) = keys.vertex_inputs.as_mut() {
+        inputs.word_bound_buffers = word_bound(Stage::Vertex, 0);
+        inputs.srgb_storage = encoded(Stage::Vertex, srgb[0]);
+    }
+    if let Some(inputs) = keys.fragment_inputs.as_mut() {
+        inputs.arrayed_fetches = (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
+        inputs.word_bound_buffers = word_bound(Stage::Fragment, 32);
+        inputs.srgb_storage = encoded(Stage::Fragment, srgb[1]);
+    }
+    let lowered = lower_stages(core, descriptor, &keys, budget, entries);
+    core.note_entries();
+    lowered
+}
+
 /// `descriptor` with each `Function` stage the lowering its content's record names, where the
 /// cache directory holds the record of `content`, the descriptor's key, and every lowering it
 /// names (the key holds each stage's kind, so the record names a lowering for each `Function`
@@ -1480,13 +1521,13 @@ fn recorded(
 
 impl RenderCompiled {
     /// The translation of `lowered`, a descriptor whose `Function` stages are lowered
-    /// ([`lower_stages`], [`recorded`]), its fragment function fetching the colours of `arrays`
-    /// through elements holding 2D array views ([`Draws::arrays`]), with its shader modules and no
-    /// `VkPipeline` made.
+    /// ([`lower_stages`], [`recorded`]) for `content` ([`content`](Self::content)), its fragment
+    /// function fetching the colours of its first through elements holding 2D array views
+    /// ([`Draws::arrays`]), with its shader modules and no `VkPipeline` made.
     fn of(
         core: &Arc<Core>,
         lowered: &RenderPipelineDescriptor,
-        arrays: u8,
+        content: (u8, u64, [u128; 2]),
         budget: &Budget,
     ) -> Result<RenderCompiled, Error> {
         let translator = &core.translator;
@@ -1527,7 +1568,7 @@ impl RenderCompiled {
             .supports_non_zero_first_instance;
         let window = translator.profile().push_window();
         let (draws, (numbered, constexprs)) =
-            draws(&pipeline, (nonzero_first_instance, window), arrays)?;
+            draws(&pipeline, (nonzero_first_instance, window), content.0)?;
         let samples = lowered.raster_sample_count;
         let mut stages = Vec::new();
         let mut notes: Vec<_> = constexpr_notes(translator.profile(), &constexprs).collect();
@@ -1621,6 +1662,8 @@ impl RenderCompiled {
             samples,
             indirect: lowered.support_indirect_command_buffers,
             id: CONTENT_IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            content,
+            twin: OnceLock::new(),
         })
     }
 
@@ -1662,6 +1705,49 @@ impl RenderCompiled {
             (false, T::POINT_LIST) => T::POINT_LIST,
             (false, _) => T::TRIANGLE_LIST,
         }
+    }
+
+    /// The content's depth range twin ([`twin`](Self::twin)): `descriptor`, the content's own,
+    /// lowered again for what the content is made for ([`content`](Self::content)) with its
+    /// vertex function folding the viewport's depth range into its position
+    /// (`VariantKey::depth_range_fold`), made by the calling thread where the content holds none,
+    /// counted ([`Metrics::depth_range_twins`](crate::Metrics::depth_range_twins)) and timed as a
+    /// make at encode ([`Metrics::translations_at_encode`](crate::Metrics)).
+    ///
+    /// Err: as [`new_render_pipeline_state`](crate::Device::new_render_pipeline_state); the
+    /// translator's refusal ([`Error::Translation`]) where the function's clip distances and the
+    /// fold's two pass the device's `maxClipDistances` or `maxCombinedClipAndCullDistances`, kept
+    /// with the content, so a later draw answers it again with no lowering.
+    fn depth_range_twin(
+        &self,
+        descriptor: &RenderPipelineDescriptor,
+    ) -> Result<Arc<RenderCompiled>, Error> {
+        let answer = |twin: &Result<Arc<RenderCompiled>, metal2vulkan::error::Error>| match twin {
+            Ok(twin) => Ok(Arc::clone(twin)),
+            Err(error) => Err(Error::translation(error.clone())),
+        };
+        if let Some(twin) = self.twin.get() {
+            return answer(twin);
+        }
+        let core = &self.core;
+        let began = host_time();
+        let made = (|| {
+            let budget = Budget::standard();
+            let (lowered, _) = lowered_content(core, descriptor, self.content, true, &budget)?;
+            RenderCompiled::of(core, &lowered, self.content, &budget)
+        })();
+        (core.counters).translation_at_encode(host_time().saturating_sub(began));
+        // The translator's refusal is kept; any other error, the device's, is not.
+        let made = match made {
+            Ok(made) => {
+                core.counters.count(Metric::DepthRangeTwins);
+                Ok(Arc::new(made))
+            }
+            Err(Error::Translation { error, .. }) => Err(error),
+            Err(error) => return Err(error),
+        };
+        // A twin another thread made first stands, and this one is dropped.
+        answer(self.twin.get_or_init(|| made))
     }
 
     /// Whether the fragment function may read `[[position]]`'s z or w (`reads_position_depth`),
@@ -1939,8 +2025,10 @@ impl RenderCompiled {
             true => vk::PolygonMode::LINE,
             false => vk::PolygonMode::FILL,
         };
+        // A content that folds the depth range clips by its clip distances, and clamps its depth
+        // to the viewport's `[0, 1]` (`Fixed::fold`), under the `Clip` mode alone (the encoder).
         let mut rasterization = vk::PipelineRasterizationStateCreateInfo::default()
-            .depth_clamp_enable(raster.clamp)
+            .depth_clamp_enable(raster.clamp || fixed.fold)
             .polygon_mode(polygon_mode)
             .rasterizer_discard_enable(fixed.discard)
             .line_width(1.0);
@@ -2154,6 +2242,60 @@ impl RenderPipelineState {
             true => Ok(state),
             false => Err(refused()),
         }
+    }
+
+    /// The state of this state's content for draws under a viewport depth range past `[0, 1]`
+    /// that reads the depth, a depth attachment's or the fragment function's `[[position]]`
+    /// (`RenderCommandEncoder::route`): its content's depth range twin
+    /// (`RenderCompiled::depth_range_twin`), whose vertex function stores Metal's depth for the
+    /// range the draw pushes (`PushField::DepthRangeFold`) as its position's z, and its clip
+    /// space's z bounds as two clip distances after its own, so that every `VkPipeline` of it
+    /// clips what Metal clips and clamps the depth to the viewport's `[0, 1]`
+    /// (`depthClampEnable`), as Metal stores it. Made at the state's first such draw, the twin's
+    /// lowering and its `VkPipeline`'s compile a stall of that draw, and held as long as the state
+    /// and its content. Its samplers are numbered at this state's indices.
+    ///
+    /// Err: [`DrawKind::Viewport`](crate::DrawKind::Viewport) for a vertex function the consumer
+    /// compiled, which has no function to fold, or whose twin stores no fold or numbers other
+    /// samplers; as [`RenderCompiled::depth_range_twin`].
+    pub(crate) fn folded(&self) -> Result<RenderPipelineState, Error> {
+        if let Some(state) = self.inner.folded.get() {
+            return Ok(state.clone());
+        }
+        let viewport = || {
+            Error::Unsupported(Gap::Draw {
+                kind: crate::DrawKind::Viewport,
+            })
+        };
+        if !self.lowered_stages()[VERTEX] {
+            return Err(viewport());
+        }
+        let compiled = &self.inner.compiled;
+        let twin = compiled.depth_range_twin(&self.inner.descriptor)?;
+        // A function that stores no position rasterizes nothing: it has no depth to fold.
+        if !twin.fixed.fold && !twin.fixed.discard {
+            return Err(viewport());
+        }
+        let ids = &self.inner.numbered.ids;
+        let numbered = number_samplers(
+            &compiled.core,
+            twin.numbered.clone(),
+            &twin.constexprs,
+            |samplers| match samplers == compiled.numbered.as_slice() {
+                true => Ok(ids.clone()),
+                false => Err(viewport()),
+            },
+            constexpr_unstated,
+        )?;
+        let state = RenderPipelineState {
+            inner: Arc::new(RenderInner {
+                compiled: twin,
+                numbered,
+                descriptor: self.inner.descriptor.clone(),
+                folded: OnceLock::new(),
+            }),
+        };
+        Ok(self.inner.folded.get_or_init(|| state).clone())
     }
 
     /// Whether the state lowers each function from its AIR, the vertex function's then the

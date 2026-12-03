@@ -55,6 +55,7 @@ assoc-const	metal2vulkan-runtime::IndirectCommandType::DRAW_MESH_THREADS	pub con
 assoc-const	metal2vulkan-runtime::IndirectCommandType::DRAW_PATCHES	pub const DRAW_PATCHES: IndirectCommandType
 assoc-const	metal2vulkan-runtime::PixelFormatInfo::INVALID	pub const INVALID: PixelFormatInfo
 assoc-const	metal2vulkan-runtime::RenderCommandEncoder::DEPTH_BIAS_NOTE	pub const DEPTH_BIAS_NOTE: PrecisionNote
+assoc-const	metal2vulkan-runtime::RenderCommandEncoder::DEPTH_RANGE_NOTE	pub const DEPTH_RANGE_NOTE: PrecisionNote
 assoc-const	metal2vulkan-runtime::RenderCommandEncoder::LINE_NOTE	pub const LINE_NOTE: PrecisionNote
 assoc-const	metal2vulkan-runtime::RenderCommandEncoder::VISIBILITY_NOTE	pub const VISIBILITY_NOTE: PrecisionNote
 assoc-const	metal2vulkan-runtime::ResourceUsage::READ	pub const READ: ResourceUsage
@@ -226,6 +227,7 @@ assoc-const-value	metal2vulkan-runtime::IndirectCommandType::DRAW_MESH_THREADS	I
 assoc-const-value	metal2vulkan-runtime::IndirectCommandType::DRAW_PATCHES	IndirectCommandType(1 <<2)
 assoc-const-value	metal2vulkan-runtime::PixelFormatInfo::INVALID	PixelFormatInfo
 assoc-const-value	metal2vulkan-runtime::RenderCommandEncoder::DEPTH_BIAS_NOTE	PrecisionNote::DeviceDepthBias
+assoc-const-value	metal2vulkan-runtime::RenderCommandEncoder::DEPTH_RANGE_NOTE	PrecisionNote::DeviceArithmetic
 assoc-const-value	metal2vulkan-runtime::RenderCommandEncoder::LINE_NOTE	PrecisionNote::DeviceLineRasterization
 assoc-const-value	metal2vulkan-runtime::RenderCommandEncoder::VISIBILITY_NOTE	PrecisionNote::DeviceOcclusionCount
 assoc-const-value	metal2vulkan-runtime::ResourceUsage::READ	ResourceUsage(1)
@@ -1486,6 +1488,7 @@ field	metal2vulkan-runtime::Metrics.consumer_allocations	pub consumer_allocation
 field	metal2vulkan-runtime::Metrics.creations_before_seed	pub creations_before_seed: u64
 field	metal2vulkan-runtime::Metrics.d3d11_plane_parts	pub d3d11_plane_parts: u64
 field	metal2vulkan-runtime::Metrics.d3d11_plane_submissions	pub d3d11_plane_submissions: u64
+field	metal2vulkan-runtime::Metrics.depth_range_twins	pub depth_range_twins: u64
 field	metal2vulkan-runtime::Metrics.dispatch_after_write_barriers	pub dispatch_after_write_barriers: u64
 field	metal2vulkan-runtime::Metrics.dispatch_arena_piece_barriers	pub dispatch_arena_piece_barriers: u64
 field	metal2vulkan-runtime::Metrics.dispatch_encoder_end_barriers	pub dispatch_encoder_end_barriers: u64
@@ -2057,6 +2060,7 @@ field	metal2vulkan::cache::VariantKey.addressed_function_tables	pub addressed_fu
 field	metal2vulkan::cache::VariantKey.amplification_draws	pub amplification_draws: Option<crate::pipeline::AmplificationDraws>
 field	metal2vulkan::cache::VariantKey.call_threadgroups	pub call_threadgroups: bool
 field	metal2vulkan::cache::VariantKey.depth_clamp_range	pub depth_clamp_range: bool
+field	metal2vulkan::cache::VariantKey.depth_range_fold	pub depth_range_fold: bool
 field	metal2vulkan::cache::VariantKey.dropped_colors	pub dropped_colors: BTreeSet<u32>
 field	metal2vulkan::cache::VariantKey.emulated_simdgroups	pub emulated_simdgroups: bool
 field	metal2vulkan::cache::VariantKey.extended_range	pub extended_range: BTreeMap<SlotRef, crate::metal::format::ExtendedRange>
@@ -2547,6 +2551,7 @@ field	metal2vulkan::pipeline::LoweringInputs.call_threadgroups	pub call_threadgr
 field	metal2vulkan::pipeline::LoweringInputs.color_writes	pub color_writes: BTreeMap<u32, [Option<ChannelWrite>; 4]>
 field	metal2vulkan::pipeline::LoweringInputs.depth_clamp_range	pub depth_clamp_range: bool
 field	metal2vulkan::pipeline::LoweringInputs.depth_compare_clamp_mask	pub depth_compare_clamp_mask: u32
+field	metal2vulkan::pipeline::LoweringInputs.depth_range_fold	pub depth_range_fold: bool
 field	metal2vulkan::pipeline::LoweringInputs.dropped_colors	pub dropped_colors: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.emulated_simdgroups	pub emulated_simdgroups: bool
 field	metal2vulkan::pipeline::LoweringInputs.extended_range	pub extended_range: BTreeMap<SlotRef, metal::format::ExtendedRange>
@@ -10095,6 +10100,7 @@ variant	metal2vulkan::pipeline::PushField::ConstexprSampler	ConstexprSampler(Com
 variant	metal2vulkan::pipeline::PushField::ControlPointIndexAddress	ControlPointIndexAddress
 variant	metal2vulkan::pipeline::PushField::ControlPointIndexOffset	ControlPointIndexOffset
 variant	metal2vulkan::pipeline::PushField::DepthClampRange	DepthClampRange
+variant	metal2vulkan::pipeline::PushField::DepthRangeFold	DepthRangeFold
 variant	metal2vulkan::pipeline::PushField::DispatchRegion	DispatchRegion
 variant	metal2vulkan::pipeline::PushField::FetchedColor	FetchedColor { color: u32, texels: SampledType }
 variant	metal2vulkan::pipeline::PushField::IndirectBase	IndirectBase
@@ -10147,6 +10153,7 @@ variant	metal2vulkan::pipeline::RuntimeFact::BorderTexels	BorderTexels { slot: S
 variant	metal2vulkan::pipeline::RuntimeFact::CallStackDepth	CallStackDepth { depth: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::CallThreadgroups	CallThreadgroups
 variant	metal2vulkan::pipeline::RuntimeFact::DepthClampRange	DepthClampRange
+variant	metal2vulkan::pipeline::RuntimeFact::DepthRangeFold	DepthRangeFold
 variant	metal2vulkan::pipeline::RuntimeFact::DeviceAddresses	DeviceAddresses { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::DispatchGrid	DispatchGrid
 variant	metal2vulkan::pipeline::RuntimeFact::DroppedColor	DroppedColor { color: u32 }
