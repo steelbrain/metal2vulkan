@@ -57,6 +57,24 @@
 //
 // Every case prints `DEVICE <name> / RELEASE <os>`, then `CASE <case>`, `READ` lines, and `DONE
 // <case>`. A case whose process Metal ends prints no `DONE`, and its exit status is the reading.
+//
+// WHAT IT MEASURED: on an Apple M3 Max, macOS 27.0.1 (26A434), jobs m3-max-81486 (heap-*,
+// surface-*) and m3-max-81493 (tex-*). The texture's heap footprint was 16512 bytes at an
+// alignment of 128.
+//
+// - With the API validation off, every case gave the source's words from before the copy in 8 of
+//   8 rounds, including the aliases at 0, 128 and 8320 bytes apart. The surface cases also left
+//   no word outside the region changed.
+// - With MTL_DEBUG_LAYER=1, these cases end the process (status 134) at the copy:
+//   - heap-{private,shared}-{b2t,t2b}, tex-region, tex-region-half and tex-region-part:
+//     "validateResourceAliasing:332: failed assertion `blitting between aliasing resources is
+//     defined on a placement heap only when using a blit method copying entire texture surfaces,
+//     or when copying between buffers.'"
+//   - tex-inplace-to and tex-inplace-from: "validateResourceAliasing:332: failed assertion
+//     `blitting between aliasing resources is defined on a placement heap only when both textures
+//     are linear and have the same bufferBytesPerRow value.'"
+// - Under validation, the other cases run to the end with the same words: heap-*-t2t, tex-shift
+//   and tex-half (copyFromTexture:toTexture:), the -apart controls, and every surface-* case.
 
 #import <Foundation/Foundation.h>
 #import <IOSurface/IOSurface.h>
