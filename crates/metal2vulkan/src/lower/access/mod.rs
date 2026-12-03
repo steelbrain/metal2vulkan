@@ -834,10 +834,9 @@ pub struct AccessPlan {
     /// (`memory::handles::Lookup::Flagged`).
     pub heap_unreadable: bool,
     /// A heap texture's read through a sampler may hand back its border texels
-    /// (`lower::texture::Through`), which its handle-table entry holds
-    /// (`memory::handles::FLAG_BORDER_TEXELS`): the search yields each heap handle's entry index
-    /// beside its element (`memory::handles::Lookup::Indexed`), by which the read loads them, and
-    /// every use reads the entry's other flags it needs from the entry.
+    /// (`lower::texture::Through`), which bits 0-11 of the texture's resource ID's word hold
+    /// (`docs/RESOURCE-ID.md`), as they do a slot's: each heap handle carries its word's low bits
+    /// (`lower::texture::HANDLE_WORD`), which the read takes them from.
     pub heap_border: bool,
     /// The relaxed atomic loads an exit of a loop holding them depends on ([`atomic::spin`]): each
     /// acquires its memory. Planned before any instruction is selected.
@@ -855,14 +854,7 @@ impl AccessPlan {
         use crate::memory::handles::Lookup;
         let (alpha, class, red_blue) = (self.heap_alpha, self.carries_class(), self.heap_red_blue);
         let unreadable = self.heap_unreadable;
-        if self.heap_border {
-            Lookup::Indexed {
-                alpha,
-                class,
-                red_blue,
-                unreadable,
-            }
-        } else if alpha || class || red_blue || unreadable {
+        if alpha || class || red_blue || unreadable {
             Lookup::Flagged {
                 alpha,
                 class,

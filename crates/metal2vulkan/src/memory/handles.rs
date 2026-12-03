@@ -48,16 +48,6 @@
 //! read selects its out-of-bounds alpha by. An element is below [`TABLE_CAPACITY`], so the bit is
 //! never an element's.
 //!
-//! **Border texels**. A texture entry's flags also hold Metal's border texels of the resident
-//! texture, its pixel format's and swizzle's ([`FLAG_BORDER_TEXELS`]), which a Metal 4.1 read
-//! through a sampler hands back at an index outside the level on a border axis. A module with such
-//! a read of a heap texture calls the search's indexed form ([`Lookup::Indexed`]): the handle is
-//! the element with the found entry's index in its top 16 bits ([`HANDLE_ENTRY`]), by which a
-//! read would load the entry's border texels, and each use that reads another of the entry's
-//! flags would load them there too: the handle has no room for the border texels beside the flags
-//! the flagged form carries. The identity domains refuse that form before emission. An entry's
-//! index is below [`TABLE_CAPACITY`] as an element is, so the two never overlap.
-//!
 //! **Heap samplers** (the sampler half). A sampler handle loaded from an argument buffer is the
 //! guest's resource id of an `MTLSamplerState`, searched in the stage's **sampler table**
 //! (`Synthetic(SamplerTable)`), the handle table's layout over the argument buffers' samplers: a
@@ -394,9 +384,8 @@ pub const ENTRY_ID_HI: u32 = 1;
 pub const ENTRY_ELEMENT: u32 = 2;
 /// Word of an entry holding the flags: for a sampler, its
 /// [`SamplerWord`](crate::metal::sampler::SamplerWord); for a texture,
-/// [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`], [`FLAG_RED_BLUE`], its border texels in
-/// [`FLAG_BORDER_TEXELS`], the index of its texel class in [`FLAG_TEXEL_CLASS`], and
-/// [`FLAG_STORAGE_UNREADABLE`], every other bit 0.
+/// [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`], [`FLAG_RED_BLUE`], the index of its texel class in
+/// [`FLAG_TEXEL_CLASS`], and [`FLAG_STORAGE_UNREADABLE`], every other bit 0.
 pub const ENTRY_FLAGS: u32 = 3;
 /// The flag of a texture entry whose pixel format has no alpha
 /// (`metal::format::out_of_bounds_alpha_one`): Metal's out-of-bounds read of such a texture
@@ -440,38 +429,20 @@ pub const HANDLE_ALPHA_ONE: u32 = 1 << 31;
 /// The bit of a heap handle that carries its entry's [`FLAG_RED_BLUE`], in a module whose search
 /// carries the texel class ([`Lookup::Flagged`]'s `class`).
 pub const HANDLE_RED_BLUE: u32 = 1 << 30;
-/// The field of a texture entry's flags holding Metal's border texels of its texture
-/// (`metal::sampler::border_texels` of its pixel format and swizzle, the layout of a slot's
-/// `BorderTexels` specialization moved up by the field's first bit): bit `3c + b` of the field is
-/// set where channel `c` (red 0 to alpha 3) of the border texel for border color `b`
-/// (`MTLSamplerBorderColor`'s value) reads 1. A Metal 4.1 read through a sampler of an argument
-/// buffer's texture hands it back at an index outside the level on a border axis, from the entry
-/// its handle names ([`Lookup::Indexed`]).
-pub const FLAG_BORDER_TEXELS: u32 = 0xfff << 3;
-/// The field of a heap handle holding the index of the handle-table entry its search found, in a
-/// module whose search yields it beside the element ([`Lookup::Indexed`]).
-pub const HANDLE_ENTRY: u32 = 0xffff << 16;
 // Every element is below the table's capacity, so no carried bit is an element's, and the
-// carried fields do not overlap; an entry's index is below the capacity too, so it fits its field,
-// above every element's bits.
+// carried fields do not overlap.
 const _: () = assert!(TABLE_CAPACITY <= 1 << HANDLE_TEXEL_CLASS.trailing_zeros());
 const _: () = assert!(HANDLE_TEXEL_CLASS & HANDLE_ALPHA_ONE == 0);
 const _: () = assert!((HANDLE_TEXEL_CLASS | HANDLE_ALPHA_ONE) & HANDLE_RED_BLUE == 0);
 const _: () = assert!(FLAG_TEXEL_CLASS & FLAG_OUT_OF_BOUNDS_ALPHA_ONE == 0);
 const _: () = assert!((FLAG_TEXEL_CLASS | FLAG_OUT_OF_BOUNDS_ALPHA_ONE) & FLAG_RED_BLUE == 0);
 const _: () = assert!(
-    (FLAG_TEXEL_CLASS | FLAG_OUT_OF_BOUNDS_ALPHA_ONE | FLAG_RED_BLUE) & FLAG_BORDER_TEXELS == 0
-);
-const _: () = assert!(TABLE_CAPACITY <= 1 << HANDLE_ENTRY.trailing_zeros());
-const _: () = assert!(
     (HANDLE_TEXEL_CLASS | HANDLE_ALPHA_ONE | HANDLE_RED_BLUE) & HANDLE_STORAGE_UNREADABLE == 0
 );
 const _: () = assert!(
-    (FLAG_TEXEL_CLASS | FLAG_OUT_OF_BOUNDS_ALPHA_ONE | FLAG_RED_BLUE | FLAG_BORDER_TEXELS)
-        & FLAG_STORAGE_UNREADABLE
+    (FLAG_TEXEL_CLASS | FLAG_OUT_OF_BOUNDS_ALPHA_ONE | FLAG_RED_BLUE) & FLAG_STORAGE_UNREADABLE
         == 0
 );
-const _: () = assert!(TABLE_CAPACITY <= 1 << HANDLE_ENTRY.count_ones());
 
 /// Unrolled steps of the handle-table search.
 pub const SEARCH_STEPS: u32 = 16;
@@ -1376,19 +1347,6 @@ pub enum Lookup {
         red_blue: bool,
         unreadable: bool,
     },
-    /// The entry's element with the entry's index beside it, in [`HANDLE_ENTRY`] (0 for a miss,
-    /// the null entry's): the handle of a module whose read through a sampler of a heap texture
-    /// may hand back its border texels, which its entry holds ([`FLAG_BORDER_TEXELS`]). The handle
-    /// has no room for them beside the flags `Flagged` carries, so it carries none: a use reads the
-    /// ones its module reads (`alpha`, `class`, `red_blue` and `unreadable` as `Flagged`'s) from
-    /// the entry, in the handle `Flagged` would have yielded. Every heap access masks the index off
-    /// ([`Lookup::element_mask`]).
-    Indexed {
-        alpha: bool,
-        class: bool,
-        red_blue: bool,
-        unreadable: bool,
-    },
     /// The index of the entry found, 0 (the null entry) for a miss: the handle of an argument
     /// buffer's sampler, whose uses read the entry's element and word ([`entry_field`]).
     Entry,
@@ -1396,21 +1354,14 @@ pub enum Lookup {
 
 impl Lookup {
     /// The entry flags this form's uses read in the handle, each with the left shift that moves it
-    /// there: the ones `Flagged`'s search carries into it, and those `Indexed`'s uses read from
-    /// the entry.
+    /// there: the ones `Flagged`'s search carries into it.
     fn carried(self) -> Vec<(u32, u32)> {
-        let (Lookup::Flagged {
+        let Lookup::Flagged {
             alpha,
             class,
             red_blue,
             unreadable,
-        }
-        | Lookup::Indexed {
-            alpha,
-            class,
-            red_blue,
-            unreadable,
-        }) = self
+        } = self
         else {
             return Vec::new();
         };
@@ -1433,13 +1384,9 @@ impl Lookup {
     }
 
     /// The bits of a handle this form yields that are its element, where it carries anything
-    /// beside it: every bit but the carried flags (`Flagged`), or but the entry's index
-    /// (`Indexed`). An element is below [`TABLE_CAPACITY`], so no carried bit is ever an
-    /// element's.
+    /// beside it: every bit but the carried flags (`Flagged`). An element is below
+    /// [`TABLE_CAPACITY`], so no carried bit is ever an element's.
     pub fn element_mask(self) -> Option<u32> {
-        if let Lookup::Indexed { .. } = self {
-            return Some(!HANDLE_ENTRY);
-        }
         let carried = self
             .carried()
             .into_iter()
@@ -1466,10 +1413,6 @@ fn carry(
     }
     Ok(word)
 }
-
-/// An upper estimate of the words of an indexed handle's flags read: the entry's index, its
-/// flags word ([`ENTRY_FIELD_WORDS`]), and the fields' moves with their constants.
-pub const INDEXED_FLAGS_WORDS: u32 = ENTRY_FIELD_WORDS + 64;
 
 /// A field of a handle-table entry that a use reads by the entry's index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1531,9 +1474,8 @@ pub fn last_entry(fb: &mut FunctionBuilder<'_>, t: Table) -> BResult<SValue> {
 /// [`NEUTRAL_ELEMENT`]. Entry 0 is the null entry (id 0), so the search always finds an entry,
 /// and every entry it reads is below the table's length (`OpArrayLength`). An entry array
 /// compares each id as one `u64`; a word view compares its two words. [`Lookup::Flagged`] also
-/// moves the found entry's flags it carries into their handle bits, [`Lookup::Indexed`] the found
-/// entry's index into [`HANDLE_ENTRY`] (a miss is [`NEUTRAL_ELEMENT`] without either), and
-/// [`Lookup::Entry`] yields the found entry's index in place of its element, 0 for a miss.
+/// moves the found entry's flags it carries into their handle bits (a miss is
+/// [`NEUTRAL_ELEMENT`] without them), and [`Lookup::Entry`] yields the found entry's index in place of its element, 0 for a miss.
 pub fn lookup(
     fb: &mut FunctionBuilder<'_>,
     t: Table,
@@ -1603,15 +1545,9 @@ pub fn lookup(
         return fb.select(hit, base, zero);
     }
     let element = entry_field(fb, t, base, EntryField::Element)?;
-    let handle = match form {
-        // The entry's index beside the element.
-        Lookup::Indexed { .. } => {
-            let shift = k32(fb, HANDLE_ENTRY.trailing_zeros())?;
-            let entry = fb.binary(BinOp::ShiftLeftLogical, base, shift)?;
-            fb.binary(BinOp::BitwiseOr, element, entry)?
-        }
-        _ if form.carried().is_empty() => element,
-        _ => {
+    let handle = match form.carried().is_empty() {
+        true => element,
+        false => {
             let flags = entry_field(fb, t, base, EntryField::Flags)?;
             carry(fb, element, flags, form)?
         }
@@ -1625,14 +1561,10 @@ pub fn lookup(
 /// a word view, two word reads (about 20 words each) and a five-instruction compare; then the
 /// entry's id and element, and the function's own instructions and types. The flagged form also
 /// reads the entry's flags (a word read) and moves each carried field (three instructions and two
-/// constants); the indexed form moves the entry's index (two instructions and a constant); the
-/// entry form reads no element.
+/// constants); the entry form reads no element.
 pub fn lookup_routine_words(int64: bool, form: Lookup) -> u32 {
     let step = if int64 { 48 } else { 96 };
-    let carried = match form {
-        Lookup::Indexed { .. } => 16,
-        _ => 48 * form.carried().len() as u32,
-    };
+    let carried = 48 * form.carried().len() as u32;
     SEARCH_STEPS * step + 160 + carried
 }
 
@@ -1882,10 +1814,8 @@ mod tests {
     /// word view. [`Lookup::Flagged`] also carries a found entry's [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`]
     /// in [`HANDLE_ALPHA_ONE`] where it carries the alpha, its texel class where it carries that,
     /// and its [`FLAG_RED_BLUE`] in [`HANDLE_RED_BLUE`] where it carries that, carrying no other
-    /// bit of the entry;
-    /// [`Lookup::Indexed`] carries the found entry's index in [`HANDLE_ENTRY`] beside the element,
-    /// whatever flags its uses read; and [`Lookup::Entry`] yields the index of the last entry of
-    /// the key's id, 0 for a miss.
+    /// bit of the entry; and [`Lookup::Entry`] yields the index of the last entry of the key's id,
+    /// 0 for a miss.
     #[test]
     fn the_emitted_search_matches_the_host_model() {
         for int64 in [true, false] {
@@ -1904,12 +1834,6 @@ mod tests {
                 flagged(true, true, false, false),
                 flagged(true, true, true, false),
                 flagged(true, true, true, true),
-                Lookup::Indexed {
-                    alpha: true,
-                    class: true,
-                    red_blue: false,
-                    unreadable: true,
-                },
                 Lookup::Entry,
             ] {
                 emitted_search_matches_the_host_model(int64, form);
@@ -1953,21 +1877,6 @@ mod tests {
             ),
             "every carried field is masked off, and the element's 16 bits stay"
         );
-        for (alpha, class, red_blue, unreadable) in
-            [(false, false, false, false), (true, true, true, true)]
-        {
-            let indexed = Lookup::Indexed {
-                alpha,
-                class,
-                red_blue,
-                unreadable,
-            };
-            assert_eq!(
-                indexed.element_mask(),
-                Some(0xffff),
-                "an indexed handle's entry is masked off, whatever flags its uses read"
-            );
-        }
     }
 
     /// Every texel class index fits [`FLAG_TEXEL_CLASS`], so no index reaches
@@ -1994,7 +1903,6 @@ mod tests {
         }
         (element % 64)
             | ((element.wrapping_mul(2_654_435_761) >> 7) & FLAG_TEXEL_CLASS)
-            | ((element.wrapping_mul(40_503) << 3) & FLAG_BORDER_TEXELS)
             | ((element & 16) << 11)
             | ((element & 8) << 25)
     }
@@ -2086,10 +1994,6 @@ mod tests {
                                     false => 0,
                                 }
                         }
-                        Lookup::Indexed { .. } => match t.iter().rposition(|(k, _)| k == id) {
-                            Some(i) => e | (i as u32) << HANDLE_ENTRY.trailing_zeros(),
-                            None => NEUTRAL_ELEMENT,
-                        },
                         Lookup::Entry => {
                             t.iter().rposition(|(k, _)| k == id).map_or(0, |i| i as u32)
                         }

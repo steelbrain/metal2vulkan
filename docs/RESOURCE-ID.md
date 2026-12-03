@@ -94,11 +94,11 @@ where it checks a `read` itself (a device without `robustImageAccess2`), takes a
 alpha of 1 from bit 12 of the word. A texture buffer whose word names a format the device holds
 as words takes its format, its texels per word, whether a texel is two words and its padding from
 bits 0-10 of its word, and the shader learns that the device holds it as words from its code and,
-where the device's answer for its format differs with the usage, bit 11. A slot's `read` through a sampler (MSL 4.1) takes the border
-texel an index outside the level reads on a border axis from bits 0-11 of the word, for the
-sampler's border color; a texture buffer's whose word has bit 13 set, from the border texels of
-the format its code names, as an argument buffer's texture buffer held as words does from the code
-its handle carries. The runtime writes a slot's ID, so its index is an element;
+where the device's answer for its format differs with the usage, bit 11. A slot's `read` through a sampler (MSL 4.1), and an argument
+buffer's texture's, takes the border texel an index outside the level reads on a border axis from
+bits 0-11 of the word, for the sampler's border color; a texture buffer's whose word has bit 13
+set, from the border texels of the format its code names, as an argument buffer's texture buffer
+held as words does from the code its handle carries. The runtime writes a slot's ID, so its index is an element;
 the program writes an argument buffer's, so the shader masks its index to its low 16 bits: a bad
 ID reads the element at `index & 0xFFFF`, never one outside the arrays.
 

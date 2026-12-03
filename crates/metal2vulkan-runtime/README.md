@@ -4542,9 +4542,6 @@ cache is answered compile-required on both.
     own or as the raw texels of an extended-range member, a read of one that decodes an
     extended-range member, and a handle that reads its table entry beyond its element: no test
     yet;
-  - Metal 4.1's `read(sampler, coord)` of an argument buffer's texture, through a constexpr sampler
-    or a sampler argument: the golden table holds the refusal (`engine/kernel_read_through`'s
-    `rt_heap_zero`, `rt_heap_ow` and `rt_heap_arg`).
 
   The states-only plays of the 26 kept replay streams on lavapipe, each making every pipeline state
   its stream makes, refuse none of their render or compute states, a refusal under the identity

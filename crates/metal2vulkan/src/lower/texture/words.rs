@@ -162,7 +162,9 @@ fn held(codes: u64) -> impl Iterator<Item = TexelWords> {
 }
 
 /// Under the identity domains, where a function reaches an argument buffer's texture buffer held as
-/// words ([`WordsPlan::heap`]), each texture handle carries the low 14 bits of its resource ID's
+/// words ([`WordsPlan::heap`]) or reads an argument buffer's texture through a sampler
+/// (`AccessPlan::heap_border`, whose border texels `TextureWord::BORDER_TEXELS` are), each
+/// texture handle carries the low 14 bits of its resource ID's
 /// word (`TextureWord::TEXEL_BUFFER_FIELDS`, the out-of-bounds alpha and
 /// `TextureWord::TEXEL_BUFFER_LAYOUT`) from bit
 /// [`HANDLE_WORD_SHIFT`], above its element (below `pipeline::link::IDENTITY_TEXTURES`, 16 bits) and
@@ -183,6 +185,7 @@ const _: () = assert!(
         & !HANDLE_WORD
         == 0
 );
+const _: () = assert!(TextureWord::BORDER_TEXELS & !HANDLE_WORD == 0);
 
 /// The module-scope objects of [`WordsPlan`].
 #[derive(Clone, Debug, Default)]

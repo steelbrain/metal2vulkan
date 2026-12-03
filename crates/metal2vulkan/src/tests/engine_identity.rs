@@ -57,6 +57,12 @@
 //!   slot's resource ID's word, with no `BorderTexels` specialization or fact. It passes L3 and,
 //!   on the CPU interpreter, reads Metal's border texel of `R32Float`, `RGBA8Unorm`, `A8Unorm`
 //!   and a swizzled `RGBA8Unorm` under each border color, and the texel inside the texture.
+//! - An argument buffer's texture read through a sampler that clamps to its border color
+//!   (`engine/kernel_read_through`'s `rt_heap_zero`, `rt_heap_ow` and `rt_heap_arg`: a constexpr
+//!   `clamp_to_zero` sampler, a constexpr opaque-white border and the runtime sampler) takes the
+//!   border texels from bits 0-11 of the word of the resource ID its member holds, which its
+//!   handle carries, with no handle table and no `BorderTexels` fact. Each passes L3 and, on the
+//!   CPU interpreter, reads Metal's border texels of the same formats for its colors.
 //! - The same kernel with its textures in an argument buffer (`tex` with `ab`) reads their
 //!   resource IDs from the buffer's members, at its pushed address, and answers the same at the
 //!   same elements, with no handle table and no descriptor; IDs whose indices are 65,536 past
@@ -2603,6 +2609,188 @@ fn a_read_through_a_sampler_takes_its_border_texels_from_the_word() {
                     .flat_map(|lane| lane.to_le_bytes())
                     .collect();
                 assert_eq!(got.buffers[1], want, "{stem}: {pf:?} {swizzle:?} {color:?}");
+            }
+        }
+    }
+}
+
+/// An argument buffer's texture read through a sampler that clamps every axis to its border color
+/// (`engine/kernel_read_through`'s `rt_heap_zero` through a constexpr `clamp_to_zero` sampler,
+/// `rt_heap_ow` through a constexpr `clamp_to_border` of opaque white, and `rt_heap_arg` through
+/// the runtime sampler `[[sampler(0)]]`; each a `texture2d<float>` the argument buffer at buffer 2
+/// holds) under the identity domains takes the texel an index outside the texture reads from bits
+/// 0-11 of the word of the resource ID the argument buffer's member holds, as a slot's read takes
+/// it from its own ([`a_read_through_a_sampler_takes_its_border_texels_from_the_word`]): no
+/// handle table, no `BorderTexels` fact, no specialization constant but the dispatch's, and the
+/// plan reading its border texels from its handle (`AccessPlan::heap_border`). On the CPU
+/// interpreter the border texels of `R32Float`, `RGBA8Unorm`, `A8Unorm` and an `RGBA8Unorm`
+/// swizzled `(a, b, 0, r)` match Metal's ([`border_texel`](crate::metal::sampler::border_texel))
+/// for each entry's border colors, and a read inside the texture reads its texel.
+#[test]
+fn an_argument_buffer_textures_read_through_a_sampler_takes_its_border_texels_from_its_word() {
+    use crate::metal::sampler::{border_texel, SamplerWord, BORDER_COLORS};
+    use crate::metal::{SamplerAddressMode, SamplerBorderColor, TextureSwizzle};
+    let Some(bc) = assemble("kernel_read_through") else {
+        return;
+    };
+    // Thread `i` reads at `P[i]` (no offset): inside at (1, 0) and (1, 1), and past the right,
+    // left and top edges of the 2 × 2 texture.
+    const P: [[i32; 4]; 5] = [
+        [1, 0, 0, 0],
+        [2, 1, 0, 0],
+        [-1, 1, 0, 0],
+        [1, -1, 0, 0],
+        [1, 1, 0, 0],
+    ];
+    const INSIDE: [Option<(u32, u32)>; 5] = [Some((1, 0)), None, None, None, Some((1, 1))];
+    const L: [u32; 3] = [5, 1, 1];
+    // The texture at index 3 of the sampled array, the runtime sampler at index 1 of its arrays.
+    const TEX: u32 = 3;
+    const SAMPLER: u32 = 1;
+    let swizzled = TextureSwizzleChannels::new(
+        TextureSwizzle::Alpha,
+        TextureSwizzle::Blue,
+        TextureSwizzle::Zero,
+        TextureSwizzle::Red,
+    );
+    let formats = [
+        (PixelFormat::R32Float, TextureSwizzleChannels::DEFAULT),
+        (PixelFormat::RGBA8Unorm, TextureSwizzleChannels::DEFAULT),
+        (PixelFormat::A8Unorm, TextureSwizzleChannels::DEFAULT),
+        (PixelFormat::RGBA8Unorm, swizzled),
+    ];
+    use SamplerBorderColor::{OpaqueBlack, OpaqueWhite, TransparentBlack};
+    // Each entry and the border colors it reads: its constexpr sampler's, or each the runtime
+    // sampler's word names. `BORDER_COLORS` is in `MTLSamplerBorderColor`'s order.
+    let entries: [(&str, &[SamplerBorderColor]); 3] = [
+        ("rt_heap_zero", &[TransparentBlack]),
+        ("rt_heap_ow", &[OpaqueWhite]),
+        ("rt_heap_arg", &[TransparentBlack, OpaqueBlack, OpaqueWhite]),
+    ];
+    let f = |v: f32| v.to_bits();
+    let held = |x: u32, y: u32| [f(x as f32 + 0.25), f(y as f32 + 0.5), f(0.125), f(0.75)];
+    let filler = |_: u32, _: u32| [0xdead_beef; 4];
+    let mut profiles: Vec<(String, DeviceProfile)> = PROFILES
+        .iter()
+        .map(|stem| {
+            let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
+            (stem.to_string(), p)
+        })
+        .collect();
+    profiles.push((
+        "moltenvk-m3 without robustImageAccess2".to_string(),
+        identity_without("moltenvk-m3", &[VkFeature::RobustImageAccess2]),
+    ));
+    for (stem, p) in &profiles {
+        for (entry, colors) in entries {
+            let what = format!("{stem}: {entry}");
+            let (a, plan, module) =
+                compile_kept(&bc, entry, p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            assert!(
+                (a.interface.spec.iter()).all(|c| dispatch_key(c.key)),
+                "{what}: {:?}",
+                a.interface.spec
+            );
+            assert!(
+                !(plan.facts.iter()).any(|f| matches!(f, RuntimeFact::BorderTexels { .. })),
+                "{what}: {:?}",
+                plan.facts
+            );
+            assert!(plan.families.access.heap_border, "{what}");
+            let linked =
+                link(&[&a], &LinkInputs::standalone(), p).unwrap_or_else(|e| panic!("{e}"));
+            let sampled: Vec<ResourceSlot> = (linked.table.bindings.iter())
+                .filter(|(slot, _)| matches!(slot.kind, ResourceKind::Heap(HandleClass::Image(_))))
+                .map(|(slot, _)| *slot)
+                .collect();
+            let [sampled] = sampled[..] else {
+                panic!("{what}: {sampled:?}");
+            };
+            for (pf, swizzle) in formats {
+                let word = TextureWord::of(pf, swizzle).expect("a word").0;
+                let present = crate::metal::format::channels(pf).expect("channels");
+                for &color in colors {
+                    let rgba = BORDER_COLORS[color.as_raw() as usize];
+                    let mut desc = crate::bind::SamplerDescriptor::new();
+                    desc.s_address_mode = SamplerAddressMode::ClampToBorderColor;
+                    desc.t_address_mode = SamplerAddressMode::ClampToBorderColor;
+                    desc.r_address_mode = SamplerAddressMode::ClampToBorderColor;
+                    desc.border_color = color;
+                    let sampler = SamplerWord::of(&desc).0;
+                    let end = plan.push.push_range.map_or(0, |(_, end)| end as usize);
+                    let mut push = vec![0u8; end];
+                    for field in &plan.push.fields {
+                        let PushLoc::Push { offset } = field.loc else {
+                            panic!("{what}: {field:?} spilled");
+                        };
+                        let o = offset as usize;
+                        let bytes = match field.field {
+                            PushField::SlotGuestBase(s) => match (s.class, s.index) {
+                                (SlotClass::Buffer, 0) => slot_word(POSITIONS),
+                                (SlotClass::Buffer, 1) => slot_word(OUT),
+                                (SlotClass::Buffer, 2) => slot_word(AB),
+                                (SlotClass::Sampler, 0) => resource_id(SAMPLER, sampler),
+                                _ => panic!("{what}: unexpected slot {s:?}"),
+                            },
+                            PushField::DispatchRegion => {
+                                let region = region_bytes([0; 3], L, L).expect("packs");
+                                push[o..o + 32].copy_from_slice(&region);
+                                continue;
+                            }
+                            PushField::SlotBounds(s) => {
+                                let bytes = match (s.class, s.index) {
+                                    (SlotClass::Buffer, 0 | 1) => 16 * P.len(),
+                                    (SlotClass::Buffer, 2) => 8,
+                                    _ => panic!("{what}: unexpected bounds {s:?}"),
+                                };
+                                push[o..o + 8].copy_from_slice(&bounds_word(bytes, 0));
+                                continue;
+                            }
+                            PushField::ZeroAddress => ZERO_UNMAPPED,
+                            _ => panic!("{what}: unexpected push field {field:?}"),
+                        };
+                        push[o..o + 8].copy_from_slice(&bytes.to_le_bytes());
+                    }
+                    let mut images: Vec<Image> = (0..TEX)
+                        .map(|e| texture(sampled, e, [1, 1], filler, None))
+                        .collect();
+                    images.push(texture(sampled, TEX, [2, 2], held, None));
+                    let positions = P.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+                    let res = Resources {
+                        buffers: vec![
+                            Buffer {
+                                slot: None,
+                                address: Some(POSITIONS),
+                                bytes: positions,
+                            },
+                            Buffer {
+                                slot: None,
+                                address: Some(OUT),
+                                bytes: vec![0; 16 * P.len()],
+                            },
+                            Buffer {
+                                slot: None,
+                                address: Some(AB),
+                                bytes: resource_id(TEX, word).to_le_bytes().to_vec(),
+                            },
+                        ],
+                        push,
+                        spec: local_size3(L),
+                    };
+                    let (got, _) = run_with_images(&module, &Config::default(), res, images)
+                        .unwrap_or_else(|e| panic!("{what}: {e}"));
+                    let border = border_texel(pf, present, swizzle, rgba)
+                        .map(|one| f(f32::from(u8::from(one))));
+                    let want: Vec<u8> = (INSIDE.iter())
+                        .flat_map(|at| match at {
+                            Some((x, y)) => held(*x, *y),
+                            None => border,
+                        })
+                        .flat_map(|lane| lane.to_le_bytes())
+                        .collect();
+                    assert_eq!(got.buffers[1], want, "{what}: {pf:?} {swizzle:?} {color:?}");
+                }
             }
         }
     }

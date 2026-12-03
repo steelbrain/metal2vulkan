@@ -346,8 +346,8 @@ pub(super) fn finish(
 /// texel for border color `b` reads 1): a slot's bits 0-11 of its resource ID's word
 /// (`TextureWord::BORDER_TEXELS`), but for a texture buffer of a format with a word layout, whose
 /// word holds its fields there (`TextureWord::TEXEL_BUFFER_LAYOUT`), its format's from its code; or
-/// a heap element's handle-table entry's (`memory::handles::FLAG_BORDER_TEXELS`), which the entry
-/// index its handle carries names.
+/// a heap element's from the word its handle carries, a texture buffer's as a slot's
+/// ([`super::heap_border_texels`]).
 fn border_bits(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -368,9 +368,11 @@ fn border_bits(
                 _ => Ok(bits),
             }
         }
-        ImageRef::Heap { handle, .. } => {
+        ImageRef::Heap { group, handle } => {
             let h = cx.operand(fb, handle)?;
-            super::heap_border_texels(cx, fb, h)
+            let heap = cx.plan.families.texture.heap.get(&group);
+            let buffer = heap.and_then(|h| h.decl).map(|d| d.dim) == Some(Dim::Buffer);
+            super::heap_border_texels(fb, h, buffer)
         }
     }
 }

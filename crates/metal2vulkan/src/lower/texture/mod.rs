@@ -89,13 +89,11 @@
 //!
 //! So the level, plane coordinate and layer are addressed before the access, and only a sample
 //! index can be out of bounds as a plain read's, contained as above. A heap element's border
-//! texels are its handle-table entry's (`memory::handles::FLAG_BORDER_TEXELS`, the binder's
-//! `border_texels` of the resident texture's format and swizzle), which the read loads from the
-//! entry its handle names (`memory::handles::Lookup::Indexed`), for a constexpr sampler's color
-//! or a runtime or argument-buffer sampler's word's alike. A `ulong` texel's border is not
-//! implemented. A cube's read through a sampler (unclamped on the M3), a sparse one's (its
-//! residency unmeasured) and a `read_write` texture's at a computed level (Metal 4.1 has no such
-//! overload) are refused.
+//! texels are bits 0-11 of its resource ID's word, which its handle carries (`HANDLE_WORD`), as a
+//! slot's are its resource ID's, for a constexpr sampler's color or a runtime or argument-buffer
+//! sampler's word's alike. A `ulong` texel's border is not implemented. A cube's read through a
+//! sampler (unclamped on the M3), a sparse one's (its residency unmeasured) and a `read_write`
+//! texture's at a computed level (Metal 4.1 has no such overload) are refused.
 //!
 //! **Storage levels**. A storage access reaches its view's base level only
 //! (`OpImageRead`/`OpImageWrite` take no `Lod`). A storage slot that is read or written at a level
@@ -353,10 +351,9 @@ pub struct Read {
 /// alpha); the level views' count, index clamp, level test, and select; a heap element's access
 /// chain, load, and null select or guard; the sparse arm ([`RESIDENCY_WORDS`]) and the word's
 /// select outside the image, with its own in-bounds test where the shader has none; a read
-/// through a sampler's addressing ([`Through::words`]), and a heap element's border texels and
-/// the flags its uses then read from its handle-table entry
-/// (`memory::handles::INDEXED_FLAGS_WORDS`); and a `half` texel's exact rounding, or an sRGB
-/// texel's raw decode.
+/// through a sampler's addressing ([`Through::words`]), and a heap element's border texels from
+/// the word its handle carries (a shift and two masks, with their constants); and a `half`
+/// texel's exact rounding, or an sRGB texel's raw decode.
 fn read_words(r: &Read) -> u32 {
     64 + if r.checked() { 80 } else { 0 }
         + if r.residency {
@@ -369,9 +366,7 @@ fn read_words(r: &Read) -> u32 {
         + if r.image.heap() { 32 } else { 0 }
         + r.through.map_or(0, Through::words)
         + match r.through {
-            Some(t) if r.image.heap() && t.sampler.bordered() => {
-                2 * crate::memory::handles::INDEXED_FLAGS_WORDS
-            }
+            Some(t) if r.image.heap() && t.sampler.bordered() => 32,
             _ => 0,
         }
         + if r.srgb_codes {
@@ -2267,10 +2262,9 @@ fn constant_read_sampler(state: &crate::air::abi::SamplerState) -> ReadSampler {
 /// Plan what read through a sampler `t` of `image` reads besides the image: a runtime slot's
 /// word (`RuntimeSlot::reads`), and where an index outside the level may read the border texel, a
 /// slot's `BorderTexels` specialization (`RuntimeFact::BorderTexels`; under the identity domains
-/// its resource ID's word holds them, `emit::identity_id`), or a heap element's handle-table
-/// entry's (`memory::handles::FLAG_BORDER_TEXELS`), which the module's search then names by its
-/// index in the handle (`AccessPlan::heap_border`). A `ulong` texel's border, which is not
-/// measured, is not implemented.
+/// its resource ID's word holds them, `emit::identity_id`), or a heap element's, which its
+/// resource ID's word holds and its handle then carries (`AccessPlan::heap_border`). A `ulong`
+/// texel's border, which is not measured, is not implemented.
 fn select_through(
     cx: &mut SelectCx<'_>,
     image: ImageRef,

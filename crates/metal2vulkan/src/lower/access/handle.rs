@@ -1240,9 +1240,10 @@ pub fn emit(
 /// element of those arrays (0, nil, the null descriptor), with the word's missing-alpha bit
 /// (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`) moved to `HANDLE_ALPHA_ONE` where the function's
 /// handles carry it (`memory::handles::Lookup::Flagged`'s `alpha`), and the word's low bits
-/// above the index where the function reaches an argument buffer's texture buffer held as words
-/// and its stage's `SpecKey::TexelBufferWords` holds (`lower::texture::HANDLE_WORD`). The program
-/// writes the ID, so
+/// above the index where the function reads an argument buffer's texture through a sampler, whose
+/// border texels they hold (`AccessPlan::heap_border`), or reaches an argument buffer's texture
+/// buffer held as words and its stage's `SpecKey::TexelBufferWords` holds
+/// (`lower::texture::HANDLE_WORD`). The program writes the ID, so
 /// the mask keeps any value it holds inside the arrays: a bad ID reads the element at its masked
 /// index. The admission allows no other form (`select::identity_admits`).
 fn emit_identity_handle(
@@ -1271,9 +1272,11 @@ fn emit_identity_handle(
             return Err(cx.fail(format!("an identity handle of the {other:?} form")));
         }
     };
-    // Where the function reaches an argument buffer's texture buffer held as words, the word's low
-    // bits, which the heap accesses mask off.
-    let h = match cx.plan.families.texture.words.heap {
+    // Where the function reads an argument buffer's texture through a sampler, or reaches an
+    // argument buffer's texture buffer held as words, the word's low bits, which the heap accesses
+    // mask off.
+    let border = cx.plan.families.access.heap_border;
+    let h = match border || cx.plan.families.texture.words.heap {
         true => {
             use crate::lower::texture::{HANDLE_WORD, HANDLE_WORD_SHIFT};
             let word = fb.composite_extract(id, &[1])?;
@@ -1281,10 +1284,15 @@ fn emit_identity_handle(
             let low = fb.binary(BinOp::BitwiseAnd, word, bits)?;
             let shift = k32(fb, HANDLE_WORD_SHIFT)?;
             let carried = fb.binary(BinOp::ShiftLeftLogical, low, shift)?;
-            // Only where the stage's `SpecKey::TexelBufferWords` holds.
-            let gate = crate::lower::texture::words_gate(cx, fb)?;
-            let none = k32(fb, 0)?;
-            let carried = fb.select(gate, carried, none)?;
+            // For the words alone, only where the stage's `SpecKey::TexelBufferWords` holds.
+            let carried = match border {
+                true => carried,
+                false => {
+                    let gate = crate::lower::texture::words_gate(cx, fb)?;
+                    let none = k32(fb, 0)?;
+                    fb.select(gate, carried, none)?
+                }
+            };
             fb.binary(BinOp::BitwiseOr, h, carried)?
         }
         false => h,

@@ -272,8 +272,9 @@ the runtime's, the command line's, the compile worker's and every validation too
   be reached and under which, false, each access is the element's own view's:
   RESOURCE-ID.md, the texture buffer word), and
   samples its texture slots
-  through its runtime sampler slots and its constexpr samplers and reads them through those (MSL
-  4.1's `read(sampler, coord)`, its border texel from bits 0-11 of the ID's word). Any other
+  through its runtime sampler slots and its constexpr samplers and reads them, and an argument
+  buffer's textures, through those (MSL 4.1's `read(sampler, coord)`, its border texel from bits
+  0-11 of the ID's word, a slot's pushed and a member's in the argument buffer). Any other
   function is refused as `Unsupported{IdentityDomains}`, whose cause (`Cause::Identity`) names
   the family of the first such form the function holds and whose symbol names the form: one that samples through an argument buffer's sampler or samples an
   argument buffer's texture, emulates a sampler's anisotropy, samples a 1D

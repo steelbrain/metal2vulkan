@@ -561,10 +561,18 @@ pub(crate) struct HeapElement {
 /// The element of heap handle `h` (as the function's handle-table search yields it): the handle
 /// masked to its element where the search carries anything beside it
 /// (`memory::handles::Lookup::element_mask`), or, under the identity domains, where the handle
-/// carries its word's low bits (`words::HANDLE_WORD`, where the stage's
+/// carries its word's low bits (`words::HANDLE_WORD`: always where the function reads a heap
+/// texture's border texels, `AccessPlan::heap_border`, else where the stage's
 /// `SpecKey::TexelBufferWords` holds), else the handle itself.
 fn heap_element_index(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>, h: SValue) -> BResult<SValue> {
-    let form = cx.plan.families.access.lookup();
+    let access = &cx.plan.families.access;
+    // Every handle carries its word's low bits where the function reads a heap texture's border
+    // texels (`AccessPlan::heap_border`).
+    if access.heap_border {
+        let element = u32s(fb, 1, crate::pipeline::link::IDENTITY_TEXTURES - 1)?;
+        return fb.binary(BinOp::BitwiseAnd, h, element);
+    }
+    let form = access.lookup();
     let carried = cx.plan.families.texture.words.heap;
     let mask = match (carried, form.element_mask()) {
         (false, None) => return Ok(h),
@@ -584,36 +592,34 @@ fn heap_element_index(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>, h: SValue) 
 /// The flags of a heap handle its uses read (its texel class, red-blue order and
 /// out-of-bounds-alpha flag, as the function's search reads them), in the layout of the handle
 /// a flagged search yields (`memory::handles::Lookup::Flagged`: `HANDLE_TEXEL_CLASS`,
-/// `HANDLE_RED_BLUE`, `HANDLE_ALPHA_ONE`). The texture family makes one only through
-/// [`heap_flags`], so a handle that carries its entry's index in those bits (`Lookup::Indexed`)
-/// never reaches a reader of them.
+/// `HANDLE_RED_BLUE`, `HANDLE_ALPHA_ONE`): the handle itself, which carries them.
 #[derive(Clone, Copy)]
 pub(crate) struct HeapFlags(pub(super) SValue);
 
-/// The flags of heap handle `h`: the handle itself, which carries them. A handle that reads its
-/// table entry beyond its element (`memory::handles::Lookup::Indexed`) has no table to read: the
-/// identity domains refuse it before emission (`select::identity_refusal`).
-pub(crate) fn heap_flags(
-    cx: &mut EmitCx<'_>,
-    _: &mut FunctionBuilder<'_>,
-    h: SValue,
-) -> BResult<HeapFlags> {
-    use crate::memory::handles::Lookup;
-    if matches!(cx.plan.families.access.lookup(), Lookup::Indexed { .. }) {
-        return Err(cx.fail("an indexed heap handle, which has no table"));
-    }
-    Ok(HeapFlags(h))
-}
-
-/// The border texels of the texture of heap handle `h`, which only a handle that reads its table
-/// entry (`memory::handles::Lookup::Indexed`) has: the identity domains refuse that handle before
-/// emission (`select::identity_refusal`).
+/// The border texels of the texture of heap handle `h`: a `u32` in the layout of a slot's
+/// (`emit::through`'s `border_bits`), bits 0-11 of the resource ID's word the handle carries
+/// (`words::HANDLE_WORD`, `AccessPlan::heap_border`), as a slot's are its resource ID's; for a
+/// texture buffer, `buffer`, whose word holds a word layout's fields there
+/// (`TextureWord::TEXEL_BUFFER_LAYOUT`), its format's from its code.
 pub(super) fn heap_border_texels(
-    cx: &mut EmitCx<'_>,
-    _: &mut FunctionBuilder<'_>,
-    _: SValue,
+    fb: &mut FunctionBuilder<'_>,
+    h: SValue,
+    buffer: bool,
 ) -> BResult<SValue> {
-    Err(cx.fail("a heap read's border texels, which only a handle table holds"))
+    let shift = u32s(fb, 1, super::words::HANDLE_WORD_SHIFT)?;
+    let word = fb.binary(BinOp::ShiftRightLogical, h, shift)?;
+    let low = u32s(fb, 1, super::words::HANDLE_WORD)?;
+    let word = fb.binary(BinOp::BitwiseAnd, word, low)?;
+    let mask = u32s(
+        fb,
+        1,
+        crate::metal::resource_word::TextureWord::BORDER_TEXELS,
+    )?;
+    let bits = fb.binary(BinOp::BitwiseAnd, word, mask)?;
+    match buffer {
+        true => super::words::slot_border_texels(fb, word, bits),
+        false => Ok(bits),
+    }
 }
 
 /// Whether heap handle flags `h` ([`HeapElement::flagged`]) have [`HANDLE_ALPHA_ONE`] set:
@@ -659,7 +665,7 @@ fn heap_element_of(
     let mut element = heap_element_index(cx, fb, h)?;
     if unreadable {
         use crate::memory::handles::HANDLE_STORAGE_UNREADABLE;
-        let flags = heap_flags(cx, fb, h)?;
+        let flags = HeapFlags(h);
         let bit = u32s(fb, 1, HANDLE_STORAGE_UNREADABLE)?;
         let set = fb.binary(BinOp::BitwiseAnd, flags.0, bit)?;
         let zero = u32s(fb, 1, 0)?;
@@ -668,7 +674,7 @@ fn heap_element_of(
         element = fb.select(readable, element, null)?;
     }
     let flagged = match cx.plan.families.access.heap_alpha {
-        true => Some(heap_flags(cx, fb, h)?),
+        true => Some(HeapFlags(h)),
         false => None,
     };
     let p = fb.access_chain_non_uniform(base, element)?;

@@ -700,11 +700,10 @@ fn a_clamp_to_edge_read_clamps_its_coordinate_into_the_texture() {
 }
 
 /// Every read through a sampler translates, links and passes `spirv-val` where it translates:
-/// the constexpr, runtime and argument-buffer samplers' (`rt_table`). An argument buffer's texture
-/// read through `clamp_to_zero` (`rt_heap_zero`), `clamp_to_border` with an opaque white border
-/// (`rt_heap_ow`) and a runtime sampler (`rt_heap_arg`) reads its border texels from its
-/// handle-table entry, beyond its element: the identity domains refuse it
-/// (`IdentityCause::HeapResource`), a known gap of the runtime's.
+/// the constexpr, runtime and argument-buffer samplers' (`rt_table`), and an argument buffer's
+/// texture's through `clamp_to_zero` (`rt_heap_zero`), `clamp_to_border` with an opaque white
+/// border (`rt_heap_ow`) and a runtime sampler (`rt_heap_arg`), whose border texels its resource
+/// ID's word holds.
 #[test]
 fn every_read_through_a_sampler_validates_or_is_refused_typed() {
     let Some(bc) = read_through() else {
@@ -744,9 +743,9 @@ fn every_read_through_a_sampler_validates_or_is_refused_typed() {
         for entry in entries {
             match compile(&bc, entry, &p) {
                 Ok(a) => {
-                    assert!(!entry.starts_with("rt_heap"), "{stem}: {entry}");
                     link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
                     validated += 1;
+                    heap += usize::from(entry.starts_with("rt_heap"));
                 }
                 Err(Error::NeedsInput(_)) => {}
                 // A device without the descriptor-indexing features a handle heap needs refuses
@@ -755,22 +754,13 @@ fn every_read_through_a_sampler_validates_or_is_refused_typed() {
                     if entry.starts_with("rt_heap")
                         && u.feature == Feature::ArgumentBufferTextures
                         && u.needs != not_implemented.needs => {}
-                Err(Error::Unsupported(u))
-                    if entry.starts_with("rt_heap")
-                        && u.cause
-                            == Some(crate::error::Cause::Identity(
-                                crate::error::IdentityCause::HeapResource,
-                            )) =>
-                {
-                    heap += 1;
-                }
                 Err(e) if formatless_read_refused(&e, &p) => {}
                 Err(e) => panic!("{stem}: {entry}: {e}"),
             }
         }
     }
     assert!(validated > 0);
-    assert!(heap > 0, "no argument buffer's texture read was refused");
+    assert!(heap > 0, "no argument buffer's texture read validated");
 }
 
 /// Metal's border texels per format (`metal::sampler::border_texels`), as the M3 Max read them

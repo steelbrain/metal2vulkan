@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1352 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8192 |
+| ledger rows (a case whose gap is recorded) | 8282 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -4182,12 +4182,102 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-samplers-subnormal-zero` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg` and `slot`; `const` i… |
 | `pixel-samplers-subnormal-zero` | The device's own answer (rule 1): `arg`, `const` and `slot` differ from Metal's (`norm` reads Metal's answer). Ours split as Metal's do: one digest across `arg`… |
 | `pixel-samplers-subnormal-zero` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg` and `slot`; `const` i… |
-| `read-through-a8` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `read-through-heap-border` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `read-through-heap-sampler` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `read-through-r32f` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `read-through-rgba8` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `read-through-rgba8-swizzled` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-a8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `A8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a co… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel: the device converts an 8-bit code by the reciprocal product, so a… |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
+| `read-through-rgba8-swizzled` | The device's own answer (rule 1): a read through a sampler (MSL 4.1) of an `RGBA8Unorm` texel through a swizzled view: the device converts an 8-bit code by the … |
 | `read-write-srgb-unorm-views` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `read-write-srgb-unorm-views` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel writes a texture with no storage element on this device through the argument buffer, with no use_resou… |
