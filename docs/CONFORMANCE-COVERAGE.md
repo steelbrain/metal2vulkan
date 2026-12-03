@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1352 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8197 |
+| ledger rows (a case whose gap is recorded) | 8192 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -7628,13 +7628,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `blit-whole-texture-copy` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no copyFromTexture:toTexture:). The rt side of t… |
 | `buffer-blit-any-range` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every fillBuffer:range:value: range at a whole 4… |
 | `buffer-depth-samples-d16-54-2` | The device's own answer (rule 2): this device's framebuffer sample counts do not include 2, so rt makes no texture of that count (Error::Limit). |
-| `buffer-depth-samples-d16-54-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). Known gap (rt READM… |
 | `buffer-depth-samples-d16-54-4` | The device's own answer (rule 1): a 16-bit depth texel's decode to `float` is one ulp from Metal's (Metal 0x3cac80ad, ours 0x3cac80ac at the first differing ele… |
-| `buffer-depth-samples-d16-54-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). Known gap (rt READM… |
 | `buffer-depth-samples-s8-54-2` | The device's own answer (rule 2): this device's framebuffer sample counts do not include 2, so rt makes no texture of that count (Error::Limit). |
-| `buffer-depth-samples-s8-54-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). Known gap (rt READM… |
-| `buffer-depth-samples-s8-54-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). Known gap (rt READM… |
-| `buffer-depth-samples-s8-part-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). Known gap (rt READM… |
 | `buffer-fills-of-every-size` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every fillBuffer:range:value: range at a whole 4… |
 | `buffer-textures-made` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
 | `buffer-textures-made` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
