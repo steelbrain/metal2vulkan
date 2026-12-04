@@ -2405,7 +2405,6 @@ field	metal2vulkan::metal::format::YCbCrFormat.subsampling	pub subsampling: Chro
 field	metal2vulkan::metal::sampler::SamplerUse.compare	pub compare: bool
 field	metal2vulkan::metal::sampler::SamplerUse.integer_texture	pub integer_texture: bool
 field	metal2vulkan::metal::sampler::SamplerUse.lod_bias	pub lod_bias: bool
-field	metal2vulkan::metal::sampler::SamplerUse.unnormalized	pub unnormalized: bool
 field	metal2vulkan::metal::state::DepthBias.clamp	pub clamp: f32
 field	metal2vulkan::metal::state::DepthBias.constant_factor	pub constant_factor: f32
 field	metal2vulkan::metal::state::DepthBias.enable	pub enable: bool
@@ -2895,7 +2894,6 @@ field	metal2vulkan::vk::SamplerDesc.min_lod	pub min_lod: f32
 field	metal2vulkan::vk::SamplerDesc.mip_lod_bias	pub mip_lod_bias: f32
 field	metal2vulkan::vk::SamplerDesc.mipmap_mode	pub mipmap_mode: SamplerMipmapMode
 field	metal2vulkan::vk::SamplerDesc.reduction	pub reduction: SamplerReductionMode
-field	metal2vulkan::vk::SamplerDesc.unnormalized	pub unnormalized: bool
 field	metal2vulkan::vk::SpecializationMapEntry.constant_id	pub constant_id: u32
 field	metal2vulkan::vk::SpecializationMapEntry.offset	pub offset: u32
 field	metal2vulkan::vk::SpecializationMapEntry.size	pub size: u32
@@ -6630,7 +6628,6 @@ method	metal2vulkan::metal::sampler::DeviceLodBias::bias	pub fn bias(self) -> f3
 method	metal2vulkan::metal::sampler::DeviceLodBias::note	pub fn note(self) -> Option<PrecisionNote>
 method	metal2vulkan::metal::sampler::SamplerUse::new	pub fn new(compare: bool, integer_texture: bool) -> SamplerUse
 method	metal2vulkan::metal::sampler::SamplerUse::with_lod_bias	pub fn with_lod_bias(self, lod_bias: bool) -> SamplerUse
-method	metal2vulkan::metal::sampler::SamplerUse::with_unnormalized	pub fn with_unnormalized(self, unnormalized: bool) -> SamplerUse
 method	metal2vulkan::metal::sampler::SamplerWord::nearest_pixel	pub fn nearest_pixel(integer: bool) -> u32
 method	metal2vulkan::metal::sampler::SamplerWord::of	pub fn of(desc: &SamplerDescriptor) -> SamplerWord
 method	metal2vulkan::pipeline::AliasView::new	pub fn new(image_format: vk::Format) -> AliasView

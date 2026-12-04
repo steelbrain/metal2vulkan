@@ -815,7 +815,7 @@ codec_struct! {
     SamplerDesc {
         mag_filter, min_filter, mipmap_mode, address_mode_u, address_mode_v, address_mode_w,
         mip_lod_bias, max_anisotropy, compare, min_lod, max_lod, border_color, reduction,
-        border_components, unnormalized,
+        border_components,
     }
     ComponentMapping { r, g, b, a }
 }

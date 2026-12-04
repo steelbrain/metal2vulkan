@@ -231,13 +231,6 @@ pub struct SamplerDesc {
     /// mapping. Never set for a layout's immutable sampler.
     #[cfg_attr(feature = "serde", serde(default))]
     pub border_components: Option<ComponentMapping>,
-    /// `unnormalizedCoordinates`: the sampler reads a Metal pixel sampler's coordinate in texels
-    /// (`metal::sampler::SamplerUse::unnormalized`). Vulkan's limits hold for such a sampler: equal
-    /// filters, the nearest mip mode, the level clamp `[0, 0]`, clamp to the edge or a border on
-    /// the `u` and `v` axes, no anisotropy and no comparison; the image views it reads have one
-    /// level and one layer, of a 1D or 2D type.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub unnormalized: bool,
 }
 
 /// A [`SamplerDesc`] with floats as bit patterns, so equality is total.
@@ -253,7 +246,6 @@ struct SamplerKey {
     border_color: BorderColor,
     reduction: SamplerReductionMode,
     border_components: Option<ComponentMapping>,
-    unnormalized: bool,
 }
 
 impl SamplerDesc {
@@ -273,7 +265,6 @@ impl SamplerDesc {
             border_color: self.border_color,
             reduction: self.reduction,
             border_components: self.border_components,
-            unnormalized: self.unnormalized,
         }
     }
 }

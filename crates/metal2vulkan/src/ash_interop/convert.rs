@@ -147,8 +147,7 @@ pub fn sampler_create_info<'a>(
         .compare_op(desc.compare.unwrap_or(vk::CompareOp::NEVER).into())
         .min_lod(desc.min_lod)
         .max_lod(desc.max_lod)
-        .border_color(desc.border_color.into())
-        .unnormalized_coordinates(desc.unnormalized);
+        .border_color(desc.border_color.into());
     if desc.reduction != vk::SamplerReductionMode::WEIGHTED_AVERAGE {
         *reduction = ash::vk::SamplerReductionModeCreateInfo::default()
             .reduction_mode(desc.reduction.into());

@@ -29,12 +29,6 @@ pub struct SamplerUse {
     /// The sampled texture has an integer format: border colors are then `INT_*`, and every
     /// filter is nearest.
     pub integer_texture: bool,
-    /// The shader hands a pixel sampler's coordinate in texels to the device's unnormalized
-    /// sampler (`VkSamplerCreateInfo::unnormalizedCoordinates`), at level 0 of a view of one level
-    /// and one layer, without an offset or a comparison: the sampler's state is one of pixel
-    /// coordinates, one minification and magnification filter, no mip filter or anisotropy, and
-    /// `s` and `t` clamped to the edge, to zero or to the border.
-    pub unnormalized: bool,
     /// The GPU the device presents adds a sampler descriptor's `lodBias` to every sample's level,
     /// as a Mac with an Intel or AMD GPU does: [`vk_sampler`] makes the device's `mipLodBias`
     /// of it ([`device_lod_bias`]). Without it (the default) the sampler samples as an Apple GPU
@@ -45,23 +39,12 @@ pub struct SamplerUse {
 }
 
 impl SamplerUse {
-    /// A use with the given comparison and texture numeric type, in normalized coordinates, of
-    /// no LOD bias.
+    /// A use with the given comparison and texture numeric type, of no LOD bias.
     pub fn new(compare: bool, integer_texture: bool) -> SamplerUse {
         SamplerUse {
             compare,
             integer_texture,
-            unnormalized: false,
             lod_bias: false,
-        }
-    }
-
-    /// This use, reading texel coordinates through the device's unnormalized sampler where
-    /// `unnormalized` holds.
-    pub fn with_unnormalized(self, unnormalized: bool) -> SamplerUse {
-        SamplerUse {
-            unnormalized,
-            ..self
         }
     }
 
@@ -140,31 +123,6 @@ pub fn device_lod_bias(lod_bias: f32, profile: &DeviceProfile) -> DeviceLodBias 
     } else {
         DeviceLodBias::Exact(bias)
     }
-}
-
-/// Whether the device's unnormalized sampler (`VkSamplerCreateInfo::unnormalizedCoordinates`)
-/// reads a sampler of `desc` in pixel coordinates as it is: pixel coordinates, one minification
-/// and magnification filter (nearest or linear), no mip filter and no anisotropy, and on the `s`
-/// and `t` axes clamping to the edge, to zero or to its border, which the device's
-/// `CLAMP_TO_EDGE` and `CLAMP_TO_BORDER` are. These are Vulkan's limits on such a sampler
-/// (`VUID-VkSamplerCreateInfo-unnormalizedCoordinates-01072` to `-01076`; a comparison,
-/// `-01077`, is the use's), and the Metal Shading Language's rule for a constexpr `coord::pixel`
-/// sampler.
-pub(crate) fn unnormalized_reads(desc: &SamplerDescriptor) -> bool {
-    let clamps = |m: SamplerAddressMode| {
-        matches!(
-            m,
-            SamplerAddressMode::ClampToEdge
-                | SamplerAddressMode::ClampToZero
-                | SamplerAddressMode::ClampToBorderColor
-        )
-    };
-    !desc.normalized_coordinates
-        && filter(desc.min_filter) == filter(desc.mag_filter)
-        && desc.mip_filter == SamplerMipFilter::NotMipmapped
-        && desc.max_anisotropy <= 1
-        && clamps(desc.s_address_mode)
-        && clamps(desc.t_address_mode)
 }
 
 /// The `(minLod, maxLod)` of a sampler without a mip filter whose descriptor clamps the level to
@@ -358,29 +316,15 @@ pub fn check_sampler(
 /// measured them): with `lod_bias` it is [`device_lod_bias`]'s, the descriptor's bias within the
 /// device's `maxSamplerLodBias` and where a portability subset withholds `samplerMipLodBias`
 /// none, never a refusal; the device clamps its sum with a sample's own `Bias` into that limit, as
-/// it clamps the sample's bias alone. A use that reads texel coordinates takes none: such a
-/// sampler reads level 0 by one filter, so a bias selects nothing.
+/// it clamps the sample's bias alone.
 ///
-/// A use that reads texel coordinates ([`SamplerUse::unnormalized`]) takes the device's
-/// unnormalized sampler: its filters, address modes and border as above, the nearest mip mode at
-/// the level clamp `[0, 0]` (which Vulkan requires; a pixel sampler reads level 0 by one filter),
-/// and no anisotropy or comparison.
-///
-/// Refusals are [`check_sampler`]'s, for the descriptor's shape and the use; a use that reads
-/// texel coordinates through any other sampler state than [`SamplerUse::unnormalized`] names, or
-/// with a comparison, is an internal error.
+/// Refusals are [`check_sampler`]'s, for the descriptor's shape and the use.
 pub fn vk_sampler(
     desc: &SamplerDescriptor,
     use_: SamplerUse,
     profile: &DeviceProfile,
 ) -> Result<vk::SamplerDesc, Error> {
     check_sampler(&desc.shape(), use_, profile)?;
-    if use_.unnormalized && (use_.compare || !unnormalized_reads(desc)) {
-        return Err(Error::Internal(crate::error::InternalError::new(
-            crate::error::InternalKind::Invariant,
-            "an unnormalized sampler of a state the device's cannot read so",
-        )));
-    }
     let limits = &profile.fields().limits;
     let modes = [
         desc.s_address_mode,
@@ -404,11 +348,10 @@ pub fn vk_sampler(
     // Metal filters a `maxAnisotropy` rounded up to a power of two (3 as 4, 5 to 7 as 8, 9 to 15
     // as 16, a runtime and a constexpr sampler alike), so the device is handed that degree where
     // it is handed anisotropy at all (`device_anisotropy`).
-    let max_anisotropy =
-        (device_anisotropy(desc, use_, profile) && !use_.unnormalized).then(|| {
-            let limit = f32::from_bits(limits.max_sampler_anisotropy_bits).max(1.0);
-            (desc.max_anisotropy.next_power_of_two() as f32).min(limit)
-        });
+    let max_anisotropy = device_anisotropy(desc, use_, profile).then(|| {
+        let limit = f32::from_bits(limits.max_sampler_anisotropy_bits).max(1.0);
+        (desc.max_anisotropy.next_power_of_two() as f32).min(limit)
+    });
 
     let (lo, hi) = (desc.lod_min_clamp, desc.lod_max_clamp);
     let linear_mip = if use_.integer_texture {
@@ -417,7 +360,6 @@ pub fn vk_sampler(
         vk::SamplerMipmapMode::LINEAR
     };
     let (mipmap_mode, min_lod, max_lod) = match desc.mip_filter {
-        _ if use_.unnormalized => (vk::SamplerMipmapMode::NEAREST, 0.0, 0.0),
         SamplerMipFilter::NotMipmapped => {
             let (min_lod, max_lod) = not_mipmapped_lods(lo, hi);
             (vk::SamplerMipmapMode::NEAREST, min_lod, max_lod)
@@ -440,7 +382,7 @@ pub fn vk_sampler(
         address_mode_u: address[0],
         address_mode_v: address[1],
         address_mode_w: address[2],
-        mip_lod_bias: match use_.lod_bias && !use_.unnormalized {
+        mip_lod_bias: match use_.lod_bias {
             true => device_lod_bias(desc.lod_bias, profile).bias(),
             false => 0.0,
         },
@@ -451,7 +393,6 @@ pub fn vk_sampler(
         border_color,
         reduction: vk::SamplerReductionMode::WEIGHTED_AVERAGE,
         border_components: None,
-        unnormalized: use_.unnormalized,
     })
 }
 
@@ -1211,18 +1152,13 @@ mod tests {
                     }
                 }
             }
-            let mut pixel = metal_default();
-            pixel.normalized_coordinates = false;
-            pixel.mag_filter = Linear;
-            pixel.min_filter = Linear;
-            descs.push((pixel, SamplerUse::default().with_unnormalized(true)));
             for (unbiased, plain) in descs {
                 let want = vk_sampler(&unbiased, plain, p);
                 for bias in biases {
                     let mut d = unbiased;
                     d.lod_bias = bias;
                     for use_ in [plain, plain.with_lod_bias(true)] {
-                        let added = match use_.lod_bias && !use_.unnormalized {
+                        let added = match use_.lod_bias {
                             true => device_lod_bias(bias, p).bias(),
                             false => 0.0,
                         };
@@ -2035,9 +1971,8 @@ mod tests {
     }
 
     /// A cubic filter, Metal's undeclared raw value 2, is the nearest filter's wherever a
-    /// sampler state is read: its word, its device sampler of each use, and whether the device's
-    /// unnormalized sampler reads it, at normalized and at pixel coordinates, as the minification
-    /// filter, the magnification filter or both.
+    /// sampler state is read: its word and its device sampler of each use, at normalized and at
+    /// pixel coordinates, as the minification filter, the magnification filter or both.
     #[test]
     fn a_cubic_filter_is_the_nearest_filters() {
         use SamplerMinMagFilter::{Cubic, Nearest};
@@ -2055,13 +1990,7 @@ mod tests {
                 (cubic.min_filter, cubic.mag_filter) = (min, mag);
                 let at = format!("pixel {pixel}, min {min:?}, mag {mag:?}");
                 assert_eq!(SamplerWord::of(&cubic), SamplerWord::of(&nearest), "{at}");
-                assert_eq!(
-                    unnormalized_reads(&cubic),
-                    unnormalized_reads(&nearest),
-                    "{at}"
-                );
-                let unnormalized = SamplerUse::default().with_unnormalized(pixel);
-                for use_ in uses.into_iter().chain([unnormalized]) {
+                for use_ in uses {
                     assert_eq!(
                         vk_sampler(&cubic, use_, dev.profile()).ok(),
                         vk_sampler(&nearest, use_, dev.profile()).ok(),
