@@ -10,8 +10,10 @@
 //! Under a device cfg, on every device of the cfg's kind: a pass that clears the view to black
 //! draws, reading it at its own pixel, then blue over it, then, after a memory barrier, each pixel
 //! read plus green. Both reading draws read through the loop where the device has it
-//! (`Metrics::attachment_loop_reads` grows by 2, nothing copied), else through the shadow (one
-//! copy, `Metrics::attachment_read_copies`), and every texel is blue plus green. The Khronos
+//! (`Metrics::attachment_loop_reads` grows by 2, nothing copied), else through the shadow, whose
+//! image keeps the texture's format: the view's clear colour does not stand for the shadow's
+//! first copy, so each reading draw copies (`Metrics::attachment_read_copies` grows by 2), and
+//! every texel is blue plus green. The Khronos
 //! validation layer, under which every device test runs, reports an attachment view in the
 //! feedback layout made without the sampled usage.
 //!
@@ -41,9 +43,10 @@ mod on_device {
     /// `RGBA8Unorm_sRGB` view at an index: a pass over the view that clears it to black draws,
     /// reading the view at its own pixel, then blue over it, then, after a memory barrier, each
     /// pixel read plus green. Both reading draws read through the feedback loop
-    /// (`Metrics::attachment_loop_reads` grows by 2, nothing copied) or through the shadow (the
-    /// first draw clears the shadow, the one after the barrier copies into it:
-    /// `Metrics::attachment_read_copies` grows by 1); a device without the loop takes the shadow.
+    /// (`Metrics::attachment_loop_reads` grows by 2, nothing copied) or through the shadow, which
+    /// keeps the `RGBA8Unorm` format: the pass's clear of the `RGBA8Unorm_sRGB` view cannot stand
+    /// for the shadow's first copy, so each reading draw copies into it
+    /// (`Metrics::attachment_read_copies` grows by 2); a device without the loop takes the shadow.
     /// Every texel is then blue plus green. Each device prints which.
     #[test]
     fn every_device_reads_its_attachment_through_a_view_of_another_format() {
@@ -110,11 +113,11 @@ mod on_device {
             let copies = after.attachment_read_copies - before.attachment_read_copies;
             let form = match (loop_reads, copies) {
                 (2, 0) => "the feedback loop",
-                (0, 1) => "its shadow",
+                (0, 2) => "its shadow",
                 counts => panic!("{name}: loop reads and copies {counts:?}"),
             };
             assert!(
-                looped || copies == 1,
+                looped || copies == 2,
                 "{name}: a device without the loop reads through the shadow"
             );
             assert_eq!(
