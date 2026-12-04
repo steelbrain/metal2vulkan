@@ -1882,6 +1882,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   does not run. No grant and no resource ID reaches the level elements.
   `Metrics::level_field_commands` counts the dispatches and draws that push a texture's level
   count, these and those of a function that asks `get_num_mip_levels` of a storage texture.
+- A `get_num_mip_levels` of a `read_write` texture a function loads from an argument buffer is
+  the level count of the sampled view the sampled array holds at the same element, which the
+  runtime makes for a texture made with `ShaderRead` usage (Metal needs it for `read_write`) in a
+  format the device samples; a format it does not sample answers 0 there. The same query of a
+  `write` texture from an argument buffer is refused (`Unsupported{Lowering(Texture)}`): such a
+  texture need not have a sampled view.
 - A shader masks the index of a texture ID it reads from an argument buffer to its low 16 bits,
   so a bad ID there reads the element at `index & 0xFFFF`, never one outside the arrays. A slot's
   index is the runtime's own push, unmasked, and no argument buffer's ID reaches the feedback

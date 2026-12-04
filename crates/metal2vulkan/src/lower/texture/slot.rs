@@ -266,6 +266,11 @@ pub struct HeapPlan {
     /// The `R32ui` / `R32i` class and declaration a texture atomic on the group goes through, set
     /// by [`finish`]: [`HeapPlan::class`] itself where that is the group's `R32` class.
     pub atomic: Option<(ImageHandleClass, ImageDecl)>,
+    /// A `read_write` storage group whose level count is queried: the sampled class of its shape
+    /// and its declaration, set by [`finish`]. A query of a storage image needs a sampled one, so
+    /// the count is the level count of the sampled view the set-1 sampled array holds at the same
+    /// element.
+    pub levels: Option<(ImageHandleClass, ImageDecl)>,
     /// Some group or slot of its set-1 array, through any of the array's classes (`array_of`),
     /// is left out-of-bounds stores and some out-of-bounds loads by the device, so the group's
     /// variables (its class's and its `R32` class's) are decorated `Volatile`; set by [`finish`].
@@ -283,6 +288,7 @@ impl HeapPlan {
             class: None,
             decl: None,
             atomic: None,
+            levels: None,
             volatile: false,
         }
     }
@@ -1233,7 +1239,16 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         // the element's extent and its level, layer and sample counts, and accesses no texel
         // (Vulkan's image query instructions), so no numeric type of the texture changes its
         // answer.
-        heap.push((*group, declared, atomic));
+        let levels = match h.access == ImageAccess::Storage && h.uses.levels {
+            true => {
+                let mut sampled = HeapPlan::new(ImageAccess::Sampled);
+                sampled.shape = Some(shape);
+                sampled.uses.query = true;
+                Some(declare_heap(cx, &sampled, shape)?.0)
+            }
+            false => None,
+        };
+        heap.push((*group, declared, atomic, levels));
     }
     if let Some(needs) = input {
         return Err(needs);
@@ -1242,7 +1257,7 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     // store through any other at the same element, whichever of the array's classes each goes
     // through (a group's atomic its `R32` class, its reads and writes the formatless one).
     let mut array_uses: std::collections::BTreeMap<ImageHandleClass, Uses> = Default::default();
-    for (group, (class, _), _) in &heap {
+    for (group, (class, _), _, _) in &heap {
         if let Some(h) = cx.families.texture.heap.get(group) {
             let u = array_uses.entry(array_of(*class)).or_default();
             u.read |= h.uses.read;
@@ -1268,11 +1283,12 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         .map(|(array, _)| *array)
         .collect();
     let in_volatile_array = |class: ImageHandleClass| volatile_arrays.contains(&array_of(class));
-    for (group, (class, decl), atomic) in heap {
+    for (group, (class, decl), atomic, levels) in heap {
         if let Some(h) = cx.families.texture.heap.get_mut(&group) {
             h.class = Some(class);
             h.decl = Some(decl);
             h.atomic = atomic;
+            h.levels = levels;
             h.volatile = in_volatile_array(class);
         }
     }

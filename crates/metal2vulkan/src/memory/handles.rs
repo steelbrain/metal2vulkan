@@ -510,6 +510,10 @@ struct LoadedMember {
     /// members of one access (`member_run`).
     last: usize,
     access: MemberHandle,
+    /// Some member the load may read is declared `write` (`AbiAccess::Write`): Metal needs
+    /// `ShaderWrite` usage of its texture, and the texture need not have `ShaderRead`, where
+    /// `read_write` needs both.
+    write_only: bool,
 }
 
 /// What an argument-buffer handle member holds: a texture, by its heap array access, or a
@@ -599,6 +603,15 @@ fn loaded_member(
         member: at.member,
         last: at.last,
         access: handle_of(at.mem).ok_or_else(unknown_member)?,
+        // Any member of the run a load may read: a `select` of a `read_write` member's address and
+        // a `write` member's reads either.
+        write_only: (at.member.1..=at.last).any(|index| {
+            let member = (e.structs.get(at.member.0)).and_then(|s| s.members.get(index));
+            matches!(
+                member.and_then(|m| m.handle()),
+                Some(AbiHandle::Texture(AbiAccess::Write))
+            )
+        }),
     })
 }
 
@@ -964,6 +977,8 @@ pub struct HeapGroups {
     group: BTreeMap<InstId, u32>,
     /// Each group's heap array access.
     access: Vec<ImageAccess>,
+    /// Whether some member of each group is declared `write` alone.
+    write_only: Vec<bool>,
 }
 
 impl HeapGroups {
@@ -998,6 +1013,12 @@ impl HeapGroups {
         self.access.get(g as usize).copied()
     }
 
+    /// Whether some member group `g` loads is declared `write` alone, so the texture it holds
+    /// need not have been made for shader reads.
+    pub fn write_only(&self, g: u32) -> bool {
+        self.write_only.get(g as usize).copied().unwrap_or(false)
+    }
+
     /// The number of groups.
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
@@ -1013,6 +1034,8 @@ struct Working {
     uf: UnionFind,
     /// The access each handle's load reads.
     seed: Vec<Option<ImageAccess>>,
+    /// Whether each handle's load reads a member declared `write` alone.
+    seed_write_only: Vec<bool>,
     /// The pairs of handles a merge or a load of one member joins.
     links: Vec<(u32, u32)>,
     /// The first load of each member, which every later load of it joins.
@@ -1043,6 +1066,7 @@ impl Working {
                 self.charge(map_entry_bytes::<InstId, u32>(), m)?;
                 let i = self.uf.push(m)?;
                 push_working(&mut self.seed, None, &mut self.charged, m)?;
+                push_working(&mut self.seed_write_only, false, &mut self.charged, m)?;
                 self.index.insert(id, i);
             }
         }
@@ -1066,6 +1090,9 @@ impl Working {
                     };
                     if let Some(s) = self.seed.get_mut(me as usize) {
                         *s = Some(access);
+                    }
+                    if let Some(w) = self.seed_write_only.get_mut(me as usize) {
+                        *w |= member.write_only;
                     }
                     // Joined with every member it may read (one, or a run of them).
                     for index in member.member.1..=member.last {
@@ -1117,6 +1144,7 @@ impl Working {
         }
         // Number the groups densely in the order of their first handle, and join their accesses.
         let mut access: Vec<Option<ImageAccess>> = Vec::new();
+        let mut write_only: Vec<bool> = Vec::new();
         let mut group = BTreeMap::new();
         let mut retained = 0usize;
         let mut at = self.index.iter().next().map(|(k, v)| (*k, *v));
@@ -1135,6 +1163,14 @@ impl Working {
             };
             if g as usize == access.len() {
                 push_working(&mut access, None, &mut retained, m)?;
+                push_working(&mut write_only, false, &mut retained, m)?;
+            }
+            if let Some(w) = write_only.get_mut(g as usize) {
+                *w |= self
+                    .seed_write_only
+                    .get(me as usize)
+                    .copied()
+                    .unwrap_or(false);
             }
             let slot = access
                 .get_mut(g as usize)
@@ -1159,7 +1195,11 @@ impl Working {
             .into_iter()
             .map(|a| a.ok_or_else(|| invariant("a heap handle group without a load")))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(HeapGroups { group, access })
+        Ok(HeapGroups {
+            group,
+            access,
+            write_only,
+        })
     }
 
     /// Join heap handle `me` with operand `v` of its merge: another heap handle, or a null handle

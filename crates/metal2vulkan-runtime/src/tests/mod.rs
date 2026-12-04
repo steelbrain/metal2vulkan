@@ -67,6 +67,7 @@ mod hazard;
 mod heap;
 mod heap_alias;
 mod heap_atomics;
+mod heap_levels;
 mod held_loop_reads;
 mod host_in_place;
 mod image_reads;

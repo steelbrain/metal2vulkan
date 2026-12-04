@@ -114,10 +114,15 @@
 //! function observes it). `get_num_mip_levels` of a storage texture is the pushed count, 0 for a
 //! neutral; of a 1D texture or 1D texture array, sampled or storage, always 0 (Metal has no
 //! mipmapped 1D textures). Heap storage images take only the constant 0, and a texture atomic on a
-//! slot with level views is not implemented. A heap texture atomic goes through the `R32ui` /
-//! `R32i` class of the group's shape. The group's reads and writes stay on its formatless class (the
-//! descriptor holds the member's own view, which only a formatless access reads in its format), and
-//! the group is `Unsupported{ArgumentBufferTextures}` where the device lacks a feature they need.
+//! slot with level views is not implemented. A `read_write` heap element's level count is the level
+//! count of the sampled view at the same element of the set-1 sampled array (`HeapPlan::levels`):
+//! the group declares that sampled class beside its storage class (a query of a storage image
+//! needs a sampled one, VUID-StandaloneSpirv-OpImageQuerySizeLod-04659). That is a texture made for
+//! shader reads, as Metal requires of `read_write`; a `write` member's level count stays refused. A
+//! heap texture atomic goes through the `R32ui` / `R32i` class of the group's shape. The group's
+//! reads and writes stay on its formatless class (the descriptor holds the member's own view, which
+//! only a formatless access reads in its format), and the group is
+//! `Unsupported{ArgumentBufferTextures}` where the device lacks a feature they need.
 //!
 //! Why the two classes are safe over one descriptor (Vulkan 1.4.366):
 //!
@@ -188,8 +193,8 @@
 //! `R32ui` / `R32i` storage image: a slot's, or a heap group's R32 class element
 //! (`slot::declare_heap`); only lane 0 of its result may be read.
 //!
-//! Not lowered yet (`Unsupported{Lowering(Texture), NotImplemented}`): reads, writes, and level
-//! counts of a heap storage image at a level other than the constant 0, and read offsets.
+//! Not lowered yet (`Unsupported{Lowering(Texture), NotImplemented}`): reads and writes of a heap
+//! storage image at a level other than the constant 0, and read offsets.
 
 mod alpha;
 mod atomic;
@@ -997,6 +1002,15 @@ pub fn declare(
             d.heap.insert(class, g);
         }
     }
+    // And the sampled class of each storage group whose level count is queried.
+    for h in plan.families.texture.heap.values() {
+        let Some((class, decl)) = h.levels else {
+            continue;
+        };
+        if let std::collections::btree_map::Entry::Vacant(e) = d.heap.entry(class) {
+            e.insert(heap_array(mb, plan.stage, class, decl)?);
+        }
+    }
     // The texture buffers held as words: the unsigned integer texel-buffer arrays and the
     // routines. Their storage accesses take the function's coherence, and are volatile where a
     // storage texture buffer slot is.
@@ -1788,6 +1802,18 @@ fn image_access(cx: &SelectCx<'_>, image: ImageRef) -> Result<(bool, bool), Erro
     }
 }
 
+/// Whether `image` is a heap element of a group some member of which is declared `write` alone.
+fn heap_write_only(cx: &SelectCx<'_>, image: ImageRef) -> bool {
+    let ImageRef::Heap { group, .. } = image else {
+        return false;
+    };
+    cx.families
+        .texture
+        .heap_groups
+        .as_ref()
+        .is_some_and(|g| g.write_only(group))
+}
+
 /// Mark a use of `image`.
 fn mark(cx: &mut SelectCx<'_>, image: ImageRef, f: impl FnOnce(&mut slot::Uses)) {
     let t = &mut cx.families.texture;
@@ -2363,9 +2389,14 @@ fn select_query(
         // array always returns 0 (MSL 4.1, their member functions), sampled or not.
         Query::NumMipLevels if shape.dim == ImageDim::D1 => QueryKind::NoLevels,
         // A storage image's level count is not queryable (VUID-StandaloneSpirv-
-        // OpImageQuerySizeLod-04659): the binder pushes the bound texture's. A heap element has no
-        // slot to push it for.
-        Query::NumMipLevels if storage && image.heap() => return Err(refuse()),
+        // OpImageQuerySizeLod-04659), and a heap element has no slot to push it for: a
+        // `read_write` heap element's count is the sampled view's at the same element
+        // (`HeapPlan::levels`), which the runtime keeps for every texture made for shader reads,
+        // as Metal requires of `read_write`. A `write` member's texture need not have a sampled
+        // view, so its count stays refused.
+        Query::NumMipLevels if storage && image.heap() && heap_write_only(cx, image) => {
+            return Err(refuse())
+        }
         Query::NumMipLevels if storage => {
             mark(cx, image, |u| u.levels = true);
             QueryKind::Levels

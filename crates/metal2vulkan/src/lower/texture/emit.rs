@@ -2256,18 +2256,29 @@ fn query_value(
             }
         }
         QueryKind::Levels => {
-            // A storage image's level count is the binder's.
+            // A slot's storage image's level count is the binder's; a heap element's is the sampled
+            // view's at its element.
             let n = match storage {
-                true => {
-                    let ImageRef::Slot(index) = q.image else {
-                        return Err(cx.fail("a heap storage image's level count"));
-                    };
-                    let Some(slot) = cx.plan.families.texture.slots.get(&index).map(|s| s.slot)
-                    else {
-                        return Err(cx.fail(format!("texture slot {index} is not planned")));
-                    };
-                    cx.push_field(fb, crate::pipeline::sym::PushField::TextureLevels(slot))?
-                }
+                true => match q.image {
+                    ImageRef::Slot(index) => {
+                        let Some(slot) = cx.plan.families.texture.slots.get(&index).map(|s| s.slot)
+                        else {
+                            return Err(cx.fail(format!("texture slot {index} is not planned")));
+                        };
+                        cx.push_field(fb, crate::pipeline::sym::PushField::TextureLevels(slot))?
+                    }
+                    // A query of a storage image needs a sampled one (VUID-StandaloneSpirv-
+                    // OpImageQuerySizeLod-04659): the count is that of the sampled view at the
+                    // same element.
+                    ImageRef::Heap { group, handle } => {
+                        let planned = cx.plan.families.texture.heap.get(&group);
+                        let Some(levels) = planned.and_then(|h| h.levels) else {
+                            return Err(cx.fail("a heap storage image's level count is unplanned"));
+                        };
+                        let element = heap_element_of(cx, fb, levels, handle)?;
+                        fb.query(ImageQuery::Levels, element.img)?
+                    }
+                },
                 false => fb.query(ImageQuery::Levels, img)?,
             };
             match volume {
