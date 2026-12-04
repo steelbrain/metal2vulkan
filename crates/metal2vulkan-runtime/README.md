@@ -5894,8 +5894,10 @@ cache is answered compile-required on both.
   (`Metrics::attachment_read_copies` and `attachment_read_copy_bytes`, in `bytes_copied` too):
   its image takes the usage its Direct3D 11 texture's bind flags give and no other, and that
   description has no counterpart for the feedback usage (Exported surfaces). How often a guest
-  draw reads a plane it renders to is expected to be near zero, not verified: a Windows desktop
-  boot on an Intel UHD 630 counted no render pass over a plane.
+  draw reads a plane it renders to is expected to be near zero, not verified beyond two runs on
+  an Intel UHD 630 under Windows that counted no render pass over a plane: a desktop boot, and a
+  video player's 41 s playback of a 1920 × 1080, 30 fps H.264 clip (934 pictures drawn, 2,053
+  Direct3D 11 plane submissions).
 - A colour render target in place over a buffer (Memory blocks and buffers), on a device with
   the feedback loop whose linear image query (`vkGetPhysicalDeviceImageFormatProperties2`: the
   texture's format and usage in linear tiling, with the sampled and feedback usages added)
