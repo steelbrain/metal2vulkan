@@ -56,7 +56,13 @@ pub mod l3;
 pub mod library_module;
 #[cfg(not(windows))]
 pub mod literal;
-#[cfg(all(test, target_os = "macos", m2v_gpu))]
+#[cfg(all(
+    test,
+    any(
+        all(target_os = "macos", m2v_gpu),
+        all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd))
+    )
+))]
 mod mesh_cases;
 #[cfg(not(windows))]
 pub mod metal;

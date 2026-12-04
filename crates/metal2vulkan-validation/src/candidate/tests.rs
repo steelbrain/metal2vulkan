@@ -35,6 +35,10 @@ mod engine_textures;
 // fragment included, on either device.
 #[cfg(all(any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
 pub(crate) mod engine_render;
+// The engine mesh candidate: the owned object and mesh fixtures admitted, prepared and drawn
+// through the runtime, on either device, against the words Metal drew for them.
+#[cfg(all(any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
+mod engine_mesh;
 // The loop kernels whose exits read values their own trips defined, and the loop a thread leaves
 // early, on either device, with the stores of an undefined value their modules ran.
 #[cfg(all(any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]

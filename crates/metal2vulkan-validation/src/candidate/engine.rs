@@ -1536,7 +1536,7 @@ fn prepare_on_device(input: &DeviceInput) -> Result<PreparedCase, ExecutorError>
 /// ([`run_on_runtime`]), a vertex or fragment case as one draw ([`run_render_on_runtime`]). A
 /// render case of a structure the runtime route does not draw ([`runs_render_through_runtime`])
 /// and a mesh case are typed refusals.
-fn run_prepared(prepared: &PreparedCase) -> RunAttempt {
+pub(crate) fn run_prepared(prepared: &PreparedCase) -> RunAttempt {
     match &prepared.mapped {
         Mapped::Compute(compute) => run_on_runtime(prepared, compute),
         Mapped::Render(render) if runs_render_through_runtime(render) => {

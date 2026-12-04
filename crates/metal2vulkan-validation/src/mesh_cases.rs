@@ -8,7 +8,8 @@
 //! ([`crate::case::MeshObservation::Launch`]), and a mesh case under a generated object function
 //! draws the payload that function writes ([`crate::case::ObjectLaunch`]): those words follow from
 //! the fixture's source, and the Metal executor's test holds them to what the M3 Max drew.
-//! The Metal executor's tests (`metal::tests::mesh_draws`) hold the oracle to them.
+//! The Metal executor's tests (`metal::tests::mesh_draws`) hold the oracle to them, and the engine
+//! candidate's (`candidate::tests::engine_mesh`) hold its draws through the runtime to them.
 
 use crate::case::{AuthoredCase, Stage};
 use crate::source::SourceRow;
