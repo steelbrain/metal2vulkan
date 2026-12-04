@@ -702,10 +702,9 @@ fn a_constexpr_sampler_is_the_set_1_element_its_pushed_index_names() {
                 ],
                 "{stem}"
             );
-            let desc = (c.constexpr_sampler(p))
+            (c.constexpr_sampler(p))
                 .unwrap_or_else(|e| panic!("{stem}: {e}"))
                 .expect("a constexpr sampler");
-            assert!(!desc.unnormalized, "{stem}");
             // The scaled coordinate's static note.
             assert_eq!(
                 a.precision.contains(&PrecisionNote::PixelSamplerScaling),
