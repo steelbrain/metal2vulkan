@@ -3436,6 +3436,46 @@ fn static_samplers_decode_from_their_globals() {
     );
 }
 
+/// The converter's module flags (`agx.allow_mismatched_component_counts`, `irc.version_*`) are
+/// checked for their shapes and kept nowhere: the module decodes as without them.
+#[test]
+fn converter_module_flags_are_checked_and_dropped() {
+    let flags = |nodes: &[(u64, &'static str, u64)]| {
+        let nodes = nodes.to_vec();
+        module_with(move |b| {
+            let ids: Vec<MdId> = nodes
+                .iter()
+                .map(|&(behavior, key, value)| node(b, &[I(behavior), S(key), I(value)]))
+                .collect();
+            b.named_md("llvm.module.flags", &ids);
+        })
+    };
+    let plain = flags(&[(7, "air.max_textures", 128)]).unwrap();
+    let with = flags(&[
+        (7, "air.max_textures", 128),
+        (7, "agx.allow_mismatched_component_counts", 1),
+        (1, "irc.version_major", 3),
+        (1, "irc.version_minor", 1),
+        (1, "irc.version_patch", 4),
+    ])
+    .unwrap();
+    assert_eq!(with.limits, plain.limits);
+    assert_eq!(with.compile, plain.compile);
+    flags(&[(7, "agx.allow_mismatched_component_counts", 0)]).unwrap();
+    flags(&[(1, "irc.version_major", 3)]).unwrap();
+    for refused in [
+        &[(1, "irc.version_major", 3), (1, "irc.version_major", 3)][..],
+        &[
+            (7, "agx.allow_mismatched_component_counts", 1),
+            (7, "agx.allow_mismatched_component_counts", 1),
+        ][..],
+        &[(7, "agx.allow_mismatched_component_counts", 2)][..],
+    ] {
+        expect_abi(flags(refused), AbiError::BadValue);
+    }
+    expect_abi(flags(&[(7, "agx.something_else", 1)]), AbiError::UnknownKey);
+}
+
 #[test]
 fn visible_function_references_and_signatures() {
     let abi = module_with(|b| {

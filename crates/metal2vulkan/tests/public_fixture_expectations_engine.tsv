@@ -30,6 +30,7 @@ kernel_cloned_continuation_uniform_read.ll	cloned_continuation_uniform_read	ok	o
 kernel_compare_two_element_pointers.ll	compare_two_element_pointers	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 kernel_constant_cursor_across_a_call.ll	kernel_constant_cursor_across_a_call	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 kernel_convert_fma_fract.ll	kernel_convert_fma_fract	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+kernel_converter_module_flags.ll	converter_flags_store	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 kernel_copy_a_float_run.ll	copy_a_float_run	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 kernel_copy_word.ll	copy_word	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 kernel_copy_word_declared_read.ll	copy_word_declared_read	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok

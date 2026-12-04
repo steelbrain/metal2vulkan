@@ -388,9 +388,12 @@ fn plain_signature(n: &mut Ops<'_>, site: &Site) -> Result<LinkageSignature, Err
 
 /// `!llvm.module.flags`: `!{i32 <behavior>, !"<key>", <value>}`. The `air.max_*` limits are
 /// decoded; `wchar_size`, `frame-pointer`, `SDK Version`, and debug info's `Dwarf Version` and
-/// `Debug Info Version` are LLVM's and carry nothing the translation reads; `air.workaround.sampler_state_variable_length_encoding` (an `i1`) names the
-/// form of the module's constexpr sampler words, which each `air.sampler_state` global's own type
-/// states; any other flag is unknown.
+/// `Debug Info Version` are LLVM's and carry nothing the translation reads, and neither do
+/// `agx.allow_mismatched_component_counts` (an integer, 0 or 1) and `irc.version_major`,
+/// `irc.version_minor` and `irc.version_patch` (integers), each stated once: their shapes are
+/// checked and nothing is kept. `air.workaround.sampler_state_variable_length_encoding` (an `i1`)
+/// names the form of the module's constexpr sampler words, which each `air.sampler_state` global's
+/// own type states. Any other flag is unknown.
 fn module_flags(
     m: &Module,
     ops: &[MdId],
@@ -399,11 +402,28 @@ fn module_flags(
 ) -> Result<ModuleLimits, Error> {
     let key = Some("llvm.module.flags");
     let mut l = ModuleLimits::default();
+    let (mut mismatch, mut major, mut minor, mut patch) = (false, false, false, false);
     for &id in ops {
         meter.tick(1)?;
         let mut n = Ops::node(m, id, site.clone())?;
         n.u32(key)?;
         let flag = n.string(key)?;
+        // The converter's flags: an integer each, stated once; the agx flag 0 or 1.
+        let shape = match flag {
+            b"agx.allow_mismatched_component_counts" => Some((&mut mismatch, 1)),
+            b"irc.version_major" => Some((&mut major, u32::MAX)),
+            b"irc.version_minor" => Some((&mut minor, u32::MAX)),
+            b"irc.version_patch" => Some((&mut patch, u32::MAX)),
+            _ => None,
+        };
+        if let Some((seen, limit)) = shape {
+            let repeated = std::mem::replace(seen, true);
+            if n.u32(key)? > limit || repeated {
+                return Err(site.err(AbiError::BadValue, key));
+            }
+            n.finish()?;
+            continue;
+        }
         let slot = match flag {
             b"air.max_device_buffers" => &mut l.max_device_buffers,
             b"air.max_constant_buffers" => &mut l.max_constant_buffers,
