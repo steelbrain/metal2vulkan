@@ -996,7 +996,8 @@ fn limit_bound(name: &str) -> Option<Bound> {
         | "robust_buffer_access_update_after_bind" => Bound::Implies,
         // The granule robust buffer access 2 rounds a storage buffer's range up to: like an
         // alignment, a minimum, and 0 where `VK_EXT_robustness2` is not exposed.
-        "robust_storage_buffer_access_size_alignment" => Bound::OptionalMinimum,
+        "robust_storage_buffer_access_size_alignment"
+        | "robust_uniform_buffer_access_size_alignment" => Bound::OptionalMinimum,
         "framebuffer_color_sample_counts"
         | "framebuffer_depth_sample_counts"
         | "framebuffer_integer_color_sample_counts"

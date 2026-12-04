@@ -270,7 +270,10 @@ mod on_device {
             let core = device.core();
             let start = Instant::now();
             // SAFETY: the device is live and made at the floor.
-            let buffers = core.translator.profile().binds_kernel_buffers();
+            let buffers = match core.translator.profile().binds_kernel_buffers() {
+                true => metal2vulkan::device::KERNEL_BUFFER_BINDINGS,
+                false => 0,
+            };
             let planes = core.translator.profile().second_planes();
             let inputs = !core.feedback_loop;
             let made = (buffers, planes, inputs);

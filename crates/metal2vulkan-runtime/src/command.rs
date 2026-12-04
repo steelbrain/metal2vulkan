@@ -1775,6 +1775,13 @@ impl Building {
         self.gpu.ring.write(self.device.core(), bytes)
     }
 
+    /// Copies `bytes`, a compute encoder's `set_bytes` copy, into the parameter ring
+    /// ([`crate::ring::Writes::write_constant`]), returning where they lie.
+    pub(crate) fn write_ring_constant(&mut self, bytes: &[u8]) -> Result<Placed, Error> {
+        self.tally.count(Metric::RingWrites);
+        self.gpu.ring.write_constant(self.device.core(), bytes)
+    }
+
     /// Keeps `buffer`, with its block and its device copy where it has one, until the command
     /// buffer retires. A block another API shares is handed over by the current segment's
     /// submission part too ([`Segment::handed`]).

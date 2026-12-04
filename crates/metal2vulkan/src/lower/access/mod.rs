@@ -726,6 +726,15 @@ pub struct AccessPlan {
     /// (`RuntimeFact::RobustStorageBuffers`), so a view's load or store is not checked in the
     /// shader (`emit::prepare`); an atomic is (`emit::prepare_atomic`).
     pub robust_views: bool,
+    /// The memory-plan slots of `robust_views`' storage views that are uniform views instead, on
+    /// a device that binds constant-space arguments so (`DeviceProfile::binds_constant_buffers`):
+    /// a constant-space argument that nothing writes, that no volatile or coherent access reaches,
+    /// whose units are words, `uvec2` and `uvec4`, and that no visible-function table is, but one
+    /// the dispatch binds where no uniform range holds it (`LoweringInputs::storage_constant_buffers`).
+    pub uniform: BTreeSet<usize>,
+    /// The words each uniform view declares (`DeviceProfile::uniform_view_words`); 0 where the
+    /// function has none.
+    pub uniform_words: u32,
     /// The arenas the function uses.
     pub local: local::LocalPlan,
     /// The function's index extensions ([`index`]): planned before any instruction is selected
@@ -1183,6 +1192,23 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
         };
         let form = match l {
             SlotLowering::View => {
+                // A constant-space slot that nothing writes is a uniform view where the device
+                // binds such slots so (`AccessPlan::uniform`).
+                let units = cx.families.access.units.get(&i).copied();
+                let uniform = bound
+                    && p.binds_constant_buffers()
+                    && plan.space == AddrSpace::Constant
+                    && !cx.inputs.storage_constant_buffers.contains(&plan.slot)
+                    && !cx.entry.function_tables.contains(&plan.slot.index)
+                    && !plan.access.write
+                    && !plan.wide.write
+                    && !plan.atomic
+                    && !cx.families.access.ordered.contains(&i)
+                    && units.is_none_or(|u| !u.u8 && !u.u16);
+                if uniform {
+                    cx.families.access.uniform.insert(i);
+                    cx.families.access.uniform_words = p.uniform_view_words();
+                }
                 // A bound slot's accesses are not checked in the shader: the pipeline's
                 // robustness contains them (`AccessPlan::robust_views`).
                 if bound {
@@ -1260,14 +1286,16 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
         cx.facts.insert(RuntimeFact::RobustStorageBuffers);
     }
     place_zero_address(cx, &lowering, &own);
-    // A bound kernel's storage views are its only descriptors of this family.
-    let storage = slots
+    // A bound kernel's storage and uniform views are its only descriptors of this family.
+    let views = slots
         .iter()
         .flatten()
         .filter(|c| c.form == BufferForm::Descriptor)
         .count();
+    let uniform = cx.families.access.uniform.len();
     cx.descriptors = cx.descriptors.plus(&DescriptorCounts {
-        storage_buffers: u32::try_from(storage).unwrap_or(u32::MAX),
+        storage_buffers: u32::try_from(views - uniform).unwrap_or(u32::MAX),
+        uniform_buffers: u32::try_from(uniform).unwrap_or(u32::MAX),
         ..DescriptorCounts::default()
     });
     let window = (crate::lower::push::base(cx), p.push_window());
@@ -1640,8 +1668,10 @@ pub fn declare(
     };
     for (i, s) in plan.slots.iter().enumerate() {
         let lowering = plan.families.access.slots.get(i).copied().flatten();
+        let uniform = plan.families.access.uniform.contains(&i);
+        let words = uniform.then_some(plan.families.access.uniform_words);
         let view = match (s, lowering) {
-            (Some(c), Some(SlotLowering::View)) => Some(views::declare(mb, c.slot)?),
+            (Some(c), Some(SlotLowering::View)) => Some(views::declare_in(mb, c.slot, words)?),
             _ => None,
         };
         if let (Some(c), Some(_), true) = (s, view, plan.families.access.unwritten.contains(&i)) {
@@ -1656,7 +1686,7 @@ pub fn declare(
             .copied()
             .unwrap_or(Units::NONE);
         d.units.push(match (s, view) {
-            (Some(c), Some(_)) => views::UnitViews::declare(mb, c.slot, units)?,
+            (Some(c), Some(_)) => views::UnitViews::declare(mb, c.slot, units, words)?,
             _ => views::UnitViews::NONE,
         });
     }

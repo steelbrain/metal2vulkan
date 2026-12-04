@@ -881,6 +881,7 @@ struct Atomics {
     texture_clear_bytes: AtomicU64,
     texture_clear_barriers: AtomicU64,
     cache_bytes_written: AtomicU64,
+    ring_bytes: AtomicU64,
     pipelines_created: AtomicU64,
     first_use_waits: AtomicU64,
     first_use_wait_nanos: AtomicU64,
@@ -1976,6 +1977,11 @@ impl Counters {
         self.atomics.cache_bytes_written.fetch_add(bytes, Relaxed);
     }
 
+    /// LAB ONLY: `bytes` more of the parameter ring taken by a write ([`Metrics::ring_bytes`]).
+    pub(crate) fn ring_bytes(&self, bytes: u64) {
+        self.atomics.ring_bytes.fetch_add(bytes, Relaxed);
+    }
+
     /// One more segment end whose barrier reaches the host.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn reach_host(&self) {
@@ -2396,6 +2402,7 @@ impl Counters {
             pipeline_cache_writes_skipped: a.pipeline_cache_writes_skipped.load(Relaxed),
             cache_bytes_written: a.cache_bytes_written.load(Relaxed),
             ring_writes: a.ring_writes.load(Relaxed),
+            ring_bytes: a.ring_bytes.load(Relaxed),
             pushes: a.pushes.load(Relaxed),
             pushes_held: a.pushes_held.load(Relaxed),
             bound_dispatches: a.bound_dispatches.load(Relaxed),
@@ -3398,6 +3405,9 @@ pub struct Metrics {
     /// its dispatch region at 256 bytes, more than 8 at 128), and each `set_bytes` copy, a render
     /// encoder's too.
     pub ring_writes: u64,
+    /// LAB ONLY: the parameter ring's bytes those writes took, each write's alignment padding and
+    /// zeroed tail included.
+    pub ring_bytes: u64,
     /// `vkCmdPushConstants` recorded: a draw's or a dispatch's push bytes, where the command
     /// buffer did not already hold them.
     pub pushes: u64,

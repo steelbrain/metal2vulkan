@@ -36,7 +36,9 @@ use crate::pipeline::sym::{ResourceKind, ResourceSlot, SlotRef};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{GlobalId, TypeId, Value};
-use crate::spirv::ir::{natural_layout, BinOp, ConvOp, LayoutRule, MemAccess, StorageClass, Type};
+use crate::spirv::ir::{
+    natural_layout, BinOp, ConstBits, Constant, ConvOp, LayoutRule, MemAccess, StorageClass, Type,
+};
 
 /// A declared view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +81,41 @@ pub fn binding_symbol(slot: SlotRef) -> ResourceSlot {
 /// Declare the view of `slot` (its `Buffer` descriptor binding symbol).
 pub fn declare(mb: &mut ModuleBuilder, slot: SlotRef) -> BResult<View> {
     declare_at(mb, binding_symbol(slot))
+}
+
+/// Declare the view of `slot`: its storage word view ([`declare`]), or where `words` is given its
+/// uniform word view, `Uniform { u32 words[words]; }` (std430, `ArrayStride` 4, which
+/// `uniformBufferStandardLayout` allows), the view of a constant-space argument on a device that
+/// binds such arguments as uniform buffers (`DeviceProfile::binds_constant_buffers`). A uniform
+/// view has no `OpArrayLength`: the pipeline's robust buffer access 2 contains each of its loads.
+pub fn declare_in(mb: &mut ModuleBuilder, slot: SlotRef, words: Option<u32>) -> BResult<View> {
+    let Some(words) = words else {
+        return declare(mb, slot);
+    };
+    let u32_ty = u32_type(mb)?;
+    let block = uniform_block(mb, u32_ty, 4, words)?;
+    let global = mb.resource(binding_symbol(slot), StorageClass::Uniform, block)?;
+    Ok(View { global, u32_ty })
+}
+
+/// The `Block` struct of a uniform view: one std430 array of `len` elements of `elem`, `stride`
+/// bytes apart.
+fn uniform_block(mb: &mut ModuleBuilder, elem: TypeId, stride: u32, len: u32) -> BResult<TypeId> {
+    let u32_ty = u32_type(mb)?;
+    let len = mb.constant(Constant::Scalar {
+        ty: u32_ty,
+        bits: ConstBits(u64::from(len.max(1))),
+    })?;
+    let member = mb.ty(Type::Array {
+        elem,
+        len,
+        stride: Some(stride),
+    })?;
+    let layout = natural_layout(mb.types(), LayoutRule::Std430, true, &[member])?;
+    mb.ty(Type::Struct {
+        members: [member].into(),
+        layout: Some(layout),
+    })
 }
 
 /// Declare a word view at binding symbol `sym` (a Metal buffer slot, or a synthetic binding such
@@ -186,12 +223,41 @@ impl UnitViews {
         }
     }
 
-    /// Declare the unit views of `units` for `slot`, whose word view [`declare`] declared.
+    /// Declare the unit views of `units` for `slot`, whose word view [`declare_in`] declared, of
+    /// `words` words where it is a uniform view: there only its `uvec2` and `uvec4` units.
     pub fn declare(
         mb: &mut ModuleBuilder,
         slot: SlotRef,
         units: crate::memory::leaf::Units,
+        words: Option<u32>,
     ) -> BResult<UnitViews> {
+        if let Some(words) = words {
+            if units.u16 || units.u8 {
+                return Err(crate::spirv::error::BuildError::Global(
+                    crate::spirv::error::GlobalRule::ResourceType,
+                ));
+            }
+            let vec = |mb: &mut ModuleBuilder, on: bool, lanes: u32| -> BResult<Option<VecView>> {
+                if !on {
+                    return Ok(None);
+                }
+                let u32_ty = u32_type(mb)?;
+                let vec = mb.ty(Type::Vector {
+                    elem: u32_ty,
+                    len: lanes as u8,
+                })?;
+                let block = uniform_block(mb, vec, 4 * lanes, words / lanes)?;
+                let global =
+                    mb.resource_view(binding_symbol(slot), StorageClass::Uniform, block)?;
+                Ok(Some(VecView { global }))
+            };
+            return Ok(UnitViews {
+                u16: None,
+                u8: None,
+                vec2: vec(mb, units.vec2, 2)?,
+                vec4: vec(mb, units.vec4, 4)?,
+            });
+        }
         Ok(UnitViews {
             u16: if units.u16 {
                 Some(declare_narrow(mb, slot, 2)?)

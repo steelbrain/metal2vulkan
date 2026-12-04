@@ -1795,11 +1795,12 @@ pub(crate) fn flag_names(flags: vk::MemoryPropertyFlags) -> String {
 /// buffer counting as a sampled image, a storage one as a storage image), and
 /// [`KERNEL_BUFFER_BINDINGS`]. It is the one limit of that layout the
 /// translator's query (`DeviceProfile::binds_kernel_buffers`) cannot count, as set 1 is the
-/// runtime's: [`PIPELINE_ROBUSTNESS`] is enabled only where it holds.
+/// runtime's: [`PIPELINE_ROBUSTNESS`] is enabled only where it holds. It counts the uniform
+/// buffers set 0 holds past them too (`DeviceProfile::binds_constant_buffers`), on every device.
 fn kernel_buffers_fit(device: &Queried) -> bool {
     let storage = 2 * TEXTURES + LEVEL_ELEMENTS;
     device.vulkan12.max_per_stage_update_after_bind_resources
-        >= SAMPLED_IMAGES + storage + KERNEL_BUFFER_BINDINGS
+        >= SAMPLED_IMAGES + storage + 2 * KERNEL_BUFFER_BINDINGS
 }
 
 /// Each limit the floor sets: its Vulkan name, the device's value, and the least value the runtime

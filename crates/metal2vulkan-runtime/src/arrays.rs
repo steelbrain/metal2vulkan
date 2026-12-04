@@ -368,11 +368,10 @@ pub(crate) struct Arrays {
 }
 
 impl Arrays {
-    /// Makes set 1 and writes every element its default. With `buffers`, set 0's layout holds a
-    /// kernel's storage buffers ([`buffer_bindings`]); without, it is empty. With `planes`, it
-    /// makes set 2's layout, the second-plane array's, and no set of it. With `inputs`, it makes
-    /// set 3's layout, the input attachments', and an empty set 2 layout where it makes no set 2
-    /// layout.
+    /// Makes set 1 and writes every element its default. Set 0's layout holds `buffers` bindings
+    /// of a kernel's buffers ([`buffer_bindings`]); none, empty. With `planes`, it makes set 2's
+    /// layout, the second-plane array's, and no set of it. With `inputs`, it makes set 3's layout,
+    /// the input attachments', and an empty set 2 layout where it makes no set 2 layout.
     ///
     /// # Safety
     ///
@@ -382,7 +381,7 @@ impl Arrays {
     pub(crate) unsafe fn new(
         device: &ash::Device,
         counters: &Counters,
-        (buffers, planes, inputs): (bool, bool, bool),
+        (buffers, planes, inputs): (u32, bool, bool),
     ) -> Result<Arrays, Error> {
         let mut made = Made::default();
         // SAFETY: the caller's contract; what was made is destroyed where a later step fails.
@@ -1118,14 +1117,10 @@ impl Made {
         &mut self,
         device: &ash::Device,
         counters: &Counters,
-        (buffers, planes, inputs): (bool, bool, bool),
+        (buffers, planes, inputs): (u32, bool, bool),
     ) -> Result<Arrays, Error> {
-        let bindings = buffer_bindings();
-        let first = vk::DescriptorSetLayoutCreateInfo::default().bindings(if buffers {
-            &bindings[..]
-        } else {
-            &[]
-        });
+        let bindings = buffer_bindings(buffers);
+        let first = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
         // SAFETY: the device is live.
         unsafe { supported(device, &first, 0) }?;
         // SAFETY: the device is live.
@@ -1301,15 +1296,24 @@ impl Made {
 /// slots, at the compute stage alone, bindings `0..31`. A kernel reads the first of them, one
 /// for each buffer argument it reaches through its storage view, in slot order (the translator's
 /// dense set 0); a draw's stages read none.
-pub(crate) fn buffer_bindings(
-) -> [vk::DescriptorSetLayoutBinding<'static>; KERNEL_BUFFER_BINDINGS as usize] {
-    std::array::from_fn(|binding| {
-        vk::DescriptorSetLayoutBinding::default()
-            .binding(binding as u32)
-            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
-            .descriptor_count(1)
-            .stage_flags(vk::ShaderStageFlags::COMPUTE)
-    })
+///
+/// On a device that binds a kernel's constant-space arguments as uniform buffers
+/// (`DeviceProfile::binds_constant_buffers`) `count` is twice that, bindings `31..62` one uniform
+/// buffer each, binding `31 + k` for a kernel whose `k`-th bound slot is such an argument.
+pub(crate) fn buffer_bindings(count: u32) -> Vec<vk::DescriptorSetLayoutBinding<'static>> {
+    (0..count)
+        .map(|binding| {
+            let ty = match binding < KERNEL_BUFFER_BINDINGS {
+                true => vk::DescriptorType::STORAGE_BUFFER,
+                false => vk::DescriptorType::UNIFORM_BUFFER,
+            };
+            vk::DescriptorSetLayoutBinding::default()
+                .binding(binding)
+                .descriptor_type(ty)
+                .descriptor_count(1)
+                .stage_flags(vk::ShaderStageFlags::COMPUTE)
+        })
+        .collect()
 }
 
 /// Runs `f` with set 1's layout, `counts` elements in each binding of [`BINDINGS`].

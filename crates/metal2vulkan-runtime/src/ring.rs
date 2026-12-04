@@ -85,6 +85,11 @@ pub(crate) struct Ring {
     /// `minStorageBufferOffsetAlignment`: a `set_bytes` copy a kernel reaches through a storage
     /// buffer of set 0 (`crate::bound`) starts its descriptor at its own first byte.
     align: u64,
+    /// The alignment of every chunk's start in the device address space: `align`, or
+    /// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT` where that is larger on a device that binds
+    /// constant-space arguments as uniform buffers, whose `set_bytes` copies lie at multiples of
+    /// it ([`Writes::write_constant`]).
+    chunk_align: u64,
     /// The nil buffer's address, once asked ([`Ring::nil`]), read with no lock.
     nil: OnceLock<u64>,
     /// The zero range's address, once asked ([`Ring::zero`]), read with no lock.
@@ -167,9 +172,10 @@ pub(crate) struct Placed {
 impl Ring {
     /// The ring of a new device whose writes lie at multiples of `align` (at least [`ALIGN`]),
     /// whose first block the block-maker thread makes as its first work (`crate::memory::run`).
-    pub(crate) fn new(align: u64) -> Ring {
+    pub(crate) fn new(align: u64, chunk_align: u64) -> Ring {
         Ring {
             align: align.max(ALIGN),
+            chunk_align: chunk_align.max(align).max(ALIGN),
             state: Mutex::new(State {
                 blocks: Vec::new(),
                 free: 0,
@@ -225,7 +231,7 @@ impl Ring {
         state.next = Next::Unasked;
         self.changed.notify_all();
         let (block, address, host) = made?;
-        let chunk = state.add(block, address, host, self.align);
+        let chunk = state.add(block, address, host, self.chunk_align);
         state.taken();
         Ok(chunk)
     }
@@ -239,7 +245,7 @@ impl Ring {
         state.next = Next::Unasked;
         self.changed.notify_all();
         let (block, address, host) = made?;
-        let first = state.add(block, address, host, self.align);
+        let first = state.add(block, address, host, self.chunk_align);
         state.give(vec![first], crate::host_time());
         Ok(())
     }
@@ -612,30 +618,68 @@ impl Writes {
     /// Copies `bytes`, at most a chunk, into the ring at a device address that is a multiple of
     /// the ring's alignment (at least 16 bytes, `Ring::align`), and returns where it lies.
     pub(crate) fn write(&mut self, core: &Core, bytes: &[u8]) -> Result<Placed, Error> {
+        self.write_at(core, bytes, core.ring.align, 0)
+    }
+
+    /// Copies `bytes`, a `set_bytes` copy of a compute encoder, into the ring as [`write`]
+    /// does, and on a device that binds constant-space arguments as uniform buffers
+    /// (`DeviceProfile::binds_constant_buffers`) at a multiple of
+    /// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`, with its tail zeroed up to the next
+    /// multiple of the device's `robustUniformBufferAccessSizeAlignment`, within its chunk: a
+    /// uniform view of it, whose range robust buffer access 2 checks rounded up to that
+    /// granule, reads zeros there, never an earlier write's bytes.
+    ///
+    /// [`write`]: Self::write
+    pub(crate) fn write_constant(&mut self, core: &Core, bytes: &[u8]) -> Result<Placed, Error> {
+        let profile = core.translator.profile();
+        if !profile.binds_constant_buffers() {
+            return self.write(core, bytes);
+        }
         let len = bytes.len() as u64;
-        debug_assert!(len <= CHUNK);
-        let start = self.used.next_multiple_of(core.ring.align);
-        let chunk = match self.chunks.last() {
-            Some(chunk) if start + len <= CHUNK => {
-                self.used = start + len;
-                (*chunk, start)
+        let granule = (profile.limits().robust_uniform_buffer_access_size_alignment).max(1);
+        let tail = (len.next_multiple_of(granule) - len).min(CHUNK - len);
+        let align = metal2vulkan::device::CONSTANT_COPY_ALIGNMENT.max(core.ring.align);
+        self.write_at(core, bytes, align, tail)
+    }
+
+    /// Copies `bytes`, at most a chunk, into the ring at a device address that is a multiple of
+    /// `align` (a power of two, at most the ring's chunk alignment), followed by `tail` zeros
+    /// within the chunk, and returns where the bytes lie.
+    fn write_at(
+        &mut self,
+        core: &Core,
+        bytes: &[u8],
+        align: u64,
+        tail: u64,
+    ) -> Result<Placed, Error> {
+        let len = bytes.len() as u64;
+        debug_assert!(len + tail <= CHUNK);
+        let start = self.used.next_multiple_of(align);
+        let (chunk, offset, took) = match self.chunks.last() {
+            Some(chunk) if start + len + tail <= CHUNK => {
+                let took = start + len + tail - self.used;
+                self.used = start + len + tail;
+                (*chunk, start, took)
             }
             _ => {
                 let chunk = core.ring.take(core)?;
                 self.chunks.push(chunk);
-                self.used = len;
-                (chunk, 0)
+                self.used = len + tail;
+                (chunk, 0, len + tail)
             }
         };
-        let (chunk, offset) = chunk;
-        // SAFETY: `offset..offset + len` lies in the chunk, which this command buffer alone writes
-        // until it retires, and which no pending work reads: its last command buffer retired.
+        // LAB ONLY: the ring bytes each write takes, its alignment's padding included.
+        core.counters.ring_bytes(took);
+        // SAFETY: `offset..offset + len + tail` lies in the chunk, which this command buffer
+        // alone writes until it retires, and which no pending work reads: its last command
+        // buffer retired.
         unsafe {
             std::ptr::copy_nonoverlapping(
                 bytes.as_ptr(),
                 chunk.host.at(offset).as_ptr(),
                 bytes.len(),
-            )
+            );
+            std::ptr::write_bytes(chunk.host.at(offset + len).as_ptr(), 0, tail as usize);
         };
         Ok(Placed {
             address: chunk.address + offset,

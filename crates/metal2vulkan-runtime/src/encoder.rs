@@ -2,7 +2,7 @@
 
 use crate::alias::Placement;
 use crate::arena;
-use crate::bound::{Descriptor, NULL};
+use crate::bound::{null, Descriptor};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::coherence::Range;
 use crate::command::{Building, CommandBuffer, Owed};
@@ -929,8 +929,16 @@ impl ComputeCommandEncoder {
             }));
         }
         // At the ring's alignment, which a storage buffer of set 0 over the copy starts at
-        // (`crate::bound`).
-        let placed = self.building().write_ring_placed(bytes)?;
+        // (`crate::bound`), or at the constant copies' with its tail zeroed, which a uniform
+        // buffer of set 0 starts at.
+        let placed = self.building().write_ring_constant(bytes)?;
+        // A copy whose rounded length passes a uniform range (`storage_constants`) changes the
+        // dispatch's facts.
+        let held = matches!(self.slots[slot], Slot::Bytes(_, length, _)
+            if u64::from(length) <= CHUNK - metal2vulkan::device::CONSTANT_COPY_ALIGNMENT);
+        if !held || bytes.len() as u64 > CHUNK - metal2vulkan::device::CONSTANT_COPY_ALIGNMENT {
+            self.changed();
+        }
         // Bytes are aligned, of no Managed or Shared buffer: a dispatch's facts change only where
         // the slot held a buffer.
         if !matches!(self.slots[slot], Slot::Bytes(..)) {
@@ -1388,7 +1396,11 @@ impl ComputeCommandEncoder {
             // The variant of those slots and of the buffers bound at a multiple of 4 below their
             // argument's alignment, which holds each to what its accesses need, as it checks. A
             // kernel the consumer compiled has none: its own module refuses such a buffer, and a
-            // 4:2:2 texture it would read.
+            // 4:2:2 texture it would read. The constant-space slots whose bound buffer no uniform
+            // range holds, which the variant reaches through storage buffers
+            // (`LoweringInputs::storage_constant_buffers`).
+            let constants = storage_constants(&self.slots, interface, Bases::of(&self.core));
+            let words = u64::from(words) | u64::from(constants) << 32;
             self.facts.variant = match (first, words, chroma.any()) {
                 (None, 0, false) => None,
                 (first, words, _) => {
@@ -1648,7 +1660,7 @@ impl ComputeCommandEncoder {
         };
         let ids = &state.numbered.ids;
         // Where a slot's set-0 descriptor starts (`view`).
-        let align = core.ring.align();
+        let align = Bases::of(core);
         let recorded = match (direct, grid) {
             (Some((threads, groups, ragged)), _) => {
                 // A count past the device's limit on an axis is split, and so is one whose slots
@@ -2027,7 +2039,7 @@ fn check_alignments(
             FieldValue::BufferAddress { slot, mask } => (slot, mask),
             // A slot of set 0's: its address is checked as a pushed one's, and nothing bound
             // there is a null descriptor.
-            FieldValue::BindOffset { slot, mask } => match slots.get(slot as usize) {
+            FieldValue::BindOffset { slot, mask, .. } => match slots.get(slot as usize) {
                 Some(Slot::Buffer { .. }) => (slot, mask),
                 _ => continue,
             },
@@ -2086,7 +2098,7 @@ impl Parameters {
     fn fill(
         &mut self,
         kernel: &Kernel,
-        (bound, (nil, zero), align): (Bound<'_>, (u64, u64), u64),
+        (bound, (nil, zero), align): (Bound<'_>, (u64, u64), Bases),
         sampler_ids: &[u32],
         (region, stage_in, arena): (&[u8; 32], Option<&[u8; 32]>, u64),
     ) {
@@ -2098,8 +2110,9 @@ impl Parameters {
         self.block.clear();
         self.block.resize(interface.block_len as usize, 0);
         self.views.clear();
-        self.views
-            .extend((interface.views.iter()).map(|&slot| view(slots, slot, align).0));
+        self.views.extend(
+            (interface.views.iter()).map(|&(slot, uniform)| view(slots, slot, align, uniform).0),
+        );
         for field in &interface.fields {
             let (bytes, at) = match field.place {
                 Place::Push(offset) => (&mut self.push, offset as usize),
@@ -2117,8 +2130,8 @@ impl Parameters {
                     let word = address_word(address);
                     bytes[at..at + 8].copy_from_slice(&word.to_le_bytes());
                 }
-                FieldValue::BindOffset { slot, .. } => {
-                    let word = view(slots, slot, align).1;
+                FieldValue::BindOffset { slot, uniform, .. } => {
+                    let word = view(slots, slot, align, uniform).1;
                     bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
                 }
                 FieldValue::BufferBounds(slot) => {
@@ -2273,7 +2286,19 @@ struct Parameters {
 ///   of `align` and whose offset in the ring's buffer is a multiple of the device's
 ///   `minStorageBufferOffsetAlignment` (`crate::ring`), with 0;
 /// - nothing bound, or a buffer or a copy of no bytes: a null descriptor, with 0.
-fn view(slots: &[Slot], slot: u32, align: u64) -> (Descriptor, u32) {
+///
+/// A uniform view (`uniform`, `DeviceProfile::binds_constant_buffers`) is the same at the uniform
+/// base alignment (`DeviceProfile::uniform_base_alignment`, at most
+/// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`), where a `set_bytes` copy lies at a multiple
+/// of that, its tail zeroed up to the device's `robustUniformBufferAccessSizeAlignment`
+/// ([`crate::ring::Writes::write_constant`]); a buffer whose range would pass
+/// `maxUniformBufferRange` or that is a dma-buf import of a length off that alignment runs the
+/// variant that reaches it through a storage view ([`storage_constants`]).
+fn view(slots: &[Slot], slot: u32, bases: Bases, uniform: bool) -> (Descriptor, u32) {
+    let align = match uniform {
+        true => bases.uniform,
+        false => bases.storage,
+    };
     match slots.get(slot as usize) {
         Some(Slot::Buffer { buffer, offset, .. }) if buffer.length() > 0 => {
             let (reached, at) = buffer.device_range();
@@ -2281,14 +2306,73 @@ fn view(slots: &[Slot], slot: u32, align: u64) -> (Descriptor, u32) {
             let ahead = at - start;
             // A buffer is at most 2 GiB long, and its bind offset within it.
             let word = u32::try_from(ahead + offset).unwrap_or(u32::MAX);
-            ((reached, start, ahead + buffer.length()), word)
+            ((reached, start, ahead + buffer.length(), uniform), word)
         }
         Some(Slot::Bytes(placed, length, _)) if *length > 0 => {
             debug_assert!(placed.address % align == 0);
-            ((placed.buffer, placed.offset, u64::from(*length)), 0)
+            (
+                (placed.buffer, placed.offset, u64::from(*length), uniform),
+                0,
+            )
         }
-        _ => (NULL, 0),
+        _ => (null(uniform), 0),
     }
+}
+
+/// The alignments and limits a dispatch's set-0 descriptors are made at ([`view`]).
+#[derive(Clone, Copy)]
+pub(crate) struct Bases {
+    /// The buffer base alignment (`DeviceProfile::buffer_base_alignment`), the ring's.
+    storage: u64,
+    /// The uniform base alignment (`DeviceProfile::uniform_base_alignment`).
+    uniform: u64,
+    /// `maxUniformBufferRange`.
+    range: u64,
+    /// `robustUniformBufferAccessSizeAlignment`, at least 1.
+    granule: u64,
+}
+
+impl Bases {
+    pub(crate) fn of(core: &Core) -> Bases {
+        let profile = core.translator.profile();
+        let limits = profile.limits();
+        Bases {
+            storage: core.ring.align(),
+            uniform: profile.uniform_base_alignment(),
+            range: u64::from(limits.max_uniform_buffer_range),
+            granule: limits.robust_uniform_buffer_access_size_alignment.max(1),
+        }
+    }
+}
+
+/// The slots `interface` reaches through uniform views (`DeviceProfile::binds_constant_buffers`)
+/// that `slots` binds where no uniform view holds them, bit `i` slot `i`: a buffer whose range
+/// from the uniform base alignment passes `maxUniformBufferRange`, or that is a dma-buf import
+/// whose length is not a multiple of `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`
+/// ([`BufferObject::unpadded_import`]); a `set_bytes` copy whose length rounded up to the device's
+/// `robustUniformBufferAccessSizeAlignment` passes that range or a ring chunk. Their dispatch runs
+/// the variant that reaches them through storage views
+/// (`LoweringInputs::storage_constant_buffers`).
+fn storage_constants(slots: &[Slot], interface: &Interface, bases: Bases) -> u32 {
+    let mut mask = 0;
+    for &(slot, uniform) in &interface.views {
+        let held = !uniform
+            || match slots.get(slot as usize) {
+                Some(Slot::Buffer { buffer, .. }) if buffer.length() > 0 => {
+                    let (_, at) = buffer.device_range();
+                    let ahead = at & (bases.uniform - 1);
+                    ahead + buffer.length() <= bases.range && !buffer.unpadded_import()
+                }
+                Some(Slot::Bytes(_, length, _)) => {
+                    u64::from(*length).next_multiple_of(bases.granule) <= bases.range.min(CHUNK)
+                }
+                _ => true,
+            };
+        if !held {
+            mask |= 1 << slot;
+        }
+    }
+    mask
 }
 
 impl Drop for ComputeCommandEncoder {

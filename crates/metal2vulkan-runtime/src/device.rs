@@ -31,7 +31,7 @@ use crate::submit_calls::SubmitCalls;
 use crate::times::{StampPools, Ticks};
 use crate::visibility::OcclusionPools;
 use ash::vk;
-use metal2vulkan::device::{ApiVersion, DeviceDescription};
+use metal2vulkan::device::{ApiVersion, DeviceDescription, KERNEL_BUFFER_BINDINGS};
 use metal2vulkan::metal::{ArgumentBuffersTier, ReadWriteTextureTier};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -815,10 +815,20 @@ impl Device {
         );
         // The translator's window: the device's `maxPushConstantsSize` up to 256 bytes.
         let window = translator.profile().push_window();
-        // Whether a kernel reaches its buffer arguments through set 0's storage buffers, and
-        // whether the device's limits hold set 2, the second-plane array.
-        let buffers = translator.profile().binds_kernel_buffers();
-        let planes = translator.profile().second_planes();
+        // Set 0's bindings: a kernel's storage buffers where it reaches its buffer arguments
+        // through them, and its uniform buffers past them where it reaches its constant-space
+        // arguments through those (`crate::arrays::buffer_bindings`); and whether the device's
+        // limits hold set 2, the second-plane array.
+        let profile = translator.profile();
+        let buffers = match (
+            profile.binds_kernel_buffers(),
+            profile.binds_constant_buffers(),
+        ) {
+            (false, _) => 0,
+            (true, false) => KERNEL_BUFFER_BINDINGS,
+            (true, true) => 2 * KERNEL_BUFFER_BINDINGS,
+        };
+        let planes = profile.second_planes();
         // A device without the attachment feedback loop reads a colour attachment at the
         // fragment's own pixel through its input attachment, set 3 (`crate::render_pass`).
         let inputs = !capabilities.feedback_loop;
@@ -1045,7 +1055,13 @@ impl Device {
             texels,
             copied_overs: AtomicUsize::new(0),
             limits,
-            ring: Ring::new(translator.profile().buffer_base_alignment()),
+            ring: Ring::new(
+                translator.profile().buffer_base_alignment(),
+                match translator.profile().binds_constant_buffers() {
+                    true => metal2vulkan::device::CONSTANT_COPY_ALIGNMENT,
+                    false => 0,
+                },
+            ),
             spans: crate::fault::Spans::default(),
             ids: Ids::new(),
             heap_ids: HeapIds::default(),
@@ -1780,7 +1796,7 @@ unsafe fn consumer_features(
 /// The memory types the floor chooses on a new device, the completion thread's semaphores, set 1's
 /// arrays (with set 2's layout where `planes`, and set 3's where `inputs`) and the pipeline
 /// layouts: the one of every pipeline, whose one push range is `window` bytes and whose set 0
-/// holds a kernel's storage buffers where `buffers` (`crate::arrays::buffer_bindings`); where the
+/// holds `buffers` bindings of a kernel's buffers (`crate::arrays::buffer_bindings`); where the
 /// device holds set 2's layout, the same sets and push range with set 2 after them, of the
 /// pipelines whose functions read a second plane ([`Core::planes_layout`]); and where `inputs`,
 /// the same with sets 2 and 3 after them, of the pipelines whose fragment function reads an input
@@ -1794,7 +1810,7 @@ unsafe fn objects(
     device: &ash::Device,
     capabilities: &floor::Capabilities,
     counters: &Counters,
-    (window, buffers, planes, inputs): (u32, bool, bool, bool),
+    (window, buffers, planes, inputs): (u32, u32, bool, bool),
 ) -> Result<(floor::MemoryTypes, Done, Arrays, Layouts), Error> {
     // SAFETY: the caller's contract.
     let memory_types =

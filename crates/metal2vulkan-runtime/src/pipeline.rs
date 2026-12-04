@@ -795,10 +795,11 @@ pub(crate) type Key<'a> = ([u32; 3], &'a Lengths, bool);
 pub(crate) struct Interface {
     /// Each buffer slot the kernel uses, with its access.
     pub(crate) buffers: Vec<(u32, Access)>,
-    /// The buffer slot of each binding of set 0, in binding order: the slots the kernel reaches
-    /// through storage buffers there, on a device that binds them (`crate::bound`); empty where
-    /// it reaches every one at its device address.
-    pub(crate) views: Vec<u32>,
+    /// The buffer slot of each place of set 0, in place order, and whether the kernel reaches it
+    /// through a uniform buffer there (binding `31 + place`, `DeviceProfile::binds_constant_buffers`)
+    /// rather than a storage buffer (binding `place`), on a device that binds them
+    /// (`crate::bound`); empty where it reaches every one at its device address.
+    pub(crate) views: Vec<(u32, bool)>,
     /// Each texture slot the kernel uses, with its access.
     pub(crate) textures: Vec<(u32, Access)>,
     /// Each texture slot the kernel uses, with the usage Metal asks of the texture bound there
@@ -1002,7 +1003,7 @@ pub(crate) enum FieldValue {
     /// is bound (the translator's `PushField::SlotBindOffset`). `mask` is as
     /// [`FieldValue::BufferAddress`]'s, and the dispatch checks the slot's address against it as
     /// it checks that field's.
-    BindOffset { slot: u32, mask: u64 },
+    BindOffset { slot: u32, mask: u64, uniform: bool },
     /// Two `u32`s: the bytes of the buffer bound at the slot before its bind offset, then its
     /// length (a `set_bytes` copy: 0 and its length; nothing bound: 0 and 0), which the module
     /// checks each access of the slot at an offset that is not a constant against (the
@@ -1285,7 +1286,7 @@ impl Compiled {
     fn of(
         core: &Arc<Core>,
         descriptor: &ComputePipelineDescriptor,
-        (srgb, words, chroma): (u128, u32, Chroma),
+        (srgb, words, chroma): (u128, u64, Chroma),
     ) -> Result<Compiled, Error> {
         let core = Arc::clone(core);
         let budget = Budget::standard();
@@ -1322,6 +1323,16 @@ impl Compiled {
                 inputs.chroma_handles = chroma.handles;
                 inputs.two_plane_slots = chroma_slots(Stage::Kernel, chroma.planes[0]);
                 inputs.two_plane_handles = chroma.plane_handles;
+                // The constant-space slots no uniform range holds, in the high half
+                // (`LoweringInputs::storage_constant_buffers`).
+                inputs.storage_constant_buffers = (0..BUFFER_SLOTS)
+                    .filter(|&index| words >> (32 + index) & 1 == 1)
+                    .map(|index| SlotRef {
+                        stage: Stage::Kernel,
+                        class: SlotClass::Buffer,
+                        index,
+                    })
+                    .collect();
                 let plain = translating(&core, || {
                     translator.kernel_inputs_read(function, &inputs, &budget, entries)
                 })
@@ -2051,12 +2062,13 @@ pub(crate) fn interface(
                         index,
                     }),
                     _,
-                ) if views.contains(&index) => FieldValue::BindOffset {
+                ) if views.iter().any(|&(slot, _)| slot == index) => FieldValue::BindOffset {
                     slot: index,
                     mask: aligned
                         .iter()
                         .find(|&&(slot, _)| slot == index)
                         .map_or(0, |&(_, mask)| mask),
+                    uniform: views.contains(&(index, true)),
                 },
                 (PushField::ZeroAddress, _) => FieldValue::ZeroAddress,
                 (PushField::PrivateArenaAddress, _) => FieldValue::PrivateArena,
@@ -2195,24 +2207,32 @@ pub(crate) fn gap(kind: KernelInputKind) -> Error {
 /// `RuntimeFact::RobustStorageBuffers`, in binding order: each binding one storage buffer of a
 /// kernel buffer slot, within the device's set 0 (`crate::arrays::buffer_bindings`). None where a
 /// binding is anything else.
-fn kernel_views(sets: &[DescriptorSetLayout]) -> Option<Vec<u32>> {
+fn kernel_views(sets: &[DescriptorSetLayout]) -> Option<Vec<(u32, bool)>> {
     let Some(set) = sets.iter().find(|set| set.set == 0) else {
         return Some(Vec::new());
     };
     (set.bindings.iter().enumerate())
         .map(|(at, binding)| {
             let ty: vk::DescriptorType = binding.ty.into();
+            // A uniform buffer at its place past the storage bindings, on a device that binds
+            // constant-space arguments so (`crate::arrays::buffer_bindings`).
+            let (place, uniform) = match ty {
+                vk::DescriptorType::STORAGE_BUFFER => (binding.binding, false),
+                vk::DescriptorType::UNIFORM_BUFFER => {
+                    (binding.binding.checked_sub(KERNEL_BUFFER_BINDINGS)?, true)
+                }
+                _ => return None,
+            };
             match binding.source {
                 BindingSource::Buffer(SlotRef {
                     stage: Stage::Kernel,
                     class: SlotClass::Buffer,
                     index,
-                }) if binding.binding as usize == at
-                    && binding.binding < KERNEL_BUFFER_BINDINGS
-                    && ty == vk::DescriptorType::STORAGE_BUFFER
+                }) if place as usize == at
+                    && place < KERNEL_BUFFER_BINDINGS
                     && binding.count == 1 =>
                 {
-                    Some(index)
+                    Some((index, uniform))
                 }
                 _ => None,
             }
@@ -2223,15 +2243,22 @@ fn kernel_views(sets: &[DescriptorSetLayout]) -> Option<Vec<u32>> {
 /// The robustness of every kernel's pipeline on `core`'s device: on a device whose kernels bind
 /// their buffer arguments as storage buffers of set 0 (`DeviceProfile::binds_kernel_buffers`),
 /// robust buffer access 2 for storage buffers, which contains each binding at its buffer's bytes
-/// (`crate::bound`: a read past them reads zero, and a write there is dropped), and the device's
-/// own behaviour for the rest; None elsewhere. A kernel that reads no storage buffer is made with
-/// it too, which changes nothing it reaches.
+/// (`crate::bound`: a read past them reads zero, and a write there is dropped), and for uniform
+/// buffers too on a device that binds constant-space arguments so
+/// (`DeviceProfile::binds_constant_buffers`), and the device's own behaviour for the rest; None
+/// elsewhere. A kernel that reads no storage buffer is made with it too, which changes nothing it
+/// reaches.
 pub(crate) fn kernel_robustness(
     core: &Core,
 ) -> Option<vk::PipelineRobustnessCreateInfoEXT<'static>> {
-    (core.translator.profile().binds_kernel_buffers()).then(|| {
-        vk::PipelineRobustnessCreateInfoEXT::default()
-            .storage_buffers(vk::PipelineRobustnessBufferBehaviorEXT::ROBUST_BUFFER_ACCESS_2)
+    let profile = core.translator.profile();
+    let robust = vk::PipelineRobustnessBufferBehaviorEXT::ROBUST_BUFFER_ACCESS_2;
+    (profile.binds_kernel_buffers()).then(|| {
+        let info = vk::PipelineRobustnessCreateInfoEXT::default().storage_buffers(robust);
+        match profile.binds_constant_buffers() {
+            true => info.uniform_buffers(robust),
+            false => info,
+        }
     })
 }
 
@@ -2701,14 +2728,14 @@ impl PipelineInner {
     pub(crate) fn variant(
         &self,
         srgb: u128,
-        words: u32,
+        words: u64,
         chroma: Chroma,
     ) -> Option<Result<Arc<Compiled>, Error>> {
         let core = self.core();
         let (descriptor, key) = self.source.as_ref()?;
         let key = KernelKey {
             srgb: [srgb, 0],
-            words: u64::from(words),
+            words,
             chroma,
             ..key.clone()
         };

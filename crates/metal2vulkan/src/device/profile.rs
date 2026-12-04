@@ -210,6 +210,55 @@ impl DeviceProfile {
         })
     }
 
+    /// Whether a kernel compiled for the profile reaches each constant-space buffer argument that
+    /// it would reach through a storage buffer of set 0 ([`binds_kernel_buffers`](Self::binds_kernel_buffers))
+    /// through a uniform buffer of set 0 instead, at binding [`KERNEL_BUFFER_BINDINGS`] past the
+    /// storage one, its pipeline made with robust buffer access 2 for uniform buffers too. The
+    /// device's answer to one query: the bound form, the limits set 0's [`KERNEL_BUFFER_BINDINGS`]
+    /// uniform buffers reach beside its storage buffers (`maxPerStageDescriptorUniformBuffers`,
+    /// `maxPerStageDescriptorUpdateAfterBindUniformBuffers`, `maxDescriptorSetUniformBuffers`,
+    /// `maxDescriptorSetUpdateAfterBindUniformBuffers`, and `maxPerStageResources` holding both
+    /// kinds), and `minUniformBufferOffsetAlignment` and `robustUniformBufferAccessSizeAlignment`
+    /// each at most [`CONSTANT_COPY_ALIGNMENT`], where a runtime places each `setBytes` copy with
+    /// its tail zeroed to the latter.
+    pub fn binds_constant_buffers(&self) -> bool {
+        let l = &self.fields.limits;
+        let uniforms = [
+            l.max_per_stage_descriptor_uniform_buffers,
+            l.max_per_stage_descriptor_update_after_bind_uniform_buffers,
+            l.max_descriptor_set_uniform_buffers,
+            l.max_descriptor_set_update_after_bind_uniform_buffers,
+        ];
+        let granule = l.robust_uniform_buffer_access_size_alignment;
+        self.binds_kernel_buffers()
+            && uniforms
+                .iter()
+                .all(|&limit| limit >= KERNEL_BUFFER_BINDINGS)
+            && l.max_per_stage_resources >= 2 * KERNEL_BUFFER_BINDINGS
+            && (1..=CONSTANT_COPY_ALIGNMENT).contains(&granule)
+            && l.min_uniform_buffer_offset_alignment <= CONSTANT_COPY_ALIGNMENT
+    }
+
+    /// The alignment at which a binder starts a constant-space argument's uniform descriptor
+    /// range ([`binds_constant_buffers`](Self::binds_constant_buffers)):
+    /// `max(minUniformBufferOffsetAlignment, robustUniformBufferAccessSizeAlignment, 16)`.
+    pub fn uniform_base_alignment(&self) -> u64 {
+        let l = &self.fields.limits;
+        crate::memory::views::base_alignment(
+            (l.min_uniform_buffer_offset_alignment)
+                .max(l.robust_uniform_buffer_access_size_alignment),
+        )
+    }
+
+    /// The words a constant-space argument's uniform view declares: the device's
+    /// `maxUniformBufferRange` in words, at most a range of [`IDENTITY_BUFFER_BYTES`] and the
+    /// bytes a descriptor starts before it.
+    pub fn uniform_view_words(&self) -> u32 {
+        let most = IDENTITY_BUFFER_BYTES + CONSTANT_COPY_ALIGNMENT;
+        let range = u64::from(self.fields.limits.max_uniform_buffer_range).min(most);
+        u32::try_from(range / 4).unwrap_or(u32::MAX)
+    }
+
     /// The alignment at which a binder starts a buffer argument's descriptor range in the
     /// `VkBuffer` it binds: `max(minStorageBufferOffsetAlignment, 16)`. With that buffer's first
     /// byte at a multiple of 16 in the Metal address space, a descriptor byte is congruent to its
@@ -424,6 +473,11 @@ fn fingerprint_of(fields: &ProfileFields) -> Hash256 {
 /// bindings a consumer's set-0 layout holds for every kernel, and the
 /// `maxPerStageDescriptorStorageBuffers` that form asks.
 pub const KERNEL_BUFFER_BINDINGS: u32 = 31;
+
+/// The alignment of a `setBytes` copy's place where a device binds constant-space arguments as
+/// uniform buffers ([`DeviceProfile::binds_constant_buffers`]): its tail, zeroed to the device's
+/// `robustUniformBufferAccessSizeAlignment`, ends before the next copy's place.
+pub const CONSTANT_COPY_ALIGNMENT: u64 = 64;
 
 /// The longest buffer the identity domains reach: 2^31 bytes, the runtime's `MAX_BUFFER_LENGTH`,
 /// whose accesses add 32-bit offsets read as signed to its address (`docs/API.md` section 1).
@@ -855,6 +909,14 @@ pub struct Limits {
     /// `maxDescriptorSetUpdateAfterBindStorageBuffers` (Vulkan 1.2): the storage buffers a
     /// pipeline layout's sets hold, counting those made with and without update-after-bind.
     pub max_descriptor_set_update_after_bind_storage_buffers: u32,
+    /// `robustUniformBufferAccessSizeAlignment` (`VkPhysicalDeviceRobustness2PropertiesEXT`, 1 to
+    /// 256): under robust buffer access 2 a uniform buffer's range is checked rounded up to it.
+    /// 0 where `VK_EXT_robustness2` is not exposed.
+    pub robust_uniform_buffer_access_size_alignment: u64,
+    /// `maxPerStageDescriptorUpdateAfterBindUniformBuffers` (Vulkan 1.2).
+    pub max_per_stage_descriptor_update_after_bind_uniform_buffers: u32,
+    /// `maxDescriptorSetUpdateAfterBindUniformBuffers` (Vulkan 1.2).
+    pub max_descriptor_set_update_after_bind_uniform_buffers: u32,
 }
 
 /// The limits of `VK_EXT_mesh_shader` (`VkPhysicalDeviceMeshShaderPropertiesEXT`) the task and mesh

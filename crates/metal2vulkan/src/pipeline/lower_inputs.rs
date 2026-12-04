@@ -753,6 +753,13 @@ pub struct LoweringInputs {
     /// held to its alignment, is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub word_bound_buffers: BTreeSet<SlotRef>,
+    /// Constant-space buffer slots of a kernel that a device binding them as uniform buffers
+    /// (`DeviceProfile::binds_constant_buffers`) reaches through storage buffers instead, as every
+    /// other bound slot: the dispatch binds there a buffer whose descriptor no uniform range holds
+    /// (its range past `maxUniformBufferRange`, or a dma-buf import whose length is not a multiple
+    /// of `CONSTANT_COPY_ALIGNMENT`). A slot that is no such uniform slot is ignored.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub storage_constant_buffers: BTreeSet<SlotRef>,
     /// Colour attachments a fragment function reads (`[[color(n)]]`) under the identity domains
     /// through an element holding a 2D array view whose first layer is the slice the pass renders
     /// (`PushField::FetchedColor`), as a 2D array texture's (a multisampled one in a multisampled

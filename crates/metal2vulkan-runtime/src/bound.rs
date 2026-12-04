@@ -70,18 +70,23 @@ pub(crate) const FREE_POOLS: usize = 16;
 /// The most sets a command buffer takes at once.
 pub(crate) const RUN_SETS: u32 = 32;
 
-/// One binding's descriptor: the `VkBuffer`, the offset of the descriptor's first byte in it and
-/// its range; a null descriptor is the null handle, 0 and `VK_WHOLE_SIZE`.
-pub(crate) type Descriptor = (vk::Buffer, u64, u64);
+/// One binding's descriptor: the `VkBuffer`, the offset of the descriptor's first byte in it, its
+/// range, and whether it is a uniform buffer, at binding [`KERNEL_BUFFER_BINDINGS`] past its
+/// place, rather than a storage buffer at its place (`DeviceProfile::binds_constant_buffers`); a
+/// null descriptor is the null handle, 0 and `VK_WHOLE_SIZE`.
+pub(crate) type Descriptor = (vk::Buffer, u64, u64, bool);
 
-/// The null descriptor of a binding nothing is bound to.
-pub(crate) const NULL: Descriptor = (vk::Buffer::null(), 0, vk::WHOLE_SIZE);
+/// The null descriptor of a binding nothing is bound to, a uniform buffer's where `uniform`.
+pub(crate) const fn null(uniform: bool) -> Descriptor {
+    (vk::Buffer::null(), 0, vk::WHOLE_SIZE, uniform)
+}
 
 /// What a device's set pools hold.
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
-    /// Set 0: a kernel's storage buffers ([`KERNEL_BUFFER_BINDINGS`]), counted in
-    /// [`Gauge::BufferSetPools`].
+    /// Set 0: a kernel's storage buffers ([`KERNEL_BUFFER_BINDINGS`]), and as many uniform
+    /// buffers where the device binds constant buffers (`DeviceProfile::binds_constant_buffers`),
+    /// counted in [`Gauge::BufferSetPools`].
     Buffers,
     /// Set 3: a pass's input attachments ([`IN_PLACE_COLORS`]), counted in
     /// [`Gauge::InputSetPools`].
@@ -89,16 +94,22 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    /// Each set's descriptors, their type and count, and its layout on `core`.
-    fn of(self, core: &Core) -> (vk::DescriptorType, u32, vk::DescriptorSetLayout) {
+    /// Each set's descriptors, their types and the count of each, and its layout on `core`.
+    fn of(self, core: &Core) -> (&'static [vk::DescriptorType], u32, vk::DescriptorSetLayout) {
         match self {
             Kind::Buffers => (
-                vk::DescriptorType::STORAGE_BUFFER,
+                match core.translator.profile().binds_constant_buffers() {
+                    true => &[
+                        vk::DescriptorType::STORAGE_BUFFER,
+                        vk::DescriptorType::UNIFORM_BUFFER,
+                    ],
+                    false => &[vk::DescriptorType::STORAGE_BUFFER],
+                },
                 KERNEL_BUFFER_BINDINGS,
                 core.arrays.buffer_layout(),
             ),
             Kind::Inputs => (
-                vk::DescriptorType::INPUT_ATTACHMENT,
+                &[vk::DescriptorType::INPUT_ATTACHMENT],
                 IN_PLACE_COLORS,
                 (core.arrays.inputs_layout()).expect("a device that takes input sets has set 3"),
             ),
@@ -249,14 +260,17 @@ impl SetPools {
 ///
 /// Err: [`Error::Vulkan`] where the device makes none.
 fn make(core: &Core, kind: Kind) -> Result<Pool, Error> {
-    let (ty, count, layout) = kind.of(core);
-    let sizes = [vk::DescriptorPoolSize {
-        ty,
-        descriptor_count: POOL_SETS * count,
-    }];
+    let (types, count, layout) = kind.of(core);
+    let mut sizes = [vk::DescriptorPoolSize::default(); 2];
+    for (size, &ty) in sizes.iter_mut().zip(types) {
+        *size = vk::DescriptorPoolSize {
+            ty,
+            descriptor_count: POOL_SETS * count,
+        };
+    }
     let info = vk::DescriptorPoolCreateInfo::default()
         .max_sets(POOL_SETS)
-        .pool_sizes(&sizes);
+        .pool_sizes(&sizes[..types.len()]);
     // SAFETY: the info is complete.
     let pool = unsafe { core.device.create_descriptor_pool(&info, None) }
         .map_err(Error::vulkan("vkCreateDescriptorPool"))?;
@@ -369,22 +383,41 @@ impl Held {
                 let set = sets.take(core, &core.buffer_sets)?;
                 let mut infos =
                     [vk::DescriptorBufferInfo::default(); KERNEL_BUFFER_BINDINGS as usize];
-                for (info, &(buffer, offset, range)) in infos.iter_mut().zip(descriptors) {
+                for (info, &(buffer, offset, range, _)) in infos.iter_mut().zip(descriptors) {
                     *info = vk::DescriptorBufferInfo::default()
                         .buffer(buffer)
                         .offset(offset)
                         .range(range);
                 }
-                // Its bindings are alike, so one write holds consecutive bindings from 0; a
-                // kernel has at most one binding a slot.
-                let write = vk::WriteDescriptorSet::default()
-                    .dst_set(set)
-                    .dst_binding(0)
-                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
-                    .buffer_info(&infos[..descriptors.len()]);
+                // One write for each run of places of one kind: a storage run at its places, a
+                // uniform run at theirs past the storage bindings; a kernel has at most one
+                // binding a slot.
+                let mut writes =
+                    [vk::WriteDescriptorSet::default(); KERNEL_BUFFER_BINDINGS as usize];
+                let (mut count, mut at) = (0, 0);
+                while at < descriptors.len() {
+                    let uniform = descriptors[at].3;
+                    let run = (descriptors[at..].iter())
+                        .take_while(|descriptor| descriptor.3 == uniform)
+                        .count();
+                    let (binding, ty) = match uniform {
+                        true => (
+                            at as u32 + KERNEL_BUFFER_BINDINGS,
+                            vk::DescriptorType::UNIFORM_BUFFER,
+                        ),
+                        false => (at as u32, vk::DescriptorType::STORAGE_BUFFER),
+                    };
+                    writes[count] = vk::WriteDescriptorSet::default()
+                        .dst_set(set)
+                        .dst_binding(binding)
+                        .descriptor_type(ty)
+                        .buffer_info(&infos[at..at + run]);
+                    count += 1;
+                    at += run;
+                }
                 // SAFETY: the set is the command buffer's, which no pending work names: its pool
                 // came back from a retired command buffer or is new.
-                unsafe { core.device.update_descriptor_sets(&[write], &[]) };
+                unsafe { core.device.update_descriptor_sets(&writes[..count], &[]) };
                 self.set = Some(set);
                 self.descriptors.clear();
                 self.descriptors.extend_from_slice(descriptors);
