@@ -131,7 +131,6 @@ fn request() -> SpecRequest {
     SpecRequest {
         call_stack_depth: 1,
         open_cl_mode: false,
-        open_cl_lines: BTreeSet::new(),
         entry: "k".into(),
         constants: BTreeMap::new(),
     }

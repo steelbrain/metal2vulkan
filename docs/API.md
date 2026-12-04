@@ -878,12 +878,9 @@ through buffer arguments it reads at any index.
     image, `get_image_width` and `get_image_array_size` is the 2D texture's at row 0 (a sampled
     coordinate at the row's centre), as both Macs answer. A real 1D texture bound for an
     `image1d_t`, or a 1D array texture for an `image1d_array_t`, which Apple's OpenCL never binds,
-    takes the kernel's variant that declares that slot as the 1D texture
-    (`VariantKey::open_cl_lines`): each read, sample and size
-    query answers the 1D texture's values, of the layer an array access names, as a Radeon Pro
-    5300M (macOS 26.7.1) answers (an Intel UHD Graphics 630 reads layer 0 of the array, an M3 Max
-    texel 0 at every coordinate). Under the identity domains no variant is made: the kernel reads
-    each 1D image as the 2D texture, and a consumer refuses a 1D
+    is read differently by each Mac (a Radeon Pro 5300M, macOS 26.7.1, answers the 1D texture's
+    values, an Intel UHD Graphics 630 layer 0 of the array, an M3 Max texel 0 at every
+    coordinate): the kernel reads each 1D image as the 2D texture, and a consumer refuses a 1D
     texture bound for it (the runtime's `Gap::OpenClLineTexture`), since no reading of one is
     documented Metal. Apple's OpenCL binds an image of most
     channel orders as a swizzled view (on an M3 Max, macOS 27.0.1, with `CL_UNORM_INT8`: `CL_R`,

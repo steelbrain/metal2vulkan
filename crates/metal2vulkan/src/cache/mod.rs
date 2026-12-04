@@ -278,13 +278,6 @@ pub struct VariantKey {
     /// a list's base vertex cannot carry (`RuntimeFact::PrivateList`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub private_list: bool,
-    /// The texture slots of a kernel of OpenCL mode, each a 1D image it reads as the 2D texture of
-    /// height 1 Apple's OpenCL binds, that the shape binds a 1D or 1D array texture at
-    /// (`LoweringInputs::open_cl_lines`): the variant's kernel declares each as that 1D texture and
-    /// reads it. `metal2vulkan-runtime` asks for none: it refuses such a binding
-    /// (`Gap::OpenClLineTexture`).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub open_cl_lines: BTreeSet<SlotRef>,
     /// The render pipeline draws a rasterization-rate-mapped pass's regions several at a time,
     /// each one draw of a multi-draw whose index selects its viewport and scissor: its vertex
     /// function stores `ViewportIndex` as `DrawIndex`
@@ -328,7 +321,6 @@ impl VariantKey {
             && self.primitive_id_indices.is_none()
             && !self.quad_primitive_ids
             && !self.private_list
-            && self.open_cl_lines.is_empty()
             && !self.region_viewports
             && !self.depth_range_fold
     }
@@ -384,12 +376,6 @@ impl VariantKey {
             self.region_viewports && stage == crate::pipeline::sym::Stage::Vertex;
         out.depth_range_fold =
             self.depth_range_fold && stage == crate::pipeline::sym::Stage::Vertex;
-        out.open_cl_lines = self
-            .open_cl_lines
-            .iter()
-            .filter(|s| s.stage == stage)
-            .copied()
-            .collect();
         out.extended_range = self
             .extended_range
             .iter()

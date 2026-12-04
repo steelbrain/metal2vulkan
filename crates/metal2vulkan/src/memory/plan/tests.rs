@@ -740,7 +740,6 @@ fn pooled_cells(stem: &str) -> Option<Entry> {
     let req = crate::air::SpecRequest {
         call_stack_depth: 1,
         open_cl_mode: false,
-        open_cl_lines: Default::default(),
         entry: stem.to_owned(),
         constants: Default::default(),
     };
@@ -1612,7 +1611,6 @@ fn every_public_fixture_analyzes_without_an_internal_error() {
             let req = crate::air::SpecRequest {
                 call_stack_depth: 1,
                 open_cl_mode: false,
-                open_cl_lines: Default::default(),
                 entry: name.clone(),
                 constants: Default::default(),
             };
@@ -1659,7 +1657,6 @@ fn hand_checked_fixtures() {
         let req = crate::air::SpecRequest {
             call_stack_depth: 1,
             open_cl_mode: false,
-            open_cl_lines: Default::default(),
             entry: stem.to_owned(),
             constants: Default::default(),
         };

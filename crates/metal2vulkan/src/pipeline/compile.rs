@@ -60,7 +60,7 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::{SlotInterface, StageInterface};
-use crate::pipeline::sym::{SlotClass, SlotRef, Stage, VaryingKey};
+use crate::pipeline::sym::{SlotClass, VaryingKey};
 use crate::reflection;
 use crate::spirv::ir::TypedModule;
 
@@ -229,19 +229,6 @@ impl<'a> InputsFrom<'a> {
         match self {
             InputsFrom::Given(i) => i.open_cl_mode,
             InputsFrom::Vertex(..) | InputsFrom::Fragment(..) => false,
-        }
-    }
-
-    /// The kernel's texture slots of OpenCL mode's 1D images bound to a 1D texture
-    /// (`LoweringInputs::open_cl_lines`): the given inputs'; a render pipeline's stage has none.
-    fn open_cl_lines(&self) -> &'a BTreeSet<SlotRef> {
-        static NONE: BTreeSet<SlotRef> = BTreeSet::new();
-        match self {
-            InputsFrom::Given(i) => {
-                let given: &'a LowerInputs = i;
-                &given.open_cl_lines
-            }
-            InputsFrom::Vertex(..) | InputsFrom::Fragment(..) => &NONE,
         }
     }
 }
@@ -589,7 +576,7 @@ pub fn stage_inputs(
     m: &mut Meter,
 ) -> Result<StageInputs, Error> {
     guarded(|| {
-        let open_cl = (inputs.open_cl_mode(), inputs.open_cl_lines());
+        let open_cl = inputs.open_cl_mode();
         let specialized = entries.specialized(fd, inputs.call_stack_depth(), open_cl, m)?;
         color_inputs_attached(&specialized.spec, inputs)?;
         let spec = &specialized.spec;
@@ -1005,8 +992,6 @@ struct StageEntry {
     depth: u32,
     /// Specialized as the kernel of a compute pipeline of OpenCL mode.
     open_cl_mode: bool,
-    /// With it, the slots of its 1D images bound to a 1D texture (`LoweringInputs::open_cl_lines`).
-    open_cl_lines: BTreeSet<SlotRef>,
     /// What specializing it charged, which every ask that finds it is charged; the byte bound
     /// counts the bytes it holds.
     spent: Spent,
@@ -1149,9 +1134,8 @@ impl StageEntries {
     }
 
     /// The entry of stage `fd`, its calls nesting `depth` deep through visible functions (0 is
-    /// taken as 1, Metal's default), as the kernel of a pipeline of OpenCL mode where `open_cl`
-    /// says so, its 1D images bound to a 1D texture at the slots it names, specialized as a
-    /// compile specializes it before lowering
+    /// taken as 1, Metal's default), as the kernel of a pipeline of OpenCL mode where
+    /// `open_cl_mode` says so, specialized as a compile specializes it before lowering
     /// (its constants bound, its linked functions resolved, its calls inlined, SCCP run), with
     /// what a compile takes beside it (The AIR hash, the entry name, what its code read before, so
     /// a compile of the stage reads it too, [`specialize_one`]): the one made before, charged to
@@ -1161,15 +1145,14 @@ impl StageEntries {
         &self,
         fd: &FunctionDescriptor,
         depth: u32,
-        (open_cl_mode, open_cl_lines): (bool, &BTreeSet<SlotRef>),
+        open_cl_mode: bool,
         m: &mut Meter,
     ) -> Result<Arc<Specialized>, Error> {
         let depth = depth.max(1);
         // The library's table states it without decoding (`Function::info`).
         let air_hash = fd.function.info().air_hash;
         let lock = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
-        let open_cl = (open_cl_mode, open_cl_lines);
-        let found = lock().take(&air_hash, fd, depth, open_cl);
+        let found = lock().take(&air_hash, fd, depth, open_cl_mode);
         if let Some((specialized, spent)) = found {
             m.spend(spent)?;
             return Ok(specialized);
@@ -1177,7 +1160,6 @@ impl StageEntries {
         let mut inputs = LowerInputs::new();
         inputs.max_call_stack_depth = call_stack_input(depth);
         inputs.open_cl_mode = open_cl_mode;
-        inputs.open_cl_lines = open_cl_lines.clone();
         let (specialized, spent) = m.measured(|m| {
             with_request_shared(
                 &fd.function,
@@ -1192,7 +1174,7 @@ impl StageEntries {
         let mut kept = lock();
         // Another caller may have specialized the same stage meanwhile: its entry is this one, so
         // the two share one.
-        if let Some((theirs, _)) = kept.take(&air_hash, fd, depth, open_cl) {
+        if let Some((theirs, _)) = kept.take(&air_hash, fd, depth, open_cl_mode) {
             return Ok(theirs);
         }
         kept.made += 1;
@@ -1202,7 +1184,6 @@ impl StageEntries {
             function: fd.clone(),
             depth,
             open_cl_mode,
-            open_cl_lines: inputs.open_cl_lines,
             spent,
             specialized: Arc::clone(&specialized),
             ordered: None,
@@ -1221,7 +1202,7 @@ impl StageEntries {
         &self,
         fd: &FunctionDescriptor,
         depth: u32,
-        open_cl: (bool, &BTreeSet<SlotRef>),
+        open_cl: bool,
         m: &mut Meter,
     ) -> Result<Arc<Specialized>, Error> {
         let depth = depth.max(1);
@@ -1268,7 +1249,7 @@ impl Kept {
         air_hash: &Hash256,
         fd: &FunctionDescriptor,
         depth: u32,
-        open_cl: (bool, &BTreeSet<SlotRef>),
+        open_cl: bool,
     ) -> Option<(Arc<Specialized>, Spent)> {
         let entry = self.used(air_hash, fd, depth, open_cl)?;
         let found = (Arc::clone(&entry.specialized), entry.spent);
@@ -1284,12 +1265,11 @@ impl Kept {
         air_hash: &Hash256,
         fd: &FunctionDescriptor,
         depth: u32,
-        (open_cl_mode, open_cl_lines): (bool, &BTreeSet<SlotRef>),
+        open_cl_mode: bool,
     ) -> Option<&mut StageEntry> {
         let at = self.entries.iter().position(|e| {
             e.depth == depth
                 && e.open_cl_mode == open_cl_mode
-                && e.open_cl_lines == *open_cl_lines
                 && e.air_hash == *air_hash
                 && e.function == *fd
         })?;
@@ -1306,7 +1286,7 @@ impl Kept {
         air_hash: &Hash256,
         fd: &FunctionDescriptor,
         depth: u32,
-        open_cl: (bool, &BTreeSet<SlotRef>),
+        open_cl: bool,
     ) -> Option<(Arc<Specialized>, Spent, Spent)> {
         let entry = self.used(air_hash, fd, depth, open_cl)?;
         let order = entry.ordered.as_ref()?;
@@ -1324,7 +1304,7 @@ impl Kept {
         air_hash: &Hash256,
         fd: &FunctionDescriptor,
         depth: u32,
-        open_cl: (bool, &BTreeSet<SlotRef>),
+        open_cl: bool,
         (spent, ordered): (Spent, Arc<Specialized>),
     ) {
         let Some(entry) = self.used(air_hash, fd, depth, open_cl) else {
@@ -2169,7 +2149,6 @@ pub(crate) fn spec_request(
         constants: constant_values(&decoded.abi, consts)?,
         call_stack_depth: 1,
         open_cl_mode: false,
-        open_cl_lines: BTreeSet::new(),
     })
 }
 
@@ -2271,7 +2250,7 @@ pub(crate) fn kernel_inputs_read(
             return Ok(inputs.clone());
         };
         let depth = inputs.max_call_stack_depth.unwrap_or(1);
-        let open_cl = (inputs.open_cl_mode, &inputs.open_cl_lines);
+        let open_cl = inputs.open_cl_mode;
         let specialized = entries.specialized(fd, depth, open_cl, m)?;
         let read = stage_in_attributes(&specialized.spec);
         let mut out = inputs.clone();
@@ -2509,9 +2488,6 @@ fn given_inputs(spec: &air::Entry, i: &LowerInputs) -> LowerInputs {
     let mut out = i.clone();
     out.folded_groups = i.folded_groups || matches!(spec.ep.stage, AbiStage::Object { .. });
     out.open_cl_mode = i.open_cl_mode && matches!(spec.ep.stage, AbiStage::Kernel { .. });
-    if !out.open_cl_mode {
-        out.open_cl_lines = BTreeSet::new();
-    }
     out.object_payload = i.object_payload.filter(|&bytes| {
         matches!(
             spec.ep.stage,
@@ -2658,7 +2634,7 @@ fn specialize_unweighed(r: &Request<'_>, m: &mut Meter) -> Result<Specialized, E
     // The creation's entry of this stage: the same request's, made by a check or key of the
     // creation, else made there now.
     if let Shared::Entry(entries, fd) = r.shared {
-        let open_cl = (r.inputs.open_cl_mode(), r.inputs.open_cl_lines());
+        let open_cl = r.inputs.open_cl_mode();
         let kept = entries.specialized(fd, r.inputs.call_stack_depth(), open_cl, m)?;
         return Ok(Specialized::clone(&kept));
     }
@@ -2671,11 +2647,6 @@ fn specialize_unweighed(r: &Request<'_>, m: &mut Meter) -> Result<Specialized, E
     // pipeline's OpenCL mode.
     req.call_stack_depth = r.inputs.call_stack_depth();
     req.open_cl_mode = r.inputs.open_cl_mode();
-    // And a kernel's 1D images bound to a 1D texture, by texture index, which stay 1D.
-    req.open_cl_lines = (r.inputs.open_cl_lines().iter())
-        .filter(|s| s.stage == Stage::Kernel && s.class == SlotClass::Texture)
-        .map(|s| s.index)
-        .collect();
     // Only a module that declares function constants needs them; specialization selects the
     // entry the same way.
     let before = if reflection::specialization_decides_reads(&decoded.abi) {
@@ -2716,7 +2687,7 @@ fn decoded_module(r: &Request<'_>, m: &mut Meter) -> Result<air::Decoded, Error>
 /// read one ordered entry.
 fn ordered_entry(r: &Request<'_>, m: &mut Meter) -> Result<Specialized, Error> {
     if let Shared::Entry(entries, fd) = r.shared {
-        let open_cl = (r.inputs.open_cl_mode(), r.inputs.open_cl_lines());
+        let open_cl = r.inputs.open_cl_mode();
         let depth = r.inputs.call_stack_depth();
         let kept = entries.ordered(fd, depth, open_cl, m)?;
         return Ok(Specialized::clone(&kept));

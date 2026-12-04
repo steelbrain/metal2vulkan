@@ -4,6 +4,8 @@
 //! the same kernel specializes as Metal AIR, its OpenCL-only reads left for lowering to refuse.
 //! The modules are LLVM text written here, assembled with `llvm-as`; a run without it skips.
 
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::abi::Builtin;
 use crate::intrinsics::WorkItem;
@@ -332,12 +334,6 @@ attributes #3 = { nounwind willreturn }\n\
 
 /// [`IMAGES`] specialized, in OpenCL mode where `open_cl_mode`; `None` without `llvm-as`.
 fn images(test: &str, open_cl_mode: bool) -> Option<Entry> {
-    images_bound(test, open_cl_mode, BTreeSet::new())
-}
-
-/// [`IMAGES`] specialized, in OpenCL mode where `open_cl_mode`, a 1D texture bound for each 1D
-/// image at a texture index of `lines`; `None` without `llvm-as`.
-fn images_bound(test: &str, open_cl_mode: bool, lines: BTreeSet<u32>) -> Option<Entry> {
     let bitcode = match metal2vulkan_devtools::llvm_assemble_text(&format!("{HEAD}{IMAGES}")) {
         Ok(b) => b,
         Err(e) => {
@@ -349,7 +345,6 @@ fn images_bound(test: &str, open_cl_mode: bool, lines: BTreeSet<u32>) -> Option<
     let req = SpecRequest {
         entry: "img".into(),
         open_cl_mode,
-        open_cl_lines: lines,
         ..SpecRequest::default()
     };
     Some(specialize(d.module, &d.abi, &req, &mut meter()).expect("specialized"))
@@ -513,52 +508,15 @@ fn opencl_1d_images_are_read_written_and_queried_as_2d_textures() {
     );
 }
 
-/// A 1D image a 1D texture is bound for (`SpecRequest::open_cl_lines`), which Apple's OpenCL never
-/// binds, keeps its type and its 1D operations, which read that texture; every other 1D image is
-/// the 2D texture's still. The entry names its 1D images in OpenCL mode alone, whatever is bound.
+/// In OpenCL mode each 1D image takes the type of the 2D texture Apple's OpenCL binds for it
+/// (`texture1d` as `texture2d`, `texture1d_array` as `texture2d_array`), and the entry names its
+/// 1D images (`Entry::open_cl_1d_images`); without the mode it names none.
 #[test]
-fn opencl_1d_images_bound_to_1d_textures_keep_their_1d_operations() {
-    use crate::intrinsics::{ImageDim, Query};
-    let test = "opencl_1d_images_bound_to_1d_textures_keep_their_1d_operations";
-    let (Some(plain), Some(cl), Some(lines)) = (
-        images(test, false),
-        images(test, true),
-        images_bound(test, true, BTreeSet::from([1, 2])),
-    ) else {
+fn opencl_1d_images_take_their_2d_textures_types() {
+    let test = "opencl_1d_images_take_their_2d_textures_types";
+    let (Some(plain), Some(cl)) = (images(test, false), images(test, true)) else {
         return;
     };
-    let ops = |e: &Entry| {
-        let mut v: Vec<_> = texture_ops(e)
-            .into_iter()
-            .filter(|(op, ..)| {
-                !matches!(
-                    op,
-                    TexOp::Query(Query::ChannelOrder | Query::ChannelDataType)
-                )
-            })
-            .collect();
-        v.sort();
-        v
-    };
-    let width = TexOp::Query(Query::Width);
-    let layers = TexOp::Query(Query::ArraySize);
-    let sample = |e: &Entry| {
-        texture_ops(e)
-            .into_iter()
-            .find(|(op, ..)| matches!(op, TexOp::Sample { .. }))
-            .expect("a sample")
-            .0
-    };
-    // `b` (texture 1) and `c` (texture 2) stay 1D; `d` (texture 3) writes its 2D texture.
-    let mut want = vec![
-        (layers, ImageDim::D1, true),
-        (TexOp::Read, ImageDim::D1, false),
-        (sample(&lines), ImageDim::D1, true),
-        (width, ImageDim::D1, false),
-        (TexOp::Write, ImageDim::D2, false),
-    ];
-    want.sort();
-    assert_eq!(ops(&lines), want, "{}", print(&lines.module));
     let names = |e: &Entry| -> Vec<(u32, String)> {
         e.ep.params
             .iter()
@@ -572,15 +530,6 @@ fn opencl_1d_images_bound_to_1d_textures_keep_their_1d_operations() {
             .collect()
     };
     assert_eq!(
-        names(&lines),
-        [
-            (0, "texture2d<unknown, read>".to_owned()),
-            (1, "texture1d<unknown, read>".to_owned()),
-            (2, "texture1d_array<unknown, read>".to_owned()),
-            (3, "texture2d<unknown, write>".to_owned()),
-        ]
-    );
-    assert_eq!(
         names(&cl),
         [
             (0, "texture2d<unknown, read>".to_owned()),
@@ -590,7 +539,6 @@ fn opencl_1d_images_bound_to_1d_textures_keep_their_1d_operations() {
         ]
     );
     assert_eq!(cl.open_cl_1d_images, BTreeSet::from([1, 2, 3]));
-    assert_eq!(lines.open_cl_1d_images, BTreeSet::from([1, 2, 3]));
     assert!(plain.open_cl_1d_images.is_empty());
 }
 
