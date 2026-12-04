@@ -2395,8 +2395,9 @@ once, as it is made, with no lock, and never rewritten for layouts.
   rounds) on an Iris Xe (Mesa 26.2.6), 0.0%, 0.0% and +3.0% (medians of 3 rounds; `texture_read`'s
   own rounds without the branch spread 3.2%) on an RTX 3090 (NVIDIA 620.70.06), and -0.2%, 0.0%
   and -0.4% (3 rounds) on an RX 7900 XTX (Mesa 26.2.6). These were measured on earlier forms of
-  the branch; its later changes (on the RTX 3090 and the RX 7900 XTX the map's operations kept
-  uncontracted, on all three a gather's nearest code) add work inside the branch alone.
+  the branch: the RTX 3090's and the RX 7900 XTX's before the map's operations were kept
+  uncontracted (`NoContraction`, on every device), and all three before a gather took its nearest
+  code. Both changes add work inside the branch alone.
 - A sample of a `BGR10_XR` or `BGRA10_XR` texture past its edge through a sampler's
   `ClampToBorderColor` or `ClampToZero` reads the device's border colour as a code (opaque white
   as `1.2529`, `BGRA10_XR`'s `1.2549`; black as `-0.7529`) where Metal reads 0 or 1, and a linear
