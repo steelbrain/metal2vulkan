@@ -18,16 +18,23 @@
 //! buffer holding 0xee. Each row runs where the device makes a texture of its sample count, and
 //! each prints what the kernel read before the device's reads are checked.
 //!
-//! - [`every_device_copies_bytes_into_and_out_of_each_sample_of_a_depth_or_stencil_texture`]: an
+//! - The rows of
+//!   [`every_device_copies_bytes_into_and_out_of_each_sample_of_a_depth_or_stencil_texture`]: an
 //!   8 x 8 texture whole at 4 and at 2 samples, of each format; a 4 x 3 `Stencil8` region at
 //!   (2, 1) of one at 4; and a 128 x 128 `Depth16Unorm` texture at 4 samples whole, whose 65,536
 //!   units are every code once (`(i * 7919 + 13) mod 65536`, 7919 odd): each code goes in and back
 //!   out bit for bit (`Texture::SAMPLE_DEPTH_COPY_NOTE`).
-//! - [`every_device_reads_the_clear_of_a_multisample_16_bit_depth_alone_and_outside_a_region_copied_in`]:
-//!   an 8 x 8 `Depth16Unorm` texture at 4 samples cleared and read with no copy, then a 4 x 3 region
-//!   at (2, 1) of one copied in, whose samples outside the region keep the clear's code. Apart, as
-//!   KosmicKrisp on an Apple M3 Max fails the region's row (the runtime README's known gaps of blit
-//!   encoders), and the row read with no copy tells whether the clear alone leaves that value.
+//! - The rows of
+//!   [`every_device_reads_the_clear_of_a_multisample_16_bit_depth_alone_and_outside_a_region_copied_in`]:
+//!   an 8 x 8 `Depth16Unorm` texture at 4 samples cleared and read with no copy, which reads the
+//!   device's conversion of the clear alone, then a 4 x 3 region at (2, 1) of one copied in, whose
+//!   samples outside the region keep the clear's code.
+//!
+//! The clear's 0.25 is `0.25 * 65535 = 16383.75` in a 16-bit depth's codes, and Vulkan lets the
+//! device take either code nearest it ("Conversion From Floating-Point to Normalized Fixed-Point":
+//! it should round to nearest, to 16384; KosmicKrisp on an Apple M3 Max takes 16383). The
+//! conversion is the device's own, so a sample the copy leaves may hold either, each read exactly;
+//! Metal's own code for this clear is not recorded.
 //!
 //! Each row's two copies count 2 in `Metrics::sample_copies`, and a stencil row's copy in counts
 //! 8 in `Metrics::stencil_bit_draws` on a device without `VK_EXT_shader_stencil_export` (the
@@ -394,9 +401,14 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
     let words: Vec<u32> = (read(&words).as_chunks::<4>().0.iter())
         .map(|word| u32::from_le_bytes(*word))
         .collect();
-    let clear = match row.stencil() {
-        true => u32::from(CLEAR_STENCIL),
-        false => (CLEAR_DEPTH * 65535.0).round() as u32,
+    // The codes the clear may leave: a stencil's value, a 16-bit depth's either code nearest
+    // `0.25 * 65535` (the module docs).
+    let clears = match row.stencil() {
+        true => [u32::from(CLEAR_STENCIL); 2],
+        false => [
+            (CLEAR_DEPTH * 65535.0).floor() as u32,
+            (CLEAR_DEPTH * 65535.0).ceil() as u32,
+        ],
     };
     let n = row.samples;
     let mut wrong = Vec::new();
@@ -404,12 +416,20 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
         for x in 0..side {
             for s in 0..n {
                 let (rx, ry) = (x.wrapping_sub(row.origin[0]), y.wrapping_sub(row.origin[1]));
-                let want = match rx < row.size[0] && ry < row.size[1] {
-                    true => row.value(((ry * row.size[0] + rx) * n + s) as usize),
-                    false => clear,
-                };
                 let word = words[((y * side + x) * n + s) as usize];
-                if !holds(row.stencil(), word, want) {
+                let (held, want) = match rx < row.size[0] && ry < row.size[1] {
+                    true => {
+                        let want = row.value(((ry * row.size[0] + rx) * n + s) as usize);
+                        (holds(row.stencil(), word, want), want)
+                    }
+                    false => {
+                        let held = clears
+                            .iter()
+                            .any(|&clear| holds(row.stencil(), word, clear));
+                        (held, clears[1])
+                    }
+                };
+                if !held {
                     wrong.push((x, y, s, word, want));
                 }
             }
@@ -431,7 +451,7 @@ fn each_device_runs(test: &str, rows: &[Row]) {
     each_device(test, |name, _, device| {
         let _textures = (device.grant_indices(IndexClass::Texture, 4096, rows.len() as u32))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let mut reads = Vec::new();
+        let (mut reads, mut ran) = (Vec::new(), Vec::new());
         for (at, row) in rows.iter().enumerate() {
             if !device.supports_texture_sample_count(row.samples) {
                 println!(
@@ -445,9 +465,9 @@ fn each_device_runs(test: &str, rows: &[Row]) {
             let read = copy_row(name, &device, &library, row, 4096 + at as u32);
             read.print();
             reads.push(read);
+            ran.push(row.name());
         }
         reads.iter().for_each(Read::check);
-        let ran: Vec<&str> = reads.iter().map(|read| read.what.as_str()).collect();
         println!("{name}: each sample as Metal holds it: {}", ran.join("; "));
     });
 }
