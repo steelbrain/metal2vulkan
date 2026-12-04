@@ -23,7 +23,9 @@
 //!   not read them), and a `BGR10_XR` field's as the nearest code, `floor(w + 1/2)`, which a device
 //!   that widens a 10-bit code by replicating its bits to 16, `(c << 6 | c >> 4) / 65535` (NVIDIA's
 //!   gather on the RTX 3090), leaves up to 0.015 of a code low. The floor takes the nudge less
-//!   384, so it is the code less 384, `n` below, whole.
+//!   384, so it is the code less 384, `n` below, whole. That sum is not decorated: a device that
+//!   fuses the code space's product into it rounds once from the exact product, and the floor is
+//!   the code less 384 either way (`a_fused_texel_sum_floors_to_the_code`).
 //! - **Alpha.** `BGRA10_XR`'s alpha code is clamped to `[384, 894]`, values `[0, 1]`, as Metal
 //!   reads it: `n` is clamped to `[0, 510]`, which is the same, since `w - 384` is exact for `w` in
 //!   `[384, 894]` and rounds below 0 and above 510 outside it.
@@ -461,7 +463,9 @@ fn mapped(fb: &mut FunctionBuilder<'_>, k: &Decode, x: SValue) -> BResult<SValue
             fb.binary_no_contraction(BinOp::FSub, w, centre)?
         }
         Some(nudge) => {
-            // The nearest code of a 10-bit field; a 16-bit field's top 10 bits; less 384.
+            // The nearest code of a 10-bit field; a 16-bit field's top 10 bits; less 384. Not
+            // decorated: fused with the product `w` or not, the sum's floor is the code less 384
+            // (`a_fused_texel_sum_floors_to_the_code`).
             let w = fb.binary(BinOp::FAdd, w, nudge)?;
             fb.glsl(GlslOp::Floor, &[w])?
         }
@@ -481,6 +485,17 @@ mod tests {
     /// `f32` rounding of an `f64` (round to nearest even, as the cast does).
     fn f32_of(x: f64) -> f32 {
         x as f32
+    }
+
+    /// `v / 2^46` rounded once to the nearest `f32`, ties to even: an exact sum's rounding, as a
+    /// fused multiply-add's.
+    fn f32_of_scaled(v: i128) -> f32 {
+        let a = v.unsigned_abs();
+        let shift = (128 - a.leading_zeros()).saturating_sub(24);
+        let (q, rem, half) = (a >> shift, a & ((1 << shift) - 1), (1u128 << shift) >> 1);
+        let q = q + u128::from(rem > half || (shift > 0 && rem == half && q & 1 == 1));
+        let magnitude = q as f64 * 2f64.powi(shift as i32 - 46);
+        (if v < 0 { -magnitude } else { magnitude }) as f32
     }
 
     /// Metal's value of code `c`: `(c - 384) / 510` correctly rounded to `f32`. The quotient of two
@@ -600,6 +615,43 @@ mod tests {
                     c as f32 - 384.0,
                     "code {c}, low {low}"
                 );
+            }
+        }
+    }
+
+    /// A texel's sum `w + (nudge - 384)` is not decorated, so a device may fuse the code space's
+    /// product into it, `fma(u, m, nudge - 384)`, rounding once from the exact product. For every
+    /// code of both formats, with each of a `BGRA10_XR` field's 64 low-bit patterns and a
+    /// `BGR10_XR` code widened by replicating its bits, the floor of that sum, and of the unfused
+    /// one, is the code less 384: the exact sum's fraction stays near `1/128` to `0.992` for a
+    /// 16-bit field and `0.5 ± 0.016` for a 10-bit one, far past one rounding's error, below
+    /// `2^-14`.
+    #[test]
+    fn a_fused_texel_sum_floors_to_the_code() {
+        // In steps of `2^-46`: `u` is a multiple of `2^-40` (each nonzero `u` here is above
+        // `2^-17`), `m` of `2^-6` and the nudge less 384 of `2^-7`, so the sum is exact.
+        let scaled = |x: f32, bits: i32| {
+            let s = f64::from(x) * 2f64.powi(bits);
+            assert_eq!(s.fract(), 0.0, "{x}");
+            s as i128
+        };
+        for c in 0u32..1024 {
+            let mut fields = vec![
+                (true, f32_of(f64::from(c) / 1023.0)),
+                (true, f32_of(f64::from(c << 6 | c >> 4) / 65535.0)),
+            ];
+            fields.extend((0u32..64).map(|low| (false, f32_of(f64::from(c << 6 | low) / 65535.0))));
+            for (ten, u) in fields {
+                let m = if ten { 1023.0f32 } else { 65535.0 / 64.0 };
+                let nudge = texel_nudge(ten) - 384.0;
+                let fused = scaled(u, 40) * scaled(m, 6) + (scaled(nudge, 7) << 39);
+                let n = c as f32 - 384.0;
+                assert_eq!(
+                    f32_of_scaled(fused).floor(),
+                    n,
+                    "code {c}, u {u}, scale {m}"
+                );
+                assert_eq!((u * m + nudge).floor(), n, "code {c}, u {u}, scale {m}");
             }
         }
     }
