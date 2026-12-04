@@ -427,16 +427,20 @@ pub(super) fn environment(
 }
 
 /// The runtime's `error` as the executor's: the translator's refusal as the product's, a pixel
-/// format the runtime makes no image of on this device and a sample count it makes no texture of
-/// (`Limit::TextureSamples`, from the image format query) as the device's (`NotEnabled`), every
-/// other error a failure ([`execute_runtime`]).
+/// format the runtime makes no image of on this device, a sample count it makes no texture of
+/// (`Limit::TextureSamples`, from the image format query) and an object or mesh threadgroup within
+/// Metal's maximum and past the state's on this device (`Limit::MeshThreadgroupThreads`, from the
+/// stage's Vulkan work-group limits) as the device's (`NotEnabled`), every other error a failure
+/// ([`execute_runtime`]).
 pub(super) fn runtime_error(what: &str, error: rt::Error) -> ExecutorError {
     match error {
         rt::Error::Translation { error, .. } => product_refusal(&error),
         rt::Error::Unsupported(gap @ rt::Gap::TextureFormat { .. }) => {
             ExecutorError::NotSupported(NotSupported::NotEnabled(vec![format!("{what}: {gap}")]))
         }
-        rt::Error::Limit(limit @ rt::Limit::TextureSamples { .. }) => {
+        rt::Error::Limit(
+            limit @ (rt::Limit::TextureSamples { .. } | rt::Limit::MeshThreadgroupThreads { .. }),
+        ) => {
             ExecutorError::NotSupported(NotSupported::NotEnabled(vec![format!("{what}: {limit}")]))
         }
         rt::Error::Unsupported(gap) => ExecutorError::Failed(format!(
@@ -1123,9 +1127,10 @@ mod tests {
     use super::{rt, runtime_error};
     use crate::check::admission::{ExecutorError, NotSupported};
 
-    /// A pixel format the runtime makes no image of on the device is the device's refusal
-    /// (`NotEnabled`); another gap of the runtime fails
-    /// the row, as the case's structure classifies it as one the runtime runs.
+    /// A pixel format the runtime makes no image of on the device, and an object or mesh
+    /// threadgroup past the state's maximum on the device, are the device's refusal
+    /// (`NotEnabled`); another gap of the runtime fails the row, as the case's structure classifies
+    /// it as one the runtime runs.
     #[test]
     fn a_format_the_runtime_makes_no_image_of_is_the_devices_refusal() {
         let format = rt::Error::Unsupported(rt::Gap::TextureFormat {
@@ -1143,6 +1148,18 @@ mod tests {
         assert!(matches!(
             runtime_error("texture 0 level 0", bytes),
             ExecutorError::Failed(_)
+        ));
+        let threads = rt::Error::Limit(rt::Limit::MeshThreadgroupThreads {
+            stage: rt::Stage::Mesh,
+            size: [256, 1, 1],
+            max: 128,
+            limit: rt::WorkGroupLimit::Invocations,
+            device: 128,
+        });
+        assert!(matches!(
+            runtime_error("the mesh draw", threads),
+            ExecutorError::NotSupported(NotSupported::NotEnabled(gaps))
+                if gaps.len() == 1 && gaps[0].starts_with("the mesh draw: ")
         ));
     }
 }

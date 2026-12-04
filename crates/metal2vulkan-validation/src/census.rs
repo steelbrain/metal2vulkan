@@ -552,12 +552,12 @@ mod tests {
     /// Object and mesh functions are rows like any other, read through the one stage vocabulary
     /// (`case::Stage`): a public module declaring one of each is two entry rows of those stages,
     /// and a private module declaring a mesh function is its shard's row. A cold census reflects
-    /// and classifies all three: each carries `mesh_render_pipeline` (the runtime has no mesh call,
-    /// so the runtime refuses it and closes the row), the object function draws with the generated
-    /// launch observer of its payload, and each mesh function, which sets its primitive's ID but no
-    /// position and writes no device memory, also carries `mesh_companion` (a fragment stage no
-    /// executor generates, a tooling gap), so the two mesh rows stay unresolved and the object row
-    /// closes, none skipped; a warm pass selects and reads nothing.
+    /// and classifies all three: the object function draws with the generated launch observer of
+    /// its payload and carries no requirement (both executors draw it, and it declares no
+    /// threadgroup memory), and each mesh function, which sets its primitive's ID but no position
+    /// and writes no device memory, carries `mesh_companion` (a fragment stage no executor
+    /// generates, a tooling gap), so the two mesh rows stay unresolved and the object row closes,
+    /// none skipped and none the runtime's limit; a warm pass selects and reads nothing.
     #[test]
     fn object_and_mesh_rows_are_indexed_and_classified() {
         let scratch = ScratchDir::new("census-mesh-rows").unwrap();
@@ -634,16 +634,13 @@ mod tests {
         assert_eq!(cold.summary.remaining_sources(), 0);
         assert_eq!(cold.summary.unresolved_sources, 2, "{:?}", cold.summary);
         assert_eq!(
-            cold.summary.runtime_refused_sources, 3,
+            cold.summary.runtime_refused_sources, 0,
             "{:?}",
             cold.summary
         );
         assert_eq!(
             cold.summary.requirements,
-            BTreeMap::from([
-                (ToolingRequirement::MeshCompanion, 2),
-                (ToolingRequirement::MeshRenderPipeline, 3),
-            ]),
+            BTreeMap::from([(ToolingRequirement::MeshCompanion, 2)]),
             "{:?}",
             cold.summary
         );

@@ -5,9 +5,11 @@
 //! these on lavapipe, whose `VK_EXT_mesh_shader` has the task, mesh and `multiDrawIndirect`
 //! features the runtime's mesh set needs.
 
-use crate::candidate::engine::{prepare_case, run_prepared};
-use crate::check::admission::{admit, ExecutionRequest};
+use crate::candidate::engine::{prepare_case, prepare_compile, run_prepared};
+use crate::check::admission::{admit, ExecutionRequest, ExecutorError, NotSupported};
 use crate::mesh_cases::{self, MeshFixtureCase};
+use crate::requirement::ToolingRequirement;
+use crate::store::CorpusStore;
 
 /// The corpus root the owned fixtures' rows resolve under.
 fn root() -> std::path::PathBuf {
@@ -86,5 +88,38 @@ fn a_mesh_case_draws_the_payload_its_generated_object_function_writes() {
     ];
     for fixture in fixtures {
         assert_eq!(drawn(&fixture), fixture.metal, "{}", fixture.case.name);
+    }
+}
+
+/// The committed object case whose function declares `[[threadgroup(n)]]` arguments, which Metal
+/// sizes through `setObjectThreadgroupMemoryLength:atIndex:`: a run's preparation refuses it by
+/// `mesh_threadgroup_memory` alone, and drawn as the compile census prepares it, the runtime
+/// refuses its state at the creation (`Gap::RenderPipeline`), the known gap the requirement
+/// mirrors.
+#[test]
+fn an_object_function_s_threadgroup_memory_is_the_runtime_s_refusal() {
+    let name = "an-object-function-s-threadgroup-memory-takes-the-encoder-s-lengths";
+    let case = CorpusStore::new(&root())
+        .read_all_cases()
+        .unwrap()
+        .into_iter()
+        .find(|case| case.name == name)
+        .unwrap_or_else(|| panic!("the committed public case {name}"));
+    let device = crate::gpu::TEST_DEVICE;
+    let request = ExecutionRequest::EngineCandidate { device };
+    let admitted = || admit(&root(), case.clone(), request).unwrap();
+    let refused = prepare_case(device, admitted()).err();
+    assert!(
+        matches!(&refused, Some(ExecutorError::NotSupported(NotSupported::Requirements(stops)))
+            if stops.iter().eq([&ToolingRequirement::MeshThreadgroupMemory])),
+        "{refused:?}"
+    );
+    let prepared = prepare_compile(device, admitted()).unwrap();
+    match run_prepared(&prepared).result {
+        Err(ExecutorError::Failed(error)) => assert!(
+            error.starts_with("the pipeline's make: ") && error.contains("RenderPipeline {"),
+            "{error}"
+        ),
+        other => panic!("{:?}", other.map(|run| run.output)),
     }
 }

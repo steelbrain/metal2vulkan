@@ -9,8 +9,9 @@
 //! census closes that gap:
 //!
 //! - **The request.** A case is admitted and prepared by the executor's own device-free half
-//!   (`engine::prepare_compile`: its run's preparation, except that an object or mesh case, whose
-//!   mesh render pipeline the executor does not draw, is prepared to compile it), and the one
+//!   (`engine::prepare_compile`: its run's preparation, except that an object or mesh case whose
+//!   function declares threadgroup memory, whose state the runtime refuses at its creation, is
+//!   prepared to compile it), and the one
 //!   pipeline a run compiles before it reads device output, the case's own, comes from
 //!   `engine::case_compile`, compiled as the runtime compiles it: a kernel for its dispatch's
 //!   threadgroup size, a draw through no binding plan's variant. It compiles in a compile worker (the 20-s and 500-MiB per-attempt

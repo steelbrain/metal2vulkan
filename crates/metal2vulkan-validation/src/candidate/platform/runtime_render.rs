@@ -38,7 +38,7 @@ use super::runtime_multisample;
 use super::runtime_textures::{self, Bound, Indices, Wanted};
 use crate::candidate::engine::argument_buffers::{self, FieldKey};
 use crate::candidate::engine::graphics::{
-    self, Assembly, ColorTarget, RenderCase, RenderFinals, RenderOutput,
+    self, Assembly, ColorTarget, RenderCase, RenderFinals, RenderFunction, RenderOutput,
 };
 use crate::candidate::engine::{product_refusal, resources, ComputeRun, RunAttempt, RuntimeDraw};
 use crate::case::Stage;
@@ -116,7 +116,10 @@ fn run(
     })?;
     stencil_output_drawn(case, device.translator().profile())?;
     let mut indices = Indices::new();
-    let stages = Stages::make(device, device_type, (case, draw), &mut indices)?;
+    let stages = case
+        .stages()
+        .map(|(stage, function)| (stage, function, case.companion_stage() != Some(stage)));
+    let stages = Stages::make(device, device_type, stages, draw, &mut indices)?;
     let vertex_buffers = case
         .vertex_buffers
         .iter()
@@ -153,7 +156,9 @@ fn run(
             |command_buffer| {
                 let fail = |what: &'static str| move |error: rt::Error| runtime_error(what, error);
                 let mut encoder = command_buffer
-                    .render_command_encoder(&targets.pass(case))
+                    .render_command_encoder(
+                        &targets.pass(case.render_target_array_length, case.raster_sample_count),
+                    )
                     .map_err(fail("the render encoder"))?;
                 encoder
                     .set_render_pipeline_state(&state)
@@ -188,56 +193,19 @@ fn run(
             },
         )
     })?;
-    let output = match case.output {
-        RenderOutput::Texture {
-            stage,
-            binding,
-            origin,
-            dimensions,
-        } => {
-            let (Some(made), Some(texture)) = (
-                stages
-                    .of(stage)
-                    .and_then(|bound| bound.textures.get(&binding)),
-                case.function(stage)
-                    .and_then(|function| function.resources.textures.get(&binding)),
-            ) else {
-                return Err(ExecutorError::Failed(format!(
-                    "output texture {binding} of {stage:?} is not bound"
-                )));
-            };
-            runtime_textures::read_back(made, texture, origin, dimensions, runtime_error)?
-        }
-        RenderOutput::ArgumentBufferTexture {
-            stage,
-            owner,
-            field_offset,
-            origin,
-            dimensions,
-        } => {
-            let key = (owner, field_offset);
-            let (Some(made), Some(texture)) = (
-                stages.of(stage).and_then(|bound| bound.members.get(&key)),
-                case.function(stage)
-                    .and_then(|function| function.resources.argument_buffer_textures.get(&key)),
-            ) else {
-                return Err(ExecutorError::Failed(format!(
-                    "output argument-buffer texture {owner}+{field_offset} of {stage:?} is not made"
-                )));
-            };
-            runtime_textures::read_back(made, texture, origin, dimensions, runtime_error)?
-        }
-        output => {
-            let finals = RenderFinals {
+    let output = stages.output(
+        case.output,
+        |stage| case.function(stage),
+        || {
+            Ok(RenderFinals {
                 buffers: stages.finals(),
                 argument_buffer_buffers: stages.member_finals(),
-                targets: targets.finals(device, device_type, case)?,
+                targets: targets.finals(device, device_type, &case.color_targets)?,
                 depth_stencil: targets.depth_stencil_finals(device, device_type)?,
                 ..RenderFinals::default()
-            };
-            graphics::select_render_output(output, &finals).map_err(ExecutorError::Failed)?
-        }
-    };
+            })
+        },
+    )?;
     Ok(runtime::ran(
         identity,
         environment,
@@ -346,34 +314,36 @@ fn descriptor(
 
 /// What one stage of a draw binds: its buffers, by Metal index, its argument-buffer buffers, by
 /// owner and field offset, and its textures and samplers, bound and in argument buffers.
-struct StageBinds {
+pub(super) struct StageBinds {
     stage: ShaderStage,
     buffers: BTreeMap<u32, Placed>,
     members: BTreeMap<FieldKey, Placed>,
     bound: Bound,
 }
 
-/// What each stage of a draw binds.
-struct Stages {
+/// What each stage of a draw binds: a render pipeline's vertex and fragment stages, or a mesh
+/// render pipeline's object, mesh and fragment stages.
+pub(super) struct Stages {
     stages: Vec<StageBinds>,
 }
 
 impl Stages {
-    /// Each stage's buffers (the case's own stage's as `draw` pads them, a companion's as the case
-    /// holds them), its argument-buffer buffers, and its textures and samplers, made at the run's
-    /// next indices, as a kernel's run makes them (`runtime`): each owner holding each member's
-    /// `gpuAddress` or `gpuResourceID` at its field (`argument_buffers::owner_bytes`).
-    fn make(
+    /// Each of `stages`' buffers (a stage the case owns, its third member, as `draw` pads them,
+    /// another's as the case holds them), its argument-buffer buffers, and its textures and
+    /// samplers, made at the run's next indices, as a kernel's run makes them (`runtime`): each
+    /// owner holding each member's `gpuAddress` or `gpuResourceID` at its field
+    /// (`argument_buffers::owner_bytes`).
+    pub(super) fn make<'a>(
         device: &rt::Device,
         device_type: DeviceType,
-        (case, draw): (&RenderCase, &RuntimeDraw<'_>),
+        stages_of: impl Iterator<Item = (ShaderStage, &'a RenderFunction, bool)>,
+        draw: &RuntimeDraw<'_>,
         indices: &mut Indices,
     ) -> Result<Stages, ExecutorError> {
         let no_usages = BTreeMap::new();
         let no_member_usages = BTreeMap::new();
         let mut stages = Vec::new();
-        for (stage, function) in case.stages() {
-            let own = case.companion_stage() != Some(stage);
+        for (stage, function, own) in stages_of {
             let resources = &function.resources;
             let buffers = match own {
                 true => draw.buffers,
@@ -432,16 +402,21 @@ impl Stages {
     }
 
     /// What `stage` binds of textures and samplers, where the draw has that stage.
-    fn of(&self, stage: ShaderStage) -> Option<&Bound> {
+    pub(super) fn of(&self, stage: ShaderStage) -> Option<&Bound> {
         self.stages
             .iter()
             .find_map(|binds| (binds.stage == stage).then_some(&binds.bound))
     }
 
-    /// Bind every stage's buffers, textures and samplers on `encoder`, and use each
+    /// Bind every stage's buffers, textures and samplers on `encoder` through that stage's
+    /// setters (`set_vertex_*`, `set_fragment_*`, `set_object_*`, `set_mesh_*`), and use each
     /// argument-buffer buffer and texture for reading and writing, as a kernel's run uses them.
-    fn bind(&self, encoder: &mut rt::RenderCommandEncoder) -> Result<(), ExecutorError> {
+    pub(super) fn bind(&self, encoder: &mut rt::RenderCommandEncoder) -> Result<(), ExecutorError> {
+        use ShaderStage::{Fragment, Mesh, Object, Vertex};
         let fail = |what: &'static str| move |error: rt::Error| runtime_error(what, error);
+        let unbound = |stage: ShaderStage| {
+            ExecutorError::Failed(format!("a draw binds no {stage:?} function's resources"))
+        };
         for StageBinds {
             stage,
             buffers,
@@ -449,32 +424,48 @@ impl Stages {
             bound,
         } in &self.stages
         {
-            let vertex = *stage == ShaderStage::Vertex;
             for (&index, placed) in buffers {
-                match vertex {
-                    true => encoder.set_vertex_buffer(Some(&placed.buffer), 0, index),
-                    false => encoder.set_fragment_buffer(Some(&placed.buffer), 0, index),
+                let buffer = Some(&placed.buffer);
+                match stage {
+                    Vertex => encoder.set_vertex_buffer(buffer, 0, index),
+                    Fragment => encoder.set_fragment_buffer(buffer, 0, index),
+                    Object => encoder.set_object_buffer(buffer, 0, index),
+                    Mesh => encoder.set_mesh_buffer(buffer, 0, index),
+                    other => return Err(unbound(*other)),
                 }
                 .map_err(fail("a buffer"))?;
             }
             for (&index, texture) in &bound.textures {
-                match vertex {
-                    true => encoder.set_vertex_texture(Some(texture), index),
-                    false => encoder.set_fragment_texture(Some(texture), index),
+                let texture = Some(texture);
+                match stage {
+                    Vertex => encoder.set_vertex_texture(texture, index),
+                    Fragment => encoder.set_fragment_texture(texture, index),
+                    Object => encoder.set_object_texture(texture, index),
+                    Mesh => encoder.set_mesh_texture(texture, index),
+                    other => return Err(unbound(*other)),
                 }
                 .map_err(fail("a texture"))?;
             }
             for (&index, (sampler, clamps)) in &bound.samplers {
                 let sampler = Some(sampler);
-                match (vertex, *clamps) {
-                    (true, None) => encoder.set_vertex_sampler_state(sampler, index),
-                    (false, None) => encoder.set_fragment_sampler_state(sampler, index),
-                    (true, Some((min, max))) => {
+                match (stage, *clamps) {
+                    (Vertex, None) => encoder.set_vertex_sampler_state(sampler, index),
+                    (Fragment, None) => encoder.set_fragment_sampler_state(sampler, index),
+                    (Object, None) => encoder.set_object_sampler_state(sampler, index),
+                    (Mesh, None) => encoder.set_mesh_sampler_state(sampler, index),
+                    (Vertex, Some((min, max))) => {
                         encoder.set_vertex_sampler_state_with_lod_clamps(sampler, min, max, index)
                     }
-                    (false, Some((min, max))) => {
+                    (Fragment, Some((min, max))) => {
                         encoder.set_fragment_sampler_state_with_lod_clamps(sampler, min, max, index)
                     }
+                    (Object, Some((min, max))) => {
+                        encoder.set_object_sampler_state_with_lod_clamps(sampler, min, max, index)
+                    }
+                    (Mesh, Some((min, max))) => {
+                        encoder.set_mesh_sampler_state_with_lod_clamps(sampler, min, max, index)
+                    }
+                    (other, _) => return Err(unbound(*other)),
                 }
                 .map_err(fail("a sampler"))?;
             }
@@ -491,8 +482,62 @@ impl Stages {
         Ok(())
     }
 
+    /// The bytes `output` selects once the draw completed: a texture or an argument-buffer texture
+    /// of a stage, read back from what that stage made of `function`'s resources (the function of
+    /// each stage the draw has), or what [`graphics::select_render_output`] selects of the run's
+    /// final contents, which `finals` reads.
+    pub(super) fn output<'a>(
+        &self,
+        output: RenderOutput,
+        function: impl Fn(ShaderStage) -> Option<&'a RenderFunction>,
+        finals: impl FnOnce() -> Result<RenderFinals, ExecutorError>,
+    ) -> Result<Vec<u8>, ExecutorError> {
+        match output {
+            RenderOutput::Texture {
+                stage,
+                binding,
+                origin,
+                dimensions,
+            } => {
+                let (Some(made), Some(texture)) = (
+                    self.of(stage)
+                        .and_then(|bound| bound.textures.get(&binding)),
+                    function(stage).and_then(|function| function.resources.textures.get(&binding)),
+                ) else {
+                    return Err(ExecutorError::Failed(format!(
+                        "output texture {binding} of {stage:?} is not bound"
+                    )));
+                };
+                runtime_textures::read_back(made, texture, origin, dimensions, runtime_error)
+            }
+            RenderOutput::ArgumentBufferTexture {
+                stage,
+                owner,
+                field_offset,
+                origin,
+                dimensions,
+            } => {
+                let key = (owner, field_offset);
+                let (Some(made), Some(texture)) = (
+                    self.of(stage).and_then(|bound| bound.members.get(&key)),
+                    function(stage)
+                        .and_then(|function| function.resources.argument_buffer_textures.get(&key)),
+                ) else {
+                    return Err(ExecutorError::Failed(format!(
+                        "output argument-buffer texture {owner}+{field_offset} of {stage:?} is not \
+                         made"
+                    )));
+                };
+                runtime_textures::read_back(made, texture, origin, dimensions, runtime_error)
+            }
+            output => {
+                graphics::select_render_output(output, &finals()?).map_err(ExecutorError::Failed)
+            }
+        }
+    }
+
     /// Every stage's buffers' bytes now, by stage and Metal index.
-    fn finals(&self) -> BTreeMap<(ShaderStage, u32), Vec<u8>> {
+    pub(super) fn finals(&self) -> BTreeMap<(ShaderStage, u32), Vec<u8>> {
         self.stages
             .iter()
             .flat_map(|binds| {
@@ -505,7 +550,7 @@ impl Stages {
     }
 
     /// Every stage's argument-buffer buffers' bytes now, by stage, owner and field offset.
-    fn member_finals(&self) -> BTreeMap<(ShaderStage, u32, u32), Vec<u8>> {
+    pub(super) fn member_finals(&self) -> BTreeMap<(ShaderStage, u32, u32), Vec<u8>> {
         self.stages
             .iter()
             .flat_map(|binds| {
@@ -520,7 +565,7 @@ impl Stages {
 /// The pass's color attachments, by Metal index, and its depth/stencil attachment's aspect; in a
 /// pass of more samples, each color attachment's unsigned-integer view, which its fill renders
 /// through and its per-sample read reads (`runtime_multisample::color_view`).
-struct Targets {
+pub(super) struct Targets {
     textures: BTreeMap<u32, rt::Texture>,
     depth_stencil: Option<DepthStencil>,
     views: BTreeMap<u32, rt::Texture>,
@@ -640,17 +685,7 @@ impl Targets {
                 textures.insert(index, texture);
                 continue;
             }
-            let row = width as usize * target.format.bytes_per_pixel();
-            texture
-                .replace_region(
-                    whole([width, height]),
-                    0,
-                    0,
-                    target.bytes.as_slice().into(),
-                    row as u64,
-                    (row * height as usize) as u64,
-                )
-                .map_err(|error| runtime_error(&format!("color target {index}"), error))?;
+            written(&texture, target, index)?;
             textures.insert(index, texture);
         }
         runtime_multisample::filled(device, device_type, &fills, &runtime_error)?;
@@ -662,18 +697,57 @@ impl Targets {
         })
     }
 
-    /// The pass of `case`, of its render target array length: each attachment loaded and stored, a
-    /// multisampled stencil aspect cleared to its one value; with no attachment, the oracle's (`metal::platform`) 1x1 area at
-    /// the case's samples (`renderTargetWidth`, `renderTargetHeight`, `defaultRasterSampleCount`).
-    fn pass(&self, case: &RenderCase) -> rt::RenderPassDescriptor {
+    /// A mesh draw's pass's color attachments: each of `colors` by Metal index (the case's
+    /// targets, or the oracle's 1x1 `R8Unorm` sink of a draw that does not rasterize, which
+    /// `MeshCase::color_targets` holds), a Shared 2D texture of one sample made for rendering at
+    /// the next of `indices` and written from its bytes, as the oracle makes it
+    /// (`metal::platform::mesh`, whose pipeline draws one sample: a target of more is not
+    /// modelled).
+    pub(super) fn of_colors(
+        device: &rt::Device,
+        colors: &BTreeMap<u32, ColorTarget>,
+        indices: &mut Indices,
+    ) -> Result<Targets, ExecutorError> {
+        let (grant, mut at) =
+            runtime_textures::texture_indices(device, indices, colors.len(), &runtime_error)?;
+        let mut textures = BTreeMap::new();
+        for (&index, target) in colors {
+            if target.samples > 1 {
+                return Err(ExecutorError::Failed(format!(
+                    "color target {index} of a mesh draw holds {} samples: the oracle's mesh \
+                     pipeline draws one",
+                    target.samples
+                )));
+            }
+            let next = at.next().ok_or_else(|| {
+                ExecutorError::Failed("the pass's attachments outnumber their indices".into())
+            })?;
+            let format = resources::pixel_format(target.format);
+            let texture = attachment(device, format, target.dimensions, 1, (index, next), false)?;
+            written(&texture, target, index)?;
+            textures.insert(index, texture);
+        }
+        Ok(Targets {
+            textures,
+            depth_stencil: None,
+            views: BTreeMap::new(),
+            _grant: grant,
+        })
+    }
+
+    /// The pass of a render target array length `array_length` and `samples` (the case's): each
+    /// attachment loaded and stored, a multisampled stencil aspect cleared to its one value; with
+    /// no attachment, the oracle's (`metal::platform`) 1x1 area at the samples
+    /// (`renderTargetWidth`, `renderTargetHeight`, `defaultRasterSampleCount`).
+    pub(super) fn pass(&self, array_length: u32, samples: Option<u32>) -> rt::RenderPassDescriptor {
         let mut pass = rt::RenderPassDescriptor {
-            render_target_array_length: case.render_target_array_length,
+            render_target_array_length: array_length,
             ..Default::default()
         };
         if self.textures.is_empty() && self.depth_stencil.is_none() {
             pass.render_target_width = 1;
             pass.render_target_height = 1;
-            pass.default_raster_sample_count = case.raster_sample_count.unwrap_or(1);
+            pass.default_raster_sample_count = samples.unwrap_or(1);
         }
         for (&index, texture) in &self.textures {
             let attachment = &mut pass.color_attachments[index as usize];
@@ -762,15 +836,15 @@ impl Targets {
         }))
     }
 
-    /// Each authored color target with its bytes now, by Metal index: every sample of a
-    /// multisampled one (`runtime_multisample`).
-    fn finals(
+    /// Each authored color target of `colors` with its bytes now, by Metal index: every sample of
+    /// a multisampled one (`runtime_multisample`).
+    pub(super) fn finals(
         &self,
         device: &rt::Device,
         device_type: DeviceType,
-        case: &RenderCase,
+        colors: &BTreeMap<u32, ColorTarget>,
     ) -> Result<BTreeMap<u32, ColorTarget>, ExecutorError> {
-        case.color_targets
+        colors
             .iter()
             .map(|(&index, authored)| {
                 let texture = self.textures.get(&index).ok_or_else(|| {
@@ -968,6 +1042,22 @@ fn made_attachment(
         false => rt::StorageMode::Shared,
     };
     device.new_texture(&descriptor, at)
+}
+
+/// Write `target`'s bytes, color target `index`'s, into `texture`, its one-sample attachment.
+fn written(texture: &rt::Texture, target: &ColorTarget, index: u32) -> Result<(), ExecutorError> {
+    let [width, height] = target.dimensions;
+    let row = width as usize * target.format.bytes_per_pixel();
+    texture
+        .replace_region(
+            whole([width, height]),
+            0,
+            0,
+            target.bytes.as_slice().into(),
+            row as u64,
+            (row * height as usize) as u64,
+        )
+        .map_err(|error| runtime_error(&format!("color target {index}"), error))
 }
 
 /// The region of a whole 2D level of `extent`.

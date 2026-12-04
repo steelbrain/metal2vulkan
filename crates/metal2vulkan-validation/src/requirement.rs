@@ -137,17 +137,22 @@ pub enum ToolingRequirement {
     /// never a source's structure, so no census row carries it. The Metal oracle runs it, so a case
     /// of it stays Metal-qualified ([`Self::qualifies_on_metal`]).
     DepthOutsideUnitRange,
-    /// An object or mesh function's row or case (`executor_contract::mesh`), or a case that runs a
-    /// pipeline template of one: the engine's candidate draws no mesh render pipeline. The runtime
-    /// has no mesh call: it makes no mesh render pipeline state and records no mesh draw, and the
-    /// consumer refuses mesh pipelines itself (`crates/metal2vulkan-runtime/README.md`, its known
-    /// gaps), so the limit is the runtime's ([`Limit::Runtime`]) with no call to hold a device
-    /// test to; that README sentence is its guard. When a guest uses a mesh pipeline it is built
-    /// natively with its call, and the limit goes back to [`Limit::Tooling`] then. The Metal
-    /// oracle draws it, so a case of it stays Metal-qualified ([`Self::qualifies_on_metal`]), and
-    /// the authored compile census still compiles an object or mesh case's pipeline
-    /// (`engine::prepare_compile`).
-    MeshRenderPipeline,
+    /// An object or mesh function that declares a `[[threadgroup(n)]]` argument (its reflected
+    /// threadgroup buffer, `executor_contract::mesh::mesh_threadgroup_memory_requirement`), its
+    /// row or case: the runtime refuses the mesh render pipeline state of such a function at its
+    /// creation on every device (`Device::new_mesh_render_pipeline_state`'s
+    /// `metal2vulkan_runtime::Gap::RenderPipeline`), as the known gap its README states: "An
+    /// object or mesh function with a `[[threadgroup(n)]]` argument is refused at the creation
+    /// (`Gap::RenderPipeline`), as `setObjectThreadgroupMemoryLength:atIndex:` and its mesh form
+    /// are not built". That sentence is its guard, and a lavapipe device test holds the refusal
+    /// (`candidate::tests::engine_mesh`). So the limit is the runtime's ([`Limit::Runtime`]) and
+    /// the engine's candidate does not run the case. The Metal oracle draws it, setting an object
+    /// function's lengths (`setObjectThreadgroupMemoryLength:atIndex:`), so a case of it stays
+    /// Metal-qualified ([`Self::qualifies_on_metal`]), and the authored compile census still
+    /// compiles its pipeline as the translator compiles it (`engine::prepare_compile`). Every
+    /// other object or mesh case the engine's candidate draws through the runtime
+    /// (`platform::runtime_mesh`).
+    MeshThreadgroupMemory,
     /// A visible function table bound to a vertex or fragment function (`executor_contract`'s
     /// `engine_source_requirements` and `case_requirements`): function pointers called from a
     /// render pipeline, which Metal lets a program ask for through
@@ -312,7 +317,7 @@ impl ToolingRequirement {
         Self::KernelMinLodClamp,
         Self::MeshCompanion,
         Self::DepthOutsideUnitRange,
-        Self::MeshRenderPipeline,
+        Self::MeshThreadgroupMemory,
         Self::RenderFunctionTable,
         Self::IndexBufferPastEnd,
         Self::UlongTextureAtomic,
@@ -359,7 +364,7 @@ impl ToolingRequirement {
             Self::KernelMinLodClamp => "kernel_min_lod_clamp",
             Self::MeshCompanion => "mesh_companion",
             Self::DepthOutsideUnitRange => "depth_outside_unit_range",
-            Self::MeshRenderPipeline => "mesh_render_pipeline",
+            Self::MeshThreadgroupMemory => "mesh_threadgroup_memory",
             Self::RenderFunctionTable => "render_function_table",
             Self::IndexBufferPastEnd => "index_buffer_past_end",
             Self::UlongTextureAtomic => "ulong_texture_atomic",
@@ -395,11 +400,12 @@ impl ToolingRequirement {
     ///   rasterization-rate map data a case can author only as bytes, which hold one
     ///   implementation's private layout where the engine's module decodes this crate's, and a
     ///   depth outside `[0, 1]` a case gives a depth image, which the runtime puts nowhere
-    ///   ([`ToolingRequirement::DepthOutsideUnitRange`]), and a mesh render pipeline it does not
-    ///   draw ([`ToolingRequirement::MeshRenderPipeline`]), and a render function's function
-    ///   table, an indexed draw past its index buffer, a 64-bit texture atomic, separate depth
-    ///   and stencil attachments and a bicubic sample of a format with no bicubic treatment, which
-    ///   the runtime refuses ([`ToolingRequirement::RenderFunctionTable`],
+    ///   ([`ToolingRequirement::DepthOutsideUnitRange`]), and an object or mesh function's
+    ///   threadgroup memory argument, a render function's function table, an indexed draw past
+    ///   its index buffer, a 64-bit texture atomic, separate depth and stencil attachments and a
+    ///   bicubic sample of a format with no bicubic treatment, which the runtime refuses
+    ///   ([`ToolingRequirement::MeshThreadgroupMemory`],
+    ///   [`ToolingRequirement::RenderFunctionTable`],
     ///   [`ToolingRequirement::IndexBufferPastEnd`], [`ToolingRequirement::UlongTextureAtomic`],
     ///   [`ToolingRequirement::SeparateDepthStencil`], [`ToolingRequirement::BicubicTexels`]).
     ///
@@ -428,7 +434,7 @@ impl ToolingRequirement {
             | Self::RasterizationDisabledRenderTarget
             | Self::RasterizationRateMapPlacement
             | Self::DepthOutsideUnitRange
-            | Self::MeshRenderPipeline
+            | Self::MeshThreadgroupMemory
             | Self::RenderFunctionTable
             | Self::IndexBufferPastEnd
             | Self::UlongTextureAtomic
@@ -462,7 +468,7 @@ impl ToolingRequirement {
     /// Whose limit this requirement records. Every requirement is this crate's tooling's except
     /// [`ToolingRequirement::KernelMinLodClamp`], which Apple's compiler cannot build a pipeline
     /// for, and [`ToolingRequirement::DepthOutsideUnitRange`],
-    /// [`ToolingRequirement::MeshRenderPipeline`], [`ToolingRequirement::RenderFunctionTable`],
+    /// [`ToolingRequirement::MeshThreadgroupMemory`], [`ToolingRequirement::RenderFunctionTable`],
     /// [`ToolingRequirement::IndexBufferPastEnd`], [`ToolingRequirement::UlongTextureAtomic`],
     /// [`ToolingRequirement::SeparateDepthStencil`], [`ToolingRequirement::KernelImageblock`],
     /// [`ToolingRequirement::FragmentImageblock`], [`ToolingRequirement::SparseTexture`],
@@ -478,7 +484,7 @@ impl ToolingRequirement {
         match self {
             Self::KernelMinLodClamp => Limit::Metal,
             Self::DepthOutsideUnitRange
-            | Self::MeshRenderPipeline
+            | Self::MeshThreadgroupMemory
             | Self::RenderFunctionTable
             | Self::IndexBufferPastEnd
             | Self::UlongTextureAtomic
@@ -623,21 +629,28 @@ mod tests {
     }
 
     /// The mesh render pipeline's requirements: a stage nothing generates stops both executors
-    /// (`mesh_companion`), this crate's gap, which keeps the census open; and the engine's
-    /// candidate draws none (`mesh_render_pipeline`), whose cases stay Metal-qualified, the
-    /// runtime's limit (it has no mesh call), which closes its rows.
+    /// (`mesh_companion`), this crate's gap, which keeps the census open; and an object or mesh
+    /// function's threadgroup memory argument stops the engine's candidate
+    /// (`mesh_threadgroup_memory`), whose cases stay Metal-qualified, the runtime's limit (it
+    /// refuses the state at its creation), which closes its rows. The requirement every object or
+    /// mesh row carried while the runtime drew no mesh render pipeline is retired: its name no
+    /// longer parses.
     #[test]
-    fn mesh_requirements_stop_the_executors_that_do_not_draw_them_yet() {
+    fn mesh_requirements_stop_the_executors_that_do_not_draw_them() {
         let requirement = ToolingRequirement::MeshCompanion;
         assert_eq!(requirement.stops(), Executor::ALL);
         assert_eq!(requirement.limit(), Limit::Tooling, "{requirement}");
         assert!(requirement.blocks_closure(), "{requirement}");
         assert!(!requirement.qualifies_on_metal(), "{requirement}");
-        let requirement = ToolingRequirement::MeshRenderPipeline;
+        let requirement = ToolingRequirement::MeshThreadgroupMemory;
         assert_eq!(requirement.stops(), [Executor::EngineCandidate]);
         assert_eq!(requirement.limit(), Limit::Runtime, "{requirement}");
         assert!(!requirement.blocks_closure(), "{requirement}");
         assert!(requirement.qualifies_on_metal(), "{requirement}");
+        assert_eq!("mesh_threadgroup_memory".parse(), Ok(requirement));
+        assert!("mesh_render_pipeline"
+            .parse::<ToolingRequirement>()
+            .is_err());
     }
 
     /// A render function's function table: the Metal oracle draws it, so its cases stay
@@ -815,7 +828,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 ToolingRequirement::DepthOutsideUnitRange,
-                ToolingRequirement::MeshRenderPipeline,
+                ToolingRequirement::MeshThreadgroupMemory,
                 ToolingRequirement::RenderFunctionTable,
                 ToolingRequirement::IndexBufferPastEnd,
                 ToolingRequirement::UlongTextureAtomic,

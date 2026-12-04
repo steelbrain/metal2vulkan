@@ -422,7 +422,7 @@ worker under the 20-second and 500-MiB ceilings, resumable in bounded batches (`
 
 | Audit | What it answers |
 |---|---|
-| `authoring-capabilities [--reclassify-all]` | For every indexed AIR identity, whether a case can express and both executors can run its structure (`ToolingRequirement`s). Closed only when `classified == total`, `remaining == 0` and `unresolved == 0`; a warm rerun reads no source shard. A row Metal cannot build (`metal_refused`) or the runtime refuses, typed (`runtime_refused`: a requirement whose limit is `Limit::Runtime`, each held both ways by a lavapipe device test where the runtime has a call for it, mesh pipelines by the runtime README's known gap) is closed without that executor's run and counted apart; a tooling gap of its own still keeps it open |
+| `authoring-capabilities [--reclassify-all]` | For every indexed AIR identity, whether a case can express and both executors can run its structure (`ToolingRequirement`s). Closed only when `classified == total`, `remaining == 0` and `unresolved == 0`; a warm rerun reads no source shard. A row Metal cannot build (`metal_refused`) or the runtime refuses, typed (`runtime_refused`: a requirement whose limit is `Limit::Runtime`, each held both ways by a lavapipe device test where the runtime has a call for it) is closed without that executor's run and counted apart; a tooling gap of its own still keeps it open |
 | `translation --profile P...` | Each row translated for each committed profile, recorded as a typed outcome class under the current product fingerprint (`--current-fingerprint`, `--retry-failures`, `--hash-file PATH` select rows). It fails when a row breaks a ceiling |
 | `budgets --profile P...` | The budget gates from recorded rows: no row above 20 s or 500 MiB, no stopped worker, and each row's ledger peak at least 0.7 of its allocator peak |
 | `specialization --profile P...` | Rows translated under planned function-constant value sets and the pipeline inputs their AIR states, not only with none |
@@ -616,7 +616,20 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   (`Refusal::IndexBufferOffset`), carries `index_buffer_past_end`, and a depth/stencil attachment
   of both aspects, the oracle's two textures, which the runtime renders into in no one pass yet
   (`Gap::RenderPass` of `DepthStencilViews`), carries `separate_depth_stencil`: each the runtime's
-  limit, run on Metal alone. A device without `VK_EXT_shader_stencil_export` draws a fragment
+  limit, run on Metal alone. An object or mesh case draws through the runtime the same way
+  (`platform::runtime_mesh`): one mesh render pipeline state of the oracle's descriptor
+  (`Device::new_mesh_render_pipeline_state`) of its own function, the partners its draw names and
+  the generated stages its observation or object launch takes, its own stage's resources bound
+  through `set_object_*` or `set_mesh_*`, its color targets (Shared 2D textures of one sample,
+  loaded and stored by the pass) or the oracle's 1x1 `R8Unorm` sink without rasterization, and one
+  `draw_mesh_threadgroups` or `draw_mesh_threads`. An object or mesh function that declares a
+  `[[threadgroup(n)]]` argument carries `mesh_threadgroup_memory`, which the runtime refuses at the
+  state's creation (`Gap::RenderPipeline`), and runs on Metal alone. A device without the
+  runtime's mesh set (`VK_EXT_mesh_shader` with `taskShader`, `meshShader` and
+  `multiDrawIndirect`) refuses the state through the translator
+  (`not_supported{device_capability_missing:MeshShading ...}`), and an object or mesh threadgroup
+  within Metal's maximum and past the state's on the device (`Limit::MeshThreadgroupThreads`)
+  records `not_enabled`. A device without `VK_EXT_shader_stencil_export` draws a fragment
   function's `[[stencil]]` output by bits and refuses a draw whose stencil test compares by a
   function other than `Always` and `Never` on a face, which the output decides as its reference
   (`Gap::Draw` of `StencilOutput`): such a case records `not_enabled` there, naming the extension

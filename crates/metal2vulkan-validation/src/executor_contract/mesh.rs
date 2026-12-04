@@ -2,11 +2,14 @@
 //! or case needs that the executors do not supply, decided from its reflected structure
 //! ([`ShaderInterface::mesh_stage`], its bindings) and, for a case, the stages its draw names
 //! ([`MeshDraw`]). Classification and the case checker read the one function,
-//! [`mesh_requirements`]. The Metal oracle draws a mesh render pipeline (`metal::platform`); the
-//! engine's candidate draws none ([`mesh_pipeline_requirement`]).
+//! [`mesh_requirements`]. Both executors draw a mesh render pipeline: the Metal oracle
+//! (`metal::platform`) and the engine's candidate through the runtime (`platform::runtime_mesh`),
+//! but for a function the runtime refuses ([`mesh_threadgroup_memory_requirement`]).
 //!
-//! - [`ToolingRequirement::MeshRenderPipeline`]: every object or mesh function's row or case, which
-//!   the engine's candidate does not draw. Its cases stay Metal-qualified.
+//! - [`ToolingRequirement::MeshThreadgroupMemory`]: an object or mesh function that declares a
+//!   `[[threadgroup(n)]]` argument, whose mesh render pipeline state the runtime refuses at its
+//!   creation (`Gap::RenderPipeline`, a known gap its README states). Its cases stay
+//!   Metal-qualified.
 //!
 //! - [`ToolingRequirement::MeshCompanion`]: a stage the pipeline needs that nothing supplies.
 //!   Metal links a mesh render pipeline from an object function (optional), a mesh function, and a
@@ -33,7 +36,7 @@
 //!   writes ([`object_payload_bytes`]) with the generated object stage.
 
 use super::writes_observable_memory;
-use crate::air::reflect::{ShaderInterface, ShaderStage};
+use crate::air::reflect::{ResourceKind, ShaderInterface, ShaderStage};
 use crate::case::{MeshDraw, MeshObservation, Stage, MESH_PAYLOAD_BYTES};
 use crate::requirement::ToolingRequirement;
 use serde::{Deserialize, Serialize};
@@ -212,19 +215,28 @@ pub fn sets_mesh_outputs(source_ll: &str) -> bool {
     })
 }
 
-/// [`ToolingRequirement::MeshRenderPipeline`] for a row or case whose entry's reflection is
-/// `reflection`, where it is an object or mesh function: the engine's candidate draws no mesh
-/// render pipeline. Classification and the case checker read it with the source's other
-/// requirements (`executor_contract::unsupported_source_requirements`).
-pub fn mesh_pipeline_requirement(reflection: &ShaderInterface) -> Option<ToolingRequirement> {
-    matches!(reflection.stage, ShaderStage::Object | ShaderStage::Mesh)
-        .then_some(ToolingRequirement::MeshRenderPipeline)
+/// [`ToolingRequirement::MeshThreadgroupMemory`] for a row or case whose entry's reflection is
+/// `reflection`, where it is an object or mesh function that declares a `[[threadgroup(n)]]`
+/// argument (a [`ResourceKind::ThreadgroupBuffer`] binding): the runtime refuses its mesh render
+/// pipeline state at its creation (`metal2vulkan_runtime::Gap::RenderPipeline`), as
+/// `setObjectThreadgroupMemoryLength:atIndex:` and its mesh form are not built. A partner binds no
+/// resource (the case checker refuses one that does), so the case's own function is the only one
+/// of its pipeline that can declare one. Classification and the case checker read it with the
+/// source's other requirements (`executor_contract::unsupported_source_requirements`).
+pub fn mesh_threadgroup_memory_requirement(
+    reflection: &ShaderInterface,
+) -> Option<ToolingRequirement> {
+    let mesh_stage = matches!(reflection.stage, ShaderStage::Object | ShaderStage::Mesh);
+    let threadgroup =
+        (reflection.bindings.iter()).any(|binding| binding.kind == ResourceKind::ThreadgroupBuffer);
+    (mesh_stage && threadgroup).then_some(ToolingRequirement::MeshThreadgroupMemory)
 }
 
 /// The mesh requirements of a row or case (`draw` `None` for a row) whose entry's reflection is
 /// `reflection`: [`ToolingRequirement::MeshCompanion`] where [`missing_stages`] names a stage.
-/// Empty for any other stage. An object function's threadgroup memory needs nothing: both
-/// executors set its lengths (`setObjectThreadgroupMemoryLength:atIndex:`).
+/// Empty for any other stage. An object function's threadgroup memory needs no stage: the Metal
+/// oracle sets its lengths (`setObjectThreadgroupMemoryLength:atIndex:`), and the runtime's refusal
+/// of it is [`mesh_threadgroup_memory_requirement`]'s.
 pub fn mesh_requirements(
     source_ll: &str,
     reflection: &ShaderInterface,
@@ -240,9 +252,7 @@ pub fn mesh_requirements(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::air::reflect::{
-        inspect, MeshField, MeshFieldRole, MeshTopology, ResourceAccess, ResourceKind,
-    };
+    use crate::air::reflect::{inspect, MeshField, MeshFieldRole, MeshTopology, ResourceAccess};
     use crate::case::MeshGrid;
 
     /// The text of the owned public fixture `engine/<name>.ll`.
@@ -496,17 +506,64 @@ mod tests {
         }
     }
 
-    /// An object function's threadgroup memory needs nothing of a case that names its partners:
-    /// both executors set its lengths.
+    /// An object function's threadgroup memory needs no stage of a case that names its partners
+    /// (the Metal oracle sets its lengths), and stops the engine's candidate: the runtime refuses
+    /// the state of an object or mesh function that declares a `[[threadgroup(n)]]` argument. The
+    /// owned fixtures' object functions that declare one (`mesh_object_memory_sums`, two;
+    /// `icb_object_threadgroup_object`, two) carry it, and an object or mesh function that declares
+    /// none, or a kernel that does, carries none.
     #[test]
-    fn an_object_function_s_threadgroup_memory_needs_nothing() {
+    fn an_object_function_s_threadgroup_memory_stops_only_the_candidate() {
         let module = fixture("mesh_draws");
         let (text, mut object) = reflected(&module, Stage::Object, "mesh_draws_object");
         let named = draw(None, Some("mesh_draws_mesh"), Some("mesh_draws_fragment"));
+        assert_eq!(mesh_threadgroup_memory_requirement(&object), None);
         let mut threadgroup = object.bindings[0].clone();
         threadgroup.kind = ResourceKind::ThreadgroupBuffer;
         object.bindings.push(threadgroup);
         assert!(mesh_requirements(&text, &object, Some(&named)).is_empty());
+        assert_eq!(
+            mesh_threadgroup_memory_requirement(&object),
+            Some(ToolingRequirement::MeshThreadgroupMemory)
+        );
+        for (module, stage, entry, declared) in [
+            (
+                "mesh_object_memory",
+                Stage::Object,
+                "mesh_object_memory_sums",
+                2,
+            ),
+            (
+                "icb_object_threadgroup",
+                Stage::Object,
+                "icb_object_threadgroup_object",
+                2,
+            ),
+            ("mesh_draws", Stage::Mesh, "mesh_draws_grid", 0),
+            (
+                "icb_object_threadgroup",
+                Stage::Mesh,
+                "icb_object_threadgroup_mesh",
+                0,
+            ),
+        ] {
+            let (_, reflection) = reflected(&fixture(module), stage, entry);
+            let threadgroups = (reflection.bindings.iter())
+                .filter(|binding| binding.kind == ResourceKind::ThreadgroupBuffer)
+                .count();
+            assert_eq!(threadgroups, declared, "{entry}");
+            assert_eq!(
+                mesh_threadgroup_memory_requirement(&reflection),
+                (declared > 0).then_some(ToolingRequirement::MeshThreadgroupMemory),
+                "{entry}"
+            );
+        }
+        let kernel = fixture("../kernel_copy_word");
+        let mut reflection = inspect(&kernel, Stage::Kernel, "copy_word", &[]).unwrap();
+        let mut threadgroup = reflection.bindings[0].clone();
+        threadgroup.kind = ResourceKind::ThreadgroupBuffer;
+        reflection.bindings.push(threadgroup);
+        assert_eq!(mesh_threadgroup_memory_requirement(&reflection), None);
     }
 
     /// A case supplies a stage by naming its partner, and its draw names the fragment function it
@@ -562,17 +619,5 @@ mod tests {
         let reflection = inspect(&kernel, Stage::Kernel, "copy_word", &[]).unwrap();
         assert_eq!(reflection.mesh_stage, None);
         assert!(mesh_requirements(&kernel, &reflection, None).is_empty());
-        assert_eq!(mesh_pipeline_requirement(&reflection), None);
-        for (stage, entry) in [
-            (Stage::Object, "mesh_draws_object"),
-            (Stage::Mesh, "mesh_draws_mesh"),
-        ] {
-            let (_, reflection) = reflected(&module, stage, entry);
-            assert_eq!(
-                mesh_pipeline_requirement(&reflection),
-                Some(ToolingRequirement::MeshRenderPipeline),
-                "{entry}"
-            );
-        }
     }
 }

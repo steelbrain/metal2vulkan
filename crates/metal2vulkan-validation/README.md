@@ -134,12 +134,15 @@ payload a generated object function writes, need none. Nor does a mesh row whose
 vertex or primitive and writes no device memory: it has no effect a stage observes, so it draws
 without rasterization and its case observes the empty output (`"output": {"kind": "none"}`). The Metal oracle draws a case through
 `MTLMeshRenderPipelineDescriptor` and the case's own stage's setters. The engine's candidate
-does not draw one: an object or mesh case requires `mesh_render_pipeline`, which no candidate
-runs, so its Metal observation stands with its Vulkan side unsupported. The authored compile
-census still compiles its mesh render pipeline, as the candidate would build it, on each
-profile: a `compiled` cell of an object or mesh case says the pipeline compiles, not that it draws
-as Metal does. An object case's
-`threadgroup_memory` sets its arguments' lengths through `setObjectThreadgroupMemoryLength:atIndex:`.
+draws it through the runtime the same way: `Device::new_mesh_render_pipeline_state` of the same
+descriptor, the own stage's resources through `set_object_*` or `set_mesh_*`, the case's color
+targets (or the oracle's 1x1 sink without rasterization), and one `draw_mesh_threadgroups` or
+`draw_mesh_threads`. An object case's `threadgroup_memory` sets its arguments' lengths through
+`setObjectThreadgroupMemoryLength:atIndex:` on Metal. The runtime refuses the state of an object
+or mesh function that declares a `[[threadgroup(n)]]` argument, so such a case requires
+`mesh_threadgroup_memory`, the runtime's limit: its Metal observation stands with its Vulkan side
+unsupported, and the authored compile census still compiles its pipeline as the translator
+compiles it.
 
 Dynamic Metal `threadgroup` arguments are declared through `threadgroup_memory` binding/length
 pairs. Metal binds that exact allocation; Vulkan uses the translator's descriptor-free `Workgroup`

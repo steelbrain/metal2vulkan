@@ -3,13 +3,14 @@
 //! The executor runs each case as a consumer runs it, through the runtime
 //! (`metal2vulkan-runtime`) on its public API alone, on the runtime's device of the requested
 //! kind: a kernel case as one dispatch (`platform::runtime`), a vertex or fragment case as one
-//! draw (`platform::runtime_render`, [`graphics`]). The case's own function links the functions
+//! draw (`platform::runtime_render`, [`graphics`]), an object or mesh case as one mesh draw
+//! (`platform::runtime_mesh`, [`mesh`]). The case's own function links the functions
 //! its visible-function references name, from the modules the Metal oracle links
 //! ([`linked_modules`]). Each element of a texture array is the texture at its own Metal slot
 //! ([`resources::bound_textures`]), and an argument-buffer buffer is a resident buffer whose address
 //! its owner holds ([`argument_buffers`]); an argument-buffer texture is a resident texture whose
-//! resource id its owner holds. A draw of a structure the runtime route does not make, and an
-//! object or mesh case, are typed refusals (`run_prepared`).
+//! resource id its owner holds. A draw of a structure the runtime route does not make is a typed
+//! refusal (`run_prepared`).
 //!
 //! Safety and evidence rules, in the order they apply:
 //!
@@ -23,7 +24,8 @@
 //!   any message it reports fails the row.
 //!
 //! This module is the device-free half (case mapping, identity, and the authored compile census's
-//! compile, [`case_compile`]); the Vulkan half is `platform::{runtime,runtime_render}`. The census
+//! compile, [`case_compile`]); the Vulkan half is
+//! `platform::{runtime,runtime_render,runtime_mesh}`. The census
 //! compiles in a killable compile worker, and the device half of a tool's run is itself a child,
 //! the device worker (`run_on_device`, `worker::device`): a driver fault ends the worker and comes
 //! back as a typed `ExecutorError::DeviceCrash`.
@@ -825,9 +827,56 @@ fn run_render_on_runtime(prepared: &PreparedCase, render: &graphics::RenderCase)
     )
 }
 
+/// A mesh draw through the runtime of `prepared`'s object or mesh case `mesh`: the row's AIR, its
+/// generated stages' companion's where its draw takes generated stages, its own stage's buffers as
+/// the oracle makes them ([`runtime_buffers`]), and the float reductions it executes
+/// ([`runtime_reductions`]), drawn by `platform::execute_runtime_mesh`.
+fn run_mesh_on_runtime(prepared: &PreparedCase, mesh: &mesh::MeshCase) -> RunAttempt {
+    let primary = &prepared.checked.primary;
+    let own = match RowSource::of_row(&primary.source).bitcode() {
+        Ok(own) => own,
+        Err(error) => return RunAttempt::of(Err(ExecutorError::Failed(error.to_string()))),
+    };
+    let companion = match mesh.companion.as_ref().map(Companion::opaque_bitcode) {
+        Some(Err(error)) => return RunAttempt::of(Err(ExecutorError::Failed(error))),
+        Some(Ok(bitcode)) => Some(bitcode),
+        None => None,
+    };
+    let reductions = match runtime_reductions(&primary.interface, &prepared.linked) {
+        Ok(reductions) => reductions,
+        Err(error) => return RunAttempt::of(Err(error)),
+    };
+    let Some(function) = mesh.function(mesh.stage) else {
+        return RunAttempt::of(Err(ExecutorError::Failed(
+            "an object or mesh case's own stage has no function".into(),
+        )));
+    };
+    let buffers = runtime_buffers(
+        &primary.case,
+        &primary.reflection,
+        &function.resources.buffers,
+    );
+    let texture_usages = runtime_texture_usages(&primary.case, &primary.interface);
+    let member_usages = runtime_member_usages(&primary.case, &primary.interface);
+    super::platform::execute_runtime_mesh(
+        prepared.device,
+        &primary.case.case_id,
+        mesh,
+        RuntimeDraw {
+            bitcode: &own,
+            companion: companion.as_deref(),
+            linked: &prepared.linked,
+            buffers: &buffers,
+            texture_usages: &texture_usages,
+            member_usages: &member_usages,
+            reductions: &reductions,
+        },
+    )
+}
+
 /// What a draw through the runtime makes its pipeline state and binds from, beside its mapped
 /// case: the row's AIR, its generated companion's (`None` for a rasterization-disabled vertex
-/// case), the modules its own function links, its own stage's buffers' bytes by Metal index (each
+/// case, and for a mesh draw that takes no generated stage), the modules its own function links, its own stage's buffers' bytes by Metal index (each
 /// bound buffer padded to its declared size, as the oracle makes it), the usage of each texture
 /// slot its own stage binds (`runtime_texture_usages`) and of each argument-buffer texture by its
 /// field (`runtime_member_usages`), and the float reductions it executes
@@ -1237,9 +1286,9 @@ pub fn execute(
 
 /// Compile (in `worker`), bind, execute on `device`, and compare one admitted case against its
 /// exact Metal observation: a kernel case as one dispatch (`platform::compute`), a vertex or
-/// fragment case as one draw (`platform::render`, [`graphics`]). The admission must be for this device's type. The
-/// observation is stored in the engine slot of `environment_id`
-/// ([`engine_environment_id`]).
+/// fragment case as one draw (`platform::render`, [`graphics`]), an object or mesh case as one
+/// mesh draw (`platform::runtime_mesh`, [`mesh`]). The admission must be for this device's type.
+/// The observation is stored in the engine slot of `environment_id` ([`engine_environment_id`]).
 pub fn execute_case(
     device: DeviceType,
     root: &Path,
@@ -1291,10 +1340,11 @@ pub fn prepare_case(
 }
 
 /// [`prepare_case`] for the authored compile census (`authored_compile`): a case whose only stop
-/// is the mesh render pipeline the executor does not draw
-/// ([`ToolingRequirement::MeshRenderPipeline`]) is prepared too, its draw mapped
-/// ([`mesh::mesh_case`]), so [`case_compile`] compiles the pipeline a run of it would compile. A
-/// run's preparation refuses such a case before any device, its device worker's included.
+/// is an object or mesh function's threadgroup memory argument, whose state the runtime refuses at
+/// its creation after the translator's compile ([`ToolingRequirement::MeshThreadgroupMemory`]), is
+/// prepared too, its draw mapped ([`mesh::mesh_case`]), so [`case_compile`] compiles the pipeline
+/// the translator compiles for it. A run's preparation refuses such a case before any device, its
+/// device worker's included.
 pub fn prepare_compile(
     device: DeviceType,
     admitted: AdmittedCase,
@@ -1311,7 +1361,7 @@ fn prepare(
     let checked = admitted.into_checked_for(ExecutionRequest::EngineCandidate { device })?;
     let mut requirements = checked.requirements();
     if compile_only {
-        requirements.remove(&ToolingRequirement::MeshRenderPipeline);
+        requirements.remove(&ToolingRequirement::MeshThreadgroupMemory);
     }
     crate::executor_contract::require_executor(&requirements, Executor::EngineCandidate)
         .map_err(NotSupported::Requirements)?;
@@ -1533,9 +1583,9 @@ fn prepare_on_device(input: &DeviceInput) -> Result<PreparedCase, ExecutorError>
 }
 
 /// Run one prepared case on its device through the runtime: a kernel case as one dispatch
-/// ([`run_on_runtime`]), a vertex or fragment case as one draw ([`run_render_on_runtime`]). A
-/// render case of a structure the runtime route does not draw ([`runs_render_through_runtime`])
-/// and a mesh case are typed refusals.
+/// ([`run_on_runtime`]), a vertex or fragment case as one draw ([`run_render_on_runtime`]), an
+/// object or mesh case as one mesh draw ([`run_mesh_on_runtime`]). A render case of a structure
+/// the runtime route does not draw ([`runs_render_through_runtime`]) is a typed refusal.
 pub(crate) fn run_prepared(prepared: &PreparedCase) -> RunAttempt {
     match &prepared.mapped {
         Mapped::Compute(compute) => run_on_runtime(prepared, compute),
@@ -1548,12 +1598,7 @@ pub(crate) fn run_prepared(prepared: &PreparedCase) -> RunAttempt {
                 .into(),
         )
         .into())),
-        // A run's preparation refuses a mesh case before it maps (`prepare_case`); only the
-        // compile census prepares one (`prepare_compile`).
-        Mapped::Mesh(_) => RunAttempt::of(Err(NotSupported::Requirements(
-            [ToolingRequirement::MeshRenderPipeline].into(),
-        )
-        .into())),
+        Mapped::Mesh(mesh) => run_mesh_on_runtime(prepared, mesh),
     }
 }
 

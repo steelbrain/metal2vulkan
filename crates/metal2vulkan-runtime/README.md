@@ -5305,8 +5305,10 @@ cache is answered compile-required on both.
   a state with an object function, whose task stage is the function's, took 74,560 ns: the cost is a
   task stage's on that driver, not the launcher's. There the 65,535 groups took 1.39 times as long
   at M 256 as at M 4 (221,120 and 159,280 ns; 2.39 ns a group). Each time is the median of nine
-  command buffers. Harvested guest functions declare object and mesh functions, and validation's
-  committed object and mesh cases qualify on Metal alone (its `mesh_render_pipeline` requirement).
+  command buffers. Harvested guest functions declare object and mesh functions. Validation's
+  engine candidate draws its committed object and mesh cases through these calls and compares
+  them with Metal's, but for the case whose object function declares threadgroup memory, which
+  qualifies on Metal alone (its `mesh_threadgroup_memory` requirement).
 - On a Vulkan driver built on Metal (Mesa's KosmicKrisp on the Mac), a fragment function that
   declares `[[early_fragment_tests]]` loses every texture write in a pipeline of more than one
   sample: it runs, and its buffer writes land, but none of its texture writes does. This is
