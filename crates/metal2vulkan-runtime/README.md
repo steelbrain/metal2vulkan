@@ -5672,10 +5672,12 @@ cache is answered compile-required on both.
   slot reads every level and layer its texture reaches. What is new to the shadow is copied as one
   area where it is one (a wider scissor's band), else as the whole read, with no look-ahead. At the
   pass's first draw, where the pass cleared the attachment and every read of its level and layer
-  lies in it alone and inside Metal's render area, the shadow's level and layer is cleared to
-  the pass's clear colour between the same barriers instead of copied (the shadow is of the
-  attachment's format, so the clear writes the texels the pass's did); a draw of the pass before
-  it, of any pipeline, leaves the copy.
+  lies in it alone and inside Metal's render area, and the shadow is of the attachment's format,
+  the shadow's level and layer is cleared to the pass's clear colour between the same barriers
+  instead of copied, so the clear writes the texels the pass's did. A draw of the pass before it,
+  of any pipeline, leaves the copy, as does an attachment that is a view of another format than
+  its texture's: the shadow keeps the texture's format, so a pass that clears such a view and
+  reads it at its first draw and again after a memory barrier copies twice.
 - A fragment function's read of a colour attachment (`[[color(n)]]`, framebuffer fetch) reads the
   attachment's texture at the fragment's own pixel, through its second element, whose index the
   draw pushes (`PushField::FetchedColor`): in the feedback layout, or through the image's shadow,
@@ -6158,7 +6160,8 @@ cache is answered compile-required on both.
   the pass's first draw that reads the image, at the first after a memory barrier after draws,
   and where a draw reads what the shadow does not hold, the rendering ended and begun again
   around the copies and their two barriers; where the draw is the pass's first and reads only
-  what its pass cleared, a clear of the shadow takes the copies' place. Its cost, measured on the
+  what its pass cleared, a clear of the shadow takes the copies' place, except through a view of
+  another format than its texture's, whose shadow keeps the texture's format. Its cost, measured on the
   UHD 630 in the harness (release; GPU time a pass, the median over four rounds of each round's
   median) by a pass that loads its `BGRA8Unorm` target, ends for a copy of all of it and begins
   again, against the same pass without the copy: 39.0 µs a MiB at 1920 × 1080 and 53.5 µs a MiB
