@@ -91,7 +91,8 @@ impl Device {
     /// and into, as Direct3D 11 copies any texture of default usage; sampled for
     /// `D3D11_BIND_SHADER_RESOURCE`, rendered for `D3D11_BIND_RENDER_TARGET` and storage for
     /// `D3D11_BIND_UNORDERED_ACCESS`; each where the descriptor's format holds it and the import
-    /// query (`vkGetPhysicalDeviceImageFormatProperties2`) offers it. Vulkan's import of memory
+    /// query (`vkGetPhysicalDeviceImageFormatProperties2`) offers it, the handle importable and
+    /// among the image's compatible handle types. Vulkan's import of memory
     /// another API made states no rule for an image of other usage or flags than the texture's;
     /// its rules for an import of Vulkan's own export ask the same image
     /// (`VUID-VkMemoryDedicatedAllocateInfo-image-01876`). So the image never takes the attachment
@@ -168,7 +169,8 @@ impl Device {
     /// the descriptor's differ in their texel's bytes or Metal's view class; [`Limit::NoImport`]
     /// of [`ImportHandle::D3d11Texture`] where the device does not enable
     /// `VK_KHR_external_memory_win32` or its optimal images of the plane's formats and usage do
-    /// not import the handle (`vkGetPhysicalDeviceImageFormatProperties2`); [`Gap::SurfaceUsage`]
+    /// not import the handle (`vkGetPhysicalDeviceImageFormatProperties2`: the handle not
+    /// importable, or not among the image's compatible handle types); [`Gap::SurfaceUsage`]
     /// for a usage the descriptor asks that the texture's bind flags do not give or the import
     /// does not offer (`ShaderWrite` on a texture made without `D3D11_BIND_UNORDERED_ACCESS`);
     /// [`Limit::TextureSize`] where a plane's extent is past the `maxExtent` the image format
@@ -275,9 +277,7 @@ impl Device {
             held.contains(feature)
         };
         let imports = |usage: vk::ImageUsageFlags, list: &[vk::Format]| {
-            (import_query(core, format, usage, list)).is_ok_and(|(features, _)| {
-                features.contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
-            })
+            (import_query(core, format, usage, list)).is_ok_and(|(external, _)| takes(&external))
         };
         // The usage the texture's bind flags give, no other.
         let wanted = bound_usage(plane.bind_flags);
@@ -454,17 +454,26 @@ impl Device {
     }
 }
 
+/// Whether an image whose import query answers `external` imports a Direct3D 11 texture's handle:
+/// the handle is importable, and among the handle types the image may be made with
+/// (`compatibleHandleTypes`, which `VUID-VkImageCreateInfo-pNext-00990` asks of the handle types
+/// the image is made with).
+fn takes(external: &vk::ExternalMemoryProperties) -> bool {
+    (external.external_memory_features).contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
+        && (external.compatible_handle_types).contains(HANDLE)
+}
+
 /// What `vkGetPhysicalDeviceImageFormatProperties2` answers of an optimal 2D image of `format`
 /// and `usage` imported from a Direct3D 11 texture, mutable and listing `list` where it is not
-/// empty: the handle's external memory features and the image's properties with the handle
-/// (its `maxExtent` the limit of such an image's extent, `VUID-VkImageCreateInfo-extent-02252`),
-/// or the query's error.
+/// empty: the handle's external memory properties (its features and the compatible handle types)
+/// and the image's properties with the handle (its `maxExtent` the limit of such an image's
+/// extent, `VUID-VkImageCreateInfo-extent-02252`), or the query's error.
 pub(crate) fn import_query(
     core: &Core,
     format: vk::Format,
     usage: vk::ImageUsageFlags,
     list: &[vk::Format],
-) -> Result<(vk::ExternalMemoryFeatureFlags, vk::ImageFormatProperties), vk::Result> {
+) -> Result<(vk::ExternalMemoryProperties, vk::ImageFormatProperties), vk::Result> {
     let (instance, physical) = (core.instance.vk(), core.physical);
     let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default().handle_type(HANDLE);
     let mut listed = vk::ImageFormatListCreateInfo::default().view_formats(list);
@@ -485,8 +494,5 @@ pub(crate) fn import_query(
     // the device's `VK_KHR_external_memory_win32`).
     unsafe { instance.get_physical_device_image_format_properties2(physical, &info, &mut out) }?;
     let properties = out.image_format_properties;
-    let features = external_out
-        .external_memory_properties
-        .external_memory_features;
-    Ok((features, properties))
+    Ok((external_out.external_memory_properties, properties))
 }

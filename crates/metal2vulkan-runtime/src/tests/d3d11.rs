@@ -1449,8 +1449,9 @@ mod on_device {
                 held.contains(feature)
             };
             let imports = |usage: vk::ImageUsageFlags, list: &[vk::Format]| {
-                (import_query(core, format, usage, list)).is_ok_and(|(features, _)| {
-                    features.contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
+                (import_query(core, format, usage, list)).is_ok_and(|(external, _)| {
+                    (external.external_memory_features)
+                        .contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
                 })
             };
             let wanted = vk::ImageUsageFlags::SAMPLED

@@ -6521,13 +6521,24 @@ pub(crate) trait TextureObject {
         // The type's check above refused a texture buffer.
         let image = self.object().imaged();
         // A view of another format than the image's renders where the format's features hold an
-        // attachment.
+        // attachment. Where the image takes the feedback usage, the view keeps it and the sampled
+        // usage too: a pass whose draw reads the attachment renders it in the feedback layout,
+        // and Vulkan asks a view of an attachment with the feedback loop enabled for the
+        // feedback usage, an attachment usage, and the sampled or input attachment usage
+        // (`VUID-VkRenderingAttachmentInfo-imageView-10780`; Vulkan's "Non-Overlapping Access
+        // Between Resources": the loop is enabled for an attachment in the feedback layout).
         let renders =
             vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT;
         let looped = vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
         let usage = match self.object().views_usage {
             None => None,
-            Some(usage) if usage.intersects(renders) => Some(usage & (renders | looped)),
+            Some(usage) if usage.intersects(renders) => {
+                let kept = match usage.contains(looped) {
+                    true => renders | looped | vk::ImageUsageFlags::SAMPLED,
+                    false => renders,
+                };
+                Some(usage & kept)
+            }
             Some(_) => {
                 return Err(Error::Unsupported(Gap::TextureFormat {
                     pixel_format: d.pixel_format,

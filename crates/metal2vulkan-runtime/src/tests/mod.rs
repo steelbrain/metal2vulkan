@@ -192,6 +192,7 @@ mod upload;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod validation;
 mod view;
+mod view_loop_reads;
 mod viewports;
 mod visibility;
 mod wg_lattice;

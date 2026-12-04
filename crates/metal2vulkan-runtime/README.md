@@ -1221,7 +1221,8 @@ the descriptor's width and height, on a dedicated import of its handle, counted 
 as Direct3D 11 copies any texture of default usage; sampled for `D3D11_BIND_SHADER_RESOURCE`,
 rendered for `D3D11_BIND_RENDER_TARGET`, storage for `D3D11_BIND_UNORDERED_ACCESS`; each where
 the descriptor's format holds it and the import query
-(`vkGetPhysicalDeviceImageFormatProperties2`) offers it. Vulkan states no rule for an image over
+(`vkGetPhysicalDeviceImageFormatProperties2`) offers it: the handle importable and among the
+image's compatible handle types (`VUID-VkImageCreateInfo-pNext-00990`). Vulkan states no rule for an image over
 memory another API made with other parameters: its rule for an import of Vulkan's own export is
 the same image (`VUID-VkMemoryDedicatedAllocateInfo-image-01876`), and its memory aliasing
 promises a consistent reading to images of the same creation parameters. A texture whose uses
@@ -1920,7 +1921,10 @@ once, as it is made, with no lock, and never rewritten for layouts.
   first): its sRGB sibling whatever its usage, as Metal views a texture as its sibling without
   `PixelFormatView` usage, and with that usage every uncompressed colour format of the same bytes
   a texel. A texture of no such format is not mutable. A view of another format takes the image's
-  usage that its format's features hold (`VkImageViewUsageCreateInfo`). A texture made for shader
+  usage that its format's features hold (`VkImageViewUsageCreateInfo`), and a pass's attachment
+  view of it the attachment usages of those, with, where the image has the feedback usage, the
+  feedback and sampled usages, which Vulkan asks of an attachment in the feedback layout
+  (`VUID-VkRenderingAttachmentInfo-imageView-10780`). A texture made for shader
   writes whose own format the device does not store, where a format it lists does (an 8-bit sRGB
   texture and its unorm sibling), takes the storage usage for those views
   (`VK_IMAGE_CREATE_EXTENDED_USAGE_BIT`), where the device's image format query makes that image

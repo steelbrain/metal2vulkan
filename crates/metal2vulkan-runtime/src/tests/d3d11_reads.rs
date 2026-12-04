@@ -8,8 +8,10 @@
 //! image of the Direct3D 11 texture's format and of the usage `D3D11_BIND_RENDER_TARGET |
 //! D3D11_BIND_SHADER_RESOURCE` gives (0x17: copied from and into, sampled and rendered), mutable
 //! over its own format and its texture's where they differ, on a dedicated allocation of the
-//! device's own, which `Device::surface_texture` takes as a Direct3D 11 plane's (at home in the
-//! general layout, acquired from `VK_QUEUE_FAMILY_EXTERNAL` at each submission that uses it),
+//! device's own, moved once from the undefined layout to the general one by a command buffer of
+//! the test's own, as Direct3D 11 leaves its texture, which `Device::surface_texture` takes as a
+//! Direct3D 11 plane's (at home in the general layout, acquired from `VK_QUEUE_FAMILY_EXTERNAL` at
+//! each submission that uses it),
 //! under a texture of the consumer's planes' uses (`ShaderRead | RenderTarget | PixelFormatView`),
 //! with no index. A view of it in its texture's format at an index is the guest's texture over the
 //! plane, as the consumer makes one. For the luma (`R8Unorm`) and the chroma (an `R16Uint` image
@@ -20,9 +22,11 @@
 //! `attachment_loop_reads` by 0, `d3d11_plane_submissions` by 1, and every texel of the plane,
 //! blitted out, is the first colour plus the second. Neither texture reads through the loop.
 //!
-//! The control, on a device with the loop: the luma made with the feedback usage beside (0x80017,
-//! the form the import took before), whose draws read it through the loop (2 loop reads, no copy),
-//! to the same texels.
+//! The control, on a device with the loop: each plane made with the feedback usage beside
+//! (0x80017, the form the import took before), whose draws read it through the loop (2 loop reads,
+//! no copy), to the same texels. The chroma's view, of another format than its image's, renders
+//! in the feedback layout through an attachment view that keeps the sampled usage, which the
+//! Khronos validation layer checks (`VUID-VkRenderingAttachmentInfo-imageView-10780`).
 //!
 //! `examples/runtime_examples`' `own_pixel_fragment` reads the attachment at the fragment's own
 //! pixel and `colored_fragment` writes the vertices' colour. `llvm-as` assembles them; without it
@@ -37,9 +41,9 @@ mod on_device {
     use crate::tests::draw::on_device::{descriptor, examples, floats, run, state, Buffers};
     use crate::texture::{Backing, SurfaceImage, TextureObject};
     use crate::{
-        BufferLayout, Device, Error, IndexClass, LoadAction, PixelFormat, PrimitiveType,
-        RenderPassDescriptor, StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace,
-        TextureType, TextureUsage,
+        BufferLayout, CommandQueue, Device, Error, IndexClass, LoadAction, PixelFormat,
+        PrimitiveType, RenderPassDescriptor, StorageMode, StoreAction, Texture, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage,
     };
     use ash::vk;
 
@@ -90,10 +94,16 @@ mod on_device {
     ];
 
     /// The texture over `plane`, of no index, as `d3d11_plane_texture` makes it from an image of
-    /// `usage` but for the import: its memory a dedicated allocation of the device's own.
+    /// `usage` but for the import: its memory a dedicated allocation of the device's own. The
+    /// image is made undefined, as the import's is, and then moved to the general layout once by
+    /// a command buffer of the test's own in `queue`, before its texture is made: the layout a
+    /// Direct3D 11 texture is in whenever Vulkan accesses it after Direct3D 11 (Vulkan's external
+    /// image implied layouts, `VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT`), which every
+    /// acquire of a plane names as its old layout.
     fn plane_texture(
         name: &str,
         device: &Device,
+        queue: &CommandQueue,
         plane: &Plane,
         usage: vk::ImageUsageFlags,
     ) -> Texture {
@@ -167,6 +177,32 @@ mod on_device {
         // list.
         unsafe { device_vk.bind_image_memory(image, memory, 0) }
             .unwrap_or_else(|error| panic!("{name}: the binding: {error}"));
+        // Direct3D 11's making, which leaves the texture in the general layout.
+        let made_by_d3d11 = queue.command_buffer().expect("a command buffer");
+        (made_by_d3d11.record_for_test(&[], |device, command| {
+            let barrier = vk::ImageMemoryBarrier2::default()
+                .src_stage_mask(vk::PipelineStageFlags2::NONE)
+                .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
+                .old_layout(vk::ImageLayout::UNDEFINED)
+                .new_layout(vk::ImageLayout::GENERAL)
+                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .image(image)
+                .subresource_range(vk::ImageSubresourceRange {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    base_mip_level: 0,
+                    level_count: 1,
+                    base_array_layer: 0,
+                    layer_count: 1,
+                });
+            let barriers = [barrier];
+            let dependency = vk::DependencyInfo::default().image_memory_barriers(&barriers);
+            // SAFETY: the command buffer is recording, and the image is the device's and bound.
+            unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
+        }))
+        .unwrap_or_else(|error| panic!("{name}: the move to the general layout: {error}"));
+        run(name, &made_by_d3d11);
         let made = SurfaceImage {
             image,
             backing: Backing::Import(memory, needs.size),
@@ -185,13 +221,12 @@ mod on_device {
     }
 
     /// For each plane, made with the usage its Direct3D 11 texture's bind flags give, on every
-    /// device, and, the luma on a device with the loop, with the feedback usage beside (the
-    /// control): a pass that clears a view of it at an index draws, reading the view at its own
-    /// pixel, then the first colour, then, after a memory barrier, each pixel read plus the
-    /// second. Made of the bind flags' usage, its draws read it through its shadow, one copy and
-    /// no loop read; with the feedback usage, through the loop, two loop reads and no copy. Each
-    /// pass leaves every texel the first colour plus the second, its submission handing the plane
-    /// over.
+    /// device, and, on a device with the loop, with the feedback usage beside (the control): a
+    /// pass that clears a view of it at an index draws, reading the view at its own pixel, then
+    /// the first colour, then, after a memory barrier, each pixel read plus the second. Made of
+    /// the bind flags' usage, its draws read it through its shadow, one copy and no loop read;
+    /// with the feedback usage, through the loop, two loop reads and no copy. Each pass leaves
+    /// every texel the first colour plus the second, its submission handing the plane over.
     #[test]
     fn every_device_reads_a_direct3d_11_plane_its_pass_renders_through_its_shadow() {
         let Some(library) = examples() else {
@@ -216,8 +251,7 @@ mod on_device {
             let control = vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
             let mut index = 4096;
             for plane in &PLANES {
-                // The control on the luma alone, whose texture is of its image's format.
-                let forms = match looped && plane.image == plane.view {
+                let forms = match looped {
                     true => vec![
                         ("the bind flags' usage", BOUND),
                         ("the control", BOUND | control),
@@ -241,7 +275,7 @@ mod on_device {
                         plane.view,
                         usage.as_raw()
                     );
-                    let texture = plane_texture(name, &device, plane, usage);
+                    let texture = plane_texture(name, &device, &queue, plane, usage);
                     let view = (texture.new_texture_view(
                         plane.view,
                         TextureType::Type2D,
@@ -252,8 +286,8 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{case}: the view: {error}"));
                     index += 1;
                     assert_eq!(
-                        texture.object().image_usage(),
-                        usage,
+                        texture.object().image_usage().as_raw(),
+                        usage.as_raw(),
                         "{case}: the image's usage"
                     );
                     let counters = device.counters();
