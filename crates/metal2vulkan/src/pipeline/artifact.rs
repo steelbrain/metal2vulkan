@@ -722,11 +722,12 @@ pub enum PrecisionNote {
     /// and a bicubic tap one texel's codes, a filtered sample (a linear filter, a linear mip
     /// filter, anisotropy, or a runtime sampler) the device's filter of the codes, the decode of
     /// the codes' blend where Metal blends the decoded texels. So does a read of an 8-bit sRGB
-    /// storage texture held through its UNORM alias (`StorageImageClass::SrgbEncode`, Vulkan having
-    /// no sRGB storage view), at a slot or held by an argument buffer
-    /// (`lower::texture::heap_storage_conversions`). Both are recorded outright, on every device:
-    /// Metal's table rounds the transfer to a twelve-bit step, up to half a step (`1 / 8190`) from
-    /// it, where MoltenVK's `Pow` read within `1.83e-7` of the transfer through the alias.
+    /// storage texture slot held through its UNORM alias (`StorageImageClass::SrgbEncode`, Vulkan
+    /// having no sRGB storage view); an argument buffer's texture is read through its class's
+    /// array with no conversion (`lower::texture::storage_class`). Both are recorded outright, on
+    /// every device: Metal's table rounds the transfer to a twelve-bit step, up to half a step
+    /// (`1 / 8190`) from it, where MoltenVK's `Pow` read within `1.83e-7` of the transfer through
+    /// the alias.
     /// Validation derives no tolerance from it: the class is unbounded. A `float` read of a texture
     /// buffer held as words (`metal::format::texel_buffer_form`) decodes an 8-bit sRGB colour code
     /// the same way, by the MSL transfer through the device's division and `Pow`, and records the

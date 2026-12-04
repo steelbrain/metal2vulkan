@@ -18,19 +18,14 @@
 //!   them would be held for its writes alone: on a device that reads storage without a format by
 //!   the formats' own bits alone (`DeviceProfile::storage_reads_by_format_bits`), a storage view
 //!   whose format lacks the read bit.
-//! - [`storage_conversions`]: the aliases a storage access through a handle converts by (an 8-bit
-//!   sRGB texture's UNORM twin, a blue-first texture's RGBA-order twin), where the handle carries
-//!   the texture's class and red-blue order.
-
-use std::collections::{BTreeMap, BTreeSet};
 
 use crate::bind::state::{TextureFacts, TextureShape};
 use crate::device::requirements::FormatUsage;
 use crate::device::DeviceProfile;
 use crate::error::{BindError, Error, Feature, InternalError, InternalKind, Unsupported};
 use crate::metal::format::{
-    is_depth_stencil, red_blue_exchanged, sampled_type, storage_choice, storage_view_formats,
-    vk_format, without_format_gaps, writes_dropped, StorageUse,
+    is_depth_stencil, sampled_type, storage_choice, vk_format, without_format_gaps, writes_dropped,
+    StorageUse,
 };
 use crate::metal::{self, TextureType};
 use crate::pipeline::lower_inputs::StorageImageClass;
@@ -233,13 +228,11 @@ pub(crate) fn raw_held(shape: &TextureShape) -> bool {
 
 /// The format of the view through which the storage heap array of `class` holds a member of
 /// facts `shape` on `profile`: the direct format (an `A8Unorm` texture held in red its
-/// `R8_UNORM` image), which the class's formatless declaration must serve. A member whose choice
-/// is an alias a heap access converts by ([`storage_conversions`]) takes that alias.
+/// `R8_UNORM` image), which the class's formatless declaration must serve.
 /// `Unsupported` where the array cannot view it: an extended-range format (its raw texels need
 /// its function's decode), a member whose storage choice or format the formatless declaration
-/// cannot serve (another alias, or a converting one whose swizzle loses its class), or an
-/// `A8Unorm` one held in red whose swizzle moves its alpha (its handle's class is not
-/// `A8Unorm`'s).
+/// cannot serve (any alias: no heap access converts a member's texels), or an `A8Unorm` one held
+/// in red whose swizzle moves its alpha (its handle's class is not `A8Unorm`'s).
 fn member_storage_format(
     profile: &DeviceProfile,
     shape: &TextureShape,
@@ -265,18 +258,6 @@ fn member_storage_format(
     // (`metal::texel_format::heap_alpha_in_red_index`), which a swizzle that moves its alpha
     // does not keep.
     let alpha_in_red = c.class == StorageImageClass::AlphaInRed;
-    // A texture viewed through its storage choice's alias, whose channels a heap access
-    // exchanges or whose sRGB codes it decodes and encodes where the handle carries its
-    // class and red-blue order ([`storage_conversions`]): the alias, which its image lists
-    // among its view formats.
-    let converted = aliased
-        && !c.x_channel
-        && storage_conversions(profile).contains(&StorageConversion {
-            index: crate::metal::texel_format::heap_class_index(pixel_format, shape.swizzle()),
-            red_blue: red_blue_exchanged(pixel_format),
-            class: c.class,
-        })
-        && storage_view_formats(pixel_format, profile).contains(&c.vk_format);
     if alpha_in_red
         && crate::metal::texel_format::heap_class_index(pixel_format, shape.swizzle())
             != crate::metal::texel_format::heap_alpha_in_red_index()
@@ -285,12 +266,12 @@ fn member_storage_format(
             Feature::ArgumentBufferTextures,
         )));
     }
-    if !(per_element || alpha_in_red || converted) || (aliased && !converted) || c.x_channel {
+    if !(per_element || alpha_in_red) || aliased || c.x_channel {
         return Err(BindError::Unsupported(Unsupported::not_implemented(
             Feature::ArgumentBufferTextures,
         )));
     }
-    let format = match alpha_in_red || converted {
+    let format = match alpha_in_red {
         true => c.vk_format,
         false => crate::metal::format::direct_format(pixel_format)
             .ok_or_else(|| internal("a storage heap member without a format"))?,
@@ -384,69 +365,6 @@ pub(crate) fn tier_read_gaps(
         }
     }
     gaps
-}
-
-/// A conversion a storage access through a heap handle makes of the texels of a member its
-/// storage array views through the member's storage choice's alias ([`storage_conversions`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) struct StorageConversion {
-    /// The member's texel class index (`metal::texel_format::heap_class_index`), which its
-    /// handle carries.
-    pub index: u32,
-    /// Its pixel format is blue-first (`metal::format::red_blue_exchanged`), which its handle
-    /// carries.
-    pub red_blue: bool,
-    /// The conversion: `SwizzleBgra` exchanges red and blue, `SrgbEncode` decodes and encodes the
-    /// sRGB codes of the color lanes by the device's transfer, `SrgbEncodeBgra` both.
-    pub class: StorageImageClass,
-}
-
-/// The conversions of the storage elements of a heap on `profile`, one for each texel class and
-/// red-blue order whose formats' storage choices for every access the device lets a heap make
-/// ([`heap_storage_use`]) agree on one alias class that a function converts by (`SwizzleBgra`,
-/// `SrgbEncode` or `SrgbEncodeBgra`, as a slot of that choice converts, an RGBX format's left
-/// out): an 8-bit sRGB texture where the device stores no sRGB format, and a blue-first one where
-/// it stores its RGBA-order twin only. A class and order whose formats choose otherwise (another
-/// alias, or `Identity` beside a converting one) has none: its converting member is refused, as
-/// before. A member of such a choice is viewed through its alias ([`member_storage_format`]) and the
-/// texture lowering converts where the handle carries the class and order
-/// (`lower::texture::heap_storage_conversions`); both come from this list, so the two agree.
-pub(crate) fn storage_conversions(profile: &DeviceProfile) -> Vec<StorageConversion> {
-    let use_ = heap_storage_use(profile);
-    let mut chosen: BTreeMap<(u32, bool), BTreeSet<Option<StorageImageClass>>> = BTreeMap::new();
-    for &pf in metal::PixelFormat::ALL {
-        let Ok(c) = storage_choice(pf, use_, profile) else {
-            continue;
-        };
-        let converts = matches!(
-            c.class,
-            StorageImageClass::SwizzleBgra
-                | StorageImageClass::SrgbEncode
-                | StorageImageClass::SrgbEncodeBgra
-        ) && c.alias.is_some()
-            && !c.x_channel;
-        let index = crate::metal::texel_format::heap_class_index(
-            pf,
-            crate::metal::TextureSwizzleChannels::DEFAULT,
-        );
-        chosen
-            .entry((index, red_blue_exchanged(pf)))
-            .or_default()
-            .insert(converts.then_some(c.class));
-    }
-    chosen
-        .into_iter()
-        .filter_map(|((index, red_blue), classes)| {
-            match classes.into_iter().collect::<Vec<_>>().as_slice() {
-                [Some(class)] => Some(StorageConversion {
-                    index,
-                    red_blue,
-                    class: *class,
-                }),
-                _ => None,
-            }
-        })
-        .collect()
 }
 
 /// The accesses a storage heap element may take: a read or a write through the class's

@@ -2916,18 +2916,6 @@ pub fn storage_view_formats(pf: PixelFormat, profile: &DeviceProfile) -> Vec<vk:
     formats
 }
 
-/// Whether a storage view of a texture of `pf` may be an RGBA-order twin, red and blue exchanged
-/// in the shader ([`storage_choice`]'s `SwizzleBgra` and `SrgbEncodeBgra`): the blue-first
-/// `BGRA8Unorm`, `BGRA8Unorm_sRGB` and `BGR10A2Unorm`, on every device. It tells a heap storage
-/// member of such a format from the red-first format of the same texel class
-/// (`bind::heap::storage_conversions`).
-pub(crate) fn red_blue_exchanged(pf: PixelFormat) -> bool {
-    matches!(
-        pf,
-        PixelFormat::BGRA8Unorm | PixelFormat::BGRA8UnormSRGB | PixelFormat::BGR10A2Unorm
-    )
-}
-
 /// The SPIR-V `Image Format` a storage image of Vulkan format `format` is declared with (Vulkan
 /// spec "Compatibility Between SPIR-V Image Formats and Vulkan Formats"); `None` for formats only
 /// a formatless (`Unknown`) declaration can access. Crate-private: only the lowering and the

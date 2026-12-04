@@ -1,7 +1,6 @@
 use super::*;
 use crate::metal::{PixelFormat, TextureUsage};
 use crate::pipeline::sym::{SampledType, StorageFormatClass};
-use crate::spirv::testing::committed_profiles;
 
 fn class(
     dim: ImageDim,
@@ -152,58 +151,6 @@ fn fit_is_shape_samples_numeric_type_usage_and_aspect() {
         fit(&shape(T::Cube, PixelFormat::Depth32Float, 1, READ), &dcube),
         Fit::Holds
     );
-}
-
-/// On lavapipe a heap's storage conversions are the alias a slot takes for each of the three
-/// formats `read-write-tier-held` sweeps beyond every tier, keyed apart from their red-first and
-/// UNORM kin by class and red-blue order; on the M3 Max's MoltenVK, which stores each format
-/// itself, there are none, so no module there converts or notes a conversion.
-#[test]
-fn a_heap_converts_by_class_and_red_blue_order() {
-    let key = |pf| {
-        (
-            crate::metal::texel_format::heap_class_index(
-                pf,
-                crate::metal::TextureSwizzleChannels::DEFAULT,
-            ),
-            crate::metal::format::red_blue_exchanged(pf),
-        )
-    };
-    for (stem, p) in committed_profiles().expect("profiles") {
-        let got: BTreeMap<(u32, bool), StorageImageClass> = storage_conversions(&p)
-            .into_iter()
-            .map(|c| ((c.index, c.red_blue), c.class))
-            .collect();
-        match stem.as_str() {
-            "lavapipe" => {
-                assert_eq!(
-                    got.get(&key(PixelFormat::RGBA8UnormSRGB)),
-                    Some(&StorageImageClass::SrgbEncode)
-                );
-                assert_eq!(
-                    got.get(&key(PixelFormat::BGRA8UnormSRGB)),
-                    Some(&StorageImageClass::SrgbEncode)
-                );
-                assert_eq!(
-                    got.get(&key(PixelFormat::BGR10A2Unorm)),
-                    Some(&StorageImageClass::SwizzleBgra)
-                );
-                for pf in [
-                    PixelFormat::RGBA8Unorm,
-                    PixelFormat::BGRA8Unorm,
-                    PixelFormat::RGB10A2Unorm,
-                ] {
-                    assert_eq!(got.get(&key(pf)), None, "{pf:?} is stored as it is");
-                }
-                assert_ne!(
-                    key(PixelFormat::BGR10A2Unorm),
-                    key(PixelFormat::RGB10A2Unorm)
-                );
-            }
-            "moltenvk-m3" => assert!(got.is_empty(), "{got:?}"),
-            _ => {}
-        }
-    }
 }
 
 /// A texture buffer fits only a texel-buffer class: the one of its numeric type holds it, where its
