@@ -18,7 +18,7 @@
 //!   `PrecisionNote::ExtrapolatedInterpolation` on every profile, and no other does.
 //! - A centroid read of a multisampled pixel compiles on every profile whose reads it needs.
 //! - An offset read past the first block (`pm_offset_after_discard`, behind a branch to a discard)
-//!   is not lowered on any profile, `NotImplemented(DivergentInterpolation)`.
+//!   compiles as one in the first block does.
 //! - An interpolant chosen at run time (a `select` of two) is not lowered,
 //!   `NotImplemented(PullModelInterpolation)`.
 //!
@@ -33,6 +33,7 @@ use crate::metal::PixelFormat;
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
+use crate::spirv::testing::check_words_valid;
 
 const VERTEX: &str = "pm_place";
 
@@ -91,14 +92,15 @@ fn an_interpolant_chosen_at_run_time_is_not_lowered() {
 }
 
 /// An offset read past the function's first block (`pm_offset_after_discard`, whose reads follow a
-/// branch to a discard), where some of the quad's invocations may have left, is not lowered on
-/// any profile, before what the reads need is asked: `NotImplemented(DivergentInterpolation)`.
+/// branch to a discard), where some of the quad's invocations may have left, is lowered as a read
+/// in the first block is: it compiles on every profile whose device has the reads' features and
+/// the sample count, and each module passes the validator and the profile's requirements.
 #[test]
-fn an_offset_read_where_the_quad_may_have_left_is_not_lowered() {
+fn an_offset_read_where_the_quad_may_have_left_compiles() {
     let Some(lib) = library("pull_model_interpolants") else {
         return;
     };
-    let mut checked = 0;
+    let mut compiled = 0;
     for stem in stems() {
         let dev = Device::from_queries(description(&stem)).expect("device");
         for samples in [1, 4] {
@@ -110,23 +112,23 @@ fn an_offset_read_where_the_quad_may_have_left_is_not_lowered() {
                 samples,
             );
             match dev.compile_render_pipeline(&d, &Budget::standard()) {
-                Err(Error::Unsupported(u)) if u.feature == Feature::RasterSampleCount => {
-                    assert!(samples > 1, "{what}: {u:?}");
+                Ok(pipeline) => {
+                    for stage in &pipeline.stages {
+                        check_words_valid(&stage.spirv, &pipeline.requirements, dev.profile())
+                            .unwrap_or_else(|e| panic!("{what}: {e}"));
+                    }
+                    compiled += 1;
                 }
-                result => {
-                    let e = result.expect_err(&what);
-                    assert!(
-                        matches!(&e, Error::Unsupported(u)
-                            if u.feature == Feature::DivergentInterpolation
-                                && u.needs == Needs::NotImplemented),
-                        "{what}: {e:?}"
-                    );
-                    checked += 1;
-                }
+                Err(Error::Unsupported(u))
+                    if matches!(
+                        u.feature,
+                        Feature::RasterSampleCount | Feature::PullModelInterpolation
+                    ) => {}
+                Err(e) => panic!("{what}: {e:?}"),
             }
         }
     }
-    assert!(checked > 20, "{checked}");
+    assert!(compiled > 4, "{compiled}");
 }
 
 /// A render pipeline's graphics state states whether its fragment module statically uses

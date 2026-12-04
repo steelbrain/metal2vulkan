@@ -9827,7 +9827,6 @@ variant	metal2vulkan::error::Feature::DereferenceLoadedPointer	DereferenceLoaded
 variant	metal2vulkan::error::Feature::DescriptorCount	DescriptorCount
 variant	metal2vulkan::error::Feature::DirectCall	DirectCall
 variant	metal2vulkan::error::Feature::DivergentImplicitLod	DivergentImplicitLod
-variant	metal2vulkan::error::Feature::DivergentInterpolation	DivergentInterpolation
 variant	metal2vulkan::error::Feature::DualSourceBlending	DualSourceBlending
 variant	metal2vulkan::error::Feature::DynamicCall	DynamicCall
 variant	metal2vulkan::error::Feature::Float64Arithmetic	Float64Arithmetic
