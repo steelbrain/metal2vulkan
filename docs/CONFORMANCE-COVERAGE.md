@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1356 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8342 |
+| ledger rows (a case whose gap is recorded) | 8354 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -3026,16 +3026,19 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
+| `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` nearest sample. Every differing element is a NaN in both answers: KosmicKrisp (Mes… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7c01 at the first differing ele… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7c01 at the first differing ele… |
+| `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Every differing element is a NaN in both answer… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers 0x7c01 at the first differing e… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers 0x7e00 at the first differing e… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers 0x7e00 at the first differing e… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers 0x7e00 at the first differing e… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers 0x7c01 at the first differing e… |
+| `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Every differing element is a NaN in both answ… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal answers 0x7fc00000 at the first differing element; the devic… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal answers 0x7fc00000 at the first differing element; the devic… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal answers 0x7fc00000 at the first differing element; the devic… |
@@ -3046,6 +3049,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-texel-nans-r32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
 | `half-texel-nans-r32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
 | `half-texel-nans-r32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
+| `half-texel-nans-r32f` | The device's own answer (rule 1): a 32-bit float texel past 65504 through a `half` nearest sample, which Metal saturates to 65504 and the device's conversion ta… |
 | `half-texel-nans-r32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
 | `half-texel-nans-r32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
 | `half-texel-nans-r32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
@@ -3086,16 +3090,19 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
+| `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` nearest sample. Every differing element is a NaN in both answers: KosmicKrisp (Mes… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7d55 at the first differing ele… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7d55 at the first differing ele… |
+| `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Every differing element is a NaN in both answer… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers 0x7d55 at the first differing e… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers 0x7e00 at the first differing e… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers 0x7e00 at the first differing e… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers 0x7e00 at the first differing e… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers 0x7d55 at the first differing e… |
+| `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Every differing element is a NaN in both answ… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal answers 0x7fc00000 at the first differing element; the devic… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal answers 0x7fc00000 at the first differing element; the devic… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal answers 0x7fc00000 at the first differing element; the devic… |
@@ -3106,6 +3113,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-texel-nans-rg32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
 | `half-texel-nans-rg32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
 | `half-texel-nans-rg32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
+| `half-texel-nans-rg32f` | The device's own answer (rule 1): a 32-bit float texel past 65504 through a `half` nearest sample, which Metal saturates to 65504 and the device's conversion ta… |
 | `half-texel-nans-rg32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
 | `half-texel-nans-rg32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
 | `half-texel-nans-rg32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
@@ -3126,16 +3134,19 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
+| `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` nearest sample. Every differing element is a NaN in both answers: KosmicKrisp (Mes… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7d55 at the first differing ele… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7d55 at the first differing ele… |
+| `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Every differing element is a NaN in both answer… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers 0x7d55 at the first differing e… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers 0x7e00 at the first differing e… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers 0x7e00 at the first differing e… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers 0x7e00 at the first differing e… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers 0x7d55 at the first differing e… |
+| `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Every differing element is a NaN in both answ… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal answers 0x7fc00000 at the first differing element; the devic… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal answers 0x7fc00000 at the first differing element; the devic… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal answers 0x7fc00000 at the first differing element; the devic… |
@@ -3146,6 +3157,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-texel-nans-rgba32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
 | `half-texel-nans-rgba32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
 | `half-texel-nans-rgba32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` nearest sample. Metal answers 0x7e00 at the first differing element; the device an… |
+| `half-texel-nans-rgba32f` | The device's own answer (rule 1): a 32-bit float texel past 65504 through a `half` nearest sample, which Metal saturates to 65504 and the device's conversion ta… |
 | `half-texel-nans-rgba32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
 | `half-texel-nans-rgba32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
 | `half-texel-nans-rgba32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers 0x7e00 at the first differing ele… |
