@@ -99,7 +99,7 @@ fn a_mesh_case_draws_the_payload_its_generated_object_function_writes() {
 #[test]
 fn an_object_function_s_threadgroup_memory_is_the_runtime_s_refusal() {
     let name = "an-object-function-s-threadgroup-memory-takes-the-encoder-s-lengths";
-    let case = CorpusStore::new(&root())
+    let case = CorpusStore::new(root())
         .read_all_cases()
         .unwrap()
         .into_iter()
