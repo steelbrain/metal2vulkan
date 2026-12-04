@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1356 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8280 |
+| ledger rows (a case whose gap is recorded) | 8342 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -2625,6 +2625,50 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
 | `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
 | `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
 | `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
 | `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
 | `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
@@ -5497,7 +5541,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgr10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over, who… |
+| `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
@@ -5505,7 +5551,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgra10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgra10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgra10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgra10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgra10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over, who… |
+| `xr-blend-bgra10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgra10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgra10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgra10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
@@ -5513,7 +5561,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gamut-bgra10xr-over-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-gamut-bgra10xr-over-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-gamut-bgra10xr-over-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-gamut-bgra10xr-over-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over of t… |
+| `xr-gamut-bgra10xr-over-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-gamut-bgra10xr-over-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-gamut-bgra10xr-over-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-gamut-bgra10xr-over-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
@@ -5521,7 +5571,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gamut-bgra10xr-over-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-gamut-bgra10xr-over-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-gamut-bgra10xr-over-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-gamut-bgra10xr-over-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over of t… |
+| `xr-gamut-bgra10xr-over-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-gamut-bgra10xr-over-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-gamut-bgra10xr-over-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-gamut-bgra10xr-over-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
@@ -5529,7 +5581,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gamut-bgra10xr-over-half-x4-stencil` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-gamut-bgra10xr-over-half-x4-stencil` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-gamut-bgra10xr-over-half-x4-stencil` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-half-x4-stencil` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-gamut-bgra10xr-straight-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md): straight alpha-over of the case's premultiplied extended-range sources, insi… |
+| `xr-gamut-bgra10xr-straight-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gamut-bgra10xr-straight-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gamut-bgra10xr-straight-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gamut-bgra10xr-straight-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
@@ -5537,7 +5591,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gamut-bgra10xr-straight-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gamut-bgra10xr-straight-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gamut-bgra10xr-straight-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gamut-bgra10xr-straight-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gamut-bgra10xr-straight-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md): straight alpha-over of the case's premultiplied extended-range sources, insi… |
+| `xr-gamut-bgra10xr-straight-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gamut-bgra10xr-straight-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gamut-bgra10xr-straight-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gamut-bgra10xr-straight-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
@@ -5545,11 +5601,14 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gamut-bgra10xr-straight-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gamut-bgra10xr-straight-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gamut-bgra10xr-straight-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gamut-bgra10xr-straight-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gradient-bgra10xr-blended-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md): premultiplied source-over of the gradient over the first draw, inside the wi… |
 | `xr-gradient-bgra10xr-blended-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gradient-bgra10xr-blended-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gradient-bgra10xr-blended-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gradient-bgra10xr-blended-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gradient-bgra10xr-blended-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md): premultiplied source-over of the gradient over the first draw, inside the wi… |
+| `xr-gradient-bgra10xr-blended-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gradient-bgra10xr-blended-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gradient-bgra10xr-blended-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gradient-bgra10xr-blended-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
@@ -5558,7 +5617,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gradient-bgra10xr-unblended-x4` | The device's average of the samples (`PrecisionNote::DeviceRoundedResolve`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gradient-bgra10xr-unblended-x4` | The device's average of the samples (`PrecisionNote::DeviceRoundedResolve`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-gradient-bgra10xr-unblended-x4` | The device's average of the samples (`PrecisionNote::DeviceRoundedResolve`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gradient-bgra10xr-unblended-x4` | The device's average of the samples (`PrecisionNote::DeviceRoundedResolve`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
 | `xr-masked-bgr10xr-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over of a… |
+| `xr-masked-bgr10xr-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgr10xr-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgr10xr-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgr10xr-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
@@ -5572,6 +5633,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgra10xr-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over of a… |
+| `xr-masked-bgra10xr-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgra10xr-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgra10xr-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgra10xr-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
