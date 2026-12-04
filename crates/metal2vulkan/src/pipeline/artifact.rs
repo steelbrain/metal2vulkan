@@ -2174,10 +2174,7 @@ impl PrecisionNote {
 /// Which lowering strategies a module used, with their word costs.
 ///
 /// Keys name `Strategy` variants (`Family::Variant`) for reporting only; translation never reads
-/// them. One key names no variant: `texture.is_null.absent_arm` holds the words of a nil texture's
-/// arm (the blocks the default presence specialization, every static texture present, never
-/// reaches), and its uses count those instructions, which also count as uses of their own
-/// strategies (whose words leave them).
+/// them.
 #[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

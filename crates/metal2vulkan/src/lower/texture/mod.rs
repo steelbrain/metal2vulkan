@@ -148,15 +148,9 @@
 //! **Atomics** (`atomic`). `atomic_fetch_max` is `OpAtomic{U,S}Max` on the texel pointer of an
 //! `R32ui` / `R32i` storage image; only lane 0 of its result may be read.
 //!
-//! **The nil arm** (`absent`). The code a shader keeps for an `is_null` of a static slot that
-//! says its texture is nil is kept, exact for a nil texture; the default (all-present)
-//! specialization never runs it. The census counts its words under [`ABSENT_ARM`], so the
-//! output-size gate can except exactly them; nothing emitted changes.
-//!
 //! Not lowered yet (`Unsupported{Lowering(Texture), NotImplemented}`): reads, writes, and level
 //! counts of a heap storage image at a level other than the constant 0, and read offsets.
 
-mod absent;
 mod alpha;
 mod atomic;
 mod cooperative;
@@ -167,8 +161,6 @@ mod slot;
 mod status;
 mod words;
 
-pub(crate) use absent::absent_arm;
-pub use absent::ABSENT_ARM;
 pub use atomic::TexAtomic;
 pub(crate) use emit::{
     dispatch, heap_element, identity_word, live_or_zero, rgb9e5_word, slot_image, swizzled_float,
@@ -844,10 +836,6 @@ pub struct TexturePlan {
     /// The heap operations the function selects (texture and sampling): each masks its handle
     /// where the handle-table search carries flags in it (`AccessPlan::lookup`).
     pub heap_uses: u32,
-    /// The instructions with a strategy that the default presence specialization never runs (a
-    /// nil texture's arm), sorted (`absent_arm`), whose words the census counts under
-    /// [`ABSENT_ARM`]: computed after the body's selection.
-    pub absent_arm: Vec<ValueId>,
     /// The texture buffers held as words the function's accesses reach (`words`).
     pub words: words::WordsPlan,
 }
@@ -912,7 +900,9 @@ impl OffsetBase {
     }
 }
 
-/// Declare the image variables and presence constants of the plan's texture slots.
+/// Declare the set-1 heap arrays the plan's texture slots, sampled classes, fetched colour
+/// attachments, heap groups and texture buffers held as words read through, and each slot's image
+/// type.
 pub fn declare(
     mb: &mut ModuleBuilder,
     plan: &Plan,

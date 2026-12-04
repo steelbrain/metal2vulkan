@@ -399,23 +399,10 @@ impl Plan {
 
     /// The census of the plan's strategies: uses and estimated words per strategy name, each use
     /// named as the finished plan lowers it (`FamilyStrategy::name`).
-    ///
-    /// An instruction of a nil texture's arm, which the default presence specialization never runs
-    /// (`TexturePlan::absent_arm`), counts as a use of its strategy and of [`texture::ABSENT_ARM`],
-    /// and its words count under [`texture::ABSENT_ARM`] alone, so the census still names every
-    /// strategy the module uses and the words of that arm are one entry.
     pub fn census(&self) -> BTreeMap<String, (u32, u64)> {
         let mut out: BTreeMap<String, (u32, u64)> = BTreeMap::new();
-        let arm = &self.families.texture.absent_arm;
-        for (i, s) in self.strategy.iter().enumerate() {
-            let Some(s) = s else { continue };
-            let words = u64::from(s.words());
-            if ValueId::from_index(i).is_some_and(|v| arm.binary_search(&v).is_ok()) {
-                tally(&mut out, s.name(&self.families), 1, 0);
-                tally(&mut out, texture::ABSENT_ARM.into(), 1, words);
-            } else {
-                tally(&mut out, s.name(&self.families), 1, words);
-            }
+        for s in self.strategy.iter().flatten() {
+            tally(&mut out, s.name(&self.families), 1, u64::from(s.words()));
         }
         // A shared routine's words are its callers', once, as are a heap handle's
         // out-of-bounds-alpha masks.
@@ -1664,10 +1651,6 @@ fn finish(
         Stage::Kernel | Stage::Object | Stage::Mesh => Some(dispatch::plan_kernel(&mut cx, tier)?),
         Stage::Vertex | Stage::Fragment => None,
     };
-
-    // The instructions the default presence specialization never runs, for the census alone.
-    cx.families.texture.absent_arm =
-        texture::absent_arm(cx.entry, cx.body, &sel.strategy, cx.values, m)?;
 
     let precision: Vec<PrecisionNote> = cx.precision.into_iter().collect();
     let plan = Plan {
