@@ -2793,6 +2793,19 @@ once, as it is made, with no lock, and never rewritten for layouts.
   table holds these two as a decoded `RGBA8Unorm` twin, which is not a form the runtime makes (a
   format held otherwise than through its view, above). The conformance cases `chroma_pairs` and
   `heap-sizes-422` record the refusal on every venue (`known-gaps-rt.tsv`).
+- On the Mac host (KosmicKrisp, Mesa 26.3.1, on an Apple M3 Max under macOS 27.0.1), the conformance
+  replay differs from Metal's answers in 74 rows that `known-gaps-rt.tsv` does not list for that
+  venue, in three families: `extended-swizzles` of `BGRA10_XR` and `BGR10_XR` textures (44 rows),
+  the `xr-blend`, `xr-gamut`, `xr-gradient` and `xr-masked` cases, which render to and blend into
+  those formats (18), and `half-texel-nans` (12: `R16Float`, `RG16Float` and `RGBA16Float` at a
+  nearest sample, a read and a read through a sample, and the 32-bit float formats at a nearest
+  sample). Seen, not explained: the cause is not named yet, and these rows are not recorded for that
+  venue.
+- A clear of a depth attachment converts the clear depth to a fixed-point code by the device's
+  rounding, which Vulkan lets be either of the two codes nearest it ("Conversion From Floating-Point
+  to Normalized Fixed-Point"): KosmicKrisp (Mesa 26.3.1, on an Apple M3 Max) clears a `Depth16Unorm`
+  texture to 0.25 as code 16383, where rounding to nearest gives 16384. No static note covers a
+  clear's conversion.
 
 ## Sampler states
 
