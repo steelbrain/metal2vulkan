@@ -121,6 +121,7 @@ mod engine_opencl_mode;
 mod engine_padded_blends;
 mod engine_parked_handles;
 mod engine_partial_threadgroups;
+mod engine_patch_input_key;
 mod engine_places;
 mod engine_pointer_cells;
 mod engine_pointer_memory;
