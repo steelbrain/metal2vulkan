@@ -234,6 +234,7 @@ surface! {
         struct DeviceProfile O;
         const KERNEL_BUFFER_BINDINGS;
         const IDENTITY_BUFFER_BYTES;
+        const CONSTANT_COPY_ALIGNMENT;
         struct SpirvValidation N;
         struct EnabledCaps N;
         struct FragmentCaps N;
