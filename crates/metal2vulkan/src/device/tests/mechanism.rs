@@ -57,7 +57,6 @@ fn every_fact() -> Vec<RuntimeFact> {
         RuntimeFact::FlatGrid,
         RuntimeFact::CallThreadgroups,
         RuntimeFact::TileThreadgroupMemory { index: 1 },
-        RuntimeFact::TextureSwizzle { slot },
         RuntimeFact::TileImageblock {
             data_size: 8,
             alignment: 4,
@@ -134,7 +133,6 @@ fn variant(f: &RuntimeFact) -> usize {
         RuntimeFact::CallStackDepth { .. } => 32,
         RuntimeFact::FlatGrid => 33,
         RuntimeFact::TileThreadgroupMemory { .. } => 34,
-        RuntimeFact::TextureSwizzle { .. } => 35,
         RuntimeFact::TileImageblock { .. } => 36,
         RuntimeFact::AmplificationDraws { .. } => 37,
         RuntimeFact::FoldedGroups => 39,
@@ -149,7 +147,7 @@ fn variant(f: &RuntimeFact) -> usize {
         RuntimeFact::MergedDraws => 48,
         RuntimeFact::QuadPrimitiveIds => 40,
         RuntimeFact::RotatedWeights => 53,
-        RuntimeFact::PrivateList => 55,
+        RuntimeFact::PrivateList => 35,
         RuntimeFact::PartialObjectThreadgroups => 27,
         RuntimeFact::OpenClMode => 25,
         RuntimeFact::CallThreadgroups => 26,
@@ -166,7 +164,7 @@ fn variant(f: &RuntimeFact) -> usize {
 fn mechanism_is_total_over_every_fact_and_profile() {
     let facts = every_fact();
     let covered: std::collections::BTreeSet<usize> = facts.iter().map(variant).collect();
-    assert_eq!(covered, (0..56).collect(), "every_fact misses a variant");
+    assert_eq!(covered, (0..55).collect(), "every_fact misses a variant");
     for (stem, _) in super::committed_profiles() {
         let dev = device(&stem);
         let p = dev.profile();
@@ -182,8 +180,7 @@ fn mechanism_is_total_over_every_fact_and_profile() {
                 | RuntimeFact::AmplificationCount
                 | RuntimeFact::ImageblockSize { .. }
                 | RuntimeFact::TileFunction
-                | RuntimeFact::TileThreadgroupMemory { .. }
-                | RuntimeFact::TextureSwizzle { .. } => Mechanism::Specialization,
+                | RuntimeFact::TileThreadgroupMemory { .. } => Mechanism::Specialization,
                 RuntimeFact::LocalSizeConstraint { .. }
                 | RuntimeFact::LocalSizeLimits
                 | RuntimeFact::DeviceAddresses { .. }

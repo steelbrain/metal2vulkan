@@ -2099,7 +2099,6 @@ field	metal2vulkan::cache::VariantKey.region_viewports	pub region_viewports: boo
 field	metal2vulkan::cache::VariantKey.replay_bindings	pub replay_bindings: bool
 field	metal2vulkan::cache::VariantKey.rotated_weights	pub rotated_weights: bool
 field	metal2vulkan::cache::VariantKey.storage_images	pub storage_images: BTreeMap<SlotRef, StorageImageChoice>
-field	metal2vulkan::cache::VariantKey.swizzled_storage	pub swizzled_storage: BTreeSet<SlotRef>
 field	metal2vulkan::cache::VariantKey.zeroed_colors	pub zeroed_colors: BTreeMap<u32, crate::metal::PixelFormat>
 field	metal2vulkan::device::AllocationLimits.max_buffer_size	pub max_buffer_size: u64
 field	metal2vulkan::device::AllocationLimits.max_memory_allocation_size	pub max_memory_allocation_size: u64
@@ -2617,7 +2616,6 @@ field	metal2vulkan::pipeline::LoweringInputs.signed_color_attachments	pub signed
 field	metal2vulkan::pipeline::LoweringInputs.srgb_storage	pub srgb_storage: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.stage_input	pub stage_input: Option<StageInputDescriptor>
 field	metal2vulkan::pipeline::LoweringInputs.storage_images	pub storage_images: BTreeMap<SlotRef, StorageImageChoice>
-field	metal2vulkan::pipeline::LoweringInputs.swizzled_storage	pub swizzled_storage: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.texture_write_rounding	pub texture_write_rounding: metal::TextureWriteRoundingMode
 field	metal2vulkan::pipeline::LoweringInputs.threadgroup_size_matches_tile_size	pub threadgroup_size_matches_tile_size: bool
 field	metal2vulkan::pipeline::LoweringInputs.tile_attachments	pub tile_attachments: Option<BTreeMap<u32, metal::PixelFormat>>
@@ -10249,7 +10247,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::StageInRegion	StageInRegion
 variant	metal2vulkan::pipeline::RuntimeFact::StageInStride	StageInStride { layout: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::StencilBitDraws	StencilBitDraws
 variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureNumericType	StorageTextureNumericType { slot: SlotRef }
-variant	metal2vulkan::pipeline::RuntimeFact::TextureSwizzle	TextureSwizzle { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::ThreadgroupMemoryLength	ThreadgroupMemoryLength { index: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::ThreadsPerThreadgroup	ThreadsPerThreadgroup
 variant	metal2vulkan::pipeline::RuntimeFact::TileAttachmentFormat	TileAttachmentFormat { color: u32, format: crate::metal::PixelFormat }

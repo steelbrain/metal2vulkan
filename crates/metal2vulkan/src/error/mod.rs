@@ -1082,8 +1082,8 @@ pub enum IdentityCause {
     /// no input names under the identity domains.
     StorageTextureFormat,
     /// A texture argument of a type the identity arrays hold no element of, or state of a bound
-    /// texture or sampler beyond its resource ID that the function reads (a swizzle, an
-    /// extended-range or sRGB-twin form, a bound format's class).
+    /// texture or sampler beyond its resource ID that the function reads (an extended-range or
+    /// sRGB-twin form, a bound format's class, a view's parent's base-level size).
     TextureState,
 }
 

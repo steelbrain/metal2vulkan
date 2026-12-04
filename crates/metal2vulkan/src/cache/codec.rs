@@ -1212,7 +1212,6 @@ codec_enum! {
         FlatGrid,
         CallThreadgroups,
         TileThreadgroupMemory { index },
-        TextureSwizzle { slot },
         TileImageblock { data_size, alignment },
         AmplificationDraws { layered, viewports },
         FoldedGroups,

@@ -158,11 +158,6 @@ pub struct SlotPlan {
     /// The device is left both an out-of-bounds store and an out-of-bounds load of the slot, so
     /// its variable is decorated `Volatile`; set by [`finish`].
     pub volatile: bool,
-    /// The slot is one of `LoweringInputs::swizzled_storage` that the function reads, writes or
-    /// samples, so it reads the bound texture's swizzle (`RuntimeFact::TextureSwizzle`, `swizzles`):
-    /// state of the bound texture beyond its resource ID, which the identity domains refuse
-    /// ([`identity_lowered`](Self::identity_lowered)).
-    pub swizzle: bool,
     /// An access of the slot places a texel offset by Metal's rule on an axis that may repeat or
     /// mirror (`sampler::position::offset_dropped`), which reads a view's parent's base-level size:
     /// state of the bound texture beyond its resource ID, which the identity domains refuse
@@ -184,7 +179,6 @@ impl SlotPlan {
             uses: Uses::default(),
             oob_alpha: false,
             volatile: false,
-            swizzle: false,
             offset_base: false,
             decl: None,
         }
@@ -1233,11 +1227,10 @@ impl SlotPlan {
     /// Whether the identity domains lower the slot: its declaration has an identity array class
     /// ([`identity_class`]), or it has none (a slot that is only tested for presence), and it reads
     /// no state of the bound texture but its resource ID's (its presence, its format's missing
-    /// alpha and its border texels). A conversion by the bound format, a swizzle and offset
-    /// bases each read a constant or a binding the slot does not have there yet.
+    /// alpha and its border texels). A conversion by the bound format and an offset base each read
+    /// a constant or a binding the slot does not have there yet.
     pub(crate) fn identity_lowered(&self) -> bool {
-        let state = self.swizzle || self.offset_base;
-        !state
+        !self.offset_base
             && self
                 .decl
                 .as_ref()

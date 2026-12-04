@@ -142,9 +142,7 @@
 //! border texel through the format's channels. A swizzled texture's answers are the unswizzled
 //! texture's, swizzled: the swizzle applies to the decoded texel, a border texel included, and a
 //! gather of a component gathers the component the swizzle names (a `Zero` or `One` 0 or 1 at every
-//! tap). The slot's view holds raw codes, so it takes no swizzle: a function that samples a slot of
-//! `LoweringInputs::swizzled_storage` is refused, its swizzle state of the bound texture beyond its
-//! resource ID (`IdentityCause::TextureState`). A `BGR10_XR` or `BGRA10_XR` form's (or `_sRGB` twin's) `half` gather rounds each
+//! tap). A `BGR10_XR` or `BGRA10_XR` form's (or `_sRGB` twin's) `half` gather rounds each
 //! tap as its nearest sample does, with ties away from zero, and every gather reads the base level
 //! whatever the sampler's mip filter and clamp (the XR mip probe below: every lane of 8,192 gathers
 //! of each such form's 2D and 2D array textures of five levels, through a runtime sampler with a

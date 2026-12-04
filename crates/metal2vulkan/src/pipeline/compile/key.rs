@@ -260,11 +260,6 @@ pub fn function_key(
         h.bytes(b"rotated-blends")
             .bytes(format!("{:?}", inputs.rotated_blends).as_bytes());
     }
-    // Appended only when set, as `signed_color_attachments`.
-    if !inputs.swizzled_storage.is_empty() {
-        h.bytes(b"swizzled-storage")
-            .bytes(format!("{:?}", inputs.swizzled_storage).as_bytes());
-    }
     // Appended only when set.
     if inputs.viewport_index_varying {
         h.bytes(b"viewport-index-varying");

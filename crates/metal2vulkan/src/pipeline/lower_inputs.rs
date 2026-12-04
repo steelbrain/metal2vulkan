@@ -501,20 +501,6 @@ pub struct LoweringInputs {
     /// compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub rotated_weights: bool,
-    /// Storage-image texture slots bound to a swizzled texture (`VariantKey::swizzled_storage`),
-    /// and sampled slots of `extended_range`, or of a packed normalized format, bound to one. Plain
-    /// Metal applies a storage texture's swizzle to each texel read, out of bounds too, after
-    /// converting it, and undoes it on each texel written: channel `c` stores the value of the
-    /// first lane whose source is `c`, else lane `c`'s own (an M4, where atomics ignore the
-    /// swizzle); it swizzles a sampled one's decoded or converted texels, a border texel included,
-    /// and a gather of a component gathers the component the swizzle names. A function that reads,
-    /// writes or samples texels of such a slot states `RuntimeFact::TextureSwizzle` and is refused
-    /// under the identity domains, which source no swizzle (`IdentityCause::TextureState`); a
-    /// `ulong` texel, an imageblock slice written to such a slot, or a read of fewer than four
-    /// lanes there is `NotImplemented(TextureSwizzle)` (unmeasured). A slot the function does not
-    /// read or write texels of compiles as without it.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub swizzled_storage: BTreeSet<SlotRef>,
     /// The function reads every visible-function table it reads by resource id through the
     /// table's device address (`VariantKey::addressed_function_tables`): the directory's entry
     /// of the id holds the address of the table's words in place of an element, and a read of

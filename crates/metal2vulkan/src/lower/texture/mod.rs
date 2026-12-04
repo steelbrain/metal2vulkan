@@ -1667,31 +1667,6 @@ pub(crate) fn extended_range(
     Ok(cx.inputs.extended_range.get(&slot).copied())
 }
 
-/// Whether texture slot `image` is one of `LoweringInputs::swizzled_storage`, a storage slot
-/// bound to a swizzled texture, or an extended-range or packed normalized sampled slot bound to
-/// one: a function that reads, writes or samples it reads the bound swizzle ([`swizzles`]). A heap
-/// element never is.
-pub(crate) fn swizzled_storage(cx: &SelectCx<'_>, image: ImageRef) -> Result<bool, Error> {
-    let ImageRef::Slot(index) = image else {
-        return Ok(false);
-    };
-    let slot = slot_of(cx, index)?.slot;
-    Ok(cx.inputs.swizzled_storage.contains(&slot))
-}
-
-/// Record that texture slot `index`'s function reads its bound texture's swizzle
-/// (`RuntimeFact::TextureSwizzle`): state of the bound texture beyond its resource ID, which the
-/// identity domains refuse (`SlotPlan::identity_lowered`).
-pub(crate) fn swizzles(cx: &mut SelectCx<'_>, index: u32) -> Result<(), Error> {
-    let slot = slot_of(cx, index)?.slot;
-    if let Some(s) = cx.families.texture.slots.get_mut(&index) {
-        s.swizzle = true;
-    }
-    cx.facts
-        .insert(crate::pipeline::facts::RuntimeFact::TextureSwizzle { slot });
-    Ok(())
-}
-
 /// Record an operation of shape `shape` and texel class `texel` on `image`'s declaration.
 fn observe(
     cx: &mut SelectCx<'_>,
@@ -1980,24 +1955,12 @@ fn select_read(
     }
     // Metal's out-of-bounds alpha is the bound format's (1 where it has none): a read the shader
     // checks, or tests against its level views, whose alpha the function observes takes it from the
-    // slot's resource ID's word, or from a heap element's handle. A texture buffer's read takes no
-    // swizzle: the runtime makes no swizzled texture buffer (its `Gap::TextureBufferSwizzle`).
-    // Plain Metal applies a storage slot's bound swizzle to the converted texel, out of bounds
-    // too, an extended-range sampled slot's to the decoded texel, and a packed normalized sampled
-    // slot's to the texel its class converts: a slot of the variant reads that swizzle, which the
-    // identity domains refuse (`swizzles`). A `ulong` texel's swizzle, and a read of fewer lanes,
-    // are not measured.
-    let storage_swizzle = shape.dim != ImageDim::Buffer && swizzled_storage(cx, image)?;
-    if storage_swizzle && (texel.lanes != 4 || matches!(texel.conv, TexelConv::U64Words)) {
-        return Err(Unsupported::not_implemented(Feature::TextureSwizzle).into());
-    }
-    // A `ulong` read's lanes past the first are Metal's constants `(0, 0, 1)` in and out of
-    // bounds, never the image's. A swizzled read may return the alpha in any lane, so it observes
-    // the alpha wherever the function reads a lane.
+    // slot's resource ID's word, or from a heap element's handle. A `ulong` read's lanes past the
+    // first are Metal's constants `(0, 0, 1)` in and out of bounds, never the image's.
     let observed = (check == ReadCheck::Shader || level_views)
         && texel.lanes == 4
         && !matches!(texel.conv, TexelConv::U64Words)
-        && (storage_swizzle || alpha_read(cx, at));
+        && alpha_read(cx, at);
     let alpha = match image {
         ImageRef::Slot(index) if observed => {
             if let Some(s) = cx.families.texture.slots.get_mut(&index) {
@@ -2046,9 +2009,6 @@ fn select_read(
     }
     if texel.conv == TexelConv::F32 && !decoded && extended.is_none() {
         float_texel_notes(cx, image, shape, true);
-    }
-    if let (true, ImageRef::Slot(index)) = (storage_swizzle, image) {
-        swizzles(cx, index)?;
     }
     mark(cx, image, |u| u.read = true);
     Ok(Read {
@@ -2251,16 +2211,6 @@ fn select_write(
     // A `half` texel's too, held widened: Metal stores its value by the same rule.
     if matches!(texel.conv, TexelConv::F32 | TexelConv::F16) && extended.is_none() {
         norm_storage_facts(cx, image)?;
-    }
-    // Plain Metal stores each channel of a storage slot bound to a swizzled texture from the lane
-    // the swizzle takes it to: a slot of the variant reads that swizzle, which the identity domains
-    // refuse (`swizzles`). A `ulong` texel's is not measured.
-    let swizzle = shape.dim != ImageDim::Buffer && swizzled_storage(cx, image)?;
-    if swizzle && (texel.lanes != 4 || matches!(texel.conv, TexelConv::U64Words)) {
-        return Err(Unsupported::not_implemented(Feature::TextureSwizzle).into());
-    }
-    if let (true, ImageRef::Slot(index)) = (swizzle, image) {
-        swizzles(cx, index)?;
     }
     let saturate = match extended {
         Some(_) => IntRange::Full,

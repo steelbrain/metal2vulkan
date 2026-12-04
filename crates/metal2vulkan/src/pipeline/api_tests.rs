@@ -21,8 +21,7 @@ fn slot(stage: Stage, class: SlotClass, index: u32) -> SlotRef {
 fn keys_and_inputs_start_empty() {
     assert!(VariantKey::new().is_empty());
     let mut v = VariantKey::new();
-    v.swizzled_storage
-        .insert(slot(Stage::Kernel, SlotClass::Texture, 3));
+    v.rotated_weights = true;
     assert!(!v.is_empty());
     assert_eq!(LoweringInputs::new(), LoweringInputs::default());
     let key = PipelineKey::new([0xab; 32]);
@@ -114,7 +113,6 @@ mod serde_round_trips {
             depth_clamp_range: true,
             rotated_weights: true,
             line_band: Some(crate::pipeline::BandPrimitive::Triangles),
-            swizzled_storage: BTreeSet::from([slot(Stage::Kernel, SlotClass::Texture, 6)]),
             addressed_function_tables: true,
             primitive_id_indices: Some(metal::IndexType::UInt16),
             quad_primitive_ids: true,
@@ -251,7 +249,6 @@ mod serde_round_trips {
             kept_imageblock_bytes: Some(12),
             depth_clamp_range: true,
             rotated_weights: true,
-            swizzled_storage: BTreeSet::from([slot(Stage::Fragment, SlotClass::Texture, 3)]),
             addressed_function_tables: true,
             unattached_colors: BTreeSet::from([5, 7]),
             sample_mask: Some([0b1010, 0b0010, 0b1000, 0]),

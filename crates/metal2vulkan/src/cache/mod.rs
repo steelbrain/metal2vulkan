@@ -241,16 +241,6 @@ pub struct VariantKey {
     /// not draw runs. Its graphics state states it (`GraphicsState::line_band`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub line_band: Option<crate::pipeline::BandPrimitive>,
-    /// Storage-image texture slots bound to a texture with a swizzle (`MTLTexture.swizzle` other
-    /// than the default) whose texels the function reads or writes
-    /// (`LoweringInputs::swizzled_storage`), where a Vulkan storage view takes no swizzle; and
-    /// each sampled slot of `extended_range` bound to such a texture, whose view holds raw codes,
-    /// and, on a device without Metal's own sampler, each sampled slot bound to a swizzled packed
-    /// normalized texture. A function that reads, writes or samples texels of such a slot is
-    /// refused under the identity domains, which source no swizzle (`IdentityCause::TextureState`);
-    /// `metal2vulkan-runtime` asks for none.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub swizzled_storage: BTreeSet<SlotRef>,
     /// Every function that reads visible-function tables by their resource ids reads their
     /// words through their device addresses (`LoweringInputs::addressed_function_tables`): the
     /// variant a shape whose listed tables may pass `maxStorageBufferRange` asks for
@@ -316,7 +306,6 @@ impl VariantKey {
             && !self.depth_clamp_range
             && !self.rotated_weights
             && self.line_band.is_none()
-            && self.swizzled_storage.is_empty()
             && !self.addressed_function_tables
             && self.primitive_id_indices.is_none()
             && !self.quad_primitive_ids
@@ -381,12 +370,6 @@ impl VariantKey {
             .iter()
             .filter(|(s, _)| s.stage == stage)
             .map(|(s, x)| (*s, *x))
-            .collect();
-        out.swizzled_storage = self
-            .swizzled_storage
-            .iter()
-            .filter(|s| s.stage == stage)
-            .copied()
             .collect();
         if stage == crate::pipeline::sym::Stage::Fragment {
             out.zeroed_colors = self.zeroed_colors.clone();

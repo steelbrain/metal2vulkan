@@ -271,13 +271,6 @@ pub(super) fn select(
     if !image_access(cx, image)?.0 {
         return Err(imageblocks());
     }
-    // A slice written to a storage slot bound to a swizzled texture is not measured.
-    if super::swizzled_storage(cx, image)? {
-        return Err(crate::error::Unsupported::not_implemented(
-            crate::error::Feature::TextureSwizzle,
-        )
-        .into());
-    }
     slot::stage_stores(cx)?;
     let at = coord(cx, ops, t.image)?;
     // Every cell's offset is `region + k · cell_bytes + field`, the region 16-byte aligned.

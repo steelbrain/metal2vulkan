@@ -1682,9 +1682,7 @@ fn finish(
 fn identity_unsourced(f: &RuntimeFact) -> bool {
     matches!(
         f,
-        RuntimeFact::ImageViewShape { .. }
-            | RuntimeFact::StorageTextureNumericType { .. }
-            | RuntimeFact::TextureSwizzle { .. }
+        RuntimeFact::ImageViewShape { .. } | RuntimeFact::StorageTextureNumericType { .. }
     )
 }
 

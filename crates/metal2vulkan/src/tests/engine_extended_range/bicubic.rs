@@ -11,18 +11,17 @@
 //! multiply and add of the decoded taps under the weights computed from the fraction, where Metal
 //! sums fixed-point weights exactly onto the lane's grid, and a `half` result is the device's
 //! narrowing. Each compile is validated. What no case measured
-//! is refused, `NotImplemented(SamplerBicubicFilter)`: a padded or bfloat form's bicubic sample, a
-//! swizzled texture's, and a gather through a bicubic sampler.
+//! is refused, `NotImplemented(SamplerBicubicFilter)`: a padded or bfloat form's bicubic sample and
+//! a gather through a bicubic sampler.
 
 use super::samples::{sample_kernel, words, Through};
 use super::*;
 use crate::error::Unsupported;
 use crate::pipeline::testing::engine_dir;
 
-/// A padded or bfloat form's bicubic sample, a swizzled texture's, and a gather through a bicubic
-/// sampler are refused, `NotImplemented(SamplerBicubicFilter)`, but a two-plane form's gather, which
-/// is refused under any sampler, `NotImplemented(Format)`; each compiles without the slot's
-/// variant.
+/// A padded or bfloat form's bicubic sample and a gather through a bicubic sampler are refused,
+/// `NotImplemented(SamplerBicubicFilter)`, but a two-plane form's gather, which is refused under
+/// any sampler, `NotImplemented(Format)`; each compiles without the slot's variant.
 #[test]
 fn unmeasured_bicubic_samples_are_refused() {
     let fixture = match llvm_assemble(&engine_dir().join("xr_bicubic.ll")) {
@@ -52,20 +51,13 @@ fn unmeasured_bicubic_samples_are_refused() {
     ];
     let mut cases = Vec::new();
     for form in unmeasured {
-        cases.push((format!("{form:?}"), &fixture, "xrb_edge", form, false));
+        cases.push((format!("{form:?}"), &fixture, "xrb_edge", form));
     }
     for form in FORMS {
-        cases.push((
-            format!("{form:?} swizzled"),
-            &fixture,
-            "xrb_edge",
-            form,
-            true,
-        ));
-        cases.push((format!("{form:?} gather"), &gather, "k", form, false));
+        cases.push((format!("{form:?} gather"), &gather, "k", form));
     }
     for (stem, p) in profiles() {
-        for (what, bc, entry, form, swizzled) in &cases {
+        for (what, bc, entry, form) in &cases {
             let feature = match (*entry, form) {
                 ("k", ExtendedRange::Planes { .. }) => Feature::Format,
                 _ => Feature::SamplerBicubicFilter,
@@ -73,9 +65,6 @@ fn unmeasured_bicubic_samples_are_refused() {
             let want = Unsupported::not_implemented(feature);
             let mut inputs = LowerInputs::new();
             inputs.extended_range.insert(SOURCE, *form);
-            if *swizzled {
-                inputs.swizzled_storage.insert(SOURCE);
-            }
             match typed_module_with(bc, entry, &p, &inputs) {
                 Err(crate::error::Error::Unsupported(u)) => assert_eq!(
                     (&u.feature, &u.needs),

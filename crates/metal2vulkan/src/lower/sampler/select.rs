@@ -1035,13 +1035,12 @@ fn select_slot(
 /// implicit level and explicit gradients by Vulkan's level of detail, recorded
 /// (`PrecisionNote::DeviceSampleLevel`). A bfloat form's sample is nearest under either filter, as
 /// Metal's, and its gather of a component is built, the taps of the linear footprint; so is another
-/// form's gather, but a two-plane form's and a padded form's `half` one, at the base level; and a
-/// swizzled texture of the slot's variant (`LoweringInputs::swizzled_storage`) swizzles the decoded
-/// texels. A `BGR10_XR`, `BGRA10_XR` or two-plane form's (or `_sRGB` twin's) 2D sample through a
+/// form's gather, but a two-plane form's and a padded form's `half` one, at the base level. A
+/// `BGR10_XR`, `BGRA10_XR` or two-plane form's (or `_sRGB` twin's) 2D sample through a
 /// constexpr bicubic sampler is Metal's bicubic filter of the decoded texels
 /// (`extended`), under the bicubic filter's checks (`NotImplemented(SamplerBicubicFilter)`:
-/// `bicubic::check`), and refused there for a bfloat or padded form, a gather, a 2D array, and a
-/// swizzled texture (not measured). Every other sampling of the slot is `NotImplemented(Format)`:
+/// `bicubic::check`), and refused there for a bfloat or padded form, a gather and a 2D array (not
+/// measured). Every other sampling of the slot is `NotImplemented(Format)`:
 /// a two-plane form's gather, or a padded form's `half` one, an LOD query, a comparison, a 1D or
 /// cube texture, another form's 3D texture, an anisotropic or mixed filter, a constexpr sampler's
 /// linear mip filter of a two-plane form or of `RGB10A2Unorm_sRGB`, its level bias of its own or
@@ -1174,18 +1173,10 @@ fn select_extended(
         SamplerArg::Static(r, _) => super::bicubic::state(r)?,
         SamplerArg::Heap(_) => None,
     };
-    let swizzle = crate::lower::texture::swizzled_storage(cx, ImageRef::Slot(index))?;
     let cubic = match cubic {
         None => None,
         // Measured on the six `BGR10_XR`, `BGRA10_XR` and two-plane forms' 2D samples alone.
-        Some(_)
-            if form.bfloat()
-                || form.padded()
-                || gather.is_some()
-                || swizzle
-                || shape.array
-                || volume =>
-        {
+        Some(_) if form.bfloat() || form.padded() || gather.is_some() || shape.array || volume => {
             return Err(bicubic_refused());
         }
         Some(s) => {
@@ -1275,13 +1266,6 @@ fn select_extended(
             SamplerArg::Heap(_) => return Err(refused()),
         },
     };
-    // A swizzled texture of the slot's variant: plain Metal swizzles the decoded texel, a border
-    // texel included, and a gather of a component gathers the component its swizzle names. The
-    // swizzle is state of the bound texture beyond its resource ID, which the identity domains
-    // refuse (`SlotPlan::identity_lowered`).
-    if swizzle {
-        crate::lower::texture::swizzles(cx, index)?;
-    }
     // An offset on an axis that may repeat or mirror is placed by Metal's rule, which reads a
     // view's parent's base-level size, state of the bound texture the identity domains refuse
     // (`SlotPlan::offset_base`).
@@ -1796,8 +1780,6 @@ fn select_one(
             .extend(routines.iter().copied());
         cx.precision.insert(PrecisionNote::BicubicFilterArithmetic);
     }
-    // An LOD query reads no texel.
-    let texel_op = !matches!(op, SampleOp::Lod { .. } | SampleOp::QueryLevel { .. });
     // Every sample, gather and level query goes to the device's own sampler
     // (`VkProperty::DeviceSampling`), whose answers the module records (a level query's level
     // clamped by the device into the sampler's clamp, the descriptor's).
@@ -1898,21 +1880,6 @@ fn select_one(
         }
         ImageRef::Heap { .. } if wrapped => {
             cx.precision.insert(PrecisionNote::ViewBaseTexelOffset);
-        }
-        _ => {}
-    }
-    // A packed normalized sampled slot of the variant (`LoweringInputs::swizzled_storage`), whose
-    // view takes no swizzle: plain Metal swizzles the texel its class converts, and a gather of a
-    // component gathers the component the swizzle names. The swizzle is state of the bound texture
-    // beyond its resource ID, which the identity domains refuse (`SlotPlan::identity_lowered`).
-    match image {
-        ImageRef::Slot(index)
-            if texel_op && !shape.depth && crate::lower::texture::swizzled_storage(cx, image)? =>
-        {
-            if form.is_none_or(|f| f.lanes != 4 || matches!(f.conv, TexelConv::U64Words)) {
-                return Err(Unsupported::not_implemented(Feature::TextureSwizzle).into());
-            }
-            crate::lower::texture::swizzles(cx, index)?;
         }
         _ => {}
     }

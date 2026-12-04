@@ -83,9 +83,6 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         // The binder checks the object function's arena with the encoder's lengths, which it
         // specializes, against the object stage's workgroup memory limit.
         RuntimeFact::ObjectThreadgroupArena { .. } => Mechanism::PlanTimeCheck,
-        // The binder specializes the bound texture buffer's swizzle, which the function applies
-        // to its reads.
-        RuntimeFact::TextureSwizzle { .. } => Mechanism::Specialization,
         // The consumer keeps the pass's imageblock storage and binds it to the dispatch.
         RuntimeFact::TileImageblock { .. } => Mechanism::RenderPassContract,
         // A separate compile of the pipeline, which an amplification multiview does not express

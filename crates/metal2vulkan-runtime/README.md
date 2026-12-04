@@ -4614,8 +4614,8 @@ cache is answered compile-required on both.
     `under_the_identity_domains_a_runtime_samplers_query_reads_its_pushed_word`;
   - other state of a bound texture or sampler beyond its resource ID ("state of a bound texture
     or sampler beyond its resource ID (F)", `F` the `RuntimeFact`): a cube's view shape,
-    `ImageViewShape`; a storage texture's numeric type that nothing in the function states,
-    `StorageTextureNumericType`; and a texture's swizzle, `TextureSwizzle`: no test yet;
+    `ImageViewShape`, and a storage texture's numeric type that nothing in the function states,
+    `StorageTextureNumericType`: no test yet;
   - program-scope constant data past 64 KiB read through memory ("constant data of N bytes read
     through memory"): `tests::engine_identity`'s
     `a_constant_blob_past_the_modules_bound_is_refused_naming_its_size` asserts the text;

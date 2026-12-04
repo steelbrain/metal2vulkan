@@ -164,14 +164,6 @@ pub enum RuntimeFact {
     /// buffer, at its tile, which `SpecKey::ImageblockWidth` and `SpecKey::ImageblockHeight` (the
     /// pass's tile size) place.
     TileThreadgroupMemory { index: u32 },
-    /// The function reads the bound texture's swizzle at texture slot `slot`: a slot of
-    /// `LoweringInputs::swizzled_storage` it reads, writes or samples texels of. Plain Metal
-    /// applies a storage texture's swizzle to each read, out of bounds too, and undoes it on each
-    /// write, and swizzles an extended-range sampled texture's decoded texels and a packed
-    /// normalized one's converted texels (Apple M4). The identity domains source no swizzle (state
-    /// of the bound texture beyond its resource ID), so such a function is refused
-    /// (`IdentityCause::TextureState`).
-    TextureSwizzle { slot: SlotRef },
     /// The tile function declares an explicit imageblock that stands alone (no implicit one
     /// beside it, and not aliased onto one), of `data_size` bytes (`air.imageblock_data_size`)
     /// whose layout aligns to `alignment` (`air.arg_type_align_size`). Its cells are the render
@@ -391,7 +383,6 @@ impl RuntimeFact {
             RuntimeFact::FlatGrid => "FlatGrid",
             RuntimeFact::CallThreadgroups => "CallThreadgroups",
             RuntimeFact::TileThreadgroupMemory { .. } => "TileThreadgroupMemory",
-            RuntimeFact::TextureSwizzle { .. } => "TextureSwizzle",
             RuntimeFact::TileImageblock { .. } => "TileImageblock",
             RuntimeFact::AmplificationDraws { .. } => "AmplificationDraws",
             RuntimeFact::FoldedGroups => "FoldedGroups",
