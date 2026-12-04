@@ -142,9 +142,9 @@
 //! border texel through the format's channels. A swizzled texture's answers are the unswizzled
 //! texture's, swizzled: the swizzle applies to the decoded texel, a border texel included, and a
 //! gather of a component gathers the component the swizzle names (a `Zero` or `One` 0 or 1 at every
-//! tap). The slot's view holds raw codes, so it takes no swizzle: the slot joins
-//! `LoweringInputs::swizzled_storage` and the function swizzles under its `TextureSwizzle`
-//! specialization. A `BGR10_XR` or `BGRA10_XR` form's (or `_sRGB` twin's) `half` gather rounds each
+//! tap). The slot's view holds raw codes, so it takes no swizzle: a function that samples a slot of
+//! `LoweringInputs::swizzled_storage` is refused, its swizzle state of the bound texture beyond its
+//! resource ID (`IdentityCause::TextureState`). A `BGR10_XR` or `BGRA10_XR` form's (or `_sRGB` twin's) `half` gather rounds each
 //! tap as its nearest sample does, with ties away from zero, and every gather reads the base level
 //! whatever the sampler's mip filter and clamp (the XR mip probe below: every lane of 8,192 gathers
 //! of each such form's 2D and 2D array textures of five levels, through a runtime sampler with a
@@ -152,7 +152,7 @@
 //! gather, and a padded form's `half` gather, are not measured.
 //!
 //! **The routine** (`routine::Extended`). A texture slot's sample is one routine per shape: the
-//! slot, form, sampler state, bicubic filter, gather, swizzle, 3D, array, mip filter, result type
+//! slot, form, sampler state, bicubic filter, gather, 3D, array, mip filter, result type
 //! and the lanes of a constant texel offset. Every sample of the shape calls it with what its site
 //! computes (the coordinate, the layer, the level its mip filter reads at, a level from the
 //! fragment's derivatives or the sample's gradients taken at the site, and the offset, which the
@@ -202,16 +202,8 @@ pub struct Sample {
     /// another's but a two-plane form's, with a `float` result, or a `half` one but a padded
     /// form's.
     pub gather: Option<u32>,
-    /// The slot is one of `LoweringInputs::swizzled_storage`: the sample swizzles its decoded
-    /// texel, a border texel included, and a gather each decoded tap before it takes its
-    /// component, under the slot's `TextureSwizzle` specialization.
-    pub swizzle: bool,
     /// The constant texel offset Metal applies, per plane axis.
     pub offset: Option<Vec<i32>>,
-    /// The offset moves an axis that may repeat or mirror: the sample places it by the slot's
-    /// `SpecKey::OffsetBaseAxes` tests (`texture::OffsetBase`), which state where Metal's rule
-    /// reads a view's parent's base-level size (`position::offset_dropped`).
-    pub offset_base: bool,
     /// The plane coordinate: two floats, three of a 3D texture.
     pub coord: ValueId,
     /// A 2D array texture's layer (an integer), clamped into the array as sampling clamps it.
@@ -340,10 +332,6 @@ pub(super) const NEAREST_WORDS: u32 = 192;
 /// The census words of a runtime sampler's branch: the filter's test and the merge.
 pub(super) const BRANCH_WORDS: u32 = 48;
 
-/// The census words of one swizzle of a decoded texel: the word's four fields, their tests, and the
-/// selects of each lane's source.
-pub(super) const SWIZZLE_WORDS: u32 = 192;
-
 /// The census words of a bicubic sample's clamp: the bounds' constants and the clamp.
 const CLAMP_WORDS: u32 = 32;
 
@@ -388,9 +376,8 @@ impl Sample {
     /// axis's position (which a pixel coordinate does not take, and which a runtime sampler's word
     /// adds its mode to), the footprint and its taps' addressing (a runtime sampler's under every
     /// mode), the fetches and their decodes, the sums' calls (whose own words the module counts
-    /// once, `Routine::words`), and Metal's offset rule on each lane of an offset (with the
-    /// slot's parent tests, `position::PARENT_RULE_WORDS`); a runtime sampler's word's tests and
-    /// its branch. A bicubic sample's are its filter's (`Bicubic::words`), a decode per tap it
+    /// once, `Routine::words`), and Metal's offset rule on each lane of an offset; a runtime
+    /// sampler's word's tests and its branch. A bicubic sample's are its filter's (`Bicubic::words`), a decode per tap it
     /// reads (the footprint's 16 and a small level's four inner ones), and the clamp.
     pub(crate) fn body_words(&self) -> u32 {
         let axes = self.axes() as u32;
@@ -401,11 +388,7 @@ impl Sample {
         // A routine places its call's offset on each of its lanes (the site code, each lane off
         // zero).
         let moved = self.offset.as_deref().map_or(0, |o| o.len() as u32);
-        let rule = match self.offset_base {
-            true => super::position::OFFSET_RULE_WORDS + super::position::PARENT_RULE_WORDS,
-            false => super::position::OFFSET_RULE_WORDS,
-        };
-        let offset = moved * rule;
+        let offset = moved * super::position::OFFSET_RULE_WORDS;
         // A 2D footprint's four taps, a 3D one's eight, each decoded.
         let corners = 1 << axes;
         let linear = super::linear::PLANE_WORDS + corners * decode + offset;
@@ -418,12 +401,6 @@ impl Sample {
             (None, true) => Some((nearest, 1)),
             (None, false) => None,
         };
-        // A swizzle of the sample's texel, or of each of a gather's four taps.
-        let swizzle = match (self.swizzle, self.gather) {
-            (false, _) => 0,
-            (true, None) => SWIZZLE_WORDS,
-            (true, Some(_)) => 4 * SWIZZLE_WORDS,
-        };
         if let Some((words, taps)) = one {
             let addressing = match &self.state {
                 State::Constant { pixel: true, .. } => 0,
@@ -435,7 +412,7 @@ impl Sample {
                         + taps * axes * super::linear::WORD_TAP_WORDS
                 }
             };
-            return words + addressing + swizzle + self.level_words().0;
+            return words + addressing + self.level_words().0;
         }
         let filters = |linear: u32| match &self.state {
             State::Constant {
@@ -463,7 +440,7 @@ impl Sample {
             true => 3 * filters(linear) + BLEND_WORDS + BRANCH_WORDS,
             false => filters(linear),
         };
-        filters + level + swizzle
+        filters + level
     }
 
     /// The estimated words of the sample's level ([`Level`]) in its routine: its arithmetic
@@ -488,17 +465,12 @@ const DERIVED_WORDS: u32 = 128;
 const BLEND_WORDS: u32 = 24;
 
 /// What a sample's fetches read: the slot's image (image facts `image`), the format's bits for
-/// the exact routine and the border texel ([`flags`]), and how its raw texels decode; and the
-/// slot's swizzle word, for a swizzled texture of its variant.
+/// the exact routine and the border texel ([`flags`]), and how its raw texels decode.
 pub(super) struct Texture {
     pub img: SValue,
     pub image: CombinedImage,
     pub form: ExtendedRange,
     pub flags: SValue,
-    pub swizzle: Option<SValue>,
-    /// The slot's `SpecKey::OffsetBaseAxes` tests, by which a texel offset is placed
-    /// (`position::offset_dropped`), where the sample reads them ([`Sample::offset_base`]).
-    pub parent: Option<crate::lower::texture::OffsetBase>,
 }
 
 /// Where a sample reads: its plane coordinate (two floats), a 2D array's layer (an integer), the
@@ -589,8 +561,8 @@ fn level_at(
 }
 
 /// Define the routine of extended-range sample shape `r` (`routine::Extended`) in `mb`, its
-/// parameters of types `tys` in [`emit`]'s order: the swizzled texel the sample's code gave at
-/// its site, read from `r`'s slot and its specializations.
+/// parameters of types `tys` in [`emit`]'s order: the texel the sample's code gave at its site,
+/// read from `r`'s slot.
 fn define(
     cx: &mut EmitCx<'_>,
     mb: &mut ModuleBuilder,
@@ -624,7 +596,7 @@ fn define(
     fb.finish()
 }
 
-/// The swizzled texel of extended-range sample shape `r` at coordinate `coord`, `layer` and the
+/// The texel of extended-range sample shape `r` at coordinate `coord`, `layer` and the
 /// level `level` its mip filter reads at (module docs), in the open block of its routine: its texel
 /// offset the routine's call's value (`passed`).
 fn sampled(
@@ -637,37 +609,6 @@ fn sampled(
     let (decl, img) = crate::lower::texture::slot_image(cx, fb, r.texture)?;
     let t = Tys::new(fb)?;
     let flags = scalar(fb, t.u32_, u64::from(flags(r.form)))?;
-    let swizzle = match r.swizzle {
-        true => match cx.decl.families.texture.swizzle.get(&r.texture).copied() {
-            Some(word) => Some(word),
-            None => {
-                return Err(cx.fail(format!(
-                    "texture slot {} has no swizzle constant",
-                    r.texture
-                )))
-            }
-        },
-        false => None,
-    };
-    let parent = match r.offset_base {
-        true => match cx
-            .decl
-            .families
-            .texture
-            .offset_base
-            .get(&r.texture)
-            .copied()
-        {
-            Some(base) => Some(base),
-            None => {
-                return Err(cx.fail(format!(
-                    "texture slot {} has no OffsetBaseAxes specialization",
-                    r.texture
-                )))
-            }
-        },
-        false => None,
-    };
     let tex = Texture {
         img,
         image: CombinedImage {
@@ -677,8 +618,6 @@ fn sampled(
         },
         form: r.form,
         flags: value(fb, flags)?,
-        swizzle,
-        parent,
     };
     let at = At {
         coord,
@@ -713,14 +652,12 @@ fn sampled(
             }
         };
         return match r.gather {
-            // A gather swizzles each tap itself.
             Some(component) => gathered(cx, fb, &t, &at, &tex, addressing, component),
             // A bfloat form's level is one level: its forms' blend is not built.
             None => {
                 let level = levels(cx, fb, &t, r, level, &tex)?.map(|l| l.first);
                 let at = At { level, ..at };
-                let x = nearest(cx, fb, &t, &at, &tex, addressing)?;
-                swizzled(fb, &tex, x)
+                nearest(cx, fb, &t, &at, &tex, addressing)
             }
         };
     }
@@ -773,7 +710,7 @@ fn sampled(
             }
         }
     };
-    swizzled(fb, &tex, x)
+    Ok(x)
 }
 
 /// The footprint over `taps` of the sample at `at` of `tex`, the border color seen through the
@@ -792,11 +729,11 @@ fn footprint_of(
         (at.coord, at.layer, at.passed),
         (tex.img, tex.image),
         bits,
-        (taps, tex.parent),
+        taps,
     )
 }
 
-/// The filtered texel at `at` of `tex` (unswizzled) by `state`: a constexpr sampler's linear or
+/// The filtered texel at `at` of `tex` by `state`: a constexpr sampler's linear or
 /// nearest filter, or the filter a runtime sampler's word states.
 pub(super) fn filters(
     cx: &mut EmitCx<'_>,
@@ -1006,19 +943,6 @@ fn derived_level(
             fb.binary(BinOp::FAdd, lambda, b)
         }
         None => Ok(lambda),
-    }
-}
-
-/// `x`, a sample's or a gather tap's decoded texel (a `vec4` of `f32`, a border texel included),
-/// swizzled by `tex`'s swizzle word where it has one, as plain Metal swizzles a sampled texture's
-/// texels after decoding them (an Apple M4 under macOS 27.0.1: each read, nearest
-/// and linear sample under an opaque-white border, and gather of each component, of an 8 x 4
-/// texture of each extended-range, padded and bfloat format under four swizzles, is the
-/// unswizzled texture's, swizzled).
-fn swizzled(fb: &mut FunctionBuilder<'_>, tex: &Texture, x: SValue) -> BResult<SValue> {
-    match tex.swizzle {
-        Some(word) => crate::lower::texture::swizzled_float(fb, x, word),
-        None => Ok(x),
     }
 }
 
@@ -1261,10 +1185,8 @@ pub(super) fn nearest(
 }
 
 /// The gather `e` of `component` of `tex` under `addressing`: the four taps of the linear
-/// footprint, each decoded (rounded to `half` for a `half` result) or the border texel, and
-/// swizzled by `tex`'s swizzle word where it has one, that component of each in Vulkan's order
-/// `(x0, y1)`, `(x1, y1)`, `(x1, y0)`, `(x0, y0)`: a swizzle's `Zero` or `One` 0 or 1 at every tap,
-/// another source that channel's taps.
+/// footprint, each decoded (rounded to `half` for a `half` result) or the border texel, that
+/// component of each in Vulkan's order `(x0, y1)`, `(x1, y1)`, `(x1, y0)`, `(x0, y0)`.
 pub(super) fn gathered(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -1291,7 +1213,6 @@ pub(super) fn gathered(
     let mut lanes = Vec::with_capacity(4);
     for site in [[x0, y1], [x1, y1], [x1, y0], [x0, y0]] {
         let v = texel(fb, &fp, tex, &site, at.half)?;
-        let v = swizzled(fb, tex, v)?;
         lanes.push(fb.composite_extract(v, &[component])?);
     }
     fb.composite_construct(t.vec4, &lanes)

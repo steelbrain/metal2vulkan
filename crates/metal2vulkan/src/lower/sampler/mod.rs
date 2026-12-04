@@ -599,17 +599,6 @@ pub struct Sampling {
     /// It reads a cube by a direction, whose ties between major axes the device is handed broken
     /// as Metal breaks them ([`face`]).
     pub cube: bool,
-    /// The slot is a packed normalized sampled slot of `LoweringInputs::swizzled_storage`, whose
-    /// view takes no swizzle: the sampling swizzles the texel its class converts under the slot's
-    /// `TextureSwizzle` specialization, a gather of a component gathering the component the
-    /// swizzle names, and sets the lanes Metal reads as constants after it ([`sampling_value`]).
-    pub swizzle: bool,
-    /// A slot's access that places a texel offset by Metal's rule on an axis that may repeat or
-    /// mirror (a bicubic filter's footprint): the rule reads the slot's `OffsetBaseAxes`
-    /// specialization's tests (`texture::OffsetBase`), which state where a view's parent's
-    /// base-level size, which Metal reads, is not a power of two where the bound view's is
-    /// (`position::offset_dropped`).
-    pub offset_base: bool,
     /// A fragment function's depth comparison whose reference the pipeline's private
     /// `fragmentDepthCompareClampMask` clamps (`LoweringInputs::depth_compare_clamp_mask`): the
     /// reference is clamped to `[0, 1]`, a NaN taken as 0, before every comparison
@@ -626,11 +615,6 @@ impl Sampling {
         let Source::Combined(key) = self.source else {
             return None;
         };
-        // A swizzled slot's sampling swizzles under its own slot's swizzle; an offset placed by a
-        // slot's `OffsetBaseAxes` is placed by its own slot's.
-        if self.swizzle || self.offset_base {
-            return None;
-        }
         let mut k = self.clone();
         k.source = Source::Combined(BindingKey {
             texture: 0,
@@ -764,16 +748,6 @@ impl Sampling {
     /// constants, a cube direction's broken ties, and
     /// a raw heap sample's decode.
     pub fn words(&self) -> u32 {
-        // A swizzled slot's sampling: its swizzle, and a gather's of each component.
-        match (self.swizzle, &self.op) {
-            (false, _) => self.plain_words(),
-            (true, SampleOp::Gather { .. }) => 4 * self.plain_words() + SWIZZLE_WORDS,
-            (true, _) => self.plain_words() + SWIZZLE_WORDS,
-        }
-    }
-
-    /// [`words`](Self::words) of the sampling without its slot's swizzle.
-    fn plain_words(&self) -> u32 {
         let (base, offset) = match &self.op {
             SampleOp::Sample {
                 lod: Lod::Implicit { reach, .. },
@@ -865,19 +839,12 @@ impl Sampling {
             }
             _ => 0,
         };
-        // The slot's parent tests in Metal's offset rule, on each plane axis of the bicubic
-        // footprint that places the offset.
-        let parent = match self.offset_base {
-            true => u32::from(self.lanes) * position::PARENT_RULE_WORDS,
-            false => 0,
-        };
         base + wrap
             + heap
             + coded
             + half
             + centre
             + word
-            + parent
             + if self.cube { face::TIE_WORDS } else { 0 }
             + match (self.pixel, self.position) {
                 (Pixel::None, _) => 0,
@@ -885,10 +852,6 @@ impl Sampling {
             }
     }
 }
-
-/// The estimated words of a swizzle of a sampled texel: the word's fields, their tests, and the
-/// selects of each lane's source (`extended`'s).
-const SWIZZLE_WORDS: u32 = extended::SWIZZLE_WORDS;
 
 /// A runtime sampler slot the function samples with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

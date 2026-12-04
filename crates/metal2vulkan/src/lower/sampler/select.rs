@@ -1275,14 +1275,16 @@ fn select_extended(
             SamplerArg::Heap(_) => return Err(refused()),
         },
     };
-    // A swizzled texture of the slot's variant: the sample swizzles its decoded texel, a border
-    // texel included, and a gather of a component gathers the component its swizzle names, as
-    // plain Metal does.
+    // A swizzled texture of the slot's variant: plain Metal swizzles the decoded texel, a border
+    // texel included, and a gather of a component gathers the component its swizzle names. The
+    // swizzle is state of the bound texture beyond its resource ID, which the identity domains
+    // refuse (`SlotPlan::identity_lowered`).
     if swizzle {
         crate::lower::texture::swizzles(cx, index)?;
     }
     // An offset on an axis that may repeat or mirror is placed by Metal's rule, which reads a
-    // view's parent's base-level size: the slot's `OffsetBaseAxes` states where it differs.
+    // view's parent's base-level size, state of the bound texture the identity domains refuse
+    // (`SlotPlan::offset_base`).
     let offset_base = offset.as_deref().is_some_and(|o| {
         o.iter().enumerate().any(|(a, k)| {
             *k != 0
@@ -1358,9 +1360,7 @@ fn select_extended(
         state,
         cubic,
         gather,
-        swizzle,
         offset,
-        offset_base,
         coord: id(cx, coord)?,
         layer,
         volume,
@@ -1885,29 +1885,27 @@ fn select_one(
         crate::lower::texture::depth_comparison(cx);
     }
     // A texel offset the module places by Metal's rule on an axis that may repeat or mirror
-    // reads the base-level size of a view's parent: a slot's access through the slot's
-    // `OffsetBaseAxes` specialization, which states where the parent's and the bound view's
-    // differ; a heap element's reads the bound view's alone (the residue). A bicubic filter's
-    // footprint is the one the module places so.
-    let offset_base = places_wrapped_offset(&op);
-    let offset_base = match image {
-        ImageRef::Slot(index) if offset_base => {
+    // reads the base-level size of a view's parent: a slot's access reads it as state of the bound
+    // texture, which the identity domains refuse (`SlotPlan::offset_base`); a heap element's reads
+    // the bound view's alone (the residue). A bicubic filter's footprint is the one the module
+    // places so.
+    let wrapped = places_wrapped_offset(&op);
+    match image {
+        ImageRef::Slot(index) if wrapped => {
             if let Some(s) = cx.families.texture.slots.get_mut(&index) {
                 s.offset_base = true;
             }
-            true
         }
-        ImageRef::Heap { .. } if offset_base => {
+        ImageRef::Heap { .. } if wrapped => {
             cx.precision.insert(PrecisionNote::ViewBaseTexelOffset);
-            false
         }
-        _ => false,
-    };
+        _ => {}
+    }
     // A packed normalized sampled slot of the variant (`LoweringInputs::swizzled_storage`), whose
-    // view takes no swizzle: the sampling swizzles
-    // the texel its class converts, and a gather of a component gathers the component the
-    // swizzle names, as plain Metal does.
-    let swizzle = match image {
+    // view takes no swizzle: plain Metal swizzles the texel its class converts, and a gather of a
+    // component gathers the component the swizzle names. The swizzle is state of the bound texture
+    // beyond its resource ID, which the identity domains refuse (`SlotPlan::identity_lowered`).
+    match image {
         ImageRef::Slot(index)
             if texel_op && !shape.depth && crate::lower::texture::swizzled_storage(cx, image)? =>
         {
@@ -1915,10 +1913,9 @@ fn select_one(
                 return Err(Unsupported::not_implemented(Feature::TextureSwizzle).into());
             }
             crate::lower::texture::swizzles(cx, index)?;
-            true
         }
-        _ => false,
-    };
+        _ => {}
+    }
     // A cube's explicit gradients handed to the device in a form other than Metal's own: the
     // footprint's note.
     if let SampleOp::Sample {
@@ -1947,8 +1944,6 @@ fn select_one(
         pixel,
         position,
         cube,
-        swizzle,
-        offset_base,
         clamp_reference,
     };
     Ok(sampling)

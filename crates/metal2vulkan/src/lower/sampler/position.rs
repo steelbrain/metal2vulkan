@@ -76,10 +76,10 @@
 //! rule reads is a view's parent's, which a shader
 //! cannot query: a view whose first level lies above its parent's base reads the bound view's
 //! own, so on an axis of size 2 or 4 under a parent base that is not a power of two (where the
-//! view's base is) the rule would keep the offset Metal drops. The binder states those axes in the
-//! slot's `SpecKey::OffsetBaseAxes` specialization (0 for every texture that is not such a view),
-//! whose tests (`texture::OffsetBase`) the rule reads; a heap element's access reads none, and
-//! records `PrecisionNote::ViewBaseTexelOffset` (the residue there).
+//! view's base is) the rule would keep the offset Metal drops. A texture slot's access that places
+//! an offset so on an axis that may repeat or mirror is refused (`SlotPlan::offset_base`, state of
+//! the bound texture beyond its resource ID, `IdentityCause::TextureState`); a heap element's
+//! reads the bound view's own base-level size and records `PrecisionNote::ViewBaseTexelOffset`.
 //!
 //! **A runtime sampler's position** ([`position_by_mode`]): an emulation of a runtime or argument
 //! buffer's sampler reads the address mode from the sampler's word in the function. On a
@@ -127,26 +127,19 @@ pub const OFFSET_RULE_WORDS: u32 = 64;
 /// `n` (a `u32`), a `bool` (module docs): `n` lies in `[2, 7]` and the axis's base-level size
 /// `base` (a `u32`; `None`: `n` is the base level's) is not a power of two, `n - 2 <= 5` unsigned
 /// and `base & (base - 1) != 0`. At the base level that is `n` of 3, 5, 6, or 7, `n - 3 <= 4`
-/// unsigned and `n != 4`. Every other size, and every clamping axis, takes the offset. The
-/// base-level size Metal reads is a view's parent's: where `parent` (a `bool`, the axis's
-/// `texture::OffsetBase` test) holds, it is not a power of two though the bound view's is, so the
-/// offset drops at every `n` in `[2, 7]`.
+/// unsigned and `n != 4`. Every other size, and every clamping axis, takes the offset.
 pub fn offset_dropped(
     fb: &mut FunctionBuilder<'_>,
     n: SValue,
     base: Option<SValue>,
-    parent: Option<SValue>,
 ) -> BResult<SValue> {
-    let (base, parent) = match (base, parent) {
-        (None, None) => {
-            let three = u32_const(fb, 3)?;
-            let four = u32_const(fb, 4)?;
-            let t = fb.binary(BinOp::ISub, n, three)?;
-            let small = fb.binary(BinOp::ULessThanEqual, t, four)?;
-            let odd_one = fb.binary(BinOp::INotEqual, n, four)?;
-            return fb.binary(BinOp::LogicalAnd, small, odd_one);
-        }
-        (base, parent) => (base.unwrap_or(n), parent),
+    let Some(base) = base else {
+        let three = u32_const(fb, 3)?;
+        let four = u32_const(fb, 4)?;
+        let t = fb.binary(BinOp::ISub, n, three)?;
+        let small = fb.binary(BinOp::ULessThanEqual, t, four)?;
+        let odd_one = fb.binary(BinOp::INotEqual, n, four)?;
+        return fb.binary(BinOp::LogicalAnd, small, odd_one);
     };
     let two = u32_const(fb, 2)?;
     let five = u32_const(fb, 5)?;
@@ -157,19 +150,8 @@ pub fn offset_dropped(
     let mask = fb.binary(BinOp::BitwiseAnd, base, below)?;
     let zero = u32_const(fb, 0)?;
     let uneven = fb.binary(BinOp::INotEqual, mask, zero)?;
-    let uneven = match parent {
-        Some(p) => fb.binary(BinOp::LogicalOr, uneven, p)?,
-        None => uneven,
-    };
     fb.binary(BinOp::LogicalAnd, small, uneven)
 }
-
-/// The census words a slot's `SpecKey::OffsetBaseAxes` test adds to [`offset_dropped`] on each
-/// plane axis an offset moves, per footprint that places it: the general rule's
-/// words where they replace the base level's shorter ones, the disjunction, and their constants,
-/// and a share of the slot's tests' declaration (a specialization constant and three
-/// `OpSpecConstantOp` tests per axis, `texture::OffsetBase`).
-pub const PARENT_RULE_WORDS: u32 = 64;
 
 /// Metal's position `X` (an `f32`, module docs) of normalized coordinate `u` (an `f32`) on an axis
 /// of size `n` (a `u32`, below `2^22`) addressed by `address`, with the size as an `f32`.

@@ -158,16 +158,15 @@ pub struct SlotPlan {
     /// The device is left both an out-of-bounds store and an out-of-bounds load of the slot, so
     /// its variable is decorated `Volatile`; set by [`finish`].
     pub volatile: bool,
-    /// A read of the slot, a texture buffer, applies the bound texture buffer's swizzle, which
-    /// the slot's `TextureSwizzle` specialization gives (`RuntimeFact::TextureSwizzle`); or the
-    /// slot, a storage slot of `LoweringInputs::swizzled_storage`, applies the bound texture's to
-    /// its reads and undoes it on its writes, or an extended-range sampled slot of it to the
-    /// decoded texels it reads, samples and gathers.
+    /// The slot is one of `LoweringInputs::swizzled_storage` that the function reads, writes or
+    /// samples, so it reads the bound texture's swizzle (`RuntimeFact::TextureSwizzle`, `swizzles`):
+    /// state of the bound texture beyond its resource ID, which the identity domains refuse
+    /// ([`identity_lowered`](Self::identity_lowered)).
     pub swizzle: bool,
     /// An access of the slot places a texel offset by Metal's rule on an axis that may repeat or
-    /// mirror (`sampler::position::offset_dropped`): the slot declares its `OffsetBaseAxes`
-    /// specialization, which states the axes on which the base-level size the rule reads, a
-    /// view's parent's, is not a power of two where the bound view's is.
+    /// mirror (`sampler::position::offset_dropped`), which reads a view's parent's base-level size:
+    /// state of the bound texture beyond its resource ID, which the identity domains refuse
+    /// ([`identity_lowered`](Self::identity_lowered)).
     pub offset_base: bool,
     /// The declaration, set by [`finish`] for a slot that is read, written, or queried, or
     /// whose faces are fetched.

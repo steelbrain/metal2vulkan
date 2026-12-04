@@ -439,10 +439,9 @@ fn the_ties_hold_up_to_the_size_bound() {
     }
 }
 
-/// A kernel whose invocation `i` reads `(n, base, parent)` from buffer 0 and writes
-/// [`offset_dropped`]'s answer for a level of size `n` under a base level of size `base`, and its
-/// base-level form's for a base level of size `n`, each without a parent test and under the parent
-/// test `parent != 0`, as `0` or `1`, to buffer 1.
+/// A kernel whose invocation `i` reads `(n, base)` from buffer 0 and writes [`offset_dropped`]'s
+/// answer for a level of size `n` under a base level of size `base`, and its base-level form's for
+/// a base level of size `n`, as `0` or `1`, to buffer 1.
 fn rule_kernel() -> BResult<TypedModule> {
     let mut b = ModuleBuilder::new();
     let u32_ = b.ty(Type::Int {
@@ -458,22 +457,16 @@ fn rule_kernel() -> BResult<TypedModule> {
     let gid = f.module().global_value(id)?;
     let gid = f.load(gid, MemAccess::default())?;
     let i = f.composite_extract(gid, &[0])?;
-    let at = word(&mut f, input, i, 3, 0)?;
+    let at = word(&mut f, input, i, 2, 0)?;
     let n = f.load(at, MemAccess::default())?;
-    let at = word(&mut f, input, i, 3, 1)?;
+    let at = word(&mut f, input, i, 2, 1)?;
     let base = f.load(at, MemAccess::default())?;
-    let at = word(&mut f, input, i, 3, 2)?;
-    let parent = f.load(at, MemAccess::default())?;
     let one = u32_const(&mut f, 1)?;
     let zero = u32_const(&mut f, 0)?;
-    let parent = f.binary(crate::spirv::ir::BinOp::INotEqual, parent, zero)?;
-    let forms = [None, Some(parent)]
-        .into_iter()
-        .flat_map(|p| [(Some(base), p), (None, p)]);
-    for (k, (base, parent)) in forms.enumerate() {
-        let dropped = offset_dropped(&mut f, n, base, parent)?;
+    for (k, base) in [Some(base), None].into_iter().enumerate() {
+        let dropped = offset_dropped(&mut f, n, base)?;
         let bit = f.select(dropped, one, zero)?;
-        let at = word(&mut f, output, i, 4, k as u32)?;
+        let at = word(&mut f, output, i, 2, k as u32)?;
         f.store(at, bit, MemAccess::default())?;
     }
     f.ret(None)?;
@@ -486,18 +479,12 @@ fn rule_kernel() -> BResult<TypedModule> {
     b.finalize()
 }
 
-/// The rule kernel's four answers per lane `(n, base)`, under no parent test.
-fn run_rule(lanes: &[(u32, u32)]) -> Vec<[u32; 4]> {
-    let lanes: Vec<(u32, u32, u32)> = lanes.iter().map(|&(n, b)| (n, b, 0)).collect();
-    run_parent_rule(&lanes)
-}
-
-/// The rule kernel's four answers per lane `(n, base, parent)`.
-fn run_parent_rule(lanes: &[(u32, u32, u32)]) -> Vec<[u32; 4]> {
+/// The rule kernel's two answers per lane `(n, base)`.
+fn run_rule(lanes: &[(u32, u32)]) -> Vec<[u32; 2]> {
     let m = rule_kernel().expect("kernel");
     let bytes: Vec<u8> = lanes
         .iter()
-        .flat_map(|(n, b, p)| [n.to_le_bytes(), b.to_le_bytes(), p.to_le_bytes()])
+        .flat_map(|(n, b)| [n.to_le_bytes(), b.to_le_bytes()])
         .flatten()
         .collect();
     let res = Resources {
@@ -510,7 +497,7 @@ fn run_parent_rule(lanes: &[(u32, u32, u32)]) -> Vec<[u32; 4]> {
             Buffer {
                 slot: Some(slot(1)),
                 address: None,
-                bytes: vec![0xAB; lanes.len() * 16],
+                bytes: vec![0xAB; lanes.len() * 8],
             },
         ],
         ..Resources::default()
@@ -521,7 +508,7 @@ fn run_parent_rule(lanes: &[(u32, u32, u32)]) -> Vec<[u32; 4]> {
     };
     let (out, _) = interp::run_with_images(&m, &cfg, res, Vec::new()).expect("run");
     out.buffers[1]
-        .as_chunks::<16>()
+        .as_chunks::<8>()
         .0
         .iter()
         .map(|c| {
@@ -654,49 +641,5 @@ fn the_offset_rule_is_metals_by_level_and_base() {
         if n == base && n != 0 {
             assert_eq!(rule(n, n), at_base, "the base-level form of {n}");
         }
-    }
-}
-
-/// The residue: a view whose first level lies `level` levels above its parent's base reads Metal's
-/// rule by its parent's base-level size. Under the bound texture's `TextureFacts::offset_base_axes`
-/// bit (the binder's `SpecKey::OffsetBaseAxes`), [`offset_dropped`] of each of the view's levels,
-/// by the view's own base-level size and in its base-level form, answers as Metal's rule by the
-/// parent's, on every parent size up to 300 and view level up to 9; without the bit it reads the
-/// view's own, as before.
-#[test]
-fn the_offset_rule_reads_the_parent_s_base_through_the_view_bit() {
-    use crate::bind::state::TextureFacts;
-    use crate::metal::{PixelFormat, TextureType};
-    let rule = |n: u32, base: u32| (2..=7).contains(&n) && !base.is_power_of_two();
-    let mut lanes = Vec::new();
-    let mut cases = Vec::new();
-    for parent in 1u32..=300 {
-        for level in 0..10u32 {
-            let own = (parent >> level).max(1);
-            let mut facts = TextureFacts::new(TextureType::Type1D, PixelFormat::RGBA8Unorm);
-            facts.parent_relative_level = level;
-            facts.parent_base_size = [parent, 0, 0];
-            facts.mipmap_level_count = 32 - own.leading_zeros();
-            let bit = u32::from(facts.offset_base_axes() & 1);
-            let mut n = own;
-            loop {
-                lanes.push((n, own, bit));
-                cases.push((parent, level));
-                if n == 1 {
-                    break;
-                }
-                n /= 2;
-            }
-        }
-    }
-    let out = run_parent_rule(&lanes);
-    for ((&(n, own, bit), &(parent, level)), got) in lanes.iter().zip(&cases).zip(&out) {
-        let at = format!("level {n} of a view at {level} of {parent} (own base {own}, bit {bit})");
-        let metal = u32::from(rule(n, parent));
-        assert_eq!(got[2], metal, "{at}");
-        if n == own {
-            assert_eq!(got[3], metal, "{at}: the base-level form");
-        }
-        assert_eq!(got[0], u32::from(rule(n, own)), "{at}: no parent test");
     }
 }

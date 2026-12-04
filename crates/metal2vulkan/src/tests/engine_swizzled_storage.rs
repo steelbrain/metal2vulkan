@@ -1,7 +1,9 @@
-//! Swizzled textures at storage slots: under a slot's `swizzled_storage` variant the function
-//! applies the bound texture's swizzle to the texels it reads and undoes it on those it writes, as
-//! plain Metal does through a storage binding of a swizzled view (an M4 under macOS 27.0.1; misuse,
-//! which Metal's validation stops: the view's usage is stripped of `ShaderWrite`).
+//! Swizzled textures at storage slots: plain Metal applies the bound texture's swizzle to the texels
+//! a function reads through a storage binding of a swizzled view and undoes it on those it writes
+//! (an M4 under macOS 27.0.1; misuse, which Metal's validation stops: the view's usage is stripped
+//! of `ShaderWrite`). Under a slot's `swizzled_storage` variant a function that reads or writes
+//! texels there reads that swizzle, which the identity domains refuse
+//! (`IdentityCause::TextureState`).
 //!
 //! - The reference rules reproduce the probes' answers ([`the_rules_are_the_probes_answers`]): a
 //!   read of each swizzle in [`swizzles`] is the texel swizzled, and a write stores channel `c`

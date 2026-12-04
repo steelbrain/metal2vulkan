@@ -748,10 +748,7 @@ pub fn sampling_value(
     s: &Sampling,
     grads: Option<(SValue, SValue)>,
 ) -> BResult<SValue> {
-    let value = match s.swizzle {
-        true => swizzled_value(cx, fb, s, grads)?,
-        false => sampled_value(cx, fb, s, grads)?,
-    };
+    let value = sampled_value(cx, fb, s, grads)?;
     // A sampler handle outside a constexpr sampler array: zero, as the switch's null arm.
     if let Source::HeapArray { sampler, key, .. } = s.source {
         let (_, named) = array_element(cx, fb, sampler, key)?;
@@ -763,87 +760,7 @@ pub fn sampling_value(
     Ok(value)
 }
 
-/// [`sampled_value`] of sampling `s` of a packed normalized slot of
-/// `LoweringInputs::swizzled_storage` ([`Sampling::swizzle`]), whose view takes no swizzle: the
-/// unswizzled texture's held texel, which its class converts, swizzled by the slot's
-/// `TextureSwizzle` specialization as plain Metal swizzles a sampled texture's texels; a gather
-/// of a component made of the unswizzled texture's gathers of each component, the one the
-/// swizzle names taken (0 or 1 at every tap for its `Zero` or `One`). A gather's status word is
-/// its red gather's: each of the four reads the same texels.
-fn swizzled_value(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    s: &Sampling,
-    grads: Option<(SValue, SValue)>,
-) -> BResult<SValue> {
-    let Source::Combined(key) = s.source else {
-        return Err(cx.fail("a swizzled sampling of a heap element"));
-    };
-    let Some(word) = cx.decl.families.texture.swizzle.get(&key.texture).copied() else {
-        return Err(cx.fail(format!(
-            "texture slot {} has no swizzle constant",
-            key.texture
-        )));
-    };
-    let (texel, status) = match &s.op {
-        SampleOp::Gather {
-            component,
-            dref,
-            offset,
-        } => {
-            let mut texels = Vec::with_capacity(4);
-            let mut status = None;
-            for c in 0..4u32 {
-                let mut g = s.clone();
-                g.op = SampleOp::Gather {
-                    component: c,
-                    dref: *dref,
-                    offset: offset.clone(),
-                };
-                let value = sampled_value(cx, fb, &g, grads)?;
-                let (x, w) = texel_and_word(cx, fb, &g, value)?;
-                texels.push(x);
-                if c == 0 {
-                    status = w;
-                }
-            }
-            let Ok(taps) = <[SValue; 4]>::try_from(texels) else {
-                return Err(cx.fail("a swizzled gather without four components"));
-            };
-            let x = crate::lower::texture::swizzled_gather(cx, fb, taps, word, *component)?;
-            (x, status)
-        }
-        _ => {
-            let value = sampled_value(cx, fb, s, grads)?;
-            let (x, w) = texel_and_word(cx, fb, s, value)?;
-            (crate::lower::texture::swizzled_held(cx, fb, x, word)?, w)
-        }
-    };
-    with_word(cx, fb, &s.result, texel, status)
-}
-
-/// The held texel of `value`, a sampling's `{T, i8}` or `T` result ([`Sampling::result`]), and
-/// its status word where it has one.
-fn texel_and_word(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    s: &Sampling,
-    value: SValue,
-) -> BResult<(SValue, Option<SValue>)> {
-    let Some(ty) = crate::lower::arith::spirv_type(fb.module(), &s.result)? else {
-        return Err(cx.fail("a sampling result without a lowered type"));
-    };
-    match matches!(fb.module().types().get(ty)?, SType::Struct { .. }) {
-        true => Ok((
-            fb.composite_extract(value, &[0])?,
-            Some(fb.composite_extract(value, &[1])?),
-        )),
-        false => Ok((value, None)),
-    }
-}
-
-/// [`sampling_value`] of a sampling `s` that is not [`Sampling::swizzle`]'s, before a constexpr
-/// sampler array's null select.
+/// [`sampling_value`] of a sampling `s`, before a constexpr sampler array's null select.
 pub(super) fn sampled_value(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -1297,27 +1214,6 @@ pub(super) fn layered(
     let lf = fb.convert(ConvOp::ConvertUToF, l, f)?;
     let ty = vec(fb, f, s.lanes + 1)?;
     Ok((fb.composite_construct(ty, &[coord, lf])?, layer))
-}
-
-/// The `SpecKey::OffsetBaseAxes` tests of `s`'s slot (`texture::OffsetBase`), by which its
-/// emulation places a texel offset (`position::offset_dropped`), where `s` reads them
-/// ([`Sampling::offset_base`]); `None` for every other access, a heap element's among them.
-pub(super) fn offset_base(
-    cx: &mut EmitCx<'_>,
-    s: &Sampling,
-) -> BResult<Option<crate::lower::texture::OffsetBase>> {
-    match s.source {
-        Source::Combined(key) if s.offset_base => {
-            match cx.decl.families.texture.offset_base.get(&key.texture) {
-                Some(&base) => Ok(Some(base)),
-                None => Err(cx.fail(format!(
-                    "texture slot {} has no OffsetBaseAxes specialization",
-                    key.texture
-                ))),
-            }
-        }
-        _ => Ok(None),
-    }
 }
 
 /// The texel offset operand of `o` on a `lanes`-component plane: a constant's `ConstOffset`, a

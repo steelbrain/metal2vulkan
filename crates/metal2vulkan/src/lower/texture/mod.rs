@@ -163,8 +163,8 @@ mod words;
 
 pub use atomic::TexAtomic;
 pub(crate) use emit::{
-    dispatch, heap_element, identity_word, live_or_zero, rgb9e5_word, slot_image, swizzled_float,
-    swizzled_gather, swizzled_held, with_word, NullLeaf, SRGB_DECODE_WORDS,
+    dispatch, heap_element, identity_word, live_or_zero, rgb9e5_word, slot_image, with_word,
+    NullLeaf, SRGB_DECODE_WORDS,
 };
 pub use emit::{emit, held_texel, to_image};
 pub(crate) use slot::depth_comparison;
@@ -315,12 +315,6 @@ pub struct Read {
     /// format from its UNORM alias and decodes them by the device's transfer
     /// (`emit::srgb_texel`).
     pub srgb_codes: bool,
-    /// The read, of a storage slot of `LoweringInputs::swizzled_storage`, applies the bound
-    /// texture's swizzle to its held texel, after converting it (an out-of-bounds texel
-    /// included), under the slot's `TextureSwizzle` specialization; so does a read of an
-    /// extended-range sampled slot of it, after decoding the texel, and of a packed normalized
-    /// sampled slot of it, after converting the texel by its class.
-    pub storage_swizzle: bool,
     /// The slot's variant binds a texture of this extended-range format: the read decodes the
     /// raw texel ([`extended_range::decode`](crate::lower::arith::extended_range::decode)), and
     /// selects Metal's out-of-bounds texel (zero, alpha the format's) in the shader.
@@ -441,10 +435,6 @@ pub struct Write {
     /// The slot's storage class ([`storage_class`]): a converting one moves or encodes the
     /// written channels (`RotateArgb`'s rotation, `SrgbEncode`'s codes).
     pub class: StorageImageClass,
-    /// The slot is one of `LoweringInputs::swizzled_storage`: the write undoes the bound
-    /// texture's swizzle on its held value, before converting it, under the slot's
-    /// `TextureSwizzle` specialization (`emit::unswizzled`).
-    pub swizzle: bool,
     /// How an integer texel's lanes are saturated to the bound format's channels ([`int_range`]).
     pub saturate: IntRange,
     /// A fragment function's write in a pipeline of `textureWriteRoundingMode` 2
@@ -872,32 +862,8 @@ pub struct Declared {
     pub images: BTreeMap<u32, (GlobalId, TypeId)>,
     /// The set-1 heap array of each declared heap class.
     pub heap: BTreeMap<ImageHandleClass, GlobalId>,
-    /// The `TextureSwizzle` specialization constant of each texture buffer slot whose reads
-    /// apply the bound texture buffer's swizzle, and of each storage slot of
-    /// `LoweringInputs::swizzled_storage` whose reads and writes apply the bound texture's, or
-    /// extended-range sampled slot of it whose reads, samples and gathers do.
-    pub swizzle: BTreeMap<u32, SValue>,
-    /// The tests of the `OffsetBaseAxes` specialization constant of each slot whose accesses
-    /// place a texel offset by Metal's rule on an axis that may repeat or mirror.
-    pub offset_base: BTreeMap<u32, OffsetBase>,
     /// The arrays and routines of the texture buffers held as words (`words`).
     pub words: words::WordsDecl,
-}
-
-/// A slot's `OffsetBaseAxes` specialization as `OpSpecConstantOp` tests, fixed at pipeline
-/// creation, so an access spends only its disjunction on it: on plane axis `a`, the base-level
-/// size Metal's texel-offset rule reads, a view's parent's, is not a power of two where the bound
-/// view's base level's is, where `uneven[a]` holds (`sampler::position::offset_dropped`).
-#[derive(Clone, Copy, Debug)]
-pub struct OffsetBase {
-    pub uneven: [SValue; 3],
-}
-
-impl OffsetBase {
-    /// Axis `a`'s test, where `base` holds one ([`OffsetBase::uneven`]).
-    pub fn axis(base: Option<OffsetBase>, a: u32) -> Option<SValue> {
-        base.and_then(|b| b.uneven.get(a as usize).copied())
-    }
 }
 
 /// Declare the set-1 heap arrays the plan's texture slots, sampled classes, fetched colour
@@ -1702,10 +1668,9 @@ pub(crate) fn extended_range(
 }
 
 /// Whether texture slot `image` is one of `LoweringInputs::swizzled_storage`, a storage slot
-/// bound to a swizzled texture: the function applies the swizzle to the texels it reads there
-/// and undoes it on those it writes; or an extended-range sampled slot bound to one, whose decoded
-/// texels the function's reads, samples and gathers swizzle; or a packed normalized sampled slot
-/// bound to one, whose converted texels they swizzle. A heap element never is.
+/// bound to a swizzled texture, or an extended-range or packed normalized sampled slot bound to
+/// one: a function that reads, writes or samples it reads the bound swizzle ([`swizzles`]). A heap
+/// element never is.
 pub(crate) fn swizzled_storage(cx: &SelectCx<'_>, image: ImageRef) -> Result<bool, Error> {
     let ImageRef::Slot(index) = image else {
         return Ok(false);
@@ -1714,8 +1679,9 @@ pub(crate) fn swizzled_storage(cx: &SelectCx<'_>, image: ImageRef) -> Result<boo
     Ok(cx.inputs.swizzled_storage.contains(&slot))
 }
 
-/// Record that texture slot `index`'s function applies its bound texture's swizzle: the slot's
-/// `TextureSwizzle` specialization (`RuntimeFact::TextureSwizzle`).
+/// Record that texture slot `index`'s function reads its bound texture's swizzle
+/// (`RuntimeFact::TextureSwizzle`): state of the bound texture beyond its resource ID, which the
+/// identity domains refuse (`SlotPlan::identity_lowered`).
 pub(crate) fn swizzles(cx: &mut SelectCx<'_>, index: u32) -> Result<(), Error> {
     let slot = slot_of(cx, index)?.slot;
     if let Some(s) = cx.families.texture.slots.get_mut(&index) {
@@ -2016,11 +1982,11 @@ fn select_read(
     // checks, or tests against its level views, whose alpha the function observes takes it from the
     // slot's resource ID's word, or from a heap element's handle. A texture buffer's read takes no
     // swizzle: the runtime makes no swizzled texture buffer (its `Gap::TextureBufferSwizzle`).
-    // A storage slot bound to a swizzled texture applies the swizzle under its variant, to the
-    // converted texel, out of bounds too, as plain Metal reads it. A `ulong` texel's swizzle, and a
-    // read of fewer lanes, are not measured. So does an extended-range sampled slot of the variant,
-    // to the decoded texel. So does a packed normalized sampled slot of the
-    // variant, to the texel its class converts: the variant holds no other sampled slot.
+    // Plain Metal applies a storage slot's bound swizzle to the converted texel, out of bounds
+    // too, an extended-range sampled slot's to the decoded texel, and a packed normalized sampled
+    // slot's to the texel its class converts: a slot of the variant reads that swizzle, which the
+    // identity domains refuse (`swizzles`). A `ulong` texel's swizzle, and a read of fewer lanes,
+    // are not measured.
     let storage_swizzle = shape.dim != ImageDim::Buffer && swizzled_storage(cx, image)?;
     if storage_swizzle && (texel.lanes != 4 || matches!(texel.conv, TexelConv::U64Words)) {
         return Err(Unsupported::not_implemented(Feature::TextureSwizzle).into());
@@ -2097,7 +2063,6 @@ fn select_read(
         alpha,
         through,
         srgb_codes,
-        storage_swizzle,
         extended,
         coherent: None,
     })
@@ -2287,8 +2252,9 @@ fn select_write(
     if matches!(texel.conv, TexelConv::F32 | TexelConv::F16) && extended.is_none() {
         norm_storage_facts(cx, image)?;
     }
-    // A storage slot bound to a swizzled texture stores each channel from the lane the swizzle
-    // takes it to, under its variant, as plain Metal writes it. A `ulong` texel's is not measured.
+    // Plain Metal stores each channel of a storage slot bound to a swizzled texture from the lane
+    // the swizzle takes it to: a slot of the variant reads that swizzle, which the identity domains
+    // refuse (`swizzles`). A `ulong` texel's is not measured.
     let swizzle = shape.dim != ImageDim::Buffer && swizzled_storage(cx, image)?;
     if swizzle && (texel.lanes != 4 || matches!(texel.conv, TexelConv::U64Words)) {
         return Err(Unsupported::not_implemented(Feature::TextureSwizzle).into());
@@ -2310,7 +2276,6 @@ fn select_write(
         guard,
         extended,
         class,
-        swizzle,
         saturate,
         half_up,
         coherent: None,

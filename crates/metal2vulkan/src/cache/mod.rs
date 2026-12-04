@@ -243,14 +243,12 @@ pub struct VariantKey {
     pub line_band: Option<crate::pipeline::BandPrimitive>,
     /// Storage-image texture slots bound to a texture with a swizzle (`MTLTexture.swizzle` other
     /// than the default) whose texels the function reads or writes
-    /// (`LoweringInputs::swizzled_storage`): a Vulkan storage view takes no swizzle, so the
-    /// function applies the bound texture's swizzle to its reads and undoes it on its writes, as
-    /// plain Metal does, and the slot's storage view takes none. It holds too each sampled slot of
-    /// `extended_range` bound to such a texture whose texels the function reads or samples: its
-    /// view holds raw codes, so the function swizzles the decoded texels and the view takes none.
-    /// So does, on a device without Metal's own sampler, each sampled slot bound to a swizzled
-    /// packed normalized texture, whose texels the function converts by each channel's own scale
-    /// before it swizzles them.
+    /// (`LoweringInputs::swizzled_storage`), where a Vulkan storage view takes no swizzle; and
+    /// each sampled slot of `extended_range` bound to such a texture, whose view holds raw codes,
+    /// and, on a device without Metal's own sampler, each sampled slot bound to a swizzled packed
+    /// normalized texture. A function that reads, writes or samples texels of such a slot is
+    /// refused under the identity domains, which source no swizzle (`IdentityCause::TextureState`);
+    /// `metal2vulkan-runtime` asks for none.
     #[cfg_attr(feature = "serde", serde(default))]
     pub swizzled_storage: BTreeSet<SlotRef>,
     /// Every function that reads visible-function tables by their resource ids reads their

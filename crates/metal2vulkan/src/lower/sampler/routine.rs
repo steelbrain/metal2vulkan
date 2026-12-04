@@ -93,12 +93,8 @@ pub struct Extended {
     pub cubic: Option<Bicubic>,
     /// A gather of this component instead of a sample.
     pub gather: Option<u32>,
-    /// The sample swizzles its decoded texel under the slot's `TextureSwizzle` specialization.
-    pub swizzle: bool,
     /// The lanes of the sample's constant texel offset, which the call passes, where it has one.
     pub offset: Option<u8>,
-    /// The offset is placed by the slot's `SpecKey::OffsetBaseAxes` tests.
-    pub offset_base: bool,
     /// A 3D texture: the sample reads three plane axes.
     pub volume: bool,
     /// The sample reads an array's layer, which the call passes.
@@ -120,9 +116,7 @@ impl Extended {
             state: e.state.clone(),
             cubic: e.cubic.clone(),
             gather: e.gather,
-            swizzle: e.swizzle,
             offset: e.offset.as_ref().map(|o| o.len() as u8),
-            offset_base: e.offset_base,
             volume: e.volume,
             layer: e.layer.is_some(),
             level: e.level.mip(),

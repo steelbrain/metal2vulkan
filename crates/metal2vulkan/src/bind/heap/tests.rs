@@ -26,7 +26,6 @@ fn class(
 
 fn shape(ty: TextureType, pf: PixelFormat, samples: u32, usage: TextureUsage) -> TextureShape {
     TextureShape::Texture {
-        offset_base_axes: 0,
         texture_type: ty,
         pixel_format: pf,
         sample_count: samples,

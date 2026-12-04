@@ -501,22 +501,18 @@ pub struct LoweringInputs {
     /// compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub rotated_weights: bool,
-    /// Storage-image texture slots bound to a swizzled texture (`VariantKey::swizzled_storage`):
-    /// the function applies the bound texture's swizzle, its slot's `SpecKey::TextureSwizzle`
-    /// word, to each texel it reads there, out of bounds too, after converting the texel, and
-    /// undoes it on each texel it writes, before converting it: channel `c` stores the value of
-    /// the first lane whose source is `c`, else lane `c`'s own (plain Metal's answer on an M4,
-    /// where atomics ignore the swizzle, as here). It states `RuntimeFact::TextureSwizzle`. A
+    /// Storage-image texture slots bound to a swizzled texture (`VariantKey::swizzled_storage`),
+    /// and sampled slots of `extended_range`, or of a packed normalized format, bound to one. Plain
+    /// Metal applies a storage texture's swizzle to each texel read, out of bounds too, after
+    /// converting it, and undoes it on each texel written: channel `c` stores the value of the
+    /// first lane whose source is `c`, else lane `c`'s own (an M4, where atomics ignore the
+    /// swizzle); it swizzles a sampled one's decoded or converted texels, a border texel included,
+    /// and a gather of a component gathers the component the swizzle names. A function that reads,
+    /// writes or samples texels of such a slot states `RuntimeFact::TextureSwizzle` and is refused
+    /// under the identity domains, which source no swizzle (`IdentityCause::TextureState`); a
     /// `ulong` texel, an imageblock slice written to such a slot, or a read of fewer than four
-    /// lanes there is `NotImplemented(TextureSwizzle)` (unmeasured). A slot the function does
-    /// not read or write texels of compiles as without it.
-    ///
-    /// It holds too each sampled slot of `extended_range` bound to a swizzled texture, whose view
-    /// holds raw codes: the function applies the swizzle to each texel it reads, samples or gathers
-    /// there after decoding it, a border or out-of-bounds texel included, and a gather of a
-    /// component gathers the component the swizzle names (a `Zero` or `One` 0 or 1 at every tap),
-    /// as plain Metal does. And each sampled slot bound to a swizzled packed normalized texture:
-    /// the function swizzles the texels its class converts, likewise.
+    /// lanes there is `NotImplemented(TextureSwizzle)` (unmeasured). A slot the function does not
+    /// read or write texels of compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub swizzled_storage: BTreeSet<SlotRef>,
     /// The function reads every visible-function table it reads by resource id through the

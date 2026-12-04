@@ -28,7 +28,7 @@ impl TextureFacts {
     /// The facts of an image texture that can change the variant, specialization or views a slot
     /// binds it through (its view facts): the type, the pixel format, the sample count, the
     /// usage, its level count, which decides a storage slot's level views
-    /// and pushed level count, its swizzle and its [`offset_base_axes`](Self::offset_base_axes).
+    /// and pushed level count, and its swizzle.
     /// Its array length only changes the view's subresource range, which is every layer.
     ///
     /// The level count is stated whatever the usage: plain Metal writes a texture made without
@@ -41,7 +41,6 @@ impl TextureFacts {
             usage: self.usage,
             mipmap_level_count: self.mipmap_level_count,
             swizzle: self.swizzle,
-            offset_base_axes: self.offset_base_axes(),
         }
     }
 }
@@ -93,19 +92,6 @@ pub struct TextureFacts {
     /// an opaque-black border the device replaces is checked against it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub swizzle: metal::TextureSwizzleChannels,
-    /// The level of the texture whose levels a view presents at which the view's first level
-    /// lies (`MTLTexture.parentRelativeLevel`): 0 for a texture that is not a view, and for a
-    /// view that starts at its parent's base level.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub parent_relative_level: u32,
-    /// The base-level size, `[width, height, depth]`, of the texture whose levels a view presents
-    /// (`MTLTexture.parentTexture`'s, the texture whose image holds the view's texels), where
-    /// [`parent_relative_level`](Self::parent_relative_level) is not 0; unread where it is.
-    /// Metal's texel-offset rule reads it, not the view's own: a slot whose function places an
-    /// offset by that rule specializes on the axes where the two differ in being powers of two
-    /// (`SpecKey::OffsetBaseAxes`, [`TextureFacts::offset_base_axes`]).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub parent_base_size: [u32; 3],
 }
 
 impl TextureFacts {
@@ -119,43 +105,7 @@ impl TextureFacts {
             array_length: 1,
             mipmap_level_count: 1,
             swizzle: metal::TextureSwizzleChannels::DEFAULT,
-            parent_relative_level: 0,
-            parent_base_size: [0; 3],
         }
-    }
-
-    /// The `SpecKey::OffsetBaseAxes` of a slot bound to this texture: bit `a` for each plane axis
-    /// `a` of its type (a cube's and a texture buffer's none, which take no texel offset) on which
-    /// it is a view whose first level lies above its parent's base level
-    /// ([`parent_relative_level`](Self::parent_relative_level)), whose parent's base-level size
-    /// ([`parent_base_size`](Self::parent_base_size)) is not a power of two where its own,
-    /// `max(1, parent >> parent_relative_level)`, is, and some level of which has size 2 or 4.
-    /// Metal drops a texel offset on a repeating or mirrored axis whose level size lies in
-    /// `[2, 7]` and whose base-level size, the parent's, is not a power of two: such an axis's
-    /// levels, powers of two, drop it at sizes 2 and 4 under that parent and keep it under the
-    /// view's own base. On every other axis the view's own base-level size decides as the parent's
-    /// does, so the bit is 0 and the texture shares its pipelines.
-    pub fn offset_base_axes(&self) -> u8 {
-        use metal::TextureType as T;
-        let level = self.parent_relative_level;
-        let axes = match self.texture_type {
-            _ if level == 0 => 0,
-            T::Type1D | T::Type1DArray => 1,
-            T::Type2D | T::Type2DArray | T::Type2DMultisample | T::Type2DMultisampleArray => 2,
-            T::Type3D => 3,
-            _ => 0,
-        };
-        let last = self.mipmap_level_count.max(1) - 1;
-        let mut bits = 0;
-        for (a, &parent) in self.parent_base_size.iter().enumerate().take(axes) {
-            let own = parent.checked_shr(level).unwrap_or(0).max(1);
-            let smallest = own.checked_shr(last).unwrap_or(0).max(1);
-            let small = own >= 2 && smallest <= 4;
-            if parent != 0 && !parent.is_power_of_two() && own.is_power_of_two() && small {
-                bits |= 1 << a;
-            }
-        }
-        bits
     }
 }
 
@@ -256,12 +206,6 @@ pub enum TextureShape {
         /// against it.
         #[cfg_attr(feature = "serde", serde(default))]
         swizzle: metal::TextureSwizzleChannels,
-        /// The plane axes on which the base-level size Metal's texel-offset rule reads, a view's
-        /// parent's, is not a power of two where the texture's own is
-        /// ([`TextureFacts::offset_base_axes`]): a slot whose function places an offset by that
-        /// rule specializes on them (`SpecKey::OffsetBaseAxes`).
-        #[cfg_attr(feature = "serde", serde(default))]
-        offset_base_axes: u8,
     },
 }
 

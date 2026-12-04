@@ -164,17 +164,13 @@ pub enum RuntimeFact {
     /// buffer, at its tile, which `SpecKey::ImageblockWidth` and `SpecKey::ImageblockHeight` (the
     /// pass's tile size) place.
     TileThreadgroupMemory { index: u32 },
-    /// The function reads texture buffer slot `slot` (not as `ulong` texels), and applies the
-    /// bound texture buffer's swizzle to each read under the slot's `SpecKey::TextureSwizzle`
-    /// specialization: Metal returns each channel from the source the swizzle names, a missing
-    /// channel and an out-of-bounds texel included (Apple M4 and M3 Max). The binder specializes
-    /// it, and refuses a swizzled texture buffer at a slot whose stage reads texels without this
-    /// fact, as `ulong` ones (`Unsupported { feature: TextureSwizzle }`); a slot only queried or
-    /// written binds one. Under `LoweringInputs::swizzled_storage` the function states it too for a
-    /// storage slot it reads or writes texels of: it applies the bound texture's swizzle to each
-    /// read and undoes it on each write; and for an extended-range sampled slot of it, whose
-    /// decoded texels its reads, samples and gathers swizzle, and a packed normalized sampled slot
-    /// of it, whose converted texels they swizzle.
+    /// The function reads the bound texture's swizzle at texture slot `slot`: a slot of
+    /// `LoweringInputs::swizzled_storage` it reads, writes or samples texels of. Plain Metal
+    /// applies a storage texture's swizzle to each read, out of bounds too, and undoes it on each
+    /// write, and swizzles an extended-range sampled texture's decoded texels and a packed
+    /// normalized one's converted texels (Apple M4). The identity domains source no swizzle (state
+    /// of the bound texture beyond its resource ID), so such a function is refused
+    /// (`IdentityCause::TextureState`).
     TextureSwizzle { slot: SlotRef },
     /// The tile function declares an explicit imageblock that stands alone (no implicit one
     /// beside it, and not aliased onto one), of `data_size` bytes (`air.imageblock_data_size`)
