@@ -117,7 +117,7 @@ use crate::render::{
 };
 use crate::ring::{Placed, CHUNK};
 use crate::sampler::SamplerState;
-use crate::shadow::{self, Area, Held};
+use crate::shadow::{self, Area, Copied, Held, Moment};
 use crate::texture::{StorageGap, Texture, TextureInner, TextureObject};
 use crate::visibility::Results;
 use ash::vk;
@@ -474,9 +474,20 @@ struct AttachmentReads {
     moves: Vec<Move>,
     /// Without the feedback loop: each texture that reads a shadow, and what the draw reads
     /// through it.
-    shadow_reads: Vec<(Arc<TextureInner>, Vec<Area>)>,
+    shadow_reads: Vec<ShadowRead>,
     /// Their slots: function and slot.
     shadow_slots: Vec<(usize, u32)>,
+}
+
+/// A texture through which a draw reads an attachment of its pass from the image's shadow, and
+/// what it reads (`crate::shadow`).
+struct ShadowRead {
+    texture: Arc<TextureInner>,
+    areas: Vec<Area>,
+    /// The read is at the fragment's own pixel: through a slot the fragment function reads only
+    /// there, or a colour attachment it fetches; else of every level and layer the texture
+    /// reaches.
+    own_pixel: bool,
 }
 
 fn vertex_range(
@@ -2424,15 +2435,17 @@ impl RenderCommandEncoder {
     /// texture's view of it made where none is yet: the rendering ends, one barrier orders every
     /// earlier command before the copies and moves what they copy to the transfer layouts, the
     /// copies are recorded, one barrier moves it all back, and the rendering begins again. Where
-    /// the shadows hold every read, nothing is recorded.
+    /// the shadows hold every read, nothing is recorded. The copies' bytes count by read, by when
+    /// they come and, after a memory barrier, by what a narrower form would have copied
+    /// (`crate::shadow::Copied`).
     ///
     /// Err: [`Gap::Draw`] of [`DrawKind::AttachmentRead`] for a texture with no view of a shadow;
     /// [`Error::Vulkan`] where a shadow or a view cannot be made or the command buffer cannot
     /// record; [`Error::Quiesced`].
-    fn shadow_copies(&mut self, reads: &[(Arc<TextureInner>, Vec<Area>)]) -> Result<(), Error> {
+    fn shadow_copies(&mut self, reads: &[ShadowRead]) -> Result<(), Error> {
         // Every shadow first: a failure leaves what each holds as it was.
         let mut places = Vec::with_capacity(reads.len());
-        for (texture, _) in reads {
+        for ShadowRead { texture, .. } in reads {
             let Some(shadow) = texture.shadow()? else {
                 return Err(Error::Unsupported(Gap::Draw {
                     kind: DrawKind::AttachmentRead,
@@ -2465,10 +2478,26 @@ impl RenderCommandEncoder {
             };
             places.push(place);
         }
-        let mut planned: Vec<Vec<Area>> = vec![Vec::new(); self.shadowed.len()];
-        for ((_, areas), &place) in reads.iter().zip(&places) {
-            let copies = self.shadowed[place].held.plan(areas);
-            planned[place].extend(copies);
+        // When each shadow's copies come, before the draw plans them; each copy with whether its
+        // read is at the fragment's own pixel, and, after a memory barrier, the texels the
+        // narrower form would have copied of it.
+        let moments: Vec<Moment> = (self.shadowed.iter()).map(|s| s.held.moment()).collect();
+        let mut planned: Vec<Vec<(Area, bool, u64)>> = vec![Vec::new(); self.shadowed.len()];
+        for (read, &place) in reads.iter().zip(&places) {
+            let s = &mut self.shadowed[place];
+            let copies = s.held.plan(&read.areas);
+            planned[place].extend(copies.into_iter().map(|area| {
+                let narrowed = match moments[place] {
+                    Moment::AfterBarrier => s.held.narrowed(&area, s.rendered),
+                    Moment::FirstInPass | Moment::BeyondHeld => 0,
+                };
+                (area, read.own_pixel, narrowed)
+            }));
+        }
+        for ((s, copies), moment) in (self.shadowed.iter_mut()).zip(&planned).zip(&moments) {
+            if !copies.is_empty() && *moment != Moment::BeyondHeld {
+                s.held.began();
+            }
         }
         if planned.iter().all(Vec::is_empty) {
             return Ok(());
@@ -2480,12 +2509,13 @@ impl RenderCommandEncoder {
         let read_only = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
         let (mut away, mut back, mut copies) = (Vec::new(), Vec::new(), Vec::new());
         let mut clears = Vec::new();
-        let (mut count, mut bytes) = (0, 0);
+        let (mut count, mut copied_bytes) = (0, Copied::default());
         let (untouched, render_area) = (!self.pass_drew, self.pass.area);
-        for (s, areas) in self.shadowed.iter().zip(&planned) {
-            if areas.is_empty() {
+        for ((s, plan), &moment) in self.shadowed.iter().zip(&planned).zip(&moments) {
+            if plan.is_empty() {
                 continue;
             }
+            let areas: Vec<Area> = plan.iter().map(|&(area, ..)| area).collect();
             let range = |(level, [first, end]): (u32, [u32; 2])| vk::ImageSubresourceRange {
                 aspect_mask: s.aspects,
                 base_mip_level: level,
@@ -2496,18 +2526,18 @@ impl RenderCommandEncoder {
             let (level, layer) = s.rendered;
             // At the pass's first draw, the level and layer it cleared holds only its clear
             // colour inside Metal's render area: the shadow's is cleared to it in place of a copy.
-            let clear =
-                (s.cleared).filter(|_| untouched && shadow::clears(areas, s.rendered, render_area));
-            let copied: Vec<Area> = match clear {
-                Some(color) => {
-                    clears.push((s.shadow, color, range((level, [layer, layer + 1]))));
-                    (areas.iter())
-                        .filter(|area| !area.reaches(s.rendered))
-                        .copied()
-                        .collect()
-                }
-                None => areas.clone(),
-            };
+            let clear = (s.cleared)
+                .filter(|_| untouched && shadow::clears(&areas, s.rendered, render_area));
+            if let Some(color) = clear {
+                clears.push((s.shadow, color, range((level, [layer, layer + 1]))));
+            }
+            // What is copied: what reaches no level and layer the clear writes.
+            let left =
+                |&(area, ..): &(Area, bool, u64)| clear.is_none() || !area.reaches(s.rendered);
+            let copied: Vec<Area> = (plan.iter())
+                .filter(|copy| left(copy))
+                .map(|&(area, ..)| area)
+                .collect();
             let sources = shadow::ranges(&copied);
             let (rendered, rest) = shadow::parted(&sources, s.rendered);
             if rendered {
@@ -2519,7 +2549,7 @@ impl RenderCommandEncoder {
                 away.push(layout_barrier(s.image, at, s.home, source));
                 back.push(layout_barrier(s.image, at, source, s.home));
             }
-            for at in shadow::ranges(areas).into_iter().map(range) {
+            for at in shadow::ranges(&areas).into_iter().map(range) {
                 away.push(layout_barrier(s.shadow, at, read_only, destination));
                 back.push(layout_barrier(s.shadow, at, destination, read_only));
             }
@@ -2530,9 +2560,10 @@ impl RenderCommandEncoder {
                 .map(|area| region(area, s.aspects))
                 .collect();
             count += copied.len() as u64;
-            bytes += (copied.iter())
-                .map(|area| area.texels() * s.texel)
-                .sum::<u64>();
+            for &(area, own_pixel, narrowed) in plan.iter().filter(|copy| left(copy)) {
+                let bytes = area.texels() * s.texel;
+                copied_bytes.add(bytes, own_pixel, moment, narrowed * s.texel);
+            }
             copies.push((s.image, s.shadow, regions));
         }
         self.interrupt(|building, core| {
@@ -2566,7 +2597,7 @@ impl RenderCommandEncoder {
             }
             building.count(Metric::OtherBarriers);
             building.count(Metric::OtherBarriers);
-            core.counters.attachment_read_copied(count, bytes);
+            core.counters.attachment_read_copied(count, &copied_bytes);
             Ok(())
         })
     }
@@ -3467,6 +3498,7 @@ impl RenderCommandEncoder {
         let pipeline = compiled.pipeline(topology, self.raster, words)?;
         let discards = compiled.discards();
         let writes_memory = draws.writes_memory;
+        let selects_viewport = draws.selects_viewport;
         let building = (self.building.as_ref())
             .expect("an encoder holds its command buffer's recording until it ends");
         // An execution's shape and its preprocess region, before anything is recorded.
@@ -3576,6 +3608,22 @@ impl RenderCommandEncoder {
         }
         self.wrote |= writes_memory;
         (self.drew, self.pass_drew) = (true, true);
+        // What each shadow of the pass counts its copies after a memory barrier against
+        // (`crate::shadow::Held::drew`): the draw's scissors, those of every viewport set where its
+        // vertex function selects one or an execution's commands may, and whether it may write
+        // memory. Nothing on a pass with no shadow.
+        if !self.shadowed.is_empty() {
+            let used = match selects_viewport || commands {
+                true => self.viewport_count,
+                false => 1,
+            };
+            for s in &mut self.shadowed {
+                for at in 0..used {
+                    let scissor = scissor_of(&self.scissors, self.scissor_count, at);
+                    s.held.drew(scissor, writes_memory || commands);
+                }
+            }
+        }
         let (bind, first) = building.bind_graphics(pipeline);
         // A mesh draw's push bytes and blocks hold its own counts and regions: each fills them.
         if !self.push_filled || commands || mesh {
@@ -4156,9 +4204,11 @@ impl RenderCommandEncoder {
                 // What the slot reads: at the fragment's own pixel, or all its texture reaches.
                 let own = (table == FRAGMENT && draws.own_pixel.binary_search(&slot).is_ok())
                     .then_some(drawn);
-                found
-                    .shadow_reads
-                    .push((texture.clone(), texture.read_areas(own)));
+                found.shadow_reads.push(ShadowRead {
+                    texture: texture.clone(),
+                    areas: texture.read_areas(own),
+                    own_pixel: own.is_some(),
+                });
                 found.shadow_slots.push((table, slot));
                 continue;
             }
@@ -4217,10 +4267,11 @@ impl RenderCommandEncoder {
                 return fetched();
             }
             if !texture.looped() {
-                found.shadow_reads.push((
-                    TextureObject::object(texture).clone(),
-                    texture.read_areas(Some(drawn)),
-                ));
+                found.shadow_reads.push(ShadowRead {
+                    texture: TextureObject::object(texture).clone(),
+                    areas: texture.read_areas(Some(drawn)),
+                    own_pixel: true,
+                });
                 continue;
             }
             found.reads = true;
@@ -4427,11 +4478,14 @@ impl RenderCommandEncoder {
             return true;
         }
         if let Some(found) = reads {
-            let held = |(texture, areas): &(Arc<TextureInner>, Vec<Area>)| {
-                let hazard = texture.hazard_id();
+            let held = |read: &ShadowRead| {
+                let hazard = read.texture.hazard_id();
                 (self.shadowed.iter())
                     .find(|s| s.hazard == hazard)
-                    .map_or_else(|| Held::default().holds(areas), |s| s.held.holds(areas))
+                    .map_or_else(
+                        || Held::default().holds(&read.areas),
+                        |s| s.held.holds(&read.areas),
+                    )
             };
             if !found.moves.is_empty()
                 || (found.reads && self.owed)
@@ -4585,11 +4639,7 @@ impl RenderCommandEncoder {
     /// cut to the pixels the viewport covers.
     fn drawn_through(&self, at: usize) -> [[u32; 2]; 2] {
         let pixels = viewport_pixels(&self.viewports[at], self.pass.area);
-        let scissor = match (self.scissor_count, self.scissors.get(at)) {
-            (1, _) => self.scissors[0],
-            (count, Some(scissor)) if at < count => *scissor,
-            _ => [[0, 0], [0, 0]],
-        };
+        let scissor = scissor_of(&self.scissors, self.scissor_count, at);
         [0, 1].map(|axis| {
             let first = scissor[axis][0].max(pixels[axis][0]);
             let end = scissor[axis][1].min(pixels[axis][1]);
@@ -5248,6 +5298,16 @@ fn rect([x, y]: [[u32; 2]; 2]) -> vk::Rect2D {
             width: x[1] - x[0],
             height: y[1] - y[0],
         },
+    }
+}
+
+/// The scissor of viewport `at` among `scissors`, per axis `[first, end)`, the first `count` of
+/// them set: the one set for every viewport, or its own; empty past those set.
+fn scissor_of(scissors: &[[[u32; 2]; 2]], count: usize, at: usize) -> [[u32; 2]; 2] {
+    match (count, scissors.get(at)) {
+        (1, _) => scissors[0],
+        (count, Some(scissor)) if at < count => *scissor,
+        _ => [[0, 0], [0, 0]],
     }
 }
 

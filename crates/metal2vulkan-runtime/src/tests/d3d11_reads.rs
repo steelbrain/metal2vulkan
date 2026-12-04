@@ -28,9 +28,17 @@
 //! in the feedback layout through an attachment view that keeps the sampled usage, which the
 //! Khronos validation layer checks (`VUID-VkRenderingAttachmentInfo-imageView-10780`).
 //!
+//! The copies' bytes, parted (`Metrics::attachment_read_copy_bytes_own_pixel` and the fields
+//! beside it), through the luma plane's shadow on every device: a pass that loads the plane reads
+//! it at its own pixel under a small scissor, then reads its first texel, then, after a memory
+//! barrier, draws a colour under another small scissor and reads its first texel again. Each new
+//! field grows by its exact bytes: the first copy is at the pass's start and at the fragment's own
+//! pixel, the second beyond what the shadow holds, the third after the barrier, of which the
+//! narrower form would copy only the rectangle bounding the two scissors.
+//!
 //! `examples/runtime_examples`' `own_pixel_fragment` reads the attachment at the fragment's own
-//! pixel and `colored_fragment` writes the vertices' colour. `llvm-as` assembles them; without it
-//! the test skips visibly.
+//! pixel, `first_texel_fragment` at its first texel, and `colored_fragment` writes the vertices'
+//! colour. `llvm-as` assembles them; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -41,9 +49,9 @@ mod on_device {
     use crate::tests::draw::on_device::{descriptor, examples, floats, run, state, Buffers};
     use crate::texture::{Backing, SurfaceImage, TextureObject};
     use crate::{
-        BufferLayout, CommandQueue, Device, Error, IndexClass, LoadAction, PixelFormat,
-        PrimitiveType, RenderPassDescriptor, StorageMode, StoreAction, Texture, TextureDescriptor,
-        TexturePlace, TextureType, TextureUsage,
+        BufferLayout, CommandQueue, Device, Error, IndexClass, LoadAction, Metrics, PixelFormat,
+        PrimitiveType, RenderPassDescriptor, ScissorRect, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use ash::vk;
 
@@ -382,6 +390,117 @@ mod on_device {
                 }
             }
             drop((out, positions, colors, queue));
+        });
+    }
+
+    /// The bytes a pass copies into the luma plane's shadow (`R8Unorm`, 16 × 8, a byte a texel,
+    /// 128 bytes a level), parted; the plane, made of the usage its bind flags give, reads through
+    /// its shadow on every device. The pass loads the plane. Under the scissor
+    /// `[2, 6) × [1, 3)`, a draw reads it at its own pixel: the scissor a pixel wider each way,
+    /// `[1, 7) × [0, 4)`, 24 bytes, the pass's first copy into the shadow. A draw under the same
+    /// scissor reads its first texel, so the whole level, which is not one area past what the
+    /// shadow holds: 128 bytes beyond what it held. After a memory barrier, which leaves the
+    /// shadow holding nothing, a draw of a colour under `[10, 12) × [5, 7)` reads nothing, and a
+    /// draw reads the first texel again: 128 bytes after the barrier. The narrower form would have
+    /// kept the level the shadow held but for the rectangle bounding the scissors of the three
+    /// draws since its first copy, `[2, 12) × [1, 7)`, and copied those 60 bytes. Three copies,
+    /// 280 bytes.
+    #[test]
+    fn every_device_parts_the_bytes_it_copies_into_a_direct3d_11_planes_shadow() {
+        let Some(library) = examples() else {
+            return;
+        };
+        each_device("d3d11_copy_split", |name, _, device| {
+            let plane = &PLANES[0];
+            (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut buffers = Buffers::new(&device);
+            // Four triangles over the whole plane, of one colour.
+            let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+            let positions = buffers.of(&device, &floats(&[whole; 4].concat()));
+            let colors = buffers.of(&device, &floats(&[[0.25f32; 4]; 12].concat()));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let made = |fragment| state(name, &device, &descriptor(&library, fragment, plane.view));
+            let (plain, own, first) = (
+                made("colored_fragment"),
+                made("own_pixel_fragment"),
+                made("first_texel_fragment"),
+            );
+            let texture = plane_texture(name, &device, &queue, plane, BOUND);
+            let view =
+                (texture.new_texture_view(plane.view, TextureType::Type2D, 0..1, 0..1, Some(4096)))
+                    .unwrap_or_else(|error| panic!("{name}: the view: {error}"));
+            let counters = device.counters();
+            settled(&device);
+            let before = counters.metrics();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut pass = RenderPassDescriptor::default();
+            let c = &mut pass.color_attachments[0];
+            c.texture = Some(view.clone());
+            c.load_action = LoadAction::Load;
+            c.store_action = StoreAction::Store;
+            let mut encoder = (command_buffer.render_command_encoder(&pass))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let scissor = |x, y, width, height| ScissorRect {
+                x,
+                y,
+                width,
+                height,
+            };
+            draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            draw(encoder.set_fragment_texture(Some(&view), 0));
+            encoder.set_scissor_rect(scissor(2, 1, 4, 2));
+            draw(encoder.set_render_pipeline_state(&own));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            draw(encoder.set_render_pipeline_state(&first));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+            draw(encoder.memory_barrier());
+            encoder.set_scissor_rect(scissor(10, 5, 2, 2));
+            draw(encoder.set_render_pipeline_state(&plain));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
+            draw(encoder.set_render_pipeline_state(&first));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 9, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let after = counters.metrics();
+            let grown = |field: fn(&Metrics) -> u64| field(&after) - field(&before);
+            let parted = [
+                ("copies", grown(|m| m.attachment_read_copies)),
+                ("bytes", grown(|m| m.attachment_read_copy_bytes)),
+                (
+                    "own pixel",
+                    grown(|m| m.attachment_read_copy_bytes_own_pixel),
+                ),
+                (
+                    "whole texture",
+                    grown(|m| m.attachment_read_copy_bytes_whole_texture),
+                ),
+                (
+                    "first in pass",
+                    grown(|m| m.attachment_read_copy_bytes_first_in_pass),
+                ),
+                (
+                    "after barrier",
+                    grown(|m| m.attachment_read_copy_bytes_after_barrier),
+                ),
+                (
+                    "beyond held",
+                    grown(|m| m.attachment_read_copy_bytes_beyond_held),
+                ),
+                (
+                    "after barrier narrowed",
+                    grown(|m| m.attachment_read_copy_bytes_after_barrier_narrowed),
+                ),
+            ];
+            println!("d3d11_copy_split: {name}: {parted:?}");
+            assert_eq!(
+                parted.map(|(_, grown)| grown),
+                [3, 280, 24, 256, 24, 128, 128, 60],
+                "{name}: the copies into the shadow and their bytes, parted: {parted:?}"
+            );
+            drop((view, texture, command_buffer, queue));
         });
     }
 }

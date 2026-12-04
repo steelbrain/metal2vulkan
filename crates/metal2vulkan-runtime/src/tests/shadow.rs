@@ -12,8 +12,13 @@
 //!   rest.
 //! - A clear of the level and layer its pass cleared stands for the copy where every read that
 //!   reaches it lies in it alone and inside the render area, and one does.
+//! - A draw's copies come at the pass's first, after a barrier, or beyond what the shadow holds.
+//! - After a barrier, the narrower form copies what of a copy lies in the rectangle bounding the
+//!   scissors of the draws since the shadow began to hold what it held, in the rendered level and
+//!   layer, and what of it the shadow did not hold; all of it after a draw that may write memory.
+//! - The copies' bytes part by read and by moment, each summing to all of them.
 
-use crate::shadow::{clears, own_pixel, parted, ranges, whole, Area, Held};
+use crate::shadow::{clears, own_pixel, parted, ranges, whole, Area, Copied, Held, Moment};
 
 /// An area of level 0, layer 0.
 fn rect(x: [u32; 2], y: [u32; 2]) -> Area {
@@ -271,4 +276,100 @@ fn an_area_reaches_the_levels_and_layers_it_holds_a_texel_of() {
         ..layers
     };
     assert!(!empty.reaches((2, 1)));
+}
+
+#[test]
+fn a_copy_comes_at_the_pass_first_after_a_barrier_or_beyond_what_is_held() {
+    let read = rect([0, 8], [0, 8]);
+    let mut held = Held::default();
+    assert_eq!(held.moment(), Moment::FirstInPass);
+    // A barrier over a shadow that holds nothing leaves the next copy the pass's first.
+    held.clear();
+    assert_eq!(held.moment(), Moment::FirstInPass);
+    held.plan(&[read]);
+    held.began();
+    assert_eq!(held.moment(), Moment::BeyondHeld);
+    held.clear();
+    assert_eq!(held.moment(), Moment::AfterBarrier);
+    // A second barrier before a copy keeps it after a barrier.
+    held.clear();
+    assert_eq!(held.moment(), Moment::AfterBarrier);
+    held.plan(&[read]);
+    held.began();
+    assert_eq!(held.moment(), Moment::BeyondHeld);
+}
+
+#[test]
+fn after_a_barrier_the_narrower_form_copies_what_the_draws_rendered_and_what_was_not_held() {
+    let level = rect([0, 16], [0, 8]);
+    // The whole level held, then draws under two small scissors and a barrier: the rectangle
+    // bounding them, 10 × 6.
+    let mut held = Held::default();
+    held.plan(&[level]);
+    held.began();
+    held.drew([[2, 6], [1, 3]], false);
+    held.drew([[10, 12], [5, 7]], false);
+    // An empty scissor renders nothing.
+    held.drew([[3, 3], [0, 8]], false);
+    held.clear();
+    assert_eq!(held.narrowed(&level, (0, 0)), 60);
+    // Part of the level: what of it lies in the rectangle.
+    assert_eq!(held.narrowed(&rect([0, 4], [0, 8]), (0, 0)), 12);
+    // Where the attachment renders another level or layer, the draws wrote none of this one.
+    assert_eq!(held.narrowed(&level, (1, 0)), 0);
+    assert_eq!(held.narrowed(&level, (0, 1)), 0);
+    // A second barrier before a copy, after another draw, widens the rectangle.
+    held.drew([[0, 1], [0, 1]], false);
+    held.clear();
+    assert_eq!(held.narrowed(&level, (0, 0)), 12 * 7);
+
+    // Held at the fragment's own pixel alone, `[1, 7) × [0, 4)`, rendered `[2, 6) × [1, 3)`: of a
+    // whole read, what was held outside the rectangle is kept, 24 - 8 texels.
+    let mut held = Held::default();
+    held.plan(&[own_pixel(0, 0, [16, 8], [[2, 6], [1, 3]])]);
+    held.began();
+    held.drew([[2, 6], [1, 3]], false);
+    held.clear();
+    assert_eq!(held.narrowed(&level, (0, 0)), 128 - 16);
+
+    // Held areas that overlap keep their shared texels once: `[0, 12) × [0, 8)` held, as two
+    // areas that share `[4, 8)`, no draw since.
+    let mut held = Held::default();
+    held.plan(&[rect([0, 8], [0, 8]), rect([4, 12], [0, 8])]);
+    held.began();
+    held.clear();
+    assert_eq!(held.narrowed(&level, (0, 0)), 128 - 96);
+
+    // A draw that may write memory may write the image other than as its attachment: all of it.
+    let mut held = Held::default();
+    held.plan(&[level]);
+    held.began();
+    held.drew([[0, 1], [0, 1]], true);
+    held.clear();
+    assert_eq!(held.narrowed(&level, (0, 0)), 128);
+    // The shadow's next copy begins the count again.
+    held.plan(&[level]);
+    held.began();
+    held.clear();
+    assert_eq!(held.narrowed(&level, (0, 0)), 0);
+}
+
+#[test]
+fn the_copies_bytes_part_by_read_and_by_moment() {
+    let mut copied = Copied::default();
+    copied.add(24, true, Moment::FirstInPass, 0);
+    copied.add(128, false, Moment::BeyondHeld, 0);
+    copied.add(128, false, Moment::AfterBarrier, 60);
+    assert_eq!(
+        copied,
+        Copied {
+            own_pixel: 24,
+            whole_texture: 256,
+            first_in_pass: 24,
+            after_barrier: 128,
+            beyond_held: 128,
+            narrowed: 60,
+        }
+    );
+    assert_eq!(copied.bytes(), 280);
 }

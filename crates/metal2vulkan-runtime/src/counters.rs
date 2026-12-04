@@ -4,6 +4,7 @@
 //! to its own; nothing turns them on or off.
 
 use crate::pipeline::DispatchVariant;
+use crate::shadow::Copied;
 use crate::{MemoryClass, PixelFormat, TextureUsage};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -929,6 +930,12 @@ struct Atomics {
     over_unkept_by_cause: [AtomicU64; OVER_CAUSES],
     attachment_read_copies: AtomicU64,
     attachment_read_copy_bytes: AtomicU64,
+    attachment_read_copy_bytes_own_pixel: AtomicU64,
+    attachment_read_copy_bytes_whole_texture: AtomicU64,
+    attachment_read_copy_bytes_first_in_pass: AtomicU64,
+    attachment_read_copy_bytes_after_barrier: AtomicU64,
+    attachment_read_copy_bytes_beyond_held: AtomicU64,
+    attachment_read_copy_bytes_after_barrier_narrowed: AtomicU64,
     resolve_copies: AtomicU64,
     resolve_copy_bytes: AtomicU64,
     plane_copies_in: AtomicU64,
@@ -1759,14 +1766,29 @@ impl Counters {
         kinds.get(from..).unwrap_or_default().to_vec()
     }
 
-    /// `copies` more copies of attachments' images into their shadows, of `bytes`
+    /// `copies` more copies of attachments' images into their shadows, of `copied`'s bytes
     /// ([`Metrics::attachment_read_copies`], [`Metrics::attachment_read_copy_bytes`]), which
-    /// count in [`Metrics::bytes_copied`] too.
-    pub(crate) fn attachment_read_copied(&self, copies: u64, bytes: u64) {
+    /// count in [`Metrics::bytes_copied`] too, and parted by read, by when they came, and, after
+    /// a memory barrier, by what a narrower form would have copied
+    /// ([`Metrics::attachment_read_copy_bytes_own_pixel`] and the fields beside it).
+    pub(crate) fn attachment_read_copied(&self, copies: u64, copied: &Copied) {
         let a = &self.atomics;
+        let bytes = copied.bytes();
         a.attachment_read_copies.fetch_add(copies, Relaxed);
         a.attachment_read_copy_bytes.fetch_add(bytes, Relaxed);
         a.bytes_copied.fetch_add(bytes, Relaxed);
+        a.attachment_read_copy_bytes_own_pixel
+            .fetch_add(copied.own_pixel, Relaxed);
+        a.attachment_read_copy_bytes_whole_texture
+            .fetch_add(copied.whole_texture, Relaxed);
+        a.attachment_read_copy_bytes_first_in_pass
+            .fetch_add(copied.first_in_pass, Relaxed);
+        a.attachment_read_copy_bytes_after_barrier
+            .fetch_add(copied.after_barrier, Relaxed);
+        a.attachment_read_copy_bytes_beyond_held
+            .fetch_add(copied.beyond_held, Relaxed);
+        a.attachment_read_copy_bytes_after_barrier_narrowed
+            .fetch_add(copied.narrowed, Relaxed);
     }
 
     /// A copy between a marked surface plane and its stand-in, of `bytes`, into the stand-in
@@ -2367,6 +2389,24 @@ impl Counters {
             over_copies_unkept_kind_image_memory: unkept(OverCause::ImageMemory),
             attachment_read_copies: a.attachment_read_copies.load(Relaxed),
             attachment_read_copy_bytes: a.attachment_read_copy_bytes.load(Relaxed),
+            attachment_read_copy_bytes_own_pixel: a
+                .attachment_read_copy_bytes_own_pixel
+                .load(Relaxed),
+            attachment_read_copy_bytes_whole_texture: a
+                .attachment_read_copy_bytes_whole_texture
+                .load(Relaxed),
+            attachment_read_copy_bytes_first_in_pass: a
+                .attachment_read_copy_bytes_first_in_pass
+                .load(Relaxed),
+            attachment_read_copy_bytes_after_barrier: a
+                .attachment_read_copy_bytes_after_barrier
+                .load(Relaxed),
+            attachment_read_copy_bytes_beyond_held: a
+                .attachment_read_copy_bytes_beyond_held
+                .load(Relaxed),
+            attachment_read_copy_bytes_after_barrier_narrowed: a
+                .attachment_read_copy_bytes_after_barrier_narrowed
+                .load(Relaxed),
             resolve_copies: a.resolve_copies.load(Relaxed),
             resolve_copy_bytes: a.resolve_copy_bytes.load(Relaxed),
             plane_copies_in: a.plane_copies_in.load(Relaxed),
@@ -3318,6 +3358,46 @@ pub struct Metrics {
     pub attachment_read_copies: u64,
     /// The bytes of those copies, which count in [`bytes_copied`](Self::bytes_copied) too.
     pub attachment_read_copy_bytes: u64,
+    /// No Metal counterpart, as Metal makes no such copy (a cost of the copy form a device
+    /// without the attachment feedback loop takes): the part of
+    /// [`attachment_read_copy_bytes`](Self::attachment_read_copy_bytes) copied for reads at the
+    /// fragment's own pixel, through a slot the fragment function reads only there or a colour
+    /// attachment it fetches (`[[color(n)]]`), each the draw's scissor a pixel wider each way.
+    /// With [`attachment_read_copy_bytes_whole_texture`](Self::attachment_read_copy_bytes_whole_texture)
+    /// it sums to `attachment_read_copy_bytes`.
+    pub attachment_read_copy_bytes_own_pixel: u64,
+    /// No Metal counterpart, likewise: the part of
+    /// [`attachment_read_copy_bytes`](Self::attachment_read_copy_bytes) copied for reads through
+    /// any other slot, each of every level and layer its texture reaches.
+    pub attachment_read_copy_bytes_whole_texture: u64,
+    /// No Metal counterpart, likewise: the part of
+    /// [`attachment_read_copy_bytes`](Self::attachment_read_copy_bytes) a draw copied into a
+    /// shadow that had held nothing since its pass began: the pass's first copy into it. With
+    /// [`attachment_read_copy_bytes_after_barrier`](Self::attachment_read_copy_bytes_after_barrier)
+    /// and [`attachment_read_copy_bytes_beyond_held`](Self::attachment_read_copy_bytes_beyond_held)
+    /// it sums to `attachment_read_copy_bytes`.
+    pub attachment_read_copy_bytes_first_in_pass: u64,
+    /// No Metal counterpart, likewise: the part a draw copied into a shadow that a memory barrier
+    /// after draws, or a draw that reads a colour attachment at its own pixel after draws, left
+    /// holding nothing: all the draw reads of its image.
+    pub attachment_read_copy_bytes_after_barrier: u64,
+    /// No Metal counterpart, likewise: the part a draw copied into a shadow that held something,
+    /// of what it reads that the shadow did not hold.
+    pub attachment_read_copy_bytes_beyond_held: u64,
+    /// No Metal counterpart: what a narrower form of the copies would have copied in place of
+    /// [`attachment_read_copy_bytes_after_barrier`](Self::attachment_read_copy_bytes_after_barrier),
+    /// at most it; a sizing count, as the runtime copies the whole of that. The narrower form's
+    /// barrier forgets only what its pass's draws rendered since the shadow began to hold what it
+    /// held (its pass's first copy into it, or its first after the last barrier), the rectangle
+    /// bounding their scissors, cut to Metal's render area, in the level and layer the attachment
+    /// renders: inside one pass only the pass's draws write the attachment, inside their scissors.
+    /// For each such copy it counts what of it lies in that rectangle, and what of it the shadow
+    /// did not hold when the barrier left it holding nothing; and the whole copy where one of
+    /// those draws may have written memory (a function that writes memory, or an indirect command
+    /// buffer's execution), through which it may have written the image other than as its
+    /// attachment. Each draw of a pass with a shadow updates that rectangle; a pass without one
+    /// counts nothing.
+    pub attachment_read_copy_bytes_after_barrier_narrowed: u64,
     /// Copies of what a pass resolved into a texture's resolve image, which Metal does not make:
     /// one for each resolve into a texture in place over a buffer whose linear image takes no
     /// attachment usage, of the pass's render area into the buffer's bytes at the texture's pitch

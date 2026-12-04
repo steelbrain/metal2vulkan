@@ -5655,7 +5655,16 @@ cache is answered compile-required on both.
   Where the draw reads what the shadow does not hold, the rendering ends, one barrier orders every
   earlier command before the copies and moves what they copy to the transfer layouts, the copies
   are recorded (`Metrics::attachment_read_copies` and `attachment_read_copy_bytes`), one barrier
-  moves it all back, and the rendering begins again. A slot the fragment function reads only at its
+  moves it all back, and the rendering begins again. Their bytes are parted by read, at the
+  fragment's own pixel or of all a texture reaches (`attachment_read_copy_bytes_own_pixel` and
+  `attachment_read_copy_bytes_whole_texture`), and by when they come: the pass's first copy into
+  the shadow, the first after a memory barrier left it holding nothing, or a read past what it
+  holds (`attachment_read_copy_bytes_first_in_pass`, `attachment_read_copy_bytes_after_barrier`
+  and `attachment_read_copy_bytes_beyond_held`). `attachment_read_copy_bytes_after_barrier_narrowed`
+  sizes a narrower form the runtime does not take: of each copy after a barrier, what lies in the
+  rectangle bounding the scissors of the pass's draws since the shadow began to hold what it held,
+  in the attachment's level and layer, and what the shadow did not hold; the whole copy where one
+  of those draws may write memory. A slot the fragment function reads only at its
   own pixel reads the draw's scissor, a pixel wider each way, clamped into its level; any other
   slot reads every level and layer its texture reaches. What is new to the shadow is copied as one
   area where it is one (a wider scissor's band), else as the whole read, with no look-ahead. At the
