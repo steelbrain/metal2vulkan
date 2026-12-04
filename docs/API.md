@@ -1791,8 +1791,6 @@ category, and says what makes an operation carry the note and what may differ. E
   device.
 - `metal2vulkan-degrade-f16-fma-double-rounding` (precision). `PrecisionNote::F16FmaDoubleRounding`:
   Widened half fma rounds twice.
-- `metal2vulkan-degrade-f16-int-conv-double-rounding` (precision).
-  `PrecisionNote::F16IntConvDoubleRounding`: Widened half-integer conversions round twice.
 - `metal2vulkan-degrade-grad-from-bias` (precision). `PrecisionNote::GradFromBias`: Bias sampling
   emulated with gradients may pick another level and another anisotropic footprint than Metal's:
   derivatives hoisted out of a per-fragment texture choice, which scale by `2^B` through every

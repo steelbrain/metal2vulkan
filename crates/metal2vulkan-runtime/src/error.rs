@@ -1963,9 +1963,6 @@ pub enum DrawInputCause {
     /// one whose use the translator states no device sampler for. Metal's counterpart is the
     /// sampler the function's source declares.
     ConstexprSampler,
-    /// A `constexpr sampler` of unnormalized coordinates (`coord::pixel`). Metal's counterpart is
-    /// the sampler the function's source declares.
-    UnnormalizedSampler,
     /// A function's parameter block longer than one chunk of the runtime's parameter ring
     /// (64 KiB). Metal's counterpart is the function's arguments, which Metal binds however many
     /// there are.

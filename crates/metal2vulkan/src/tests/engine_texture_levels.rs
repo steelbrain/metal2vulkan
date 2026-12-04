@@ -1091,11 +1091,7 @@ fn a_read_at_a_missing_level_is_metals_out_of_bounds_texel() {
                         .collect();
                     let bufs = [p_rows, vec![0; 16 * rows.len()]];
                     let counts = [(0, levels)];
-                    let spec = [(SpecKey::OutOfBoundsAlpha(tslot(0)), u64::from(alpha != 0))];
-                    let mut r = Run {
-                        spec: &spec,
-                        ..Run::new(&bufs, &counts, [rows.len() as u32, 1, 1])
-                    };
+                    let mut r = Run::new(&bufs, &counts, [rows.len() as u32, 1, 1]);
                     // The shader reads the word's out-of-bounds alpha bit alone.
                     if alpha != 0 {
                         r.word |= TextureWord::OUT_OF_BOUNDS_ALPHA_ONE;
@@ -1138,11 +1134,11 @@ fn a_read_at_a_missing_level_is_metals_out_of_bounds_texel() {
 
 // ---- Declarations, facts, and refusals ----
 
-/// A level-view slot (`txt_level_write`, written at a level from a buffer) states no fact and has
-/// the level-count and run-base push fields (its views are a run of set 1's storage array,
-/// `lower::texture`'s storage levels); a device that cannot index storage arrays by a non-uniform
-/// value (the runtime's floor without `shaderStorageImageArrayNonUniformIndexing`, below that
-/// floor) refuses its dynamic level, typed. A slot whose level count alone is read, or whose size
+/// A level-view slot (`txt_level_write`, written at a level from a buffer) has the level-count and
+/// run-base push fields (its views are a run of set 1's storage array, `lower::texture`'s storage
+/// levels); a device that cannot index storage arrays by a non-uniform value (the runtime's floor
+/// without `shaderStorageImageArrayNonUniformIndexing`, below that floor) refuses its dynamic
+/// level, typed. A slot whose level count alone is read, or whose size
 /// is queried at a level (`txt_level_queries`), has the count and no run base, on every profile:
 /// the query answers from the first level.
 #[test]
@@ -1166,18 +1162,9 @@ fn level_views_declare_every_level_of_the_largest_texture() {
         let pushes = |a: &FunctionArtifact, field: PushField| {
             (a.interface.push.fields.iter()).any(|f| f.field == field)
         };
-        // No level fact: the consumer pushes the count and the run's first element.
-        let no_facts = |a: &FunctionArtifact, s: u32| {
-            !a.facts.iter().any(|f| {
-                matches!(f,
-                    RuntimeFact::StorageTextureLevels { slot }
-                    | RuntimeFact::StorageTextureLevelViews { slot } if *slot == tslot(s))
-            })
-        };
         match compile(&queries, "txt_level_queries", &p) {
             Ok(a) => {
                 for s in [0, 1] {
-                    assert!(no_facts(&a, s), "{stem}: slot {s}");
                     assert!(
                         pushes(&a, PushField::TextureLevels(tslot(s))),
                         "{stem}: slot {s}"
@@ -1206,7 +1193,6 @@ fn level_views_declare_every_level_of_the_largest_texture() {
             non_uniform(&p),
             "{stem}: compiled without non-uniform indexing"
         );
-        assert!(no_facts(&a, 0), "{stem}");
         assert!(pushes(&a, PushField::TextureLevels(tslot(0))), "{stem}");
         assert!(pushes(&a, PushField::TextureLevelBase(tslot(0))), "{stem}");
         ok += 1;
@@ -1399,8 +1385,7 @@ declare i32 @air.get_num_mip_levels_texture_1d_array(ptr addrspace(1))
 "#;
 
 /// Metal has no mipmapped 1D textures: `get_num_mip_levels` of a 1D texture or 1D texture array
-/// always returns 0 (MSL 4.1), sampled or storage, whatever the bound image's level count, and
-/// the storage slot asks the binder for no level count.
+/// always returns 0 (MSL 4.1), sampled or storage, whatever the bound image's level count.
 #[test]
 fn one_d_textures_have_no_levels() {
     let Some(bc) = assemble("one_d_levels", ONE_D_LEVELS) else {
@@ -1411,13 +1396,6 @@ fn one_d_textures_have_no_levels() {
         let Some((plan, m)) = module(&bc, "k", &stem, &p) else {
             continue;
         };
-        assert!(
-            !plan
-                .facts
-                .iter()
-                .any(|f| matches!(f, RuntimeFact::StorageTextureLevels { .. })),
-            "{stem}"
-        );
         let imgs = [
             Image::new(texture(0), [4, 1, 1], 1, 3, 1),
             Image::new(texture(1), [4, 1, 1], 2, 3, 1),
@@ -1435,8 +1413,8 @@ fn one_d_textures_have_no_levels() {
 // ---- Under the identity domains ----
 
 /// Under the identity domains a storage slot written at a level read from a buffer
-/// (`txt_level_write`) is lowered: it states no fact of the bound texture's levels, pushes the
-/// bound level count beside the slot's resource ID, and passes L3.
+/// (`txt_level_write`) is lowered: it pushes the bound level count beside the slot's resource ID,
+/// and passes L3.
 #[test]
 fn under_the_identity_domains_a_write_at_a_run_time_level_is_lowered() {
     let Some(bc) = fixture("txt_level_write") else {
@@ -1446,15 +1424,6 @@ fn under_the_identity_domains_a_write_at_a_run_time_level_is_lowered() {
         let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
         let a = compile(&bc, "txt_level_write", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
-        assert!(
-            !(a.facts.iter()).any(|f| matches!(
-                f,
-                RuntimeFact::StorageTextureLevels { .. }
-                    | RuntimeFact::StorageTextureLevelViews { .. }
-            )),
-            "{stem}: {:?}",
-            a.facts
-        );
         let pushed = |field| (a.interface.push.fields.iter()).any(|f| f.field == field);
         assert!(pushed(PushField::TextureLevels(tslot(0))), "{stem}");
         assert!(pushed(PushField::SlotGuestBase(tslot(0))), "{stem}");

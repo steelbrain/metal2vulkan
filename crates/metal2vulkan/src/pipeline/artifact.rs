@@ -338,8 +338,6 @@ pub enum Reconvergence {
 pub enum PrecisionNote {
     /// Widened half fma rounds twice.
     F16FmaDoubleRounding,
-    /// Widened half-integer conversions round twice.
-    F16IntConvDoubleRounding,
     /// Bias sampling emulated with gradients may pick another level and another anisotropic
     /// footprint than Metal's: derivatives hoisted out of a per-fragment texture choice, which
     /// scale by `2^B` through every sampler, and a bias whose sum with the sampler's own may lie
@@ -2061,9 +2059,6 @@ impl PrecisionNote {
     pub const fn code(self) -> &'static str {
         match self {
             PrecisionNote::F16FmaDoubleRounding => "metal2vulkan-degrade-f16-fma-double-rounding",
-            PrecisionNote::F16IntConvDoubleRounding => {
-                "metal2vulkan-degrade-f16-int-conv-double-rounding"
-            }
             PrecisionNote::GradFromBias => "metal2vulkan-degrade-grad-from-bias",
             PrecisionNote::DeviceTranscendentals => "metal2vulkan-degrade-device-transcendentals",
             PrecisionNote::ReductionOrder => "metal2vulkan-degrade-reduction-order",

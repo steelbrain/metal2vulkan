@@ -1108,8 +1108,7 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             .shape
             .ok_or_else(|| invariant("a sampled texture slot without a shape"))?;
         let texel = crate::lower::texture::image_class(s);
-        let sampler = CombinedSampler::new(key.sampler, key.compare, texel != TexelClass::Float)
-            .with_unnormalized(key.unnormalized);
+        let sampler = CombinedSampler::new(key.sampler, key.compare, texel != TexelClass::Float);
         if let SamplerRef::Constexpr(words) = key.sampler {
             constexpr_desc(words, sampler.sampler_use(), cx.profile)?;
         }

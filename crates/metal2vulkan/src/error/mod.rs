@@ -56,7 +56,7 @@ use crate::air::error::{MissingInput, RequestError};
 use crate::device::requirements::{
     ApiVersion, FormatUsage, VkExtension, VkFeature, VkLimit, VkProperty,
 };
-use crate::pipeline::sym::{Axis, SlotRef, SpecKey, Stage};
+use crate::pipeline::sym::{SlotRef, SpecKey, Stage};
 use crate::vk;
 
 /// Why a translation or compile did not produce output.
@@ -600,10 +600,6 @@ pub enum Feature {
     // ---- Control flow and simdgroups ----
     /// Simdgroup width 32 is not achievable for this usage, stage, and device.
     SimdWidth,
-    /// A local size beyond a device limit on this axis (`None`: the total).
-    LocalSize {
-        axis: Option<Axis>,
-    },
     /// A kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`) that the
     /// lowering cannot make, its cause named (`PartialThreadgroupsCause`): a tile function, one
     /// with compute derivatives, a body whose uniform barriers need a vote word that the stage's workgroup memory cannot hold beside its
@@ -693,8 +689,6 @@ pub enum Feature {
     /// rejects ("invalid values combination in sampler initialization"), so no AIR Metal's
     /// toolchain writes carries one and Metal gives it no answer.
     PixelSamplerCompare,
-    /// Texture buffers beyond the device's texel-buffer limits.
-    TexelBuffer,
 
     // ---- Stages and fragment (lowering B7, B9) ----
     /// Raster order groups without fragment shader interlock.
@@ -866,12 +860,6 @@ pub enum Feature {
     /// anisotropy; at bind time, a bound pixel format of no measured family. Every other bicubic
     /// sample is Metal's measured filter emulated by fetches (`lower::sampler::bicubic`).
     SamplerBicubicFilter,
-    /// A dispatch whose threadgroup count on `axis` exceeds `maxComputeWorkGroupCount` by more
-    /// than the binder splits into regions (`None`: the indirect arguments' offset), or whose grid does not
-    /// fit Metal's 32-bit `threads_per_grid`.
-    GroupCount {
-        axis: Option<Axis>,
-    },
     /// A ray intersection through intersection functions: an `intersect` call with a non-null
     /// intersection function table or an intersection function buffer, whose candidates Metal
     /// hands to the table's functions.

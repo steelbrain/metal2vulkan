@@ -37,12 +37,9 @@ use crate::device::{Device, DeviceDescription};
 use crate::error::{Capability, Cause, Error, Feature, IdentityCause, LowerFamily, Unsupported};
 use crate::lower::select::{LowerInputs, Plan};
 use crate::metal::PixelFormat;
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
-use crate::pipeline::sym::{
-    PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, SpecKey, Stage,
-};
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
     compile, engine_dir, link_and_validate, llvm_assemble, typed_module, typed_module_with,
     AssembleError,
@@ -1513,15 +1510,10 @@ impl ReadCase {
             };
             let class = class(&p, self.buffer);
             // The out-of-bounds alpha is the resource ID's word's, read where the shader selects
-            // the texel and observes its alpha, with no fact.
+            // the texel and observes its alpha.
             let selects = class != Class::Device || beyond != Beyond::Nothing;
             let observed =
                 (plan.families.texture.slots.get(&TEXTURE.index)).is_some_and(|s| s.oob_alpha);
-            assert!(
-                !(plan.facts.iter()).any(|f| matches!(f, RuntimeFact::OutOfBoundsAlpha { .. })),
-                "{stem}: {}",
-                self.entry
-            );
             if !self.buffer {
                 assert_eq!(
                     observed,
@@ -1533,15 +1525,13 @@ impl ReadCase {
             for alpha in [0, self.texel.one()] {
                 let img = image(self.texel, self.shape, robust(class, alpha));
                 let p_rows: Vec<[u32; 4]> = self.rows.iter().map(|(r, _)| *r).collect();
-                let mut res = resources(
+                let res = resources(
                     &plan,
                     &p_rows,
                     self.rows.len() * self.out.len(),
                     self.shape.2,
                     &texture_ids(self.texel, alpha),
                 );
-                res.spec
-                    .insert(SpecKey::OutOfBoundsAlpha(TEXTURE), u64::from(alpha != 0));
                 let images = bound(&plan, &img);
                 let (bufs, _) = run_both(&m, &res, &images, self.rows.len() as u32, &stem);
                 let want: Vec<u8> = self
@@ -1944,15 +1934,13 @@ fn a_read_where_its_thread_wrote_out_of_bounds_is_zero() {
             for alpha in [0, 1] {
                 let img = image(Texel::Int, (extent, 1, 1, 1), robust(class, alpha));
                 let p_rows: Vec<[u32; 4]> = rows.iter().map(|(r, _)| *r).collect();
-                let mut res = resources(
+                let res = resources(
                     &plan,
                     &p_rows,
                     rows.len() * 16,
                     1,
                     &texture_ids(Texel::Int, alpha),
                 );
-                res.spec
-                    .insert(SpecKey::OutOfBoundsAlpha(TEXTURE), u64::from(alpha != 0));
                 let images = bound(&plan, &img);
                 let (bufs, _) = run_both(&m, &res, &images, rows.len() as u32, &stem);
                 for (i, ((r, inside), got)) in rows

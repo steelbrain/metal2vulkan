@@ -617,21 +617,6 @@ fn the_version_253_members_round_trip() {
     assert_eq!(decode::<SpecKey>(&encode(&key)), Ok(key));
 }
 
-/// The member format version 374 appends encodes and decodes as itself: the axes on which a texture
-/// slot's bound view's parent's base-level size, which Metal's texel-offset rule reads, is not a
-/// power of two where the view's own is.
-#[test]
-fn the_version_374_member_round_trips() {
-    use crate::pipeline::sym::SpecKey;
-    let slot = SlotRef {
-        stage: Stage::Kernel,
-        class: SlotClass::Texture,
-        index: 4,
-    };
-    let key = SpecKey::OffsetBaseAxes(slot);
-    assert_eq!(decode::<SpecKey>(&encode(&key)), Ok(key));
-}
-
 /// The member format version 535 appends encodes and decodes as itself: a kernel's image-only
 /// fact.
 #[test]

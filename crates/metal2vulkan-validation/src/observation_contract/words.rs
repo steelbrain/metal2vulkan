@@ -248,7 +248,7 @@ pub fn reach(note: PrecisionNote) -> Reach {
     let families = |families: &[Family]| Reach::Families(Families::of(families));
     match note {
         N::F16FmaDoubleRounding | N::NativeFma => families(&[F::Fma]),
-        N::F16IntConvDoubleRounding | N::Fp8Value => families(&[F::FloatArithmetic]),
+        N::Fp8Value => families(&[F::FloatArithmetic]),
         N::NativeDivision => families(&[F::Division]),
         N::NativeDot => families(&[F::Dot]),
         N::NativeMix => families(&[F::Mix]),

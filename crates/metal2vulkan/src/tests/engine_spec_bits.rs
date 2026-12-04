@@ -14,11 +14,11 @@ use crate::spirv::ir::{
 };
 use crate::spirv::spec_bits::mark_unread;
 
-/// The constant the tests read: a texture slot's swizzle word (a label: the module is built by
+/// The constant the tests read: a sampler slot's minimum level (a label: the module is built by
 /// hand).
-const KEY: SpecKey = SpecKey::TextureSwizzle(SlotRef {
+const KEY: SpecKey = SpecKey::SamplerMinLevel(SlotRef {
     stage: Stage::Kernel,
-    class: SlotClass::Texture,
+    class: SlotClass::Sampler,
     index: 0,
 });
 

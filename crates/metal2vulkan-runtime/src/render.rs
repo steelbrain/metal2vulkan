@@ -1107,9 +1107,6 @@ fn draws(
                         .position(|&n| n == NumberedSampler::Constexpr(words))
                         .ok_or_else(|| draw_input(DrawInputCause::ConstexprSampler))?
                         + first;
-                    if sampler.unnormalized {
-                        return Err(draw_input(DrawInputCause::UnnormalizedSampler));
-                    }
                     constexprs.push((place, sampler));
                     FieldValue::ConstexprSampler(place)
                 }

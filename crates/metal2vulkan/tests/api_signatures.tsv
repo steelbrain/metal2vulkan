@@ -2442,7 +2442,6 @@ field	metal2vulkan::pipeline::ColorAttachmentState.write_mask	pub write_mask: vk
 field	metal2vulkan::pipeline::CombinedSampler.compare	pub compare: bool
 field	metal2vulkan::pipeline::CombinedSampler.integer	pub integer: bool
 field	metal2vulkan::pipeline::CombinedSampler.sampler	pub sampler: SamplerRef
-field	metal2vulkan::pipeline::CombinedSampler.unnormalized	pub unnormalized: bool
 field	metal2vulkan::pipeline::CommandWrites.kinds	pub kinds: u8
 field	metal2vulkan::pipeline::CommandWrites.operations	pub operations: u32
 field	metal2vulkan::pipeline::CommandWrites.primitive_types	pub primitive_types: u8
@@ -6593,11 +6592,8 @@ method	metal2vulkan::pipeline::ColorAttachmentDescriptor::new	pub fn new(pixel_f
 method	metal2vulkan::pipeline::ColorAttachmentDescriptor::specialized	#[must_use] pub fn specialized(&self) -> ColorAttachmentDescriptor
 method	metal2vulkan::pipeline::ColorAttachmentState::new	pub fn new(format: vk::Format, write_mask: vk::ColorComponentFlags, blend: Option<BlendState>) -> ColorAttachmentState
 method	metal2vulkan::pipeline::CombinedSampler::constexpr_sampler	pub fn constexpr_sampler(&self, profile: &crate::device::DeviceProfile) -> Result<Option<vk::SamplerDesc>, crate::error::Error>
-method	metal2vulkan::pipeline::CombinedSampler::from_heap_index	pub fn from_heap_index(sampler: SamplerRef, index: u32) -> CombinedSampler
-method	metal2vulkan::pipeline::CombinedSampler::heap_index	pub fn heap_index(&self) -> u32
 method	metal2vulkan::pipeline::CombinedSampler::new	pub fn new(sampler: SamplerRef, compare: bool, integer: bool) -> CombinedSampler
 method	metal2vulkan::pipeline::CombinedSampler::sampler_use	pub fn sampler_use(&self) -> crate::metal::sampler::SamplerUse
-method	metal2vulkan::pipeline::CombinedSampler::with_unnormalized	pub fn with_unnormalized(self, unnormalized: bool) -> CombinedSampler
 method	metal2vulkan::pipeline::CommandWrites::is_empty	pub const fn is_empty(self) -> bool
 method	metal2vulkan::pipeline::CommandWrites::may	pub const fn may(self, bits: u32) -> bool
 method	metal2vulkan::pipeline::CommandWrites::union	pub const fn union(self, other: CommandWrites) -> CommandWrites
@@ -8485,7 +8481,6 @@ variant	metal2vulkan-runtime::DrawInputCause::PushField	PushField
 variant	metal2vulkan-runtime::DrawInputCause::RuntimeFact	RuntimeFact { fact: &'static str }
 variant	metal2vulkan-runtime::DrawInputCause::Slot	Slot
 variant	metal2vulkan-runtime::DrawInputCause::Stage	Stage
-variant	metal2vulkan-runtime::DrawInputCause::UnnormalizedSampler	UnnormalizedSampler
 variant	metal2vulkan-runtime::DrawKind::AttachmentFormats	AttachmentFormats
 variant	metal2vulkan-runtime::DrawKind::AttachmentRead	AttachmentRead
 variant	metal2vulkan-runtime::DrawKind::DividedBaseInstance	DividedBaseInstance
@@ -8664,7 +8659,6 @@ variant	metal2vulkan-runtime::PrecisionNote::ExtendedRangeBlend	ExtendedRangeBle
 variant	metal2vulkan-runtime::PrecisionNote::ExtendedRangeBlendWindow	ExtendedRangeBlendWindow
 variant	metal2vulkan-runtime::PrecisionNote::ExtrapolatedInterpolation	ExtrapolatedInterpolation
 variant	metal2vulkan-runtime::PrecisionNote::F16FmaDoubleRounding	F16FmaDoubleRounding
-variant	metal2vulkan-runtime::PrecisionNote::F16IntConvDoubleRounding	F16IntConvDoubleRounding
 variant	metal2vulkan-runtime::PrecisionNote::FastMathRewrites	FastMathRewrites
 variant	metal2vulkan-runtime::PrecisionNote::Fp8Value	Fp8Value
 variant	metal2vulkan-runtime::PrecisionNote::FragmentSimdgroupGrouping	FragmentSimdgroupGrouping
@@ -9646,7 +9640,6 @@ variant	metal2vulkan::error::Feature::GatherExtended	GatherExtended
 variant	metal2vulkan::error::Feature::GenericPointer	GenericPointer(GenericPointer)
 variant	metal2vulkan::error::Feature::GlobalBuiltinInFragment	GlobalBuiltinInFragment
 variant	metal2vulkan::error::Feature::GpuEncodedIndirectCommands	GpuEncodedIndirectCommands
-variant	metal2vulkan::error::Feature::GroupCount	GroupCount { axis: Option<Axis> }
 variant	metal2vulkan::error::Feature::HandleAsPointer	HandleAsPointer
 variant	metal2vulkan::error::Feature::IdentityDomains	IdentityDomains
 variant	metal2vulkan::error::Feature::ImageAtomics	ImageAtomics
@@ -9663,7 +9656,6 @@ variant	metal2vulkan::error::Feature::IrreducibleConvergent	IrreducibleConvergen
 variant	metal2vulkan::error::Feature::LayeredRendering	LayeredRendering
 variant	metal2vulkan::error::Feature::LibraryKind	LibraryKind(u8)
 variant	metal2vulkan::error::Feature::Linking	Linking
-variant	metal2vulkan::error::Feature::LocalSize	LocalSize { axis: Option<Axis> }
 variant	metal2vulkan::error::Feature::Lowering	Lowering(LowerFamily)
 variant	metal2vulkan::error::Feature::MeshShading	MeshShading
 variant	metal2vulkan::error::Feature::MinLodClamp	MinLodClamp
@@ -9709,7 +9701,6 @@ variant	metal2vulkan::error::Feature::SubgroupOperations	SubgroupOperations
 variant	metal2vulkan::error::Feature::SyncScope	SyncScope
 variant	metal2vulkan::error::Feature::Tensors	Tensors
 variant	metal2vulkan::error::Feature::Tessellation	Tessellation
-variant	metal2vulkan::error::Feature::TexelBuffer	TexelBuffer
 variant	metal2vulkan::error::Feature::TexelOffset	TexelOffset
 variant	metal2vulkan::error::Feature::TextureSwizzle	TextureSwizzle
 variant	metal2vulkan::error::Feature::ThreadgroupMemorySize	ThreadgroupMemorySize
@@ -10060,7 +10051,6 @@ variant	metal2vulkan::pipeline::PrecisionNote::ExtendedRangeBlend	ExtendedRangeB
 variant	metal2vulkan::pipeline::PrecisionNote::ExtendedRangeBlendWindow	ExtendedRangeBlendWindow
 variant	metal2vulkan::pipeline::PrecisionNote::ExtrapolatedInterpolation	ExtrapolatedInterpolation
 variant	metal2vulkan::pipeline::PrecisionNote::F16FmaDoubleRounding	F16FmaDoubleRounding
-variant	metal2vulkan::pipeline::PrecisionNote::F16IntConvDoubleRounding	F16IntConvDoubleRounding
 variant	metal2vulkan::pipeline::PrecisionNote::FastMathRewrites	FastMathRewrites
 variant	metal2vulkan::pipeline::PrecisionNote::Fp8Value	Fp8Value
 variant	metal2vulkan::pipeline::PrecisionNote::FragmentSimdgroupGrouping	FragmentSimdgroupGrouping
@@ -10117,7 +10107,6 @@ variant	metal2vulkan::pipeline::PushField::CaptureIndexAddress	CaptureIndexAddre
 variant	metal2vulkan::pipeline::PushField::CaptureLayout	CaptureLayout
 variant	metal2vulkan::pipeline::PushField::ConstexprSampler	ConstexprSampler(CombinedSampler)
 variant	metal2vulkan::pipeline::PushField::ControlPointIndexAddress	ControlPointIndexAddress
-variant	metal2vulkan::pipeline::PushField::ControlPointIndexOffset	ControlPointIndexOffset
 variant	metal2vulkan::pipeline::PushField::DepthClampRange	DepthClampRange
 variant	metal2vulkan::pipeline::PushField::DepthRangeFold	DepthRangeFold
 variant	metal2vulkan::pipeline::PushField::DispatchRegion	DispatchRegion
@@ -10168,7 +10157,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::AliasedImageblock	AliasedImageblock
 variant	metal2vulkan::pipeline::RuntimeFact::AmplificationCount	AmplificationCount
 variant	metal2vulkan::pipeline::RuntimeFact::AmplificationDraws	AmplificationDraws { layered: bool, viewports: bool }
 variant	metal2vulkan::pipeline::RuntimeFact::BaseVertexInstance	BaseVertexInstance
-variant	metal2vulkan::pipeline::RuntimeFact::BorderTexels	BorderTexels { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::CallStackDepth	CallStackDepth { depth: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::CallThreadgroups	CallThreadgroups
 variant	metal2vulkan::pipeline::RuntimeFact::DepthClampRange	DepthClampRange
@@ -10189,9 +10177,7 @@ variant	metal2vulkan::pipeline::RuntimeFact::LocalSizeConstraint	LocalSizeConstr
 variant	metal2vulkan::pipeline::RuntimeFact::LocalSizeLimits	LocalSizeLimits
 variant	metal2vulkan::pipeline::RuntimeFact::MergedDraws	MergedDraws
 variant	metal2vulkan::pipeline::RuntimeFact::ObjectThreadgroupArena	ObjectThreadgroupArena { static_bytes: u32, payload: Option<u32> }
-variant	metal2vulkan::pipeline::RuntimeFact::OpenClLineTexture	OpenClLineTexture { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::OpenClMode	OpenClMode
-variant	metal2vulkan::pipeline::RuntimeFact::OutOfBoundsAlpha	OutOfBoundsAlpha { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::PartialObjectThreadgroups	PartialObjectThreadgroups
 variant	metal2vulkan::pipeline::RuntimeFact::PartialThreadgroups	PartialThreadgroups
 variant	metal2vulkan::pipeline::RuntimeFact::PredicationVote	PredicationVote
@@ -10201,7 +10187,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::QuadPrimitiveIds	QuadPrimitiveIds
 variant	metal2vulkan::pipeline::RuntimeFact::RegionViewports	RegionViewports
 variant	metal2vulkan::pipeline::RuntimeFact::RenderTargetArrayLength	RenderTargetArrayLength { layer_dropped: bool }
 variant	metal2vulkan::pipeline::RuntimeFact::ReplayBindings	ReplayBindings
-variant	metal2vulkan::pipeline::RuntimeFact::ResourcePresence	ResourcePresence { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::RobustStorageBuffers	RobustStorageBuffers
 variant	metal2vulkan::pipeline::RuntimeFact::RotatedWeights	RotatedWeights
 variant	metal2vulkan::pipeline::RuntimeFact::SampleCount	SampleCount
@@ -10209,8 +10194,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::SimdgroupEmulation	SimdgroupEmulati
 variant	metal2vulkan::pipeline::RuntimeFact::StageInRegion	StageInRegion
 variant	metal2vulkan::pipeline::RuntimeFact::StageInStride	StageInStride { layout: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::StencilBitDraws	StencilBitDraws
-variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureLevelViews	StorageTextureLevelViews { slot: SlotRef }
-variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureLevels	StorageTextureLevels { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureNumericType	StorageTextureNumericType { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::TextureSwizzle	TextureSwizzle { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::ThreadgroupMemoryLength	ThreadgroupMemoryLength { index: u32 }
@@ -10242,26 +10225,20 @@ variant	metal2vulkan::pipeline::SlotInterface::Buffer	Buffer(BufferSlot)
 variant	metal2vulkan::pipeline::SlotInterface::Sampler	Sampler(SamplerSlot)
 variant	metal2vulkan::pipeline::SlotInterface::Texture	Texture(TextureSlot)
 variant	metal2vulkan::pipeline::SpecKey::AmplificationCount	AmplificationCount
-variant	metal2vulkan::pipeline::SpecKey::BorderTexels	BorderTexels(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::DeepThreadgroup	DeepThreadgroup
 variant	metal2vulkan::pipeline::SpecKey::FlatLocalSize	FlatLocalSize
 variant	metal2vulkan::pipeline::SpecKey::ImageblockHeight	ImageblockHeight
 variant	metal2vulkan::pipeline::SpecKey::ImageblockWidth	ImageblockWidth
 variant	metal2vulkan::pipeline::SpecKey::LocalSize	LocalSize(Axis)
 variant	metal2vulkan::pipeline::SpecKey::MultiRegion	MultiRegion
-variant	metal2vulkan::pipeline::SpecKey::NearestPixelSampler	NearestPixelSampler(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::ObjectFlatLocalSize	ObjectFlatLocalSize
 variant	metal2vulkan::pipeline::SpecKey::ObjectLocalSize	ObjectLocalSize(Axis)
 variant	metal2vulkan::pipeline::SpecKey::ObjectMultiRegion	ObjectMultiRegion
-variant	metal2vulkan::pipeline::SpecKey::OffsetBaseAxes	OffsetBaseAxes(SlotRef)
-variant	metal2vulkan::pipeline::SpecKey::OutOfBoundsAlpha	OutOfBoundsAlpha(SlotRef)
-variant	metal2vulkan::pipeline::SpecKey::Presence	Presence(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::RenderAreaHeight	RenderAreaHeight
 variant	metal2vulkan::pipeline::SpecKey::RenderAreaWidth	RenderAreaWidth
 variant	metal2vulkan::pipeline::SpecKey::SampleCount	SampleCount
 variant	metal2vulkan::pipeline::SpecKey::SamplerMinLevel	SamplerMinLevel(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::TexelBufferWords	TexelBufferWords { stage: Stage, handles: bool }
-variant	metal2vulkan::pipeline::SpecKey::TextureSwizzle	TextureSwizzle(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::TgLength	TgLength(u32)
 variant	metal2vulkan::pipeline::SpecKey::TgOffset	TgOffset(u32)
 variant	metal2vulkan::pipeline::SpecKey::TileGridWidth	TileGridWidth

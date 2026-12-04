@@ -231,8 +231,7 @@ pub const fn shape(f: PushField) -> FieldShape {
         | PushField::TessellationFactorInstanceStride
         | PushField::TessellationFactorScale
         | PushField::PatchIndexOffset
-        | PushField::PatchIndexBound
-        | PushField::ControlPointIndexOffset => FieldShape::U32,
+        | PushField::PatchIndexBound => FieldShape::U32,
         // A band's viewport half extent and half width, four `f32`s.
         PushField::LineBand => FieldShape::UVec4Array(1),
         // The floor's tail word, pushed zero.

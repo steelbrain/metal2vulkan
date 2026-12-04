@@ -17,7 +17,6 @@ feature	DynamicCall	rare	function pointers and function tables
 feature	InlineAsm	none	inline assembly other than the empty asm("") decode drops, which MSL refuses to compile
 feature	Linking	rare	dynamic libraries and linked functions
 feature	SimdWidth	app	simdgroup functions on a device whose subgroups cannot run 32 wide for the use
-feature	LocalSize	app	a threadgroup size past a smaller device's limit
 feature	PartialThreadgroups	app	a dispatchThreads grid that is not whole threadgroups, of a kernel whose partial-threadgroups variant cannot be made
 feature	IrreducibleConvergent	rare	irreducible loops around barriers or simd operations
 feature	ComputeDerivativesWithSimd	rare	derivatives in a kernel
@@ -51,7 +50,6 @@ feature	SamplerBorderColor	app	border colors a device cannot express
 feature	SamplerLodBias	app	constexpr samplers with an LOD bias
 feature	SamplerCompare	app	compare samplers a device cannot apply to the image
 feature	PixelSamplerCompare	none	Apple's compiler rejects it
-feature	TexelBuffer	app	texture buffers past a device's texel-buffer limits
 feature	RasterOrderGroups	rare	raster order groups
 feature	FramebufferFetch	system	programmable blending (framebuffer fetch); macOS 26.6.2's login reaches it (two WindowServer and RenderBox pipelines fetch RGB10A8_2P_XR10 attachments, the consumer's boots)
 feature	PrimitiveId	rare	primitive_id on a device without geometry or tessellation shaders, in an indexed draw or behind a mesh function
@@ -94,7 +92,6 @@ feature	AlphaToOne	rare	alphaToOneEnabled on a device without alphaToOne
 feature	StageStoresAndAtomics	app	stores or atomics in vertex or fragment functions on a device without the feature
 feature	FunctionConstantArgument	rare	a function-constant-removed argument read
 feature	SamplerBicubicFilter	system	bicubic filtering forms Metal does not establish, through a constexpr sampler of filter::bicubic (a runtime sampler of MTLSamplerMinMagFilterCubic filters as nearest)
-feature	GroupCount	rare	more threadgroups than a device dispatches, past the binder's split
 feature	IntersectionFunctionTable	rare	ray tracing (out of scope by ruling)
 feature	IndependentBlending	rare	per-attachment blending on a device without independentBlend
 feature	RasterSampleCount	app	a sample count a device lacks for the attachments

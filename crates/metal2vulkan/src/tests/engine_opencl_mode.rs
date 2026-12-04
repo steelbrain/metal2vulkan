@@ -699,7 +699,7 @@ fn an_opencl_mode_kernel_binds_its_1d_images_as_2d_textures() {
 }
 
 /// Under the identity domains a kernel of OpenCL mode reads each 1D image as the 2D texture Apple's
-/// OpenCL binds for it, with no `RuntimeFact::OpenClLineTexture` and no variant: `__entry_lr`
+/// OpenCL binds for it, with no variant: `__entry_lr`
 /// compiles and passes L3 on every profile the identity domains derive, its images the sampled
 /// float 2D and 2D-array classes' elements. On the CPU interpreter, over a 2D texture of 4 × 1 at
 /// element 3 and a 2D array of 4 × 1 and two layers at element 5, `o[0]` is texel 2 of the
@@ -762,11 +762,6 @@ fn an_opencl_mode_kernels_1d_images_read_their_2d_textures_under_the_identity_do
             .unwrap_or_else(|e| panic!("{stem}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
         assert!(a.facts.contains(&RuntimeFact::OpenClMode), "{stem}");
-        assert!(
-            !(a.facts.iter()).any(|f| matches!(f, RuntimeFact::OpenClLineTexture { .. })),
-            "{stem}: {:?}",
-            a.facts
-        );
         let linked =
             link(&[&a], &LinkInputs::standalone(), &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         let mut sampled: Vec<_> = (linked.table.bindings.iter())

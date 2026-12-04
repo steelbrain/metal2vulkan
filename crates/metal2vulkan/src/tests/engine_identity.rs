@@ -1977,20 +1977,6 @@ fn textures_at_their_resource_ids(ab: bool) {
             handles,
             "{stem}"
         );
-        assert!(
-            a.interface
-                .spec
-                .iter()
-                .all(|c| !matches!(c.key, SpecKey::Presence(_) | SpecKey::OutOfBoundsAlpha(_))),
-            "{stem}"
-        );
-        assert!(
-            !plan.facts.iter().any(|f| matches!(
-                f,
-                RuntimeFact::ResourcePresence { .. } | RuntimeFact::OutOfBoundsAlpha { .. }
-            )),
-            "{stem}"
-        );
         // Set 1 is the fixed pair of arrays; each class the kernel declares is a variable of its
         // descriptor type's binding, and set 0 holds nothing.
         let linked = link(&[&a], &LinkInputs::standalone(), p).unwrap_or_else(|e| panic!("{e}"));
@@ -2579,11 +2565,6 @@ fn a_read_through_a_sampler_takes_its_border_texels_from_the_word() {
             "{stem}: {:?}",
             a.interface.spec
         );
-        assert!(
-            !(plan.facts.iter()).any(|f| matches!(f, RuntimeFact::BorderTexels { .. })),
-            "{stem}: {:?}",
-            plan.facts
-        );
         let linked = link(&[&a], &LinkInputs::standalone(), p).unwrap_or_else(|e| panic!("{e}"));
         let sampled: Vec<ResourceSlot> = (linked.table.bindings.iter())
             .filter(|(slot, _)| matches!(slot.kind, ResourceKind::Heap(HandleClass::Image(_))))
@@ -2746,11 +2727,6 @@ fn an_argument_buffer_textures_read_through_a_sampler_takes_its_border_texels_fr
                 (a.interface.spec.iter()).all(|c| dispatch_key(c.key)),
                 "{what}: {:?}",
                 a.interface.spec
-            );
-            assert!(
-                !(plan.facts.iter()).any(|f| matches!(f, RuntimeFact::BorderTexels { .. })),
-                "{what}: {:?}",
-                plan.facts
             );
             assert!(plan.families.access.heap_border, "{what}");
             let linked =

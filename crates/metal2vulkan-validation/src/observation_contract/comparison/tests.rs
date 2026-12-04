@@ -25,10 +25,6 @@ fn every_precision_note_has_its_table_row() {
             N::F16FmaDoubleRounding,
             Allowance::Lanes(half_table(HALF_ONE_ULP)),
         ),
-        (
-            N::F16IntConvDoubleRounding,
-            Allowance::Lanes(half_table(HALF_ONE_ULP)),
-        ),
         (N::ReductionOrder, Allowance::Reduction),
         (N::GradFromBias, Allowance::Unbounded),
         (N::DeviceTranscendentals, Allowance::Unbounded),
@@ -112,7 +108,6 @@ fn only_the_environment_notes_are_told_value_by_value() {
     }
     for note in [
         N::F16FmaDoubleRounding,
-        N::F16IntConvDoubleRounding,
         N::ReductionOrder,
         N::GradFromBias,
         N::DeviceTranscendentals,
@@ -145,7 +140,7 @@ fn the_class_is_derived_from_the_notes_and_the_census() {
     );
     // Lane allowances widen one table.
     assert_eq!(
-        class(&[N::F16FmaDoubleRounding, N::F16IntConvDoubleRounding], &[]),
+        class(&[N::F16FmaDoubleRounding], &[]),
         ComparisonClass::UlpBounded(half_table(HALF_ONE_ULP))
     );
     // A float sum bounds the lanes of its own format by the widest sum of that format the

@@ -825,7 +825,7 @@ codec_struct! {
 codec_struct! {
     SlotRef { stage, class, index }
     ImageHandleClass { dim, arrayed, multisampled, sampled_type, depth_compare, access, format }
-    CombinedSampler { sampler, compare, integer, unnormalized }
+    CombinedSampler { sampler, compare, integer }
     ResourceSlot { stage, kind, index }
 }
 
@@ -849,14 +849,12 @@ codec_enum! {
     AccelerationStructureLevel { Primitive, Instance }
     SamplerRef { Slot(f0), Constexpr(f0) }
     SpecKey {
-        LocalSize(f0), FlatLocalSize, MultiRegion, TgLength(f0), Presence(f0), SampleCount,
+        LocalSize(f0), FlatLocalSize, MultiRegion, TgLength(f0), SampleCount,
         AmplificationCount, ImageblockWidth, ImageblockHeight,
-        RenderAreaWidth, RenderAreaHeight, OutOfBoundsAlpha(f0), TgOffset(f0),
-        TileThreadgroupLength, TileGridWidth, TextureSwizzle(f0),
+        RenderAreaWidth, RenderAreaHeight, TgOffset(f0),
+        TileThreadgroupLength, TileGridWidth,
         ObjectLocalSize(f0), ObjectFlatLocalSize, ObjectMultiRegion, SamplerMinLevel(f0),
-        OffsetBaseAxes(f0),
-        NearestPixelSampler(f0),
-        BorderTexels(f0), DeepThreadgroup,
+        DeepThreadgroup,
         WorkgroupSize(f0), TexelBufferWords { stage, handles },
     }
     PushField {
@@ -865,7 +863,7 @@ codec_enum! {
         TessellationFactorOffset, TessellationFactorInstanceStride, TessellationFactorScale,
         TextureLevels(f0), InstanceCount(f0), ReplayRegionAddress,
         ViewportCount, RenderTargetArrayLength,
-        PatchIndexOffset, PatchIndexBound, ControlPointIndexOffset, StageInStride(f0),
+        PatchIndexOffset, PatchIndexBound, StageInStride(f0),
         AmplificationId, AmplificationLayerOffset, AmplificationViewportOffset,
         DepthClampRange,
         CaptureLayout,
@@ -1198,7 +1196,7 @@ codec_enum! {
     RuntimeFact {
         ThreadsPerThreadgroup, ThreadgroupMemoryLength { index },
         LocalSizeConstraint { multiple }, LocalSizeLimits, DispatchGrid, IndirectGroupCount,
-        ResourcePresence { slot }, SampleCount, ImageViewShape { slot },
+        SampleCount, ImageViewShape { slot },
         VertexFetch { attr }, VertexBufferStride { layout }, BaseVertexInstance,
         DeviceAddresses { slot }, FramebufferFetch { color },
         SimdgroupEmulation { bytes_per_simdgroup, arena }, AmplificationCount,
@@ -1208,15 +1206,11 @@ codec_enum! {
         StageInStride { layout },
         TileFunction, TileAttachmentFormat { color, format },
         StorageTextureNumericType { slot },
-        OutOfBoundsAlpha { slot },
-        StorageTextureLevels { slot },
-        StorageTextureLevelViews { slot },
         AccelerationStructureInstanceCount { slot },
         PredicationVote, ViewportCount,
         AliasedImageblock { data_size },
         CallStackDepth { depth },
         OpenClMode,
-        OpenClLineTexture { slot },
         FlatGrid,
         CallThreadgroups,
         TileThreadgroupMemory { index },
@@ -1236,7 +1230,6 @@ codec_enum! {
         QuadPrimitiveIds,
         PrivateList,
         PartialObjectThreadgroups,
-        BorderTexels { slot },
         RegionViewports,
         PartialThreadgroups,
         AddressAlignment { slot, align },
@@ -1349,7 +1342,7 @@ codec_enum! {
     SlotWriteGap { UnresolvedIndex, UnmeasuredPayloadStage, MemberRole }
     BandPrimitive { Lines, Triangles }
     PrecisionNote {
-        F16FmaDoubleRounding, F16IntConvDoubleRounding, GradFromBias,
+        F16FmaDoubleRounding, GradFromBias,
         DeviceTranscendentals, ReductionOrder, DeviceDenormals,
         PixelSamplerScaling, DeviceArithmetic, DeviceSignedZeroInfNan, DeviceRayIntersection,
         FastMathRewrites,

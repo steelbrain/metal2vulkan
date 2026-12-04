@@ -162,9 +162,9 @@ impl UlpTable {
 
 /// The class derivation table: what each precision note allows.
 ///
-/// - `F16FmaDoubleRounding`, `F16IntConvDoubleRounding`: rounding the exact result to `f32` and
-///   then to `half` lands on one of the two `half` values around it, as correct rounding does, so
-///   the two differ by at most one `half` ulp.
+/// - `F16FmaDoubleRounding`: rounding the exact result to `f32` and then to `half` lands on one of
+///   the two `half` values around it, as correct rounding does, so the two differ by at most one
+///   `half` ulp.
 /// - `ReductionOrder`: [`Allowance::Reduction`].
 /// - `DeviceRayIntersection`: unbounded until Metal readings bound the device-computed hit
 ///   distance and barycentrics and settle the translation's conventions; a miss, a culled ray, or a
@@ -319,9 +319,7 @@ impl UlpTable {
 pub fn allowance(note: PrecisionNote) -> Allowance {
     use PrecisionNote as N;
     match note {
-        N::F16FmaDoubleRounding | N::F16IntConvDoubleRounding => {
-            Allowance::Lanes(UlpTable::half(LaneTolerance { ulps: 1 }))
-        }
+        N::F16FmaDoubleRounding => Allowance::Lanes(UlpTable::half(LaneTolerance { ulps: 1 })),
         N::ReductionOrder => Allowance::Reduction,
         N::DeviceDenormals => Allowance::DenormalBoundary,
         N::NativeNanEncoding => Allowance::BothNan,

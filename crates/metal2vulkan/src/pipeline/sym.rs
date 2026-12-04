@@ -242,20 +242,13 @@ impl SamplerRef {
 }
 
 /// How a combined image sampler samples: its sampler, and the use facts that change or check the
-/// `VkSampler` (`metal::sampler::SamplerUse`): depth comparison, which is static in AIR, whether
-/// the texture is an integer one (integer border colors), whether it samples a cube with explicit
-/// gradients (no anisotropy), and whether it reads a pixel sampler's texel coordinates through the
-/// device's unnormalized sampler.
+/// `VkSampler` (`metal::sampler::SamplerUse`): depth comparison, which is static in AIR, and
+/// whether the texture is an integer one (integer border colors).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct CombinedSampler {
     pub sampler: SamplerRef,
-    /// The shader hands the binding a pixel sampler's coordinate in texels: its `VkSampler` is
-    /// the device's unnormalized one (`SamplerUse::unnormalized`), and its image a view of the
-    /// texture's first level alone.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub unnormalized: bool,
     /// The shader samples with depth comparison through this binding.
     pub compare: bool,
     /// The texture's sampled type is an integer type.
@@ -270,38 +263,12 @@ impl CombinedSampler {
             sampler,
             compare,
             integer,
-            unnormalized: false,
         }
     }
 
-    /// This use, reading texel coordinates where `unnormalized` holds
-    /// ([`CombinedSampler::unnormalized`]).
-    pub fn with_unnormalized(self, unnormalized: bool) -> CombinedSampler {
-        CombinedSampler {
-            unnormalized,
-            ..self
-        }
-    }
-
-    /// The use as a heap sampler symbol's index, or a separate sampler's: bit 0 comparison, bit 1
-    /// an integer texel, bit 2 texel coordinates.
-    pub fn heap_index(&self) -> u32 {
-        u32::from(self.compare)
-            | (u32::from(self.integer) << 1)
-            | (u32::from(self.unnormalized) << 2)
-    }
-
-    /// Sampler `sampler` with the use a heap or separate sampler symbol's index `index` states
-    /// ([`CombinedSampler::heap_index`]).
-    pub fn from_heap_index(sampler: SamplerRef, index: u32) -> CombinedSampler {
-        CombinedSampler::new(sampler, index & 1 != 0, index & 2 != 0)
-            .with_unnormalized(index & 4 != 0)
-    }
-
-    /// The use the binder (and link, for a constexpr sampler) builds the `VkSampler` for.
+    /// The use the consumer makes the `VkSampler` for.
     pub fn sampler_use(&self) -> crate::metal::sampler::SamplerUse {
         crate::metal::sampler::SamplerUse::new(self.compare, self.integer)
-            .with_unnormalized(self.unnormalized)
     }
 
     /// The device's sampler of a constexpr sampler in this use: the immutable sampler link bakes
@@ -358,8 +325,6 @@ pub enum SpecKey {
     MultiRegion,
     /// Length of threadgroup-memory argument `i` (`setThreadgroupMemoryLength`).
     TgLength(u32),
-    /// Whether the slot is bound (only for slots whose null-ness the shader observes).
-    Presence(SlotRef),
     /// Rasterization sample count.
     SampleCount,
     /// The render encoder's vertex amplification count (`setVertexAmplificationCount:`, default
@@ -378,12 +343,6 @@ pub enum SpecKey {
     RenderAreaWidth,
     /// The height of the render area a tile dispatch covers (`renderTargetHeight`, default 0).
     RenderAreaHeight,
-    /// Boolean: an out-of-bounds read of the texture bound to the slot reads alpha 1, because its
-    /// pixel format has no alpha component (or is a depth or stencil format, whose missing
-    /// components Metal leaves undefined), rather than 0 (default false). Metal reads a zero
-    /// texel out of bounds, with the format's missing components at their defaults
-    /// (`RuntimeFact::OutOfBoundsAlpha`).
-    OutOfBoundsAlpha(SlotRef),
     /// The byte offset of a tile or fragment function's threadgroup argument `i` in its tile's
     /// threadgroup memory (`setThreadgroupMemoryLength:offset:atIndex:`, default 0).
     TgOffset(u32),
@@ -393,14 +352,6 @@ pub enum SpecKey {
     /// The tiles across the render pass's render area, `ceil(width / tile width)` (default 0):
     /// the stride of a tile row in `SyntheticBinding::TileMemory`.
     TileGridWidth,
-    /// The swizzle of the texture buffer bound to the slot (`u32`, default the identity's word):
-    /// its `MTLTextureSwizzleChannels`, each channel's `MTLTextureSwizzle` raw value in three
-    /// bits, red's lowest, which the function applies to its reads (`RuntimeFact::TextureSwizzle`);
-    /// at a storage slot of `LoweringInputs::swizzled_storage`, the bound texture's swizzle, which
-    /// the function applies to its reads and undoes on its writes, and at an extended-range sampled
-    /// slot of it, which the function applies to the decoded texels it reads, samples and gathers,
-    /// and at a packed normalized sampled slot of it, to the texels its class converts.
-    TextureSwizzle(SlotRef),
     /// An object function's threads per threadgroup on one axis (`threadsPerObjectThreadgroup`):
     /// its `LocalSize`, a key of its own so that a mesh render pipeline's object and mesh
     /// threadgroups take separate sizes.
@@ -415,30 +366,6 @@ pub enum SpecKey {
     /// its descriptor (0 without a mip filter, else its `lodMinClamp` on Metal's grid). A slot
     /// bound to no sampler takes 0.
     SamplerMinLevel(SlotRef),
-    /// The plane axes of the texture bound to the slot on which the base-level size Metal's
-    /// texel-offset rule reads is not a power of two where the texture's own base level's is
-    /// (`u32`, default 0): bit `a` (0 width, 1 height, 2 depth) for a view whose first level lies
-    /// above its parent's base level (`MTLTexture.parentRelativeLevel`) where its parent's
-    /// base-level size on that axis is not a power of two and its own is. Metal drops a texel
-    /// offset on a repeating or mirrored axis whose level size lies in `[2, 7]` and whose base
-    /// size, the parent's, is not a power of two. A slot bound to any other texture, or to none,
-    /// takes 0.
-    OffsetBaseAxes(SlotRef),
-    /// Boolean: the runtime sampler bound to the slot is a nearest pixel sampler of one level
-    /// (default false): it reads pixel coordinates (`normalizedCoordinates` false) through nearest
-    /// minification and magnification filters, without a mip filter and isotropically (its word
-    /// masked by `SamplerWord::nearest_pixel(false)` is `SamplerWord::PIXEL_COORDINATES`). Where it
-    /// holds, a pixel sample through the slot hands the device its texel's centre, from which the
-    /// device's sampler reads exactly the texel Metal's reads. A slot bound to a normalized sampler,
-    /// or to none, takes false, so a normalized sampler's filter makes no pipeline of its own.
-    NearestPixelSampler(SlotRef),
-    /// Metal's border texels of the texture bound to the slot (`u32`, default a four-channel
-    /// format's without a swizzle): bit `3c + b` is set where channel `c` (0 red to 3 alpha) of the
-    /// texel a read through a sampler hands back at an index outside the level on a border axis
-    /// reads 1 for border color `b` (`MTLSamplerBorderColor`'s value), the format's channels and
-    /// the texture's swizzle deciding it (`metal::sampler::border_texels`,
-    /// `RuntimeFact::BorderTexels`).
-    BorderTexels(SlotRef),
     /// Boolean: the kernel's threadgroup runs as one row (default false). Its workgroup is then
     /// `(sx·sy·sz, 1, 1)` (its [`WorkgroupSize`](SpecKey::WorkgroupSize) constants), and its
     /// position in the threadgroup is its `LocalInvocationIndex`
@@ -659,9 +586,6 @@ pub enum PushField {
     PatchIndexOffset,
     /// Whether the patch draw binds a patch index buffer (`u32`, 1 or 0), a control-stage field.
     PatchIndexBound,
-    /// The control-point index buffer's residual bind offset (`u32`), a control-stage field of a
-    /// pipeline with a control-point index type.
-    ControlPointIndexOffset,
     /// The draw's band of a pipeline variant that draws its lines as bands
     /// (`VariantKey::line_band`, `link::band`): one `vec4` of the synthesized evaluation stage's
     /// own push range, `[sx, sy, h, 0]`, the half extent of the draw's Vulkan viewport 0 (its

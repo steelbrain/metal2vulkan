@@ -1992,9 +1992,6 @@ pub(crate) fn interface(
                         .iter()
                         .position(|&numbered| numbered == NumberedSampler::Constexpr(words))
                         .ok_or(KernelInputKind::ConstexprSampler)?;
-                    if sampler.unnormalized {
-                        return Err(KernelInputKind::ConstexprSampler);
-                    }
                     constexprs.push((at, sampler));
                     FieldValue::ConstexprSampler(at)
                 }

@@ -80,10 +80,8 @@ impl Case {
                 continue;
             };
             let class = class(&p, self.buffer);
-            // A read takes the border texels from the texture's resource ID's word, with no fact,
-            // through a constexpr sampler and a runtime one alike.
-            let fact = RuntimeFact::BorderTexels { slot: TEXTURE };
-            assert!(!plan.facts.contains(&fact), "{stem}: {}", self.entry);
+            // A read takes the border texels from the texture's resource ID's word, through a
+            // constexpr sampler and a runtime one alike.
             for (bits, alpha, texture) in formats {
                 let img = image(self.texel, self.shape, robust(class, alpha));
                 let p_rows: Vec<[u32; 4]> = self.rows.iter().map(|(r, _)| *r).collect();
@@ -92,17 +90,13 @@ impl Case {
                 if let Some(w) = self.word {
                     ids.insert(SAMPLER, identity_harness::resource_id(0, w));
                 }
-                let mut res = resources(
+                let res = resources(
                     &plan,
                     &p_rows,
                     self.rows.len() * self.out.len(),
                     self.shape.2,
                     &ids,
                 );
-                res.spec
-                    .insert(SpecKey::OutOfBoundsAlpha(TEXTURE), u64::from(alpha != 0));
-                res.spec
-                    .insert(SpecKey::BorderTexels(TEXTURE), u64::from(bits));
                 let images = bound(&plan, &img);
                 let (bufs, _) = run_both(&m, &res, &images, self.rows.len() as u32, &stem);
                 let want: Vec<u8> = self

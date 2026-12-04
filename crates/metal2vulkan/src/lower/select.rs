@@ -1797,7 +1797,6 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::InstanceCount(_)
         | PushField::PatchIndexOffset
         | PushField::PatchIndexBound
-        | PushField::ControlPointIndexOffset
         | PushField::LineBand
         | PushField::DepthClampRange
         | PushField::CaptureLayout

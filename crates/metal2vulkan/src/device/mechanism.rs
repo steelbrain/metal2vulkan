@@ -19,7 +19,6 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         RuntimeFact::DispatchGrid => Mechanism::RegionSelected,
         // GPU-written group counts are read where Metal wrote them.
         RuntimeFact::IndirectGroupCount => Mechanism::None,
-        RuntimeFact::ResourcePresence { .. } => Mechanism::Specialization,
         RuntimeFact::SampleCount => Mechanism::Specialization,
         // Keyed by a per-slot StorageImageChoice, a separate per-function compile.
         RuntimeFact::StorageTextureNumericType { .. } => Mechanism::Variant,
@@ -61,13 +60,6 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         RuntimeFact::TileFunction => Mechanism::Specialization,
         // Compiled in under the function's key; the tile pipeline checks its descriptor.
         RuntimeFact::TileAttachmentFormat { .. } => Mechanism::KeyProjection,
-        // The binder specializes the alpha from the bound texture's pixel format.
-        RuntimeFact::OutOfBoundsAlpha { .. } => Mechanism::Specialization,
-        RuntimeFact::BorderTexels { .. } => Mechanism::Specialization,
-        // The binder writes the bound texture's level count per draw or dispatch.
-        RuntimeFact::StorageTextureLevels { .. } => Mechanism::PushConstant,
-        // The binder views each level of the bound texture at its element.
-        RuntimeFact::StorageTextureLevelViews { .. } => Mechanism::BinderView,
         // The binder writes the bound structure's instance count per dispatch or draw.
         RuntimeFact::AccelerationStructureInstanceCount { .. } => Mechanism::PushConstant,
         // The vote word is fixed in the module; the planner counts it against the limit.
@@ -83,8 +75,6 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         // The mode a kernel was compiled in: the compile layer checks it against the pipeline's;
         // nothing on the device reads it.
         RuntimeFact::OpenClMode => Mechanism::None,
-        // Keyed by the slots of a kernel's 1D images bound to a 1D texture, which it reads so.
-        RuntimeFact::OpenClLineTexture { .. } => Mechanism::Variant,
         // A pipeline compiled under the flat-grid variant; its plans state it.
         RuntimeFact::FlatGrid => Mechanism::Variant,
         RuntimeFact::CallThreadgroups => Mechanism::Variant,

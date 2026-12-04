@@ -32,8 +32,6 @@ pub enum Degradation {
     DepthDenormals,
     /// [`PrecisionNote::F16FmaDoubleRounding`].
     F16FmaDoubleRounding,
-    /// [`PrecisionNote::F16IntConvDoubleRounding`].
-    F16IntConvDoubleRounding,
     /// [`PrecisionNote::GradFromBias`].
     GradFromBias,
     /// [`PrecisionNote::DeviceTranscendentals`].
@@ -193,7 +191,6 @@ impl Degradation {
         Degradation::CompressedTexelDecode,
         Degradation::DepthDenormals,
         Degradation::F16FmaDoubleRounding,
-        Degradation::F16IntConvDoubleRounding,
         Degradation::GradFromBias,
         Degradation::DeviceTranscendentals,
         Degradation::ReductionOrder,
@@ -287,7 +284,6 @@ impl Degradation {
             Degradation::CompressedTexelDecode => PrecisionNote::CompressedTexelDecode,
             Degradation::DepthDenormals => PrecisionNote::DepthDenormals,
             Degradation::F16FmaDoubleRounding => PrecisionNote::F16FmaDoubleRounding,
-            Degradation::F16IntConvDoubleRounding => PrecisionNote::F16IntConvDoubleRounding,
             Degradation::GradFromBias => PrecisionNote::GradFromBias,
             Degradation::DeviceTranscendentals => PrecisionNote::DeviceTranscendentals,
             Degradation::ReductionOrder => PrecisionNote::ReductionOrder,
@@ -369,7 +365,6 @@ impl Degradation {
     pub const fn from_precision_note(note: PrecisionNote) -> Degradation {
         match note {
             PrecisionNote::F16FmaDoubleRounding => Degradation::F16FmaDoubleRounding,
-            PrecisionNote::F16IntConvDoubleRounding => Degradation::F16IntConvDoubleRounding,
             PrecisionNote::GradFromBias => Degradation::GradFromBias,
             PrecisionNote::DeviceTranscendentals => Degradation::DeviceTranscendentals,
             PrecisionNote::ReductionOrder => Degradation::ReductionOrder,
