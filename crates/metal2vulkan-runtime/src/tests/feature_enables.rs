@@ -92,7 +92,9 @@ fn creation_features() -> BTreeSet<VkFeature> {
 /// which creation enables, the translator names, and the description does not state.
 #[test]
 fn every_feature_creation_enables_reaches_the_translator() {
-    let unstated = unstated("feature");
+    let mut unstated = unstated("feature");
+    // Multi-draw is enabled for the runtime's indirect command, outside the translator profile.
+    unstated.insert("multiDrawIndirect".into());
     let mut met = BTreeSet::new();
     let mut device = at_the_floor();
     for feature in ENABLED.iter().copied().flatten() {

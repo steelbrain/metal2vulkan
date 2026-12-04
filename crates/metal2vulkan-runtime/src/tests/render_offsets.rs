@@ -2,6 +2,34 @@ use super::{update_offset, DrawPlace, FieldValue, OffsetLayout, OffsetUse, FRAGM
 use crate::hazard::Access;
 
 #[test]
+fn batch_tail_only_stops_on_device_loss() {
+    use super::{batch_tail, BatchStop, Error};
+    use ash::vk;
+
+    assert!(matches!(batch_tail(Ok(7)), Ok(Some(7))));
+    assert!(matches!(
+        batch_tail::<()>(Err(Error::Vulkan {
+            call: "vkCreateGraphicsPipelines",
+            result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+        })),
+        Ok(None)
+    ));
+    assert!(matches!(
+        batch_tail::<()>(Err(Error::Vulkan {
+            call: "vkAllocateMemory",
+            result: vk::Result::ERROR_DEVICE_LOST,
+        })),
+        Err(BatchStop::Device {
+            completed: 1,
+            error: Error::Vulkan {
+                call: "vkAllocateMemory",
+                result: vk::Result::ERROR_DEVICE_LOST,
+            },
+        })
+    ));
+}
+
+#[test]
 fn indexes_offset_uses_by_stage_and_slot() {
     let layout = OffsetLayout::new(
         &[

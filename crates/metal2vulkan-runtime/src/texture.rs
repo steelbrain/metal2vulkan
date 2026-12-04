@@ -5057,6 +5057,14 @@ impl TextureInner {
 }
 
 impl Texture {
+    /// Whether the attachment names Managed bytes or lies over a Managed buffer's device copy.
+    pub(crate) fn has_managed_backing(&self) -> bool {
+        self.inner
+            .named
+            .as_ref()
+            .is_some_and(|named| named.form == Form::Managed || named.buffer.held().1.is_some())
+    }
+
     /// A Managed texture's named bytes ([`Device::new_managed_texture`]), as a handle of the
     /// buffer, and their places, one for each level and, within it, each slice. `None` for any
     /// other texture.

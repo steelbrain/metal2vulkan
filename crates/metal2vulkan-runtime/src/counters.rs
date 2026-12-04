@@ -289,6 +289,10 @@ pub(crate) enum Metric {
     PipelineCacheWritesSkipped,
     /// [`Metrics::ring_writes`].
     RingWrites,
+    /// [`Metrics::multi_draw_calls`].
+    MultiDrawCalls,
+    /// [`Metrics::multi_draw_items`].
+    MultiDrawItems,
     /// [`Metrics::pushes`].
     Pushes,
     /// [`Metrics::pushes_held`].
@@ -411,6 +415,8 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::KernelMakesDropped,
     Metric::PipelineCacheWritesSkipped,
     Metric::RingWrites,
+    Metric::MultiDrawCalls,
+    Metric::MultiDrawItems,
     Metric::Pushes,
     Metric::PushesHeld,
     Metric::BoundDispatches,
@@ -484,7 +490,11 @@ impl Default for Tally {
 impl Tally {
     /// Counts one more of `metric`.
     pub(crate) fn count(&mut self, metric: Metric) {
-        self.counts[metric as usize] += 1;
+        self.count_by(metric, 1);
+    }
+
+    pub(crate) fn count_by(&mut self, metric: Metric, count: u64) {
+        self.counts[metric as usize] += count;
         self.counted |= 1 << metric as usize;
     }
 }
@@ -887,6 +897,8 @@ struct Atomics {
     kernel_makes_dropped: AtomicU64,
     pipeline_cache_writes_skipped: AtomicU64,
     ring_writes: AtomicU64,
+    multi_draw_calls: AtomicU64,
+    multi_draw_items: AtomicU64,
     pushes: AtomicU64,
     pushes_held: AtomicU64,
     bound_dispatches: AtomicU64,
@@ -1155,6 +1167,8 @@ impl Counters {
             Metric::KernelMakesDropped => &a.kernel_makes_dropped,
             Metric::PipelineCacheWritesSkipped => &a.pipeline_cache_writes_skipped,
             Metric::RingWrites => &a.ring_writes,
+            Metric::MultiDrawCalls => &a.multi_draw_calls,
+            Metric::MultiDrawItems => &a.multi_draw_items,
             Metric::Pushes => &a.pushes,
             Metric::PushesHeld => &a.pushes_held,
             Metric::BoundDispatches => &a.bound_dispatches,
@@ -2279,6 +2293,8 @@ impl Counters {
             pipeline_cache_writes_skipped: a.pipeline_cache_writes_skipped.load(Relaxed),
             cache_bytes_written: a.cache_bytes_written.load(Relaxed),
             ring_writes: a.ring_writes.load(Relaxed),
+            multi_draw_calls: a.multi_draw_calls.load(Relaxed),
+            multi_draw_items: a.multi_draw_items.load(Relaxed),
             pushes: a.pushes.load(Relaxed),
             pushes_held: a.pushes_held.load(Relaxed),
             bound_dispatches: a.bound_dispatches.load(Relaxed),
@@ -3220,6 +3236,10 @@ pub struct Metrics {
     /// its dispatch region at 256 bytes, more than 8 at 128), and each `set_bytes` copy, a render
     /// encoder's too.
     pub ring_writes: u64,
+    /// Recorded multi-draw indirect calls.
+    pub multi_draw_calls: u64,
+    /// Metal draws submitted by those indirect calls, excluding the direct heads.
+    pub multi_draw_items: u64,
     /// `vkCmdPushConstants` recorded: a draw's or a dispatch's push bytes, where the command
     /// buffer did not already hold them.
     pub pushes: u64,

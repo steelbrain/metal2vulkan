@@ -7,6 +7,7 @@
 pub mod builder;
 pub mod carry;
 pub mod dead;
+pub mod draw_table;
 pub mod error;
 pub mod half_hold;
 pub mod hoist;

@@ -838,7 +838,7 @@ impl Writer {
 }
 
 /// A literal string: UTF-8, NUL-terminated, padded to a word.
-fn string(s: &str) -> Vec<u32> {
+pub(super) fn string(s: &str) -> Vec<u32> {
     let mut bytes = s.as_bytes().to_vec();
     bytes.push(0);
     while !bytes.len().is_multiple_of(4) {
