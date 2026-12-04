@@ -666,9 +666,9 @@ mod on_device {
     /// Rows: a 1-group mesh-only draw against a 1-triangle vertex draw on the same kind of pass
     /// (the launcher's fixed cost), a 1-group draw of a state with an object function, whose task
     /// stage is the function's (the cost of any task stage beside the launcher's own), 65,535
-    /// groups of 4 threads at the state's `M` and at `M` 4
-    /// (the idle invocations' cost), and the time per group between 1 and 65,535 groups. Run
-    /// under `METAL2VULKAN_TEST_UNVALIDATED=1`, once per card: `--run-ignored only`.
+    /// groups of 4 threads at the state's `M` and at `M` 4 (the idle invocations' cost), and the
+    /// time per group between 1 and 65,535 groups. Run under `METAL2VULKAN_TEST_UNVALIDATED=1`,
+    /// once per card: `--run-ignored only`.
     #[cfg(m2v_gpu)]
     #[test]
     #[ignore]
