@@ -1,12 +1,11 @@
-//! The mip filters of an extended-range slot texture under the one form.
+//! The mip filters of an extended-range slot texture under the identity domains.
 //!
-//! Development's resident-table tests built the linear mip filter of the `BGR10_XR` and
-//! `BGRA10_XR` forms, the padded forms (blending two levels) and the bfloat forms (reading the
-//! nearest one's level), measured by the conformance crate's probe `extended_linear_mip_blends`.
-//! The one form, as development's default policy (the runtime's) did, holds no identity array
-//! class for a slot bound in an extended-range format (`lower::texture::identity_class`), so such
-//! a sample is refused with its texture argument, `IdentityCause::TextureState`, 2D and 3D, and the
-//! runtime makes no texture of these formats (`Gap::TextureFormat`).
+//! The conformance crate's probe `extended_linear_mip_blends` measures Metal's linear mip filter
+//! of the `BGR10_XR` and `BGRA10_XR` forms, the padded forms (blending two levels) and the bfloat
+//! forms (reading the nearest one's level). The identity domains hold no identity array class for
+//! a slot bound in an extended-range format (`lower::texture::identity_class`), so such a sample is
+//! refused with its texture argument, `IdentityCause::TextureState`, 2D and 3D, and the runtime
+//! makes no texture of these formats (`Gap::TextureFormat`).
 
 use super::samples::{sample_kernel, words, Through};
 use super::*;
@@ -99,9 +98,9 @@ fn volume_kernel(through: Through) -> String {
         .replace("texture2d<", "texture3d<")
 }
 
-/// The 3D forms development's resident-table tests sampled (`BGRA10_XR` and `BGR10_XR_sRGB`, five
-/// levels on Metal) through a constexpr sampler of a nearest and a linear mip filter: refused on
-/// every profile, naming the texture argument (`IdentityCause::TextureState`). A padded form's 3D
+/// The `BGRA10_XR` and `BGR10_XR_sRGB` forms' 3D samples (five levels on Metal) through a constexpr
+/// sampler of a nearest and a linear mip filter: refused on every profile, naming the texture
+/// argument (`IdentityCause::TextureState`). A padded form's 3D
 /// sample, not measured, stays the lowering's refusal, `NotImplemented(Format)`.
 #[test]
 fn an_extended_range_volumes_mip_filters_are_refused_with_its_slot() {

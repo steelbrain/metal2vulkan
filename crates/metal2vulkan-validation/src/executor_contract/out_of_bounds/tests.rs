@@ -762,8 +762,7 @@ fn thread_memory_is_contained_by_the_typed_arrays_check_only() {
 /// Under the identity domains a pointer loaded from an argument buffer is the device address it
 /// holds, which nothing checks, so the run is refused before anything is made; an argument
 /// buffer's texture array is the descriptor arrays the loaded id's masked index reads, whose read
-/// past the array is a texel of a texture the case binds or zero. Under the resident table and the
-/// handle table, the same module facts without the table's reads access neither target.
+/// past the array is a texel of a texture the case binds or zero.
 #[test]
 fn the_identity_domains_leave_a_loaded_pointer_unchecked_and_mask_a_resource_id() {
     use crate::candidate::engine::out_of_bounds_run;

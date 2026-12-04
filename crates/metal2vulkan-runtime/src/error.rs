@@ -1962,7 +1962,7 @@ pub enum DrawInputCause {
     /// a layer index the translator's variant drops (`RuntimeFact::RenderTargetArrayLength` with
     /// `layer_dropped`). Metal's counterpart is the draw's state the fact stands for.
     RuntimeFact {
-        /// The fact's name (`RuntimeFact::name`), such as `"ResourcePresence"`.
+        /// The fact's name (`RuntimeFact::name`), such as `"FlatGrid"`.
         fact: &'static str,
     },
     /// An argument slot the encoder does not bind: a visible or intersection function table at a
@@ -2015,12 +2015,12 @@ pub enum KernelInputKind {
     /// counterpart: it states no subgroup control.
     StageFlags,
     /// A fact of the module the encoder does not supply: a `RuntimeFact` the runtime does not
-    /// name, such as a resource's presence or a sampler's coordinates, or an address alignment of
-    /// a slot that is not a kernel's buffer or that is not a power of two, at the state's make.
+    /// name, or an address alignment of a slot that is not a kernel's buffer or that is not a power
+    /// of two, at the state's make.
     /// Metal's counterpart is the dispatch's state the fact stands for: the bound resource's own
     /// state.
     RuntimeFact {
-        /// The fact's name (`RuntimeFact::name`), such as `"ResourcePresence"`.
+        /// The fact's name (`RuntimeFact::name`), such as `"FlatGrid"`.
         fact: &'static str,
     },
     /// An argument slot the encoder does not bind: an intersection function table at a buffer
