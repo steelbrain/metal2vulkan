@@ -117,9 +117,6 @@ assoc-const	metal2vulkan::metal::sampler::SamplerWord::PIXEL_COORDINATES	pub con
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::READ_STATE	pub const READ_STATE: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::REDUCTION	pub const REDUCTION: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::REDUCTION_SHIFT	pub const REDUCTION_SHIFT: u32
-assoc-const	metal2vulkan::metal::sampler::SamplerWord::UNNORMALIZED_FILTERS	pub const UNNORMALIZED_FILTERS: u32
-assoc-const	metal2vulkan::metal::sampler::SamplerWord::UNNORMALIZED_LINEAR	pub const UNNORMALIZED_LINEAR: u32
-assoc-const	metal2vulkan::metal::sampler::SamplerWord::UNNORMALIZED_MODES	pub const UNNORMALIZED_MODES: [u32; 3]
 assoc-const	metal2vulkan::pipeline::AccessSet::READ	pub const READ: AccessSet
 assoc-const	metal2vulkan::pipeline::AccessSet::READ_WRITE	pub const READ_WRITE: AccessSet
 assoc-const	metal2vulkan::pipeline::AccessSet::UNUSED	pub const UNUSED: AccessSet
@@ -289,9 +286,6 @@ assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::PIXEL_COORDINATES	1
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::READ_STATE	Self::MIP_FILTER | Self::ADDRESS[0] | Self::ADDRESS[1] | Self::ADDRESS[2] | Self::BORDER
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::REDUCTION	0b11 <<Self::REDUCTION_SHIFT
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::REDUCTION_SHIFT	19
-assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::UNNORMALIZED_FILTERS	Self::PIXEL_COORDINATES | Self::MIN_LINEAR | Self::MAG_LINEAR | Self::MIP_FILTER | Self::ANISOTROPIC
-assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::UNNORMALIZED_LINEAR	Self::PIXEL_COORDINATES | Self::LINEAR
-assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::UNNORMALIZED_MODES	[0, 4, 5]
 assoc-const-value	metal2vulkan::pipeline::AccessSet::READ	AccessSet
 assoc-const-value	metal2vulkan::pipeline::AccessSet::READ_WRITE	AccessSet
 assoc-const-value	metal2vulkan::pipeline::AccessSet::UNUSED	AccessSet
@@ -414,10 +408,8 @@ const	metal2vulkan::metal::vertex::MAX_VERTEX_ALIGNMENT	pub const MAX_VERTEX_ALI
 const	metal2vulkan::pipeline::COMPILED_STAGE_WEIGHT	pub const COMPILED_STAGE_WEIGHT: u64
 const	metal2vulkan::pipeline::DEEP_THREADGROUP	pub const DEEP_THREADGROUP: u32
 const	metal2vulkan::pipeline::GRID_TILE_THREADS	pub const GRID_TILE_THREADS: u32
-const	metal2vulkan::pipeline::LEVEL_ZERO_ELEMENT	pub const LEVEL_ZERO_ELEMENT: u32
 const	metal2vulkan::pipeline::NONUNIFORM	pub const NONUNIFORM: u32
 const	metal2vulkan::pipeline::SEQ_CST_FENCE_WORD	pub const SEQ_CST_FENCE_WORD: u64
-const	metal2vulkan::pipeline::UNNORMALIZED_TWIN_ELEMENT	pub const UNNORMALIZED_TWIN_ELEMENT: u32
 const-value	metal2vulkan-air::bitstream::BLOCKINFO_BLOCK_ID	0
 const-value	metal2vulkan-air::bitstream::TOP_LEVEL_ABBREV_WIDTH	2
 const-value	metal2vulkan-air::budget::BITSTREAM_NESTING	64
@@ -480,10 +472,8 @@ const-value	metal2vulkan::metal::vertex::MAX_VERTEX_ALIGNMENT	4
 const-value	metal2vulkan::pipeline::COMPILED_STAGE_WEIGHT	39_014
 const-value	metal2vulkan::pipeline::DEEP_THREADGROUP	64
 const-value	metal2vulkan::pipeline::GRID_TILE_THREADS	256
-const-value	metal2vulkan::pipeline::LEVEL_ZERO_ELEMENT	2 * IDENTITY_TEXTURES
 const-value	metal2vulkan::pipeline::NONUNIFORM	1
 const-value	metal2vulkan::pipeline::SEQ_CST_FENCE_WORD	256
-const-value	metal2vulkan::pipeline::UNNORMALIZED_TWIN_ELEMENT	8_000
 enum	metal2vulkan-air::abi::AbiHandle	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum AbiHandle
 enum	metal2vulkan-air::abi::AbiInt	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum AbiInt
 enum	metal2vulkan-air::abi::AccelerationStructureKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum AccelerationStructureKind
@@ -1383,7 +1373,6 @@ field	metal2vulkan-runtime::Gauges.kernel_entries	pub kernel_entries: u64
 field	metal2vulkan-runtime::Gauges.kernel_variants	pub kernel_variants: u64
 field	metal2vulkan-runtime::Gauges.kernels	pub kernels: u64
 field	metal2vulkan-runtime::Gauges.level_elements	pub level_elements: u64
-field	metal2vulkan-runtime::Gauges.level_zero_views	pub level_zero_views: u64
 field	metal2vulkan-runtime::Gauges.lod_clamp_variants	pub lod_clamp_variants: u64
 field	metal2vulkan-runtime::Gauges.managed_spilled_bytes	pub managed_spilled_bytes: u64
 field	metal2vulkan-runtime::Gauges.occlusion_pools	pub occlusion_pools: u64
@@ -2825,7 +2814,6 @@ field	metal2vulkan::pipeline::TextureAccess.write	pub write: bool
 field	metal2vulkan::pipeline::TextureSlot.access	pub access: TextureAccess
 field	metal2vulkan::pipeline::TextureSlot.declared_format	pub declared_format: bool
 field	metal2vulkan::pipeline::TextureSlot.depth_compare	pub depth_compare: bool
-field	metal2vulkan::pipeline::TextureSlot.level_zero_samplers	pub level_zero_samplers: u16
 field	metal2vulkan::pipeline::TextureSlot.sampled_type	pub sampled_type: SampledType
 field	metal2vulkan::pipeline::TextureSlot.storage	pub storage: bool
 field	metal2vulkan::pipeline::TextureSlot.texture_type	pub texture_type: metal::TextureType
@@ -6645,7 +6633,6 @@ method	metal2vulkan::metal::sampler::SamplerUse::with_lod_bias	pub fn with_lod_b
 method	metal2vulkan::metal::sampler::SamplerUse::with_unnormalized	pub fn with_unnormalized(self, unnormalized: bool) -> SamplerUse
 method	metal2vulkan::metal::sampler::SamplerWord::nearest_pixel	pub fn nearest_pixel(integer: bool) -> u32
 method	metal2vulkan::metal::sampler::SamplerWord::of	pub fn of(desc: &SamplerDescriptor) -> SamplerWord
-method	metal2vulkan::metal::sampler::SamplerWord::reads_unnormalized	pub fn reads_unnormalized(self) -> bool
 method	metal2vulkan::pipeline::AliasView::new	pub fn new(image_format: vk::Format) -> AliasView
 method	metal2vulkan::pipeline::AmplificationDraws::new	pub fn new(layered: bool, viewports: bool) -> AmplificationDraws
 method	metal2vulkan::pipeline::BandPrimitive::patch_control_points	pub fn patch_control_points(self) -> u32

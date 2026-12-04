@@ -299,13 +299,12 @@ pub(crate) const SAMPLER_ELEMENTS: u32 = SAMPLERS + SAMPLER_VARIANTS;
 /// Sampler arrays: one per use of a sampler (plain, depth comparison, integer texture).
 pub(crate) const SAMPLER_ARRAYS: u32 = 3;
 
-/// The sampler descriptors of set 1: each array's [`SAMPLER_ELEMENTS`], and the plain array's
-/// unnormalized twin of each of its elements past them (`crate::arrays`).
-pub(crate) const SAMPLER_DESCRIPTORS: u32 = SAMPLER_ARRAYS * SAMPLER_ELEMENTS + SAMPLER_ELEMENTS;
+/// The sampler descriptors of set 1: each array's [`SAMPLER_ELEMENTS`] (`crate::arrays`).
+pub(crate) const SAMPLER_DESCRIPTORS: u32 = SAMPLER_ARRAYS * SAMPLER_ELEMENTS;
 
 /// The sampled images of set 1 against the descriptor limits: the sampled-texture array's
-/// textures, second elements and level-0 elements (`crate::arrays::SAMPLED_ELEMENTS`), and the
-/// uniform texel buffers, which count as sampled images.
+/// textures and second elements (`crate::arrays::SAMPLED_ELEMENTS`), and the uniform texel
+/// buffers, which count as sampled images.
 const SAMPLED_IMAGES: u32 = crate::arrays::SAMPLED_ELEMENTS + TEXTURES;
 
 /// Threads in one compute workgroup: Metal's most threads per threadgroup.
@@ -1552,9 +1551,8 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     }
     let listed =
         |extension: &CStr| (device.extensions.iter()).any(|name| name.as_c_str() == extension);
-    // The floor's limits hold the sampled-texture array's second elements, which lie below its
-    // level-0 elements (`arrays::SAMPLED_ELEMENTS`): every device that meets it reads
-    // attachments.
+    // The floor's limits hold the sampled-texture array's second elements
+    // (`arrays::SAMPLED_ELEMENTS`): every device that meets it reads attachments.
     let attachment_reads = true;
     let feedback_loop = ATTACHMENT_READ_EXTENSIONS.iter().all(|&name| listed(name))
         && (ATTACHMENT_READS.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);

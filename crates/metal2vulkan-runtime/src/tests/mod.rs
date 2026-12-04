@@ -83,7 +83,6 @@ mod large;
 mod layered;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod layouts;
-mod level_zero;
 mod linear_planes;
 #[cfg(m2v_gpu)]
 mod locks;

@@ -420,7 +420,6 @@ mod serde_round_trips {
                 access: TextureAccess::new(false, true, true),
                 storage: true,
                 declared_format: false,
-                level_zero_samplers: 0b10,
             }),
         );
         slots.insert(

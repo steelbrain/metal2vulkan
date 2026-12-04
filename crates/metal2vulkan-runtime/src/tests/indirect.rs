@@ -99,7 +99,6 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         arrays: 0,
         bicubic: Vec::new(),
         levels: Vec::new(),
-        level_zero: Vec::new(),
         bindings: Vec::new(),
         reads_unbound: false,
         writes_unbound: false,

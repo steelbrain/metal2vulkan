@@ -797,11 +797,6 @@ pub(crate) struct Interface {
     pub(crate) views: Vec<u32>,
     /// Each texture slot the kernel uses, with its access.
     pub(crate) textures: Vec<(u32, Access)>,
-    /// Each texture slot the kernel samples or gathers at its level-0 element, with the sampler
-    /// slots it does so through (`TextureSlot::level_zero_samplers`, bit `n` sampler slot `n`):
-    /// a dispatch that binds a state whose word reads unnormalized at one of them writes the
-    /// bound texture's level-0 element first.
-    pub(crate) level_zero: Vec<(u32, u16)>,
     /// Each texture slot the kernel uses, with the usage Metal asks of the texture bound there
     /// ([`slot_usage`]).
     pub(crate) usages: Vec<(u32, TextureUsage)>,
@@ -1875,7 +1870,6 @@ pub(crate) fn interface(
     let mut storage_reads = Vec::new();
     let mut formatless = Vec::new();
     let mut texel_buffers = Vec::new();
-    let mut level_zero = Vec::new();
     for (slot, used) in &translated.slots {
         match (slot.stage, slot.class, used) {
             (Stage::Kernel, SlotClass::Buffer, SlotInterface::Buffer(buffer))
@@ -1898,9 +1892,6 @@ pub(crate) fn interface(
                 }
                 if texture.texture_type == TextureType::TextureBuffer {
                     texel_buffers.push(slot.index);
-                }
-                if texture.level_zero_samplers != 0 {
-                    level_zero.push((slot.index, texture.level_zero_samplers));
                 }
             }
             (Stage::Kernel, SlotClass::Sampler, SlotInterface::Sampler(_)) => {}
@@ -2121,7 +2112,6 @@ pub(crate) fn interface(
         buffers,
         views,
         textures,
-        level_zero,
         usages,
         storage_reads,
         open_cl_mode,

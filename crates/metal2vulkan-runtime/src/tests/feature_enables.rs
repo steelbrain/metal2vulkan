@@ -196,9 +196,9 @@ fn the_enable_set_is_what_creation_enables_on_a_device_with_everything() {
     }
     device.extensions = creation_extensions().map(CStr::to_owned).collect();
     let descriptors = &mut device.vulkan12;
-    // The sampled array with its second and level-0 elements and the uniform texel buffers, and
-    // the storage array with its level elements and the storage texel buffers.
-    let images = 4 * TEXTURES + 2 * TEXTURES + LEVEL_ELEMENTS;
+    // The sampled array with its second elements and the uniform texel buffers, and the storage
+    // array with its level elements and the storage texel buffers.
+    let images = 3 * TEXTURES + 2 * TEXTURES + LEVEL_ELEMENTS;
     // The fragment stage's attachments, or the compute stage's kernel storage buffers.
     descriptors.max_per_stage_update_after_bind_resources =
         images + (device.limits.max_color_attachments).max(KERNEL_BUFFER_BINDINGS);

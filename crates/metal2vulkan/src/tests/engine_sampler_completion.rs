@@ -146,16 +146,13 @@ fn every_entry_compiles_or_refuses_on_every_profile() {
             VkFeature::ShaderImageGatherExtended,
         ]
         .map(|f| a.requirements.features.contains(&f));
-        // The level-0 arm's sample comes first, its offset in the coordinate.
         if armed {
             assert_eq!(count(&a, OP_SWITCH), 1, "{stem}");
-            let mut want = vec![MASK_LOD];
-            want.extend([MASK_LOD | MASK_CONST_OFFSET; 16]);
-            assert_eq!(masks, want, "{stem}");
+            assert_eq!(masks, [MASK_LOD | MASK_CONST_OFFSET; 16], "{stem}");
             assert_eq!(needs, [false; 2], "{stem}");
         } else {
             assert_eq!(count(&a, OP_SWITCH), 0, "{stem}");
-            assert_eq!(masks, [MASK_LOD, MASK_LOD | MASK_OFFSET], "{stem}");
+            assert_eq!(masks, [MASK_LOD | MASK_OFFSET], "{stem}");
             assert_eq!(needs, [true; 2], "{stem}");
         }
     }
@@ -195,10 +192,9 @@ fn a_selected_sampler_in_a_fragment_hoists_its_gradients() {
     let a = ok(&bc, "fragment_mixed_samplers", &m3());
     assert_eq!(uses(&a, "sampler.sample_hoisted_grad.switch"), 1);
     assert_eq!(uses(&a, "sampler.sample.switch"), 1);
-    // Each arm's, and the runtime sampler arm's level-0 arm's.
     assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 0);
-    assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 3);
-    assert_eq!(count(&a, OP_IMAGE_GATHER), 3);
+    assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 2);
+    assert_eq!(count(&a, OP_IMAGE_GATHER), 2);
     assert_eq!((count(&a, OP_DPDX), count(&a, OP_DPDY)), (1, 1));
     assert!(a.precision.contains(&PrecisionNote::GradFromBias));
 }
@@ -259,13 +255,12 @@ fn a_dynamic_sample_offset_is_an_offset_operand_of_its_low_four_bits() {
     };
     let a = ok(&bc, "sample_dynamic_offset", &m3());
     assert_eq!(uses(&a, "sampler.sample"), 1);
-    // The level-0 arm's sample, its offset in the coordinate, then the device path's.
     assert_eq!(
         operand_masks(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD, 5),
-        [MASK_LOD, MASK_LOD | MASK_OFFSET]
+        [MASK_LOD | MASK_OFFSET]
     );
     assert_eq!(glsl(&a, GLSL_SCLAMP), 0);
-    assert_eq!(count(&a, OP_BIT_FIELD_S_EXTRACT), 2);
+    assert_eq!(count(&a, OP_BIT_FIELD_S_EXTRACT), 1);
     for f in [
         VkFeature::Maintenance8,
         VkFeature::ShaderImageGatherExtended,
@@ -284,13 +279,12 @@ fn bias_and_clamp_outside_a_fragment_are_explicit_levels() {
     };
     let a = ok(&bc, "sample_bias_kernel", &m3());
     assert_eq!(uses(&a, "sampler.sample_base_level"), 3);
-    // Each sample's, and its level-0 arm's.
-    assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 6);
+    assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 3);
     assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 0);
     // Two biases (one dynamic, one constant), unclamped, and two minimum-LOD clamps. Each of the
-    // three samples, and each of their level-0 arms, takes one `FClamp`: the extended-range arm's
-    // clamp of an alpha code (`lower::texture::extended_unorm`).
-    assert_eq!(glsl(&a, GLSL_FCLAMP), 6);
+    // three samples' one `FClamp` is the extended-range arm's clamp of an alpha code
+    // (`lower::texture::extended_unorm`).
+    assert_eq!(glsl(&a, GLSL_FCLAMP), 3);
     assert_eq!(glsl(&a, GLSL_FMAX), 2);
     let v = ok(&bc, "vertex_bias", &m3());
     assert_eq!(uses(&v, "sampler.sample_base_level"), 1);
@@ -317,8 +311,7 @@ fn the_mip_fixture_reaches_the_base_level_and_implicit_strategies() {
     let names = |a: &FunctionArtifact| a.strategies.entries.keys().cloned().collect::<Vec<_>>();
     let k = ok(&bc, "mip_bias_kernel", &p);
     assert_eq!(uses(&k, "sampler.sample_base_level"), 1, "{:?}", names(&k));
-    // The sample's, and its level-0 arm's.
-    assert_eq!(count(&k, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 2);
+    assert_eq!(count(&k, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 1);
     assert_eq!(count(&k, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 0);
     let f = ok(&bc, "mip_implicit_fragment", &p);
     assert_eq!(uses(&f, "sampler.sample_implicit"), 1, "{:?}", names(&f));

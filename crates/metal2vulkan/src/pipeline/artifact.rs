@@ -419,30 +419,21 @@ pub enum PrecisionNote {
     /// query, and every linear sample, gather and comparison through a runtime
     /// sampler slot (whose state the function does not know), held where the bound sampler states
     /// pixel coordinates and, for a sample or comparison, that it is not a nearest one of one
-    /// isotropic level (`SamplerWord::nearest_pixel`), and for a sample or gather of a float 1D
-    /// or 2D texture that is no array, that its word does not read unnormalized
-    /// ([`SamplerWord::reads_unnormalized`](crate::metal::sampler::SamplerWord::reads_unnormalized))
-    /// or that a draw reads the texture as its pass's attachment. Not
-    /// recorded where Metal's texel or footprint
-    /// follows from `x` itself: a sample or gather of a float 1D or 2D texture that is no array
-    /// through a runtime sampler slot whose bound state's word reads unnormalized hands `x` (moved
-    /// by its offset) to the device's unnormalized sampler, through the state's unnormalized twin
-    /// at the texture's level-0 element
-    /// ([`LEVEL_ZERO_ELEMENT`](crate::pipeline::LEVEL_ZERO_ELEMENT),
-    /// [`UNNORMALIZED_TWIN_ELEMENT`](crate::pipeline::UNNORMALIZED_TWIN_ELEMENT)), the operation
-    /// recording the note for the states whose word does not; a
-    /// nearest sample elsewhere hands the device its texel's centre `floor(x) + 0.5` over the size,
-    /// where the device reads exactly that texel (through a runtime slot where its word states
-    /// such a sampler); and a nearest constexpr sampler clamped to the edge
-    /// fetches its texel (`sampler.pixel_fetch`). Measured: the device answers as its normalized
-    /// sampler at a coordinate within one `f32` ulp of the quotient `x / N` on MoltenVK, and at the
-    /// quotient itself on lavapipe (800 coordinates at and around each texel edge of a 5x3
-    /// texture, every filter and address mode); on MoltenVK a linear sample through a runtime or
-    /// argument buffer's sampler or of an array reads another weight step than Metal's at under 1%
-    /// of the coordinates at and around each texel edge of textures 258, 21 and 37 texels wide
+    /// isotropic level (`SamplerWord::nearest_pixel`). Not recorded where Metal's texel or
+    /// footprint follows from `x` itself: a nearest sample hands the device its texel's centre
+    /// `floor(x) + 0.5` over the size, where the device reads exactly that texel (through a
+    /// runtime slot where its word states such a sampler); and a nearest constexpr sampler clamped
+    /// to the edge fetches its texel (`sampler.pixel_fetch`). Measured: the device answers as its
+    /// normalized sampler at a coordinate within one `f32` ulp of the quotient `x / N` on MoltenVK,
+    /// and at the quotient itself on lavapipe (800 coordinates at and around each texel edge of a
+    /// 5x3 texture, every filter and address mode); on MoltenVK a linear sample through a runtime
+    /// or argument buffer's sampler or of an array reads another weight step than Metal's at under
+    /// 1% of the coordinates at and around each texel edge of textures 258, 21 and 37 texels wide
     /// (where `x - 0.5` lies at a half step of Metal's `1/256` grid); a linear downscale by 8 of
-    /// textures 1000 to 1920 texels wide is within 1/255 of Metal's on MoltenVK and 2/255 on
-    /// lavapipe (a weight one 1/256 step off on each axis); other devices unmeasured. A cube's
+    /// textures 1000 to 1920 texels wide through a runtime sampler slot is within 0.88/255 of
+    /// Metal's on KosmicKrisp (Apple M3 Max) and RADV (RX 7900 XTX, Radeon 780M, RX 550),
+    /// 0.95/255 on ANV (Iris Xe), 1.19/255 on NVIDIA (RTX 3090) and 1.375/255 on lavapipe (a
+    /// weight one 1/256 step off on each axis); other devices unmeasured. A cube's
     /// pixel sampler is a normalized one. An argument buffer's sampler records
     /// [`PrecisionNote::ArgumentPixelSamplerScaling`] instead.
     ///
@@ -1140,18 +1131,6 @@ pub enum PrecisionNote {
     /// texel boundary may read the neighbouring texel, whose difference it then answers: 0.1% of
     /// the probe's coordinates on NVIDIA and ANV, 0.02% on RADV, none on lavapipe. Level selection,
     /// anisotropy, cube maps, 3D textures, gathers, comparisons and offsets are not measured.
-    ///
-    /// A linear sample through the device's unnormalized sampler (a pixel sampler's sample of a 1D
-    /// or 2D texture at its coordinate as given, where [`PrecisionNote::PixelSamplerScaling`] is
-    /// not recorded) takes the device's sub-texel step of that coordinate. Measured against an
-    /// Apple M3 Max on seven linear downscales by 8 of `RGBA8Unorm` textures 1000 to 1920 texels
-    /// wide: RADV (Mesa 26.2.6; RX 7900 XTX, Radeon 780M, RX 550) rounds a position at a half step
-    /// of the `1/256` grid to the even step, where Metal rounds it up (172,665 such coordinates:
-    /// every even one, none odd), a largest difference of 1.906 codes where both axes do so, and
-    /// takes another step than Metal's at 1.5% of 172,665 coordinates `2^-21` apart, 0.945 codes.
-    /// NVIDIA's 620.70.06 (RTX 3090) and ANV (Mesa 26.2.6, Iris Xe of RPL-P) answer there as their
-    /// normalized sampler at the coordinate on Metal's step, and KosmicKrisp (Apple M3 Max) as
-    /// Metal; lavapipe (Mesa 26.2.4) takes its own step, within 1.375 codes in the compared windows.
     ///
     /// A linear sample of a two-plane YCbCr texture is the device's filter of its converted
     /// texels: the texels hold Metal's reads exactly, but Metal sums their steps on the format's

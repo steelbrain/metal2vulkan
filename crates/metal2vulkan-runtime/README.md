@@ -1767,11 +1767,10 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 
 Shaders reach textures and samplers by index (`docs/RESOURCE-ID.md`). Every pipeline takes set 1,
 one descriptor set the device makes at creation, of seven arrays whose element `i` is the object
-whose `gpuResourceID` holds index `i`: 65,536 sampled textures and then 65,536 second elements and
-65,536 level-0 elements (binding 0), 65,536 storage textures and then 65,536 level elements (binding
-1), 8,000 samplers of each use, plain, depth comparison and integer texture (bindings 2, 3 and 4),
-the plain array's followed by their 8,000 unnormalized twins, and 65,536 uniform and 65,536 storage
-texel buffers, the texture buffers (bindings 5 and 6). A texture's index is the same element of both
+whose `gpuResourceID` holds index `i`: 65,536 sampled textures and then 65,536 second elements
+(binding 0), 65,536 storage textures and then 65,536 level elements (binding 1), 8,000 samplers of
+each use, plain, depth comparison and integer texture (bindings 2, 3 and 4), and 65,536 uniform and
+65,536 storage texel buffers, the texture buffers (bindings 5 and 6). A texture's index is the same element of both
 texture arrays: one with a storage view takes both, any other the sampled one alone, and its storage
 element stays null. A texture buffer's index is the same element of both texel-buffer arrays: the
 uniform one where shaders read it, the storage one where they write it, the other null; its texture
@@ -1805,22 +1804,6 @@ once, as it is made, with no lock, and never rewritten for layouts.
   does not run. No grant and no resource ID reaches the level elements.
   `Metrics::level_field_commands` counts the dispatches and draws that push a texture's level
   count, these and those of a function that asks `get_num_mip_levels` of a storage texture.
-- Binding 0's elements 131,072 to 196,607 are level-0 elements, and binding 2's elements 8,000 to
-  15,999 unnormalized twins. A sample or gather through a sampler slot whose state reads pixel
-  coordinates (`SamplerWord::reads_unnormalized`: linear filters for min and mag, no mip
-  filter, no anisotropy, and s and t clamped to the edge, to zero or to the border)
-  of a 1D or 2D texture slot, with no compare (`TextureSlot::level_zero_samplers`), samples at
-  the coordinate Metal gives, at level 0, through the state's twin at element `s + 8,000`, the
-  same sampler with Vulkan's unnormalized coordinates, and the texture's level-0 element at
-  `i + 131,072`. A state whose word reads so writes its twin as it is made, and a twin of each of
-  its LOD clamp variants; every other twin is the default sampler. The first dispatch or draw
-  that binds a texture to such a slot while such a state is bound beside it writes the texture's
-  level-0 element: a texture of one level its own sampled view, one of more its view of its first
-  level alone, which it owns (`Gauges::level_zero_views`, one per texture, however many states
-  sample it), made then and not at the texture's making. A later bind makes nothing. The view goes
-  with the texture, once its work has retired, and its element is null again; a texture that is
-  not one layer of a 1D or 2D texture writes none, and samples zeros there. No grant and no
-  resource ID reaches either range.
 - A shader masks the index of a texture ID it reads from an argument buffer to its low 16 bits,
   so a bad ID there reads the element at `index & 0xFFFF`, never one outside the arrays. A slot's
   index is the runtime's own push, unmasked, and no argument buffer's ID reaches the feedback
@@ -6823,10 +6806,9 @@ pipeline states). So `Device::extensions` names the extension only with its feat
 ### Limits
 
 The descriptor limits are what the runtime's fixed arrays need: 65,536 sampled textures with their
-65,536 second elements and 65,536 level-0 elements, 65,536 storage textures and 65,536 level
-elements, 65,536 read and 65,536 written texture buffers, and three arrays of 8,000 samplers, one
-per use (plain, depth comparison, integer texture): 4,000 indices and 4,000 variant elements each,
-the plain array's followed by their 8,000 unnormalized twins (Set 1 and index grants). A read
+65,536 second elements, 65,536 storage textures and 65,536 level elements, 65,536 read and 65,536
+written texture buffers, and three arrays of 8,000 samplers, one per use (plain, depth comparison,
+integer texture): 4,000 indices and 4,000 variant elements each (Set 1 and index grants). A read
 texture buffer (a uniform texel buffer) counts against the sampled-image limits and a written one (a
 storage texel buffer) against the storage-image limits. Vulkan requires at least 500,000 of each
 texture and sampler limit and of the two resource totals on a device that supports
@@ -6847,15 +6829,15 @@ indirect command reaches fewer vertex slots (Known gaps of indirect command buff
 
 | Limit | Minimum | Used for |
 |---|---|---|
-| `maxPerStageDescriptorUpdateAfterBindSampledImages` | `262144` | the sampled-texture array with its second and level-0 elements, and the read texture-buffer array |
-| `maxDescriptorSetUpdateAfterBindSampledImages` | `262144` | the sampled-texture array with its second and level-0 elements, and the read texture-buffer array |
+| `maxPerStageDescriptorUpdateAfterBindSampledImages` | `196608` | the sampled-texture array with its second elements, and the read texture-buffer array |
+| `maxDescriptorSetUpdateAfterBindSampledImages` | `196608` | the sampled-texture array with its second elements, and the read texture-buffer array |
 | `maxPerStageDescriptorUpdateAfterBindStorageImages` | `196608` | the storage-texture array with its level elements, and the written texture-buffer array |
 | `maxDescriptorSetUpdateAfterBindStorageImages` | `196608` | the storage-texture array with its level elements, and the written texture-buffer array |
-| `maxPerStageDescriptorUpdateAfterBindSamplers` | `32000` | the three sampler arrays and the plain array's twins; the lab's least is 500,000 |
-| `maxDescriptorSetUpdateAfterBindSamplers` | `32000` | the three sampler arrays and the plain array's twins; the lab's least is 500,000 |
+| `maxPerStageDescriptorUpdateAfterBindSamplers` | `24000` | the three sampler arrays; the lab's least is 500,000 |
+| `maxDescriptorSetUpdateAfterBindSamplers` | `24000` | the three sampler arrays; the lab's least is 500,000 |
 | `maxSamplerAllocationCount` | `4000` | Vulkan's minimum: live samplers |
-| `maxPerStageUpdateAfterBindResources` | `458752` | the four texture and texture-buffer arrays, the second, level-0 and level elements among them, in one stage; a fragment stage needs its `maxColorAttachments` more |
-| `maxUpdateAfterBindDescriptorsInAllPools` | `490752` | all seven arrays; the lab's least is 1,048,576 |
+| `maxPerStageUpdateAfterBindResources` | `393216` | the four texture and texture-buffer arrays, the second and level elements among them, in one stage; a fragment stage needs its `maxColorAttachments` more |
+| `maxUpdateAfterBindDescriptorsInAllPools` | `417216` | all seven arrays; the lab's least is 1,048,576 |
 | `maxComputeWorkGroupInvocations` | `1024` | Metal's most threads per threadgroup |
 | `maxComputeWorkGroupSize[0]` | `1024` | a threadgroup's width |
 | `maxComputeWorkGroupSize[1]` | `1024` | a threadgroup's height |

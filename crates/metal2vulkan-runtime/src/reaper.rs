@@ -91,9 +91,6 @@ pub(crate) enum Free {
     LevelElements(u32),
     /// A dropped texture's single-level storage views, which its run of level elements held.
     LevelViews(Vec<vk::ImageView>),
-    /// A dropped texture's view of its first level alone, which its level-0 element held; the
-    /// level-0 views gauge falls with it.
-    LevelZeroView(vk::ImageView),
     /// A dropped texture's resolve image (`crate::texture`'s `Resolved`), its attachment view
     /// and its memory of `bytes`, freed as a texture's are; the resolve images gauges fall with
     /// it.
@@ -115,9 +112,9 @@ pub(crate) enum Free {
     AttachmentViews(Vec<vk::ImageView>),
     /// A device sampler no sampler state holds; the device samplers gauge falls with it.
     Sampler(vk::Sampler),
-    /// A released texture's index and owner word, its second element and its level-0 element
-    /// too where they say so (`Arrays::vacate_texture`).
-    TextureIndex((u32, Owner), (bool, bool)),
+    /// A released texture's index and owner word, its second element too where it says so
+    /// (`Arrays::vacate_texture`).
+    TextureIndex((u32, Owner), bool),
     /// A released texture buffer's index and owner word (`Arrays::vacate_texels`).
     TexelIndex((u32, Owner)),
     /// A dropped texture buffer's buffer view; the textures gauge falls with it.
@@ -304,12 +301,6 @@ pub(crate) fn free(core: &Core, object: Free) {
                 }
             }
         }
-        Free::LevelZeroView(view) => {
-            // SAFETY: no pending work reads it: every command buffer that bound the texture held
-            // it until it retired, and its level-0 element is null or another texture's.
-            unsafe { device.destroy_image_view(view, None) };
-            core.counters.fall(Gauge::LevelZeroViews);
-        }
         Free::Resolved {
             view,
             image,
@@ -361,8 +352,8 @@ pub(crate) fn free(core: &Core, object: Free) {
         }
         // SAFETY: no pending work reads the elements: the work committed before the release
         // retired (`crate::memory::Wait`), and each command buffer that used the object held it.
-        Free::TextureIndex(at, elements) => unsafe {
-            (core.arrays).vacate_texture(device, &core.counters, at, elements)
+        Free::TextureIndex(at, second) => unsafe {
+            (core.arrays).vacate_texture(device, &core.counters, at, second)
         },
         // SAFETY: as above.
         Free::TexelIndex(at) => unsafe { (core.arrays).vacate_texels(device, &core.counters, at) },

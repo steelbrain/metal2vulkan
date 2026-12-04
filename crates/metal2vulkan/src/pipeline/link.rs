@@ -861,24 +861,6 @@ fn layout(
 pub(crate) const IDENTITY_TEXTURES: u32 = 65_536;
 const _: () = assert!(IDENTITY_TEXTURES.is_power_of_two());
 
-/// The identity domains' sampled-image array's (binding 0) level-0 element of texture index 0:
-/// index `i`'s is this plus `i` (`docs/RESOURCE-ID.md`). It holds a view of the texture's first
-/// level alone, one level and one layer, which a sample or gather through a runtime sampler slot
-/// whose word reads unnormalized (`SamplerWord::reads_unnormalized`) reads with the sampler's
-/// unnormalized twin ([`UNNORMALIZED_TWIN_ELEMENT`]): the elements past the textures' own and
-/// their second elements, which no resource ID reaches. A function names the texture slots it
-/// samples so ([`TextureSlot::level_zero_samplers`](crate::pipeline::TextureSlot)).
-pub const LEVEL_ZERO_ELEMENT: u32 = 2 * IDENTITY_TEXTURES;
-
-/// The offset in the identity domains' plain sampler array (binding 2) of each element's
-/// unnormalized twin: element `i`'s, of a sampler whose word reads unnormalized
-/// (`SamplerWord::reads_unnormalized`), is this plus `i`, the device sampler of its descriptor
-/// with `unnormalizedCoordinates`, which samples the texture's level-0 element
-/// ([`LEVEL_ZERO_ELEMENT`]) at the pixel coordinate itself. Past the 4,000 indices a resource ID
-/// reaches and the 4,000 a consumer may place a sampler state's LOD-clamp variants at
-/// (`docs/RESOURCE-ID.md`).
-pub const UNNORMALIZED_TWIN_ELEMENT: u32 = 8_000;
-
 /// Each sampler array of the identity domains' set 1: bindings 2, 3 and 4, one element per index a
 /// sampler's resource ID may hold (`docs/RESOURCE-ID.md`). An argument buffer's sampler index not
 /// below it reads element 0 (`lower::access::handle`).

@@ -1887,20 +1887,14 @@ category, and says what makes an operation carry the note and what may differ. E
   neighbouring pair, block or step, where Metal's sampler reads the coordinate as given. Recorded
   for a linear sample, a gather and a level query through a constexpr pixel sampler, whose device
   sampler the consumer makes normalized, and through a runtime sampler slot (where the bound state
-  reads pixel coordinates, for a sample or comparison where it is not a nearest one of one isotropic
-  level, and for a sample or gather of a float 1D or 2D texture that is no array where the state's
-  word does not read unnormalized, `SamplerWord::reads_unnormalized`, or a draw reads the texture as
-  its pass's attachment). Measured: the device's normalized sampler's answer within one `f32` ulp of
-  the quotient on MoltenVK and at the quotient on lavapipe; a linear downscale by 8 within 1/255 of
-  Metal's on MoltenVK and 2/255 on lavapipe. Nothing is recorded where Metal's texel or footprint
-  follows from the coordinate itself: a sample or gather of a float 1D or 2D texture that is no
-  array through a runtime sampler slot whose bound state's word reads unnormalized (one nearest or
-  linear filter, no mip filter, isotropic, clamping to the edge, zero or the border on `s` and `t`)
-  hands the coordinate, moved by its offset, to the device's unnormalized sampler, through the
-  state's unnormalized twin at the texture's level-0 element (docs/RESOURCE-ID.md), where the note
-  stays recorded for the states whose word does not; a nearest sample elsewhere hands the device its
-  texel's centre, where the device reads exactly Metal's texel; and a nearest constexpr sampler
-  clamped to the edge fetches its texel.
+  reads pixel coordinates, and for a sample or comparison where it is not a nearest one of one
+  isotropic level). Measured: the device's normalized sampler's answer within one `f32` ulp of the
+  quotient on MoltenVK and at the quotient on lavapipe; a linear downscale by 8 through a runtime
+  sampler slot within 0.88/255 of Metal's on KosmicKrisp (Apple M3 Max) and RADV (RX 7900 XTX,
+  Radeon 780M, RX 550), 0.95/255 on ANV (Iris Xe), 1.19/255 on NVIDIA (RTX 3090) and 1.375/255 on
+  lavapipe. Nothing is recorded where Metal's texel or footprint follows from the coordinate
+  itself: a nearest sample hands the device its texel's centre, where the device reads exactly
+  Metal's texel; and a nearest constexpr sampler clamped to the edge fetches its texel.
 - `metal2vulkan-degrade-device-arithmetic` (precision). `PrecisionNote::DeviceArithmetic`: Float
   division, remainder, square root, fused multiply-add, and dot products use Vulkan's precision
   bounds (e.g. 2.5 ULP division, a possibly unfused `Fma`) rather than correct rounding. A
@@ -2404,12 +2398,7 @@ category, and says what makes an operation carry the note and what may differ. E
   addressing, and a negative pixel one as texel -1). That includes a linear sample of a two-plane
   YCbCr texture, whose texels hold Metal's reads exactly: the device's filter of them lands within
   1.183 codes (1/255) of Metal's sum on the format's grid, so a draw binding such a texture makes no
-  pipeline of its own. A linear sample through the device's unnormalized sampler (a pixel
-  sampler's sample at its coordinate as given, where `pixel-sampler-scaling` is not recorded)
-  takes the device's sub-texel step: RADV (Mesa 26.2.6; RX 7900 XTX, Radeon 780M, RX 550) rounds a
-  position at a half step of the `1/256` grid to the even step, where Metal rounds it up, within
-  1.906 codes of Metal's answer on seven linear downscales by 8; NVIDIA (RTX 3090) and ANV (Iris
-  Xe) take Metal's step there.
+  pipeline of its own.
 - `metal2vulkan-degrade-native-transcendentals` (precision). `PrecisionNote::NativeTranscendentals`:
   Native device maths: the module computes a `float` or `half` math-library function by the device's
   own `GLSL.std.450` instruction (`exp`, `log`, `pow`, `sinh`, `cosh` and `tanh` among them; a

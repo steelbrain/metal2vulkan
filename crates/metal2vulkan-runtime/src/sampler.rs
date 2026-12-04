@@ -3,11 +3,7 @@
 //!
 //! A sampler state takes the device sampler of each use it can be used in: the plain one always,
 //! the comparison one where its descriptor sets a compare function, and the integer-texture one,
-//! nearest with the integer border colour; and where its word reads unnormalized
-//! (`SamplerWord::reads_unnormalized`), its unnormalized twin, the plain one with
-//! `unnormalizedCoordinates`, in the plain array past its variants (`crate::arrays`), through
-//! which a sample or gather through a runtime sampler slot reads the texture's level-0 element at
-//! its coordinate itself. A variant takes its state's. Equal create infos share one `VkSampler` across uses
+//! nearest with the integer border colour. Equal create infos share one `VkSampler` across uses
 //! and states, and a border colour no address mode reads is not part of a create info, so a
 //! state's integer-texture use takes its plain sampler wherever the two read alike. The device's
 //! `maxSamplerAllocationCount` bounds the samplers, the arrays' two defaults among them; past it a
@@ -26,7 +22,7 @@
 //! where work holds every one, the new one is held by its command buffer alone. A NaN bound,
 //! which Metal documents no answer for, binds the state as it is.
 
-use crate::arrays::{Owner, ResourceId, SAMPLER_USES, TWIN};
+use crate::arrays::{Owner, ResourceId};
 use crate::counters::Gauge;
 use crate::device::{lock, Core, Device};
 use crate::error::{Error, Limit};
@@ -175,9 +171,8 @@ pub(crate) struct SamplerInner {
     index: u32,
     word: u32,
     /// The create info of each array's element at the index, plain, comparison and integer
-    /// texture, and of its unnormalized twin ([`TWIN`]); `None` where the array keeps its
-    /// default.
-    uses: [Option<SamplerDesc>; SAMPLER_USES],
+    /// texture; `None` where the array keeps its default.
+    uses: [Option<SamplerDesc>; 3],
     kind: Kind,
 }
 
@@ -202,13 +197,6 @@ impl SamplerInner {
             index: self.index,
             word: self.word,
         }
-    }
-
-    /// Whether its word reads unnormalized (`SamplerWord::reads_unnormalized`): it holds its
-    /// unnormalized twin, and a sample or gather through a slot that binds it reads the texture's
-    /// level-0 element.
-    pub(crate) fn reads_unnormalized(&self) -> bool {
-        self.uses[TWIN].is_some()
     }
 }
 
@@ -263,34 +251,25 @@ impl SamplerInner {
 }
 
 /// The translator's create info of each use a state of `descriptor` can be used in, plain,
-/// comparison and integer texture (`metal::sampler::vk_sampler`), and of its unnormalized twin
-/// ([`TWIN`]): the comparison one where its compare function is not `Never`, the twin where its
-/// word reads unnormalized (`SamplerWord::reads_unnormalized`), `None` otherwise.
+/// comparison and integer texture (`metal::sampler::vk_sampler`): the comparison one where its
+/// compare function is not `Never`, `None` otherwise.
 ///
 /// Err: [`Error::Translation`] where the translator makes no device sampler of the descriptor.
-fn uses_of(
-    core: &Core,
-    descriptor: &SamplerDescriptor,
-) -> Result<[Option<SamplerDesc>; SAMPLER_USES], Error> {
+fn uses_of(core: &Core, descriptor: &SamplerDescriptor) -> Result<[Option<SamplerDesc>; 3], Error> {
     let profile = core.translator.profile();
-    let desc = |use_: SamplerUse| {
-        vk_sampler(descriptor, use_, profile)
+    let desc = |compare, integer| {
+        vk_sampler(descriptor, SamplerUse::new(compare, integer), profile)
             .map(canonical)
             .map_err(Error::translation)
     };
     let compare = descriptor.compare_function != CompareFunction::Never;
-    let unnormalized = SamplerWord::of(descriptor).reads_unnormalized();
     Ok([
-        Some(desc(SamplerUse::new(false, false))?),
+        Some(desc(false, false)?),
         match compare {
-            true => Some(desc(SamplerUse::new(true, false))?),
+            true => Some(desc(true, false)?),
             false => None,
         },
-        Some(desc(SamplerUse::new(false, true))?),
-        match unnormalized {
-            true => Some(desc(SamplerUse::new(false, false).with_unnormalized(true))?),
-            false => None,
-        },
+        Some(desc(false, true)?),
     ])
 }
 
@@ -301,10 +280,10 @@ fn uses_of(
 /// held then.
 fn take_samplers(
     core: &Core,
-    uses: &[Option<SamplerDesc>; SAMPLER_USES],
-) -> Result<[Option<vk::Sampler>; SAMPLER_USES], Error> {
-    let mut taken = Vec::with_capacity(SAMPLER_USES);
-    let mut samplers = [None; SAMPLER_USES];
+    uses: &[Option<SamplerDesc>; 3],
+) -> Result<[Option<vk::Sampler>; 3], Error> {
+    let mut taken = Vec::with_capacity(3);
+    let mut samplers = [None; 3];
     for (slot, use_) in uses.iter().enumerate() {
         let Some(use_) = use_ else { continue };
         let sampler = lock(&core.samplers).take(use_, || make(core, use_));
@@ -322,12 +301,10 @@ fn take_samplers(
     Ok(samplers)
 }
 
-/// Each sampler array's element at an index, plain, comparison and integer texture, and its
-/// unnormalized twin ([`TWIN`]), from `samplers`.
-fn every(
-    samplers: [Option<vk::Sampler>; SAMPLER_USES],
-) -> [(usize, Option<vk::Sampler>); SAMPLER_USES] {
-    std::array::from_fn(|array| (array, samplers[array]))
+/// Each sampler array's element at an index, plain, comparison and integer texture, from
+/// `samplers`.
+fn every(samplers: [Option<vk::Sampler>; 3]) -> [(usize, Option<vk::Sampler>); 3] {
+    [0, 1, 2].map(|array| (array, samplers[array]))
 }
 
 /// A constexpr sampler at an index of the sampler arrays, by its index and state words: the
@@ -475,10 +452,7 @@ impl Device {
     /// of each use the state can be used in (`metal::sampler::vk_sampler`), taken from the
     /// device's samplers, which share one `VkSampler` per create info, and written into the three
     /// sampler arrays at `index` before the call returns. The comparison array takes the state's
-    /// sampler where its compare function is not `Never`, and keeps its default otherwise. Where
-    /// its word reads unnormalized (`SamplerWord::reads_unnormalized`), the plain array takes its
-    /// unnormalized twin past its variants (the module docs); elsewhere that element keeps its
-    /// default. An
+    /// sampler where its compare function is not `Never`, and keeps its default otherwise. An
     /// index another state or a constexpr sampler holds, live or released and held by a command
     /// buffer not yet retired, is taken at once, as a texture's is
     /// ([`Device::new_texture`](crate::Device::new_texture)): the earlier one's going leaves it.

@@ -32,27 +32,13 @@
 //! face: the translator samples the cube view there at the texel's centre and the read's level
 //! (docs/RESOURCE-ID.md). The device writes every element once at creation ([`Arrays::new`]).
 //!
-//! The sampled-texture array holds 196,608 elements. Element `i + 65,536` is texture `i`'s second
+//! The sampled-texture array holds 131,072 elements. Element `i + 65,536` is texture `i`'s second
 //! element, which a draw pushes in place of the texture's own while it reads an attachment of its
 //! pass through the texture (`crate::render_encoder`). Through the attachment feedback loop it is
 //! the texture's sampled view in the feedback layout, written with element `i` for a texture whose
 //! image a pass may move there; on a device without the loop it is the texture's view of its
 //! image's shadow, written at the first draw that reads through it where the texture still owns
 //! the index (`crate::shadow`). It is a null descriptor otherwise. No index of a grant reaches it.
-//!
-//! Element `i + 131,072` of the sampled-texture array (the translator's
-//! `pipeline::LEVEL_ZERO_ELEMENT` past `i`) is texture `i`'s level-0 element, and element
-//! `i + 8,000` of the plain sampler array (`pipeline::UNNORMALIZED_TWIN_ELEMENT` past `i`) the
-//! unnormalized twin of the sampler at `i`, a variant's included: a sample or gather through a
-//! runtime sampler slot whose word reads unnormalized (`SamplerWord::reads_unnormalized`) reads
-//! the texture's level-0 element through the twin at its coordinate itself. A sampler state
-//! writes its twin with its other elements where its word reads unnormalized
-//! (`crate::sampler`), and the arrays' default elsewhere. A texture writes its level-0 element at
-//! the first dispatch or draw that binds such a state at a sampler slot the function samples the
-//! texture's slot through so (`TextureSlot::level_zero_samplers`): its sampled view where that
-//! has one level and one layer, else a view of its first level alone, which it makes then
-//! ([`Arrays::place_level_zero`]); the element is null again with its index. No index of a grant
-//! reaches either.
 //!
 //! Past its 65,536 textures the storage-texture array holds 65,536 level elements in runs of 16
 //! (`floor::LEVEL_ELEMENTS`, `floor::LEVEL_RUN`): a texture of more than one level bound to a slot
@@ -70,13 +56,12 @@ use crate::counters::{Counters, Gauge, Metric, Part};
 use crate::device::lock;
 use crate::error::{Error, Limit, Refusal};
 use crate::floor::{
-    BelowFloor, Missing, LEVEL_ELEMENTS, LEVEL_RUN, SAMPLERS, SAMPLER_ARRAYS, SAMPLER_DESCRIPTORS,
-    SAMPLER_ELEMENTS, SAMPLER_VARIANTS, TEXTURES,
+    BelowFloor, Missing, LEVEL_ELEMENTS, LEVEL_RUN, SAMPLERS, SAMPLER_ARRAYS, SAMPLER_ELEMENTS,
+    SAMPLER_VARIANTS, TEXTURES,
 };
 use crate::Device;
 use ash::vk;
 use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
-use metal2vulkan::pipeline::{LEVEL_ZERO_ELEMENT, UNNORMALIZED_TWIN_ELEMENT};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Mutex;
@@ -93,30 +78,12 @@ pub(crate) const UNIFORM_TEXELS_BINDING: u32 = 5;
 /// The binding of the storage texel-buffer array: the texture buffers shaders write.
 pub(crate) const STORAGE_TEXELS_BINDING: u32 = 6;
 
-// The translator's level-0 elements lie past the textures' own and their second elements, and its
-// unnormalized twins past the sampler arrays' indices and variants.
-const _: () = assert!(LEVEL_ZERO_ELEMENT == 2 * TEXTURES);
-const _: () = assert!(UNNORMALIZED_TWIN_ELEMENT == SAMPLER_ELEMENTS);
+/// The elements of the sampled-texture array: the textures' and their second elements'.
+pub(crate) const SAMPLED_ELEMENTS: u32 = 2 * TEXTURES;
 
-/// The elements of the sampled-texture array: the textures', their second elements' and their
-/// level-0 elements'.
-pub(crate) const SAMPLED_ELEMENTS: u32 = LEVEL_ZERO_ELEMENT + TEXTURES;
-
-/// The elements of the plain sampler array: [`SAMPLER_ELEMENTS`], then each one's unnormalized
-/// twin.
-pub(crate) const PLAIN_SAMPLER_ELEMENTS: u32 = UNNORMALIZED_TWIN_ELEMENT + SAMPLER_ELEMENTS;
-
-/// The elements of an index of the sampler arrays an element list names (`write_samplers`): the
-/// plain, comparison and integer-texture arrays' at the index, and [`TWIN`].
-pub(crate) const SAMPLER_USES: usize = SAMPLER_ARRAYS as usize + 1;
-
-/// An element list's entry for the plain sampler array's element
-/// [`UNNORMALIZED_TWIN_ELEMENT`] past the index: the unnormalized twin.
-pub(crate) const TWIN: usize = SAMPLER_ARRAYS as usize;
-
-/// The element list of an index's every element at its array's default ([`SAMPLER_USES`]).
-const DEFAULTS: [(usize, Option<vk::Sampler>); SAMPLER_USES] =
-    [(0, None), (1, None), (2, None), (TWIN, None)];
+/// The element list of an index's every element at its array's default.
+const DEFAULTS: [(usize, Option<vk::Sampler>); SAMPLER_ARRAYS as usize] =
+    [(0, None), (1, None), (2, None)];
 
 /// Set 1's bindings, each its binding, descriptor type and count: the arrays a kernel's layout
 /// names under the identity domains, which every pipeline's layout takes from this set. Shaders
@@ -364,10 +331,9 @@ pub(crate) struct Arrays {
     pub(crate) compare: vk::Sampler,
     pub(crate) grants: Mutex<Grants>,
     /// The sampler each sampler array's element at each index holds, plain, comparison and
-    /// integer texture, and its unnormalized twin ([`TWIN`]), as last written: a default, or a
-    /// sampler the index's owner holds, so a handle here is never one destroyed. Written under
-    /// the grants' lock.
-    samplers: Mutex<Box<[[vk::Sampler; SAMPLER_USES]]>>,
+    /// integer texture, as last written: a default, or a sampler the index's owner holds, so a
+    /// handle here is never one destroyed. Written under the grants' lock.
+    samplers: Mutex<Box<[[vk::Sampler; SAMPLER_ARRAYS as usize]]>>,
 }
 
 impl Arrays {
@@ -415,10 +381,9 @@ impl Arrays {
     /// `looped` the second element (`index` plus [`TEXTURES`]) with that view, the texture's
     /// sampled view, in the attachment feedback layout: a colour render target shaders do not
     /// read has it there alone. A texture without a storage view, or without a second element
-    /// written here, leaves that element null, as every element starts, and so does every
-    /// texture its level-0 element, which a later bind writes ([`Arrays::place_level_zero`]),
-    /// unless it displaced a texture, which may have had one: then it writes that element null,
-    /// so nothing stale answers there. A null second element is written shader-read-only on every device, as
+    /// written here, leaves that element null, as every element starts, unless it displaced a
+    /// texture, which may have had one: then it writes that element null, so nothing stale
+    /// answers there. A null second element is written shader-read-only on every device, as
     /// [`Arrays::vacate_texture`] writes it: it holds no image, so its layout need only be one
     /// every device takes for a sampled image, which the feedback layout is not: a device without
     /// `VK_EXT_attachment_feedback_loop_layout` refuses it
@@ -466,7 +431,6 @@ impl Arrays {
             self.write_texture(device, index, sampled, storage, second);
             if displaced {
                 self.write_texels(device, index, [vk::BufferView::null(); 2]);
-                self.write_level_zero(device, index, None);
             }
         }
         Ok(owner)
@@ -475,8 +439,8 @@ impl Arrays {
     /// Places a texture buffer at `index` ([`Grants::place`]) and writes its elements before
     /// another object can be placed there: the uniform texel-buffer array's with `views[0]` and
     /// the storage one's with `views[1]`, a null descriptor where a view is null. Where it
-    /// displaced, it writes the index's texture elements null too (the sampled, the storage, the
-    /// level-0, and the second where the set holds them), which a texture there may have held. The
+    /// displaced, it writes the index's texture elements null too (the sampled, the storage, and
+    /// the second), which a texture there may have held. The
     /// descriptor-slot gauge rises where no object held the index. Its owner word, which
     /// [`Arrays::vacate_texels`] takes.
     ///
@@ -506,7 +470,6 @@ impl Arrays {
                 let null = vk::ImageView::null();
                 let second = Some((null, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL));
                 self.write_texture(device, index, None, Some(null), second);
-                self.write_level_zero(device, index, None);
             }
         }
         Ok(owner)
@@ -597,8 +560,7 @@ impl Arrays {
 
     /// The texture of `owner` goes from `index`: where it still owns the index, the index is free
     /// and its elements are null again (the second element too, where `second` says it may hold
-    /// one, and the level-0 element, where `level_zero` says the texture wrote it), and the
-    /// descriptor-slot gauge falls. A displaced texture's going touches nothing.
+    /// one), and the descriptor-slot gauge falls. A displaced texture's going touches nothing.
     ///
     /// # Safety
     ///
@@ -609,7 +571,7 @@ impl Arrays {
         device: &ash::Device,
         counters: &Counters,
         (index, owner): (u32, Owner),
-        (second, level_zero): (bool, bool),
+        second: bool,
     ) {
         let mut grants = lock(&self.grants);
         if grants.vacate(IndexClass::Texture, index, owner) {
@@ -617,71 +579,9 @@ impl Arrays {
             let second = second.then_some((null, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL));
             // SAFETY: the caller's contract; the lock is held, so no object is placed there
             // before its elements are null.
-            unsafe {
-                self.write_texture(device, index, None, Some(null), second);
-                if level_zero {
-                    self.write_level_zero(device, index, None);
-                }
-            }
+            unsafe { self.write_texture(device, index, None, Some(null), second) };
             counters.fall(Gauge::DescriptorSlots);
         }
-    }
-
-    /// Writes the level-0 element of the texture of `owner` at `index` with `element`, a view of
-    /// its first level alone and the layout it is read in, where the texture still owns the
-    /// index: whether it wrote it. A displaced texture writes nothing: the element is its
-    /// displacer's, which wrote it null.
-    ///
-    /// # Safety
-    ///
-    /// The view is live and of the device, of one level and one layer of an image in that layout
-    /// whenever work uses it, until the texture's elements are vacated.
-    pub(crate) unsafe fn place_level_zero(
-        &self,
-        device: &ash::Device,
-        (index, owner): (u32, Owner),
-        element: (vk::ImageView, vk::ImageLayout),
-    ) -> bool {
-        let grants = lock(&self.grants);
-        let owns = grants.owns(IndexClass::Texture, index, owner);
-        if owns {
-            // SAFETY: the caller's contract; the texture owns the index, and the lock is held.
-            unsafe { self.write_level_zero(device, index, Some(element)) };
-        }
-        owns
-    }
-
-    /// Writes texture `index`'s level-0 element, the sampled-texture array's at `index` plus
-    /// [`LEVEL_ZERO_ELEMENT`], with `element`: a null descriptor, shader-read-only, where it is
-    /// `None`.
-    ///
-    /// # Safety
-    ///
-    /// As [`Arrays::write_texture`]'s, the grants' lock held for the index's owner.
-    unsafe fn write_level_zero(
-        &self,
-        device: &ash::Device,
-        index: u32,
-        element: Option<(vk::ImageView, vk::ImageLayout)>,
-    ) {
-        let (view, layout) = element.unwrap_or((
-            vk::ImageView::null(),
-            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-        ));
-        let info = [vk::DescriptorImageInfo::default()
-            .image_view(view)
-            .image_layout(layout)];
-        let write = write(
-            self.set,
-            SAMPLED_BINDING,
-            vk::DescriptorType::SAMPLED_IMAGE,
-            &info,
-        )
-        .dst_array_element(index + LEVEL_ZERO_ELEMENT);
-        // SAFETY: the caller's contract; the binding is update-after-bind and
-        // update-unused-while-pending, the element is the index's owner's alone, and a null image
-        // view is a null descriptor under `nullDescriptor`.
-        unsafe { device.update_descriptor_sets(&[write], &[]) };
     }
 
     /// Writes a texture's elements at `index`: the sampled-texture array's with `sampled` and its
@@ -845,7 +745,11 @@ impl Arrays {
         let mut all = elements.to_vec();
         if displaced {
             let listed = |array: &usize| elements.iter().any(|&(at, _)| at == *array);
-            all.extend((0..SAMPLER_USES).filter(|a| !listed(a)).map(|a| (a, None)));
+            all.extend(
+                (0..SAMPLER_ARRAYS as usize)
+                    .filter(|a| !listed(a))
+                    .map(|a| (a, None)),
+            );
         }
         // SAFETY: the caller's contract; the object owns the index, and the lock is held.
         unsafe { self.write_samplers(device, counters, index, &all) };
@@ -1018,7 +922,7 @@ impl Arrays {
         index: u32,
         elements: &[(usize, Option<vk::Sampler>)],
     ) {
-        let defaults = [self.plain, self.compare, self.plain, self.plain];
+        let defaults = [self.plain, self.compare, self.plain];
         let mut all = lock(&self.samplers);
         let held = &mut all[index as usize];
         let changed: Vec<(usize, vk::Sampler)> = (elements.iter())
@@ -1039,12 +943,13 @@ impl Arrays {
             .iter()
             .zip(&infos)
             .map(|(&(array, _), info)| {
-                let (binding, element) = match array {
-                    TWIN => (FIRST_SAMPLER_BINDING, index + UNNORMALIZED_TWIN_ELEMENT),
-                    _ => (FIRST_SAMPLER_BINDING + array as u32, index),
-                };
-                write(self.set, binding, vk::DescriptorType::SAMPLER, info)
-                    .dst_array_element(element)
+                write(
+                    self.set,
+                    FIRST_SAMPLER_BINDING + array as u32,
+                    vk::DescriptorType::SAMPLER,
+                    info,
+                )
+                .dst_array_element(index)
             })
             .collect();
         // SAFETY: the caller's contract; the bindings are update-after-bind and
@@ -1124,7 +1029,7 @@ impl Made {
             },
             vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::SAMPLER,
-                descriptor_count: SAMPLER_DESCRIPTORS,
+                descriptor_count: SAMPLER_ARRAYS * SAMPLER_ELEMENTS,
             },
             vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::UNIFORM_TEXEL_BUFFER,
@@ -1182,7 +1087,7 @@ impl Made {
             compare,
             grants: Mutex::new(Grants::new()),
             samplers: Mutex::new(
-                vec![[plain, compare, plain, plain]; SAMPLER_ELEMENTS as usize].into_boxed_slice(),
+                vec![[plain, compare, plain]; SAMPLER_ELEMENTS as usize].into_boxed_slice(),
             ),
         })
     }
@@ -1274,7 +1179,7 @@ pub(crate) unsafe fn supported(
 /// The elements of each binding of set 1's layout, by [`BINDINGS`]: theirs, the sampled-texture
 /// array's [`SAMPLED_ELEMENTS`], the storage-texture array's level elements past its textures,
 /// each sampler array's [`SAMPLER_ELEMENTS`], its variant elements past the [`SAMPLERS`] a
-/// pipeline's layout names, and the plain one's twins past those ([`PLAIN_SAMPLER_ELEMENTS`]).
+/// pipeline's layout names.
 pub(crate) fn layout_counts() -> [u32; 7] {
     let mut counts = BINDINGS.map(|(_, _, count)| count);
     counts[SAMPLED_BINDING as usize] = SAMPLED_ELEMENTS;
@@ -1282,14 +1187,13 @@ pub(crate) fn layout_counts() -> [u32; 7] {
     for array in 0..SAMPLER_ARRAYS {
         counts[(FIRST_SAMPLER_BINDING + array) as usize] = SAMPLER_ELEMENTS;
     }
-    counts[FIRST_SAMPLER_BINDING as usize] = PLAIN_SAMPLER_ELEMENTS;
     counts
 }
 
 /// Writes every element of `set` its default: a null descriptor in each texture and texel-buffer
-/// array, the sampled-texture array's second and level-0 elements and the storage-texture array's
-/// level elements among them, `plain` in the plain sampler array, its twins among them, and the
-/// integer-texture one, and `compare` in the comparison array.
+/// array, the sampled-texture array's second elements and the storage-texture array's level
+/// elements among them, `plain` in the plain and integer-texture sampler arrays and `compare` in
+/// the comparison array.
 ///
 /// # Safety
 ///
@@ -1310,13 +1214,10 @@ unsafe fn fill(
         vk::DescriptorImageInfo::default().image_layout(vk::ImageLayout::GENERAL);
         (TEXTURES + LEVEL_ELEMENTS) as usize
     ];
-    let samplers =
-        |sampler, count| vec![vk::DescriptorImageInfo::default().sampler(sampler); count];
-    let plains = samplers(plain, PLAIN_SAMPLER_ELEMENTS as usize);
-    let (integers, compares) = (
-        samplers(plain, SAMPLER_ELEMENTS as usize),
-        samplers(compare, SAMPLER_ELEMENTS as usize),
-    );
+    let samplers = |sampler| {
+        vec![vk::DescriptorImageInfo::default().sampler(sampler); SAMPLER_ELEMENTS as usize]
+    };
+    let (plains, compares) = (samplers(plain), samplers(compare));
     let texels = vec![vk::BufferView::null(); TEXTURES as usize];
     let writes = [
         write(
@@ -1347,7 +1248,7 @@ unsafe fn fill(
             set,
             FIRST_SAMPLER_BINDING + 2,
             vk::DescriptorType::SAMPLER,
-            &integers,
+            &plains,
         ),
         texel_write(
             set,

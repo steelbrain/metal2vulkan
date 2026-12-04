@@ -932,19 +932,18 @@ impl crate::ComputeCommandEncoder<Device> for rt::ComputeCommandEncoder {
 
 /// The gauges the harness reports, by name, which the matrix's `@drop` check and its reading
 /// between the 100th and 200th runs cover: the counts of the object kinds a compute workload
-/// makes or reaches (buffers, textures, their levels' elements and level-0 views, samplers,
-/// pipeline states and their compiled contents and variants, command buffers, their timestamp
-/// query pools and bound buffers' descriptor set pools, set 1's slots, memory blocks and events),
-/// and the render contents and attachment views, which none of its workloads makes. The kinds
-/// only draws, passes, surfaces, imports, exports and indirect command buffers make are the churn
-/// rows' besides these (`churn::recorded`). The byte and age gauges, which move with load, and the
+/// makes or reaches (buffers, textures and their levels' elements, samplers, pipeline states and
+/// their compiled contents and variants, command buffers, their timestamp query pools and bound
+/// buffers' descriptor set pools, set 1's slots, memory blocks and events), and the render
+/// contents and attachment views, which none of its workloads makes. The kinds only draws,
+/// passes, surfaces, imports, exports and indirect command buffers make are the churn rows'
+/// besides these (`churn::recorded`). The byte and age gauges, which move with load, and the
 /// thread ids are left out.
 fn named(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
     vec![
         ("buffers", gauges.buffers),
         ("textures", gauges.textures),
         ("level_elements", gauges.level_elements),
-        ("level_zero_views", gauges.level_zero_views),
         ("samplers", gauges.samplers),
         ("lod_clamp_variants", gauges.lod_clamp_variants),
         ("pipelines", gauges.pipelines),

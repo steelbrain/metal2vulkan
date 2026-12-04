@@ -25,15 +25,11 @@
 //!
 //! **What may differ, and what justifies it.** A nearest site hands the device's normalized
 //! sampler its texel's centre over the size, where the device reads exactly Metal's texel (a
-//! nearest `const` site clamped to the edge fetches the texel). A linear `const` or `arg` site
-//! hands it the coordinate divided by the size, which the device's sampler reads in its own
-//! arithmetic: at a sub-texel step it may read the neighbouring step, which the runtime announces
-//! on every device (`pixel-sampler-scaling`, and `argument-pixel-sampler-scaling` for `arg`). A
-//! linear `slot` site hands the coordinate itself to the bound state's unnormalized twin at the
-//! texture's level-0 element, so the device's own filter reads Metal's coordinate
-//! (`device-sampling`, a native note): its weights may still be another sub-texel step than
-//! Metal's, by the device's own precision. The `slot` site announces `pixel-sampler-scaling`
-//! under every state, as the function does not know the bound state.
+//! nearest `const` site clamped to the edge fetches the texel). A linear site hands it the
+//! coordinate divided by the size, which the device's sampler reads in its own arithmetic: at a
+//! sub-texel step it may read the neighbouring step, which the runtime announces on every device
+//! (`pixel-sampler-scaling`, and `argument-pixel-sampler-scaling` for `arg`). The `slot` site
+//! announces it under a nearest state too, as the function does not know the bound state.
 //! Each notice is declared at the notices site alone, so a texel that differs still fails the case
 //! where it differs, and is a `known-gaps-rt.tsv` row naming the note.
 //!

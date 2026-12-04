@@ -270,67 +270,6 @@ pub(crate) struct TextureInner {
     /// draw bound it to a slot written or read at a level other than the constant 0, and given
     /// back with it.
     levels: Mutex<Option<LevelRun>>,
-    /// Its level-0 element of set 1's sampled-texture array ([`TextureObject::hold_level_zero`]),
-    /// where it has a sampled element and is a 1D or 2D texture of one layer; `None` otherwise,
-    /// whose level-0 element stays null.
-    level_zero: Option<LevelZero>,
-}
-
-/// A texture's level-0 element of set 1's sampled-texture array (`crate::arrays`, the
-/// translator's `pipeline::LEVEL_ZERO_ELEMENT` past its index), which a sample or gather through
-/// a runtime sampler slot whose word reads unnormalized reads through the state's unnormalized
-/// twin: a view of one level and one layer, its first. Written at the first dispatch or draw
-/// that binds the texture to a slot a function samples so through a sampler slot that binds
-/// such a state (`TextureSlot::level_zero_samplers`), and null again with its index.
-struct LevelZero {
-    /// Its sampled element: its sampled view and the layout it is read in.
-    element: (vk::ImageView, vk::ImageLayout),
-    /// The type, mapping and range of a view of its first level alone, where its sampled view
-    /// has more than one level; `None` where the sampled view is that view.
-    first_level: Option<(
-        vk::ImageViewType,
-        vk::ComponentMapping,
-        vk::ImageSubresourceRange,
-    )>,
-    /// Whether the element is written: a later bind reads it without the lock.
-    written: AtomicBool,
-    /// The view of its first level alone, once made, which goes with the texture.
-    view: Mutex<Option<vk::ImageView>>,
-}
-
-impl LevelZero {
-    /// The level-0 element of a texture whose sampled element is `element`, of `view_type`,
-    /// mapping `components` and `range`, its levels and layers counted: where it has a sampled
-    /// element and is a 1D or 2D texture of one layer.
-    fn of(
-        element: Option<(vk::ImageView, vk::ImageLayout)>,
-        view_type: vk::ImageViewType,
-        components: Option<vk::ComponentMapping>,
-        range: vk::ImageSubresourceRange,
-    ) -> Option<LevelZero> {
-        let plane = matches!(
-            view_type,
-            vk::ImageViewType::TYPE_1D | vk::ImageViewType::TYPE_2D
-        );
-        let (element, components) = (element?, components?);
-        if !plane || range.layer_count != 1 {
-            return None;
-        }
-        let first_level = (range.level_count > 1).then_some((
-            view_type,
-            components,
-            vk::ImageSubresourceRange {
-                level_count: 1,
-                ..range
-            },
-        ));
-        Some(LevelZero {
-            element,
-            first_level,
-            written: AtomicBool::new(false),
-            view: Mutex::new(None),
-        })
-    }
 }
 
 /// A texture's run of set 1's level elements ([`TextureInner`]'s `levels`): its first element,
@@ -1421,19 +1360,10 @@ impl Drop for TextureInner {
                 }
             }
         }
-        // Its level-0 element goes null with its index where it wrote it, before its view goes.
-        let level_zero = (self.level_zero.as_mut()).map(|zero| {
-            let view = (zero.view.get_mut())
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take();
-            (*zero.written.get_mut(), view)
-        });
         match (self.index, &self.body) {
             (Some(at), Body::Image(image)) => {
                 let second = image.attachment_reads;
-                let written = level_zero.is_some_and(|(written, _)| written);
-                core.pool
-                    .release(core, Free::TextureIndex(at, (second, written)));
+                core.pool.release(core, Free::TextureIndex(at, second));
             }
             (Some(at), Body::Texels(_)) => core.pool.release(core, Free::TexelIndex(at)),
             (None, _) => {}
@@ -1454,9 +1384,6 @@ impl Drop for TextureInner {
         });
         if let Some(view) = shadow {
             core.pool.release(core, Free::ShadowView(view));
-        }
-        if let Some((_, Some(view))) = level_zero {
-            core.pool.release(core, Free::LevelZeroView(view));
         }
         // Its run's elements go null before its views go.
         let levels = (self.levels.get_mut())
@@ -1982,16 +1909,9 @@ impl Device {
         });
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
         // views as `image` drops.
-        let element = sampled.map(|view| (view, plan.home));
-        let level_zero = LevelZero::of(
-            element.filter(|_| index.is_some()),
-            shape.view_type,
-            plan.sampled.map(|(components, _)| components),
-            counted(&d, &shape, &plan),
-        );
         let index = match index {
             Some(index) => {
-                let sampled = element;
+                let sampled = sampled.map(|view| (view, plan.home));
                 // SAFETY: the texture's views are live; its image is in its home layout whenever
                 // work uses it, from the upload after each acquire to its present.
                 let owner = unsafe {
@@ -2027,7 +1947,6 @@ impl Device {
             attachments: Mutex::default(),
             shadow: None,
             levels: Mutex::new(None),
-            level_zero,
         };
         Ok(Texture {
             inner: Arc::new(inner),
@@ -2362,17 +2281,11 @@ impl Device {
             *lock(scratch) = Some(Arc::new(Block::new(memory, Arc::clone(core))));
         }
         let shadow = ShadowView::of(&image, &plan, index, shape.view_type, whole);
-        let element = sampled.filter(|_| plan.read).map(|view| (view, home));
-        let level_zero = LevelZero::of(
-            element.filter(|_| index.is_some()),
-            shape.view_type,
-            plan.sampled.map(|(components, _)| components),
-            counted(&d, &shape, &plan),
-        );
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
         // image as `image` drops.
         let index = match index {
             Some(index) => {
+                let element = sampled.filter(|_| plan.read).map(|view| (view, home));
                 let looped = sampled.filter(|_| image.looped());
                 // SAFETY: the texture's views are live; its image is in its home layout whenever
                 // work uses it, the upload of the next commit going first.
@@ -2410,7 +2323,6 @@ impl Device {
             attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
-            level_zero,
         };
         // Over a buffer of no device copy, the commands track what they write while it lives
         // (`crate::over`).
@@ -3849,19 +3761,6 @@ unsafe fn destroy_views(device: &ash::Device, views: Vec<vk::ImageView>) {
     for view in views {
         // SAFETY: the caller's contract.
         unsafe { device.destroy_image_view(view, None) };
-    }
-}
-
-/// The range of a texture of descriptor `d` and `shape`, of the aspect of `plan`'s sampled view:
-/// every level and layer, counted, which [`LevelZero::of`] reads.
-fn counted(d: &TextureDescriptor, shape: &Shape, plan: &Plan) -> vk::ImageSubresourceRange {
-    let aspect = (plan.sampled).map_or(vk::ImageAspectFlags::COLOR, |(_, aspect)| aspect);
-    vk::ImageSubresourceRange {
-        aspect_mask: aspect,
-        base_mip_level: 0,
-        level_count: d.mipmap_level_count,
-        base_array_layer: 0,
-        layer_count: shape.layers,
     }
 }
 
@@ -5485,18 +5384,9 @@ impl Texture {
         made?;
         let image = inner.imaged();
         let shadow = ShadowView::of(image, &plan, index, shape.view_type, range);
-        let element = (sampled.filter(|_| plan.read)).map(|view| (view, image.home));
-        let level_zero = LevelZero::of(
-            element.filter(|_| index.is_some()),
-            shape.view_type,
-            plan.sampled.map(|(components, _)| components),
-            range(
-                plan.sampled
-                    .map_or(vk::ImageAspectFlags::COLOR, |(_, aspect)| aspect),
-            ),
-        );
         let index = match index {
             Some(index) => {
+                let element = (sampled.filter(|_| plan.read)).map(|view| (view, image.home));
                 let looped = sampled.filter(|_| image.looped());
                 // SAFETY: the view's image views are live; the image is in its home layout
                 // whenever work uses it.
@@ -5559,7 +5449,6 @@ impl Texture {
             attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
-            level_zero,
         };
         Ok(Texture {
             inner: Arc::new(view),
@@ -6931,73 +6820,6 @@ pub(crate) trait TextureObject {
         }
     }
 
-    /// Whether its level-0 element needs no write: it has none ([`LevelZero`]) or no index, or it
-    /// wrote it ([`TextureObject::hold_level_zero`]). One flag's read, which a draw makes before
-    /// it reads the sampler slots.
-    fn level_zero_held(&self) -> bool {
-        let inner = self.object();
-        match (&inner.level_zero, inner.index) {
-            (Some(zero), Some(_)) => zero.written.load(Ordering::Acquire),
-            _ => true,
-        }
-    }
-
-    /// Its level-0 element of set 1's sampled-texture array, written where it has one
-    /// ([`LevelZero`]) and has not written it yet: its sampled view where that has one level, else
-    /// a view of its first level alone, which it makes now and keeps until it goes. Called by the
-    /// dispatch or draw that binds it to a slot a function samples through its level-0 element
-    /// at a sampler slot that binds a state whose word reads unnormalized
-    /// (`TextureSlot::level_zero_samplers`); a later bind reads one flag and makes nothing. A
-    /// view displaced from its index writes nothing: its element is its displacer's.
-    ///
-    /// Err: [`Error::Vulkan`] where the view cannot be made.
-    fn hold_level_zero(&self) -> Result<(), Error> {
-        let inner = self.object();
-        let (Some(zero), Some(at)) = (&inner.level_zero, inner.index) else {
-            return Ok(());
-        };
-        if zero.written.load(Ordering::Acquire) {
-            return Ok(());
-        }
-        let mut held = lock(&zero.view);
-        if zero.written.load(Ordering::Acquire) {
-            return Ok(());
-        }
-        let core = &inner.core;
-        let element = match zero.first_level {
-            None => zero.element,
-            Some((view_type, components, range)) => {
-                let usage = (inner.views_usage).map(|usage| {
-                    usage
-                        & (vk::ImageUsageFlags::SAMPLED
-                            | vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT)
-                });
-                // SAFETY: the image is bound, lists the view's format, has the sampled view's
-                // usage, and holds the range: the sampled view's first level.
-                let view = unsafe {
-                    image_view(
-                        core,
-                        inner.imaged().image,
-                        view_type,
-                        inner.format,
-                        components,
-                        range,
-                        usage,
-                    )
-                }?;
-                *held = Some(view);
-                core.counters.rise(Gauge::LevelZeroViews);
-                (view, zero.element.1)
-            }
-        };
-        // SAFETY: the view is live, of one level and one layer of the texture's image, in the
-        // sampled element's layout whenever work uses it, until the texture's drop vacates its
-        // elements before the view goes.
-        unsafe { (core.arrays).place_level_zero(&core.device, at, element) };
-        zero.written.store(true, Ordering::Release);
-        Ok(())
-    }
-
     /// How Metal's bicubic filter treats its texels, under the swizzle it is sampled through
     /// (`metal::format::bicubic_texels_word`): `None` for a format with no such treatment.
     fn bicubic_texels(&self) -> Option<u32> {
@@ -7978,7 +7800,6 @@ impl Device {
             attachments: Mutex::default(),
             shadow: None,
             levels: Mutex::new(None),
-            level_zero: None,
         };
         if form.words.is_some() {
             core.counters.rise(Gauge::WordTextureBuffers);
@@ -8221,17 +8042,11 @@ impl Device {
             }),
         });
         let shadow = ShadowView::of(&image, &plan, index, shape.view_type, whole);
-        let element = sampled.filter(|_| plan.read).map(|view| (view, home));
-        let level_zero = LevelZero::of(
-            element.filter(|_| index.is_some()),
-            shape.view_type,
-            plan.sampled.map(|(components, _)| components),
-            counted(&d, &shape, &plan),
-        );
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
         // image as `image` drops.
         let index = match index {
             Some(index) => {
+                let element = sampled.filter(|_| plan.read).map(|view| (view, home));
                 let looped = sampled.filter(|_| image.looped());
                 // SAFETY: the texture's views are live; its image is in its home layout whenever
                 // work uses it: its making's command buffer moves it ahead of that work, or its
@@ -8269,7 +8084,6 @@ impl Device {
             attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
-            level_zero,
         };
         let texture = Texture {
             inner: Arc::new(inner),

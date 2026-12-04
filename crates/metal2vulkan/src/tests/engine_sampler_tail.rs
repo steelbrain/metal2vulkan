@@ -344,10 +344,7 @@ fn offset_operands(words: &[u32], op: u16, mask_at: usize) -> Vec<u32> {
         if o != op {
             continue;
         }
-        // A gather with no image operands (a runtime pixel sampler's level-0 arm) has no mask.
-        let Some(&mask) = inst.get(mask_at) else {
-            continue;
-        };
+        let mask = inst[mask_at];
         if mask & OFFSET == 0 {
             continue;
         }

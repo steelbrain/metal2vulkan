@@ -22,10 +22,10 @@ use std::path::Path;
 /// The runtime's other kinds follow the program's objects and the work it does with them, not one
 /// object each (`blocks`, `pipelines`, `kernels`, `kernel_variants`, `kernel_entries`,
 /// `render_contents`, `attachment_views`, `descriptor_slots`, `device_samplers`,
-/// `lod_clamp_variants`, `level_elements`, `level_zero_views`, `stage_entries`, `command_buffers`,
-/// `timestamp_pools`, `occlusion_pools`, `buffer_set_pools`, `shadows`, `resolve_images`,
-/// `plane_stand_ins`, `textures_copied_over`, `imports`, `exports`, `surface_imports`,
-/// `surface_buffers`, `indirect_command_buffers`): a play holds none flat, and the harness's loops hold those its
+/// `lod_clamp_variants`, `level_elements`, `stage_entries`, `command_buffers`, `timestamp_pools`,
+/// `occlusion_pools`, `buffer_set_pools`, `shadows`, `resolve_images`, `plane_stand_ins`,
+/// `textures_copied_over`, `imports`, `exports`, `surface_imports`, `surface_buffers`,
+/// `indirect_command_buffers`): a play holds none flat, and the harness's loops hold those its
 /// workloads reach. Nor are the byte and age gauges here, which follow the program's bytes and the
 /// pool's idle clock. The matrix holds every kind at zero at the device's drop.
 pub const HELD: [(&str, &str); 4] = [

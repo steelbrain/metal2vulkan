@@ -332,11 +332,6 @@ pub(crate) struct Draws {
     /// of the bound texture's run of level elements, which a draw's checks hold first. Empty for
     /// every other content.
     pub(crate) levels: Vec<(usize, u32)>,
-    /// Each texture slot a function samples or gathers at its level-0 element, with its function
-    /// and the sampler slots it does so through (`TextureSlot::level_zero_samplers`, bit `n`
-    /// sampler slot `n`): a draw that binds a state whose word reads unnormalized at one of them
-    /// writes the bound texture's level-0 element first.
-    pub(crate) level_zero: Vec<(usize, u32, u16)>,
     /// Each fixed-function vertex binding: its binding and the vertex buffer index it reads.
     pub(crate) bindings: Vec<(u32, u32)>,
     /// Whether a function reads through an address that is not one of its slots.
@@ -1246,7 +1241,6 @@ fn draws(
     let mut usages = Vec::new();
     let mut storage_reads = Vec::new();
     let mut formatless = Vec::new();
-    let mut level_zero = Vec::new();
     for (slot, used) in &translated.slots {
         let at = table(slot.stage)?;
         match (slot.class, used) {
@@ -1266,9 +1260,6 @@ fn draws(
                 }
                 if texture.storage && !texture.declared_format {
                     formatless.push((at, slot.index));
-                }
-                if texture.level_zero_samplers != 0 {
-                    level_zero.push((at, slot.index, texture.level_zero_samplers));
                 }
             }
             (SlotClass::Sampler, SlotInterface::Sampler(_)) => {}
@@ -1498,7 +1489,6 @@ fn draws(
         arrays,
         bicubic,
         levels,
-        level_zero,
         bindings,
         reads_unbound: translated.reads_unbound_resources,
         writes_unbound: translated.writes_unbound_resources,
