@@ -542,18 +542,16 @@ fn select_heap_switch(
 /// A heap image sampled through one of the constexpr samplers `cands`, chosen by handle
 /// `smp_handle`, as one sampling through an array of the candidates' samplers
 /// (`Source::HeapArray`): its element `smp_handle - first` is exactly the sampler of the candidate
-/// of that handle, and the raw emulation reads that element's state word
-/// (`heap_raw::State::Table`). Where every candidate is a constexpr sampler,
-/// their handles consecutive (`first..first + n`); the device indexes an array of samplers by a
-/// value that may differ between invocations (`shaderSampledImageArrayNonUniformIndexing`, which
-/// the heap's own image array already needs); the use is not tangled; and each candidate's
-/// sampling is the same but for its sampler and the state its raw emulation follows. `None`
-/// otherwise. Under the identity domains no set-0 array holds: the sampling reads the set-1
-/// sampler array of its use at the pushed index (`PushField::ConstexprSampler`) of the candidate
-/// the handle names (`emit::identity_element`), and only where the sampling reads a float class,
-/// without comparison and in normalized coordinates; the switch over the candidates stays for the
-/// rest. No emulation arises there through Metal's bicubic filter, which an argument buffer's
-/// texture refuses (`bicubic::check`).
+/// of that handle. Where every candidate is a constexpr sampler, their handles consecutive
+/// (`first..first + n`); the device indexes an array of samplers by a value that may differ between
+/// invocations (`shaderSampledImageArrayNonUniformIndexing`, which the heap's own image array
+/// already needs); the use is not tangled; and each candidate's sampling is the same but for its
+/// sampler. `None` otherwise. Under the identity domains no set-0 array holds: the sampling reads
+/// the set-1 sampler array of its use at the pushed index (`PushField::ConstexprSampler`) of the
+/// candidate the handle names (`emit::identity_element`), and only where the sampling reads a float
+/// class, without comparison and in normalized coordinates; the switch over the candidates stays
+/// for the rest. No emulation arises there through Metal's bicubic filter, which an argument
+/// buffer's texture refuses (`bicubic::check`).
 fn select_heap_array(
     cx: &mut SelectCx<'_>,
     call: Call<'_>,
@@ -1860,7 +1858,6 @@ fn select_one(
                 texture,
                 sampler,
                 compare,
-                unnormalized: position.unnormalized(),
             };
             cx.families.sampler.combined.insert(key);
             Source::Combined(key)
@@ -1963,12 +1960,7 @@ fn select_one(
                 && !shape.depth;
             let exact = match key.sampler {
                 SamplerRef::Slot(n) if pixel == Pixel::Spec(n) && n < 16 => {
-                    plain_op
-                        && plane
-                        && !integer
-                        && !key.compare
-                        && !key.unnormalized
-                        && !offset_base
+                    plain_op && plane && !integer && !key.compare && !offset_base
                 }
                 _ => false,
             };
@@ -2045,14 +2037,14 @@ fn clamps_reference(
 
 /// Where a sampling through a sampler of pixel coordinates `pixel` hands the device a coordinate
 /// scaled by the texture's level-0 size, whose texels the device's sampler decides
-/// (`PrecisionNote::PixelSamplerScaling`): the clauses of the arms that do (empty: none). Neither
-/// `x` itself to the device's unnormalized sampler nor a texel's centre (`position`) is such a
-/// coordinate: the device reads exactly Metal's texel from a centre, and its own footprint from `x`.
+/// (`PrecisionNote::PixelSamplerScaling`): the clauses of the arms that do (empty: none). A
+/// texel's centre (`position`) is no such coordinate: the device reads exactly Metal's texel from
+/// it.
 ///
 /// - A constexpr pixel sampler: always (its exact fetch, `SampleOp::PixelFetch`, reaches here with
 ///   [`Pixel::None`]).
 /// - A runtime sampler slot: where its word states pixel coordinates, and, for a sample at its
-///   texel's centre by its `NearestPixelSampler` specialization ([`PixelPosition::TexelBySpec`]),
+///   texel's centre by its word (`SamplerWord::nearest_pixel`, [`PixelPosition::TexelBySpec`]),
 ///   where that does not hold.
 /// - An argument buffer's sampler ([`PrecisionNote::ArgumentPixelSamplerScaling`]): always, since
 ///   its word, which the specialized module cannot read, may state pixel coordinates (through a
@@ -2061,7 +2053,6 @@ fn clamps_reference(
 fn pixel_note(pixel: Pixel, position: PixelPosition) -> bool {
     match (pixel, position) {
         (Pixel::None, _) | (_, PixelPosition::Texel) => false,
-        (_, p) if p.unnormalized() => false,
         (Pixel::Always | Pixel::Heap(_) | Pixel::Spec(_), _) => true,
     }
 }
@@ -2073,8 +2064,8 @@ fn pixel_note(pixel: Pixel, position: PixelPosition) -> bool {
 /// texel 0: an address mode that reads texel -1 as texel 0 ([`centre_parts`] false: clamp to edge,
 /// mirror clamp to edge, mirrored repeat) answers alike. So:
 ///
-/// - a constexpr sampler's centre ([`PixelPosition::Texel`], [`PixelPosition::UnnormalizedTexel`]):
-///   where its `s` or `t` mode parts the two texels;
+/// - a constexpr sampler's centre ([`PixelPosition::Texel`]): where its `s` or `t` mode parts the
+///   two texels;
 /// - a runtime sampler slot's, where its word may state pixel coordinates (an integer texture's
 ///   centre, [`PixelPosition::Texel`], or [`PixelPosition::TexelBySpec`]): always, its bound
 ///   state's modes unknown;
@@ -2088,7 +2079,7 @@ fn centre_denormals(
     Ok(match (pixel, position) {
         (Pixel::Spec(_), PixelPosition::Texel | PixelPosition::TexelBySpec) => true,
         (Pixel::Heap(_), _) => false,
-        (_, PixelPosition::Texel | PixelPosition::UnnormalizedTexel) => match stat {
+        (_, PixelPosition::Texel) => match stat {
             Some(SamplerRef::Constexpr(words)) => {
                 let s = super::state_of(words)?;
                 centre_parts(s.address_s) || centre_parts(s.address_t)
@@ -2112,12 +2103,12 @@ fn centre_parts(mode: AddressMode) -> bool {
 
 /// What the device's normalized sampler is handed of the pixel coordinate of `op` through a sampler
 /// of pixel coordinates `pixel` (the static sampler `stat`, of a texture whose texels are `integer`
-/// or not), where the device's unnormalized sampler does not take `x` itself:
+/// or not):
 ///
 /// - a sample through a constexpr pixel sampler that filters nearest, without a mip filter or
 ///   anisotropy, or of an integer texture (which every filter reads nearest): its texel's centre;
-/// - a sample through a runtime sampler slot: its texel's centre where the slot's
-///   `NearestPixelSampler` specialization states such a sampler, or always of an integer texture;
+/// - a sample through a runtime sampler slot: its texel's centre where the slot's word states
+///   such a sampler (`SamplerWord::nearest_pixel`), or always of an integer texture;
 /// - a sample through an argument buffer's sampler: its texel's centre where the table entry's
 ///   word states such a sampler (`SamplerWord::nearest_pixel`);
 /// - else the quotient: a linear filter's sample, a gather (whose block the device's sampler

@@ -1,10 +1,9 @@
 //! The set-1 heap's classes, as the lowering reads them.
 //!
 //! The heap arrays on a profile are of the image classes the core can declare and the four
-//! sampler classes. The texture lowering declares the handle table (`Synthetic(HandleTable)`, one
-//! per stage that loads a heap texture) and one heap array per class a heap texture reaches, and
-//! link numbers them (set 1 for the arrays). The consumer writes the arrays and the tables; this
-//! module holds what the lowering decides from a class:
+//! sampler classes. The texture lowering declares one heap array per class a heap texture reaches,
+//! and link numbers them (set 1). The consumer writes the arrays; this module holds what the
+//! lowering decides from a class:
 //!
 //! - [`fit`]: how a texture fits a class's array: the Metal texture type's dimension,
 //!   arrayedness, and multisampling, a sample count above 1 exactly when multisampled, the numeric
@@ -298,8 +297,7 @@ fn member_storage_format(
     };
     // The declaration names no format, so the member's format must serve those accesses
     // without one. Where the formats' own bits alone grant a read, a member whose view's
-    // format lacks the read bit is held for its writes and flagged
-    // (`memory::handles::FLAG_STORAGE_UNREADABLE`).
+    // format lacks the read bit is held for its writes.
     let gaps = without_format_gaps(format, use_, profile);
     if !gaps.is_empty() {
         return Err(BindError::Unsupported(Unsupported::needs_any_of(
@@ -335,8 +333,7 @@ fn storage_read_gaps(
 /// (`device::metal::read_write_tier_formats`), whose `read_write` reads Metal's contract defines:
 /// each such view's [`storage_read_gaps`], so empty but where the profile reads storage without a
 /// format by the formats' own bits alone. A function that reads the array through a handle needs
-/// them (`lower::texture::slot`): without them it would read such a member as
-/// the null element (`memory::handles::FLAG_STORAGE_UNREADABLE`).
+/// them (`lower::texture::slot`): without them it would read such a member as the null element.
 pub(crate) fn tier_read_gaps(
     profile: &DeviceProfile,
     class: &ImageHandleClass,
@@ -397,7 +394,7 @@ pub(crate) struct StorageConversion {
     /// handle carries.
     pub index: u32,
     /// Its pixel format is blue-first (`metal::format::red_blue_exchanged`), which its handle
-    /// carries (`memory::handles::FLAG_RED_BLUE`).
+    /// carries.
     pub red_blue: bool,
     /// The conversion: `SwizzleBgra` exchanges red and blue, `SrgbEncode` decodes and encodes the
     /// sRGB codes of the color lanes by the device's transfer, `SrgbEncodeBgra` both.

@@ -530,15 +530,14 @@ pub(crate) struct HeapElement {
     /// The handle is live (not the null element). `None` under the identity domains, whose
     /// element 0 is a null descriptor that answers as Metal's nil texture does.
     pub live: Option<SValue>,
-    /// The handle's flags, where the function's handle-table search carries the element's
-    /// out-of-bounds-alpha flag (`memory::handles::Lookup`'s `alpha`): `heap_alpha_one` reads
-    /// the flag.
+    /// The handle's flags, where the function's heap handles carry the texture's
+    /// out-of-bounds-alpha flag (`memory::handles::Lookup::Flagged`): `heap_alpha_one` reads the
+    /// flag.
     pub flagged: Option<HeapFlags>,
 }
 
-/// The element of heap handle `h` (as the function's handle-table search yields it): the handle
-/// masked to its element where the search carries anything beside it
-/// (`memory::handles::Lookup::element_mask`), or, under the identity domains, where the handle
+/// The element of heap handle `h`: the handle masked to its element where it carries the
+/// out-of-bounds alpha beside it (`memory::handles::Lookup::element_mask`), or where the handle
 /// carries its word's low bits (`words::HANDLE_WORD`: always where the function reads a heap
 /// texture's border texels, `AccessPlan::heap_border`, else where the stage's
 /// `SpecKey::TexelBufferWords` holds), else the handle itself.
@@ -568,10 +567,9 @@ fn heap_element_index(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>, h: SValue) 
     fb.binary(BinOp::BitwiseAnd, h, mask)
 }
 
-/// The flags of a heap handle its uses read (its texel class, red-blue order and
-/// out-of-bounds-alpha flag, as the function's search reads them), in the layout of the handle
-/// a flagged search yields (`memory::handles::Lookup::Flagged`: `HANDLE_TEXEL_CLASS`,
-/// `HANDLE_RED_BLUE`, `HANDLE_ALPHA_ONE`): the handle itself, which carries them.
+/// The flag of a heap handle its uses read (its out-of-bounds-alpha flag), in the layout of a
+/// flagged handle (`memory::handles::Lookup::Flagged`: `HANDLE_ALPHA_ONE`): the handle itself,
+/// which carries it.
 #[derive(Clone, Copy)]
 pub(crate) struct HeapFlags(pub(super) SValue);
 
@@ -624,34 +622,22 @@ pub(crate) fn heap_element(
     let Some(declared) = declared else {
         return Err(cx.fail(format!("heap group {group} is not declared")));
     };
-    heap_element_of(cx, fb, declared, handle, false)
+    heap_element_of(cx, fb, declared, handle)
 }
 
-/// The element of heap handle `handle` in the array of heap class `class`, declared `decl`: the
-/// null element where `unreadable` and the handle carries `FLAG_STORAGE_UNREADABLE`.
+/// The element of heap handle `handle` in the array of heap class `class`, declared `decl`.
 fn heap_element_of(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     (class, decl): (crate::pipeline::sym::ImageHandleClass, ImageDecl),
     handle: ValueId,
-    unreadable: bool,
 ) -> BResult<HeapElement> {
     let Some(g) = cx.decl.families.texture.heap.get(&class).copied() else {
         return Err(cx.fail(format!("heap class {class:?} is not declared")));
     };
     let base = fb.module().global_value(g)?;
     let h = cx.operand(fb, handle)?;
-    let mut element = heap_element_index(cx, fb, h)?;
-    if unreadable {
-        use crate::memory::handles::HANDLE_STORAGE_UNREADABLE;
-        let flags = HeapFlags(h);
-        let bit = u32s(fb, 1, HANDLE_STORAGE_UNREADABLE)?;
-        let set = fb.binary(BinOp::BitwiseAnd, flags.0, bit)?;
-        let zero = u32s(fb, 1, 0)?;
-        let readable = fb.binary(BinOp::IEqual, set, zero)?;
-        let null = u32s(fb, 1, NEUTRAL_ELEMENT)?;
-        element = fb.select(readable, element, null)?;
-    }
+    let element = heap_element_index(cx, fb, h)?;
     let flagged = match cx.plan.families.access.heap_alpha {
         true => Some(HeapFlags(h)),
         false => None,

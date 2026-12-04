@@ -163,8 +163,8 @@
 //! from 446,777 words made in 7.1 to 9.6 s with the code at each site to 259,809 words made in 2.8
 //! to 4.8 s), and a driver that inlines every call compiles a copy per sample either way. The
 //! known loss: on ANV (the Iris Xe) the routine made the same variant in 18.0 to 18.3 s against the
-//! site code's 17.6 to 17.7 s, 2 to 3% slower to create. A heap element's sample (`heap_raw`) is
-//! its site's own code.
+//! site code's 17.6 to 17.7 s, 2 to 3% slower to create. A heap element's sample is its site's own
+//! code.
 
 use crate::air::abi::{BorderColor, MipFilter, SamplerState};
 use crate::air::ir::ValueId;

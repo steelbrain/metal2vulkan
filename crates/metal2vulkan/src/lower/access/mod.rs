@@ -811,27 +811,15 @@ pub struct AccessPlan {
     /// slot is a device-address slot, and a slot's Metal address is its root entry's `guest +
     /// bind_offset` ([`replay_guest_base`]), never a `SlotGuestBase` push field.
     pub replay: bool,
-    /// A heap read the shader checks observes its texel's alpha (`lower::texture`): the
-    /// handle-table search carries the alpha (`memory::handles::Lookup::Flagged`), so every heap
-    /// handle carries its entry's out-of-bounds-alpha flag beside its element.
+    /// A heap read the shader checks observes its texel's alpha (`lower::texture`): every heap
+    /// handle carries its texture's out-of-bounds-alpha flag beside its element
+    /// (`memory::handles::Lookup::Flagged`), from the resource ID's word
+    /// (`access::handle::emit_identity_handle`).
     pub heap_alpha: bool,
     /// Some visible-function table is read by its resource id ([`function_table`]): the function
     /// reads the stage's function-table directory, one more storage descriptor, whose search reads
     /// the ids as this states, and the stage's function-table snapshot, one more again.
     pub function_tables: Option<function_table::TableReads>,
-    /// A heap texture's float write the function makes tests its texel class's index
-    /// (`lower::texture::emit`): the handle-table search carries the index
-    /// (`memory::handles::Lookup::Flagged`), so every heap handle carries it beside its element.
-    pub heap_class_index: bool,
-    /// A heap storage access the function makes converts a member by its texel class and its
-    /// red-blue order (`lower::texture::heap_storage_conversions`): the handle-table search
-    /// carries the entry's `FLAG_RED_BLUE` too (`memory::handles::Lookup::Flagged`).
-    pub heap_red_blue: bool,
-    /// A heap storage read the function makes on a device that reads storage without a format by
-    /// the formats' own bits alone reads the null element where the handle carries the entry's
-    /// `FLAG_STORAGE_UNREADABLE` (`lower::texture::emit`): the handle-table search carries it
-    /// (`memory::handles::Lookup::Flagged`).
-    pub heap_unreadable: bool,
     /// A heap texture's read through a sampler may hand back its border texels
     /// (`lower::texture::Through`), which bits 0-11 of the texture's resource ID's word hold
     /// (`docs/RESOURCE-ID.md`), as they do a slot's: each heap handle carries its word's low bits
@@ -849,25 +837,13 @@ pub struct AccessPlan {
 }
 
 impl AccessPlan {
-    /// Whether the handle-table search carries each heap handle's texel class index.
-    pub fn carries_class(&self) -> bool {
-        self.heap_class_index
-    }
-
-    /// What the function's handle-table search yields.
+    /// The form of the function's heap texture handles: flagged where they carry the
+    /// out-of-bounds alpha ([`heap_alpha`](Self::heap_alpha)).
     pub fn lookup(&self) -> crate::memory::handles::Lookup {
         use crate::memory::handles::Lookup;
-        let (alpha, class, red_blue) = (self.heap_alpha, self.carries_class(), self.heap_red_blue);
-        let unreadable = self.heap_unreadable;
-        if alpha || class || red_blue || unreadable {
-            Lookup::Flagged {
-                alpha,
-                class,
-                red_blue,
-                unreadable,
-            }
-        } else {
-            Lookup::Element
+        match self.heap_alpha {
+            true => Lookup::Flagged,
+            false => Lookup::Element,
         }
     }
 }

@@ -884,16 +884,14 @@ mod tests {
         }
     }
 
-    /// The heap classes are few enough for a handle-table entry's class field, `OTHER` first; each
-    /// unswizzled format's index names its slot class with its border texels, and a swizzled
-    /// texture's names `OTHER`. An unswizzled texture of a form a heap reads names that form past
-    /// the base, an `OTHER` entry; a swizzled one `OTHER`'s. An integer color format names its
-    /// numeric marker; a format a read of another class does not take, its class past the own-only
-    /// base, so only a crossing float format's texture names an own class (below the extended
-    /// base).
+    /// The heap classes start with `OTHER`; each unswizzled format's index names its slot class
+    /// with its border texels, and a swizzled texture's names `OTHER`. An unswizzled texture of a
+    /// form a heap reads names that form past the base, an `OTHER` entry; a swizzled one
+    /// `OTHER`'s. An integer color format names its numeric marker; a format a read of another
+    /// class does not take, its class past the own-only base, so only a crossing float format's
+    /// texture names an own class (below the extended base).
     #[test]
     fn a_heap_texture_names_its_class_by_index() {
-        use crate::memory::handles::FLAG_TEXEL_CLASS;
         use crate::metal::format::ExtendedRange;
         let classes = &heap_layout().classes;
         let base = heap_layout().extended as usize;
@@ -908,12 +906,6 @@ mod tests {
             .all(|&c| c == TexelFormat::OTHER.0));
         assert_eq!(classes.get(own_only), Some(&TexelFormat::OTHER.0));
         assert!(classes[own_only..].windows(2).all(|w| w[0] < w[1]));
-        let field = FLAG_TEXEL_CLASS >> FLAG_TEXEL_CLASS.trailing_zeros();
-        assert!(
-            classes.len() <= field as usize + 1,
-            "{} classes",
-            classes.len()
-        );
         let swizzle = TextureSwizzleChannels::new(
             crate::metal::TextureSwizzle::Blue,
             crate::metal::TextureSwizzle::Green,

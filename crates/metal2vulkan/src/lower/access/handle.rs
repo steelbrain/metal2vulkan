@@ -1231,7 +1231,7 @@ pub fn emit(
 /// below the set-1 image arrays' length (`pipeline::link::IDENTITY_TEXTURES`, a power of two), the
 /// element of those arrays (0, nil, the null descriptor), with the word's missing-alpha bit
 /// (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`) moved to `HANDLE_ALPHA_ONE` where the function's
-/// handles carry it (`memory::handles::Lookup::Flagged`'s `alpha`), and the word's low bits
+/// handles carry it (`memory::handles::Lookup::Flagged`), and the word's low bits
 /// above the index where the function reads an argument buffer's texture through a sampler, whose
 /// border texels they hold (`AccessPlan::heap_border`), or samples, gathers or reads an argument
 /// buffer's texture as a `float` sampled image, with `lower::texture::extended_unorm`'s
@@ -1253,7 +1253,7 @@ fn emit_identity_handle(
     let index = fb.binary(BinOp::BitwiseAnd, low, mask)?;
     let h = match cx.plan.families.access.lookup() {
         handles::Lookup::Element => index,
-        handles::Lookup::Flagged { alpha: true, .. } => {
+        handles::Lookup::Flagged => {
             let word = fb.composite_extract(id, &[1])?;
             let shift = handles::HANDLE_ALPHA_ONE.trailing_zeros()
                 - TextureWord::OUT_OF_BOUNDS_ALPHA_ONE.trailing_zeros();

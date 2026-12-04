@@ -3,8 +3,9 @@
 //! Metal's out-of-bounds read is the zero texel with the pixel format's missing alpha read as 1,
 //! so where the shader selects that texel itself (a read it checks, or a level-view read past
 //! the bound level count on any profile), its alpha depends on the bound texture's format, which
-//! the binder specializes (`SpecKey::OutOfBoundsAlpha`). A read whose fourth lane nothing observes
-//! needs no such constant: its out-of-bounds texel is zero in every lane anything reads.
+//! the texture's resource ID's word states (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`). A read whose
+//! fourth lane nothing observes needs no such bit: its out-of-bounds texel is zero in every lane
+//! anything reads.
 //!
 //! A read returns `{<4 x T>, i8}` where its declaration states a residency status
 //! (`intrinsics::Texture::status`, which AIR 2.2 added), and its texel is taken by

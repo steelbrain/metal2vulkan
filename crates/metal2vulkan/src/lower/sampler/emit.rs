@@ -1022,15 +1022,9 @@ fn device_sampled_value(
         return with_word(cx, fb, &s.result, x, None);
     }
     let (mut coord, mut grad) = plane_and_gradients(cx, fb, s, grads)?;
-    // Pixel coordinates: the plane coordinate (or its texel's centre) moved by its offset to the
-    // device's unnormalized sampler; or the plane coordinate (or its texel's centre) and any
-    // gradient over the level-0 size, always or behind the runtime sampler's word.
-    if s.position == PixelPosition::UnnormalizedTexel {
-        let centre = placed(fb, coord, s.lanes, Centre::Texel)?;
-        coord = offset_texels(cx, fb, s, centre)?;
-    } else if s.position == PixelPosition::Unnormalized {
-        coord = offset_texels(cx, fb, s, coord)?;
-    } else if let Some(spec) = pixel_coordinates(cx, fb, s)? {
+    // Pixel coordinates: the plane coordinate (or its texel's centre) and any gradient over the
+    // level-0 size, always or behind the runtime sampler's word.
+    if let Some(spec) = pixel_coordinates(cx, fb, s)? {
         let img = fb.image(si)?;
         let zero = fb.u32_const(0)?;
         let zero = fb.module().const_value(zero)?;
@@ -1057,11 +1051,6 @@ fn device_sampled_value(
             min_lod,
             offset,
         } => {
-            // The device's unnormalized sampler takes no offset operand: the coordinate holds it.
-            let offset = match s.position.unnormalized() {
-                true => &None,
-                false => offset,
-            };
             let (ops, dref, beyond) = sample_operands(
                 cx,
                 fb,
@@ -1105,11 +1094,6 @@ fn device_sampled_value(
             dref,
             offset,
         } => {
-            // The device's unnormalized sampler's coordinate holds its offset.
-            let offset = match s.position.unnormalized() {
-                true => &None,
-                false => offset,
-            };
             let mut ops = ImageOperands::default();
             offset_operands(cx, fb, offset, s.lanes, &mut ops)?;
             let component = *component;
@@ -1385,10 +1369,9 @@ fn offset_texels(
     fb.binary(BinOp::FAdd, x, k)
 }
 
-/// The [`Centre`] of sampling `s` of `image`: through a runtime sampler slot its texel's centre
-/// where the slot's `NearestPixelSampler` specialization holds, through an argument buffer's
-/// sampler where its table entry's word states a nearest pixel sampler of one isotropic level
-/// (`SamplerWord::nearest_pixel`; any filter of an integer texture).
+/// The [`Centre`] of sampling `s` of `image`: through a runtime sampler slot or an argument
+/// buffer's sampler its texel's centre where its word states a nearest pixel sampler of one
+/// isotropic level (`SamplerWord::nearest_pixel`; any filter of an integer texture).
 pub(super) fn centre(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -1396,9 +1379,7 @@ pub(super) fn centre(
     image: CombinedImage,
 ) -> BResult<Centre> {
     Ok(match s.position {
-        PixelPosition::Scaled | PixelPosition::Unnormalized | PixelPosition::UnnormalizedTexel => {
-            Centre::None
-        }
+        PixelPosition::Scaled => Centre::None,
         PixelPosition::Texel => Centre::Texel,
         PixelPosition::TexelBySpec => {
             let Pixel::Spec(_) = s.pixel else {

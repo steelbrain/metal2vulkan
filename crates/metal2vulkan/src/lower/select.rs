@@ -1848,23 +1848,6 @@ fn identity_refusal(plan: &Plan) -> Option<(IdentityCause, String)> {
             ));
         }
     }
-    let lookup = plan.families.access.lookup();
-    let entry = matches!(
-        lookup,
-        crate::memory::handles::Lookup::Element
-            | crate::memory::handles::Lookup::Flagged {
-                class: false,
-                red_blue: false,
-                unreadable: false,
-                ..
-            }
-    );
-    if !entry {
-        return Some((
-            IdentityCause::HeapResource,
-            format!("a texture handle that reads its table entry beyond its element ({lookup:?})"),
-        ));
-    }
     if let Some(s) = t.slots.values().find(|s| !s.identity_lowered()) {
         return Some((
             IdentityCause::TextureState,

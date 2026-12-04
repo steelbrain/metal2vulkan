@@ -717,16 +717,16 @@ fn through(m: vk::ComponentMapping, texel: [bool; 4]) -> [bool; 4] {
 pub(crate) const BORDER_COLORS: [[bool; 4]; 3] =
     [[false; 4], [false, false, false, true], [true; 4]];
 
-/// The `SpecKey::BorderTexels` of a texture of `pf` made with `swizzle`: bit `3c + b` is set where
-/// channel `c` (0 red to 3 alpha) of Metal's border texel ([`border_texel`]) for border color `b`
-/// (`MTLSamplerBorderColor`'s value, as [`BORDER_COLORS`] orders them) reads 1, not 0: the texel a
-/// Metal 4.1 read through a sampler hands back at an index outside the level on a border axis
-/// (`lower::texture::Through`). A color format's channels are its own
-/// ([`channels`](crate::metal::format::channels)). A depth or stencil format reads as red, green
-/// and blue, alpha 1: an Apple M3 Max (macOS 27.0.1) reads `Depth32Float` through a
-/// `texture2d<float>` as `(d, d, d, 1)` and its border as `(0, 0, 0, 1)`, `(0, 0, 0, 1)` and
-/// `(1, 1, 1, 1)` for the three colors; the other depth and stencil formats take that rule, an
-/// inference. `None` for a format of no stated channels (the placeholders).
+/// The border texels of a texture of `pf` made with `swizzle` (`TextureWord::BORDER_TEXELS`, in a
+/// texture's resource ID's word): bit `3c + b` is set where channel `c` (0 red to 3 alpha) of
+/// Metal's border texel ([`border_texel`]) for border color `b` (`MTLSamplerBorderColor`'s value,
+/// as [`BORDER_COLORS`] orders them) reads 1, not 0: the texel a Metal 4.1 read through a sampler
+/// hands back at an index outside the level on a border axis (`lower::texture::Through`). A color
+/// format's channels are its own ([`channels`](crate::metal::format::channels)). A depth or stencil
+/// format reads as red, green and blue, alpha 1: an Apple M3 Max (macOS 27.0.1) reads
+/// `Depth32Float` through a `texture2d<float>` as `(d, d, d, 1)` and its border as `(0, 0, 0, 1)`,
+/// `(0, 0, 0, 1)` and `(1, 1, 1, 1)` for the three colors; the other depth and stencil formats take
+/// that rule, an inference. `None` for a format of no stated channels (the placeholders).
 pub(crate) fn border_texels(pf: PixelFormat, swizzle: TextureSwizzleChannels) -> Option<u32> {
     let present = match crate::metal::format::is_depth_stencil(pf) {
         true => [true, true, true, false],

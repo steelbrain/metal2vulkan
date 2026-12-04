@@ -877,11 +877,11 @@ through buffer arguments it reads at any index.
     coordinate at the row's centre), as both Macs answer. A real 1D texture bound for an
     `image1d_t`, or a 1D array texture for an `image1d_array_t`, which Apple's OpenCL never binds,
     takes the kernel's variant that declares that slot as the 1D texture
-    (`RuntimeFact::OpenClLineTexture`, `VariantKey::open_cl_lines`): each read, sample and size
+    (`VariantKey::open_cl_lines`): each read, sample and size
     query answers the 1D texture's values, of the layer an array access names, as a Radeon Pro
     5300M (macOS 26.7.1) answers (an Intel UHD Graphics 630 reads layer 0 of the array, an M3 Max
-    texel 0 at every coordinate). Under the identity domains no variant is made: the kernel states
-    no `OpenClLineTexture`, reads each 1D image as the 2D texture, and a consumer refuses a 1D
+    texel 0 at every coordinate). Under the identity domains no variant is made: the kernel reads
+    each 1D image as the 2D texture, and a consumer refuses a 1D
     texture bound for it (the runtime's `Gap::OpenClLineTexture`), since no reading of one is
     documented Metal. Apple's OpenCL binds an image of most
     channel orders as a swizzled view (on an M3 Max, macOS 27.0.1, with `CL_UNORM_INT8`: `CL_R`,
@@ -1850,25 +1850,22 @@ category, and says what makes an operation carry the note and what may differ. E
   coordinate in its own arithmetic: within a few units in the last place of the edge of a linear
   filter's pair of texels, a gather's block or one of the filter's sub-texel steps it may read the
   neighbouring pair, block or step, where Metal's sampler reads the coordinate as given. Recorded
-  for a linear sample, a gather and a level query through a constexpr pixel sampler of an array or a
-  3D texture, and through a runtime sampler slot (where the bound state reads pixel coordinates, for
-  a sample or comparison where it is not a nearest one of one isotropic level, and for a sample or
-  gather of a float 1D or 2D texture that is no array where the state's word does not read
-  unnormalized, `SamplerWord::reads_unnormalized`, or a draw reads the texture as its pass's
-  attachment). Measured: the device's normalized sampler's answer within one `f32` ulp of the
-  quotient on MoltenVK and at the quotient on lavapipe; a linear downscale by 8 within 1/255 of
-  Metal's on MoltenVK and 2/255 on lavapipe. Under the identity domains it is also recorded for a
-  linear sample and a gather through any constexpr pixel sampler, whose device sampler the consumer
-  makes normalized. Nothing is
-  recorded where Metal's texel or footprint follows from the coordinate itself: elsewhere a
-  constexpr pixel sampler's sample or gather of a 1D or 2D texture that is no array hands the
-  coordinate, moved by its offset, to the device's unnormalized sampler; so does such a sample or
-  gather through a runtime sampler slot whose bound state's word reads unnormalized (one nearest
-  or linear filter, no mip filter, isotropic, clamping to the edge, zero or the border on `s` and
-  `t`), through the state's unnormalized twin at the texture's level-0 element (docs/RESOURCE-ID.md),
-  where the note stays recorded for the states whose word does not; a nearest sample elsewhere
-  hands the device its texel's centre, where the device reads exactly Metal's texel; and a nearest
-  constexpr sampler clamped to the edge fetches its texel.
+  for a linear sample, a gather and a level query through a constexpr pixel sampler, whose device
+  sampler the consumer makes normalized, and through a runtime sampler slot (where the bound state
+  reads pixel coordinates, for a sample or comparison where it is not a nearest one of one isotropic
+  level, and for a sample or gather of a float 1D or 2D texture that is no array where the state's
+  word does not read unnormalized, `SamplerWord::reads_unnormalized`, or a draw reads the texture as
+  its pass's attachment). Measured: the device's normalized sampler's answer within one `f32` ulp of
+  the quotient on MoltenVK and at the quotient on lavapipe; a linear downscale by 8 within 1/255 of
+  Metal's on MoltenVK and 2/255 on lavapipe. Nothing is recorded where Metal's texel or footprint
+  follows from the coordinate itself: a sample or gather of a float 1D or 2D texture that is no
+  array through a runtime sampler slot whose bound state's word reads unnormalized (one nearest or
+  linear filter, no mip filter, isotropic, clamping to the edge, zero or the border on `s` and `t`)
+  hands the coordinate, moved by its offset, to the device's unnormalized sampler, through the
+  state's unnormalized twin at the texture's level-0 element (docs/RESOURCE-ID.md), where the note
+  stays recorded for the states whose word does not; a nearest sample elsewhere hands the device its
+  texel's centre, where the device reads exactly Metal's texel; and a nearest constexpr sampler
+  clamped to the edge fetches its texel.
 - `metal2vulkan-degrade-device-arithmetic` (precision). `PrecisionNote::DeviceArithmetic`: Float
   division, remainder, square root, fused multiply-add, and dot products use Vulkan's precision
   bounds (e.g. 2.5 ULP division, a possibly unfused `Fma`) rather than correct rounding. A
@@ -2132,8 +2129,7 @@ category, and says what makes an operation carry the note and what may differ. E
   discard on a path to it, in a shape where Metal's placement of it is not known.
 - `metal2vulkan-degrade-view-base-texel-offset` (precision). `PrecisionNote::ViewBaseTexelOffset`:
   The module places a texel offset on an axis that may repeat or mirror as Metal does in an access
-  of an argument buffer's texture: in an emulated raw sample (`heap_raw`) or a bicubic filter's
-  footprint.
+  of an argument buffer's texture: in a bicubic filter's footprint.
 - `metal2vulkan-degrade-device-color-conversion` (precision).
   `PrecisionNote::DeviceColorConversion`: A fragment function writes a float to a color channel
   whose conversion the device makes, on every device: a normalized, sRGB or small float channel,

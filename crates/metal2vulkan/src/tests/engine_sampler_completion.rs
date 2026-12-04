@@ -229,7 +229,6 @@ fn a_clamp_to_zero_pixel_sampler_samples_its_texel_centre() {
     let a = ok(&bc, "sample_pixel_zero", &m3());
     assert_eq!(count(&a, OP_IMAGE_FETCH), 0);
     assert_eq!(uses(&a, "sampler.pixel_texel"), 1);
-    assert_eq!(uses(&a, "sampler.pixel_unnormalized"), 0);
     assert!(glsl(&a, GLSL_FLOOR) > 0);
     assert!(!a.precision.contains(&PrecisionNote::PixelSamplerScaling));
 }

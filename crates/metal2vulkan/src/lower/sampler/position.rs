@@ -1,5 +1,5 @@
 //! Metal's texel-space position of a normalized coordinate, which the filters the device has no
-//! form for read their footprints from (`bicubic`, `extended` and `heap_raw`), and Metal's
+//! form for read their footprints from (`bicubic` and `extended`), and Metal's
 //! placement of a texel offset on a repeating or mirrored axis.
 //!
 //! **The position** (Apple M3 Max, macOS 26.7, and Apple M4, macOS 27.0.1, byte-identical; the

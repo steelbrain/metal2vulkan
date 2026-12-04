@@ -1,16 +1,15 @@
 //! The bytes of an argument buffer's indirect-command objects.
 //!
 //! Metal's encoder writes an object's resource id into a command-buffer or compute or render
-//! pipeline-state member of an argument buffer. Under the identity domains a command buffer's
-//! field holds its word, the `gpuResourceID` the program or the host wrote there: the device
-//! address of its records (`lower::access::icb`). Metal lays a Tier 2 argument buffer out as the
-//! equivalent C structure, whose contents the GPU and the CPU may both modify, so an access to
-//! those bytes is a plain access of the buffer's memory, as an access to any other member's is.
-//! Any other object's field, and a command buffer's under the resident-table domains, holds no
-//! value a translation defines. Only the handle load reads it: a pointer load of exactly one such
-//! field, at a translation-time constant offset in the buffer's first element, which
-//! `Walk::seed_loaded` classes as the object's handle (`lower::access::object`). Any other access
-//! that may reach such an object's bytes is `ArgumentBufferObjects`, not implemented:
+//! pipeline-state member of an argument buffer. Under the identity domains a command buffer's field
+//! holds its word, the `gpuResourceID` the program or the host wrote there: the device address of
+//! its records (`lower::access::icb`). Metal lays a Tier 2 argument buffer out as the equivalent C
+//! structure, whose contents the GPU and the CPU may both modify, so an access to those bytes is a
+//! plain access of the buffer's memory, as an access to any other member's is. Any other object's
+//! field holds no value a translation defines. Only the handle load reads it: a pointer load of
+//! exactly one such field, at a translation-time constant offset in the buffer's first element,
+//! which `Walk::seed_loaded` classes as the object's handle (`lower::access::object`). Any other
+//! access that may reach such an object's bytes is `ArgumentBufferObjects`, not implemented:
 //!
 //! - **The offsets an access may take** are its shape's (a constant, or a constant plus multiples
 //!   of its strides) within its range. An access at least as wide as its step touches one

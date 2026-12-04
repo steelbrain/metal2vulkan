@@ -12,10 +12,9 @@
 //!
 //! **Encoder operations** ([`select`]). This module lowers none. Under the identity domains the
 //! operations `icb` lowers (a render command's buffer setters, its indexed triangle draw and a
-//! reset) are selected there, before this module; every other encoder operation, and every one
-//! under the resident-table domains, is `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`,
-//! and one whose command is not an object word is `Unsupported{ArgumentBufferObjects,
-//! NotImplemented}`.
+//! reset) are selected there, before this module; every other encoder operation is
+//! `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`, and one whose command is not an
+//! object word is `Unsupported{ArgumentBufferObjects, NotImplemented}`.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};

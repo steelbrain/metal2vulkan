@@ -415,25 +415,25 @@ pub enum PrecisionNote {
     /// to the edge of a texel pair, a gather's 2x2 block or one of the sub-texel steps of the
     /// filter's weight, where it may read the neighbouring pair, block or step. Recorded on every
     /// device where no other form takes the coordinate: a linear sample or a gather through a
-    /// constexpr pixel sampler of an array or a 3D texture (Vulkan's unnormalized sampler takes
-    /// neither), a level query, and every linear sample, gather and comparison through a runtime
+    /// constexpr pixel sampler (whose device sampler the consumer makes normalized), a level
+    /// query, and every linear sample, gather and comparison through a runtime
     /// sampler slot (whose state the function does not know), held where the bound sampler states
     /// pixel coordinates and, for a sample or comparison, that it is not a nearest one of one
-    /// isotropic level (`SpecKey::NearestPixelSampler`), and for a sample or gather of a float 1D
+    /// isotropic level (`SamplerWord::nearest_pixel`), and for a sample or gather of a float 1D
     /// or 2D texture that is no array, that its word does not read unnormalized
     /// ([`SamplerWord::reads_unnormalized`](crate::metal::sampler::SamplerWord::reads_unnormalized))
     /// or that a draw reads the texture as its pass's attachment. Not
     /// recorded where Metal's texel or footprint
-    /// follows from `x` itself: a constexpr pixel sampler's sample or gather of a 1D or 2D texture
-    /// that is no array hands `x` (moved by its offset) to the device's unnormalized sampler, and
-    /// so does such a sample or gather through a runtime sampler slot whose bound state's word
-    /// reads unnormalized, through the state's unnormalized twin at the texture's level-0 element
+    /// follows from `x` itself: a sample or gather of a float 1D or 2D texture that is no array
+    /// through a runtime sampler slot whose bound state's word reads unnormalized hands `x` (moved
+    /// by its offset) to the device's unnormalized sampler, through the state's unnormalized twin
+    /// at the texture's level-0 element
     /// ([`LEVEL_ZERO_ELEMENT`](crate::pipeline::LEVEL_ZERO_ELEMENT),
     /// [`UNNORMALIZED_TWIN_ELEMENT`](crate::pipeline::UNNORMALIZED_TWIN_ELEMENT)), the operation
     /// recording the note for the states whose word does not; a
     /// nearest sample elsewhere hands the device its texel's centre `floor(x) + 0.5` over the size,
-    /// where the device reads exactly that texel (through a runtime slot behind the slot's
-    /// `NearestPixelSampler` specialization); and a nearest constexpr sampler clamped to the edge
+    /// where the device reads exactly that texel (through a runtime slot where its word states
+    /// such a sampler); and a nearest constexpr sampler clamped to the edge
     /// fetches its texel (`sampler.pixel_fetch`). Measured: the device answers as its normalized
     /// sampler at a coordinate within one `f32` ulp of the quotient `x / N` on MoltenVK, and at the
     /// quotient itself on lavapipe (800 coordinates at and around each texel edge of a 5x3
@@ -768,15 +768,15 @@ pub enum PrecisionNote {
     /// operation's result.
     QuadsCountedBeforeDiscard,
     /// The module places a texel offset on an axis that may repeat or mirror as Metal does in an
-    /// access of an argument buffer's texture: in an emulated raw sample (`heap_raw`) or a bicubic
-    /// filter's footprint, on every device. Metal drops the offset on a repeating
-    /// or mirrored axis whose level size lies in `[2, 7]` and whose texture's base-level size is
-    /// not a power of two, reading the base-level size of the texture a view was made from; a heap
-    /// element's access can read only the bound view's. So on a view whose first level lies above
-    /// its parent's base level, an axis of view size 2 or 4 under a parent whose base-level size is
-    /// not a power of two keeps an offset Metal drops, and the access reads the texel or footprint
-    /// one offset away. Any other texture or view places it as Metal does, and a texture slot's
-    /// access reads the parent's through the slot's `SpecKey::OffsetBaseAxes`, recording nothing.
+    /// access of an argument buffer's texture: in a bicubic filter's footprint, on every device.
+    /// Metal drops the offset on a repeating or mirrored axis whose level size lies in `[2, 7]` and
+    /// whose texture's base-level size is not a power of two, reading the base-level size of the
+    /// texture a view was made from; a heap element's access can read only the bound view's. So on
+    /// a view whose first level lies above its parent's base level, an axis of view size 2 or 4
+    /// under a parent whose base-level size is not a power of two keeps an offset Metal drops, and
+    /// the access reads the texel or footprint one offset away. Any other texture or view places it
+    /// as Metal does, and a texture slot's footprint placed so is refused
+    /// (`IdentityCause::TextureState`), recording nothing.
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a mismatch
     /// for review (no authored case binds such a view).
@@ -1745,8 +1745,7 @@ pub enum PrecisionNote {
     /// the AIR states it, so the device runs the threads in its own order between barriers, and the
     /// values the pair reads and leaves may be other than Metal's. Static per kernel, from the
     /// AIR's structure alone: recorded on every device for a kernel in which the translator finds
-    /// such a pair. A profile that orders the pairs with barriers of its own (the resident-table
-    /// domains) records none.
+    /// such a pair.
     ///
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.

@@ -24,42 +24,42 @@
 //! family's.
 //!
 //! **Heap handles**. A texture handle loaded from an argument buffer is the guest's 8-byte
-//! `gpuResourceID`. Its load calls the module's one search of the **handle table**
-//! ([`define_lookup`], [`lookup`]), a read-only storage buffer (`Synthetic(HandleTable)`) of
-//! 16-byte entries `{resource_id: u64, element: u32, flags: u32}` sorted by id, and yields the
-//! resident resource's **element** in the set-1 heap: one runtime descriptor array per image class
-//! (`ResourceKind::Heap`), indexed `NonUniform`. Element [`NEUTRAL_ELEMENT`] (0) holds each class's
-//! neutral and is the value of a null handle and of every id the table misses, so the heap domain
-//! has the static domain's null handle and needs no switch. The table's first entry is the null
-//! entry `{0, 0, 0}` (Metal's nil resource id), so it is never empty and every entry the search
-//! reads is inside it; it holds at most [`TABLE_CAPACITY`] entries, the reach of the
-//! [`SEARCH_STEPS`]-step branch-free search. A value whose roots are `Dynamic` and possibly null is
-//! a heap handle ([`Domain::Heap`]); mixing static candidates with heap handles is
-//! `Unsupported{ArgumentBufferTextures, NotImplemented}`. [`HeapGroups`] joins the heap handles
-//! that `phi`, `select`, `freeze`, and casts merge, so the texture family declares one heap class
-//! per group from all of its uses, as it declares one image per slot.
+//! `gpuResourceID`, whose index names the texture's **element** in the set-1 identity arrays
+//! (`docs/RESOURCE-ID.md`): its load masks the index below the arrays' length
+//! (`pipeline::link::IDENTITY_TEXTURES`) and yields it (`access::handle::emit_identity_handle`),
+//! and each use indexes its class's array by it, `NonUniform`. Element [`NEUTRAL_ELEMENT`] (0)
+//! holds each class's neutral, the null descriptor, and is the value of a null handle, so the heap
+//! domain has the static domain's null handle and needs no switch. A value whose roots are
+//! `Dynamic` and possibly null is a heap handle ([`Domain::Heap`]); mixing static candidates with
+//! heap handles is `Unsupported{ArgumentBufferTextures, NotImplemented}`. [`HeapGroups`] joins the
+//! heap handles that `phi`, `select`, `freeze`, and casts merge, so the texture family declares one
+//! heap class per group from all of its uses, as it declares one image per slot.
 //!
-//! **The out-of-bounds alpha**. A texture entry's flags carry [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`] when
-//! the resident texture's pixel format has no alpha, whose out-of-bounds read then returns alpha 1,
-//! as Metal's read of such a texture bound to a slot does (no heap texture was measured). A module
-//! whose shader-checked heap read observes the alpha calls the search's flagged form
-//! ([`Lookup::Flagged`]): the handle is the element with that flag in bit 31
-//! ([`HANDLE_ALPHA_ONE`]), which every heap access masks off ([`Lookup::element_mask`]) and the
-//! read selects its out-of-bounds alpha by. An element is below [`TABLE_CAPACITY`], so the bit is
-//! never an element's.
+//! **The out-of-bounds alpha**. A module whose shader-checked heap read observes the alpha takes
+//! flagged handles ([`Lookup::Flagged`]): the handle is the element with the resource ID word's
+//! missing-alpha flag in bit 31 ([`HANDLE_ALPHA_ONE`]), which every heap access masks off
+//! ([`Lookup::element_mask`]) and the read selects its out-of-bounds alpha by: alpha 1 where the
+//! texture's pixel format has none, as Metal's read of such a texture bound to a slot returns (no
+//! heap texture was measured). An element is below the arrays' length, so the bit is never an
+//! element's.
 //!
 //! **Heap samplers** (the sampler half). A sampler handle loaded from an argument buffer is the
-//! guest's resource id of an `MTLSamplerState`, searched in the stage's **sampler table**
-//! (`Synthetic(SamplerTable)`), the handle table's layout over the argument buffers' samplers: a
-//! sampler's resource id is not a texture's, so the two never share a table. The search's entry
-//! form ([`Lookup::Entry`]) yields the index of the entry it finds, or 0, the null entry, for a
-//! miss, and that index is the handle. Each use reads the entry's element
-//! ([`EntryField::Element`]), which indexes the set-1 sampler array of the sampling's use
-//! (`HandleClass::Sampler`, whose element 0 is the neutral sampler), and its flags word
-//! ([`EntryField::Flags`]), the sampler's [`SamplerWord`](crate::metal::sampler::SamplerWord): the
-//! state the shader reads of a sampler it learns at run time (pixel coordinates, and with them the
-//! exact fetch and the centre of a nearest pixel sampler's texel). A null entry's element and word
-//! are 0: the neutral sampler, and the state of `MTLSamplerDescriptor`'s defaults.
+//! guest's resource id of an `MTLSamplerState` (`access::handle::emit_identity_sampler`). Each use
+//! reads its element ([`EntryField::Element`]), the id's guarded index into the set-1 sampler array
+//! of the sampling's use (`HandleClass::Sampler`, whose element 0 is the neutral sampler), and its
+//! word ([`EntryField::Flags`]), the sampler's
+//! [`SamplerWord`](crate::metal::sampler::SamplerWord): the state the shader reads of a sampler it
+//! learns at run time (pixel coordinates, and with them the exact fetch and the centre of a
+//! nearest pixel sampler's texel).
+//!
+//! **The handle table** ([`define_lookup`], [`lookup`]) is the search of the function-table
+//! directory (`lower::access::function_table`): a read-only storage buffer of 16-byte entries
+//! `{resource_id: u64, element: u32, flags: u32}` sorted by id, whose first entry is the null entry
+//! `{0, 0, 0}` (Metal's nil resource id), so it is never empty and every entry the search reads is
+//! inside it; it holds at most [`TABLE_CAPACITY`] entries, the reach of the [`SEARCH_STEPS`]-step
+//! branch-free search. Its element form ([`Lookup::Element`]) yields the found entry's element,
+//! [`NEUTRAL_ELEMENT`] for a miss, and its entry form ([`Lookup::Entry`]) the found entry's index,
+//! 0 for a miss, whose fields a use reads ([`entry_field`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -378,57 +378,12 @@ pub const TABLE_ENTRY_BYTES: u32 = 16;
 /// bound to a slot returns alpha 1 (MSL 4.1 section 2.9.1), which a read through the table takes
 /// too; no heap texture was measured.
 pub const FLAG_OUT_OF_BOUNDS_ALPHA_ONE: u32 = 1 << 1;
-/// The flag of a texture entry whose pixel format a storage view may hold through its RGBA-order
-/// twin, red and blue exchanged (`metal::format::red_blue_exchanged`: `BGRA8Unorm`,
-/// `BGRA8Unorm_sRGB`, `BGR10A2Unorm`), which tells such a member from the red-first format of its
-/// texel class (`RGBA8Unorm`, `RGBA8Unorm_sRGB`, `RGB10A2Unorm`): a storage access through a heap
-/// handle exchanges the channels of a member its storage array views so
-/// (`bind::heap::storage_conversions`). A handle carries it beside its class
-/// ([`HANDLE_RED_BLUE`]).
-pub const FLAG_RED_BLUE: u32 = 1 << 2;
-/// The field of a texture entry's flags holding the index of its texel class in the heap's layout
-/// (`metal::texel_format::heap_class_index`): the class a slot bound to the texture would take
-/// (`metal::texel_format::with_border`), `OTHER` (index 0) for a swizzled texture, by which a
-/// function converts or reads the texture's texels where the module reads it (a fetched gather, a
-/// NaN texel's rule, a raw-held form's emulation). A heap handle carries it in place, in a module
-/// whose search carries it ([`Lookup::Flagged`]'s `class`), so [`HANDLE_TEXEL_CLASS`] is this
-/// field. Its 12 bits hold every index `metal::texel_format::heap_class_index` gives, which a test
-/// checks.
-pub const FLAG_TEXEL_CLASS: u32 = 0xfff << 16;
-/// The flag of a texture entry whose view in the heap's storage arrays (`bind::heap`) a device
-/// that reads storage without a format by the formats' own bits alone cannot read so: the view's
-/// format lacks `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, which such a read needs
-/// (`VUID-vkCmdDispatch-OpTypeImage-07028`). A storage read through its handle reads the null
-/// element instead, as a nil texture's read does ([`Lookup::Flagged`]'s `unreadable`); its writes
-/// store as before. Set only on such a device (`bind::heap::storage_unreadable`). A handle carries
-/// it in place, in [`HANDLE_STORAGE_UNREADABLE`].
-pub const FLAG_STORAGE_UNREADABLE: u32 = 1 << 28;
-/// The bit of a heap handle that carries its entry's [`FLAG_STORAGE_UNREADABLE`], in place, in a
-/// module whose search carries it ([`Lookup::Flagged`]'s `unreadable`).
-pub const HANDLE_STORAGE_UNREADABLE: u32 = FLAG_STORAGE_UNREADABLE;
-/// The field of a heap handle that carries its entry's [`FLAG_TEXEL_CLASS`], in place, in a
-/// module whose search carries it ([`Lookup::Flagged`]'s `class`).
-pub const HANDLE_TEXEL_CLASS: u32 = FLAG_TEXEL_CLASS;
-/// The bit of a heap handle that carries its entry's [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`], in a
-/// module whose search carries it ([`Lookup::Flagged`]'s `alpha`).
+/// The bit of a flagged heap handle ([`Lookup::Flagged`]) that carries its texture's
+/// out-of-bounds-alpha flag: the resource ID word's (`access::handle::emit_identity_handle`), or a
+/// handle-table entry's [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`] through the search's flagged form.
 pub const HANDLE_ALPHA_ONE: u32 = 1 << 31;
-/// The bit of a heap handle that carries its entry's [`FLAG_RED_BLUE`], in a module whose search
-/// carries the texel class ([`Lookup::Flagged`]'s `class`).
-pub const HANDLE_RED_BLUE: u32 = 1 << 30;
-// Every element is below the table's capacity, so no carried bit is an element's, and the
-// carried fields do not overlap.
-const _: () = assert!(TABLE_CAPACITY <= 1 << HANDLE_TEXEL_CLASS.trailing_zeros());
-const _: () = assert!(HANDLE_TEXEL_CLASS & HANDLE_ALPHA_ONE == 0);
-const _: () = assert!((HANDLE_TEXEL_CLASS | HANDLE_ALPHA_ONE) & HANDLE_RED_BLUE == 0);
-const _: () = assert!(FLAG_TEXEL_CLASS & FLAG_OUT_OF_BOUNDS_ALPHA_ONE == 0);
-const _: () = assert!((FLAG_TEXEL_CLASS | FLAG_OUT_OF_BOUNDS_ALPHA_ONE) & FLAG_RED_BLUE == 0);
-const _: () = assert!(
-    (HANDLE_TEXEL_CLASS | HANDLE_ALPHA_ONE | HANDLE_RED_BLUE) & HANDLE_STORAGE_UNREADABLE == 0
-);
-const _: () = assert!(
-    (FLAG_TEXEL_CLASS | FLAG_OUT_OF_BOUNDS_ALPHA_ONE | FLAG_RED_BLUE) & FLAG_STORAGE_UNREADABLE
-        == 0
-);
+// Every element is below the table's capacity, so the carried bit is no element's.
+const _: () = assert!(TABLE_CAPACITY <= 1 << HANDLE_ALPHA_ONE.trailing_zeros());
 
 /// Unrolled steps of the handle-table search.
 pub const SEARCH_STEPS: u32 = 16;
@@ -1285,21 +1240,11 @@ fn entry_member(fb: &mut FunctionBuilder<'_>, t: Table, k: SValue, member: u32) 
 pub enum Lookup {
     /// The entry's element.
     Element,
-    /// The entry's element with flags of its entry beside it: where `alpha`, its
-    /// [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`] in [`HANDLE_ALPHA_ONE`], the handle of a module whose
-    /// shader-checked heap read observes the alpha; where `class`, its [`FLAG_TEXEL_CLASS`] in
-    /// [`HANDLE_TEXEL_CLASS`], the handle of a module that reads a heap texture's texel class;
-    /// where `red_blue`, its [`FLAG_RED_BLUE`] in [`HANDLE_RED_BLUE`], the handle of a module whose
-    /// storage access converts a member by it (`bind::heap::storage_conversions`); where
-    /// `unreadable`, its [`FLAG_STORAGE_UNREADABLE`] in [`HANDLE_STORAGE_UNREADABLE`], the handle
-    /// of a module that reads a heap storage class on a device that reads storage without a format
-    /// by the formats' own bits alone. Every heap access masks them off ([`Lookup::element_mask`]).
-    Flagged {
-        alpha: bool,
-        class: bool,
-        red_blue: bool,
-        unreadable: bool,
-    },
+    /// The element with its out-of-bounds-alpha flag beside it, in [`HANDLE_ALPHA_ONE`]: the
+    /// handle of a module whose shader-checked heap read observes the alpha (through the search,
+    /// the entry's [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`]). Every heap access masks it off
+    /// ([`Lookup::element_mask`]).
+    Flagged,
     /// The index of the entry found, 0 (the null entry) for a miss: the handle of an argument
     /// buffer's sampler, whose uses read the entry's element and word ([`entry_field`]).
     Entry,
@@ -1307,33 +1252,15 @@ pub enum Lookup {
 
 impl Lookup {
     /// The entry flags this form's uses read in the handle, each with the left shift that moves it
-    /// there: the ones `Flagged`'s search carries into it.
+    /// there: the one `Flagged`'s search carries into it.
     fn carried(self) -> Vec<(u32, u32)> {
-        let Lookup::Flagged {
-            alpha,
-            class,
-            red_blue,
-            unreadable,
-        } = self
-        else {
-            return Vec::new();
-        };
-        let alpha = alpha.then_some((
-            FLAG_OUT_OF_BOUNDS_ALPHA_ONE,
-            HANDLE_ALPHA_ONE.trailing_zeros() - FLAG_OUT_OF_BOUNDS_ALPHA_ONE.trailing_zeros(),
-        ));
-        let class = class.then_some((FLAG_TEXEL_CLASS, 0));
-        let red_blue = red_blue.then_some((
-            FLAG_RED_BLUE,
-            HANDLE_RED_BLUE.trailing_zeros() - FLAG_RED_BLUE.trailing_zeros(),
-        ));
-        let unreadable = unreadable.then_some((FLAG_STORAGE_UNREADABLE, 0));
-        alpha
-            .into_iter()
-            .chain(class)
-            .chain(red_blue)
-            .chain(unreadable)
-            .collect()
+        match self {
+            Lookup::Flagged => vec![(
+                FLAG_OUT_OF_BOUNDS_ALPHA_ONE,
+                HANDLE_ALPHA_ONE.trailing_zeros() - FLAG_OUT_OF_BOUNDS_ALPHA_ONE.trailing_zeros(),
+            )],
+            Lookup::Element | Lookup::Entry => Vec::new(),
+        }
     }
 
     /// The bits of a handle this form yields that are its element, where it carries anything
@@ -1373,8 +1300,7 @@ pub enum EntryField {
     /// The heap element.
     Element,
     /// The flags: for a sampler, its [`SamplerWord`](crate::metal::sampler::SamplerWord); for a
-    /// texture, [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`], [`FLAG_RED_BLUE`], the index of its texel class
-    /// in [`FLAG_TEXEL_CLASS`], and [`FLAG_STORAGE_UNREADABLE`], every other bit 0.
+    /// texture, [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`], every other bit 0.
     Flags,
 }
 
@@ -1716,95 +1642,32 @@ mod tests {
     /// several sizes up to [`TABLE_CAPACITY`] entries (the null id, present ids, absent ids between
     /// and beyond them) gets [`reference`]'s element, through an entry array (`u64` ids).
     /// [`Lookup::Flagged`] also carries a found entry's [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`]
-    /// in [`HANDLE_ALPHA_ONE`] where it carries the alpha, its texel class where it carries that,
-    /// and its [`FLAG_RED_BLUE`] in [`HANDLE_RED_BLUE`] where it carries that, carrying no other
-    /// bit of the entry; and [`Lookup::Entry`] yields the index of the last entry of the key's id,
-    /// 0 for a miss.
+    /// in [`HANDLE_ALPHA_ONE`], carrying no other bit of the entry; and [`Lookup::Entry`] yields
+    /// the index of the last entry of the key's id, 0 for a miss.
     #[test]
     fn the_emitted_search_matches_the_host_model() {
-        let flagged = |alpha, class, red_blue, unreadable| Lookup::Flagged {
-            alpha,
-            class,
-            red_blue,
-            unreadable,
-        };
-        for form in [
-            Lookup::Element,
-            flagged(true, false, false, false),
-            flagged(false, true, false, false),
-            flagged(false, false, true, false),
-            flagged(false, false, false, true),
-            flagged(true, true, false, false),
-            flagged(true, true, true, false),
-            flagged(true, true, true, true),
-            Lookup::Entry,
-        ] {
+        for form in [Lookup::Element, Lookup::Flagged, Lookup::Entry] {
             emitted_search_matches_the_host_model(form);
         }
     }
 
-    /// Each flagged form's element mask clears exactly the bits it carries.
+    /// The flagged form's element mask clears exactly the bit it carries.
     #[test]
-    fn a_flagged_handle_masks_off_the_bits_it_carries() {
-        let flagged = |alpha, class, red_blue, unreadable| {
-            Lookup::Flagged {
-                alpha,
-                class,
-                red_blue,
-                unreadable,
-            }
-            .element_mask()
-        };
+    fn a_flagged_handle_masks_off_the_bit_it_carries() {
         assert_eq!(Lookup::Element.element_mask(), None);
         assert_eq!(Lookup::Entry.element_mask(), None);
-        assert_eq!(flagged(false, false, false, false), None);
-        assert_eq!(flagged(true, false, false, false), Some(!HANDLE_ALPHA_ONE));
-        assert_eq!(HANDLE_TEXEL_CLASS, 0xfff << 16);
-        assert_eq!(
-            flagged(false, true, false, false),
-            Some(!HANDLE_TEXEL_CLASS)
-        );
-        assert_eq!(flagged(false, false, true, false), Some(!HANDLE_RED_BLUE));
-        assert_eq!(
-            flagged(false, false, false, true),
-            Some(!HANDLE_STORAGE_UNREADABLE)
-        );
-        assert_eq!(
-            flagged(true, true, true, true),
-            Some(
-                !(HANDLE_ALPHA_ONE
-                    | HANDLE_TEXEL_CLASS
-                    | HANDLE_RED_BLUE
-                    | HANDLE_STORAGE_UNREADABLE)
-            ),
-            "every carried field is masked off, and the element's 16 bits stay"
-        );
-    }
-
-    /// Every texel class index fits [`FLAG_TEXEL_CLASS`], so no index reaches
-    /// [`FLAG_STORAGE_UNREADABLE`] above it.
-    #[test]
-    fn every_texel_class_index_fits_its_field() {
-        let field = FLAG_TEXEL_CLASS >> FLAG_TEXEL_CLASS.trailing_zeros();
-        for &pf in crate::metal::PixelFormat::ALL {
-            let index = crate::metal::texel_format::heap_class_index(
-                pf,
-                crate::metal::TextureSwizzleChannels::DEFAULT,
-            );
-            assert_eq!(index & !field, 0, "{pf:?}");
-        }
+        assert_eq!(Lookup::Flagged.element_mask(), Some(!HANDLE_ALPHA_ONE));
     }
 
     /// The flags of the test tables' entry of `element`: none on the null entry, else its low six
-    /// bits, a class index of it, its bit 4 moved to bit 15, which no form carries, and
-    /// [`FLAG_STORAGE_UNREADABLE`] where its bit 3 is, so each carried flag occurs set and clear,
-    /// beside bits no form carries.
+    /// bits, scattered bits of it at 16-27, its bit 4 moved to bit 15 and its bit 3 to bit 28, so
+    /// the carried flag occurs set and clear, beside bits no form carries.
     fn flags(element: u32) -> u32 {
         if element == NEUTRAL_ELEMENT {
             return 0;
         }
         (element % 64)
-            | ((element.wrapping_mul(2_654_435_761) >> 7) & FLAG_TEXEL_CLASS)
+            | ((element.wrapping_mul(2_654_435_761) >> 7) & (0xfff << 16))
             | ((element & 16) << 11)
             | ((element & 8) << 25)
     }
@@ -1872,29 +1735,14 @@ mod tests {
                     let at = 4 * (2 * KEYS as usize + i);
                     let got = u32::from_le_bytes(io[at..at + 4].try_into().expect("word"));
                     let e = reference(&t, *id);
-                    let carried = |on: bool, flag: u32, bit: u32| match on {
-                        true if flags(e) & flag != 0 => bit,
-                        _ => 0,
+                    let carried = |flag: u32, bit: u32| match flags(e) & flag {
+                        0 => 0,
+                        _ => bit,
                     };
                     let want = match form {
                         Lookup::Element => e,
-                        Lookup::Flagged {
-                            alpha,
-                            class,
-                            red_blue,
-                            unreadable,
-                        } => {
-                            e | carried(alpha, FLAG_OUT_OF_BOUNDS_ALPHA_ONE, HANDLE_ALPHA_ONE)
-                                | carried(red_blue, FLAG_RED_BLUE, HANDLE_RED_BLUE)
-                                | carried(
-                                    unreadable,
-                                    FLAG_STORAGE_UNREADABLE,
-                                    HANDLE_STORAGE_UNREADABLE,
-                                )
-                                | match class {
-                                    true => flags(e) & FLAG_TEXEL_CLASS,
-                                    false => 0,
-                                }
+                        Lookup::Flagged => {
+                            e | carried(FLAG_OUT_OF_BOUNDS_ALPHA_ONE, HANDLE_ALPHA_ONE)
                         }
                         Lookup::Entry => {
                             t.iter().rposition(|(k, _)| k == id).map_or(0, |i| i as u32)

@@ -1,7 +1,7 @@
 //! What the device-sampled filters share with the emulated ones the device has no form for
-//! (`extended`, `heap_raw`, `bicubic`): the census words of a filter's footprint and
-//! of a runtime sampler's word, the rule of an axis whose two taps read one texel ([`merged`]), and
-//! the samplers that read one texel of one level ([`unfiltered`]).
+//! (`extended`, `bicubic`): the census words of a filter's footprint and of a runtime sampler's
+//! word, the rule of an axis whose two taps read one texel ([`merged`]), and the samplers that read
+//! one texel of one level ([`unfiltered`]).
 //!
 //! Every filtered sample of a format the device samples is the device's own
 //! (`VkProperty::DeviceSampling`, recorded as `PrecisionNote::DeviceSampling`).

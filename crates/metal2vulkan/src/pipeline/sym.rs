@@ -556,9 +556,8 @@ pub enum PushField {
     TessellationFactorInstanceStride,
     /// The encoder's tessellation factor scale rounded to `half` (`float`), a control-stage field.
     TessellationFactorScale,
-    /// The mipmap level count (`u32`) of the storage texture bound to the slot, 0 where the binder
-    /// binds a neutral (`RuntimeFact::StorageTextureLevels`). Under the identity domains no fact
-    /// is stated: 0 where the slot's resource ID is nil.
+    /// The mipmap level count (`u32`) of the storage texture bound to the slot, 0 where the slot's
+    /// resource ID is nil.
     TextureLevels(SlotRef),
     /// Under the identity domains, the first element (`u32`) of the run of set 1's storage-image
     /// array that holds the levels of the storage texture bound to a slot read or written at a

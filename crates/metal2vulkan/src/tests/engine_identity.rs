@@ -1964,12 +1964,7 @@ fn textures_at_their_resource_ids(ab: bool) {
         let handles = match (ab, checked) {
             (false, _) => None,
             (true, false) => Some(Lookup::Element),
-            (true, true) => Some(Lookup::Flagged {
-                alpha: true,
-                class: false,
-                red_blue: false,
-                unreadable: false,
-            }),
+            (true, true) => Some(Lookup::Flagged),
         };
         let used = !plan.families.texture.heap.is_empty();
         assert_eq!(

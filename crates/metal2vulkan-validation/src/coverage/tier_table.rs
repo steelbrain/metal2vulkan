@@ -50,9 +50,9 @@ impl TierProfile {
     }
 }
 
-/// A tier-table entry: a committed profile in one leg, and the profile lowering compiles for: the
-/// resident-table domains, whose containment mechanisms (the root table, descriptor views, the
-/// robustness legs) these tests check.
+/// A tier-table entry: a committed profile in one leg, and the profile lowering compiles for,
+/// whose containment mechanisms (the root table, descriptor views, the robustness legs) these
+/// tests check.
 pub struct CommittedProfile {
     pub tier: TierProfile,
     pub profile: DeviceProfile,

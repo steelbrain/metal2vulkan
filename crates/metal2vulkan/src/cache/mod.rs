@@ -245,8 +245,7 @@ pub struct VariantKey {
     /// than the default) whose texels the function reads or writes
     /// (`LoweringInputs::swizzled_storage`): a Vulkan storage view takes no swizzle, so the
     /// function applies the bound texture's swizzle to its reads and undoes it on its writes, as
-    /// plain Metal does, under the slot's `SpecKey::TextureSwizzle`, and the slot's storage view
-    /// takes none. It holds too each sampled slot of
+    /// plain Metal does, and the slot's storage view takes none. It holds too each sampled slot of
     /// `extended_range` bound to such a texture whose texels the function reads or samples: its
     /// view holds raw codes, so the function swizzles the decoded texels and the view takes none.
     /// So does, on a device without Metal's own sampler, each sampled slot bound to a swizzled
@@ -281,10 +280,11 @@ pub struct VariantKey {
     /// a list's base vertex cannot carry (`RuntimeFact::PrivateList`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub private_list: bool,
-    /// The texture slots of a kernel of OpenCL mode whose `RuntimeFact::OpenClLineTexture` (a 1D
-    /// image it reads as the 2D texture of height 1 Apple's OpenCL binds) the shape binds a 1D or
-    /// 1D array texture at (`LoweringInputs::open_cl_lines`): the variant's kernel declares each
-    /// as that 1D texture and reads it.
+    /// The texture slots of a kernel of OpenCL mode, each a 1D image it reads as the 2D texture of
+    /// height 1 Apple's OpenCL binds, that the shape binds a 1D or 1D array texture at
+    /// (`LoweringInputs::open_cl_lines`): the variant's kernel declares each as that 1D texture and
+    /// reads it. `metal2vulkan-runtime` asks for none: it refuses such a binding
+    /// (`Gap::OpenClLineTexture`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub open_cl_lines: BTreeSet<SlotRef>,
     /// The render pipeline draws a rasterization-rate-mapped pass's regions several at a time,

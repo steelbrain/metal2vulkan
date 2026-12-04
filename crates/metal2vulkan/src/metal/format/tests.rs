@@ -1763,9 +1763,8 @@ fn storage_choices_on_committed_profiles_are_declarable() {
 
 /// A storage choice that exchanges red and blue in the shader (`SwizzleBgra`, `SrgbEncodeBgra`) is
 /// one of a format `red_blue_exchanged` names, on every committed profile and for every use, and
-/// each such format takes one on some profile: the flag a heap entry carries for it
-/// (`memory::handles::FLAG_RED_BLUE`) is what tells its member from the red-first format of its
-/// texel class.
+/// each such format takes one on some profile: it is what tells a heap storage member of it from
+/// the red-first format of its texel class (`bind::heap::storage_conversions`).
 #[test]
 fn a_red_blue_exchange_is_a_blue_first_format_s() {
     let mut exchanged = BTreeSet::new();

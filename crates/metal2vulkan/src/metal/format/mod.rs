@@ -2918,9 +2918,9 @@ pub fn storage_view_formats(pf: PixelFormat, profile: &DeviceProfile) -> Vec<vk:
 
 /// Whether a storage view of a texture of `pf` may be an RGBA-order twin, red and blue exchanged
 /// in the shader ([`storage_choice`]'s `SwizzleBgra` and `SrgbEncodeBgra`): the blue-first
-/// `BGRA8Unorm`, `BGRA8Unorm_sRGB` and `BGR10A2Unorm`, on every device. A heap texture's
-/// handle-table entry carries it (`memory::handles::FLAG_RED_BLUE`), which tells such a member
-/// from the red-first format of the same texel class.
+/// `BGRA8Unorm`, `BGRA8Unorm_sRGB` and `BGR10A2Unorm`, on every device. It tells a heap storage
+/// member of such a format from the red-first format of the same texel class
+/// (`bind::heap::storage_conversions`).
 pub(crate) fn red_blue_exchanged(pf: PixelFormat) -> bool {
     matches!(
         pf,

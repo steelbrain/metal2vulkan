@@ -416,7 +416,6 @@ fn gathers_gradients_and_pixel_constexpr_samplers() {
     // device's arithmetic on the quotient (`PixelSamplerScaling`).
     let x = ok(&bc, "sample_pixel", &p);
     assert!(x.precision.contains(&PrecisionNote::PixelSamplerScaling));
-    assert_eq!(uses(&x, "sampler.pixel_unnormalized"), 0);
 }
 
 /// A `half` sample of a texture slot is the device's texel rounded to nearest even, which records

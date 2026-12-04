@@ -156,16 +156,12 @@ pub struct SlotPlan {
     /// The texel class its reads and writes spell; `None` when only queries use it.
     pub texel: Option<TexelClass>,
     pub uses: Uses,
-    /// `is_null` observes the slot's presence (`RuntimeFact::ResourcePresence`).
+    /// `is_null` observes the slot's presence, its resource ID's element.
     pub presence: bool,
     /// A read whose out-of-bounds texel the shader selects observes its alpha, which the slot's
     /// resource ID's word gives (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`): a read the shader checks,
     /// or a level-view read under any check, past the bound level count.
     pub oob_alpha: bool,
-    /// A read of the slot through a sampler may read the border texel, which the slot's
-    /// `BorderTexels` specialization gives (`RuntimeFact::BorderTexels`). Never under the identity
-    /// domains, where the slot's resource ID's word holds the border texels.
-    pub border_texels: bool,
     /// The device is left both an out-of-bounds store and an out-of-bounds load of the slot, so
     /// its variable is decorated `Volatile`; set by [`finish`].
     pub volatile: bool,
@@ -196,7 +192,6 @@ impl SlotPlan {
             uses: Uses::default(),
             presence: false,
             oob_alpha: false,
-            border_texels: false,
             volatile: false,
             swizzle: false,
             offset_base: false,
@@ -400,13 +395,13 @@ fn declare_heap(
                 VkFeature::DescriptorBindingStorageImageUpdateAfterBind,
             );
         }
-        // A heap's storage classes are declared without a format, and the binder views its
-        // members for every access the device's features grant (`bind::heap`). The features name
-        // storage texel buffers too. A read needs `shaderStorageImageReadWithoutFormat`, or the
-        // formats' own bits (`DeviceProfile::storage_reads_by_format_bits`): the binder then
-        // holds a member whose view's format lacks the read bit for its writes alone, flagged,
-        // and a read through its handle reads the null element (`Read::heap_unreadable`), where
-        // no read-write tier format's view lacks it (below).
+        // A heap's storage classes are declared without a format, and the binder views its members
+        // for every access the device's features grant (`bind::heap`). The features name storage
+        // texel buffers too. A read needs `shaderStorageImageReadWithoutFormat`, or the formats'
+        // own bits (`DeviceProfile::storage_reads_by_format_bits`): the binder then holds a member
+        // whose view's format lacks the read bit for its writes alone, flagged, and a read through
+        // its handle reads the null element, where no read-write tier format's view lacks it
+        // (below).
         need(
             !h.uses.read
                 || images.storage_read_without_format

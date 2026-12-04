@@ -211,15 +211,12 @@ impl FamilyStrategy for SamplerStrategy {
 }
 
 /// One combined image-sampler binding of the function, before its texture's numeric type is
-/// final: the texture slot index, the sampler, whether it samples with comparison, and whether it
-/// reads a pixel sampler's texel coordinates through the device's unnormalized sampler
-/// ([`PixelPosition::unnormalized`]).
+/// final: the texture slot index, the sampler, and whether it samples with comparison.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BindingKey {
     pub texture: u32,
     pub sampler: SamplerRef,
     pub compare: bool,
-    pub unnormalized: bool,
 }
 
 /// One separate heap sampler use: heap group `group` sampled through `sampler`, with comparison or
@@ -258,8 +255,7 @@ pub struct ConstexprArray {
     pub first: u32,
     /// Each element's canonical state words (`SamplerRef::Constexpr`).
     pub samplers: Vec<[u64; 2]>,
-    /// Each element's sampler word (`metal::sampler::SamplerWord`), which a sampling reads where
-    /// the element's state decides what it does (`heap_raw::State::Table`).
+    /// Each element's sampler word (`metal::sampler::SamplerWord`).
     pub words: Vec<u32>,
 }
 
@@ -573,44 +569,21 @@ pub enum Pixel {
 pub enum PixelPosition {
     /// `x / N`: the device reads its texels and weights from the quotient in its own arithmetic
     /// (`PrecisionNote::PixelSamplerScaling`, `PrecisionNote::ArgumentPixelSamplerScaling`). A
-    /// linear filter's sample and a gather the device's unnormalized sampler does not take, and a
-    /// level query.
+    /// linear filter's sample, a gather, and a level query.
     Scaled,
     /// `(floor(x) + 0.5) / N`, the centre of the texel Metal's nearest filter reads at `x`: a
     /// sample through a sampler that filters nearest (or of an integer texture, which every filter
     /// reads nearest), whose device reads exactly that texel, plus any offset, under its own
     /// address mode and border.
     Texel,
-    /// A runtime sampler slot's sample: [`Texel`](Self::Texel) where the slot's
-    /// `NearestPixelSampler` specialization states a nearest pixel sampler of one isotropic level,
-    /// [`Scaled`](Self::Scaled) where its `SamplerState` word states another pixel sampler.
+    /// A runtime sampler slot's sample: [`Texel`](Self::Texel) where the slot's word states a
+    /// nearest pixel sampler of one isotropic level (`SamplerWord::nearest_pixel`),
+    /// [`Scaled`](Self::Scaled) where it states another pixel sampler.
     TexelBySpec,
     /// An argument buffer's sampler's sample: [`Texel`](Self::Texel) where the table entry's word
     /// states a nearest pixel sampler of one isotropic level (`SamplerWord::nearest_pixel`),
     /// [`Scaled`](Self::Scaled) where it states another pixel sampler.
     TexelByWord,
-    /// `x` itself, moved by any texel offset (`x + k` in the device's `float` add, exact wherever
-    /// it is a float), to the device's unnormalized sampler (`VkSamplerCreateInfo::
-    /// unnormalizedCoordinates`) at level 0 of a view of the texture's first level: the device's
-    /// own sampler reads its texel, footprint and weights from `x`. A sample or gather without
-    /// comparison through a constexpr pixel sampler that sampler reads as it is
-    /// (`metal::sampler::unnormalized_reads`), of a 1D or 2D texture that is no array
-    /// ([`BindingKey::unnormalized`]), but a nearest
-    /// sample with an offset ([`UnnormalizedTexel`](Self::UnnormalizedTexel)).
-    Unnormalized,
-    /// `floor(x) + 0.5 + k`, the centre of the texel Metal's nearest filter reads at `x` moved by
-    /// the sample's offset `k` (Metal adds it to the texel, where `x + k` in `float` may round
-    /// across the texel's edge), to the device's unnormalized sampler as at
-    /// [`Unnormalized`](Self::Unnormalized): a nearest sample with an offset (or any filter's of an
-    /// integer texture) that would otherwise take `x` itself.
-    UnnormalizedTexel,
-}
-
-impl PixelPosition {
-    /// Whether the device's unnormalized sampler takes the coordinate.
-    pub fn unnormalized(self) -> bool {
-        matches!(self, Self::Unnormalized | Self::UnnormalizedTexel)
-    }
 }
 
 /// A sampling operation on a combined image sampler, or on a heap element through a heap sampler.
@@ -743,21 +716,11 @@ impl Sampling {
                 SampleOp::QueryLevel { .. } => "sampler.heap.query_level",
             };
         }
-        // A constexpr pixel sampler's sample and gather of `x` itself through the device's
-        // unnormalized sampler, and its nearest sample at its texel's centre.
-        match (&self.op, self.pixel, self.position) {
-            (
-                SampleOp::Sample { .. },
-                Pixel::Always,
-                PixelPosition::Unnormalized | PixelPosition::UnnormalizedTexel,
-            ) => return "sampler.pixel_unnormalized",
-            (SampleOp::Gather { .. }, Pixel::Always, PixelPosition::Unnormalized) => {
-                return "sampler.pixel_unnormalized_gather"
-            }
-            (SampleOp::Sample { .. }, Pixel::Always, PixelPosition::Texel) => {
-                return "sampler.pixel_texel"
-            }
-            _ => {}
+        // A constexpr pixel sampler's nearest sample at its texel's centre.
+        if let (SampleOp::Sample { .. }, Pixel::Always, PixelPosition::Texel) =
+            (&self.op, self.pixel, self.position)
+        {
+            return "sampler.pixel_texel";
         }
         match &self.op {
             SampleOp::Sample {
@@ -891,15 +854,10 @@ impl Sampling {
         };
         // A pixel coordinate's texel centre: the floor, the shift, and their constants; by a
         // runtime slot's specialization or an argument buffer's word, also the test and the
-        // selection. Unnormalized coordinates' offset: its conversion and the add.
+        // selection.
         let centre = match (self.pixel, self.position) {
             (Pixel::None, _) | (_, PixelPosition::Scaled) => 0,
-            (
-                _,
-                PixelPosition::Texel
-                | PixelPosition::Unnormalized
-                | PixelPosition::UnnormalizedTexel,
-            ) => 24,
+            (_, PixelPosition::Texel) => 24,
             (_, PixelPosition::TexelBySpec | PixelPosition::TexelByWord) => 24 + 32,
         };
         // An argument buffer's sampler reads its entry's word for each test of it: its pixel
@@ -941,7 +899,6 @@ impl Sampling {
             + if self.cube { face::TIE_WORDS } else { 0 }
             + match (self.pixel, self.position) {
                 (Pixel::None, _) => 0,
-                (_, p) if p.unnormalized() => 0,
                 _ => 48,
             }
     }
@@ -1135,11 +1092,6 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             x_channel: false,
         };
         let refused = || Unsupported::identity(IdentityCause::TextureState);
-        if key.unnormalized {
-            return Err(invariant(
-                "an identity sampling through the device's unnormalized sampler",
-            ));
-        }
         if let SamplerRef::Constexpr(_) = key.sampler {
             cx.push
                 .insert(crate::pipeline::sym::PushField::ConstexprSampler(sampler));
