@@ -209,15 +209,17 @@ the runtime's, the command line's, the compile worker's and every validation too
   UNORM format of its bits (`FormatEmulation::ExtendedRangeUnorm`: `A2R10G10B10_UNORM_PACK32`,
   alpha read as one, and `R16G16B16A16_UNORM` viewed with red and blue exchanged), so every
   `float` or `half` sample, gather and read of a sampled colour image, at a slot or through an
-  argument buffer, keeps the device's value and tests the texture's word (a slot's pushed ID's; a
-  member's carried in its handle, bit 30 and the word's low bits): where it names one of those
-  formats, each lane that holds a channel's code (by the word's border texels) is mapped from the
-  field's normalized value `u` to Metal's value, `(u · m - 384) / 510` (`m` 1023, or `65535 / 64`
-  for a 16-bit field), a read's and a gather's code first taken whole, alpha's clamped to
-  `[384, 894]`, and the quotient formed as two products whose sum rounds once, each operation
-  decorated `NoContraction` so no device factors it into one product: Metal's correctly
-  rounded value at every code. A read the device's robustness bounds tests its operands in that
-  branch and reads a code lane outside as 0, Metal's out-of-bounds texel. A sample is the
+  argument buffer, keeps the device's value, maps every lane, and selects the mapped lane where
+  the texture's word (a slot's pushed ID's; a member's carried in its handle, bit 30 and the
+  word's low bits) names one of those formats and the lane holds a channel's code (by the word's
+  border texels), with no branch: each lane is mapped from the field's normalized value `u` to
+  Metal's value, `(u · m - 384) / 510` (`m` 1023, or `65535 / 64` for a 16-bit field), a read's and
+  a gather's code first taken whole, alpha's clamped to `[384, 894]`, and the quotient formed as two
+  products whose sum rounds once, the sum decorated `NoContraction` so no device factors it into one
+  product: Metal's correctly rounded value at every code. A slot's word test, lane flags and
+  constants are made once per binding in the function's first block. A read the device's
+  robustness bounds tests its operands, at every such read, and reads a code lane outside as 0,
+  Metal's out-of-bounds texel. A sample is the
   device's filter of the codes, which the map keeps. Not built yet: a sample past the edge
   through a border address mode reads the device's border in code space (opaque white `1.2529`,
   `BGRA10_XR`'s `1.2549`; black `-0.7529`) where Metal's is 0 or 1, and a sample of a `BGRA10_XR`
