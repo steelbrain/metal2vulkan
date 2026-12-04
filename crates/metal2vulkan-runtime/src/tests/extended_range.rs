@@ -28,6 +28,12 @@
 //!   to codes 0 to 1022, a NaN to code 0; alpha to `[0, 1]`); over a shared `BGR10_XR` target whose
 //!   words' two top bits are zero, a draw under straight alpha-over, whose factors read the
 //!   source's alpha, writes those bits as ones, as every store of Metal's does.
+//! - an `RGB10A8_2P_XR10` texture of the same codes' color words: `getBytes` and a blit into
+//!   another such texture move the words alone, and a read, a nearest sample, a gather of each
+//!   component and a linear sample answer `BGR10_XR`'s values with alpha 0, its alpha plane's byte,
+//!   which no function wrote (`Device::new_texture` zeroes it); a sample past its edge through a
+//!   border of opaque white reads alpha 1, the plane's border; through an argument buffer's `float`
+//!   member, a nearest sample answers the same.
 //!
 //! `llvm-as` assembles the kernels; without it the test skips visibly.
 
@@ -37,8 +43,9 @@ mod on_device {
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
         HostBytes, IndexClass, Library, PixelFormat, Region, Resource, ResourceUsage,
-        SamplerDescriptor, SamplerMinMagFilter, SamplerState, StageSource, StorageMode, Texture,
-        TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
+        SamplerAddressMode, SamplerBorderColor, SamplerDescriptor, SamplerMinMagFilter,
+        SamplerState, StageSource, StorageMode, Texture, TextureDescriptor, TexturePlace,
+        TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble, AssembleError};
 
@@ -495,6 +502,257 @@ mod on_device {
             }
             drop((command_buffer, queue, state, nearest, h, f));
             println!("{name}: extended-range textures sampled through an argument buffer");
+        });
+    }
+
+    /// Metal's texel of `codes` in `RGB10A8_2P_XR10` whose alpha plane holds zero: `BGR10_XR`'s
+    /// color, alpha 0; lavapipe's nearest sample of it where `lavapipe` ([`lavapipe_sample`]).
+    fn two_plane_texel(codes: [u32; 4], lavapipe: bool) -> [f32; 4] {
+        let mut texel = match lavapipe {
+            true => lavapipe_sample(PixelFormat::BGR10XR, codes),
+            false => texel(PixelFormat::BGR10XR, codes),
+        };
+        texel[3] = 0.0;
+        texel
+    }
+
+    /// The bytes `replaceRegion:` takes of an `RGB10A8_2P_XR10` texture of `codes`: its color
+    /// words, `BGR10_XR`'s ([`bytes_of`]), which `getBytes:` and a blit move alone.
+    fn two_plane_bytes(codes: &[[u32; 4]]) -> Vec<u8> {
+        bytes_of(PixelFormat::BGR10XR, codes)
+    }
+
+    /// An `RGB10A8_2P_XR10` texture of shader-read usage, `w` by `h` of `codes`, at `index`.
+    fn two_plane(
+        device: &Device,
+        name: &str,
+        (w, h): (u32, u32),
+        codes: &[[u32; 4]],
+        index: u32,
+    ) -> Texture {
+        let format = PixelFormat::RGB10A82PXR10;
+        let mut d = TextureDescriptor::new(TextureType::Type2D, format, w, h);
+        d.usage = TextureUsage::SHADER_READ;
+        d.storage_mode = StorageMode::Shared;
+        let texture = (device.new_texture(&d, Some(index)))
+            .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+        let whole = Region {
+            origin: [0; 3],
+            size: [w, h, 1],
+        };
+        let written = two_plane_bytes(codes);
+        let row = 4 * u64::from(w);
+        (texture.replace_region(
+            whole,
+            0,
+            0,
+            HostBytes::from(&written[..]),
+            row,
+            row * u64::from(h),
+        ))
+        .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+        texture
+    }
+
+    /// The bytes `getBytes:` reads of `texture`, `w` by `h` words.
+    fn words_of(texture: &Texture, name: &str, (w, h): (u32, u32)) -> Vec<u8> {
+        let whole = Region {
+            origin: [0; 3],
+            size: [w, h, 1],
+        };
+        let row = 4 * u64::from(w);
+        let mut back = vec![0u8; (row * u64::from(h)) as usize];
+        (texture.get_bytes(&mut back, row, row * u64::from(h), whole, 0, 0))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        back
+    }
+
+    #[test]
+    fn every_device_reads_samples_and_gathers_two_plane_values() {
+        let Some(library) = library() else {
+            return;
+        };
+        let Some(heap) = library_at(&fixtures_dir().join("examples/heap_samples.ll")) else {
+            return;
+        };
+        each_device("two-plane kernels", |name, _, device| {
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 6))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 5))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut d = SamplerDescriptor::new();
+            d.min_filter = SamplerMinMagFilter::Linear;
+            d.mag_filter = SamplerMinMagFilter::Linear;
+            let linear =
+                (device.new_sampler_state(&d, 2)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let border = |color, index| {
+                let mut d = SamplerDescriptor::new();
+                d.s_address_mode = SamplerAddressMode::ClampToBorderColor;
+                d.t_address_mode = SamplerAddressMode::ClampToBorderColor;
+                d.border_color = color;
+                (device.new_sampler_state(&d, index))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let white = border(SamplerBorderColor::OpaqueWhite, 3);
+            let clear = border(SamplerBorderColor::TransparentBlack, 4);
+            let read = state(&device, &library, "fpv_swz_read");
+            let sample = state(&device, &library, "fpv_swz_sample");
+            let lavapipe = cfg!(m2v_cpu_icd);
+            let gathers = ["x", "y", "z", "w"]
+                .map(|c| state(&device, &library, &format!("fpv_swz_gather_{c}")));
+            let texture = two_plane(&device, name, (W, H), &CODES, 1);
+            let written = two_plane_bytes(&CODES);
+            assert_eq!(
+                words_of(&texture, name, (W, H)),
+                written,
+                "{name}: the words come back"
+            );
+            // A blit moves the color words, and the destination's alpha plane stays its own.
+            let copy = two_plane(&device, name, (W, H), &[[0; 4]; 8], 2);
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
+            (blit.copy_from_texture(
+                &texture,
+                TexturePlace::default(),
+                [W, H, 1],
+                &copy,
+                TexturePlace::default(),
+            ))
+            .unwrap_or_else(|error| panic!("{name}: the blit: {error}"));
+            blit.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            assert_eq!(
+                words_of(&copy, name, (W, H)),
+                written,
+                "{name}: the blit's words"
+            );
+
+            let want: Vec<[f32; 4]> = CODES.iter().map(|&c| two_plane_texel(c, false)).collect();
+            let texels: Vec<[u8; 8]> = (0..H)
+                .flat_map(|y| (0..W).map(move |x| texel_at(x, y)))
+                .collect();
+            let centres: Vec<[u8; 8]> = (0..H)
+                .flat_map(|y| {
+                    (0..W).map(move |x| {
+                        point((x as f32 + 0.5) / W as f32, (y as f32 + 0.5) / H as f32)
+                    })
+                })
+                .collect();
+            for (label, texture) in [("texture", &texture), ("blit", &copy)] {
+                let got = run(&device, (&read, texture, &nearest), &texels);
+                let got_nearest = run(&device, (&sample, texture, &nearest), &centres);
+                for (i, w) in want.iter().enumerate() {
+                    assert_eq!(bits(got[i]), bits(*w), "{name}: {label}: read {i}");
+                    let w = two_plane_texel(CODES[i], lavapipe);
+                    assert_eq!(bits(got_nearest[i]), bits(w), "{name}: {label}: sample {i}");
+                }
+            }
+            // Between texels (1, 0), (2, 0), (1, 1) and (2, 1), as the formats' test above.
+            let between = [point(2.0 / W as f32, 1.0 / H as f32)];
+            let at = |x: usize, y: usize| want[y * W as usize + x];
+            let quad = [at(1, 1), at(2, 1), at(2, 0), at(1, 0)];
+            for (c, gather) in gathers.iter().enumerate() {
+                let got = run(&device, (gather, &texture, &nearest), &between)[0];
+                let w: [f32; 4] = std::array::from_fn(|k| quad[k][c]);
+                assert_eq!(bits(got), bits(w), "{name}: gather {c}");
+            }
+            let got = run(&device, (&sample, &texture, &linear), &between)[0];
+            let codes = |x: usize, y: usize| CODES[y * W as usize + x];
+            for c in 0..3 {
+                let mean = [(1, 0), (2, 0), (1, 1), (2, 1)]
+                    .iter()
+                    .map(|&(x, y)| f64::from(codes(x, y)[c]))
+                    .sum::<f64>()
+                    / 4.0;
+                let w = (mean - 384.0) / 510.0;
+                let diff = (f64::from(got[c]) - w).abs();
+                assert!(diff < 1e-3, "{name}: linear {c}: {got:?} for {w}");
+            }
+            assert_eq!(got[3].to_bits(), 0, "{name}: linear alpha: {got:?}");
+            // Past the left edge: the plane's border, opaque white's alpha 1, transparent black's 0.
+            let outside = [point(-0.5, 0.25)];
+            let got = run(&device, (&sample, &texture, &white), &outside)[0];
+            assert_eq!(got[3], 1.0, "{name}: opaque white's alpha: {got:?}");
+            let got = run(&device, (&sample, &texture, &clear), &outside)[0];
+            assert_eq!(
+                got[3].to_bits(),
+                0,
+                "{name}: transparent black's alpha: {got:?}"
+            );
+
+            // Through an argument buffer: `hs_sample`'s `half` member a `BGRA10_XR` texture, its
+            // `float` member this format's, each 2 by 2 of the first four texels.
+            let function = heap.function("hs_sample").expect("the kernel");
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            // The constexpr sampler at index 5, past the states'.
+            let state = (device
+                .new_compute_pipeline_state(&descriptor, |samplers| Ok(vec![5; samplers.len()])))
+            .unwrap_or_else(|error| panic!("{name}: hs_sample: {error}"));
+            let four = &CODES[..4];
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::BGRA10XR, 2, 2);
+            d.usage = TextureUsage::SHADER_READ;
+            let h = (device.new_texture(&d, Some(5)))
+                .unwrap_or_else(|error| panic!("{name}: BGRA10_XR: {error}"));
+            let whole = Region {
+                origin: [0; 3],
+                size: [2, 2, 1],
+            };
+            let half_bytes = bytes_of(PixelFormat::BGRA10XR, four);
+            (h.replace_region(whole, 0, 0, HostBytes::from(&half_bytes[..]), 16, 32))
+                .unwrap_or_else(|error| panic!("{name}: BGRA10_XR: {error}"));
+            let f = two_plane(&device, name, (2, 2), four, 6);
+            let mut arena = Arena::new(&device);
+            let held = arena.buffer();
+            let out = arena.buffer();
+            let ids: Vec<u8> = [&h, &f]
+                .iter()
+                .flat_map(|t| t.gpu_resource_id().to_bits().to_le_bytes())
+                .collect();
+            let contents = held.contents().expect("a Shared buffer");
+            // SAFETY: the buffer holds 256 bytes, at least the 16 written, and no work is pending.
+            unsafe { (ids.as_ptr()).copy_to_nonoverlapping(contents.as_ptr(), ids.len()) };
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            encoder
+                .set_compute_pipeline_state(&state)
+                .expect("the state");
+            encoder
+                .set_buffer(Some(&held), 0, 0)
+                .expect("the argument buffer");
+            encoder.set_buffer(Some(&out), 0, 1).expect("the output");
+            (encoder.set_sampler_state(Some(&nearest), 0)).expect("the sampler");
+            for texture in [&h, &f] {
+                (encoder.use_resource(Resource::Texture(texture), ResourceUsage::READ))
+                    .expect("a texture");
+            }
+            (encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            let contents = out.contents().expect("a Shared buffer");
+            // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host;
+            // the buffer holds 256 bytes, the 16 float4s written.
+            let floats = unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 64) };
+            for (i, &c) in four.iter().enumerate() {
+                let w = two_plane_texel(c, lavapipe);
+                for (k, through) in [(1, "constexpr"), (3, "slot")] {
+                    let got: [f32; 4] = std::array::from_fn(|j| floats[16 * i + 4 * k + j]);
+                    assert_eq!(bits(got), bits(w), "{name}: argument buffer {through} {i}");
+                }
+            }
+            drop((command_buffer, queue, state, h, f, copy, texture));
+            drop((nearest, linear, white, clear));
+            println!("{name}: two-plane textures read, sampled and gathered as Metal's values");
         });
     }
 
