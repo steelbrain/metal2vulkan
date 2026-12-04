@@ -1,0 +1,285 @@
+target triple = "air64_v28-apple-macosx26.0.0"
+source_filename = "-"
+; datalayout DataLayout { endian: Little, pointers: {0: PointerSpec { size_bits: 64, abi_bits: 64, pref_bits: 64, index_bits: 64 }}, ints: {1: AlignSpec { abi_bits: 8, pref_bits: 8 }, 8: AlignSpec { abi_bits: 8, pref_bits: 8 }, 16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }}, floats: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }}, vectors: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 24: AlignSpec { abi_bits: 32, pref_bits: 32 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 48: AlignSpec { abi_bits: 64, pref_bits: 64 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 96: AlignSpec { abi_bits: 128, pref_bits: 128 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }, 192: AlignSpec { abi_bits: 256, pref_bits: 256 }, 256: AlignSpec { abi_bits: 256, pref_bits: 256 }, 512: AlignSpec { abi_bits: 512, pref_bits: 512 }, 1024: AlignSpec { abi_bits: 1024, pref_bits: 1024 }}, aggregate: AlignSpec { abi_bits: 0, pref_bits: 64 }, native_ints: [8, 16, 32], stack_align_bits: None, alloca_space: 0, program_space: 0, globals_space: 0, mangling: None, fn_ptr_align: None, non_integral: [] }
+%t8 = type void (ptr addrspace(6), ptr addrspace(3), i32, <3 x i32>, <3 x i32>, ptr addrspace(2), ptr addrspace(1))
+%t10 = type void (ptr addrspace(7), ptr addrspace(6), i32, <3 x i32>, ptr addrspace(2), ptr addrspace(1))
+%t13 = type <4 x float> (<4 x float>)
+%t16 = type i64 (i1)
+%t17 = type i32 (i32)
+%t19 = type i32 (i32, i16)
+%t20 = type void (ptr addrspace(3), <3 x i32>)
+%t21 = type void (ptr addrspace(7), i32)
+%t23 = type [2 x i32]
+%t26 = type { i32 } ; "struct.SimdPayload"
+c15 = %t23 [27, 2]
+c34 = <3 x i32> [poison, 1, 1]
+c37 = <4 x i32> [poison, poison, poison, 0]
+c38 = <4 x i32> [0, 0, 0, poison]
+
+define %t8 @f0 "mesh_simd_object" convergent "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a0( align 4 dereferenceable(4) Mod nocapture ) %a5( align 16 dereferenceable(16) Ref nocapture "air-buffer-no-alias"="" ) %a6( Mod nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = extractelement %a3, i64 0
+  %i1 = extractelement %a4, i64 0
+  %i2 = extractelement %a3, i64 1
+  %i3 = extractelement %a4, i64 1
+  %i4 = extractelement %a3, i64 2
+  %i5 = mul i32 %i3, %i4
+  %i6 = add i32 %i5, %i2
+  %i7 = mul i32 %i6, %i1
+  %i8 = add i32 %i7, %i0
+  %i9 = and i32 %a2, i32 1
+  %i10 = icmp ne %i9, i32 0
+  %i11 = tail call i64 @f4 [air Group(Group { scope: Simdgroup, op: Ballot, ty: Some(NumTy { elem: I64, lanes: 1 }), sign: None })](%i10) convergent
+  %i12 = tail call i32 @f5 [air Group(Group { scope: Simdgroup, op: Sum, ty: Some(NumTy { elem: I32, lanes: 1 }), sign: Some(Unsigned) })](%a2) convergent
+  %i13 = insertelement <4 x i32> undef, %i12, i64 0
+  %i14 = tail call i32 @f6 [air Group(Group { scope: Simdgroup, op: PrefixExclusiveSum, ty: Some(NumTy { elem: I32, lanes: 1 }), sign: Some(Unsigned) })](%a2) convergent
+  %i15 = insertelement %i13, %i14, i64 1
+  %i16 = trunc %i11 to i32
+  %i17 = insertelement %i15, %i16, i64 2
+  %i18 = tail call i32 @f7 [air Group(Group { scope: Simdgroup, op: ShuffleXor, ty: Some(NumTy { elem: I32, lanes: 1 }), sign: Some(Unsigned) })](%a2, i16 3) convergent
+  %i19 = insertelement %i17, %i18, i64 3
+  %i20 = shl i32 %i8, i32 6
+  %i21 = add i32 %i20, %a2
+  %i22 = zext %i21 to i64
+  %i23 = getelementptr inbounds <4 x i32>, %a6, %i22
+  store %i19, %i23, align 16
+  %i25 = icmp eq %a2, i32 0
+  br %i25, bb1, bb2
+bb1:
+  %i27 = load <4 x i32>, %a5, align 16
+  %i28 = extractelement %i27, i64 0
+  %i29 = getelementptr inbounds %t26, %a0, i64 0, i32 0
+  store %i28, %i29, align 4
+  %i31 = insertelement <3 x i32> c34, %i28, i64 0
+  tail call void @f8 [air Mesh(ThreadgroupsPerGrid)](%a1, %i31) arg0( nocapture )
+  br bb2
+bb2:
+  ret void
+}
+
+define %t8 @f1 "mesh_simd_quads_object" convergent "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="96" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a0( align 4 dereferenceable(4) Mod nocapture ) %a5( align 16 dereferenceable(16) Ref nocapture "air-buffer-no-alias"="" ) %a6( Mod nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = extractelement %a3, i64 0
+  %i1 = extractelement %a4, i64 0
+  %i2 = extractelement %a3, i64 1
+  %i3 = extractelement %a4, i64 1
+  %i4 = extractelement %a3, i64 2
+  %i5 = mul i32 %i3, %i4
+  %i6 = add i32 %i5, %i2
+  %i7 = mul i32 %i6, %i1
+  %i8 = add i32 %i7, %i0
+  %i9 = tail call i32 @f9 [air Group(Group { scope: Quad, op: ShuffleXor, ty: Some(NumTy { elem: I32, lanes: 1 }), sign: Some(Unsigned) })](%a2, i16 1) convergent
+  %i10 = tail call i32 @f10 [air Group(Group { scope: Quad, op: Broadcast, ty: Some(NumTy { elem: I32, lanes: 1 }), sign: Some(Unsigned) })](%a2, i16 2) convergent
+  %i11 = tail call i32 @f11 [air Group(Group { scope: Quad, op: Sum, ty: Some(NumTy { elem: I32, lanes: 1 }), sign: Some(Unsigned) })](%a2) convergent
+  %i12 = insertelement <4 x i32> c37, %i9, i64 0
+  %i13 = insertelement %i12, %i10, i64 1
+  %i14 = insertelement %i13, %i11, i64 2
+  %i15 = shl i32 %i8, i32 6
+  %i16 = add i32 %i15, %a2
+  %i17 = zext %i16 to i64
+  %i18 = getelementptr inbounds <4 x i32>, %a6, %i17
+  store %i14, %i18, align 16
+  %i20 = icmp eq %a2, i32 0
+  br %i20, bb1, bb2
+bb1:
+  %i22 = load <4 x i32>, %a5, align 16
+  %i23 = extractelement %i22, i64 0
+  %i24 = getelementptr inbounds %t26, %a0, i64 0, i32 0
+  store %i23, %i24, align 4
+  %i26 = insertelement <3 x i32> c34, %i23, i64 0
+  tail call void @f8 [air Mesh(ThreadgroupsPerGrid)](%a1, %i26) arg0( nocapture )
+  br bb2
+bb2:
+  ret void
+}
+
+define %t10 @f2 "mesh_simd_mesh" convergent "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a1( align 4 dereferenceable(4) Ref nocapture ) %a4( align 16 dereferenceable(16) Ref nocapture "air-buffer-no-alias"="" ) %a5( Mod nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = and i32 %a2, i32 1
+  %i1 = icmp ne %i0, i32 0
+  %i2 = tail call i64 @f4 [air Group(Group { scope: Simdgroup, op: Ballot, ty: Some(NumTy { elem: I64, lanes: 1 }), sign: None })](%i1) convergent
+  %i3 = tail call i32 @f5 [air Group(Group { scope: Simdgroup, op: Sum, ty: Some(NumTy { elem: I32, lanes: 1 }), sign: Some(Unsigned) })](%a2) convergent
+  %i4 = insertelement <4 x i32> undef, %i3, i64 0
+  %i5 = tail call i32 @f6 [air Group(Group { scope: Simdgroup, op: PrefixExclusiveSum, ty: Some(NumTy { elem: I32, lanes: 1 }), sign: Some(Unsigned) })](%a2) convergent
+  %i6 = insertelement %i4, %i5, i64 1
+  %i7 = trunc %i2 to i32
+  %i8 = insertelement %i6, %i7, i64 2
+  %i9 = tail call i32 @f7 [air Group(Group { scope: Simdgroup, op: ShuffleXor, ty: Some(NumTy { elem: I32, lanes: 1 }), sign: Some(Unsigned) })](%a2, i16 3) convergent
+  %i10 = insertelement %i8, %i9, i64 3
+  %i11 = getelementptr inbounds %t26, %a1, i64 0, i32 0
+  %i12 = load i32, %i11, align 4
+  %i13 = shl i32 %i12, i32 16
+  %i14 = insertelement <4 x i32> c38, %i13, i64 3
+  %i15 = add <4 x i32> %i14, %i10
+  %i16 = load <4 x i32>, %a4, align 16
+  %i17 = extractelement %i16, i64 1
+  %i18 = extractelement %a3, i64 0
+  %i19 = shl i32 %i18, i32 6
+  %i20 = add i32 %i19, %a2
+  %i21 = add i32 %i20, %i17
+  %i22 = zext %i21 to i64
+  %i23 = getelementptr inbounds <4 x i32>, %a5, %i22
+  store %i15, %i23, align 16
+  %i25 = icmp eq %a2, i32 0
+  br %i25, bb1, bb2
+bb1:
+  tail call void @f12 [air Mesh(PrimitiveCount)](%a0, i32 0) arg0( nocapture )
+  br bb2
+bb2:
+  ret void
+}
+
+define %t13 @f3 "mesh_simd_fragment" memory(NoModRef, NoModRef, NoModRef) "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" {
+bb0:
+  ret %a0
+}
+
+declare %t16 @f4 "air.simd_ballot.i64" convergent
+
+declare %t17 @f5 "air.simd_sum.u.i32" convergent
+
+declare %t17 @f6 "air.simd_prefix_exclusive_sum.u.i32" convergent
+
+declare %t19 @f7 "air.simd_shuffle_xor.u.i32" convergent
+
+declare %t20 @f8 "air.set_threadgroups_per_grid_mesh_properties" memory(ModRef, NoModRef, NoModRef) %a0( nocapture )
+
+declare %t19 @f9 "air.quad_shuffle_xor.u.i32" convergent
+
+declare %t19 @f10 "air.quad_broadcast.u.i32" convergent
+
+declare %t17 @f11 "air.quad_sum.u.i32" convergent
+
+declare %t21 @f12 "air.set_primitive_count_mesh" memory(ModRef, NoModRef, NoModRef) %a0( nocapture )
+!md0 = !"SDK Version"
+!md1 = !"wchar_size"
+!md2 = !"frame-pointer"
+!md3 = !"air.max_device_buffers"
+!md4 = !"air.max_constant_buffers"
+!md5 = !"air.max_threadgroup_buffers"
+!md6 = !"air.max_textures"
+!md7 = !"air.max_read_write_textures"
+!md8 = !"air.max_samplers"
+!md9 = !"air.payload"
+!md10 = !"air.struct_type_info"
+!md11 = !"uint"
+!md12 = !"groups"
+!md13 = !"air.arg_type_size"
+!md14 = !"air.arg_type_align_size"
+!md15 = !"air.arg_type_name"
+!md16 = !"SimdPayload"
+!md17 = !"air.arg_name"
+!md18 = !"payload"
+!md19 = !"air.mesh_grid_properties"
+!md20 = !"mesh_grid_properties"
+!md21 = !"grid"
+!md22 = !"air.thread_index_in_threadgroup"
+!md23 = !"tid"
+!md24 = !"air.threadgroup_position_in_grid"
+!md25 = !"uint3"
+!md26 = !"group"
+!md27 = !"air.threadgroups_per_grid"
+!md28 = !"air.buffer"
+!md29 = !"air.buffer_size"
+!md30 = !"air.location_index"
+!md31 = !"air.read"
+!md32 = !"air.address_space"
+!md33 = !"uint4"
+!md34 = !"ctl"
+!md35 = !"air.read_write"
+!md36 = !"out"
+!md37 = !"air.mesh"
+!md38 = !"air.mesh_type_info"
+!md39 = !"air.position"
+!md40 = !"float4"
+!md41 = !"position"
+!md42 = !"air.triangle"
+!md43 = !"mesh<SimdVertex, void, 3, 1, triangle>"
+!md44 = !"out_mesh"
+!md45 = !"air.render_target"
+!md46 = !"air.center"
+!md47 = !"air.no_perspective"
+!md48 = !"air.compile.denorms_disable"
+!md49 = !"air.compile.fast_math_enable"
+!md50 = !"air.compile.framebuffer_fetch_enable"
+!md51 = !"Apple metal version 32023.922 (metalfe-32023.922.4)"
+!md52 = !"Metal"
+!md53 = !"omnipotent char"
+!md54 = !"Simple C++ TBAA"
+!md55 = !"air-alias-scope-arg(6)"
+!md56 = !"air-alias-scope-arg(5)"
+!md57 = !"_ZTS11SimdPayload"
+!md58 = !"int"
+!md59 = i32 2
+!md60 = %t23 c15
+!md61 = i32 1
+!md62 = i32 4
+!md63 = i32 7
+!md64 = i32 31
+!md65 = i32 128
+!md66 = i32 8
+!md67 = i32 16
+!md68 = ptr addrspace(0) @f0
+!md69 = i32 0
+!md70 = i32 3
+!md71 = i32 5
+!md72 = i32 6
+!md73 = ptr addrspace(0) @f1
+!md74 = ptr addrspace(0) @f2
+!md75 = ptr addrspace(0) @f3
+!md76 = i64 0
+!md77 = !{!md59, !md0, !md60}
+!md78 = !{!md61, !md1, !md62}
+!md79 = !{!md63, !md2, !md59}
+!md80 = !{!md63, !md3, !md64}
+!md81 = !{!md63, !md4, !md64}
+!md82 = !{!md63, !md5, !md64}
+!md83 = !{!md63, !md6, !md65}
+!md84 = !{!md63, !md7, !md66}
+!md85 = !{!md63, !md8, !md67}
+!md86 = !{}
+!md87 = !{!md69, !md62, !md69, !md11, !md12}
+!md88 = !{!md69, !md9, !md10, !md87, !md13, !md62, !md14, !md62, !md15, !md16, !md17, !md18}
+!md89 = !{!md61, !md19, !md15, !md20, !md17, !md21}
+!md90 = !{!md59, !md22, !md15, !md11, !md17, !md23}
+!md91 = !{!md70, !md24, !md15, !md25, !md17, !md26}
+!md92 = !{!md62, !md27, !md15, !md25, !md17, !md12}
+!md93 = !{!md71, !md28, !md29, !md67, !md30, !md69, !md61, !md31, !md32, !md59, !md13, !md67, !md14, !md67, !md15, !md33, !md17, !md34}
+!md94 = !{!md72, !md28, !md30, !md61, !md61, !md35, !md32, !md61, !md13, !md67, !md14, !md67, !md15, !md33, !md17, !md36}
+!md95 = !{!md88, !md89, !md90, !md91, !md92, !md93, !md94}
+!md96 = !{!md68, !md86, !md95}
+!md97 = !{!md73, !md86, !md95}
+!md98 = !{!md39, !md15, !md40, !md17, !md41}
+!md99 = !{!md98}
+!md100 = !{!md38, !md99, !md86, !md70, !md61, !md42}
+!md101 = !{!md69, !md37, !md100, !md15, !md43, !md17, !md44}
+!md102 = !{!md61, !md9, !md10, !md87, !md13, !md62, !md14, !md62, !md15, !md16, !md17, !md18}
+!md103 = !{!md62, !md28, !md29, !md67, !md30, !md69, !md61, !md31, !md32, !md59, !md13, !md67, !md14, !md67, !md15, !md33, !md17, !md34}
+!md104 = !{!md71, !md28, !md30, !md61, !md61, !md35, !md32, !md61, !md13, !md67, !md14, !md67, !md15, !md33, !md17, !md36}
+!md105 = !{!md101, !md102, !md90, !md91, !md103, !md104}
+!md106 = !{!md74, !md86, !md105}
+!md107 = !{!md45, !md69, !md69, !md15, !md40}
+!md108 = !{!md107}
+!md109 = !{!md69, !md39, !md46, !md47, !md15, !md40, !md17, !md41}
+!md110 = !{!md109}
+!md111 = !{!md75, !md108, !md110}
+!md112 = !{!md48}
+!md113 = !{!md49}
+!md114 = !{!md50}
+!md115 = !{!md51}
+!md116 = !{!md59, !md66, !md69}
+!md117 = !{!md52, !md62, !md69, !md69}
+!md118 = !{!md54}
+!md119 = !{!md53, !md118, !md76}
+!md120 = !{!md119, !md119, !md76}
+!md121 = !{!md58, !md119, !md76}
+!md122 = !{!md57, !md121, !md76}
+!md123 = !{!md122, !md121, !md76}
+!"llvm.module.flags" = !{!md77, !md78, !md79, !md80, !md81, !md82, !md83, !md84, !md85}
+!"air.object" = !{!md96, !md97}
+!"air.mesh" = !{!md106}
+!"air.fragment" = !{!md111}
+!"air.compile_options" = !{!md112, !md113, !md114}
+!"llvm.ident" = !{!md115}
+!"air.version" = !{!md116}
+!"air.language_version" = !{!md117}
