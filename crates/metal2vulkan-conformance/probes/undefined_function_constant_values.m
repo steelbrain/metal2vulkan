@@ -14,7 +14,8 @@
 // Cases: `set0` and `set1` (`newFunctionWithName:constantValues:` with constant 17, `b_set`,
 // false or true, every other constant undefined), `none` (`newFunctionWithName:`). Each prints
 // every constant's `required`, the pipeline's creation, and the 20 words the kernel stores
-// (the buffer is filled with 0xAB first). Case `gate` makes kernel `kg`, whose buffer 1 is gated
+// (the buffer is filled with 0xAB first). A function Metal does not make prints the error's domain,
+// code and text. Case `gate` makes kernel `kg`, whose buffer 1 is gated
 // on `!g_flag` and on `g_flag` (buffers 1 and 2) with `g_flag` undefined, and prints the buffers
 // its pipeline's reflection binds and the words it stores.
 //
@@ -52,6 +53,15 @@
 // - `empty` and `descriptor`, every shape: every function answers count 0, and the state is made;
 //   `ko` stores 7 (`o_opt` undefined), `kn` 9, `k` 0, and `kg` leaves word 0 as filled
 //   (0xabababab).
+// - `set0`: `k`'s constants but `u_opt` answer `required` 1; made with constant 17 alone, the
+//   function and the state are made and the command buffer completes: Metal refuses no required
+//   constant left without a value (macOS 27.0.1 build 26A434).
+// - `ib/kib/empty`: the constant answers `required` 1; the function and the state are made, the
+//   imageblock length is 0, the buffer way runs (word 0 is 5) and the texture keeps -1, as for
+//   `zero`. `ib/kib2/empty`: made, the imageblock length is 1024, and the imageblock way runs
+//   (texel (0, 0) is (0, 0, 7, 9), (7, 7) is (7, 7, 7, 9)), as for `max`. On both, Metal takes
+//   the way the AIR's branch on `derived bool == 0` takes when that test is true, and keeps the
+//   imageblock where that way uses it. The constant's own read (word 1) stores nothing.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <stdio.h>
@@ -139,7 +149,7 @@ static id<MTLFunction> made_as(id<MTLLibrary> L, const char *how, NSString *name
     d.name = name;
     f = [L newFunctionWithDescriptor:d error:&e];
   }
-  if (!f) { printf("RESULT function %s error %s\n", name.UTF8String, e.localizedDescription.UTF8String); exit(0); }
+  if (!f) { printf("RESULT function %s error domain=%s code=%ld %s\n", name.UTF8String, e.domain.UTF8String, (long)e.code, e.localizedDescription.UTF8String); exit(0); }
   printf("RESULT function %s %s constants=%lu\n", name.UTF8String, how, (unsigned long)f.functionConstantsDictionary.count);
   fflush(stdout);
   return f;
@@ -200,13 +210,114 @@ static int stage_case(id<MTLDevice> D, id<MTLCommandQueue> Q, id<MTLLibrary> L, 
   return 0;
 }
 
+// Cases `ib/<kernel>/<how>`: an explicit imageblock argument gated on a program-scope bool
+// derived from a required `uint` constant (`ib_mode`, index 40: the argument is there only for
+// 0xffffffff), whose body writes a cell (`imageblock::data`) and the slice of the threadgroup's
+// cells to a texture where that bool is true, and word 0 of a buffer otherwise. `kib` branches
+// on the bool, `kib2` on its negation (the buffer write first). `how`: `empty` (made with no
+// constant value), `zero` (`ib_mode` 0) or `max` (0xffffffff). Each prints the constant's
+// `required` (of the function made by name, no pipeline made of it), the function's making, the
+// compute state's making and its imageblock length for 8 by 8, then one 8 by 8 dispatch of an
+// 8 by 8 threadgroup with an 8 by 8 imageblock: the command buffer's status, words 0 and 1 (5
+// where the buffer way ran; the constant's read), and texel (0, 0) and (7, 7) of an
+// RGBA32Float texture set to -1 first (the slice way writes (x, y, 7, 9)). Case `ib-source`
+// prints that library's source, for `xcrun metal`.
+static const char *SRC_IB =
+"#include <metal_stdlib>\nusing namespace metal;\n"
+"struct Cell { float4 colour; };\n"
+"constant uint ib_mode [[function_constant(40)]];\n"
+"constant bool ib_on = ib_mode == 0xffffffffu;\n"
+"constant bool ib_off = ib_mode != 0xffffffffu;\n"
+"constant bool ib_on2 = !ib_off;\n"
+"kernel void kib(imageblock<Cell, imageblock_layout_explicit> block [[function_constant(ib_on)]],\n"
+"  texture2d<float, access::write> out [[texture(0)]], device uint *words [[buffer(0)]],\n"
+"  ushort2 lid [[thread_position_in_threadgroup]], ushort2 gid [[thread_position_in_grid]]) {\n"
+"  if (ib_on) {\n"
+"    threadgroup_imageblock Cell *cell = block.data(lid);\n"
+"    cell->colour = float4(float(gid.x), float(gid.y), 7.0, 9.0);\n"
+"    threadgroup_barrier(mem_flags::mem_threadgroup_imageblock);\n"
+"    if (lid.x == 0 && lid.y == 0) out.write(block.slice(block.data(ushort2(0))->colour), ushort2(0));\n"
+"  } else if (gid.x == 0 && gid.y == 0) {\n"
+"    words[0] = 5;\n"
+"  }\n"
+"  if (gid.x == 0 && gid.y == 0) words[1] = ib_mode;\n"
+"}\n"
+"kernel void kib2(imageblock<Cell, imageblock_layout_explicit> block [[function_constant(ib_on2)]],\n"
+"  texture2d<float, access::write> out [[texture(0)]], device uint *words [[buffer(0)]],\n"
+"  ushort2 lid [[thread_position_in_threadgroup]], ushort2 gid [[thread_position_in_grid]]) {\n"
+"  if (ib_off) {\n"
+"    if (gid.x == 0 && gid.y == 0) words[0] = 5;\n"
+"  } else {\n"
+"    threadgroup_imageblock Cell *cell = block.data(lid);\n"
+"    cell->colour = float4(float(gid.x), float(gid.y), 7.0, 9.0);\n"
+"    threadgroup_barrier(mem_flags::mem_threadgroup_imageblock);\n"
+"    if (lid.x == 0 && lid.y == 0) out.write(block.slice(block.data(ushort2(0))->colour), ushort2(0));\n"
+"  }\n"
+"  if (gid.x == 0 && gid.y == 0) words[1] = ib_mode;\n"
+"}\n";
+
+static int ib_case(id<MTLDevice> D, id<MTLCommandQueue> Q, const char *kernel, const char *how) {
+  NSError *e = nil;
+  id<MTLLibrary> L = [D newLibraryWithSource:[NSString stringWithUTF8String:SRC_IB] options:nil error:&e];
+  if (!L) { printf("RESULT library error domain=%s code=%ld %s\n", e.domain.UTF8String, (long)e.code, e.localizedDescription.UTF8String); return 1; }
+  NSString *name = [NSString stringWithUTF8String:kernel];
+  id<MTLFunction> plain = [L newFunctionWithName:name];
+  for (NSString *k in plain.functionConstantsDictionary) {
+    MTLFunctionConstant *fc = plain.functionConstantsDictionary[k];
+    printf("RESULT constant %lu type=%ld required=%d\n", (unsigned long)fc.index, (long)fc.type, fc.required);
+  }
+  MTLFunctionConstantValues *v = [MTLFunctionConstantValues new];
+  uint32_t mode = strcmp(how, "max") == 0 ? 0xffffffffu : 0;
+  if (strcmp(how, "empty") != 0) [v setConstantValue:&mode type:MTLDataTypeUInt atIndex:40];
+  id<MTLFunction> f = [L newFunctionWithName:name constantValues:v error:&e];
+  if (!f) { printf("RESULT function error domain=%s code=%ld %s\n", e.domain.UTF8String, (long)e.code, e.localizedDescription.UTF8String); return 0; }
+  printf("RESULT function made constants=%lu\n", (unsigned long)f.functionConstantsDictionary.count);
+  fflush(stdout);
+  id<MTLComputePipelineState> ps = [D newComputePipelineStateWithFunction:f error:&e];
+  if (!ps) { printf("RESULT pipeline error domain=%s code=%ld %s\n", e.domain.UTF8String, (long)e.code, e.localizedDescription.UTF8String); return 0; }
+  printf("RESULT pipeline made imageblock_length_8x8=%lu\n", (unsigned long)[ps imageblockMemoryLengthForDimensions:MTLSizeMake(8, 8, 1)]);
+  fflush(stdout);
+  MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float width:8 height:8 mipmapped:NO];
+  td.usage = MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead;
+  td.storageMode = MTLStorageModeShared;
+  id<MTLTexture> tex = [D newTextureWithDescriptor:td];
+  static float texels[8][8][4];
+  for (int i = 0; i < 8 * 8 * 4; i++) ((float *)texels)[i] = -1.0f;
+  [tex replaceRegion:MTLRegionMake2D(0, 0, 8, 8) mipmapLevel:0 withBytes:texels bytesPerRow:8 * 16];
+  id<MTLBuffer> words = [D newBufferWithLength:64 options:MTLResourceStorageModeShared];
+  memset(words.contents, 0xAB, 64);
+  id<MTLCommandBuffer> cb = [Q commandBuffer];
+  id<MTLComputeCommandEncoder> ce = [cb computeCommandEncoder];
+  [ce setComputePipelineState:ps];
+  [ce setTexture:tex atIndex:0];
+  [ce setBuffer:words offset:0 atIndex:0];
+  [ce setImageblockWidth:8 height:8];
+  [ce dispatchThreads:MTLSizeMake(8, 8, 1) threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+  [ce endEncoding]; [cb commit]; [cb waitUntilCompleted];
+  [tex getBytes:texels bytesPerRow:8 * 16 fromRegion:MTLRegionMake2D(0, 0, 8, 8) mipmapLevel:0];
+  const uint32_t *w = words.contents;
+  printf("RESULT status=%ld%s%s words %08x %08x texel00 %g %g %g %g texel77 %g %g %g %g\n", (long)cb.status,
+         cb.error ? " error " : "", cb.error ? cb.error.localizedDescription.UTF8String : "", w[0], w[1],
+         texels[0][0][0], texels[0][0][1], texels[0][0][2], texels[0][0][3],
+         texels[7][7][0], texels[7][7][1], texels[7][7][2], texels[7][7][3]);
+  return 0;
+}
+
 int main(int argc, char **argv) {
   if (argc < 2) return 2;
   const char *c = argv[1];
+  if (strcmp(c, "ib-source") == 0) { fputs(SRC_IB, stdout); return 0; }
   @autoreleasepool {
     printf("RESULT case=%s debug_layer=%s\n", c, getenv("MTL_DEBUG_LAYER") ? getenv("MTL_DEBUG_LAYER") : "unset");
     id<MTLDevice> D = MTLCreateSystemDefaultDevice();
     id<MTLCommandQueue> Q = [D newCommandQueue];
+    if (strncmp(c, "ib/", 3) == 0) {
+      char kernel[16] = {0};
+      const char *slash = strchr(c + 3, '/');
+      if (!slash || (size_t)(slash - c - 3) >= sizeof kernel) return 2;
+      memcpy(kernel, c + 3, (size_t)(slash - c - 3));
+      return ib_case(D, Q, kernel, slash + 1);
+    }
     NSError *e = nil;
     id<MTLLibrary> L = [D newLibraryWithSource:[NSString stringWithUTF8String:SRC] options:nil error:&e];
     if (!L) { printf("RESULT library error %s\n", e.localizedDescription.UTF8String); return 1; }
@@ -250,7 +361,7 @@ int main(int argc, char **argv) {
       BOOL b = strcmp(c, "set1") == 0;
       [v setConstantValue:&b type:MTLDataTypeBool atIndex:17];
       f = [L newFunctionWithName:@"k" constantValues:v error:&e];
-      if (!f) { printf("RESULT function error %s\n", e.localizedDescription.UTF8String); return 0; }
+      if (!f) { printf("RESULT function error domain=%s code=%ld %s\n", e.domain.UTF8String, (long)e.code, e.localizedDescription.UTF8String); return 0; }
     }
     id<MTLComputePipelineState> ps = [D newComputePipelineStateWithFunction:f error:&e];
     if (!ps) { printf("RESULT pipeline error %s\n", e.localizedDescription.UTF8String); return 0; }
