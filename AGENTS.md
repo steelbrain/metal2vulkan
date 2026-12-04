@@ -67,7 +67,8 @@ order, and a lower one never overrides a higher one.
    elsewhere; and a Shared heap's image texture in its heap on an integrated or CPU device, and
    elsewhere an optimal image of its own in device memory, its heap range left unused, whose
    device memory beside the heap's block is recorded as a known gap), the attachment feedback
-   loop (a device without it reads a render target through a counted copy of that target,
+   loop (a device without it, and on every device a Direct3D 11 plane, whose image takes only its
+   texture's bind-flag usage, reads a render target through a counted copy of that target,
    recorded as a known gap), run-time texel
    offsets (a device with the maintenance8 feature takes a run-time texel offset as the sampling
    or read instruction's own operand; a device without it branches over the offset's values, and
