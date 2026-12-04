@@ -2463,6 +2463,13 @@ once, as it is made, with no lock, and never rewritten for layouts.
   view to take: the translator refuses, on a device that holds some format as words, a function
   that reads an sRGB texture buffer's codes or writes fewer than four lanes; MSL reaches
   neither.
+- A draw or dispatch whose function reaches a texture buffer through an argument buffer runs the
+  words twin where a texture buffer held as words lives on the device when the draw or dispatch is
+  recorded (`Gauges::word_texture_buffers`). On a device that holds some format as words, a texture
+  buffer held as words that is made after such a draw or dispatch is recorded and before it runs,
+  and that the draw or dispatch reaches through an argument buffer made resident by `use_heap` or
+  by a residency set, is accessed by the plain pipeline, which takes its `R32_UINT` view as the
+  format's own: the values it reads and writes are not Metal's.
 - `replace_region` and `get_bytes` of a texture without named bytes go through the staging region:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A blit copy between textures of a compressed region of whole blocks that ends inside one
