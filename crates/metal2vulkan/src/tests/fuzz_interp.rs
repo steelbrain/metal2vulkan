@@ -115,8 +115,8 @@ pub(super) struct CpuInterp {
 }
 
 impl CpuInterp {
-    /// The executor for committed profile `stem` (`validation/profiles/<stem>.json`, derived
-    /// under the resident-table domains), dispatching [`THREADS`] threads. `Ok(None)` when
+    /// The executor for committed profile `stem` (`validation/profiles/<stem>.json`, derived by
+    /// `Device::from_queries`), dispatching [`THREADS`] threads. `Ok(None)` when
     /// `llvm-as` is not installed: the caller skips visibly, because there is no way to turn
     /// generated text into bitcode.
     pub(super) fn new(stem: &str) -> Result<Option<CpuInterp>, String> {

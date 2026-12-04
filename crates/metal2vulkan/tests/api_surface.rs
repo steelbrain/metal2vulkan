@@ -758,12 +758,12 @@ fn fixture(stem: &str) -> Option<Vec<u8>> {
     common::llvm_as(&text, &format!("{stem}.ll"))
 }
 
-/// Committed profile `stem` as a device with the resident-table domains.
+/// Committed profile `stem` as a device from `Device::from_queries`.
 fn device(stem: &str) -> Device {
     device_under(stem)
 }
 
-/// [`device`] under `policy`.
+/// Committed profile `stem`'s description through `Device::from_queries` ([`device`]).
 fn device_under(stem: &str) -> Device {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/profiles")

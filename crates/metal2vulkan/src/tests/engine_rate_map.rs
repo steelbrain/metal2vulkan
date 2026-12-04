@@ -102,7 +102,7 @@ fn assemble(text: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// Committed profile `stem`, under the resident-table domains.
+/// Committed profile `stem`, as `Device::from_queries` derives it.
 fn profile_with(stem: &str) -> DeviceProfile {
     crate::pipeline::testing::profile(stem).expect("committed profile")
 }

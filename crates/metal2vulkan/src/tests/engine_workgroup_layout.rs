@@ -8,8 +8,9 @@
 //! Each fixture of `validation/fixtures/public/` and its `engine/` directory whose text reaches
 //! threadgroup memory, a SIMD-group or quad function, or a mesh or object stage (`addrspace(3)`,
 //! `@air.simd_`, `@air.quad_`, `air.mesh`, `air.object`) is compiled, every entry its ABI declares,
-//! on every committed profile under the resident-table domains and under the identity domains (the
-//! runtime's), each from `Device::from_queries`, and each module compiled
+//! on every committed profile from `Device::from_queries`, once as the profile's description states
+//! it and once without its pipeline-robustness feature (`identity_profiles`, whose kernels reach
+//! their buffer arguments through their device addresses), and each module compiled
 //! is read: it declares none of the three capabilities, its requirements name neither the
 //! extension (Vulkan's or SPIR-V's) nor its features, and each part compiles modules that
 //! declare `Workgroup` variables. Each part counts the modules whose threadgroup arena is sized at

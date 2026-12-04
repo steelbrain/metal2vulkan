@@ -35,7 +35,7 @@ use crate::pipeline::{
 };
 use crate::vk;
 
-/// Every committed profile as a device under the resident-table domains, by stem.
+/// Every committed profile as a device from `Device::from_queries`, by stem.
 fn devices() -> Vec<(String, Device)> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/profiles");
