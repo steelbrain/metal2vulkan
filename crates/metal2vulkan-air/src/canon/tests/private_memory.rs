@@ -229,7 +229,8 @@ fn an_absent_value_stored_into_private_bytes_nothing_reads_is_unobserved() {
 }
 
 /// Every read that reaches the gated-off field's bytes observes the store: the field itself, an
-/// aggregate load covering it, one byte of it, the field through the pointer loaded back from the
+/// aggregate load covering it (split into its members' loads, joined from an `undef` by
+/// `insertvalue`), one byte of it, the field through the pointer loaded back from the
 /// cell, a copy of the struct, and any read once the struct's address escapes. The observed value
 /// reads zero.
 #[test]
@@ -248,7 +249,15 @@ fn a_read_that_reaches_an_absent_value_in_private_memory_observes_it() {
             text.contains("store i32 zeroinitializer"),
             "{reach:?}: {text}"
         );
-        assert!(!text.contains("undef"), "{reach:?}: {text}");
+        // The one `undef` left is the start of the `insertvalue` chain that joins a split load's
+        // members: `insertvalue %tN undef %iM, 0`.
+        let observed_undef = text.lines().any(|l| {
+            l.contains("undef")
+                && !(l.contains("= insertvalue %t")
+                    && l.contains(" undef %i")
+                    && l.ends_with(", 0"))
+        });
+        assert!(!observed_undef, "{reach:?}: {text}");
         assert!(!text.contains("%a1"), "{reach:?}: {text}");
     }
 }

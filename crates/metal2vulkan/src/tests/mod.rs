@@ -164,6 +164,7 @@ mod engine_specialized_folds;
 mod engine_specialized_name;
 mod engine_spirv_cross_forms;
 mod engine_srgb_decode;
+mod engine_stack_return_aggregate;
 mod engine_stage_io;
 mod engine_stage_io_tail;
 mod engine_stage_root_attributes;

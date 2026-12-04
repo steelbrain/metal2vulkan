@@ -180,6 +180,7 @@ vertex_escaping_pointer_integers.ll	escaping_pointer_integers	ok	ok	ok	ok	ok	ok	
 vertex_fetch_buffer_without_address_space.ll	fetch_from_device	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 vertex_fetch_buffer_without_address_space.ll	fetch_from_constant	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 vertex_narrow_attributes.ll	vertex_narrow_attributes	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+vertex_stack_return_aggregate.ll	stack_return_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 vertex_varying_triangle.ll	vertex_varying_triangle	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/a1_bool_from_float.air.ll	a1_bool_from_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/a1_bool_from_float.ll	a1_bool_from_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok

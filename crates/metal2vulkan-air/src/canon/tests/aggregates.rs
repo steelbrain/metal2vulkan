@@ -1,4 +1,4 @@
-//! Aggregate loads and stores of buffer and threadgroup memory, split into their members' accesses
+//! Aggregate loads and stores of buffer, threadgroup and stack memory, split into their members' accesses
 //! (`canon::aggregates`).
 
 use super::*;
@@ -31,6 +31,15 @@ enum Move {
     /// `store [2 x i32] [7, 7]` into a threadgroup array, loaded back whole, element 1 stored to
     /// `out`.
     Threadgroup,
+    /// `store { <2 x float>, i32 } zeroinitializer` into a stack allocation, field 1 overwritten
+    /// from the constant buffer, the whole loaded back, its field 1 stored to `out`.
+    Stack,
+    /// [`Move::Stack`] with a volatile whole load.
+    StackVolatile,
+    /// A `{ ptr addrspace(1), i32 }` stack allocation, zero-stored and loaded whole.
+    StackPointer,
+    /// A `[300 x float]` stack allocation, zero-stored and loaded whole.
+    StackWide,
 }
 
 /// `kernel k(constant void *in [[buffer(0)]], device void *out [[buffer(1)]])`, moving an aggregate
@@ -81,6 +90,16 @@ fn moved(how: Move) -> Entry {
         let k = m.constant(i32t, Const::Int(7));
         Value::Const(m.constant(tg_ty, Const::Aggregate([k, k].into())))
     };
+    let m_thread = m.ptr(AddrSpace::Thread);
+    let stack_ty = m.struct_ty(&[v2, i32t]);
+    let zero_of = |m: &mut ModuleBuilder, ty| Value::Const(m.constant(ty, Const::Null));
+    let (stack_zero, ptr_zero, wide_zero) = (
+        zero_of(&mut m, stack_ty),
+        zero_of(&mut m, with_ptr),
+        zero_of(&mut m, wide),
+    );
+    let zero64 = m.const_int(i64t, 0);
+    let one = m.const_int(i32t, 1);
     let fty = m.fn_ty(void, &[cst, dev]);
     let mut f = m.define("k", fty);
     let load_as = |f: &mut FunctionBuilder<'_>, ty: TypeId, ptr: Value, volatile: bool| {
@@ -177,6 +196,69 @@ fn moved(how: Move) -> Entry {
             let x = extract(&mut f, i32t, whole, 1);
             store_as(&mut f, x, 4);
         }
+        Move::Stack | Move::StackVolatile | Move::StackPointer | Move::StackWide => {
+            let ty = match how {
+                Move::StackPointer => with_ptr,
+                Move::StackWide => wide,
+                _ => stack_ty,
+            };
+            let zero = match how {
+                Move::StackPointer => ptr_zero,
+                Move::StackWide => wide_zero,
+                _ => stack_zero,
+            };
+            let slot = f.push(
+                m_thread,
+                InstKind::Alloca {
+                    ty,
+                    count: one,
+                    align: None,
+                },
+            );
+            f.push_void(InstKind::Store {
+                val: zero,
+                ptr: slot,
+                align: Align::from_bytes(8),
+                volatile: false,
+                atomic: None,
+            });
+            {
+                let live = load_as(&mut f, i32t, arg(0), false);
+                let field1 = f.push(
+                    m_thread,
+                    InstKind::Gep {
+                        src_ty: ty,
+                        base: slot,
+                        indices: [zero64, one].into(),
+                        inbounds: true,
+                    },
+                );
+                f.push_void(InstKind::Store {
+                    val: live,
+                    ptr: field1,
+                    align: Align::from_bytes(4),
+                    volatile: false,
+                    atomic: None,
+                });
+            }
+            // The slot is 8-aligned (its zero store says so), and so is the whole load.
+            let whole = f.push(
+                ty,
+                InstKind::Load {
+                    ptr: slot,
+                    align: Align::from_bytes(8),
+                    volatile: how == Move::StackVolatile,
+                    atomic: None,
+                    range: None,
+                    speculative: false,
+                },
+            );
+            let x = match how {
+                Move::StackWide => extract(&mut f, f32t, whole, 7),
+                _ => extract(&mut f, i32t, whole, 1),
+            };
+            store_as(&mut f, x, 4);
+        }
         Move::Wide => {
             let whole = load_as(&mut f, wide, arg(0), false);
             let x = extract(&mut f, f32t, whole, 7);
@@ -251,6 +333,36 @@ fn a_threadgroup_aggregate_is_split() {
     assert_eq!(text.matches("store ").count(), 3, "{text}");
 }
 
+/// A whole struct stored to and loaded from a stack allocation, where the rest of the body
+/// writes it in part, is its members' accesses as a buffer's is: the zero store is two member
+/// stores (aligned 8 and 8, the second at byte 8), the whole load two member loads (8 and 8)
+/// joined by two `insertvalue`s from `undef`, and no access of the whole struct is left.
+#[test]
+fn a_stack_aggregate_is_split() {
+    let text = body_text(&moved(Move::Stack));
+    let lines = |what: &str| text.lines().filter(|l| l.contains(what)).count();
+    assert_eq!(lines("load %t7"), 0, "{text}");
+    assert_eq!(lines("store %t7"), 0, "{text}");
+    assert_eq!(lines("alloca"), 1, "{text}");
+    assert_eq!(
+        lines("extractvalue <2 x float> %t7 zeroinitializer, 0"),
+        1,
+        "{text}"
+    );
+    assert_eq!(
+        lines("extractvalue i32 %t7 zeroinitializer, 1"),
+        1,
+        "{text}"
+    );
+    assert_eq!(lines("store %i1, %i0, align 8"), 1, "{text}");
+    assert_eq!(lines("store %i3, %i4, align 8"), 1, "{text}");
+    assert_eq!(lines("load <2 x float>, %i0, align 8"), 1, "{text}");
+    assert_eq!(lines("load i32, %i11, align 8"), 1, "{text}");
+    assert_eq!(lines("getelementptr inbounds i8, %i0, i64 8"), 2, "{text}");
+    assert_eq!(lines("insertvalue"), 2, "{text}");
+    assert_eq!(lines("insertvalue %t7 undef"), 1, "{text}");
+}
+
 /// A volatile access, an aggregate that holds a pointer, and one of more members than the split
 /// takes stay whole.
 #[test]
@@ -259,6 +371,9 @@ fn what_is_not_split_stays_whole() {
         (Move::Volatile, "load volatile %t8"),
         (Move::PointerStruct, "load %t5"),
         (Move::Wide, "load %t5"),
+        (Move::StackVolatile, "load volatile %t7"),
+        (Move::StackPointer, "= load %t"),
+        (Move::StackWide, "= load %t"),
     ] {
         let text = body_text(&moved(how));
         assert!(text.contains(whole), "{how:?}: {text}");
