@@ -5785,7 +5785,12 @@ cache is answered compile-required on both.
   driver runs tessellation as compute work, and for an indirect draw dispatches the vertex and
   control-point grid sizes it computes in threads as that many threadgroups, so the extra work
   overwrites the next instance's vertices and control points (read from the driver's source, not
-  instrumented). A bare Vulkan program of 2 patches in 2 instances, with no runtime code, lost the
+  instrumented). By the same source, the control-point work past the last instance's patches
+  writes over the draw's own vertex outputs, so an indirect patch draw of one instance can go wrong
+  the same way; no run has shown one wrong. Every form that would hand the driver no such draw
+  writes a new indirect command from the guest's arguments outside the render pass, so it would
+  copy those arguments and end and restart the pass at every indirect patch draw on every device;
+  the runtime keeps the one form. A bare Vulkan program of 2 patches in 2 instances, with no runtime code, lost the
   second instance's second patch in 3 of 8 indirect draws and in none of 8 direct ones under
   KosmicKrisp, and in none under MoltenVK on the same GPU; its indirect draws of one instance were
   right. Three of the runtime's device tests draw patches of two instances with `indirect` true, and
