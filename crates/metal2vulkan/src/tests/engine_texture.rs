@@ -26,7 +26,6 @@ use crate::device::{Device, DeviceDescription};
 use crate::error::{Cause, Error, Feature, IdentityCause, LowerFamily, RuntimeInput, Unsupported};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::lower::select::LowerInputs;
-use crate::lower::strategy::FamilyStrategy;
 use crate::metal::format::storage_image_choice;
 use crate::metal::{PixelFormat, TextureType};
 use crate::pipeline::artifact::PrecisionNote;
