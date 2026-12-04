@@ -117,6 +117,8 @@ fn count(a: &FunctionArtifact, op: u16) -> usize {
 const OP_IMAGE_SAMPLE_IMPLICIT_LOD: u16 = 87;
 const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = 88;
 const OP_IMAGE_GATHER: u16 = 96;
+const OP_PHI: u16 = 245;
+const OP_SELECTION_MERGE: u16 = 247;
 const OP_IMAGE_QUERY_LOD: u16 = 105;
 
 const OP_QUANTIZE_TO_F16: u16 = 116;
@@ -404,11 +406,14 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
 !6 = !{i32 2, !"air.sampler", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"sampler", !"air.arg_name", !"s"}
 "#;
 
-/// An implicit sample through a runtime sampler slot is one sample instruction on every
-/// committed profile: the bound state's pixel coordinates reach the device's normalized sampler
-/// as the coordinate over the size, chosen in ALU by the slot's word, with no second sample and
-/// no branch of its own (`PrecisionNote::PixelSamplerScaling`). A form that sampled a second
-/// time where the word reads pixel coordinates doubled a fragment shader of many such sites.
+/// An implicit sample through a runtime sampler slot is one sample instruction and no branch on
+/// every committed profile: the bound state's pixel coordinates reach the device's normalized
+/// sampler as the coordinate over the size, chosen in ALU by the slot's word, with no second
+/// sample (`PrecisionNote::PixelSamplerScaling`), and an extended-range texture's codes are
+/// decoded in ALU and selected by the slot's word (`lower::texture::extended_unorm`), with no
+/// selection or phi. A form that sampled a second time where the word reads pixel coordinates and
+/// one that branched on the word at each site together took one fragment shader of several hundred
+/// such sites from 161,140 words to 315,131.
 #[test]
 fn a_runtime_samplers_implicit_sample_is_one_sample() {
     let Some(bc) = assemble("slot_sample_fragment", SLOT_SAMPLE_FRAGMENT) else {
@@ -419,6 +424,8 @@ fn a_runtime_samplers_implicit_sample_is_one_sample() {
         assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 1, "{stem}");
         assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 0, "{stem}");
         assert_eq!(count(&a, OP_IMAGE_GATHER), 0, "{stem}");
+        assert_eq!(count(&a, OP_SELECTION_MERGE), 0, "{stem}");
+        assert_eq!(count(&a, OP_PHI), 0, "{stem}");
     }
 }
 

@@ -171,8 +171,8 @@ pub(crate) use absent::absent_arm;
 pub use absent::ABSENT_ARM;
 pub use atomic::TexAtomic;
 pub(crate) use emit::{
-    dispatch, heap_element, identity_id, live_or_zero, rgb9e5_word, slot_image, swizzled_float,
-    swizzled_gather, swizzled_held, with_word, NullLeaf, SRGB_DECODE_WORDS,
+    dispatch, heap_element, identity_id, identity_word, live_or_zero, rgb9e5_word, slot_image,
+    swizzled_float, swizzled_gather, swizzled_held, with_word, NullLeaf, SRGB_DECODE_WORDS,
 };
 pub use emit::{emit, held_texel, to_image};
 pub(crate) use slot::depth_comparison;
@@ -357,7 +357,7 @@ fn read_words(r: &Read) -> u32 {
             _ => 0,
         }
         + match r.texel.conv {
-            // A `float` sampled image's arm for an extended-range texture's codes.
+            // A `float` sampled image's decode of an extended-range texture's codes.
             TexelConv::F16 | TexelConv::F32 => extended_unorm::ARM_WORDS,
             _ => 0,
         }

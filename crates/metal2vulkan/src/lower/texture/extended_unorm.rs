@@ -6,9 +6,12 @@
 //! Under the identity domains a function learns its texture's format only at run time, from the
 //! texture's word (`TextureWord`): a slot's from its resource ID, a heap element's from the bits
 //! its handle carries ([`HANDLE_EXTENDED`] and `HANDLE_WORD`). So each `float` or `half` sample,
-//! gather and read of a sampled image keeps the device's value, then tests the word, and where
-//! it names one of these formats maps each lane that holds a channel's code to Metal's value
-//! (the arm, [`decoded`]):
+//! gather and read of a sampled image keeps the device's value, maps each of its lanes to Metal's
+//! value as below, and selects the mapped lane where the word names one of these formats and the
+//! lane holds a channel's code ([`decoded`]). The site adds no block: its arithmetic runs on every
+//! texture, and the word's test, the lanes' flags and each lane's constants (the binding's
+//! decode) are made once per texture slot in the function's first block, a heap element's at its
+//! site:
 //!
 //! - **The code space.** `w = u · m`, where `m` is the field's maximum over the code's step:
 //!   `1023` for `BGR10_XR`'s 10-bit field, `65535 / 64` for `BGRA10_XR`'s 16-bit field, whose
@@ -19,29 +22,30 @@
 //!   whole: a `BGRA10_XR` field's as `floor(w + 1/128)`, whatever its low 6 bits hold (Metal does
 //!   not read them), and a `BGR10_XR` field's as the nearest code, `floor(w + 1/2)`, which a device
 //!   that widens a 10-bit code by replicating its bits to 16, `(c << 6 | c >> 4) / 65535` (NVIDIA's
-//!   gather on the RTX 3090), leaves up to 0.015 of a code low.
+//!   gather on the RTX 3090), leaves up to 0.015 of a code low. The floor takes the nudge less
+//!   384, so it is the code less 384, `n` below, whole.
 //! - **Alpha.** `BGRA10_XR`'s alpha code is clamped to `[384, 894]`, values `[0, 1]`, as Metal
-//!   reads it.
+//!   reads it: `n` is clamped to `[0, 510]`, which is the same, since `w - 384` is exact for `w` in
+//!   `[384, 894]` and rounds below 0 and above 510 outside it.
 //! - **The value.** `(w - 384) / 510` as `n · kh + n · kl` for `n = w - 384`, where `kh` is the
 //!   `f32` nearest `1 / 510` cut to its top 12 significant bits and `kl` the `f32` nearest the
 //!   rest: `n · kh` is exact for every code, so the sum rounds once, and it is Metal's correctly
 //!   rounded quotient for each of the 1024 codes, fused or not (`decode_is_metals_quotient`). The
-//!   difference, both products and the sum are decorated `NoContraction`: a device free to
-//!   rewrite them would take `n · (kh + kl)`, the product with the `f32` nearest `1 / 510`, which
+//!   sum is decorated `NoContraction`, so no device combines it with another instruction: one free
+//!   to factor it would take `n · (kh + kl)`, the product with the `f32` nearest `1 / 510`, which
 //!   misrounds 572 of the codes (lavapipe did, one `f32` step from Metal's).
 //!
-//! The lanes the arm maps are the word's own: its border texels (`TextureWord::BORDER_TEXELS`)
+//! The lanes the decode maps are the word's own: its border texels (`TextureWord::BORDER_TEXELS`)
 //! state, for each lane after the texture's swizzle, whether it reads 0 under transparent black
 //! and 1 under opaque white (a channel the format has), and 1 under opaque black (its alpha); a
 //! lane the swizzle makes 0 or 1, and `BGR10_XR`'s alpha, which the view reads as 1, are neither
 //! and stay. A gather maps its four texels by the gathered component's lane.
 
 use crate::lower::emit::EmitCx;
-use crate::spirv::builder::constructs::{ArmEnd, ArmFn, Merged};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value as SValue};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, GlslOp, Type as SType, UnOp};
+use crate::spirv::ir::{BinOp, ConstBits, Constant, GlslOp, Type as SType};
 
 use crate::metal::resource_word::TextureWord;
 
@@ -64,10 +68,14 @@ pub(crate) const FIRST: u32 = 552;
 /// The raw values from [`FIRST`] a word's format may be past it and be held so.
 pub(crate) const SPAN: u32 = 2;
 
-/// The estimated words the arm adds at a site: the word's test and branch, the scale's choice,
-/// the lanes' flags, the code space, a texel's nudge's choice and floor, alpha's clamp, the
-/// value's two products and sum, the lanes' selection, and the merge.
-pub(crate) const ARM_WORDS: u32 = 240;
+/// The estimated words the decode adds at a site: the code space, a filter's difference or a
+/// texel's nudge and floor, the clamp, the value's two products and decorated sum, and the
+/// selection; a heap element's site adds its decode, a slot's binding its decode once.
+pub(crate) const ARM_WORDS: u32 = 48;
+
+/// The bound of a lane that is not alpha's: past every value of the code space (`[0, 1024)`, a
+/// filter's included), and finite, so no device's float controls change its clamp.
+const OPEN: f32 = 65536.0;
 
 /// The `f32` nearest `1 / 510` with its 12 low mantissa bits cleared (module docs).
 const KH: u32 = 0x3b00_8000;
@@ -94,7 +102,7 @@ pub(crate) enum Lanes {
     Gather(u32),
 }
 
-/// Whether the value is one texel's (a read or a gather), whose code the arm takes, or a filter's
+/// Whether the value is one texel's (a read or a gather), whose code the decode takes, or a filter's
 /// (a sample).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Source {
@@ -102,18 +110,77 @@ pub(crate) enum Source {
     Filtered,
 }
 
-/// Whether a read's operands are inside its image, computed in the arm alone: a read the device's
-/// robustness answers out of bounds hands back its zero texel, whose code lanes Metal reads as 0
-/// rather than as code 0's value.
+/// Whether a read's operands are inside its image: a read the device's robustness answers out of
+/// bounds hands back its zero texel, whose code lanes Metal reads as 0 rather than as code 0's
+/// value.
 pub(crate) type InRange<'a> = Box<dyn FnOnce(&mut FunctionBuilder<'_>) -> BResult<SValue> + 'a>;
 
 /// What a site knows of its texture's word.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Word {
-    /// A slot's: its resource ID's word.
-    Slot(SValue),
+    /// A slot's: texture slot `index`, whose resource ID's word is a push field.
+    Slot(u32),
     /// A heap element's handle, which carries [`HANDLE_EXTENDED`] and the word's low bits.
     Heap(SValue),
+}
+
+/// A binding's decode, which every site of its lanes and source shares: made once per texture
+/// slot from its word, in the function's first block ([`EmitCx::extended_decode`]), and at the
+/// site for a heap element, whose handle is the site's.
+#[derive(Clone, Debug)]
+struct Decode {
+    /// Each lane the decode maps (`bool`s): a channel's code (module docs) of a texture whose
+    /// word names a format of this module.
+    mapped: SValue,
+    /// Each lane's code space scale `m`.
+    scale: SValue,
+    /// Each lane's bounds on `n = w - 384`: alpha's `[0, 510]` (its code's `[384, 894]`),
+    /// `[-OPEN, OPEN]` elsewhere.
+    low: SValue,
+    high: SValue,
+    /// A texel's: each lane's nudge before its floor ([`texel_nudge`]) less 384, so the floor is
+    /// `n` itself.
+    nudge: Option<SValue>,
+}
+
+impl Decode {
+    fn parts(self) -> Vec<SValue> {
+        let mut parts = vec![self.mapped, self.scale, self.low, self.high];
+        parts.extend(self.nudge);
+        parts
+    }
+
+    fn of(parts: &[SValue]) -> Option<Decode> {
+        match *parts {
+            [mapped, scale, low, high] => Some(Decode {
+                mapped,
+                scale,
+                low,
+                high,
+                nudge: None,
+            }),
+            [mapped, scale, low, high, nudge] => Some(Decode {
+                mapped,
+                scale,
+                low,
+                high,
+                nudge: Some(nudge),
+            }),
+            _ => None,
+        }
+    }
+}
+
+impl Lanes {
+    /// The key of a decode of these lanes for `source` among a binding's decodes: a texel's lanes
+    /// 0, a gather's of `c` `1 + c`, doubled, and 1 more for a texel's source.
+    fn key(self, source: Source) -> u32 {
+        let lanes = match self {
+            Lanes::Texel => 0,
+            Lanes::Gather(c) => 1 + c,
+        };
+        2 * lanes + u32::from(source == Source::Texel)
+    }
 }
 
 fn u32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
@@ -203,28 +270,27 @@ fn width(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<u8> {
     })
 }
 
-/// The test the arm takes and the word bits it reads (bits 0-12 of the word): a slot's word
-/// names a format from [`FIRST`]; a heap handle carries [`HANDLE_EXTENDED`].
-fn test(fb: &mut FunctionBuilder<'_>, word: Word) -> BResult<(SValue, SValue)> {
+/// Whether a slot's word `w` names a format from [`FIRST`], and the word bits the decode reads
+/// (bits 0-12 of the word).
+fn slot_test(fb: &mut FunctionBuilder<'_>, w: SValue) -> BResult<(SValue, SValue)> {
     let u = u32_ty(fb)?;
-    match word {
-        Word::Slot(w) => {
-            let shift = scalar(fb, u, u64::from(TextureWord::PIXEL_FORMAT_SHIFT))?;
-            let format = fb.binary(BinOp::ShiftRightLogical, w, shift)?;
-            let first = scalar(fb, u, u64::from(FIRST))?;
-            let past = fb.binary(BinOp::ISub, format, first)?;
-            let span = scalar(fb, u, u64::from(SPAN))?;
-            Ok((fb.binary(BinOp::ULessThanEqual, past, span)?, w))
-        }
-        Word::Heap(h) => {
-            let bit = scalar(fb, u, u64::from(HANDLE_EXTENDED))?;
-            let set = fb.binary(BinOp::BitwiseAnd, h, bit)?;
-            let zero = scalar(fb, u, 0)?;
-            let test = fb.binary(BinOp::INotEqual, set, zero)?;
-            let shift = scalar(fb, u, u64::from(super::HANDLE_WORD_SHIFT))?;
-            Ok((test, fb.binary(BinOp::ShiftRightLogical, h, shift)?))
-        }
-    }
+    let shift = scalar(fb, u, u64::from(TextureWord::PIXEL_FORMAT_SHIFT))?;
+    let format = fb.binary(BinOp::ShiftRightLogical, w, shift)?;
+    let first = scalar(fb, u, u64::from(FIRST))?;
+    let past = fb.binary(BinOp::ISub, format, first)?;
+    let span = scalar(fb, u, u64::from(SPAN))?;
+    Ok((fb.binary(BinOp::ULessThanEqual, past, span)?, w))
+}
+
+/// Whether a heap handle `h` carries [`HANDLE_EXTENDED`], and the word bits it carries.
+fn heap_test(fb: &mut FunctionBuilder<'_>, h: SValue) -> BResult<(SValue, SValue)> {
+    let u = u32_ty(fb)?;
+    let bit = scalar(fb, u, u64::from(HANDLE_EXTENDED))?;
+    let set = fb.binary(BinOp::BitwiseAnd, h, bit)?;
+    let zero = scalar(fb, u, 0)?;
+    let test = fb.binary(BinOp::INotEqual, set, zero)?;
+    let shift = scalar(fb, u, u64::from(super::HANDLE_WORD_SHIFT))?;
+    Ok((test, fb.binary(BinOp::ShiftRightLogical, h, shift)?))
 }
 
 /// The value of `x`, the device's `f32` value (a scalar or vector) of a `float` sampled image's
@@ -232,6 +298,11 @@ fn test(fb: &mut FunctionBuilder<'_>, word: Word) -> BResult<(SValue, SValue)> {
 /// a format held as UNORM codes (module docs), else `x`. Where `in_range` is given (a read the
 /// device's robustness bounds), each code lane is 0 where it says the read is outside, Metal's
 /// out-of-bounds texel.
+///
+/// Straight-line: the site computes the mapped value of every lane and selects it where the
+/// binding's decode maps the lane (`Decode::mapped`), so it adds no block, branch or phi. A
+/// slot's decode is made once per binding in the function's first block
+/// ([`EmitCx::extended_decode`]); a heap element's at the site, from its handle.
 pub(crate) fn decoded(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -240,49 +311,47 @@ pub(crate) fn decoded(
     (lanes, source): (Lanes, Source),
     in_range: Option<InRange<'_>>,
 ) -> BResult<SValue> {
-    let (test, bits) = test(fb, word)?;
-    let mapped: ArmFn<'_, EmitCx<'_>> = Box::new(move |fb, _| {
-        let v = mapped(fb, bits, x, lanes, source)?;
-        let v = match in_range {
-            Some(f) => {
-                let ok = f(fb)?;
-                outside_zero(fb, bits, (x, v), lanes, ok)?
-            }
-            None => v,
-        };
-        Ok(ArmEnd::FallThrough(vec![v]))
-    });
-    let kept: ArmFn<'_, EmitCx<'_>> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![x])));
-    let Merged(merged) = fb.if_(cx, test, mapped, Some(kept))?;
-    match merged[..] {
-        [v] => Ok(v),
-        _ => Err(cx.fail("an extended-range arm without its merged value")),
-    }
-}
-
-/// Each lane of a code (word bits `bits`, [`flags`]) of `v`, the arm's value of `x`, as 0 where
-/// `ok` (a `bool`) is false; the others as they are.
-fn outside_zero(
-    fb: &mut FunctionBuilder<'_>,
-    bits: SValue,
-    (x, v): (SValue, SValue),
-    lanes: Lanes,
-    ok: SValue,
-) -> BResult<SValue> {
     let n = width(fb, x)?;
-    let (code, _) = flags(fb, bits, lanes, n)?;
-    let ok = match n {
-        1 => ok,
-        _ => {
-            let b = fb.module().ty(SType::Bool)?;
-            let ty = vec(fb, b, n)?;
-            fb.composite_construct(ty, &vec![ok; usize::from(n)])?
+    let k = match word {
+        Word::Slot(index) => {
+            let count = 4 + u8::from(source == Source::Texel);
+            let key = (index, lanes.key(source), n, count);
+            let parts = cx.extended_decode(fb, key, |cx, fb| {
+                let w = super::identity_word(cx, fb, index)?;
+                let tested = slot_test(fb, w)?;
+                Ok(decode(fb, tested, (lanes, source), n)?.parts())
+            })?;
+            match Decode::of(&parts) {
+                Some(k) => k,
+                None => return Err(cx.fail("an extended-range decode without its parts")),
+            }
+        }
+        Word::Heap(h) => {
+            let tested = heap_test(fb, h)?;
+            decode(fb, tested, (lanes, source), n)?
         }
     };
-    let out = fb.unary(UnOp::LogicalNot, ok)?;
-    let gone = fb.binary(BinOp::LogicalAnd, code, out)?;
-    let zero = splat_f32(fb, n, 0.0)?;
-    fb.select(gone, zero, v)
+    let v = mapped(fb, &k, x)?;
+    let v = match in_range {
+        Some(f) => {
+            let ok = f(fb)?;
+            let ok = spread_bool(fb, ok, n)?;
+            let zero = splat_f32(fb, n, 0.0)?;
+            fb.select(ok, v, zero)?
+        }
+        None => v,
+    };
+    fb.select(k.mapped, v, x)
+}
+
+/// `x` (a `bool`) as `n` lanes.
+fn spread_bool(fb: &mut FunctionBuilder<'_>, x: SValue, n: u8) -> BResult<SValue> {
+    if n == 1 {
+        return Ok(x);
+    }
+    let b = fb.module().ty(SType::Bool)?;
+    let ty = vec(fb, b, n)?;
+    fb.composite_construct(ty, &vec![x; usize::from(n)])
 }
 
 /// The lanes of `n` that hold a channel's code, and those that hold alpha's, by word bits `bits`
@@ -321,53 +390,80 @@ fn flags(
     Ok((code, alpha))
 }
 
-/// The arm's value of `x` (module docs) for word bits `bits` (bits 0-12 of the word valid).
-fn mapped(
+/// The decode of `n` lanes of kind `lanes` from `source` for a word that names a format of this
+/// module where `test` holds, of word bits `bits` (bits 0-12 of the word valid): the lanes it
+/// maps, and each lane's code space scale, bounds and, for a texel, nudge (module docs). Word
+/// bits 0 where `test` fails map no lane.
+fn decode(
     fb: &mut FunctionBuilder<'_>,
-    bits: SValue,
-    x: SValue,
-    lanes: Lanes,
-    source: Source,
-) -> BResult<SValue> {
-    let n = width(fb, x)?;
+    (test, bits): (SValue, SValue),
+    (lanes, source): (Lanes, Source),
+    n: u8,
+) -> BResult<Decode> {
     let u = u32_ty(fb)?;
     let f = f32_ty(fb)?;
-    // The field's maximum over the code's step: `BGR10_XR` has no alpha.
+    let zero = scalar(fb, u, 0)?;
+    let bits = fb.select(test, bits, zero)?;
+    // The field's maximum over the code's step, and a texel's nudge: `BGR10_XR` has no alpha.
     let alpha_one = scalar(fb, u, u64::from(TextureWord::OUT_OF_BOUNDS_ALPHA_ONE))?;
     let alpha_one = fb.binary(BinOp::BitwiseAnd, bits, alpha_one)?;
-    let zero = scalar(fb, u, 0)?;
     let ten = fb.binary(BinOp::INotEqual, alpha_one, zero)?;
     let m10 = scalar(fb, f, u64::from(1023.0f32.to_bits()))?;
     let m16 = scalar(fb, f, u64::from((65535.0f32 / 64.0).to_bits()))?;
     let m = fb.select(ten, m10, m16)?;
-    let m = spread_f32(fb, m, n)?;
-    let (code, alpha) = flags(fb, bits, lanes, n)?;
-    let w = fb.binary(BinOp::FMul, x, m)?;
-    let w = match source {
-        Source::Filtered => w,
+    let scale = spread_f32(fb, m, n)?;
+    let nudge = match source {
+        Source::Filtered => None,
         Source::Texel => {
-            // The nearest code of a 10-bit field; a 16-bit field's top 10 bits.
-            let half = scalar(fb, f, u64::from(texel_nudge(true).to_bits()))?;
-            let past = scalar(fb, f, u64::from(texel_nudge(false).to_bits()))?;
+            let half = scalar(fb, f, u64::from((texel_nudge(true) - 384.0).to_bits()))?;
+            let past = scalar(fb, f, u64::from((texel_nudge(false) - 384.0).to_bits()))?;
             let nudge = fb.select(ten, half, past)?;
-            let nudge = spread_f32(fb, nudge, n)?;
+            Some(spread_f32(fb, nudge, n)?)
+        }
+    };
+    let (mapped, alpha) = flags(fb, bits, lanes, n)?;
+    // Alpha's `n` clamped to `[0, 510]`, its code to `[384, 894]`; another lane's to
+    // `[-OPEN, OPEN]`, past every value of the code space, so its clamp leaves it as it is.
+    let lo = splat_f32(fb, n, 0.0)?;
+    let hi = splat_f32(fb, n, 510.0)?;
+    let below = splat_f32(fb, n, -OPEN)?;
+    let above = splat_f32(fb, n, OPEN)?;
+    let low = fb.select(alpha, lo, below)?;
+    let high = fb.select(alpha, hi, above)?;
+    Ok(Decode {
+        mapped,
+        scale,
+        low,
+        high,
+        nudge,
+    })
+}
+
+/// The mapped value of each lane of `x` under decode `k` (module docs): `n = w - 384` of the code
+/// space `w` (a texel's code taken whole, its floor past the nudge less 384), clamped by the
+/// lane's bounds, then the value `n · kh + n · kl`. The sum is decorated `NoContraction`, so no
+/// device fuses a product into it or factors `n` out of it. The clamp of `n` is the clamp of the
+/// code: `w - 384` is exact for `w` in `[384, 894]`, and rounds to below 0 and above 510 outside.
+fn mapped(fb: &mut FunctionBuilder<'_>, k: &Decode, x: SValue) -> BResult<SValue> {
+    let n = width(fb, x)?;
+    let w = fb.binary(BinOp::FMul, x, k.scale)?;
+    let d = match k.nudge {
+        None => {
+            let centre = splat_f32(fb, n, 384.0)?;
+            fb.binary(BinOp::FSub, w, centre)?
+        }
+        Some(nudge) => {
+            // The nearest code of a 10-bit field; a 16-bit field's top 10 bits; less 384.
             let w = fb.binary(BinOp::FAdd, w, nudge)?;
             fb.glsl(GlslOp::Floor, &[w])?
         }
     };
-    let lo = splat_f32(fb, n, 384.0)?;
-    let hi = splat_f32(fb, n, 894.0)?;
-    let clamped = fb.glsl(GlslOp::FClamp, &[w, lo, hi])?;
-    let w = fb.select(alpha, clamped, w)?;
-    let centre = splat_f32(fb, n, 384.0)?;
-    // Rounded as written (module docs): no device factors `d` out of the sum.
-    let d = fb.binary_no_contraction(BinOp::FSub, w, centre)?;
+    let d = fb.glsl(GlslOp::FClamp, &[d, k.low, k.high])?;
     let kh = splat_f32(fb, n, f32::from_bits(KH))?;
     let kl = splat_f32(fb, n, f32::from_bits(KL))?;
-    let high = fb.binary_no_contraction(BinOp::FMul, d, kh)?;
-    let low = fb.binary_no_contraction(BinOp::FMul, d, kl)?;
-    let v = fb.binary_no_contraction(BinOp::FAdd, high, low)?;
-    fb.select(code, v, x)
+    let high = fb.binary(BinOp::FMul, d, kh)?;
+    let low = fb.binary(BinOp::FMul, d, kl)?;
+    fb.binary_no_contraction(BinOp::FAdd, high, low)
 }
 
 #[cfg(test)]
@@ -395,7 +491,7 @@ mod tests {
         assert_eq!(KL, f32_of(rest).to_bits());
     }
 
-    /// For every code of both formats, the arm's code space from the device's normalized value is
+    /// For every code of both formats, the decode's code space from the device's normalized value is
     /// the code (a filter's value and a texel's whole code alike: a 10-bit field's nearest, a
     /// 16-bit field's floor past `1/128`), and its value is Metal's quotient, with the second
     /// product rounded before the sum or fused into it.
@@ -414,6 +510,7 @@ mod tests {
                 let w = u * m;
                 assert_eq!(w, c as f32, "code {c}, scale {m}");
                 assert_eq!((w + nudge).floor(), c as f32, "code {c}, scale {m}");
+                assert_eq!((w + (nudge - 384.0)).floor(), c as f32 - 384.0, "code {c}");
                 let n = w - 384.0;
                 let unfused = n * kh + n * kl;
                 // `kh + kl` spans 40 bits and `n` 10, so the `f64` product is the exact sum of
@@ -425,8 +522,31 @@ mod tests {
         }
     }
 
+    /// Alpha's bounds on `n = w - 384`, `[0, 510]`, are its code's, `[384, 894]`, for every `f32`
+    /// `w` of the code space: a code's, a filter's between two codes, and one past either end.
+    #[test]
+    fn clamping_the_difference_clamps_the_code() {
+        let mut w = 0.0f32;
+        while w < 1024.0 {
+            let code = w.clamp(384.0, 894.0) - 384.0;
+            let difference = (w - 384.0).clamp(0.0, 510.0);
+            assert_eq!(code.to_bits(), difference.to_bits(), "w {w}");
+            // Every 64th `f32` above 1, and every one near the bounds.
+            let step = if (380.0..390.0).contains(&w) || (890.0..900.0).contains(&w) {
+                1
+            } else {
+                64
+            };
+            w = if w < 1.0 {
+                w + 1.0 / 1024.0
+            } else {
+                f32::from_bits(w.to_bits() + step)
+            };
+        }
+    }
+
     /// The product a device would take were it free to factor the sum (`n · (kh + kl)`, the `f32`
-    /// sum rounded first) misrounds 572 of the 1024 codes, so the arm's arithmetic is
+    /// sum rounded first) misrounds 572 of the 1024 codes, so the decode's arithmetic is
     /// `NoContraction`.
     #[test]
     fn the_rounded_reciprocal_misrounds_codes() {
@@ -449,6 +569,8 @@ mod tests {
             let w = u * 1023.0;
             worst = worst.max((w - c as f32).abs());
             assert_eq!((w + texel_nudge(true)).floor(), c as f32, "code {c}");
+            let n = (w + (texel_nudge(true) - 384.0)).floor();
+            assert_eq!(n, c as f32 - 384.0, "code {c}");
         }
         assert!(worst > 1.0 / 128.0 && worst < 0.016, "{worst}");
     }
@@ -463,6 +585,11 @@ mod tests {
                 assert_eq!(
                     (w + texel_nudge(false)).floor(),
                     c as f32,
+                    "code {c}, low {low}"
+                );
+                assert_eq!(
+                    (w + (texel_nudge(false) - 384.0)).floor(),
+                    c as f32 - 384.0,
                     "code {c}, low {low}"
                 );
             }

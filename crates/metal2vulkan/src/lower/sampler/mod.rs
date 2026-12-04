@@ -852,7 +852,7 @@ impl Sampling {
             }
             _ => 0,
         };
-        // A `float` colour texture's arm for an extended-range texture's codes.
+        // A `float` colour texture's decode of an extended-range texture's codes.
         let float = matches!(
             self.texel.map(|f| f.conv),
             Some(TexelConv::F16 | TexelConv::F32)

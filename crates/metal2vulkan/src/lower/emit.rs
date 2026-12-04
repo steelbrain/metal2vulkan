@@ -258,6 +258,15 @@ enum Invariant {
     BlockLine(u32),
     /// A value of a buffer slot's address ([`SlotMemo`]).
     Slot(SlotMemo),
+    /// Value `part` of texture slot `texture`'s extended-range decode for a site of lanes `lanes`
+    /// (`width` of them) ([`EmitCx::extended_decode`]), made from its word in the function's first
+    /// block.
+    Extended {
+        texture: u32,
+        lanes: u32,
+        width: u8,
+        part: u8,
+    },
 }
 
 /// A value of a buffer slot's address under the identity domains, made once
@@ -659,6 +668,34 @@ impl<'a> EmitCx<'a> {
             }
         };
         Ok((before, limit))
+    }
+
+    /// Texture slot `texture`'s extended-range decode for a site whose value is `width` lanes of
+    /// kind `lanes` (`lower::texture::extended_unorm::Decode`, as its `count` parts): `make`'s
+    /// values, made once in the function's first block from the slot's word, a push field
+    /// [`EmitCx::load_push_fields`] loads there, and constants, so they dominate every site and
+    /// each site of the binding adds its arithmetic and one select, no test of its own.
+    pub(crate) fn extended_decode(
+        &mut self,
+        fb: &mut FunctionBuilder<'_>,
+        (texture, lanes, width, count): (u32, u32, u8, u8),
+        make: impl FnOnce(&mut Self, &mut FunctionBuilder<'_>) -> BResult<Vec<SValue>>,
+    ) -> BResult<Vec<SValue>> {
+        let key = |part: u8| Invariant::Extended {
+            texture,
+            lanes,
+            width,
+            part,
+        };
+        let recalled: Option<Vec<SValue>> = (0..count).map(|p| self.recall(fb, key(p))).collect();
+        if let Some(parts) = recalled {
+            return Ok(parts);
+        }
+        let made = fb.in_entry_block(|fb| make(self, fb))?;
+        for (part, &v) in (0u8..).zip(&made) {
+            self.remember_at_entry(fb, key(part), v);
+        }
+        Ok(made)
     }
 
     /// Line `line` of the function's parameter block at device address `block`

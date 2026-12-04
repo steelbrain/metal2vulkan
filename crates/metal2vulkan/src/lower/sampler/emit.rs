@@ -1900,9 +1900,7 @@ fn extended_value(
         _ => return Ok(texel),
     };
     let word = match s.source {
-        Source::Combined(key) => {
-            Word::Slot(crate::lower::texture::identity_id(cx, fb, key.texture)?.1)
-        }
+        Source::Combined(key) => Word::Slot(key.texture),
         Source::Heap { handle, .. }
         | Source::HeapSampler { handle, .. }
         | Source::HeapArray { handle, .. } => Word::Heap(cx.operand(fb, handle)?),

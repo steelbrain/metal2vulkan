@@ -282,7 +282,7 @@ fn bias_and_clamp_outside_a_fragment_are_explicit_levels() {
     assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 3);
     assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 0);
     // Two biases (one dynamic, one constant), unclamped, and two minimum-LOD clamps. Each of the
-    // three samples' one `FClamp` is the extended-range arm's clamp of an alpha code
+    // three samples' one `FClamp` is the extended-range decode's clamp of its code space
     // (`lower::texture::extended_unorm`).
     assert_eq!(glsl(&a, GLSL_FCLAMP), 3);
     assert_eq!(glsl(&a, GLSL_FMAX), 2);

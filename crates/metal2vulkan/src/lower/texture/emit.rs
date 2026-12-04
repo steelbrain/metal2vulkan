@@ -417,6 +417,19 @@ pub(crate) fn identity_id(
     ))
 }
 
+/// Under the identity domains, texture slot `index`'s word alone ([`identity_id`]'s high word).
+pub(crate) fn identity_word(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    index: u32,
+) -> BResult<SValue> {
+    let Some(slot) = cx.plan.families.texture.slots.get(&index).map(|s| s.slot) else {
+        return Err(cx.fail(format!("texture slot {index} is not planned")));
+    };
+    let id = cx.push_field(fb, crate::pipeline::sym::PushField::SlotGuestBase(slot))?;
+    fb.composite_extract(id, &[1])
+}
+
 /// Under the identity domains, texture slot `index`'s image: the element of its class's set-1
 /// array (`slot::identity_class`) at the index its resource ID holds, which is uniform over the
 /// call; a slot with level views reads level `level` (`None`: 0) of the run of that array its
@@ -1747,7 +1760,7 @@ fn extended_texel(
         return Ok(texel);
     }
     let word = match image {
-        ImageRef::Slot(index) => Word::Slot(identity_id(cx, fb, index)?.1),
+        ImageRef::Slot(index) => Word::Slot(index),
         ImageRef::Heap { handle, .. } => Word::Heap(cx.operand(fb, handle)?),
     };
     xr::decoded(

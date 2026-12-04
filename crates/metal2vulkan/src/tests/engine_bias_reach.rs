@@ -397,7 +397,7 @@ fn hoisted_derivatives_take_the_whole_bias() {
 
 /// Outside a fragment function the bias is the explicit level unclamped: no `FClamp` of a bias in
 /// `sample_bias_kernel` (two biases and two minimum-LOD clamps, formerly two `FClamp(bias, ±max)`).
-/// Its one `FClamp` a sample is the extended-range arm's clamp of an alpha code
+/// Its one `FClamp` a sample is the extended-range decode's clamp of its code space
 /// (`lower::texture::extended_unorm`).
 #[test]
 fn a_base_level_takes_the_whole_bias() {
