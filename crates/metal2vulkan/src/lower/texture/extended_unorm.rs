@@ -33,7 +33,10 @@
 //!   rounded quotient for each of the 1024 codes, fused or not (`decode_is_metals_quotient`). The
 //!   sum is decorated `NoContraction`, so no device combines it with another instruction: one free
 //!   to factor it would take `n · (kh + kl)`, the product with the `f32` nearest `1 / 510`, which
-//!   misrounds 572 of the codes (lavapipe did, one `f32` step from Metal's).
+//!   misrounds 572 of the codes (lavapipe did, one `f32` step from Metal's). A filter's difference
+//!   `w - 384` is decorated too: its operand is the product `u · m`, which the RTX 3090, the RTX
+//!   5080 and KosmicKrisp otherwise fused into it, so a nearest sample's `n` was a fraction off
+//!   the code.
 //!
 //! The lanes the decode maps are the word's own: its border texels (`TextureWord::BORDER_TEXELS`)
 //! state, for each lane after the texture's swizzle, whether it reads 0 under transparent black
@@ -68,8 +71,8 @@ pub(crate) const FIRST: u32 = 552;
 /// The raw values from [`FIRST`] a word's format may be past it and be held so.
 pub(crate) const SPAN: u32 = 2;
 
-/// The estimated words the decode adds at a site: the code space, a filter's difference or a
-/// texel's nudge and floor, the clamp, the value's two products and decorated sum, and the
+/// The estimated words the decode adds at a site: the code space, a filter's decorated difference
+/// or a texel's nudge and floor, the clamp, the value's two products and decorated sum, and the
 /// selection; a heap element's site adds its decode, a slot's binding its decode once.
 pub(crate) const ARM_WORDS: u32 = 48;
 
@@ -441,16 +444,21 @@ fn decode(
 
 /// The mapped value of each lane of `x` under decode `k` (module docs): `n = w - 384` of the code
 /// space `w` (a texel's code taken whole, its floor past the nudge less 384), clamped by the
-/// lane's bounds, then the value `n · kh + n · kl`. The sum is decorated `NoContraction`, so no
-/// device fuses a product into it or factors `n` out of it. The clamp of `n` is the clamp of the
-/// code: `w - 384` is exact for `w` in `[384, 894]`, and rounds to below 0 and above 510 outside.
+/// lane's bounds, then the value `n · kh + n · kl`. A filter's difference and the sum are
+/// decorated `NoContraction`, so no device fuses the code space's product into the difference, or
+/// a product into the sum, or factors `n` out of it. The clamp of `n` is the clamp of the code:
+/// `w - 384` is exact for `w` in `[384, 894]`, and rounds to below 0 and above 510 outside.
 fn mapped(fb: &mut FunctionBuilder<'_>, k: &Decode, x: SValue) -> BResult<SValue> {
     let n = width(fb, x)?;
     let w = fb.binary(BinOp::FMul, x, k.scale)?;
     let d = match k.nudge {
         None => {
+            // Decorated `NoContraction`: its operand is the product `w`, which a device would
+            // otherwise fuse into it, `fma(u, m, -384)`, rounding `n` once from the exact product
+            // where Metal's code space rounds `w` first (a nearest sample's `w` is the code, the
+            // fused `n` a fraction off it).
             let centre = splat_f32(fb, n, 384.0)?;
-            fb.binary(BinOp::FSub, w, centre)?
+            fb.binary_no_contraction(BinOp::FSub, w, centre)?
         }
         Some(nudge) => {
             // The nearest code of a 10-bit field; a 16-bit field's top 10 bits; less 384.

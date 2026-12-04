@@ -426,7 +426,59 @@ fn a_runtime_samplers_implicit_sample_is_one_sample() {
         assert_eq!(count(&a, OP_IMAGE_GATHER), 0, "{stem}");
         assert_eq!(count(&a, OP_SELECTION_MERGE), 0, "{stem}");
         assert_eq!(count(&a, OP_PHI), 0, "{stem}");
+        assert_eq!(
+            uncontracted_differences(&a.module.words),
+            (1, 1),
+            "{stem}: the extended-range decode's `w - 384`"
+        );
     }
+}
+
+/// Of the module's `OpFSub`s of the `f32` 384 (a scalar or a splat), how many there are and how
+/// many are decorated `NoContraction`: the extended-range decode's filter difference `w - 384`,
+/// whose operand is the product `u · m`, which a device otherwise fuses into it (the RTX 3090,
+/// the RTX 5080 and KosmicKrisp did, so a nearest sample's code was a fraction off).
+fn uncontracted_differences(words: &[u32]) -> (usize, usize) {
+    const OP_DECORATE: u32 = 71;
+    const OP_CONSTANT: u32 = 43;
+    const OP_CONSTANT_COMPOSITE: u32 = 44;
+    const OP_F_SUB: u32 = 131;
+    const NO_CONTRACTION: u32 = 42;
+    let mut insts = Vec::new();
+    let mut i = 5;
+    while i < words.len() {
+        let len = (words[i] >> 16) as usize;
+        assert!(len > 0 && i + len <= words.len(), "malformed module");
+        insts.push(&words[i..i + len]);
+        i += len;
+    }
+    let op = |inst: &[u32]| inst[0] & 0xffff;
+    let mut centre: std::collections::HashSet<u32> = insts
+        .iter()
+        .filter(|w| op(w) == OP_CONSTANT && w.len() == 4 && w[3] == 384.0f32.to_bits())
+        .map(|w| w[2])
+        .collect();
+    let splats: Vec<u32> = insts
+        .iter()
+        .filter(|w| op(w) == OP_CONSTANT_COMPOSITE && w[3..].iter().all(|c| centre.contains(c)))
+        .map(|w| w[2])
+        .collect();
+    centre.extend(splats);
+    let uncontracted: std::collections::HashSet<u32> = insts
+        .iter()
+        .filter(|w| op(w) == OP_DECORATE && w.len() >= 3 && w[2] == NO_CONTRACTION)
+        .map(|w| w[1])
+        .collect();
+    let differences: Vec<u32> = insts
+        .iter()
+        .filter(|w| op(w) == OP_F_SUB && w.len() == 5 && centre.contains(&w[4]))
+        .map(|w| w[2])
+        .collect();
+    let decorated = differences
+        .iter()
+        .filter(|d| uncontracted.contains(d))
+        .count();
+    (differences.len(), decorated)
 }
 
 /// Outside a fragment function an implicit-LOD sample reads the base level: an explicit sample, not
