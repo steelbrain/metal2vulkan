@@ -2383,14 +2383,15 @@ once, as it is made, with no lock, and never rewritten for layouts.
   arithmetic and the select, and a read the device's robustness bounds pays its in-range test.
   In the compute harness's GPU time, against the form that branched on the word, alternated in one
   run (medians of 4 rounds' p50s), `sampling`, `constexpr_sampling` and `texture_read` took +0.3%,
-  +2.7% and +0.8% on an RX 7900 XTX (RADV, m3-max-86672), +0.5%, +1.3% and -0.2% on an Iris Xe
-  (ANV, Mesa 26.2.6, m3-max-86676), and +0.1%, +0.8% and 0.0% on an RTX 3090 (m3-max-86692).
+  +2.7% and +0.8% on an RX 7900 XTX (RADV, Mesa 26.2.6, Linux), +0.5%, +1.3% and -0.2% on an
+  Iris Xe (ANV, Mesa 26.2.6, Linux), and +0.1%, +0.8% and 0.0% on an RTX 3090 (NVIDIA 620.70.06,
+  Linux).
   These were measured before a sample's difference `w - 384` was kept uncontracted, which costs
   a device that would fuse it into the product before it one operation a sample.
 - A function with many `float` samples pays that map at each: one guest fragment function of 318
   of them is first created, with every driver cache off, in 23 s on KosmicKrisp (Mesa 26.3.1, an
-  Apple M3 Max; m3-max-86686 and m3-max-86724) and 9.2 s on ANV (Mesa 26.2.6, an Iris Xe;
-  m3-max-86719), where the same function without the map took 14 to 18 s and 4.0 s. Both are past
+  Apple M3 Max, macOS 27.0.1; two runs) and 9.2 s on ANV (Mesa 26.2.6, an Iris Xe, Linux), where
+  the same function without the map took 14 to 18 s and 4.0 s. Both are past
   the 5 s creation ceiling the corpus tools check, as the function was without the map.
 - A sample of a `BGR10_XR` or `BGRA10_XR` texture past its edge through a sampler's
   `ClampToBorderColor` or `ClampToZero` reads the device's border colour as a code (opaque white
