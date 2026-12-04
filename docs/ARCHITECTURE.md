@@ -99,7 +99,7 @@ that needs an internal item is one of the crate's own tests (`src/tests/`).
 ## Decisions come from structure and the device
 
 - **The device profile.** `Device::from_queries` derives one `DeviceProfile` from the description's
-  Vulkan queries and the policy, reading no vendor, device or driver identity. Every
+  Vulkan queries alone, reading no vendor, device or driver identity. Every
   device-dependent choice (subgroup tier, buffer views, storage widths, robustness, push-constant
   room, limits) reads it, and its fingerprint is part of every cache key.
 - **The device's native forms.** The maths, the grouping and fusion of fast-math arithmetic, NaN
