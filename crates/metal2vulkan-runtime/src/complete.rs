@@ -170,36 +170,47 @@ impl Done {
     /// Waits until the progress semaphore reaches `value`, a value [`Work::flush`] gave: once
     /// what that batch carries has completed.
     ///
+    /// `vkWaitSemaphores` fails with `VK_ERROR_DEVICE_LOST`, or for want of memory or with
+    /// `VK_ERROR_UNKNOWN`, which say nothing of the batch: it stays pending, and what it carries
+    /// may still write after the call returns. Such a call is made again ([`wait_through`]) until
+    /// it succeeds or the device is lost, so no caller returns while that batch may still run on
+    /// a live device: a restoring make's write-back of the host's bytes among them
+    /// (`crate::texture`). A lasting failure on a live device so waits.
+    ///
     /// Err: [`Error::Vulkan`] (`VK_ERROR_DEVICE_LOST`) where the device is lost first.
     ///
     /// [`Work::flush`]: crate::submit::Work::flush
     pub(crate) fn wait(&self, core: &Core, value: u64) -> Result<(), Error> {
-        let lost = Error::Vulkan {
-            call: "vkWaitSemaphores",
-            result: vk::Result::ERROR_DEVICE_LOST,
-        };
         let semaphores = [self.progress];
         let values = [value];
         let wait = vk::SemaphoreWaitInfo::default()
             .semaphores(&semaphores)
             .values(&values);
-        loop {
+        let mut reached = false;
+        wait_through(core, || loop {
             // SAFETY: the progress semaphore is the device's, live while the core is.
             match unsafe {
                 core.device
                     .wait_semaphores(&wait, LOSS_POLL.as_nanos() as u64)
             } {
-                Ok(()) => return Ok(()),
-                // A lost device's pending batches never signal: the work side ends them.
-                Err(vk::Result::TIMEOUT) if core.work.lock().lost() => return Err(lost),
-                Err(vk::Result::TIMEOUT) => {}
-                Err(result) => {
-                    return Err(Error::Vulkan {
-                        call: "vkWaitSemaphores",
-                        result,
-                    })
+                Ok(()) => {
+                    reached = true;
+                    return Ok(());
                 }
+                // A lost device's pending batches never signal: the work side ends them.
+                Err(vk::Result::TIMEOUT) if core.work.lock().lost() => {
+                    return Err(vk::Result::ERROR_DEVICE_LOST)
+                }
+                Err(vk::Result::TIMEOUT) => {}
+                Err(result) => return Err(result),
             }
+        });
+        match reached {
+            true => Ok(()),
+            false => Err(Error::Vulkan {
+                call: "vkWaitSemaphores",
+                result: vk::Result::ERROR_DEVICE_LOST,
+            }),
         }
     }
 

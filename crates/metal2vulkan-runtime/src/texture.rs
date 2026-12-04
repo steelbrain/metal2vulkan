@@ -2382,7 +2382,9 @@ impl Device {
         // The wait for the restore, counted with the submissions not yet seen complete as it began
         // and whether the restore went ahead of a group's command buffers with uploads that use
         // memory another API shares, in a part of their own, which the submit thread set before
-        // its `vkQueueSubmit2` (`Metrics::restoring_makes`).
+        // its `vkQueueSubmit2` (`Metrics::restoring_makes`). It returns once the batch completed
+        // or the device is lost, a failed call made again (`crate::complete::Done::wait`): the
+        // write-back of the host's bytes never runs after the make returns, an error included.
         if let Some(shared) = shared {
             let began = crate::host_time();
             let completed = core.done.completed();

@@ -323,7 +323,8 @@ pub(crate) struct Core {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fail_wakes: std::sync::atomic::AtomicU32,
     /// For the device tests: how many more host waits on what the GPU has pending (the device's
-    /// idle wait, an import's bind wait) fail as out of host memory, before the driver is called.
+    /// idle wait, an import's bind wait, a wait for a batch's progress value) fail as out of host
+    /// memory, before the driver is called.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fail_waits: std::sync::atomic::AtomicU32,
     /// For the device tests: where nonzero, the private arena's budget in place of the device's

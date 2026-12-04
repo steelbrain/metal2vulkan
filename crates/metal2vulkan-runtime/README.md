@@ -891,7 +891,10 @@ wrote, are what the image holds after it (the save runs on the GPU after the sub
 queue touches. Metal's make touches no bytes, and a CPU write to a Shared buffer that no pending GPU
 command uses is defined; a save and write-back at a later submission would let one thread's commit
 revert another thread's write. The make waits for the GPU work already submitted, so it is refused
-in a scheduled handler, which runs on the submit thread (`Refusal::InScheduledHandler`). The two
+in a scheduled handler, which runs on the submit thread (`Refusal::InScheduledHandler`). Its wait
+for the batch returns only once the batch completed or the device is lost: a `vkWaitSemaphores` that
+fails for want of memory or with `VK_ERROR_UNKNOWN` leaves the batch pending, so the call is made
+again, and no write-back runs after the make returns, with an error or without. The two
 copies count in `Metrics::over_copies_host_memory_restore` (`OverCause::HostMemoryRestore`, a cause
 of their own, so that `over_copies_host_memory` counts a copied texture's copies at its uses alone),
 each of the bytes bound under the image (and in `over_copies`, `over_copies_imported` and
