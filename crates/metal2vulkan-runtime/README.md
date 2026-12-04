@@ -5277,10 +5277,28 @@ cache is answered compile-required on both.
   declares one. Each stage's thread maximum is Metal's (the descriptor's required size, else its
   maximum, else the function's, else 1024), capped by the stage's Vulkan limit
   (`maxTaskWorkGroupInvocations` and `maxTaskWorkGroupSize[0]`, or the mesh stage's), so a device
-  whose limit is below Metal's answers less than an M3 Max. The mesh lowering (docs/API.md, "Mesh
-  pipelines") has never been compared with Metal on a GPU. No replay stream or live session has used
-  one; harvested guest functions declare them, and validation's committed object and mesh cases
-  qualify on Metal alone (its `mesh_render_pipeline` requirement).
+  whose limit is below Metal's answers less than an M3 Max. The conformance suite's 44 cases of mesh
+  pipelines, recorded on an Apple M3 Max under macOS 27.0.1, are compared on lavapipe (Mesa 26.2.4),
+  the RTX 5080 Laptop (NVIDIA 615.71.09), the RTX 3090 (NVIDIA 620.70.06), and the Radeon 780M and
+  the RX 7900 XTX (RADV, Mesa 26.2.6). On each of them, 9 match Metal exactly, 5 match with their
+  precision notes announced, 29 are refused as the conformance ledger lists, and
+  `mesh-barrier-readers` differs: behind its four barriers with the fragment stage in their after
+  stages, the reader draw sees the fragment writer's words, as the header orders, where the M3's
+  reader did not; Metal's feature set tables (note 3) do not support such a barrier on Apple3
+  through Apple11 GPUs, so that recording is outside what Metal documents. An object grid past the
+  task total, drawn in pieces, is drawn by a device test of 4,194,305 object threadgroups on
+  lavapipe, the RTX 3090, the Radeon 780M and the RX 7900 XTX; no conformance case draws one. Each
+  stage's workgroup is the state's maximum M, so a draw of a smaller threadgroup runs the rest of
+  its workgroup idle, and a state without an object function launches its mesh grid from the
+  launcher's one task invocation. On the RTX 3090 (NVIDIA 620.70.06), a draw of one group through
+  the launcher took 10,720 ns of GPU time where a one-triangle draw of a vertex state on the same
+  kind of pass took 12,704 ns, and 65,535 groups of 4 threads took 1.01 times as long at M 128 as at
+  M 4 (149,504 and 148,672 ns; 2.12 ns a group). On the RX 7900 XTX (RADV, Mesa 26.2.6), the one
+  group took 63,560 ns where the triangle took 7,920 ns, 8.0 times as long, and the 65,535 groups
+  took 1.39 times as long at M 256 as at M 4 (219,800 and 158,400 ns; 2.38 ns a group). Each time is
+  the median of nine command buffers. Harvested guest functions declare object and mesh functions,
+  and validation's committed object and mesh cases qualify on Metal alone (its
+  `mesh_render_pipeline` requirement).
 - On a Vulkan driver built on Metal (Mesa's KosmicKrisp on the Mac), a fragment function that
   declares `[[early_fragment_tests]]` loses every texture write in a pipeline of more than one
   sample: it runs, and its buffer writes land, but none of its texture writes does. This is
