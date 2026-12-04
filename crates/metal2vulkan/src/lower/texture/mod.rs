@@ -171,8 +171,8 @@ pub(crate) use absent::absent_arm;
 pub use absent::ABSENT_ARM;
 pub use atomic::TexAtomic;
 pub(crate) use emit::{
-    dispatch, heap_element, identity_id, identity_word, live_or_zero, rgb9e5_word, slot_image,
-    swizzled_float, swizzled_gather, swizzled_held, with_word, NullLeaf, SRGB_DECODE_WORDS,
+    dispatch, heap_element, identity_word, live_or_zero, rgb9e5_word, slot_image, swizzled_float,
+    swizzled_gather, swizzled_held, with_word, NullLeaf, SRGB_DECODE_WORDS,
 };
 pub use emit::{emit, held_texel, to_image};
 pub(crate) use slot::depth_comparison;
