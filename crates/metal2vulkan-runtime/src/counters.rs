@@ -935,7 +935,6 @@ struct Atomics {
     attachment_read_copy_bytes_first_in_pass: AtomicU64,
     attachment_read_copy_bytes_after_barrier: AtomicU64,
     attachment_read_copy_bytes_beyond_held: AtomicU64,
-    attachment_read_copy_bytes_after_barrier_narrowed: AtomicU64,
     resolve_copies: AtomicU64,
     resolve_copy_bytes: AtomicU64,
     plane_copies_in: AtomicU64,
@@ -1768,8 +1767,7 @@ impl Counters {
 
     /// `copies` more copies of attachments' images into their shadows, of `copied`'s bytes
     /// ([`Metrics::attachment_read_copies`], [`Metrics::attachment_read_copy_bytes`]), which
-    /// count in [`Metrics::bytes_copied`] too, and parted by read, by when they came, and, after
-    /// a memory barrier, by what a narrower form would have copied
+    /// count in [`Metrics::bytes_copied`] too, and parted by read and by when they came
     /// ([`Metrics::attachment_read_copy_bytes_own_pixel`] and the fields beside it).
     pub(crate) fn attachment_read_copied(&self, copies: u64, copied: &Copied) {
         let a = &self.atomics;
@@ -1787,8 +1785,6 @@ impl Counters {
             .fetch_add(copied.after_barrier, Relaxed);
         a.attachment_read_copy_bytes_beyond_held
             .fetch_add(copied.beyond_held, Relaxed);
-        a.attachment_read_copy_bytes_after_barrier_narrowed
-            .fetch_add(copied.narrowed, Relaxed);
     }
 
     /// A copy between a marked surface plane and its stand-in, of `bytes`, into the stand-in
@@ -2403,9 +2399,6 @@ impl Counters {
                 .load(Relaxed),
             attachment_read_copy_bytes_beyond_held: a
                 .attachment_read_copy_bytes_beyond_held
-                .load(Relaxed),
-            attachment_read_copy_bytes_after_barrier_narrowed: a
-                .attachment_read_copy_bytes_after_barrier_narrowed
                 .load(Relaxed),
             resolve_copies: a.resolve_copies.load(Relaxed),
             resolve_copy_bytes: a.resolve_copy_bytes.load(Relaxed),
@@ -3384,20 +3377,6 @@ pub struct Metrics {
     /// No Metal counterpart, likewise: the part a draw copied into a shadow that held something,
     /// of what it reads that the shadow did not hold.
     pub attachment_read_copy_bytes_beyond_held: u64,
-    /// No Metal counterpart: what a narrower form of the copies would have copied in place of
-    /// [`attachment_read_copy_bytes_after_barrier`](Self::attachment_read_copy_bytes_after_barrier),
-    /// at most it; a sizing count, as the runtime copies the whole of that. The narrower form's
-    /// barrier forgets only what its pass's draws rendered since the shadow began to hold what it
-    /// held (its pass's first copy into it, or its first after the last barrier), the rectangle
-    /// bounding their scissors, cut to Metal's render area, in the level and layer the attachment
-    /// renders: inside one pass only the pass's draws write the attachment, inside their scissors.
-    /// For each such copy it counts what of it lies in that rectangle, and what of it the shadow
-    /// did not hold when the barrier left it holding nothing; and the whole copy where one of
-    /// those draws may have written memory (a function that writes memory, or an indirect command
-    /// buffer's execution), through which it may have written the image other than as its
-    /// attachment. Each draw of a pass with a shadow updates that rectangle; a pass without one
-    /// counts nothing.
-    pub attachment_read_copy_bytes_after_barrier_narrowed: u64,
     /// Copies of what a pass resolved into a texture's resolve image, which Metal does not make:
     /// one for each resolve into a texture in place over a buffer whose linear image takes no
     /// attachment usage, of the pass's render area into the buffer's bytes at the texture's pitch

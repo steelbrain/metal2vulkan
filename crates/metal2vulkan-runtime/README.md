@@ -5660,13 +5660,12 @@ cache is answered compile-required on both.
   `attachment_read_copy_bytes_whole_texture`), and by when they come: the pass's first copy into
   the shadow, the first after a memory barrier left it holding nothing, or a read past what it
   holds (`attachment_read_copy_bytes_first_in_pass`, `attachment_read_copy_bytes_after_barrier`
-  and `attachment_read_copy_bytes_beyond_held`). `attachment_read_copy_bytes_after_barrier_narrowed`
-  sizes a narrower form the runtime does not take: of each copy after a barrier, what lies in the
-  rectangle bounding the scissors of the pass's draws since the shadow began to hold what it held,
-  in the attachment's level and layer, and what the shadow did not hold; the whole copy where one
-  of those draws may write memory. A slot the fragment function reads only at its
-  own pixel reads the draw's scissor, a pixel wider each way, clamped into its level; any other
-  slot reads every level and layer its texture reaches. What is new to the shadow is copied as one
+  and `attachment_read_copy_bytes_beyond_held`). A narrower form, whose memory barrier forgets
+  only the rectangle bounding the scissors of the pass's draws, is not taken: on Intel's Windows
+  driver (101.2145) for the UHD Graphics 630, Windows 11, it would have removed 42.4% of these
+  bytes over a desktop boot and 25.6% over a 40 s 1080p H.264 playback. A slot the fragment
+  function reads only at its own pixel reads the draw's scissor, a pixel wider each way, clamped
+  into its level; any other slot reads every level and layer its texture reaches. What is new to the shadow is copied as one
   area where it is one (a wider scissor's band), else as the whole read, with no look-ahead. At the
   pass's first draw, where the pass cleared the attachment and every read of its level and layer
   lies in it alone and inside Metal's render area, and the shadow is of the attachment's format,

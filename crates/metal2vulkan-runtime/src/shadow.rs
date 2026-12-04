@@ -23,13 +23,8 @@
 //! reads the rectangle of the draw's scissor, a pixel wider each way for its helper invocations,
 //! clamped into its level; any other slot reads every level and layer its texture reaches.
 //!
-//! The copies' bytes are counted by read (at the fragment's own pixel, or all a texture reaches),
-//! by when they come ([`Moment`]), and, for those after a memory barrier, by what a narrower form
-//! would have copied in their place ([`Held::narrowed`]): one that, at the barrier, forgets only
-//! what the pass's draws rendered since the shadow began to hold what it held. Counting that
-//! keeps, for each shadow, the rectangle bounding the scissors of the pass's draws since then and
-//! whether one of them may have written memory ([`Held::drew`]), one update a draw on a pass with
-//! a shadow and none on a pass without one.
+//! The copies' bytes are counted by read (at the fragment's own pixel, or all a texture reaches)
+//! and by when they come ([`Moment`]).
 
 /// The most areas a shadow's [`Held`] keeps: past them it forgets the oldest, which a later read
 /// copies again.
@@ -72,23 +67,6 @@ impl Area {
             && covers(self.layers, other.layers)
             && covers(self.x, other.x)
             && covers(self.y, other.y)
-    }
-
-    /// The texels it shares with `other`, as one area: empty where they share none.
-    fn meet(&self, other: &Area) -> Area {
-        let span = |a: [u32; 2], b: [u32; 2]| [a[0].max(b[0]), a[1].min(b[1])];
-        match self.level == other.level {
-            true => Area {
-                level: self.level,
-                layers: span(self.layers, other.layers),
-                x: span(self.x, other.x),
-                y: span(self.y, other.y),
-            },
-            false => Area {
-                layers: [0, 0],
-                ..*self
-            },
-        }
     }
 
     /// What of it to copy where `held` is copied already: what is left of it past `held` where
@@ -235,9 +213,8 @@ pub(crate) enum Moment {
     BeyondHeld,
 }
 
-/// The bytes of a draw's copies into its pass's shadows, parted for their counters: by read, by
-/// [`Moment`], and the bytes the narrower form would have copied in place of those after a memory
-/// barrier ([`Held::narrowed`]).
+/// The bytes of a draw's copies into its pass's shadows, parted for their counters: by read and by
+/// [`Moment`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Copied {
     /// Of reads at the fragment's own pixel ([`own_pixel`]).
@@ -248,14 +225,11 @@ pub(crate) struct Copied {
     pub(crate) first_in_pass: u64,
     pub(crate) after_barrier: u64,
     pub(crate) beyond_held: u64,
-    /// What the narrower form would have copied in place of `after_barrier`.
-    pub(crate) narrowed: u64,
 }
 
 impl Copied {
-    /// A copy of `bytes` for a read at the fragment's own pixel or not, at `moment`, of which the
-    /// narrower form would have copied `narrowed`.
-    pub(crate) fn add(&mut self, bytes: u64, own_pixel: bool, moment: Moment, narrowed: u64) {
+    /// A copy of `bytes` for a read at the fragment's own pixel or not, at `moment`.
+    pub(crate) fn add(&mut self, bytes: u64, own_pixel: bool, moment: Moment) {
         *match own_pixel {
             true => &mut self.own_pixel,
             false => &mut self.whole_texture,
@@ -265,7 +239,6 @@ impl Copied {
             Moment::AfterBarrier => &mut self.after_barrier,
             Moment::BeyondHeld => &mut self.beyond_held,
         } += bytes;
-        self.narrowed += narrowed;
     }
 
     /// All the copies' bytes.
@@ -274,45 +247,14 @@ impl Copied {
     }
 }
 
-/// The texels of `within` that one of `areas` holds: the union of their meets with it, by
-/// inclusion and exclusion over at most [`HELD`] areas.
-fn held_texels(areas: &[Area], within: &Area) -> u64 {
-    let meets: Vec<Area> = (areas.iter())
-        .map(|area| area.meet(within))
-        .filter(|area| !area.is_empty())
-        .collect();
-    let (mut odd, mut even) = (0, 0);
-    for subset in 1..1u32 << meets.len() {
-        let texels = (meets.iter().enumerate())
-            .filter(|&(at, _)| subset & 1 << at != 0)
-            .map(|(_, area)| *area)
-            .reduce(|meet, area| meet.meet(&area))
-            .map_or(0, |meet| meet.texels());
-        match subset.count_ones() % 2 {
-            1 => odd += texels,
-            _ => even += texels,
-        }
-    }
-    odd - even
-}
-
 /// What a shadow holds of its image since the pass's first copy into it or its last memory
-/// barrier after draws: areas, each copied whole, at most [`HELD`] of them. For the copies'
-/// counters, also what it held when a memory barrier last left it holding nothing, and, since it
-/// last began to hold something, the rectangle bounding the scissors of its pass's draws and
-/// whether one of them may have written memory.
+/// barrier after draws: areas, each copied whole, at most [`HELD`] of them; and, for the copies'
+/// counters, whether a memory barrier left it holding nothing since it last held something.
 #[derive(Debug, Default)]
 pub(crate) struct Held {
     areas: Vec<Area>,
-    /// What it held when a memory barrier after draws last left it holding nothing, until it holds
-    /// something again.
-    dropped: Vec<Area>,
-    /// The rectangle bounding the scissors, cut to Metal's render area, of its pass's draws since
-    /// it last began to hold something, per axis `[first, end)`; `None` before one.
-    rendered: Option<[[u32; 2]; 2]>,
-    /// One of those draws may have written memory (`Draws::writes_memory`), through which it may
-    /// have written the image other than as its attachment.
-    wrote: bool,
+    /// A memory barrier after draws left it holding nothing, and it has held nothing since.
+    dropped: bool,
 }
 
 impl Held {
@@ -349,75 +291,26 @@ impl Held {
         self.areas.push(area);
     }
 
-    /// A memory barrier after draws: the shadow holds nothing of what they rendered. What it held
-    /// is kept for [`narrowed`](Self::narrowed) until it holds something again.
+    /// A memory barrier after draws: the shadow holds nothing of what they rendered.
     pub(crate) fn clear(&mut self) {
         if !self.areas.is_empty() {
-            self.dropped.clone_from(&self.areas);
+            self.dropped = true;
             self.areas.clear();
         }
     }
 
     /// When a draw's copies come, taken before the draw plans them.
     pub(crate) fn moment(&self) -> Moment {
-        match (self.areas.is_empty(), self.dropped.is_empty()) {
+        match (self.areas.is_empty(), self.dropped) {
             (false, _) => Moment::BeyondHeld,
-            (true, true) => Moment::FirstInPass,
-            (true, false) => Moment::AfterBarrier,
+            (true, false) => Moment::FirstInPass,
+            (true, true) => Moment::AfterBarrier,
         }
-    }
-
-    /// A draw of the pass, whose fragments lie inside `scissor` (per axis `[first, end)`, cut to
-    /// Metal's render area) and which may write memory where `writes`.
-    pub(crate) fn drew(&mut self, [x, y]: [[u32; 2]; 2], writes: bool) {
-        self.wrote |= writes;
-        if x[0] >= x[1] || y[0] >= y[1] {
-            return;
-        }
-        self.rendered = Some(match self.rendered {
-            Some([rx, ry]) => [
-                [rx[0].min(x[0]), rx[1].max(x[1])],
-                [ry[0].min(y[0]), ry[1].max(y[1])],
-            ],
-            None => [x, y],
-        });
-    }
-
-    /// The texels of `copy`, a copy at [`Moment::AfterBarrier`], that a narrower form would have
-    /// copied: one whose barrier forgets only the rectangle its pass's draws rendered since the
-    /// shadow last began to hold something, in the level and layer `rendered` its attachment
-    /// renders, which no other command of the pass writes. That is what of `copy` the shadow did
-    /// not hold when the barrier left it holding nothing, and what of it lies in that rectangle:
-    /// all of it where one of those draws may have written memory, which may reach the image
-    /// other than as its attachment.
-    pub(crate) fn narrowed(&self, copy: &Area, (level, layer): (u32, u32)) -> u64 {
-        if self.wrote {
-            return copy.texels();
-        }
-        let drawn = match self.rendered {
-            Some([x, y]) => Area {
-                level,
-                layers: [layer, layer + 1],
-                x,
-                y,
-            },
-            None => Area {
-                level,
-                layers: [layer, layer],
-                x: [0, 0],
-                y: [0, 0],
-            },
-        };
-        let kept = held_texels(&self.dropped, copy) - held_texels(&self.dropped, &drawn.meet(copy));
-        copy.texels() - kept
     }
 
     /// The draw's copies made the shadow hold something after it held nothing
-    /// ([`Moment::FirstInPass`] or [`Moment::AfterBarrier`]): the rectangle and the writes
-    /// [`narrowed`](Self::narrowed) reads count from here.
+    /// ([`Moment::FirstInPass`] or [`Moment::AfterBarrier`]).
     pub(crate) fn began(&mut self) {
-        self.dropped.clear();
-        self.rendered = None;
-        self.wrote = false;
+        self.dropped = false;
     }
 }

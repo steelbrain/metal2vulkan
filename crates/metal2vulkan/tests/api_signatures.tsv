@@ -1477,7 +1477,6 @@ field	metal2vulkan-runtime::Metrics.attachment_loop_reads	pub attachment_loop_re
 field	metal2vulkan-runtime::Metrics.attachment_read_copies	pub attachment_read_copies: u64
 field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes	pub attachment_read_copy_bytes: u64
 field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes_after_barrier	pub attachment_read_copy_bytes_after_barrier: u64
-field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes_after_barrier_narrowed	pub attachment_read_copy_bytes_after_barrier_narrowed: u64
 field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes_beyond_held	pub attachment_read_copy_bytes_beyond_held: u64
 field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes_first_in_pass	pub attachment_read_copy_bytes_first_in_pass: u64
 field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes_own_pixel	pub attachment_read_copy_bytes_own_pixel: u64

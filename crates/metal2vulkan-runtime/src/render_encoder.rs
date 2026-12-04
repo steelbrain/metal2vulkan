@@ -2435,9 +2435,8 @@ impl RenderCommandEncoder {
     /// texture's view of it made where none is yet: the rendering ends, one barrier orders every
     /// earlier command before the copies and moves what they copy to the transfer layouts, the
     /// copies are recorded, one barrier moves it all back, and the rendering begins again. Where
-    /// the shadows hold every read, nothing is recorded. The copies' bytes count by read, by when
-    /// they come and, after a memory barrier, by what a narrower form would have copied
-    /// (`crate::shadow::Copied`).
+    /// the shadows hold every read, nothing is recorded. The copies' bytes count by read and by
+    /// when they come (`crate::shadow::Copied`).
     ///
     /// Err: [`Gap::Draw`] of [`DrawKind::AttachmentRead`] for a texture with no view of a shadow;
     /// [`Error::Vulkan`] where a shadow or a view cannot be made or the command buffer cannot
@@ -2479,20 +2478,12 @@ impl RenderCommandEncoder {
             places.push(place);
         }
         // When each shadow's copies come, before the draw plans them; each copy with whether its
-        // read is at the fragment's own pixel, and, after a memory barrier, the texels the
-        // narrower form would have copied of it.
+        // read is at the fragment's own pixel.
         let moments: Vec<Moment> = (self.shadowed.iter()).map(|s| s.held.moment()).collect();
-        let mut planned: Vec<Vec<(Area, bool, u64)>> = vec![Vec::new(); self.shadowed.len()];
+        let mut planned: Vec<Vec<(Area, bool)>> = vec![Vec::new(); self.shadowed.len()];
         for (read, &place) in reads.iter().zip(&places) {
-            let s = &mut self.shadowed[place];
-            let copies = s.held.plan(&read.areas);
-            planned[place].extend(copies.into_iter().map(|area| {
-                let narrowed = match moments[place] {
-                    Moment::AfterBarrier => s.held.narrowed(&area, s.rendered),
-                    Moment::FirstInPass | Moment::BeyondHeld => 0,
-                };
-                (area, read.own_pixel, narrowed)
-            }));
+            let copies = self.shadowed[place].held.plan(&read.areas);
+            planned[place].extend(copies.into_iter().map(|area| (area, read.own_pixel)));
         }
         for ((s, copies), moment) in (self.shadowed.iter_mut()).zip(&planned).zip(&moments) {
             if !copies.is_empty() && *moment != Moment::BeyondHeld {
@@ -2532,8 +2523,7 @@ impl RenderCommandEncoder {
                 clears.push((s.shadow, color, range((level, [layer, layer + 1]))));
             }
             // What is copied: what reaches no level and layer the clear writes.
-            let left =
-                |&(area, ..): &(Area, bool, u64)| clear.is_none() || !area.reaches(s.rendered);
+            let left = |&(area, _): &(Area, bool)| clear.is_none() || !area.reaches(s.rendered);
             let copied: Vec<Area> = (plan.iter())
                 .filter(|copy| left(copy))
                 .map(|&(area, ..)| area)
@@ -2560,9 +2550,8 @@ impl RenderCommandEncoder {
                 .map(|area| region(area, s.aspects))
                 .collect();
             count += copied.len() as u64;
-            for &(area, own_pixel, narrowed) in plan.iter().filter(|copy| left(copy)) {
-                let bytes = area.texels() * s.texel;
-                copied_bytes.add(bytes, own_pixel, moment, narrowed * s.texel);
+            for &(area, own_pixel) in plan.iter().filter(|copy| left(copy)) {
+                copied_bytes.add(area.texels() * s.texel, own_pixel, moment);
             }
             copies.push((s.image, s.shadow, regions));
         }
@@ -3498,7 +3487,6 @@ impl RenderCommandEncoder {
         let pipeline = compiled.pipeline(topology, self.raster, words)?;
         let discards = compiled.discards();
         let writes_memory = draws.writes_memory;
-        let selects_viewport = draws.selects_viewport;
         let building = (self.building.as_ref())
             .expect("an encoder holds its command buffer's recording until it ends");
         // An execution's shape and its preprocess region, before anything is recorded.
@@ -3608,22 +3596,6 @@ impl RenderCommandEncoder {
         }
         self.wrote |= writes_memory;
         (self.drew, self.pass_drew) = (true, true);
-        // What each shadow of the pass counts its copies after a memory barrier against
-        // (`crate::shadow::Held::drew`): the draw's scissors, those of every viewport set where its
-        // vertex function selects one or an execution's commands may, and whether it may write
-        // memory. Nothing on a pass with no shadow.
-        if !self.shadowed.is_empty() {
-            let used = match selects_viewport || commands {
-                true => self.viewport_count,
-                false => 1,
-            };
-            for s in &mut self.shadowed {
-                for at in 0..used {
-                    let scissor = scissor_of(&self.scissors, self.scissor_count, at);
-                    s.held.drew(scissor, writes_memory || commands);
-                }
-            }
-        }
         let (bind, first) = building.bind_graphics(pipeline);
         // A mesh draw's push bytes and blocks hold its own counts and regions: each fills them.
         if !self.push_filled || commands || mesh {
@@ -4639,7 +4611,11 @@ impl RenderCommandEncoder {
     /// cut to the pixels the viewport covers.
     fn drawn_through(&self, at: usize) -> [[u32; 2]; 2] {
         let pixels = viewport_pixels(&self.viewports[at], self.pass.area);
-        let scissor = scissor_of(&self.scissors, self.scissor_count, at);
+        let scissor = match (self.scissor_count, self.scissors.get(at)) {
+            (1, _) => self.scissors[0],
+            (count, Some(scissor)) if at < count => *scissor,
+            _ => [[0, 0], [0, 0]],
+        };
         [0, 1].map(|axis| {
             let first = scissor[axis][0].max(pixels[axis][0]);
             let end = scissor[axis][1].min(pixels[axis][1]);
@@ -5298,16 +5274,6 @@ fn rect([x, y]: [[u32; 2]; 2]) -> vk::Rect2D {
             width: x[1] - x[0],
             height: y[1] - y[0],
         },
-    }
-}
-
-/// The scissor of viewport `at` among `scissors`, per axis `[first, end)`, the first `count` of
-/// them set: the one set for every viewport, or its own; empty past those set.
-fn scissor_of(scissors: &[[[u32; 2]; 2]], count: usize, at: usize) -> [[u32; 2]; 2] {
-    match (count, scissors.get(at)) {
-        (1, _) => scissors[0],
-        (count, Some(scissor)) if at < count => *scissor,
-        _ => [[0, 0], [0, 0]],
     }
 }
 

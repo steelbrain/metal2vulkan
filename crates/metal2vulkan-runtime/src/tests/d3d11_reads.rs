@@ -33,8 +33,7 @@
 //! it at its own pixel under a small scissor, then reads its first texel, then, after a memory
 //! barrier, draws a colour under another small scissor and reads its first texel again. Each new
 //! field grows by its exact bytes: the first copy is at the pass's start and at the fragment's own
-//! pixel, the second beyond what the shadow holds, the third after the barrier, of which the
-//! narrower form would copy only the rectangle bounding the two scissors.
+//! pixel, the second beyond what the shadow holds, the third after the barrier.
 //!
 //! `examples/runtime_examples`' `own_pixel_fragment` reads the attachment at the fragment's own
 //! pixel, `first_texel_fragment` at its first texel, and `colored_fragment` writes the vertices'
@@ -401,10 +400,7 @@ mod on_device {
     /// scissor reads its first texel, so the whole level, which is not one area past what the
     /// shadow holds: 128 bytes beyond what it held. After a memory barrier, which leaves the
     /// shadow holding nothing, a draw of a colour under `[10, 12) × [5, 7)` reads nothing, and a
-    /// draw reads the first texel again: 128 bytes after the barrier. The narrower form would have
-    /// kept the level the shadow held but for the rectangle bounding the scissors of the three
-    /// draws since its first copy, `[2, 12) × [1, 7)`, and copied those 60 bytes. Three copies,
-    /// 280 bytes.
+    /// draw reads the first texel again: 128 bytes after the barrier. Three copies, 280 bytes.
     #[test]
     fn every_device_parts_the_bytes_it_copies_into_a_direct3d_11_planes_shadow() {
         let Some(library) = examples() else {
@@ -489,15 +485,11 @@ mod on_device {
                     "beyond held",
                     grown(|m| m.attachment_read_copy_bytes_beyond_held),
                 ),
-                (
-                    "after barrier narrowed",
-                    grown(|m| m.attachment_read_copy_bytes_after_barrier_narrowed),
-                ),
             ];
             println!("d3d11_copy_split: {name}: {parted:?}");
             assert_eq!(
                 parted.map(|(_, grown)| grown),
-                [3, 280, 24, 256, 24, 128, 128, 60],
+                [3, 280, 24, 256, 24, 128, 128],
                 "{name}: the copies into the shadow and their bytes, parted: {parted:?}"
             );
             drop((view, texture, command_buffer, queue));
