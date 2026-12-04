@@ -2,7 +2,8 @@
 //! host-coherent (Meteor Lake's types under Mesa's Intel driver and i915), and under a device cfg,
 //! on every device of the cfg's kind, that
 //! host memory is imported into the first host-visible, host-coherent type its query offers, that
-//! a GPU write reaches it and its release runs only once its memory is freed, that a texture over
+//! a GPU write reaches it, its release runs only once its memory is freed after the work pending
+//! on it, and nothing of the device writes it after the release, that a texture over
 //! a buffer in host memory's import is read and written by blits through the counted copy, that an
 //! ordinary Shared allocation succeeds after an import of a shared mapping of a file (which RADV
 //! refuses at the import), that an import counts against the device's allocations, and that a
@@ -553,10 +554,14 @@ pub(crate) mod on_device {
         });
     }
 
-    /// Host memory is imported into a Shared block whose contents are the memory: a fill of its
-    /// second half by the GPU reaches the host, the first half keeps the host's bytes, and the
-    /// release runs once the last handle and buffer are gone and the memory is freed, with the
-    /// gauges back. A device that does not import host memory refuses it typed.
+    /// Host memory is imported into a Shared block whose contents are the memory, and a command
+    /// buffer that fills its second half is committed, held for an event's value. The buffer and
+    /// then the block, the consumer's last handles, drop while the fill is pending: the release
+    /// waits for it. Once the event's value lets the fill run, the release runs, with the gauges
+    /// back, and then the pages hold what the fill wrote, the first half the host's bytes. The
+    /// pages are then the consumer's again: it writes them, the device goes idle after a later
+    /// commit, and they hold the consumer's bytes, so nothing of the runtime wrote them after the
+    /// release. A device that does not import host memory refuses it typed.
     #[test]
     fn every_device_imports_host_memory_and_releases_it_after_the_free() {
         each_device("import_host_memory", |name, _, device| {
@@ -596,27 +601,17 @@ pub(crate) mod on_device {
             );
             let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
             assert_eq!(buffer.contents(), Some(pointer), "{name}");
+            let event = device.new_shared_event().expect("a shared event");
             let queue = device.new_command_queue(4).expect("a queue");
             let command_buffer = queue.command_buffer().expect("a command buffer");
+            (command_buffer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
             let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
             encoder
                 .fill_buffer(&buffer, len / 2..len, 0x5a)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
             command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
-            for at in 0..len as usize {
-                // SAFETY: `at` is inside the imported memory, which the test still maps.
-                let byte = unsafe { pointer.add(at).read_volatile() };
-                let expected = if at < len as usize / 2 {
-                    (at * 7) as u8
-                } else {
-                    0x5a
-                };
-                assert_eq!(byte, expected, "{name}: byte {at}");
-            }
-            drop((command_buffer, queue, buffer));
+            drop(buffer);
             assert!(
                 !released.load(Ordering::SeqCst),
                 "{name}: released while held"
@@ -624,13 +619,47 @@ pub(crate) mod on_device {
             let device_local = block.device_local;
             let held = counters.gauges().blocks;
             drop(block);
+            thread::sleep(Duration::from_millis(20));
+            assert!(
+                !released.load(Ordering::SeqCst),
+                "{name}: released with the fill pending"
+            );
+            event.set_signaled_value(1);
             wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
             let after = counters.gauges();
             assert_eq!((after.imports, after.blocks), (0, held - 1), "{name}");
+            // The bytes at `at`: the host's first, then the fill's, or after the consumer's
+            // rewrite, `rewritten`'s.
+            let check = |rewritten: Option<u8>, after: &str| {
+                for at in 0..len as usize {
+                    // SAFETY: `at` is inside the memory, which the test still maps.
+                    let byte = unsafe { pointer.add(at).read_volatile() };
+                    let expected = match rewritten {
+                        Some(seed) => seed ^ (at as u8),
+                        None if at < len as usize / 2 => (at * 7) as u8,
+                        None => 0x5a,
+                    };
+                    assert_eq!(byte, expected, "{name}: byte {at} {after}");
+                }
+            };
+            check(None, "after the release");
+            for at in 0..len as usize {
+                // SAFETY: as above; nothing of the device's reaches the memory any more.
+                unsafe { pointer.add(at).write_volatile(0xc3 ^ (at as u8)) };
+            }
+            let later = queue.command_buffer().expect("a command buffer");
+            later.commit().expect("a commit");
+            finished(name, &later);
+            device.core().wait_idle();
+            check(Some(0xc3), "rewritten after the release, the device idle");
+            drop((later, command_buffer, queue, event));
             free(mapping);
             println!(
                 "import: {name}: host memory imported into type {memory_type} (device-local \
-                 {device_local}), written by the GPU, released after its free"
+                 {device_local}), written by the GPU behind its last handle's drop, released \
+                 after the write, and unchanged by the device after the release"
             );
         });
     }
