@@ -529,16 +529,36 @@ and the (name id, value) answer pairs.
 
 `command-replay play --stream FILE --out DIR --device-type cpu|gpu --shader-cache DIR
 [--blobs DIR] [--managed one-copy|two-copy]
-[--until-frame F] [--past-range yes|no] [--states-only yes|no] [--gpu-wait-timeout SECONDS]
-[--video-handle dma-buf|opaque-fd|opaque-win32] [--check-presents F,...] [--read-device-copies yes|no]` plays a stream (its first segment) on one device through the
-runtime, and writes `DIR/report.txt`, whose first line names the play's mode: `mode full: every
-call`, or with `--states-only yes`, `mode states-only: the device, library, function and pipeline
-state records and the presents alone (--states-only yes)`. A states-only play plays the device
+[--until-frame F] [--past-range yes|no] [--states-only yes|no] [--state-log FILE]
+[--state-threads N] [--state-keys KEY,...] [--state-digests yes|no] [--gpu-wait-timeout SECONDS]
+[--video-handle dma-buf|opaque-fd|opaque-win32] [--check-presents F,...] [--read-device-copies yes|no]
+[--prepass-width N] [--dump-command-buffers LIST --dump-dir DIR]` plays a stream (its first
+segment) on one device through the runtime, and writes `DIR/report.txt`, whose first line names
+the play's mode: `mode full: every call`, or with `--states-only yes`, `mode states-only: the
+device, library, function and pipeline state records and the presents alone (--states-only
+yes)`. A states-only play plays the device
 (`MTLCreateSystemDefaultDevice`, `m2v.deviceIdentity`), every library, function and dynamic
 library made, every render and compute pipeline state made, and every `m2v.present`, so its frames
 and its recording range end where a full play's do; it passes over every other call, runs no
 command and writes no memory, so its pipeline states are made as a full play makes them, cold, and
-it writes none of the matrix's judged metrics. `--video-handle`
+it writes none of the matrix's judged metrics. With `--state-log FILE`, each pipeline state's make
+is written as it happens, each line flushed to the standard output and to `FILE`: `M2V-STATE begin
+SEQ THREAD WHAT` before its first driver call, `M2V-STATE modules SEQ THREAD` once its shader
+modules are made and before its `VkPipeline` is, and `M2V-STATE end SEQ THREAD made in MS
+ms|refused ERROR|failed ERROR` after, so the last `begin` with no `end` names the make a crash
+ended. In a states-only play, `--state-threads N` (0 where it is not given) has `N` threads of the
+player's own make the states at once, through the device's one pipeline cache, and `--state-keys
+KEY,...` makes only the render states whose descriptor has one of those keys (each 64 hex digits,
+the translator's key, as a `begin` line names it) and passes over every other state, each on an
+`M2V-STATE pass WHAT` line; in a full play, `--state-keys` or more than 0 state threads is an
+`error` line and exit status 2.
+With `--state-digests yes` (no where it is not given), a render state's `modules` line ends in
+`digest HEX`, its content digest (`RenderPipelineState::content_digest`), which two builds share
+where they translate the state alike. `--prepass-width N` sets the threads of the player's own
+that stand in for a consumer's pre-pass, each preparing a compute dispatch ahead of its encoding
+(`ComputePipelineState::prepare_dispatch`) once its command buffer and its state are made, while
+the play goes on: 4 where it is not given, 0 for none; the report's `prepass width` line says how
+many ran. `--video-handle`
 names the consumer's decoder route, the handle its video surfaces are made
 with (a dma-buf where it is not given; below), and the handle and multiples its exported surfaces
 are made with in place of the recorded ones (where it is not given, the recorded ones). Each wait on the device's work is bounded by `--gpu-wait-timeout` (10 seconds
@@ -567,9 +587,9 @@ and names them with a `shown ID frame F format P width W height H` line (`P` the
 pictures that differ there can be sized (below). The bytes are the program's picture: they stay
 on the host that played them. A present of nil checks nothing. The readback is the player's own work, in none of the
 counts, and its time is the frame's `read`, so a play timed for a verdict lists no frame and the
-digests come from a play of their own. `command-replay dump --stream FILE` prints the call
-records as text, and
-`command-replay shapes --stream FILE` each selector's argument shapes, with no data.
+digests come from a play of their own. `command-replay dump --stream FILE [--blobs DIR]` prints
+the call records as text, and
+`command-replay shapes --stream FILE [--blobs DIR]` each selector's argument shapes, with no data.
 `command-replay snippet video-surfaces --out DIR [--handle dma-buf|opaque-fd|opaque-win32]`
 writes `DIR/video-surfaces.0000.m2vr`, a synthetic stream of ours that holds nothing of any
 program's: one exported surface of a two-plane 4:2:0 picture (R8 and RG8 planes, 64 by 36 texels,
@@ -1333,8 +1353,9 @@ gauge is not 0 at device drop. Such a gauge, or a device that did not quiesce wi
 also writes `error teardown: WHAT`. The exit status is 0 for `ok`, 1 for a run that stopped or an `ok` followed
 by `error teardown`, 2 for a harness failure (a bad command line or an unreadable stream) and 3
 for `ids`, a run that played to the end. Each of `command-replay`'s subcommands takes the options
-its usage names and no other: an option it does not take is a bad command line, `--NAME is not an
-option of SUBCOMMAND`, and nothing runs.
+this section names for it, each once, and no other: an option it does not take is a bad command
+line, `--NAME is not an option of SUBCOMMAND`, and so is an option given twice, `--NAME is given
+twice`; either way nothing runs.
 
 With `--dump-command-buffers LIST --dump-dir DIR`, the player also writes, once each command
 buffer whose stream id `LIST` holds completed (a split command buffer's parts by their own ids),

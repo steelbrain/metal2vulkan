@@ -127,8 +127,9 @@
 //! had each shape of arguments and answers (`Value::shape`: kinds and map keys, no data), most
 //! first: what a stream asks of a player without what it holds.
 //!
-//! Every subcommand takes the options shown for it and no other: an option it does not take is a
-//! bad command line (`--NAME is not an option of SUBCOMMAND`, exit status 2), and nothing runs.
+//! Every subcommand takes the options shown for it, each once, and no other: an option it does not
+//! take is a bad command line (`--NAME is not an option of SUBCOMMAND`, exit status 2), and so is
+//! an option given twice (`--NAME is given twice`); either way nothing runs.
 //!
 //! GUEST DATA: a stream recorded from a guest, its blobs and the reports are the consumer's: they
 //! stay on the hosts the guest data rule allows and are never committed.
@@ -218,9 +219,9 @@ fn main() {
     std::process::exit(code);
 }
 
-/// `run` on the options `args` give, or 2 where they lack one of `required` or name one that is
-/// neither required nor `optional`: an option `command` does not take is a bad command line, never
-/// passed over.
+/// `run` on the options `args` give, or 2 where they lack one of `required`, name one that is
+/// neither required nor `optional`, or name one twice: an option `command` does not take is a bad
+/// command line, never passed over, and so is a repeated one, never taken at its last value.
 fn with_options(
     command: &str,
     args: &[String],
@@ -253,7 +254,9 @@ fn options(
             return Err(format!("{flag} is not an option of {command}"));
         }
         let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
-        out.insert(name.to_string(), value.clone());
+        if out.insert(name.to_string(), value.clone()).is_some() {
+            return Err(format!("{flag} is given twice"));
+        }
     }
     for name in required {
         if !out.contains_key(*name) {
