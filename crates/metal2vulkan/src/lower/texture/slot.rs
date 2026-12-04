@@ -151,8 +151,6 @@ pub struct SlotPlan {
     /// The texel class its reads and writes spell; `None` when only queries use it.
     pub texel: Option<TexelClass>,
     pub uses: Uses,
-    /// `is_null` observes the slot's presence, its resource ID's element.
-    pub presence: bool,
     /// A read whose out-of-bounds texel the shader selects observes its alpha, which the slot's
     /// resource ID's word gives (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`): a read the shader checks,
     /// or a level-view read under any check, past the bound level count.
@@ -185,7 +183,6 @@ impl SlotPlan {
             shape: None,
             texel: None,
             uses: Uses::default(),
-            presence: false,
             oob_alpha: false,
             volatile: false,
             swizzle: false,

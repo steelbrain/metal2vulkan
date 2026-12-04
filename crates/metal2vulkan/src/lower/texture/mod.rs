@@ -1873,9 +1873,6 @@ fn select_image_op(
                     return Ok(TextureStrategy::HeapIsNull { handle });
                 }
             };
-            if let Some(s) = cx.families.texture.slots.get_mut(&index) {
-                s.presence = true;
-            }
             // The slot's resource ID says it (`emit::identity_id`).
             Ok(TextureStrategy::IsNull { index })
         }

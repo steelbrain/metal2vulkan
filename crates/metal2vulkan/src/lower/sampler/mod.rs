@@ -248,8 +248,6 @@ pub struct ConstexprArray {
     pub first: u32,
     /// Each element's canonical state words (`SamplerRef::Constexpr`).
     pub samplers: Vec<[u64; 2]>,
-    /// Each element's sampler word (`metal::sampler::SamplerWord`).
-    pub words: Vec<u32>,
 }
 
 /// The SPIR-V words of one element of a constexpr sampler array's word selection

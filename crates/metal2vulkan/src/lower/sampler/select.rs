@@ -637,15 +637,7 @@ fn select_heap_array(
             _ => return Ok(None),
         }
     }
-    let mut words = Vec::with_capacity(samplers.len());
-    for w in &samplers {
-        words.push(super::constexpr::sampler_word(*w)?.0);
-    }
-    let array = super::ConstexprArray {
-        first,
-        samplers,
-        words,
-    };
+    let array = super::ConstexprArray { first, samplers };
     let arrays = &mut cx.families.sampler.arrays;
     let index = match arrays.iter().position(|a| *a == array) {
         Some(i) => i,
