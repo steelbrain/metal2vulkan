@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1356 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8503 |
+| ledger rows (a case whose gap is recorded) | 8504 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -4909,6 +4909,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pass-bytes-srgb-decode-all-bytes` | The device's own answer (rule 1): the device's sRGB decode of a byte (Metal 0x3dd18d19, ours 0x3dd1641d at the first differing element). Note `device-pack-conve… |
 | `pass-bytes-srgb-encode-sweep` | The device's own answer (rule 1): the device's sRGB encode lands one code from Metal's (Metal 0x20201, ours 0x20101 at the first differing element). Note `devic… |
 | `pass-bytes-srgb-encode-sweep` | The device's own answer (rule 1): the device's sRGB encode lands one code from Metal's (Metal 0x20201, ours 0x20101 at the first differing element). Note `devic… |
+| `render-then-sample-magnified-linear` | The device's own answer (rule 1): a linear magnified sample of a rendered 8-bit target, codes a step apart (Metal 0xda, ours 0xd9 at the first differing element… |
 | `render-then-sample-magnified-linear` | The device's own answer (rule 1): a linear magnified sample of a rendered 8-bit target lands a code from Metal's (Metal 0xe7, ours 0xe6 at the first differing e… |
 | `command-buffer-facts` | The consumer's, not a gap: a queue's label and a command buffer's `device` and `commandQueue` are the consumer's own objects and never reach the GPU, so metal2v… |
 | `command-buffer-facts` | The consumer's, not a gap: a queue's label and a command buffer's `device` and `commandQueue` are the consumer's own objects and never reach the GPU, so metal2v… |
