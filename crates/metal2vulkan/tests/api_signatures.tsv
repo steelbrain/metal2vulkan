@@ -822,7 +822,6 @@ field	metal2vulkan-air::Entry.layout	pub layout: DataLayout
 field	metal2vulkan-air::Entry.linked_sampler_groups	pub linked_sampler_groups: Vec<LinkedSamplerGroup>
 field	metal2vulkan-air::Entry.lockstep	pub lockstep: Lockstep
 field	metal2vulkan-air::Entry.module	pub module: Module
-field	metal2vulkan-air::Entry.open_cl_1d_images	pub open_cl_1d_images: BTreeSet<u32>
 field	metal2vulkan-air::Entry.static_samplers	pub static_samplers: Vec<(GlobalId, SamplerState)>
 field	metal2vulkan-air::Entry.structs	pub structs: Vec<StructInfo>
 field	metal2vulkan-air::Entry.undefined_reads	pub undefined_reads: Vec<u32>

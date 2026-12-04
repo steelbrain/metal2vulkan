@@ -298,10 +298,6 @@ pub struct Entry {
     /// no measurement says whether it speculates them (an arm of an instruction, size or shape no
     /// probe covers). Such a branch keeps the AIR's lanes; Metal's may be the block's.
     pub unmeasured_speculation: bool,
-    /// In a kernel of OpenCL mode ([`SpecRequest::open_cl_mode`]), the texture indices of its 1D
-    /// images (`texture1d` and `texture1d_array` arguments): each is read as the 2D texture of
-    /// height 1 Apple's OpenCL binds for it. Empty elsewhere.
-    pub open_cl_1d_images: BTreeSet<u32>,
 }
 
 /// An entry's explicit call stack: what its recursion through visible functions runs on. Its stacks
@@ -812,9 +808,8 @@ pub fn specialize_dynamic(
         ep.params.extend(lanes.bindings());
     }
     // OpenCL mode's indices and hidden buffers.
-    let mut open_cl_1d_images = BTreeSet::new();
     if let Some(first) = hidden {
-        (ep, open_cl_1d_images) = opencl::entry(ep, first)?;
+        ep = opencl::entry(ep, first)?;
     }
     // The buffer parameters the program-scope bindings' reads became, each at a slot no other
     // parameter binds.
@@ -918,7 +913,6 @@ pub fn specialize_dynamic(
         lockstep: Lockstep::default(),
         call_stack,
         unmeasured_speculation,
-        open_cl_1d_images,
         module,
     })
 }

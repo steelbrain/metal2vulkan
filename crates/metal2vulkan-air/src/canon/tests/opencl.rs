@@ -4,8 +4,6 @@
 //! the same kernel specializes as Metal AIR, its OpenCL-only reads left for lowering to refuse.
 //! The modules are LLVM text written here, assembled with `llvm-as`; a run without it skips.
 
-use std::collections::BTreeSet;
-
 use super::*;
 use crate::abi::Builtin;
 use crate::intrinsics::WorkItem;
@@ -509,8 +507,8 @@ fn opencl_1d_images_are_read_written_and_queried_as_2d_textures() {
 }
 
 /// In OpenCL mode each 1D image takes the type of the 2D texture Apple's OpenCL binds for it
-/// (`texture1d` as `texture2d`, `texture1d_array` as `texture2d_array`), and the entry names its
-/// 1D images (`Entry::open_cl_1d_images`); without the mode it names none.
+/// (`texture1d` as `texture2d`, `texture1d_array` as `texture2d_array`); without the mode each
+/// keeps its own.
 #[test]
 fn opencl_1d_images_take_their_2d_textures_types() {
     let test = "opencl_1d_images_take_their_2d_textures_types";
@@ -538,8 +536,15 @@ fn opencl_1d_images_take_their_2d_textures_types() {
             (3, "texture2d<unknown, write>".to_owned()),
         ]
     );
-    assert_eq!(cl.open_cl_1d_images, BTreeSet::from([1, 2, 3]));
-    assert!(plain.open_cl_1d_images.is_empty());
+    assert_eq!(
+        names(&plain),
+        [
+            (0, "texture2d<unknown, read>".to_owned()),
+            (1, "texture1d<unknown, read>".to_owned()),
+            (2, "texture1d_array<unknown, read>".to_owned()),
+            (3, "texture1d<unknown, write>".to_owned()),
+        ]
+    );
 }
 
 #[test]

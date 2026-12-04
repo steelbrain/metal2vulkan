@@ -700,7 +700,7 @@ fn bound_entry<'a>(
         ))
     })?;
     // The reflection states each 1D image as the 2D texture Apple's OpenCL binds for it.
-    let (ep, _) = air::canon::opencl::entry(ep.clone(), first)?;
+    let ep = air::canon::opencl::entry(ep.clone(), first)?;
     Ok(std::borrow::Cow::Owned(ep))
 }
 
