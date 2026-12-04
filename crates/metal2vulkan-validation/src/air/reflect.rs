@@ -30,8 +30,8 @@ mod tests;
 #[cfg(test)]
 pub(crate) use build::{interface_from_kernel, interface_from_vertex};
 pub use samplers::{
-    SamplerAddressMode, SamplerBorderColor, SamplerCompareFunction, SamplerCoordinates,
-    SamplerFilter, SamplerMipFilter, SamplerReduction, SamplerState,
+    constexpr_sampler_states, SamplerAddressMode, SamplerBorderColor, SamplerCompareFunction,
+    SamplerCoordinates, SamplerFilter, SamplerMipFilter, SamplerReduction, SamplerState,
 };
 
 /// Entries of the Metal threadgroup-buffer argument table (`air.max_threadgroup_buffers` is 31, so

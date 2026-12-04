@@ -1,3 +1,4 @@
+pub mod bicubic_texels;
 pub mod buffer_slots;
 pub mod depth_range;
 pub mod depth_stencil;
@@ -970,8 +971,10 @@ const INDEXED_DRAWS_ALONE: RenderDraws = RenderDraws {
 
 /// Every requirement of `case` against its source: what the source's structure raises
 /// ([`unsupported_source_requirements`]), what its mesh draw needs ([`mesh::mesh_requirements`]),
-/// what its stage's observation needs ([`unsupported_observation_requirements`]), and the families
-/// of the case's own literals ([`case_requirements`]). The checker computes it once per checked
+/// what its stage's observation needs ([`unsupported_observation_requirements`]), the families
+/// of the case's own literals ([`case_requirements`]), and a format the case binds at a slot its
+/// function samples through a bicubic sampler that the runtime has no bicubic treatment for
+/// ([`bicubic_texels::bicubic_texels_requirement`]). The checker computes it once per checked
 /// shader; each executor refuses the ones that stop it.
 pub fn checked_requirements(
     case: &AuthoredCase,
@@ -988,6 +991,9 @@ pub fn checked_requirements(
         case.stage, source_ll, reflection,
     ));
     requirements.extend(case_requirements(case));
+    requirements.extend(bicubic_texels::bicubic_texels_requirement(
+        case, source_ll, reflection,
+    ));
     requirements
 }
 
@@ -1622,7 +1628,7 @@ mod tests {
         }
     }
 
-    fn case() -> AuthoredCase {
+    pub(super) fn case() -> AuthoredCase {
         AuthoredCase {
             air_sha256: "11".repeat(32),
             case_id: "22".repeat(32),

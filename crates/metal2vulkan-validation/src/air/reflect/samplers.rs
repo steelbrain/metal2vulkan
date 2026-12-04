@@ -218,7 +218,7 @@ pub(super) fn add_static_samplers(interface: &mut ShaderInterface, ll: &str) -> 
         .filter_map(|binding| binding.descriptor.map(|descriptor| descriptor.binding))
         .collect::<std::collections::BTreeSet<_>>();
     let band = sampler_band();
-    for words in constants {
+    for (_, words) in constants {
         let binding = band
             .clone()
             .find(|binding| !occupied.contains(binding))
@@ -253,7 +253,20 @@ pub(super) fn add_static_samplers(interface: &mut ShaderInterface, ll: &str) -> 
     Ok(())
 }
 
-fn parse_static_sampler_constants(ll: &str) -> Result<Vec<[u64; 2]>, String> {
+/// The module's constexpr samplers (`!air.sampler_states`), each by the name its global's operand
+/// spells (`@__air_sampler_state`), with the state its words encode.
+pub fn constexpr_sampler_states(
+    ll: &str,
+) -> Result<std::collections::BTreeMap<String, SamplerState>, String> {
+    parse_static_sampler_constants(ll)?
+        .into_iter()
+        .map(|(name, words)| Ok((name, SamplerState::from_air_words(words)?)))
+        .collect()
+}
+
+/// The words of the module's constexpr samplers, each with its global's name, in
+/// [`static_sampler_name_order`].
+fn parse_static_sampler_constants(ll: &str) -> Result<Vec<(String, [u64; 2])>, String> {
     let mut globals = std::collections::HashMap::<String, [u64; 2]>::new();
     let mut nodes = std::collections::HashMap::<u32, String>::new();
     let mut root = None;
@@ -312,7 +325,7 @@ fn parse_static_sampler_constants(ll: &str) -> Result<Vec<[u64; 2]>, String> {
         constants.push((name.to_string(), words));
     }
     constants.sort_by_key(|(name, _)| static_sampler_name_order(name));
-    Ok(constants.into_iter().map(|(_, words)| words).collect())
+    Ok(constants)
 }
 
 /// A total order over a module's `__air_sampler_state` globals: the whole dot-separated suffix

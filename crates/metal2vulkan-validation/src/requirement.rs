@@ -257,6 +257,22 @@ pub enum ToolingRequirement {
     /// into an argument buffer's pipeline-state field, and its indirect commands set no pipeline
     /// state of their own (`IndirectCommandsKind::CommandPipelines`).
     ArgumentBufferPipelineState,
+    /// A texture a case binds at a texture slot its function samples through a bicubic constexpr
+    /// sampler, of a pixel format the runtime has no bicubic treatment for
+    /// (`executor_contract::bicubic_texels`): `metal2vulkan::metal::format::bicubic_texels_word`
+    /// is `None` for it (a format of 8-bit sRGB codes, such as `RGBA8Unorm_sRGB`, or of no
+    /// measured family). Metal samples it; the runtime refuses the dispatch or draw that binds it
+    /// (`metal2vulkan_runtime::Gap::BicubicTexels`, naming the slot and the format, a known gap its
+    /// README states), so the limit is the runtime's ([`Limit::Runtime`]) and the engine's
+    /// candidate does not run the case. A device test holds the refusal both ways on lavapipe:
+    /// `metal2vulkan-runtime`'s `tests::bicubic` (`every_device_pushes_each_bicubic_slots_format_treatment`)
+    /// dispatches the bicubic kernel with six formats' words bound and is refused at an
+    /// `RGBA8Unorm_sRGB` texture, and the conformance ledger's `bicubic-texel-classes` row records
+    /// the refusal of its `rgba8unorm-srgb` dispatch. The case checker raises it from the case's
+    /// literals (the bound format) against the source's structure, so no census row carries it.
+    /// The Metal oracle runs it, so a case of it stays Metal-qualified
+    /// ([`Self::qualifies_on_metal`]).
+    BicubicTexels,
     /// An indirect command buffer of the one shape the runtime builds, which no runtime limit
     /// above names (`executor_contract::case_requirements`): render commands of indexed draws
     /// alone that inherit the pipeline state and bind their own buffers, none of them encoded by
@@ -273,7 +289,7 @@ const AUTHORING: &[Executor] = &Executor::ALL;
 const ENGINE: &[Executor] = &[Executor::EngineCandidate];
 
 impl ToolingRequirement {
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 41] = [
         Self::FunctionConstantLiteral,
         Self::VertexAttributeLiteral,
         Self::TessellationAttributeLiteral,
@@ -313,6 +329,7 @@ impl ToolingRequirement {
         Self::IndirectCommandInheritance,
         Self::HostEncodedIndirectCommands,
         Self::ArgumentBufferPipelineState,
+        Self::BicubicTexels,
         Self::IndirectIndexedDraws,
     ];
 
@@ -359,6 +376,7 @@ impl ToolingRequirement {
             Self::IndirectCommandInheritance => "indirect_command_inheritance",
             Self::HostEncodedIndirectCommands => "host_encoded_indirect_commands",
             Self::ArgumentBufferPipelineState => "argument_buffer_pipeline_state",
+            Self::BicubicTexels => "bicubic_texels",
             Self::IndirectIndexedDraws => "indirect_indexed_draws",
         }
     }
@@ -379,11 +397,11 @@ impl ToolingRequirement {
     ///   depth outside `[0, 1]` a case gives a depth image, which the runtime puts nowhere
     ///   ([`ToolingRequirement::DepthOutsideUnitRange`]), and a mesh render pipeline it does not
     ///   draw ([`ToolingRequirement::MeshRenderPipeline`]), and a render function's function
-    ///   table, an indexed draw past its index buffer, a 64-bit texture atomic and separate depth
-    ///   and stencil attachments, which the runtime refuses
-    ///   ([`ToolingRequirement::RenderFunctionTable`],
+    ///   table, an indexed draw past its index buffer, a 64-bit texture atomic, separate depth
+    ///   and stencil attachments and a bicubic sample of a format with no bicubic treatment, which
+    ///   the runtime refuses ([`ToolingRequirement::RenderFunctionTable`],
     ///   [`ToolingRequirement::IndexBufferPastEnd`], [`ToolingRequirement::UlongTextureAtomic`],
-    ///   [`ToolingRequirement::SeparateDepthStencil`]).
+    ///   [`ToolingRequirement::SeparateDepthStencil`], [`ToolingRequirement::BicubicTexels`]).
     ///
     /// The requirements that stopped only the old engine's candidate were retired with it.
     pub const fn stops(self) -> &'static [Executor] {
@@ -427,6 +445,7 @@ impl ToolingRequirement {
             | Self::IndirectCommandInheritance
             | Self::HostEncodedIndirectCommands
             | Self::ArgumentBufferPipelineState
+            | Self::BicubicTexels
             | Self::IndirectIndexedDraws => ENGINE,
         }
     }
@@ -451,9 +470,9 @@ impl ToolingRequirement {
     /// [`ToolingRequirement::DynamicStageInStride`], [`ToolingRequirement::RasterizationRateMap`],
     /// [`ToolingRequirement::DynamicVertexStride`], [`ToolingRequirement::IndirectComputeCommands`],
     /// [`ToolingRequirement::IndirectDrawTypes`], [`ToolingRequirement::IndirectCommandInheritance`],
-    /// [`ToolingRequirement::HostEncodedIndirectCommands`] and
-    /// [`ToolingRequirement::ArgumentBufferPipelineState`], which the runtime refuses or does not
-    /// build, or, for [`ToolingRequirement::DynamicStageInStride`], which the engine's candidate
+    /// [`ToolingRequirement::HostEncodedIndirectCommands`],
+    /// [`ToolingRequirement::ArgumentBufferPipelineState`] and
+    /// [`ToolingRequirement::BicubicTexels`], which the runtime refuses or does not build, or, for [`ToolingRequirement::DynamicStageInStride`], which the engine's candidate
     /// does not bind yet.
     pub const fn limit(self) -> Limit {
         match self {
@@ -475,7 +494,8 @@ impl ToolingRequirement {
             | Self::IndirectDrawTypes
             | Self::IndirectCommandInheritance
             | Self::HostEncodedIndirectCommands
-            | Self::ArgumentBufferPipelineState => Limit::Runtime,
+            | Self::ArgumentBufferPipelineState
+            | Self::BicubicTexels => Limit::Runtime,
             _ => Limit::Tooling,
         }
     }
@@ -672,6 +692,19 @@ mod tests {
         assert_eq!("separate_depth_stencil".parse(), Ok(requirement));
     }
 
+    /// A bicubic sample of a format with no bicubic treatment: the Metal oracle samples it, so its
+    /// cases stay Metal-qualified; the runtime refuses the dispatch or draw that binds it, so the
+    /// engine's candidate runs none, the runtime's limit, which closes its rows.
+    #[test]
+    fn a_bicubic_sample_of_a_format_with_no_treatment_stops_only_the_candidate() {
+        let requirement = ToolingRequirement::BicubicTexels;
+        assert_eq!(requirement.stops(), [Executor::EngineCandidate]);
+        assert_eq!(requirement.limit(), Limit::Runtime, "{requirement}");
+        assert!(!requirement.blocks_closure(), "{requirement}");
+        assert!(requirement.qualifies_on_metal(), "{requirement}");
+        assert_eq!("bicubic_texels".parse(), Ok(requirement));
+    }
+
     /// The runtime's own indirect command shape, which the engine's candidate does not map: a
     /// tooling gap, so the checker takes no case of it.
     #[test]
@@ -799,6 +832,7 @@ mod tests {
                 ToolingRequirement::IndirectCommandInheritance,
                 ToolingRequirement::HostEncodedIndirectCommands,
                 ToolingRequirement::ArgumentBufferPipelineState,
+                ToolingRequirement::BicubicTexels,
             ]
         );
         for executor in Executor::ALL {

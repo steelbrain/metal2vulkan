@@ -98,7 +98,10 @@ mod tests;
 /// 10: a kernel case with stage inputs of a fixed stride compiles under its stage-input descriptor
 ///    (`PipelineRequest::Kernel::stage_input`), where it was refused as `kernel_stage_input`; one
 ///    of a dynamic stride is refused as `dynamic_stage_in_stride`.
-pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 10;
+/// 11: a case that binds a texture of a format with no bicubic treatment at a slot its function
+///    samples through a bicubic constexpr sampler is refused as `bicubic_texels`, where it
+///    compiled.
+pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 11;
 
 /// The expectation file's name under the corpus root (`validation/corpus`).
 pub const EXPECTATIONS: &str = "authored-compile.tsv";

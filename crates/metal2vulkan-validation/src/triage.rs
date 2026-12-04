@@ -1964,6 +1964,11 @@ entry:
                  reads no depth",
             ),
             (
+                "src/executor_contract/bicubic_texels.rs",
+                "the case checker's bicubic rule over the formats a case binds; classification \
+                 reads no case literal",
+            ),
+            (
                 "src/executor_contract/render_target_array.rs",
                 "the executors' render target array length; classification draws no pass",
             ),

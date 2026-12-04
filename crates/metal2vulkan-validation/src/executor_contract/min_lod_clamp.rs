@@ -136,19 +136,48 @@ pub(super) fn function_bodies(source_ll: &str) -> BTreeMap<&str, Vec<&str>> {
 /// other instruction and for a call through a pointer (`call ... %f(...)`). The callee is the
 /// first named value directly followed by the operand list: a type's name (`%struct.t`) is not.
 pub(super) fn direct_callee(text: &str) -> Option<&str> {
+    direct_call(text).map(|(name, _)| name)
+}
+
+/// The function a call instruction's text names directly ([`direct_callee`]) and its operands, as
+/// [`operand_list`] splits them; `None` for any other instruction, for a call through a pointer,
+/// and for a call whose operand list does not close.
+pub(super) fn direct_call(text: &str) -> Option<(&str, Vec<&str>)> {
     let mut rest = &text[text.find("call ")? + "call ".len()..];
     loop {
         let at = rest.find(['@', '%'])?;
         let (name, after) = global_name(&rest[at + 1..])?;
-        if after.starts_with('(') {
-            return (rest.as_bytes()[at] == b'@').then_some(name);
+        if let Some(arguments) = after.strip_prefix('(') {
+            if rest.as_bytes()[at] != b'@' {
+                return None;
+            }
+            return Some((name, operand_list(arguments)?));
         }
         rest = after;
     }
 }
 
+/// The operands of the list `arguments` opens (the text after its `(`), split at its top level,
+/// up to the `)` that closes it; `None` when none does.
+pub(super) fn operand_list(arguments: &str) -> Option<Vec<&str>> {
+    let mut depth = 0usize;
+    let end = arguments.char_indices().find_map(|(index, ch)| match ch {
+        '(' => {
+            depth += 1;
+            None
+        }
+        ')' if depth == 0 => Some(index),
+        ')' => {
+            depth -= 1;
+            None
+        }
+        _ => None,
+    })?;
+    Some(split_top_level(&arguments[..end]))
+}
+
 /// The name at the start of `text` (after its sigil), quoted or not, and the text after it.
-fn global_name(text: &str) -> Option<(&str, &str)> {
+pub(super) fn global_name(text: &str) -> Option<(&str, &str)> {
     if let Some(quoted) = text.strip_prefix('"') {
         let end = quoted.find('"')?;
         return Some((&quoted[..end], &quoted[end + 1..]));
@@ -197,21 +226,7 @@ fn clamp_operand(text: &str) -> Option<&str> {
     let layout = texture.layout();
     let clamp = layout.index(TexRole::MinLodClamp)?;
     let lod_mode = layout.index(TexRole::LodMode)?;
-    let arguments = &callee[name_start + name_length + 1..];
-    let mut depth = 0usize;
-    let end = arguments.char_indices().find_map(|(index, ch)| match ch {
-        '(' => {
-            depth += 1;
-            None
-        }
-        ')' if depth == 0 => Some(index),
-        ')' => {
-            depth -= 1;
-            None
-        }
-        _ => None,
-    });
-    let operands = split_top_level(&arguments[..end?]);
+    let operands = operand_list(&callee[name_start + name_length + 1..])?;
     let implicit_level = operands
         .get(lod_mode)
         .and_then(|operand| operand.split_whitespace().last())
