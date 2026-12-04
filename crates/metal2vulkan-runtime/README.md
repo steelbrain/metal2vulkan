@@ -5294,11 +5294,12 @@ cache is answered compile-required on both.
   the launcher took 10,720 ns of GPU time where a one-triangle draw of a vertex state on the same
   kind of pass took 12,704 ns, and 65,535 groups of 4 threads took 1.01 times as long at M 128 as at
   M 4 (149,504 and 148,672 ns; 2.12 ns a group). On the RX 7900 XTX (RADV, Mesa 26.2.6), the one
-  group took 63,560 ns where the triangle took 7,920 ns, 8.0 times as long, and the 65,535 groups
-  took 1.39 times as long at M 256 as at M 4 (219,800 and 158,400 ns; 2.38 ns a group). Each time is
-  the median of nine command buffers. Harvested guest functions declare object and mesh functions,
-  and validation's committed object and mesh cases qualify on Metal alone (its
-  `mesh_render_pipeline` requirement).
+  group took 64,720 ns where the triangle took 7,920 ns, 8.2 times as long, and a one-group draw of
+  a state with an object function, whose task stage is the function's, took 74,560 ns: the cost is a
+  task stage's on that driver, not the launcher's. There the 65,535 groups took 1.39 times as long
+  at M 256 as at M 4 (221,120 and 159,280 ns; 2.39 ns a group). Each time is the median of nine
+  command buffers. Harvested guest functions declare object and mesh functions, and validation's
+  committed object and mesh cases qualify on Metal alone (its `mesh_render_pipeline` requirement).
 - On a Vulkan driver built on Metal (Mesa's KosmicKrisp on the Mac), a fragment function that
   declares `[[early_fragment_tests]]` loses every texture write in a pipeline of more than one
   sample: it runs, and its buffer writes land, but none of its texture writes does. This is
