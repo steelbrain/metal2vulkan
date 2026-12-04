@@ -30,7 +30,7 @@ mod on_device {
     use crate::{
         ClearColor, ColorAttachmentDescriptor, Device, DrawKind, Error, FunctionDescriptor, Gap,
         LoadAction, MeshPipelineDescriptor, PixelFormat, PrimitiveType, Refusal,
-        RenderPassDescriptor, RenderPipelineState, StageSource, Texture, TextureUsage,
+        RenderPassDescriptor, RenderPipelineState, StageSource, Texture, TextureUsage, Viewport,
     };
     use metal2vulkan::error::Feature;
     use metal2vulkan::library::Library;
@@ -504,6 +504,76 @@ mod on_device {
     /// Each object threadgroup launches `ctl.x + x` by `ctl.y` mesh threadgroups, and `ctl` is
     /// zero, so nothing is drawn and the attachments stay clear; the descriptor states one thread
     /// for the object stage, so a CPU device runs the grid in seconds.
+    /// A mesh draw under a viewport depth range past `[0, 1]` is refused (`DrawKind::Viewport`),
+    /// as its mesh function folds no range, though its pass has no depth attachment: its fragment
+    /// function, from its AIR, is taken to read `[[position]]`'s z or w. The same draw under
+    /// `[0, 1]` draws.
+    #[test]
+    fn a_mesh_draw_under_a_depth_range_past_0_1_is_refused() {
+        let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
+            return;
+        };
+        each_device("mesh_depth_range", |name, _, device| {
+            let listed = (device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            let mut d = MeshPipelineDescriptor::new(function(&draws, "mesh_draws_grid"));
+            d.fragment = Some(function(&draws, "mesh_draws_fragment"));
+            for color in d.color_attachments.iter_mut().take(2) {
+                *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+            }
+            let Some(mesh_state) = made(name, &device, &d, listed) else {
+                println!("mesh_depth_range: {name}: no mesh set; the state is refused");
+                return;
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            let colors = [0, 1].map(|_| {
+                target(
+                    &device,
+                    PixelFormat::RGBA32Uint,
+                    TextureUsage::RENDER_TARGET,
+                )
+            });
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&two_colors(&colors)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let ok = |result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let viewport = |zfar: f64| Viewport {
+                origin_x: 0.0,
+                origin_y: 0.0,
+                width: f64::from(SIDE),
+                height: f64::from(SIDE),
+                znear: 0.0,
+                zfar,
+            };
+            ok(encoder.set_render_pipeline_state(&mesh_state));
+            ok(encoder.set_viewport(viewport(2.0)));
+            let before = device.counters().metrics();
+            let refused = encoder.draw_mesh_threadgroups([1; 3], [1; 3], [4, 1, 1]);
+            assert!(
+                matches!(
+                    refused,
+                    Err(Error::Unsupported(Gap::Draw {
+                        kind: DrawKind::Viewport
+                    }))
+                ),
+                "{name}: {refused:?}"
+            );
+            ok(encoder.set_viewport(viewport(1.0)));
+            ok(encoder.draw_mesh_threadgroups([1; 3], [1; 3], [4, 1, 1]));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let after = device.counters().metrics();
+            assert_eq!(
+                after.mesh_draws_launched - before.mesh_draws_launched,
+                1,
+                "{name}: the draw under [0, 1] alone is recorded"
+            );
+            println!("mesh_depth_range: {name}: refused under [0, 2], drawn under [0, 1]");
+        });
+    }
+
     #[test]
     fn an_object_grid_past_the_task_total_draws_in_pieces() {
         let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {

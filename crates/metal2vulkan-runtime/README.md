@@ -5741,7 +5741,11 @@ cache is answered compile-required on both.
   clamped to the range's part in `[0, 1]` (the probe above), such a draw is refused
   (`DrawKind::Viewport`), as is a draw of a vertex function that writes `[[viewport_array_index]]`
   while the viewports set have different ranges, one of them past `[0, 1]` (the twin folds one
-  range), and a draw of a vertex function the consumer compiled, which has no AIR to fold.
+  range), a draw of a vertex function the consumer compiled, which has no AIR to fold, and a mesh
+  draw, which has no vertex function: the fold in a mesh function that writes no per-primitive
+  viewport index is not built. A mesh state lowers none of its functions apart from its compile,
+  so its fragment function, from its AIR, is taken to read `[[position]]`'s z or w, and its draws
+  under such a range are refused with or without a depth attachment.
 - On a device with the attachment feedback loop, every pipeline of a state whose functions can
   read a texture takes the loop's colour flag, whether or not a draw hands it an attachment of
   its pass, and one whose functions read none takes no flag. What the flag costs a draw that reads
@@ -5803,10 +5807,10 @@ cache is answered compile-required on both.
   that largest size; at a draw, a viewport depth range past `[0, 1]` where the draw's pass has a
   depth attachment or its fragment function may read `[[position]]`'s z or w and no depth range
   twin draws it (under the `Clamp` mode, for a vertex function that writes
-  `[[viewport_array_index]]` under viewports of different ranges, or for a vertex function the
-  consumer compiled: above, and the depth range twin's known gap below); a pipeline
-  state whose formats are not the pass's attachments' (but for colours
-  past the pass's last colour attachment, above), a draw that binds a texture whose image the pass
+  `[[viewport_array_index]]` under viewports of different ranges, for a vertex function the
+  consumer compiled, or for a mesh draw: above, and the depth range twin's known gap below); a
+  pipeline state whose formats are not the pass's attachments' (but for colours past the pass's
+  last colour attachment, above), a draw that binds a texture whose image the pass
   renders, where neither the feedback loop nor a copy reads it: on a device without the attachment
   reads, from the vertex function at the rendered level and layer, written, of a depth or stencil
   attachment, of an image the device takes neither the feedback usage nor a shadow for (its format's

@@ -2109,7 +2109,7 @@ pub enum DrawKind {
     /// `[0, 1]` where the draw's pass has a depth attachment or its fragment function may read
     /// `[[position]]`'s z or w, and no depth range twin draws it: under the `Clamp` depth clip
     /// mode, for a vertex function that writes `[[viewport_array_index]]` while the viewports set
-    /// have different ranges, or for a vertex function the consumer compiled
+    /// have different ranges, for a vertex function the consumer compiled, or for a mesh draw
     /// ([`RenderCommandEncoder::set_viewport`](crate::RenderCommandEncoder::set_viewport)). No
     /// Vulkan viewport maps clip space as it does. One that covers no pixel draws nothing, as
     /// Metal's.

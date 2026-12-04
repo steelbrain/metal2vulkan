@@ -1256,9 +1256,9 @@ impl RenderCommandEncoder {
     /// `[0, 1]` ([`set_viewport`](Self::set_viewport)) and the pass has a depth attachment or the
     /// fragment function may read `[[position]]`'s z or w, where that range shows: the twin under
     /// the `Clip` mode, where every viewport the draws reach has the first one's range;
-    /// [`DrawKind::Viewport`] under the `Clamp` mode, or where those ranges differ. The contents a
-    /// state draws through (`bind_content`) share its functions' interfaces, so the state set
-    /// answers for them.
+    /// [`DrawKind::Viewport`] under the `Clamp` mode, where those ranges differ, or for a mesh
+    /// state, which has no vertex function to fold. The contents a state draws through
+    /// (`bind_content`) share its functions' interfaces, so the state set answers for them.
     fn route(&self) -> (Option<DrawKind>, bool) {
         if !self.renders_into {
             return (Some(DrawKind::AttachmentFormats), false);
@@ -1274,7 +1274,9 @@ impl RenderCommandEncoder {
         if !past || (self.pass.depth.is_none() && !compiled.reads_position_depth()) {
             return (None, false);
         }
-        match self.raster.clamp || (selects && !self.depths.uniform) {
+        // A mesh state's twin would fold the range in its mesh function, which nothing builds.
+        let mesh = compiled.mesh.is_some();
+        match self.raster.clamp || (selects && !self.depths.uniform) || mesh {
             true => (Some(DrawKind::Viewport), false),
             false => (None, true),
         }
@@ -1843,8 +1845,10 @@ impl RenderCommandEncoder {
     /// the viewports set have different ranges, are refused ([`Gap::Draw`] of
     /// [`DrawKind::Viewport`]), as is a draw whose twin the translator refuses: its vertex
     /// function's clip distances and the twin's two past the device's `maxClipDistances` or
-    /// `maxCombinedClipAndCullDistances` ([`Error::Translation`]), and a draw of a vertex function
-    /// the consumer compiled.
+    /// `maxCombinedClipAndCullDistances` ([`Error::Translation`]), a draw of a vertex function
+    /// the consumer compiled, and a mesh draw, whose mesh function folds no range: a mesh state's
+    /// fragment function of its AIR is taken to read `[[position]]`'s z or w, as the state lowers
+    /// none of its functions apart.
     ///
     /// Err: [`Refusal::ViewportNotFinite`] for any other field NaN or infinite; [`Gap::Draw`] of
     /// [`DrawKind::Viewport`] for a viewport Vulkan takes no form of that covers a pixel of the
