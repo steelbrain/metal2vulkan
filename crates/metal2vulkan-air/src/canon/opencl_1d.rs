@@ -28,7 +28,7 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, ImageDim, ImageShape, Query, TexOp, TexRole, Texture};
 use crate::ir::{
-    ArgIdx, Body, Call, CallConv, Callee, Const, FnAttrs, FuncId, Function, Idx, InstId, InstKind,
+    ArgIdx, Body, Call, CallConv, Callee, Const, FnAttrs, FuncId, Function, InstId, InstKind,
     Linkage, ModuleParts, Param, ParamAttrs, Type, TypeId, UnnamedAddr, Value, Visibility,
 };
 
