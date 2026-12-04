@@ -4462,6 +4462,12 @@ cache is answered compile-required on both.
 
 ### Known gaps of pipeline states
 
+- A state of a kernel whose function was specialized with a required function constant left
+  without a value is refused (`Error::Translation`) where the translator's reading of that
+  constant leaves a structure it cannot lower, and Metal makes and runs the state: a kernel whose
+  explicit imageblock argument that constant gates, and whose body still reaches the imageblock,
+  carries the translator's `Unsupported{Imageblocks}` with `ImageblockCause::Missing`. What Metal
+  computes from such a constant is undefined (docs/API.md, "Function constants").
 - A `half` simdgroup sum or product is Metal's tree of rounded `half` operations on every device,
   where the device's reduction of the `float` values rounded once, which it replaces, was faster and
   not Metal's answer. The tree has four forms, chosen by two queries: the SIMD-group operations

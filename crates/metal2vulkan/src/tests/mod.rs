@@ -191,6 +191,7 @@ mod engine_trip_carries;
 mod engine_typed_clamp;
 mod engine_typed_threadgroup;
 mod engine_unattached_colors;
+mod engine_undefined_imageblock_gate;
 mod engine_uniform_varyings;
 mod engine_unmeasured_speculation;
 mod engine_unread_attribute;

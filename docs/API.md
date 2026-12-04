@@ -2900,6 +2900,18 @@ named states the rule in full.
   function's `function_constants_dictionary`); the runtime does not ask it and makes the state,
   each constant without a value reading as above. A linked function keeps its own rule (section
   3, "Linked functions: names and constants").
+- **A required constant the request leaves without a value is undefined, not emulated.** Apple's
+  `MTLFunctionConstant.required` page says such a constant needs a value to specialize the
+  function, yet Metal makes the function and its pipeline state without one, and runs it (an M3
+  Max under macOS 27.0.1, the probe `undefined_function_constant_values.m`, cases `set0` and
+  `ib/*`). What a program computes from that constant is undefined, and the translation does not
+  emulate what Metal happens to compute: it reads the constant as above, so where a branch on a
+  value derived from it decides the way, the way taken may differ from Metal's. Where the
+  structure that reading leaves cannot be lowered, the request is a typed refusal. The case seen:
+  a kernel whose explicit imageblock argument is gated on a bool derived from the constant, and
+  whose body still reaches the imageblock on the way taken, is refused
+  `Unsupported{Imageblocks}` with `ImageblockCause::Missing`. With a value, the same kernel
+  compiles. The probe's `kib` is such a kernel: Metal, with no value, ran its other way.
 - **A fast-math float operation of a NaN function constant and a value the run computes stores
   that NaN.** An `fadd`, `fsub`, `fmul` or `fdiv` that carries `nnan` (Metal's default fast math)
   and whose operand is a function constant bound to a NaN is `poison` in the AIR once the
