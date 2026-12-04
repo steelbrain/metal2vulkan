@@ -117,18 +117,14 @@ fn check_artifact(a: &FunctionArtifact, p: &DeviceProfile, what: &str) {
     }
     // The workgroup is the `WorkgroupSize` composite of its own plain constants, 4-byte `u32`
     // constants defaulting to 1, beside the threadgroup's sides `sx, sy, sz` (defaulting to 1)
-    // and `DeepThreadgroup` (defaulting to false), of which this kernel's body reads no bit.
-    let unread = |key, default| StageSpec {
-        unread_bits: u64::from(u32::MAX),
-        ..StageSpec::new(key, 4, default)
-    };
+    // and `DeepThreadgroup` (defaulting to false).
     assert_eq!(
         i.spec,
         vec![
-            unread(SpecKey::LocalSize(Axis::X), 1),
-            unread(SpecKey::LocalSize(Axis::Y), 1),
-            unread(SpecKey::LocalSize(Axis::Z), 1),
-            unread(SpecKey::DeepThreadgroup, 0),
+            StageSpec::new(SpecKey::LocalSize(Axis::X), 4, 1),
+            StageSpec::new(SpecKey::LocalSize(Axis::Y), 4, 1),
+            StageSpec::new(SpecKey::LocalSize(Axis::Z), 4, 1),
+            StageSpec::new(SpecKey::DeepThreadgroup, 4, 0),
             StageSpec::new(SpecKey::WorkgroupSize(Axis::X), 4, 1),
             StageSpec::new(SpecKey::WorkgroupSize(Axis::Y), 4, 1),
             StageSpec::new(SpecKey::WorkgroupSize(Axis::Z), 4, 1),

@@ -1185,14 +1185,12 @@ fn check_set_limits(bindings: &[DescriptorBinding], p: &DeviceProfile) -> Result
 
 /// Number every specialization key densely over the pipeline and give each stage its layout.
 /// Two stages declaring one key must agree on its size and default; stages that disagree were
-/// compiled for another pipeline or profile (`SpecializationConflict`). A key's unread bits are
-/// those no stage that declares it reads: one id carries one value to every stage.
+/// compiled for another pipeline or profile (`SpecializationConflict`).
 fn specialize(
     ifaces: &[&StageInterface],
     table: &mut LinkTable,
 ) -> Result<Vec<(Stage, SpecializationLayout)>, Error> {
     let mut keys = BTreeMap::new();
-    let mut unread: BTreeMap<SpecKey, u64> = BTreeMap::new();
     for i in ifaces {
         for s in &i.spec {
             if let Some(prev) = keys.insert(s.key, (s.size, s.default)) {
@@ -1202,7 +1200,6 @@ fn specialize(
                     ));
                 }
             }
-            *unread.entry(s.key).or_insert(u64::MAX) &= s.unread_bits;
         }
     }
     for (n, key) in keys.keys().enumerate() {
@@ -1220,7 +1217,6 @@ fn specialize(
                 key: s.key,
                 size: s.size,
                 default: s.default,
-                unread_bits: unread.get(&s.key).copied().unwrap_or(0),
             });
         }
         constants.sort_by_key(|c| c.id);

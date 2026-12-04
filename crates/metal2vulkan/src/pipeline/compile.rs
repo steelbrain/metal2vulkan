@@ -3055,10 +3055,8 @@ fn lower_bounded<K>(
         ..crate::spirv::verify::verify(&module, p, m)?
     };
     let kept = keep(&module);
-    let mut symbols =
+    let symbols =
         crate::pipeline::link::contract::stage_symbols(&module, &plan.families.stage_io.interface)?;
-    // The bits of each specialization constant the module never reads.
-    crate::spirv::spec_bits::mark_unread(&module, &mut symbols.spec, m)?;
     // The serializer's id tables live while it writes.
     let ids = crate::spirv::serialize::id_table_bytes(&module);
     m.charge(ids)?;

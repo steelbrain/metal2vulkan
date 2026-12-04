@@ -475,7 +475,6 @@ mod serde_round_trips {
                 key: SpecKey::SamplerMinLevel(slot(Stage::Fragment, SlotClass::Sampler, 1)),
                 size: 4,
                 default: 0,
-                unread_bits: 0,
             }],
         });
         round_trip(&ComputePipelineMetalInfo {

@@ -511,22 +511,12 @@ pub struct StageSpec {
     pub size: u32,
     /// The module's default value, as its low bytes.
     pub default: u64,
-    /// The bits of the value no instruction of the module can read and no specialized note
-    /// tests (`spirv::spec_bits`): a binder clears them, so values that differ only there give
-    /// one program and one pipeline. 0 where every bit may be read.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub unread_bits: u64,
 }
 
 impl StageSpec {
-    /// A constant `key` of `size` bytes with `default`, every bit of it read.
+    /// A constant `key` of `size` bytes with `default`.
     pub fn new(key: SpecKey, size: u32, default: u64) -> StageSpec {
-        StageSpec {
-            key,
-            size,
-            default,
-            unread_bits: 0,
-        }
+        StageSpec { key, size, default }
     }
 }
 

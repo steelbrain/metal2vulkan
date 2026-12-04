@@ -1114,7 +1114,7 @@ codec_struct! {
     SamplerSlot { compare, coordinate_sensitive }
     AccessSet { read, write }
     StageDescriptor { slot, ty, count }
-    StageSpec { key, size, default, unread_bits }
+    StageSpec { key, size, default }
     PushPlacement { stage, fields, push_range, argument_table_size, tail_word }
     PlacedField { field, loc, size }
     ThreadgroupArgument { stage, index, alignment }
@@ -1292,7 +1292,7 @@ codec_struct! {
         private_bytes, stats,
     }
     SpecializationLayout { constants }
-    SpecConstant { id, key, size, default, unread_bits }
+    SpecConstant { id, key, size, default }
     RuntimeDependency { fact, mechanism }
     ComputePipelineMetalInfo {
         max_total_threads_per_threadgroup, thread_execution_width,

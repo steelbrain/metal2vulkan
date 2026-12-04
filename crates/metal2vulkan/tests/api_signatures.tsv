@@ -2761,7 +2761,6 @@ field	metal2vulkan::pipeline::SpecConstant.default	pub default: u64
 field	metal2vulkan::pipeline::SpecConstant.id	pub id: u32
 field	metal2vulkan::pipeline::SpecConstant.key	pub key: SpecKey
 field	metal2vulkan::pipeline::SpecConstant.size	pub size: u32
-field	metal2vulkan::pipeline::SpecConstant.unread_bits	pub unread_bits: u64
 field	metal2vulkan::pipeline::SpecializationLayout.constants	pub constants: Vec<SpecConstant>
 field	metal2vulkan::pipeline::StageInputAttributeDescriptor.buffer_index	pub buffer_index: u32
 field	metal2vulkan::pipeline::StageInputAttributeDescriptor.format	pub format: metal::AttributeFormat

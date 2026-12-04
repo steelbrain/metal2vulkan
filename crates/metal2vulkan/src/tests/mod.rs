@@ -159,7 +159,6 @@ mod engine_simd_partly_live;
 mod engine_simd_past_n;
 mod engine_simd_products;
 mod engine_skeleton;
-mod engine_spec_bits;
 mod engine_specialized_folds;
 mod engine_specialized_name;
 mod engine_spirv_cross_forms;

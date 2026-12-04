@@ -258,11 +258,6 @@ pub struct SpecConstant {
     pub size: u32,
     /// The value the module uses when the consumer does not specialize it, as its low bytes.
     pub default: u64,
-    /// The bits of the value the stage never reads and none of its specialized notes tests: the
-    /// binder clears them before the value reaches a pipeline's key and the driver, so two values
-    /// equal on the other bits make one `VkPipeline`. 0 where every bit may be read.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub unread_bits: u64,
 }
 
 /// A runtime fact the pipeline depends on and how this profile honors it.
