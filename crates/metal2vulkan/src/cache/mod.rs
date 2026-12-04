@@ -70,7 +70,7 @@ pub const SEMANTICS_VERSION: u32 = 2383;
 /// re-typed in an encoded type, its `codec` body or its `envelope`. A variant removed while its tag
 /// stays unused needs no bump: an entry holding it fails to decode, which is a miss. The commit that
 /// bumps it says what changed; this comment keeps no history.
-pub const ARTIFACT_FORMAT_VERSION: u32 = 613;
+pub const ARTIFACT_FORMAT_VERSION: u32 = 614;
 
 /// The version of what this crate gives a runtime for the runs of a compiled pipeline, beside the
 /// compile: the device a run opens and what it enables, the Vulkan and Metal vocabularies a runtime
@@ -93,7 +93,7 @@ pub const ARTIFACT_FORMAT_VERSION: u32 = 613;
 /// changes no behaviour, and then updates that hash alone with the commit saying why, or changes
 /// behaviour and also bumps this version. The commit that bumps it says what changed; this comment
 /// keeps no history.
-pub const RUNTIME_VERSION: u32 = 2577;
+pub const RUNTIME_VERSION: u32 = 2578;
 
 /// Writes a digest as lowercase hex.
 pub(crate) fn write_hex(f: &mut fmt::Formatter<'_>, name: &str, hash: &Hash256) -> fmt::Result {
