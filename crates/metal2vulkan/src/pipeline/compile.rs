@@ -699,9 +699,8 @@ fn bound_entry<'a>(
             "the entry's function is not in its module",
         ))
     })?;
-    // The reflection states each 1D image as the 2D texture Apple's OpenCL binds for it, whatever
-    // a variant binds.
-    let (ep, _) = air::canon::opencl::entry(ep.clone(), first, &BTreeSet::new())?;
+    // The reflection states each 1D image as the 2D texture Apple's OpenCL binds for it.
+    let (ep, _) = air::canon::opencl::entry(ep.clone(), first)?;
     Ok(std::borrow::Cow::Owned(ep))
 }
 
@@ -1382,7 +1381,7 @@ pub(crate) fn stage_entry<T>(
 ) -> Result<T, Error> {
     guarded(|| {
         // A render or mesh pipeline's stage, never a kernel of OpenCL mode.
-        let specialized = entries.specialized(fd, depth, (false, &BTreeSet::new()), m)?;
+        let specialized = entries.specialized(fd, depth, false, m)?;
         f(&specialized.spec, m)
     })
 }
@@ -1621,7 +1620,7 @@ pub(crate) fn reads_primitive_id_varying(
     use crate::pipeline::descriptor::StageSource;
     Ok(match fragment {
         Some(StageSource::Function(fd)) => entries
-            .specialized(fd, depth, (false, &BTreeSet::new()), m)?
+            .specialized(fd, depth, false, m)?
             .spec
             .ep
             .params
