@@ -86,7 +86,10 @@
 //!    row, the origin and the constant transpose flag (`legacy_matrix`). **Aggregate accesses**: a
 //!    load or store of a whole array or struct in buffer or threadgroup memory becomes its scalar
 //!    and vector members' accesses, joined by `insertvalue` or split by `extractvalue`
-//!    (`aggregates`). **Program-scope buffer bindings**: each load of the pointer a bound buffer's
+//!    (`aggregates`). **Constant references**: in a kernel, each plain load of a scalar or vector
+//!    from a `constant T&` parameter's object, at an offset fixed at translation time, is made in
+//!    the entry block where nothing on any path before it may write device memory
+//!    (`const_hoist`). **Program-scope buffer bindings**: each load of the pointer a bound buffer's
 //!    global holds becomes a read of the entry's parameter of that buffer, its own or one appended
 //!    (`global_binding`). **Global built-in
 //!    variables**: each `air.get_*` read of a program-scope built-in becomes a read of a built-in
@@ -109,6 +112,7 @@ mod async_copy;
 mod block_read;
 mod byval;
 mod command_writes;
+mod const_hoist;
 mod const_loads;
 mod const_tables;
 mod devirt;
@@ -761,6 +765,13 @@ pub fn specialize_dynamic(
     let body = routine::expand(body, &mut parts, m)?;
     // Aggregate loads and stores of buffer and threadgroup memory as their members' accesses.
     let body = aggregates::expand(body, &mut parts, func, m)?;
+    // A kernel's plain loads of its constant references, made in its entry block where nothing
+    // before them may write device memory.
+    let body = if matches!(ep.stage, Stage::Kernel { .. }) {
+        const_hoist::expand(body, &parts, func, &ep.params, m)?
+    } else {
+        body
+    };
     // A simdgroup reduction before a discard that Metal's compiler moves past it is placed after
     // the discard, where the fragment lowering gives Metal's lanes.
     let body = if matches!(ep.stage, Stage::Fragment { .. }) {
