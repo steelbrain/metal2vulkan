@@ -397,8 +397,8 @@ fn hoisted_derivatives_take_the_whole_bias() {
 
 /// Outside a fragment function the bias is the explicit level unclamped: no `FClamp` of a bias in
 /// `sample_bias_kernel` (two biases and two minimum-LOD clamps, formerly two `FClamp(bias, ±max)`).
-/// Its one `FClamp` a sample is the extended-range arm's clamp of an alpha code
-/// (`lower::texture::extended_unorm`).
+/// Each sample, and each sample's level-0 arm, takes one `FClamp`: the extended-range arm's clamp
+/// of an alpha code (`lower::texture::extended_unorm`), so six for three samples.
 #[test]
 fn a_base_level_takes_the_whole_bias() {
     let Some(bc) = assemble_file("sampling_completion.ll") else {
@@ -407,7 +407,7 @@ fn a_base_level_takes_the_whole_bias() {
     for stem in ["moltenvk-m3", "runtime-floor"] {
         let a = ok(&bc, "sample_bias_kernel", &p(stem));
         let s = shape(&a);
-        assert_eq!(s.glsl_count(GLSL_FCLAMP), 3, "{stem}");
+        assert_eq!(s.glsl_count(GLSL_FCLAMP), 6, "{stem}");
         // Each sample's, and its level-0 arm's.
         assert_eq!(s.count(OP_IMAGE_SAMPLE_EXPLICIT_LOD), 6, "{stem}");
     }
