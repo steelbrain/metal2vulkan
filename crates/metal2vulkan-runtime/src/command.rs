@@ -353,6 +353,10 @@ pub(crate) struct Gpu {
     /// A texture over a Managed buffer's device copy in an image of its own is kept: the submit
     /// thread looks for the copies in it owes (`crate::over::ManagedOvers`).
     pub(crate) managed: bool,
+    /// It has nothing for the GPU ([`is_empty`](Self::is_empty)) and took a Managed buffer's
+    /// copy-in (`crate::capture`), which is then its submission: set by the submit thread as its
+    /// group goes. The copy's GPU run is the runtime's own, so its stages count none ([`retire`]).
+    pub(crate) copy_in_only: bool,
     /// The images of released textures whose copies back the commands make, kept until the
     /// command buffer retires.
     pub(crate) images: Vec<Arc<Image>>,
@@ -504,6 +508,7 @@ impl CommandBuffer {
                             kept,
                             ring: Writes::default(),
                             managed: false,
+                            copy_in_only: false,
                             images: Vec::new(),
                             fences: Fences::default(),
                             executed: Vec::new(),
@@ -2120,7 +2125,10 @@ pub(crate) fn retire(
             state.times.gpu_end = end;
             inner.queue.last_end.fetch_max(end, Relaxed);
         }
-        let stages = (gpu_times.filter(|_| error.is_none()))
+        // One whose submission was a copy-in it took counts no stages: the copy's GPU run is the
+        // runtime's own (`Metrics::runtime_command_buffer_gpu_nanos`), and its handlers wait for
+        // that run, not for a GPU end of its own.
+        let stages = (gpu_times.filter(|_| error.is_none() && !gpu.copy_in_only))
             .map(|(start, end)| (state.times.kernel_end, start, end));
         state.status = match error {
             Some(_) => CommandBufferStatus::Error,
@@ -2137,6 +2145,7 @@ pub(crate) fn retire(
         mut kept,
         ring,
         managed: _,
+        copy_in_only: _,
         images,
         fences,
         executed,

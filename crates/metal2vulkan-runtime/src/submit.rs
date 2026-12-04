@@ -2420,11 +2420,19 @@ impl WorkState {
         // their ranges by writes submitted before, which its upload makes first
         // (`crate::capture`).
         let taken = self.changes.captured.take(&batch.leads);
-        for (_, copy_in) in &taken {
+        for (lead, copy_in) in &taken {
             copy_in.backs(&mut batch.backs);
             if let Some(coherence) = &core.coherence {
                 let flushes = batch.flushes.get_or_insert_with(Box::default);
                 flushes.copied.extend(copy_in.shared_ranges(coherence.atom));
+            }
+            // A taker with nothing for the GPU has the copy-in as its submission
+            // (`Gpu::copy_in_only`). It has one segment, so its group finished it.
+            let seq = batch.leads[*lead];
+            if let Some((_, pending, _)) = (batch.finished.iter_mut())
+                .find(|(_, pending, _)| pending.seq == seq && pending.gpu.is_empty())
+            {
+                pending.gpu.copy_in_only = true;
             }
         }
         // The copies back owed by writes submitted before it to the Managed buffers its segments

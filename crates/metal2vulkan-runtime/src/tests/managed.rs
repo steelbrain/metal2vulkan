@@ -19,10 +19,11 @@
 //! buffer no encoder names keeps the bytes taken last, and a range named narrower than a later
 //! write is taken with its own bytes alone. A commit with nothing for the GPU that names the buffer
 //! (a declaration alone, or one dispatch of a kernel without effects) takes the ranges named before
-//! it: with a device copy its one submission is the copy-in, it completes after it, and the next
-//! commit captures nothing; one with no commands takes nothing, and the next commit that names the
-//! buffer takes the ranges. A range of three 16 MiB units named arrives whole at one commit, which
-//! takes no staging and allocates nothing. A Managed buffer over an imported dma-buf, a block the
+//! it: with a device copy its one submission is the copy-in, it completes after it, it counts in
+//! no stage histogram past its scheduling, and the next commit captures nothing; one with no
+//! commands takes nothing, and the next commit that names the buffer takes the ranges. A range of
+//! three 16 MiB units named arrives whole at one commit, which takes no staging and allocates
+//! nothing. A Managed buffer over an imported dma-buf, a block the
 //! runtime does not map, has no `contents`, and a kernel reads the bytes the consumer wrote through
 //! its own mapping and named, in either form. Metal's two-copy rule holds where
 //! `Device::has_unified_memory` is false: a kernel's write stays in the device copy, and a range
@@ -1532,10 +1533,12 @@ pub(crate) mod on_device {
     /// command buffer that `encode` leaves with nothing for the GPU, naming the buffer where
     /// `names`, committed and waited for. With a device copy, where it names the buffer its commit
     /// captured the range, its one submission was the copy-in, and it completed after it, its GPU
-    /// start and end one time as for any command buffer with nothing for the GPU, and the next
-    /// commit captures nothing; where it does not, its commit captured nothing and the next commit,
-    /// which names the buffer, captures the range. Either way that next commit reads the bytes in
-    /// the device copy. With one copy nothing is captured or submitted.
+    /// start and end one time as for any command buffer with nothing for the GPU, it counted in
+    /// none of the stage histograms its retirement fills (the copy's GPU run is the runtime's own,
+    /// and its handlers waited for it), and the next commit captures nothing; where it does not,
+    /// its commit captured nothing and the next commit, which names the buffer, captures the
+    /// range. Either way that next commit reads the bytes in the device copy. With one copy nothing
+    /// is captured or submitted. Without a copy-in it counts once in each stage histogram.
     fn empty_commit_takes_named_ranges(
         name: &str,
         device: &Device,
@@ -1590,6 +1593,25 @@ pub(crate) mod on_device {
         assert!(
             start == end && start > 0,
             "{name}: GPU times {start}, {end}"
+        );
+        // Its stages: commit to scheduled as it was scheduled, and the three its retirement fills,
+        // which leave out one whose submission was the copy-in.
+        let stages = |m: &crate::Metrics| {
+            [
+                m.commit_to_scheduled,
+                m.scheduled_to_gpu_start,
+                m.gpu_run,
+                m.gpu_end_to_handler,
+            ]
+            .map(|histogram| histogram.iter().sum::<u64>())
+        };
+        let counted: Vec<u64> = (stages(&after).iter().zip(stages(&before)))
+            .map(|(a, b)| a - b)
+            .collect();
+        assert_eq!(
+            counted,
+            [1, 1 - now, 1 - now, 1 - now],
+            "{name}: the stages it counted (device copy: {copied}, names the buffer: {names})"
         );
         let read = device_bytes(device, &managed, &into, 256);
         let next = counters.metrics().managed_bytes_captured - after.managed_bytes_captured;
