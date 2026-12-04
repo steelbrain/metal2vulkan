@@ -87,16 +87,18 @@ impl Device {
     /// while its texture lives.
     ///
     /// **The image is the texture Direct3D 11 made.** Its usage is what the texture's
-    /// [`bind_flags`](D3d11Plane::bind_flags) give, and nothing more: copied from and into, as
-    /// Direct3D 11 copies any texture of default usage; sampled for `D3D11_BIND_SHADER_RESOURCE`,
-    /// rendered for `D3D11_BIND_RENDER_TARGET` and storage for `D3D11_BIND_UNORDERED_ACCESS`; each
-    /// where the descriptor's format holds it and the import query
-    /// (`vkGetPhysicalDeviceImageFormatProperties2`) offers it. The one usage beside them, which
-    /// the description has no counterpart for, is the attachment feedback loop's, taken where the
-    /// descriptor's texture is a render target a draw may read in its own pass and the import
-    /// offers it with the rest. Vulkan's import of memory another API made states no rule for an image of other usage or
-    /// flags than the texture's; its rules for an import of Vulkan's own export ask the same
-    /// image (`VUID-VkMemoryDedicatedAllocateInfo-image-01876`).
+    /// [`bind_flags`](D3d11Plane::bind_flags) give, and nothing more, on every device: copied from
+    /// and into, as Direct3D 11 copies any texture of default usage; sampled for
+    /// `D3D11_BIND_SHADER_RESOURCE`, rendered for `D3D11_BIND_RENDER_TARGET` and storage for
+    /// `D3D11_BIND_UNORDERED_ACCESS`; each where the descriptor's format holds it and the import
+    /// query (`vkGetPhysicalDeviceImageFormatProperties2`) offers it. Vulkan's import of memory
+    /// another API made states no rule for an image of other usage or flags than the texture's;
+    /// its rules for an import of Vulkan's own export ask the same image
+    /// (`VUID-VkMemoryDedicatedAllocateInfo-image-01876`). So the image never takes the attachment
+    /// feedback loop's usage, which the description has no counterpart for: a draw that reads a
+    /// plane as an attachment of its own pass reads it through a copy into the plane's shadow, on
+    /// a device with the loop as on one without it, a copy Metal does not make
+    /// ([`Metrics::attachment_read_copies`](crate::Metrics::attachment_read_copies)).
     ///
     /// **Views of another format.** The image is mutable where it lists more than its own
     /// format, and lists at most two more, the two places it asks beyond the texture Direct3D 11
@@ -286,15 +288,9 @@ impl Device {
         if usage.is_empty() || !imports(usage, &pair) {
             return Err(Error::Limit(Limit::NoImport { handle }));
         }
-        // With the feedback usage where the plane asks it and the import offers it with the
-        // rest, so a draw reads it as an attachment of its own pass through the loop; else
-        // through its shadow. The one usage Direct3D 11's description has no counterpart for,
-        // taken only where the plane's descriptor asks it.
-        let looped = usage | vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
-        let usage = match plan.looped && imports(looped, &pair) {
-            true => looped,
-            false => usage,
-        };
+        // No feedback usage, which Direct3D 11's description has no counterpart for: a draw
+        // reads the plane as an attachment of its own pass through its shadow
+        // (`Device::surface_texture`).
         let missing = plan.usage & !usage;
         if !missing.is_empty() {
             return Err(Error::Unsupported(Gap::SurfaceUsage {

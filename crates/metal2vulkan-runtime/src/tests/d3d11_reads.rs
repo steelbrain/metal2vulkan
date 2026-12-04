@@ -1,0 +1,353 @@
+//! A draw that reads, through a texture, a Direct3D 11 plane its own pass renders
+//! (`Device::import_d3d11_surface`, on Windows). The plane's image takes the usage its texture's
+//! bind flags give and no other, never the attachment feedback loop's, so such a draw reads it
+//! through a copy into the plane's shadow on every device, one with the loop included.
+//!
+//! Under a device cfg, on every device of the cfg's kind: no Direct3D 11 texture is at hand off
+//! Windows, so each plane is made as `d3d11_plane_texture` makes one but for the import: an optimal
+//! image of the Direct3D 11 texture's format and of the usage `D3D11_BIND_RENDER_TARGET |
+//! D3D11_BIND_SHADER_RESOURCE` gives (0x17: copied from and into, sampled and rendered), mutable
+//! over its own format and its texture's where they differ, on a dedicated allocation of the
+//! device's own, which `Device::surface_texture` takes as a Direct3D 11 plane's (at home in the
+//! general layout, acquired from `VK_QUEUE_FAMILY_EXTERNAL` at each submission that uses it),
+//! under a texture of the consumer's planes' uses (`ShaderRead | RenderTarget | PixelFormatView`),
+//! with no index. A view of it in its texture's format at an index is the guest's texture over the
+//! plane, as the consumer makes one. For the luma (`R8Unorm`) and the chroma (an `R16Uint` image
+//! under an `RG8Unorm` texture), a pass that clears the view draws, reading it at its own pixel,
+//! then a colour over it, then, after a memory barrier, each pixel read plus a second colour. Both
+//! reading draws read through the shadow, the first through its clear and the one after the
+//! barrier through one copy: `Metrics::attachment_read_copies` grows by 1 and
+//! `attachment_loop_reads` by 0, `d3d11_plane_submissions` by 1, and every texel of the plane,
+//! blitted out, is the first colour plus the second. Neither texture reads through the loop.
+//!
+//! The control, on a device with the loop: the luma made with the feedback usage beside (0x80017,
+//! the form the import took before), whose draws read it through the loop (2 loop reads, no copy),
+//! to the same texels.
+//!
+//! `examples/runtime_examples`' `own_pixel_fragment` reads the attachment at the fragment's own
+//! pixel and `colored_fragment` writes the vertices' colour. `llvm-as` assembles them; without it
+//! the test skips visibly.
+
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod on_device {
+    use crate::hazard::HeapId;
+    use crate::memory;
+    use crate::tests::blit::on_device::settled;
+    use crate::tests::command::on_device::each_device;
+    use crate::tests::draw::on_device::{descriptor, examples, floats, run, state, Buffers};
+    use crate::texture::{Backing, SurfaceImage, TextureObject};
+    use crate::{
+        BufferLayout, Device, Error, IndexClass, LoadAction, PixelFormat, PrimitiveType,
+        RenderPassDescriptor, StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace,
+        TextureType, TextureUsage,
+    };
+    use ash::vk;
+
+    /// The usage `D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE` give a plane's image
+    /// (`crate::d3d11::bound_usage`, on Windows): copied from and into, sampled and rendered.
+    const BOUND: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
+        vk::ImageUsageFlags::TRANSFER_SRC.as_raw()
+            | vk::ImageUsageFlags::TRANSFER_DST.as_raw()
+            | vk::ImageUsageFlags::SAMPLED.as_raw()
+            | vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw(),
+    );
+
+    /// The colour of the draw over the plane, and the one added to each pixel read after it:
+    /// each channel a multiple of 1/255 apart from rounding, their sum too.
+    const FIRST: [f32; 4] = [0.2, 0.6, 0.0, 1.0];
+    const SECOND: [f32; 4] = [0.4, 0.2, 0.0, 0.0];
+    /// Each texel at the pass's end, its first two channels: the first colour read plus the
+    /// second.
+    const SUM: [u8; 2] = [153, 204];
+    /// The bytes of the buffer each plane is blitted out into: past every plane's.
+    const OUT: usize = 4096;
+
+    /// A plane: the Direct3D 11 texture's format, its texture's, its extent and its texel's
+    /// bytes.
+    struct Plane {
+        image: PixelFormat,
+        view: PixelFormat,
+        width: u32,
+        height: u32,
+        texel: u32,
+    }
+
+    const PLANES: [Plane; 2] = [
+        Plane {
+            image: PixelFormat::R8Unorm,
+            view: PixelFormat::R8Unorm,
+            width: 16,
+            height: 8,
+            texel: 1,
+        },
+        Plane {
+            image: PixelFormat::R16Uint,
+            view: PixelFormat::RG8Unorm,
+            width: 8,
+            height: 4,
+            texel: 2,
+        },
+    ];
+
+    /// The texture over `plane`, of no index, as `d3d11_plane_texture` makes it from an image of
+    /// `usage` but for the import: its memory a dedicated allocation of the device's own.
+    fn plane_texture(
+        name: &str,
+        device: &Device,
+        plane: &Plane,
+        usage: vk::ImageUsageFlags,
+    ) -> Texture {
+        let core = device.core();
+        let mut d =
+            TextureDescriptor::new(TextureType::Type2D, plane.view, plane.width, plane.height);
+        d.usage = TextureUsage::SHADER_READ
+            | TextureUsage::RENDER_TARGET
+            | TextureUsage::PIXEL_FORMAT_VIEW;
+        d.storage_mode = StorageMode::Private;
+        let mut own = d;
+        own.pixel_format = plane.image;
+        let plan = |d: &TextureDescriptor| {
+            (device.plane_plan(d)).unwrap_or_else(|error| panic!("{name}: a plan: {error}"))
+        };
+        let (format, view) = (plan(&own).format, plan(&d).format);
+        let list = match format == view {
+            true => Vec::new(),
+            false => vec![format, view],
+        };
+        let mut listed = vk::ImageFormatListCreateInfo::default().view_formats(&list);
+        let mut info = vk::ImageCreateInfo::default()
+            .image_type(vk::ImageType::TYPE_2D)
+            .format(format)
+            .extent(vk::Extent3D {
+                width: plane.width,
+                height: plane.height,
+                depth: 1,
+            })
+            .mip_levels(1)
+            .array_layers(1)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(usage)
+            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .initial_layout(vk::ImageLayout::UNDEFINED);
+        if !list.is_empty() {
+            info = info
+                .flags(vk::ImageCreateFlags::MUTABLE_FORMAT)
+                .push_next(&mut listed);
+        }
+        let device_vk = &core.device;
+        // SAFETY: a 2D optimal image of a format the plan holds with the plan's usage, and of the
+        // feedback usage only where the device enables the loop (the caller's).
+        let image = (unsafe { device_vk.create_image(&info, None) })
+            .unwrap_or_else(|error| panic!("{name}: the image: {error}"));
+        // SAFETY: the image is the device's.
+        let needs = unsafe { device_vk.get_image_memory_requirements(image) };
+        let index = match needs.memory_type_bits & core.device_local {
+            0 => needs.memory_type_bits.trailing_zeros(),
+            local => local.trailing_zeros(),
+        };
+        let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
+        let allocate = vk::MemoryAllocateInfo::default()
+            .allocation_size(needs.size)
+            .memory_type_index(index)
+            .push_next(&mut dedicated);
+        // SAFETY: an allocation dedicated to the image, of a type its requirements list.
+        let memory = unsafe {
+            memory::allocate(
+                device_vk,
+                &core.counters,
+                core.max_allocations,
+                &allocate,
+                None,
+            )
+        }
+        .unwrap_or_else(|error| panic!("{name}: the memory: {error}"));
+        core.counters.surface_imported(needs.size);
+        // SAFETY: the memory is the image's dedicated allocation, of a type its requirements
+        // list.
+        unsafe { device_vk.bind_image_memory(image, memory, 0) }
+            .unwrap_or_else(|error| panic!("{name}: the binding: {error}"));
+        let made = SurfaceImage {
+            image,
+            backing: Backing::Import(memory, needs.size),
+            bytes: needs.size,
+            usage,
+            format,
+            view_formats: list,
+            block: None,
+            d3d11: true,
+            family: vk::QUEUE_FAMILY_EXTERNAL,
+            linear_attachment: false,
+            laid: None,
+        };
+        (device.surface_texture(&d, None, made, HeapId::unit(core), None))
+            .unwrap_or_else(|error| panic!("{name}: the plane's texture: {error}"))
+    }
+
+    /// For each plane, made with the usage its Direct3D 11 texture's bind flags give, on every
+    /// device, and, the luma on a device with the loop, with the feedback usage beside (the
+    /// control): a pass that clears a view of it at an index draws, reading the view at its own
+    /// pixel, then the first colour, then, after a memory barrier, each pixel read plus the
+    /// second. Made of the bind flags' usage, its draws read it through its shadow, one copy and
+    /// no loop read; with the feedback usage, through the loop, two loop reads and no copy. Each
+    /// pass leaves every texel the first colour plus the second, its submission handing the plane
+    /// over.
+    #[test]
+    fn every_device_reads_a_direct3d_11_plane_its_pass_renders_through_its_shadow() {
+        let Some(library) = examples() else {
+            return;
+        };
+        each_device("d3d11_reads", |name, _, device| {
+            let looped = device.core().feedback_loop;
+            // An index for each case's view: a plane in each form.
+            (device.grant_indices(IndexClass::Texture, 4096, 4))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut buffers = Buffers::new(&device);
+            // Three triangles over the whole plane, their colours none, the first and the second.
+            let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+            let positions = buffers.of(&device, &floats(&[whole; 3].concat()));
+            let colors: Vec<f32> = [[0.0; 4], FIRST, SECOND]
+                .iter()
+                .flat_map(|c| [*c; 3].concat())
+                .collect();
+            let colors = buffers.of(&device, &floats(&colors));
+            let out = buffers.of(&device, &[0; OUT]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let control = vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+            let mut index = 4096;
+            for plane in &PLANES {
+                // The control on the luma alone, whose texture is of its image's format.
+                let forms = match looped && plane.image == plane.view {
+                    true => vec![
+                        ("the bind flags' usage", BOUND),
+                        ("the control", BOUND | control),
+                    ],
+                    false => vec![("the bind flags' usage", BOUND)],
+                };
+                let plain = state(
+                    name,
+                    &device,
+                    &descriptor(&library, "colored_fragment", plane.view),
+                );
+                let reading = state(
+                    name,
+                    &device,
+                    &descriptor(&library, "own_pixel_fragment", plane.view),
+                );
+                for &(form, usage) in &forms {
+                    let case = format!(
+                        "{name}: {:?} as {:?}, {form} {:#x}",
+                        plane.image,
+                        plane.view,
+                        usage.as_raw()
+                    );
+                    let texture = plane_texture(name, &device, plane, usage);
+                    let view = (texture.new_texture_view(
+                        plane.view,
+                        TextureType::Type2D,
+                        0..1,
+                        0..1,
+                        Some(index),
+                    ))
+                    .unwrap_or_else(|error| panic!("{case}: the view: {error}"));
+                    index += 1;
+                    assert_eq!(
+                        texture.object().image_usage(),
+                        usage,
+                        "{case}: the image's usage"
+                    );
+                    let counters = device.counters();
+                    settled(&device);
+                    let before = counters.metrics();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut pass = RenderPassDescriptor::default();
+                    let c = &mut pass.color_attachments[0];
+                    c.texture = Some(view.clone());
+                    c.load_action = LoadAction::Clear;
+                    c.store_action = StoreAction::Store;
+                    let mut encoder = (command_buffer.render_command_encoder(&pass))
+                        .unwrap_or_else(|error| panic!("{case}: {error}"));
+                    let draw = |result: Result<(), Error>| {
+                        result.unwrap_or_else(|e| panic!("{case}: {e}"))
+                    };
+                    draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                    draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                    draw(encoder.set_fragment_texture(Some(&view), 0));
+                    draw(encoder.set_render_pipeline_state(&reading));
+                    // The pass's first read of the plane: the clear's black, and none added.
+                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    // The first colour over every pixel, then the barrier, then each pixel read
+                    // plus the second.
+                    draw(encoder.set_render_pipeline_state(&plain));
+                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                    draw(encoder.memory_barrier());
+                    draw(encoder.set_render_pipeline_state(&reading));
+                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
+                    encoder.end_encoding();
+                    run(&case, &command_buffer);
+                    let after = counters.metrics();
+                    let loop_reads = after.attachment_loop_reads - before.attachment_loop_reads;
+                    let copies = after.attachment_read_copies - before.attachment_read_copies;
+                    let handed = after.d3d11_plane_submissions - before.d3d11_plane_submissions;
+                    let shadows = counters.gauges().shadows;
+                    println!(
+                        "d3d11_reads: {case}: the device has the loop: {looped}; loop reads \
+                         {loop_reads}, copies {copies}, plane submissions {handed}, shadows live \
+                         {shadows}"
+                    );
+                    let want = match usage.contains(control) {
+                        true => (2, 0),
+                        false => (0, 1),
+                    };
+                    assert_eq!(
+                        (loop_reads, copies),
+                        want,
+                        "{case}: loop reads and copies into the shadow"
+                    );
+                    assert_eq!(
+                        handed, 1,
+                        "{case}: the pass's submission hands the plane over"
+                    );
+                    assert_eq!(
+                        (texture.looped(), view.looped()),
+                        (want.0 == 2, want.0 == 2),
+                        "{case}: the textures' form, their draws'"
+                    );
+                    // The plane's texels, blitted out.
+                    let row = plane.width * plane.texel;
+                    let read = queue.command_buffer().expect("a command buffer");
+                    let mut blit = read.blit_command_encoder().expect("an encoder");
+                    (blit.copy_from_texture_to_buffer(
+                        &texture,
+                        TexturePlace::default(),
+                        [plane.width, plane.height, 1],
+                        &out,
+                        BufferLayout {
+                            offset: 0,
+                            bytes_per_row: u64::from(row),
+                            bytes_per_image: 0,
+                        },
+                    ))
+                    .unwrap_or_else(|error| panic!("{case}: the read: {error}"));
+                    blit.end_encoding();
+                    run(&case, &read);
+                    let bytes = (row * plane.height) as usize;
+                    let contents = out.contents().expect("Shared");
+                    // SAFETY: the buffer holds `OUT` bytes, past `bytes`, and no command writes it.
+                    let texels = unsafe { std::slice::from_raw_parts(contents.as_ptr(), bytes) };
+                    let sum = &SUM[..plane.texel as usize];
+                    let wrong = (texels.chunks(plane.texel as usize))
+                        .filter(|texel| *texel != sum)
+                        .count();
+                    assert!(
+                        wrong == 0,
+                        "{case}: {wrong} texels are not {sum:?}; the first {:?}",
+                        &texels[..plane.texel as usize]
+                    );
+                    drop((view, texture, command_buffer, read));
+                }
+            }
+            drop((out, positions, colors, queue));
+        });
+    }
+}

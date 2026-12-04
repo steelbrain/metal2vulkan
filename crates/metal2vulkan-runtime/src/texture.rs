@@ -8163,7 +8163,8 @@ impl Device {
         let views_usage = (made.format != plan.format).then_some(made.usage & plan.supported);
         // A draw may read an attachment of its own pass through it as through a texture of its
         // own image: in the feedback layout where the plane's image took the feedback usage
-        // (`crate::surface`), else through a copy into its shadow.
+        // (`crate::surface`), else through a copy into its shadow, as it reads a Direct3D 11
+        // plane, whose image never takes it (`Device::import_d3d11_surface`).
         let looped = made
             .usage
             .contains(vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT);

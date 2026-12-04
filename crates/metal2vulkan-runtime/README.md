@@ -1226,9 +1226,10 @@ memory another API made with other parameters: its rule for an import of Vulkan'
 the same image (`VUID-VkMemoryDedicatedAllocateInfo-image-01876`), and its memory aliasing
 promises a consistent reading to images of the same creation parameters. A texture whose uses
 ask more (`ShaderWrite` on a texture made without `D3D11_BIND_UNORDERED_ACCESS`) is
-`Gap::SurfaceUsage`. The one usage beside them is the attachment feedback loop's, which Direct3D
-11's description has no counterpart for: taken where the descriptor's texture is a render target
-a draw may read in its own pass. The image is mutable where it lists more than its own format, and
+`Gap::SurfaceUsage`. So the image never takes the attachment feedback loop's usage, which Direct3D
+11's description has no counterpart for: a draw that reads a plane as an attachment of its own
+pass reads it through a copy into the plane's shadow on every device, with the loop or without it
+(Known gaps of render encoders). The image is mutable where it lists more than its own format, and
 it lists at most two more, the two places it asks beyond the texture Direct3D 11 made: the
 descriptor's format where it differs (a chroma plane of `R16Uint` under an `RG8Unorm` texture, the
 same bytes per texel in Metal's same view class), and the descriptor's sRGB sibling, which a guest
@@ -5654,8 +5655,8 @@ cache is answered compile-required on both.
   attachment through the loop, through a texture or by a fetch (below), counts in
   `Metrics::attachment_loop_reads`, its barriers in `Metrics::barriers`.
 - Through a copy, on a device without the feedback loop, and for a surface plane or a texture in
-  place over a buffer whose image took no feedback usage (Exported surfaces; Memory blocks and
-  buffers), the draw reads the image's shadow: an image of the same
+  place over a buffer whose image took no feedback usage, a Direct3D 11 plane's on every device
+  (Exported surfaces; Memory blocks and buffers), the draw reads the image's shadow: an image of the same
   format, extent, levels and layers, made at the first draw that reads the image and freed with it
   (`Gauges::shadows` and `shadow_bytes`). A texture that reaches the attachment's level and layer
   reads the shadow through its second element; one that reaches neither reads the image at home.
@@ -5898,6 +5899,12 @@ cache is answered compile-required on both.
   attachment of its own pass through its shadow, the copy a device without the feedback loop
   takes, which Metal does not make (`Metrics::attachment_read_copies` and
   `attachment_read_copy_bytes`, in `bytes_copied` too).
+- A Direct3D 11 plane (`Device::import_d3d11_surface`, on Windows) whose texture is a render
+  target shaders read is read as an attachment of its own pass through its shadow on every device,
+  the copy a device without the feedback loop takes, which Metal does not make
+  (`Metrics::attachment_read_copies` and `attachment_read_copy_bytes`, in `bytes_copied` too):
+  its image takes the usage its Direct3D 11 texture's bind flags give and no other, and that
+  description has no counterpart for the feedback usage (Exported surfaces).
 - A colour render target in place over a buffer (Memory blocks and buffers), on a device with
   the feedback loop whose linear image query (`vkGetPhysicalDeviceImageFormatProperties2`: the
   texture's format and usage in linear tiling, with the sampled and feedback usages added)

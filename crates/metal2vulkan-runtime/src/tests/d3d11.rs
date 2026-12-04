@@ -21,7 +21,9 @@
 //! of a plane, the first included, names the general layout, with or without the call before it.
 //! While the surface lives, the surface imports gauge holds its two planes; it has no buffer and
 //! no export handle. Each plane's image takes the usage its texture's bind flags give and no
-//! other: made rendered and sampled, no storage; made sampled alone, not rendered; and a texture
+//! other, on every device: made rendered and sampled under a render target shaders read, copied,
+//! sampled and rendered, with no storage and no attachment feedback loop usage, so a draw reads it
+//! through its shadow; made sampled alone, not rendered; and a texture
 //! over a plane whose uses ask storage is `Gap::SurfaceUsage`, where the device stores its
 //! format. Planes made with `PixelFormatView` usage, an 8-bit luma, a chroma and a 10-bit luma,
 //! list no format past their own, their texture's and that one's sRGB sibling (the 10-bit luma's
@@ -1066,14 +1068,17 @@ mod on_device {
             });
         }
 
-        /// Each plane's image takes the usage its texture's bind flags give and no other. Made
-        /// rendered and sampled (`D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE`, as a
-        /// video's planes are), it is copied and sampled, and rendered at most beside, with no
-        /// storage; made sampled alone, it is copied and sampled, and not rendered. A texture over
-        /// a plane whose uses ask storage (`ShaderWrite`) is `Gap::SurfaceUsage` of storage, where
-        /// the device stores the texture's format through a storage image without a format, as
-        /// Direct3D 11 made the texture without `D3D11_BIND_UNORDERED_ACCESS`; where it does not,
-        /// the uses ask no storage and the import is made.
+        /// Each plane's image takes the usage its texture's bind flags give and no other, on
+        /// every device. Made rendered and sampled (`D3D11_BIND_RENDER_TARGET |
+        /// D3D11_BIND_SHADER_RESOURCE`, as a video's planes are) under a texture of the consumer's
+        /// planes' uses (`ShaderRead | RenderTarget`), a render target shaders read, which a draw
+        /// may read in its own pass, it is copied, sampled and rendered (0x17), with no storage and
+        /// no attachment feedback loop usage, whether or not the device has the loop; made sampled
+        /// alone under a texture shaders read, it is copied and sampled (0x7), and not rendered. A
+        /// texture over a plane whose uses ask storage (`ShaderWrite`) is `Gap::SurfaceUsage` of
+        /// storage, where the device stores the texture's format through a storage image without a
+        /// format, as Direct3D 11 made the texture without `D3D11_BIND_UNORDERED_ACCESS`; where it
+        /// does not, the uses ask no storage and the import is made.
         #[test]
         fn every_device_makes_a_direct3d_11_plane_of_the_usage_its_bind_flags_give() {
             each_device("import_d3d11_surface_usage", |name, _, device| {
@@ -1083,22 +1088,34 @@ mod on_device {
                 let copied = vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST;
                 let read = copied | vk::ImageUsageFlags::SAMPLED;
                 let rendered = read | vk::ImageUsageFlags::COLOR_ATTACHMENT;
-                for (bind, given) in [(BOUND, rendered), (SHADER_RESOURCE, read)] {
+                let looped = device.core().feedback_loop;
+                for (bind, given, uses) in [
+                    (
+                        BOUND,
+                        rendered,
+                        TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET,
+                    ),
+                    (SHADER_RESOURCE, read, TextureUsage::SHADER_READ),
+                ] {
                     let textures = PLANES
                         .each_ref()
                         .map(|p| d3d.shared_texture(p.width, p.height, p.dxgi, bind));
                     let planes: Vec<D3d11Plane<'_>> = (textures.iter().zip(&PLANES))
-                        .map(|(texture, plane)| D3d11Plane {
-                            handle: texture.handle.as_handle(),
-                            image_format: plane.image,
-                            bind_flags: bind,
-                            descriptor: TextureDescriptor::new(
+                        .map(|(texture, plane)| {
+                            let mut descriptor = TextureDescriptor::new(
                                 TextureType::Type2D,
                                 plane.view,
                                 plane.width,
                                 plane.height,
-                            ),
-                            index: None,
+                            );
+                            descriptor.usage = uses;
+                            D3d11Plane {
+                                handle: texture.handle.as_handle(),
+                                image_format: plane.image,
+                                bind_flags: bind,
+                                descriptor,
+                                index: None,
+                            }
                         })
                         .collect();
                     let surface = (device.import_d3d11_surface(&planes))
@@ -1110,20 +1127,19 @@ mod on_device {
                         );
                         let usage = texture.object().image_usage();
                         println!(
-                            "d3d11-usage: {label}: the image's usage {:#x}, the flags give {:#x}",
+                            "d3d11-usage: {label}: the image's usage {:#x}, the flags give {:#x}; \
+                             the device has the attachment feedback loop: {looped}",
                             usage.as_raw(),
                             given.as_raw()
                         );
                         assert_eq!(
-                            (usage & !given).as_raw(),
-                            0,
-                            "{label}: a usage the bind flags do not give, of {:#x}",
-                            usage.as_raw()
+                            usage.as_raw(),
+                            given.as_raw(),
+                            "{label}: the usage the bind flags give, and no other"
                         );
                         assert!(
-                            usage.contains(read),
-                            "{label}: copied and sampled: {:#x}",
-                            usage.as_raw()
+                            !texture.looped(),
+                            "{label}: a draw reads the plane through its shadow, not the loop"
                         );
                     }
                 }
