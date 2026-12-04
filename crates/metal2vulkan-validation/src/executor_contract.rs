@@ -790,9 +790,11 @@ pub fn engine_source_requirements(reflection: &ShaderInterface) -> BTreeSet<Tool
 
 /// The families of an authored case's own literals that an executor does not run: what the new
 /// engine's candidate refuses before it maps a case. The source's families are
-/// [`engine_source_requirements`]'s and an object or mesh function's threadgroup memory
-/// ([`mesh::mesh_threadgroup_memory_requirement`]); each of them a case authors is also named
-/// here, so a case that was checked against an older reflection is refused all the same. A depth outside `[0, 1]` the
+/// [`engine_source_requirements`]'s, each of which a case authors is also named here, so a case
+/// that was checked against an older reflection is refused all the same; and an object or mesh
+/// function's threadgroup memory argument ([`mesh::mesh_threadgroup_memory_requirement`]), which
+/// the source's reflection alone raises, so the authored compile census, which sets that one
+/// aside, still maps the case (`engine::prepare_compile`). A depth outside `[0, 1]` the
 /// case gives a depth image is the runtime's limit on every device
 /// ([`depth_range::depth_range_requirement`]), and so are an indexed draw past its index buffer
 /// (its out-of-bounds target, [`ToolingRequirement::IndexBufferPastEnd`]) and a depth/stencil
@@ -833,10 +835,6 @@ pub fn case_requirements(case: &AuthoredCase) -> BTreeSet<ToolingRequirement> {
         (
             drawn && !case.device_buffer_arrays.is_empty(),
             ToolingRequirement::RenderDeviceBufferArray,
-        ),
-        (
-            case.stage.is_mesh_pipeline_stage() && !case.threadgroup_memory.is_empty(),
-            ToolingRequirement::MeshThreadgroupMemory,
         ),
         (
             render
@@ -3025,7 +3023,8 @@ entry:
         let mut mesh = arrays.clone();
         mesh.stage = Stage::Mesh;
         only(&mesh, ToolingRequirement::RenderDeviceBufferArray);
-        // An object case's threadgroup memory, which both executors set.
+        // An object case's threadgroup memory is no family of the case's literals: its function's
+        // reflection raises the runtime's refusal of it (`mesh_threadgroup_memory`).
         let mut object = kernel.clone();
         object.threadgroup_memory = vec![crate::case::ThreadgroupMemoryResource {
             binding: 0,
