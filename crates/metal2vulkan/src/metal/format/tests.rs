@@ -515,6 +515,17 @@ fn selection_on_every_committed_profile_is_sound() {
                                     };
                                     assert!(!pairs.is_empty(), "{stem} {pf:?} {set:?}");
                                     for cap in pairs {
+                                        // A sampled second plane's array, where the profile's
+                                        // limits do not hold it.
+                                        if matches!(cap, Capability::Limit { .. }) {
+                                            assert!(second_plane(pf).is_some(), "{cap:?}");
+                                            assert!(set.contains(&FormatUsage::SampledImage));
+                                            assert_eq!(
+                                                Some(cap),
+                                                profile.second_plane_limit().as_ref()
+                                            );
+                                            continue;
+                                        }
                                         let Capability::Format { format, usage } = *cap else {
                                             panic!("{cap:?}");
                                         };
