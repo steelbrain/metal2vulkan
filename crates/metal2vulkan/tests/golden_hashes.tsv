@@ -4,7 +4,7 @@
 # A cell is the first 64 bits of SHA-256 over the final SPIR-V of its subject, or its
 # refusal class. A cell that changes under an unchanged fixture source and profile
 # fingerprint needs cache::SEMANTICS_VERSION above the semantics line, its bless's.
-semantics	2410
+semantics	2411
 profile	amd-780m-hawkpoint-radv	a3f0498d40af60ca
 profile	amd-780m-radv	a3f0498d40af60ca
 profile	amd-rdna2-apu-radv	dcee8040563c1946
