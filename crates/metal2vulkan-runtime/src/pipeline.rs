@@ -1323,8 +1323,11 @@ impl Compiled {
                 inputs.chroma_handles = chroma.handles;
                 inputs.two_plane_slots = chroma_slots(Stage::Kernel, chroma.planes[0]);
                 inputs.two_plane_handles = chroma.plane_handles;
-                // The constant-space slots no uniform range holds, in the high half
-                // (`LoweringInputs::storage_constant_buffers`).
+                // Constant-space slots through uniform buffers where the device binds them so,
+                // which this state can lower again as storage buffers for a dispatch that needs
+                // it (`LoweringInputs::uniform_constant_buffers`); the slots no uniform range
+                // holds, in the high half (`LoweringInputs::storage_constant_buffers`).
+                inputs.uniform_constant_buffers = translator.profile().binds_constant_buffers();
                 inputs.storage_constant_buffers = (0..BUFFER_SLOTS)
                     .filter(|&index| words >> (32 + index) & 1 == 1)
                     .map(|index| SlotRef {
@@ -1434,6 +1437,13 @@ impl Compiled {
                 // variant states `GridTiles`: a module without it observes its partition or is
                 // the plain module, and runs at its own size.
                 let partial = (!grid_tiles(&pipeline)).then_some(Partial::Absent);
+                // A constant-space argument it reads through a uniform buffer has no variant
+                // that reads it through a storage buffer, which a binding no uniform range holds
+                // needs: refused (`LoweringInputs::uniform_constant_buffers`).
+                let views = kernel_views(&pipeline.layout.sets).unwrap_or_default();
+                if let Some(&(index, _)) = views.iter().find(|&&(_, uniform)| uniform) {
+                    return Err(gap(KernelInputKind::UniformConstantBuffer { index }));
+                }
                 let imageblock = declares_imageblock(descriptor, function, &budget);
                 let answers = Answers::of(&pipeline, imageblock);
                 let (whole, notes) = made(&core, pipeline, required)?;

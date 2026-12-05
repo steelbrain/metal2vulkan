@@ -2691,6 +2691,7 @@ field	metal2vulkan::pipeline::LoweringInputs.tile_attachments	pub tile_attachmen
 field	metal2vulkan::pipeline::LoweringInputs.two_plane_handles	pub two_plane_handles: bool
 field	metal2vulkan::pipeline::LoweringInputs.two_plane_slots	pub two_plane_slots: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.unattached_colors	pub unattached_colors: BTreeSet<u32>
+field	metal2vulkan::pipeline::LoweringInputs.uniform_constant_buffers	pub uniform_constant_buffers: bool
 field	metal2vulkan::pipeline::LoweringInputs.uniform_varyings	pub uniform_varyings: BTreeSet<VaryingKey>
 field	metal2vulkan::pipeline::LoweringInputs.vertex_fetch	pub vertex_fetch: Option<VertexFetchProjection>
 field	metal2vulkan::pipeline::LoweringInputs.viewport_index_varying	pub viewport_index_varying: bool
@@ -8737,6 +8738,7 @@ variant	metal2vulkan-runtime::KernelInputKind::RuntimeFact	RuntimeFact { fact: &
 variant	metal2vulkan-runtime::KernelInputKind::Slot	Slot
 variant	metal2vulkan-runtime::KernelInputKind::Specialization	Specialization
 variant	metal2vulkan-runtime::KernelInputKind::StageFlags	StageFlags
+variant	metal2vulkan-runtime::KernelInputKind::UniformConstantBuffer	UniformConstantBuffer { index: u32 }
 variant	metal2vulkan-runtime::KernelInputKind::Workgroup	Workgroup
 variant	metal2vulkan-runtime::Limit::AllocationAddress	AllocationAddress { class: MemoryClass, address: u64 }
 variant	metal2vulkan-runtime::Limit::AllocationNotMapped	AllocationNotMapped { class: MemoryClass, len: u64 }

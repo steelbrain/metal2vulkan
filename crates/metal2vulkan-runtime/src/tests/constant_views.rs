@@ -11,6 +11,10 @@
 //! - the same kernel compiled by the consumer (`StageSource::Compiled`) under the descriptor's own
 //!   lowering inputs writes those folds too.
 //!
+//! A second test compiles that kernel to read its constant-space arguments through uniform
+//! buffers (`LoweringInputs::uniform_constant_buffers`): its state's make is refused, naming the
+//! table's index (`KernelInputKind::UniformConstantBuffer`).
+//!
 //! A device that binds no constant-space argument as a uniform buffer, or whose
 //! `maxUniformBufferRange` is past 256 MiB, is skipped, visibly. `llvm-as` assembles the function;
 //! without it the test skips visibly.
@@ -21,8 +25,8 @@ mod on_device {
     use crate::tests::draw::on_device::library;
     use crate::tests::no_constexpr_samplers;
     use crate::{
-        Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
-        FunctionDescriptor, MemoryClass, StageSource,
+        Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
+        FunctionDescriptor, Gap, KernelInputKind, MemoryClass, StageSource,
     };
     use metal2vulkan::Budget;
     use metal2vulkan_devtools::fixtures_dir;
@@ -157,6 +161,46 @@ mod on_device {
                 "{name}: {wrong} of {THREADS} folds wrong, of the kernel the consumer compiled"
             );
             println!("{name}: maxUniformBufferRange {range}: both kernels read the table past it");
+        });
+    }
+
+    /// The kernel compiled by the consumer to read its constant-space arguments through uniform
+    /// buffers: no variant reads them through storage buffers, so its state's make is refused,
+    /// naming the table's index.
+    #[test]
+    fn every_device_refuses_a_compiled_kernel_reading_constants_through_uniform_buffers() {
+        let Some(workloads) = library(&fixtures_dir().join("harness/workloads.ll")) else {
+            return;
+        };
+        each_device("constant_views_refused", |name, _, device| {
+            let translator = device.translator();
+            if !translator.profile().binds_constant_buffers() {
+                println!("SKIPPED: {name}: binds no constant buffer as a uniform buffer");
+                return;
+            }
+            let function = workloads.function("constant_reads").expect("the kernel");
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            let StageSource::Function(function) = &descriptor.kernel else {
+                unreachable!("a Function descriptor");
+            };
+            let mut inputs = descriptor.lowering_inputs();
+            inputs.uniform_constant_buffers = true;
+            let mut compiled = descriptor.clone();
+            compiled.kernel = StageSource::Compiled(
+                (translator.compile_function(function, &inputs, &Budget::standard()))
+                    .unwrap_or_else(|error| panic!("{name}: {error}")),
+            );
+            let made = device.new_compute_pipeline_state(&compiled, no_constexpr_samplers);
+            let refused = matches!(
+                made,
+                Err(Error::Unsupported(Gap::KernelInput {
+                    kind: KernelInputKind::UniformConstantBuffer { index: 0 }
+                }))
+            );
+            assert!(refused, "{name}: the make: {:?}", made.err());
+            println!("{name}: a kernel compiled to read constants through uniform buffers refused");
         });
     }
 }

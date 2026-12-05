@@ -686,6 +686,7 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", depth_range_fold: false", "")
                 .replace(", push_base: 0", "")
                 .replace(", word_bound_buffers: {}", "")
+                .replace(", uniform_constant_buffers: false", "")
                 .replace(", storage_constant_buffers: {}", "")
                 .replace(", arrayed_fetches: {}", "")
                 .replace(", extended_unorm_colors: {}", "")

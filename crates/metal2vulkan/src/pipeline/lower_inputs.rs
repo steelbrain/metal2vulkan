@@ -753,11 +753,21 @@ pub struct LoweringInputs {
     /// held to its alignment, is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub word_bound_buffers: BTreeSet<SlotRef>,
-    /// Constant-space buffer slots of a kernel that a device binding them as uniform buffers
-    /// (`DeviceProfile::binds_constant_buffers`) reaches through storage buffers instead, as every
-    /// other bound slot: the dispatch binds there a buffer whose descriptor no uniform range holds
-    /// (its range past `maxUniformBufferRange`, or a dma-buf import whose length is not a multiple
-    /// of `CONSTANT_COPY_ALIGNMENT`). A slot that is no such uniform slot is ignored.
+    /// Whether a kernel reads its constant-space buffer arguments through uniform buffers of set
+    /// 0 where the device binds them so (`DeviceProfile::binds_constant_buffers`): each one the
+    /// kernel only reads, in units of 32 bits or wider, with no ordered or atomic access, and that
+    /// no visible-function table reaches. A binder that asks for it runs, for a dispatch that binds
+    /// such an argument where no uniform range holds it, the kernel lowered again with that slot in
+    /// [`storage_constant_buffers`](Self::storage_constant_buffers), which needs the function. False
+    /// (the default): every bound buffer argument is a storage buffer.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub uniform_constant_buffers: bool,
+    /// Constant-space buffer slots of a kernel that reads them through uniform buffers
+    /// ([`uniform_constant_buffers`](Self::uniform_constant_buffers)) that it reaches through
+    /// storage buffers instead, as every other bound slot: the dispatch binds there a buffer whose
+    /// descriptor no uniform range holds (its range past `maxUniformBufferRange`, or a dma-buf
+    /// import whose length is not a multiple of `CONSTANT_COPY_ALIGNMENT`). A slot that is no such
+    /// uniform slot is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub storage_constant_buffers: BTreeSet<SlotRef>,
     /// Colour attachments a fragment function reads (`[[color(n)]]`) under the identity domains

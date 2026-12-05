@@ -1192,10 +1192,11 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
         };
         let form = match l {
             SlotLowering::View => {
-                // A constant-space slot that nothing writes is a uniform view where the device
-                // binds such slots so (`AccessPlan::uniform`).
+                // A constant-space slot that nothing writes is a uniform view where the binder
+                // asks for them and the device binds such slots so (`AccessPlan::uniform`).
                 let units = cx.families.access.units.get(&i).copied();
                 let uniform = bound
+                    && cx.inputs.uniform_constant_buffers
                     && p.binds_constant_buffers()
                     && plan.space == AddrSpace::Constant
                     && !cx.inputs.storage_constant_buffers.contains(&plan.slot)

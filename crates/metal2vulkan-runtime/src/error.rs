@@ -2136,6 +2136,19 @@ pub enum KernelInputKind {
     /// An entry point whose name holds a NUL byte, which names no Vulkan entry point. Metal's
     /// counterpart is the function's name.
     EntryPoint,
+    /// A constant-space buffer argument, at buffer index `index`, that a kernel the consumer
+    /// compiled (`StageSource::Compiled`) reads through a uniform buffer
+    /// (`LoweringInputs::uniform_constant_buffers`), refused at the state's make: a dispatch that
+    /// binds it where no uniform range holds it (past `maxUniformBufferRange`, or a dma-buf
+    /// import whose length is not a multiple of 64 bytes) runs a variant of the kernel that reads
+    /// it through a storage buffer, which the runtime lowers from the kernel's function, and a
+    /// compiled kernel has none. A kernel compiled under the lowering inputs' default reads every
+    /// buffer argument through a storage buffer and is made. Metal's counterpart is the constant
+    /// buffer argument, which Metal binds at any length.
+    UniformConstantBuffer {
+        /// The buffer argument index.
+        index: u32,
+    },
 }
 
 /// The form of a kernel's `[[stage_in]]` the runtime does not build ([`Gap::StageIn`]). Every
