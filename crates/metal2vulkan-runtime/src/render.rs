@@ -700,6 +700,14 @@ pub(crate) struct Main {
     ended: Condvar,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Told each time a call on this thread begins to wait for another thread's make of a
+    /// [`Main`] in flight, for a test that ends that make once a call waits for it.
+    pub(crate) static WAITING: std::cell::RefCell<Option<std::sync::mpsc::Sender<()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 /// A make of a [`Main`] in flight: when it ends, made or not, panicking included, the cell is no
 /// longer being made, and the draws waiting for it wake.
 struct Making<'a>(&'a Main);
@@ -752,6 +760,13 @@ impl Main {
         let began = host_time();
         let mut making = lock(&self.making);
         while *making {
+            #[cfg(test)]
+            WAITING.with_borrow(|told| {
+                if let Some(told) = told {
+                    // A test that stopped listening is told nothing.
+                    let _ = told.send(());
+                }
+            });
             making = (self.ended.wait(making)).unwrap_or_else(PoisonError::into_inner);
         }
         let made = self.get();
@@ -2235,6 +2250,22 @@ impl RenderCompiled {
         };
         counters.first_use_wait(site, host_time().saturating_sub(began));
         Ok(made)
+    }
+
+    /// For the device tests: [`pipeline`](Self::pipeline) for a draw of `topology` at the default
+    /// raster state that binds no texture buffer held as words, which runs `during` in its make,
+    /// where it makes one, before the driver's create.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn pipeline_during(
+        &self,
+        topology: vk::PrimitiveTopology,
+        during: impl FnOnce(),
+    ) -> Result<vk::Pipeline, Error> {
+        let class = self.class(topology);
+        self.found(&self.cells, (class, Raster::default()), || {
+            during();
+            self.make_twinned(class, Raster::default())
+        })
     }
 
     /// For the device tests: the create flags of each `VkPipeline` the content has made, its main

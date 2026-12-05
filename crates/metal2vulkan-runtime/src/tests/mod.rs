@@ -83,6 +83,7 @@ mod kernel_variants;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod kernels;
 mod large;
+mod later_cells;
 mod layered;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod layouts;
