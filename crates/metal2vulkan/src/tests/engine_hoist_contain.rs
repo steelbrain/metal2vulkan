@@ -112,8 +112,10 @@ fn slot(index: u32) -> SlotRef {
 
 /// That `extra`'s hoisted load is checked in module `words` of push fields `fields`: the slot is
 /// reached by its device address and reads its bounds, the module reads the zero range, and the
-/// load reads through a selected address, `flag`'s through one no select makes.
-fn assert_checked(what: &str, fields: &BTreeSet<PushField>, words: &[u32]) {
+/// load reads through a selected address. `flag`'s load, at a constant offset, reads through one
+/// no select makes where `flag` too is reached by its device address (`flag_addressed`), and is a
+/// storage view's elsewhere.
+fn assert_checked(what: &str, fields: &BTreeSet<PushField>, words: &[u32], flag_addressed: bool) {
     assert!(
         fields.contains(&PushField::SlotGuestBase(slot(1))),
         "{what}: extra is not reached by its device address"
@@ -126,8 +128,8 @@ fn assert_checked(what: &str, fields: &BTreeSet<PushField>, words: &[u32]) {
         fields.contains(&PushField::ZeroAddress),
         "{what}: no zero range"
     );
-    // `extra`'s hoisted load is selected; `flag`'s load at a constant offset is not.
-    assert_eq!(accesses(words).0, [1, 1], "{what}: loads");
+    let flag = usize::from(flag_addressed);
+    assert_eq!(accesses(words).0, [1, flag], "{what}: device-address loads");
 }
 
 /// In the address form the hoisted load is checked against its slot's bounds on every committed
@@ -143,7 +145,7 @@ fn a_hoisted_load_is_checked_in_the_address_form() {
         let (a, plan, _) = compile_kept(&bc, "hoist", p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
         let fields: BTreeSet<PushField> = plan.push.fields.iter().map(|f| f.field).collect();
-        assert_checked(stem, &fields, &a.module.words);
+        assert_checked(stem, &fields, &a.module.words, true);
     }
 }
 
@@ -168,7 +170,7 @@ fn a_word_bound_slot_checks_its_hoisted_load_and_a_bound_view_does_not() {
             .unwrap_or_else(|e| panic!("{what}: {e}"));
         link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
         let fields: BTreeSet<PushField> = plan.push.fields.iter().map(|f| f.field).collect();
-        assert_checked(&what, &fields, &a.module.words);
+        assert_checked(&what, &fields, &a.module.words, false);
 
         let (a, plan, _) = compile_kept(&bc, "hoist", p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
