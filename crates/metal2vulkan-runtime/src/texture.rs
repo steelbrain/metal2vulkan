@@ -5714,13 +5714,18 @@ impl Texture {
     /// `GBGR422` or `BGRG422` ([`PrecisionNote::BicubicFilterArithmetic`]: a linear or bicubic
     /// sample filters the texels the function lowered for the texture decodes from its bytes, in
     /// the shader's arithmetic, where Metal's sampler filters them; reads, nearest samples and
-    /// gathers are Metal's decode exactly); `None` for any other format. Decided by the pixel
-    /// format alone, on every device: a view answers by its own format, and its blocks' bytes,
-    /// copies and sizes are Metal's either way.
+    /// gathers are Metal's decode exactly), or is a two-plane YCbCr format held as its planes
+    /// ([`Buffer::new_ycbcr_texture`], [`PrecisionNote::PlaneSampleConversion`]: a sample is the
+    /// device's sample of each plane, converted; reads are Metal's texels exactly); `None` for any
+    /// other format. Decided by the pixel format alone, on every device: a view answers by its own
+    /// format, and its blocks' bytes, copies and sizes are Metal's either way.
     pub fn precision_note(&self) -> Option<PrecisionNote> {
         let pixel_format = self.inner.descriptor.pixel_format;
         if matches!(pixel_format, PixelFormat::GBGR422 | PixelFormat::BGRG422) {
             return Some(PrecisionNote::BicubicFilterArithmetic);
+        }
+        if metal2vulkan::metal::format::plane_formats(pixel_format).is_some() {
+            return Some(PrecisionNote::PlaneSampleConversion);
         }
         let compressed = formats::block_extent(pixel_format).is_some();
         compressed.then_some(PrecisionNote::CompressedTexelDecode)

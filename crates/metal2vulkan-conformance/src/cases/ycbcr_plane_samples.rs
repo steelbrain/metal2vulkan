@@ -251,19 +251,19 @@ impl Case for YCbCrPlaneSamples {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        // Metal announces nothing. A sample of a texture held as its planes states
-        // `plane-sample-conversion` (`PrecisionNote::PlaneSampleConversion`), and a sample through
-        // the fixture's runtime sampler slot `pixel-sampler-scaling`
-        // (`crate::replay::pixel_sampler_scaling_notice` holds why); an opaque-black border is the
-        // sampler state's own note (`SamplerState::precision_note`). Each is a declaration at the
-        // notices site alone: every value still compares exactly. A read states none.
+        // Metal announces nothing. A texture held as its planes states `plane-sample-conversion`
+        // (`Texture::precision_note`), which the rt side announces for every texture it makes; a
+        // sample through the fixture's runtime sampler slot `pixel-sampler-scaling`
+        // (`crate::replay::pixel_sampler_scaling_notice` holds why); and an opaque-black border is
+        // the sampler state's own note (`SamplerState::precision_note`). Each is a declaration at
+        // the notices site alone: every value still compares exactly.
+        let mut allowances = vec![crate::replay::notice_allowance(
+            Degradation::PlaneSampleConversion.code(),
+        )];
         let Some(sampler) = self.sampler else {
-            return Vec::new();
+            return allowances;
         };
-        let mut allowances = vec![
-            crate::replay::notice_allowance(Degradation::PlaneSampleConversion.code()),
-            crate::replay::pixel_sampler_scaling_notice(),
-        ];
+        allowances.push(crate::replay::pixel_sampler_scaling_notice());
         if sampler.border_color == SamplerBorderColor::OpaqueBlack {
             allowances.push(crate::replay::notice_allowance(
                 Degradation::SwizzledOpaqueBlackBorder.code(),
@@ -405,10 +405,11 @@ impl Case for YCbCrPlaneSamples {
                 &format!("read-back/{name}"),
                 side.read_buffer(output, 0, length),
             )?;
-            let digest = Digest::sha256(&bytes);
+            // The values whole, with no digest beside them: a difference is then counted and
+            // measured element by element, which is what the note's bound is read from.
             sites.push(Node::leaf(
                 format!("texels/{name}"),
-                Observed::bytes(bytes, layout(columns, rows)).digested(digest),
+                Observed::bytes(bytes, layout(columns, rows)),
             ));
         }
         Ok(())

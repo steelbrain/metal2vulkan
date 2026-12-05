@@ -1939,7 +1939,7 @@ impl Side for RtSide<'_> {
             let texture = (self.held(buffer)?)
                 .new_ycbcr_texture(&descriptor, index, over.planes, conversion)
                 .map_err(|error| self.on.failure(&error))?;
-            return Ok(keep(&mut self.textures, texture));
+            return Ok(self.keep_texture(texture));
         }
         let mut descriptor =
             rt::TextureDescriptor::new(rt::TextureType::Type2D, format, width, height);
