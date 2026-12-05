@@ -60,30 +60,8 @@
 
 use crate::metal::format::ChromaSubsampling;
 
-/// The range of a YCbCr surface's codes, which its pixel format names.
 #[cfg(test)]
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum YCbCrRange {
-    /// Video range: luma codes 16 to 235 span black to white (CoreVideo's `420v`).
-    Video,
-    /// Full range: luma codes 0 to 255 (CoreVideo's `420f`).
-    Full,
-}
-
-/// The YCbCr matrix of a conversion: the surface's `IOSurfaceYCbCrMatrix` as Metal reads it when
-/// it makes the texture (none reads as BT.601).
-#[cfg(test)]
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum YCbCrMatrix {
-    /// ITU-R BT.601 (`ITU_R_601_4`, or no matrix).
-    Bt601,
-    /// ITU-R BT.709 (`ITU_R_709_2`).
-    Bt709,
-    /// ITU-R BT.2020 (`ITU_R_2020`).
-    Bt2020,
-}
+pub(crate) use crate::metal::format::{YCbCrMatrix, YCbCrRange};
 
 /// What a YCbCr texture's texels read of its codes (the module docs).
 #[non_exhaustive]
