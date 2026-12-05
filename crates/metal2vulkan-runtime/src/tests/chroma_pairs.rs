@@ -439,7 +439,12 @@ mod on_device {
             );
             let dispatches = (8 * FORMATS.len() * CASES.len()) as u64;
             assert_eq!(launches, dispatches, "{name}: the dispatches that ran them");
-            println!("{name}: chroma_contents +{contents}, chroma_launches +{launches}");
+            let bound = after.bound_dispatches - before.bound_dispatches;
+            let address = after.address_dispatches - before.address_dispatches;
+            println!(
+                "{name}: chroma_contents +{contents}, chroma_launches +{launches}, \
+                 bound_dispatches +{bound}, address_dispatches +{address}"
+            );
         });
     }
 
