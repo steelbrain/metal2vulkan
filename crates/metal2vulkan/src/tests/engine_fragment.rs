@@ -552,13 +552,15 @@ fn a_fetched_extended_unorm_attachment_is_decoded() {
 }
 
 /// A read of an `RGB10A8_2P_XR10` color 0 whose function may use its alpha lane
-/// (`exf_fetch_blend`'s `float4`, read whole into its blend) is refused `NotImplemented(Format)`
-/// at color 0 on every committed profile, naming `FormatCause::TwoPlaneAlphaRead`: the alpha
-/// plane is not read. A read of a format held raw, each `_sRGB` twin of Apple's extended-range
+/// (`exf_fetch_blend`'s `float4`, read whole into its blend) is refused at color 0 on every
+/// committed profile without the attachment feedback loop, as needing it
+/// (`VkFeature::AttachmentFeedbackLoopLayout`): its alpha plane is read only in that loop
+/// ([`a_fetched_two_plane_attachment_reads_its_alpha_plane`]). A read of a format held raw, each
+/// `_sRGB` twin of Apple's extended-range
 /// formats (`exf_fetch_blend`'s, and `exf_fetch_three`'s `float4` and `half4` of the
-/// `RGB10A8_2P_XR10_sRGB` twin among two such attachments), is refused the same way naming
-/// `FormatCause::ExtendedRangeRead`. The guest's whole pipeline of the alpha read is refused so on
-/// `moltenvk-m3`.
+/// `RGB10A8_2P_XR10_sRGB` twin among two such attachments), is refused `NotImplemented(Format)`
+/// naming `FormatCause::ExtendedRangeRead`. The guest's whole pipeline of the alpha read is
+/// refused as needing the loop on `moltenvk-m3`.
 #[test]
 fn a_fetched_extended_range_attachment_is_refused() {
     use crate::error::{Attachment, Cause, FormatCause};
@@ -578,10 +580,22 @@ fn a_fetched_extended_range_attachment_is_refused() {
         }
         other => panic!("{what}: {:?}", other.as_ref().map(|a| &a.facts)),
     };
+    let looped = |p: &DeviceProfile| {
+        (p.fields().enabled.features).contains(&VkFeature::AttachmentFeedbackLoopLayout)
+    };
+    let needs_loop = |r: Result<std::sync::Arc<crate::library::FunctionArtifact>, Error>,
+                      what: &str| match r {
+        Err(Error::Unsupported(u)) => {
+            let loop_ = Capability::Feature(VkFeature::AttachmentFeedbackLoopLayout);
+            assert_eq!(u.needs, Needs::AnyOf(vec![vec![loop_]]), "{what}: {u:?}");
+            let at = u.location.as_ref().and_then(|l| l.attachment());
+            assert_eq!(at, Some(Attachment::Color(0)), "{what}: {u:?}");
+        }
+        other => panic!("{what}: {:?}", other.as_ref().map(|a| &a.facts)),
+    };
     let xr = [
         (PixelFormat::BGR10XRSRGB, FormatCause::ExtendedRangeRead),
         (PixelFormat::BGRA10XRSRGB, FormatCause::ExtendedRangeRead),
-        (PixelFormat::RGB10A82PXR10, FormatCause::TwoPlaneAlphaRead),
         (
             PixelFormat::RGB10A82PXR10SRGB,
             FormatCause::ExtendedRangeRead,
@@ -589,6 +603,11 @@ fn a_fetched_extended_range_attachment_is_refused() {
     ];
     let mut checked = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
+        if !looped(&p) {
+            let colors = fetched_colors(PixelFormat::RGB10A82PXR10);
+            let r = compile_with(&blend, "exf_fetch_blend", &p, &fetch_inputs(&colors, &p));
+            needs_loop(r, &format!("{stem}: RGB10A82PXR10"));
+        }
         for (pf, cause) in xr {
             let colors = fetched_colors(pf);
             let r = compile_with(&blend, "exf_fetch_blend", &p, &fetch_inputs(&colors, &p));
@@ -625,13 +644,72 @@ fn a_fetched_extended_range_attachment_is_refused() {
     d.stencil_format = Some(PixelFormat::Depth32FloatStencil8);
     match dev.compile_render_pipeline(&d, &Budget::standard()) {
         Err(Error::Unsupported(u)) => {
-            assert_eq!(u.feature, Feature::Format, "{stem}: {u:?}");
-            assert_eq!(u.needs, Needs::NotImplemented, "{stem}: {u:?}");
-            let alpha = Cause::Format(FormatCause::TwoPlaneAlphaRead);
-            assert_eq!(u.cause, Some(alpha), "{stem}: {u:?}");
+            let loop_ = Capability::Feature(VkFeature::AttachmentFeedbackLoopLayout);
+            assert_eq!(u.needs, Needs::AnyOf(vec![vec![loop_]]), "{stem}: {u:?}");
         }
         other => panic!("{stem}: the guest's pipeline: {:?}", other.map(|_| ())),
     }
+}
+
+/// A read of an `RGB10A8_2P_XR10` color 0 whose function may use its alpha lane
+/// (`exf_fetch_blend`'s `float4`, read whole into its blend) builds on every committed profile
+/// with the attachment feedback loop: the function pushes the attachment's set-2 element
+/// (`PushField::FetchedPlane`) beside its colour plane's (`PushField::FetchedColor`), reads its
+/// alpha there, and records `PrecisionNote::ExtendedRangeFetch`. The guest's whole pipeline of it
+/// links on `lavapipe`.
+#[test]
+fn a_fetched_two_plane_attachment_reads_its_alpha_plane() {
+    use crate::pipeline::sym::PushField;
+    let Some(blend) = fixture("exf_fetch_blend") else {
+        return;
+    };
+    let pf = PixelFormat::RGB10A82PXR10;
+    let mut checked = 0;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        let looped =
+            (p.fields().enabled.features).contains(&VkFeature::AttachmentFeedbackLoopLayout);
+        if !looped {
+            continue;
+        }
+        let colors = fetched_colors(pf);
+        let a = compile_with(&blend, "exf_fetch_blend", &p, &fetch_inputs(&colors, &p))
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let fields: Vec<PushField> = (a.interface.push.fields.iter()).map(|f| f.field).collect();
+        assert!(
+            fields.contains(&PushField::FetchedPlane { color: 0 }),
+            "{stem}: {fields:?}"
+        );
+        assert!(
+            (fields.iter()).any(|f| matches!(f, PushField::FetchedColor { color: 0, .. })),
+            "{stem}: {fields:?}"
+        );
+        assert!(
+            a.precision.contains(&PrecisionNote::ExtendedRangeFetch),
+            "{stem}: {:?}",
+            a.precision
+        );
+        checked += 1;
+    }
+    assert!(checked > 0, "no committed profile with the feedback loop");
+    let Some(io) = fixture("stage_io") else {
+        return;
+    };
+    let dev = committed_device("lavapipe");
+    let mut d = RenderPipelineDescriptor::new(StageSource::Function(library_function(
+        &io,
+        "stage_io_vertex_position",
+    )));
+    d.fragment = Some(StageSource::Function(library_function(
+        &blend,
+        "exf_fetch_blend",
+    )));
+    for (i, c) in fetched_colors(pf).into_iter().enumerate() {
+        d.color_attachments[i] = c;
+    }
+    d.depth_format = Some(PixelFormat::Depth32FloatStencil8);
+    d.stencil_format = Some(PixelFormat::Depth32FloatStencil8);
+    let made = dev.compile_render_pipeline(&d, &Budget::standard());
+    assert!(made.is_ok(), "lavapipe: {:?}", made.map(|_| ()));
 }
 
 /// `moltenvk-m3` with `features` removed from its description.
