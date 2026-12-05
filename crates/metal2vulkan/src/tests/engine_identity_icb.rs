@@ -332,9 +332,6 @@ fn an_operation_on_a_command_buffer_word_of_0_reads_and_writes_nothing() {
 /// place apart from every buffer.
 const NIL: u64 = 0x3_0000_0000;
 
-/// The offset in a command buffer's header of the nil buffer's address.
-const NIL_AT: usize = 24;
-
 /// A kernel's indexed patch draw that names nil buffers (an address of 0: a vertex buffer, the
 /// control-point indices and the factors) writes the address of the nil buffer the header names
 /// in their place, so that no execution reads at address 0; a buffer that is not nil keeps its
@@ -359,7 +356,8 @@ fn a_kernels_command_that_names_a_nil_buffer_writes_the_nil_buffers_address() {
     }
     let at = Records::RESET_INDEX_AT as usize;
     records[at..at + 8].copy_from_slice(&ZERO.to_le_bytes());
-    records[NIL_AT..NIL_AT + 8].copy_from_slice(&NIL.to_le_bytes());
+    let at = Records::NIL_AT as usize;
+    records[at..at + 8].copy_from_slice(&NIL.to_le_bytes());
     // The encoder, one draw (start 0, a patch, an instance, base 0), a mark, the frame (nil), the
     // corners, the control-point indices (nil) and the factors (nil).
     let draw: Vec<u8> = [0u32, 1, 1, 0]

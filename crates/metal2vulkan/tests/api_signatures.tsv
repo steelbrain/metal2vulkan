@@ -155,6 +155,7 @@ assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::HEADER_BYTES	pub const H
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::INDEX_UINT16	pub const INDEX_UINT16: u32
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::INDEX_UINT32	pub const INDEX_UINT32: u32
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::MAX_SLOTS	pub const MAX_SLOTS: u32
+assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::NIL_AT	pub const NIL_AT: u32
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::RESET_INDEX_AT	pub const RESET_INDEX_AT: u32
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::SLOT_BYTES	pub const SLOT_BYTES: u32
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::STRIDE_AT	pub const STRIDE_AT: u32
@@ -320,10 +321,11 @@ assoc-const-value	metal2vulkan::pipeline::FunctionHandle::NULL_WORD	0
 assoc-const-value	metal2vulkan::pipeline::FunctionHandle::RESERVED_WORD	1
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::CAPACITY_AT	0
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::FRAGMENT_SLOTS_AT	8
-assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::HEADER_BYTES	24
+assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::HEADER_BYTES	32
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::INDEX_UINT16	0
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::INDEX_UINT32	1
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::MAX_SLOTS	31
+assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::NIL_AT	24
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::RESET_INDEX_AT	16
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::SLOT_BYTES	8
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::STRIDE_AT	12
@@ -6699,7 +6701,7 @@ method	metal2vulkan::pipeline::IndirectDrawLayout::draw	pub fn draw(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::factors	pub fn factors(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::fragment_slot	pub fn fragment_slot(self, slot: u32) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::fragment_slots	pub fn fragment_slots(self) -> u32
-method	metal2vulkan::pipeline::IndirectDrawLayout::header	pub fn header(self, capacity: u32, reset_index_address: u64) -> [u8; Self::HEADER_BYTES as usize]
+method	metal2vulkan::pipeline::IndirectDrawLayout::header	pub fn header(self, capacity: u32, reset_index_address: u64, nil_address: u64) -> [u8; Self::HEADER_BYTES as usize]
 method	metal2vulkan::pipeline::IndirectDrawLayout::index	pub fn index(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::new	pub fn new(vertex_slots: u32, fragment_slots: u32) -> Option<IndirectDrawLayout>
 method	metal2vulkan::pipeline::IndirectDrawLayout::patch_indices	pub fn patch_indices(self) -> u32

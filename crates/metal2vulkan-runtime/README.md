@@ -6415,6 +6415,10 @@ pass's end orders its writes before every later command.
   (after a draw under a `Boolean` or `Counting` mode) the rendering cannot end, so such an execution
   is refused, `Gap::Draw` of `DrawKind::VisibilityResultInterrupt`, counted in
   `Metrics::visibility_interrupts_refused`; one before the mode's first draw runs.
+- A kernel that encodes a command naming a nil buffer (a vertex or fragment buffer, an indexed
+  draw's indices, a patch draw's factors or control-point indices) writes the nil buffer's address
+  in its place, so the execution reads its 64 KiB of zeros rather than address 0. A read 64 KiB or
+  more past that buffer reads past its zeros, and a write through it lands in them.
 - A state made with `supportIndirectCommandBuffers` pays one 8-byte load a vertex on its direct
   draws too: its vertex function reads the execution range.
 - A state made with `supportIndirectCommandBuffers` whose vertex descriptor has a layout of

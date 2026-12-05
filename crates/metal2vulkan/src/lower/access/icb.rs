@@ -11,8 +11,13 @@
 //! 0, a nil command buffer's `gpuResourceID` (a guest's encoder over a command buffer the runtime
 //! refused to make holds it), holds no records: the operation reads its header only where the word
 //! is not 0, and takes a capacity of 0 where it is, so it reads no byte at address 0 and writes
-//! nothing. Every write is a plain `PhysicalStorageBuffer` store at
-//! `address + HEADER_BYTES + index * stride + field`:
+//! nothing. An execution reads the addresses an encoding writes as they are, so an address of 0,
+//! a nil buffer's (a vertex or fragment buffer, an indexed draw's indices, a patch draw's factors
+//! or control-point indices), is written as the nil buffer's address the header names
+//! (`IndirectDrawLayout::NIL_AT`), 64 KiB of zeros: an execution reads zeros there, not address 0.
+//! A read 64 KiB or more past a nil buffer reads past those zeros, and a write through one lands
+//! in them. A draw's patch indices' address of 0 stays 0, Metal's "no patch indices". Every write
+//! is a plain `PhysicalStorageBuffer` store at `address + HEADER_BYTES + index * stride + field`:
 //!
 //! - `set_vertex_buffer` and `set_fragment_buffer` write the buffer's Metal address less 2^31 (the
 //!   word an execution pushes as the slot's `SlotGuestBase`) at the slot's word. The attribute
@@ -395,11 +400,16 @@ fn emit_address(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, a: &Address) 
     }
 }
 
-/// The header's capacity, vertex slots, fragment slots and stride at `records` (a `u64`), and,
-/// for a reset (`reset`), its reset index address, each read only where `records` is not 0: a
-/// word of 0, a nil command buffer's `gpuResourceID`, holds no records, and its header is all
-/// zeros, a capacity of 0, so the operation writes nothing and reads no byte at address 0.
-fn headers(fb: &mut FunctionBuilder<'_>, records: SValue, reset: bool) -> BResult<Vec<SValue>> {
+/// The header's capacity, vertex slots, fragment slots and stride at `records` (a `u64`), and the
+/// header's address at `address` (a `u64`: a reset's reset index address, an address write's nil
+/// buffer address), each read only where `records` is not 0: a word of 0, a nil command buffer's
+/// `gpuResourceID`, holds no records, and its header is all zeros, a capacity of 0, so the
+/// operation writes nothing and reads no byte at address 0.
+fn headers(
+    fb: &mut FunctionBuilder<'_>,
+    records: SValue,
+    address: Option<u32>,
+) -> BResult<Vec<SValue>> {
     let zero = k64(fb, 0)?;
     let present = fb.binary(BinOp::INotEqual, records, zero)?;
     let read: ArmFn<'_, ()> = Box::new(move |fb, _| {
@@ -412,8 +422,8 @@ fn headers(fb: &mut FunctionBuilder<'_>, records: SValue, reset: bool) -> BResul
         ] {
             words.push(header(fb, records, at)?);
         }
-        if reset {
-            let at = k64(fb, u64::from(Records::RESET_INDEX_AT))?;
+        if let Some(at) = address {
+            let at = k64(fb, u64::from(at))?;
             let at = fb.binary(BinOp::IAdd, records, at)?;
             let u64_ = fb.module().ty(SType::Int {
                 width: 64,
@@ -432,7 +442,7 @@ fn headers(fb: &mut FunctionBuilder<'_>, records: SValue, reset: bool) -> BResul
     });
     let none: ArmFn<'_, ()> = Box::new(move |fb, _| {
         let mut words = vec![k32(fb, 0)?; 4];
-        if reset {
+        if address.is_some() {
             words.push(k64(fb, 0)?);
         }
         Ok(ArmEnd::FallThrough(words))
@@ -440,17 +450,36 @@ fn headers(fb: &mut FunctionBuilder<'_>, records: SValue, reset: bool) -> BResul
     Ok(fb.if_(&mut (), present, read, Some(none))?.0)
 }
 
+/// `address` (a `u64`), or `nil` where it is 0: a nil buffer's address of 0 is written as the nil
+/// buffer's, so that no execution reads at address 0.
+fn or_nil(fb: &mut FunctionBuilder<'_>, address: SValue, nil: SValue) -> BResult<SValue> {
+    let zero = k64(fb, 0)?;
+    let null = fb.binary(BinOp::IEqual, address, zero)?;
+    fb.select(null, nil, address)
+}
+
 /// Emit command `c`'s writes, where its index is below the capacity (and its slot below its
 /// stage's count); a command buffer word of 0 reads and writes nothing ([`headers`]).
 pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> BResult<()> {
     let records = cx.operand(fb, c.records)?;
-    let words = headers(fb, records, c.write == Write::Reset)?;
-    let [capacity, vertex_slots, fragment_slots, stride, reset @ ..] = words.as_slice() else {
+    let address = match &c.write {
+        Write::Reset => Some(Records::RESET_INDEX_AT),
+        Write::Plain { .. } => None,
+        Write::Buffer { .. } | Write::Indexed { .. } | Write::Patches { .. } => {
+            Some(Records::NIL_AT)
+        }
+    };
+    let words = headers(fb, records, address)?;
+    let [capacity, vertex_slots, fragment_slots, stride, extra @ ..] = words.as_slice() else {
         return Err(cx.fail("an indirect command buffer's header without its words"));
     };
     let (capacity, vertex_slots, fragment_slots, stride) =
         (*capacity, *vertex_slots, *fragment_slots, *stride);
-    let reset = reset.first().copied();
+    // The reset index address of a reset, the nil buffer's address of an address write.
+    let extra = extra.first().copied();
+    let nil = |cx: &mut EmitCx<'_>| {
+        extra.ok_or_else(|| cx.fail("an address write without its header's nil buffer address"))
+    };
     let index = cx.operand(fb, c.index)?;
     let mut valid = fb.binary(BinOp::ULessThan, index, capacity)?;
     // The command's first byte: the records past the header, `index` strides on.
@@ -488,6 +517,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             let at = wide(fb, at)?;
             let to = fb.binary(BinOp::IAdd, command, at)?;
             let address = emit_address(cx, fb, address)?;
+            let address = or_nil(fb, address, nil(cx)?)?;
             let bias = k64(fb, SLOT_ADDRESS_BIAS)?;
             let word = fb.binary(BinOp::ISub, address, bias)?;
             stores.push((to, word, 8));
@@ -502,6 +532,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
         } => {
             let count = cx.operand(fb, *count)?;
             let address = emit_address(cx, fb, indices)?;
+            let address = or_nil(fb, address, nil(cx)?)?;
             stores.push((token, address, 8));
             let (unit, ty) = match wide_indices {
                 true => (4, Records::INDEX_UINT32),
@@ -550,7 +581,9 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             base_instance,
             factors,
         } => {
+            let nil = nil(cx)?;
             let factors = emit_address(cx, fb, factors)?;
+            let factors = or_nil(fb, factors, nil)?;
             stores.push((token, factors, 8));
             let patch_indices = emit_address(cx, fb, patch_indices)?;
             let at = k64(fb, u64::from(PATCH_INDICES_AT))?;
@@ -558,6 +591,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             stores.push((to, patch_indices, 8));
             if let Some(control_points) = control_points {
                 let control_points = emit_address(cx, fb, control_points)?;
+                let control_points = or_nil(fb, control_points, nil)?;
                 let at = k64(fb, u64::from(CONTROL_POINTS_AT))?;
                 let to = fb.binary(BinOp::IAdd, token, at)?;
                 stores.push((to, control_points, 8));
@@ -571,7 +605,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             }
         }
         Write::Reset => {
-            let Some(reset) = reset else {
+            let Some(reset) = extra else {
                 return Err(cx.fail("a reset without its header's reset index address"));
             };
             stores.push((token, reset, 8));

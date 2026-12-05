@@ -6,8 +6,9 @@
 //! buffer it reaches.
 //!
 //! The buffer's memory starts with a header of [`IndirectDrawLayout::HEADER_BYTES`]: its capacity, the vertex and the
-//! fragment buffer slots each command holds, the stride (a `u32` each), and the index address a
-//! reset command binds (a `u64`). Command `i` starts at `HEADER_BYTES + i * stride`, every field at
+//! fragment buffer slots each command holds, the stride (a `u32` each), the index address a reset
+//! command binds and the nil buffer's address, which an encoding writes for a nil buffer (a `u64`
+//! each). Command `i` starts at `HEADER_BYTES + i * stride`, every field at
 //! the offset its [`IndirectDrawLayout`] names: each slot's word (the `SlotGuestBase` form of the
 //! buffer's address, the address less 2^31), the index buffer token's data
 //! (`VkBindIndexBufferIndirectCommandEXT`: the indices' address, their bytes and their
@@ -42,8 +43,9 @@ pub struct IndirectDrawLayout {
 impl IndirectDrawLayout {
     /// The header's bytes: the capacity at [`Self::CAPACITY_AT`], the vertex slots at
     /// [`Self::VERTEX_SLOTS_AT`], the fragment slots at [`Self::FRAGMENT_SLOTS_AT`], the stride at [`Self::STRIDE_AT`]
-    /// (a `u32` each) and the reset index address at [`Self::RESET_INDEX_AT`] (a `u64`).
-    pub const HEADER_BYTES: u32 = 24;
+    /// (a `u32` each), the reset index address at [`Self::RESET_INDEX_AT`] and the nil buffer's
+    /// address at [`Self::NIL_AT`] (a `u64` each).
+    pub const HEADER_BYTES: u32 = 32;
     /// The header's capacity: the commands the buffer holds.
     pub const CAPACITY_AT: u32 = 0;
     /// The header's vertex buffer slots per command.
@@ -55,6 +57,11 @@ impl IndirectDrawLayout {
     /// The header's reset index address: a valid device address, a multiple of 4, that a reset
     /// command's index buffer token binds with no bytes.
     pub const RESET_INDEX_AT: u32 = 16;
+    /// The header's nil buffer address: the device address of 64 KiB of zeros that an encoding
+    /// writes in place of a nil buffer's address of 0 (a vertex or fragment buffer, an indexed
+    /// draw's indices, a patch draw's factors or control-point indices), so that no execution
+    /// reads at address 0. A read 64 KiB or more past it reads past the zeros.
+    pub const NIL_AT: u32 = 24;
     /// The bytes of a slot's word.
     pub const SLOT_BYTES: u32 = 8;
     /// The most buffer slots of a stage a command holds: Metal's buffer indices below 31.
@@ -145,11 +152,12 @@ impl IndirectDrawLayout {
     }
 
     /// The header of a buffer of `capacity` commands whose reset commands bind
-    /// `reset_index_address`.
+    /// `reset_index_address` and whose encodings write `nil_address` for a nil buffer.
     pub fn header(
         self,
         capacity: u32,
         reset_index_address: u64,
+        nil_address: u64,
     ) -> [u8; Self::HEADER_BYTES as usize] {
         let mut header = [0; Self::HEADER_BYTES as usize];
         let words = [
@@ -163,6 +171,8 @@ impl IndirectDrawLayout {
         }
         let at = Self::RESET_INDEX_AT as usize;
         header[at..at + 8].copy_from_slice(&reset_index_address.to_le_bytes());
+        let at = Self::NIL_AT as usize;
+        header[at..at + 8].copy_from_slice(&nil_address.to_le_bytes());
         header
     }
 
@@ -226,13 +236,14 @@ mod tests {
         assert_eq!((none.stride(), none.index(), none.draw()), (48, 0, 28));
     }
 
-    /// The header holds the capacity, the counts, the stride and the reset index address; a
+    /// The header holds the capacity, the counts, the stride, the reset index address and the nil
+    /// buffer's address; a
     /// reset command holds the slot word in every slot, the index token at that address with no
     /// bytes, and a draw of nothing.
     #[test]
     fn the_header_and_a_reset_command_hold_their_words() {
         let layout = IndirectDrawLayout::new(2, 1).expect("a layout");
-        let header = layout.header(9, 0x1234_5678_9abc_def0);
+        let header = layout.header(9, 0x1234_5678_9abc_def0, 0x0fed_cba9_8765_4320);
         let word = |at: u32| u32::from_le_bytes(header[at as usize..][..4].try_into().unwrap());
         assert_eq!(
             (
@@ -247,6 +258,11 @@ mod tests {
         assert_eq!(
             u64::from_le_bytes(header[at..at + 8].try_into().unwrap()),
             0x1234_5678_9abc_def0
+        );
+        let at = IndirectDrawLayout::NIL_AT as usize;
+        assert_eq!(
+            u64::from_le_bytes(header[at..at + 8].try_into().unwrap()),
+            0x0fed_cba9_8765_4320
         );
         let command = layout.reset_command(0xaaaa_bbbb_cccc_dddd, 0x40);
         assert_eq!(command.len(), 72);

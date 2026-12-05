@@ -1029,7 +1029,11 @@ impl Device {
             Site::PrivateTake,
         )?;
         let records = Arc::new(Block::new(memory, Arc::clone(core)));
-        let header = layout.header(max_command_count, core.ring.zero(core)?);
+        let header = layout.header(
+            max_command_count,
+            core.ring.zero(core)?,
+            core.ring.nil(core)?,
+        );
         let (source, destination, regions) =
             reset_regions(&template, layout, &records, 0..max_command_count);
         let (_, base) = records.memory.range(0);
