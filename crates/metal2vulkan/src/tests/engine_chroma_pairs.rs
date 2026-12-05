@@ -100,81 +100,105 @@ fn chroma_handles_decode_only_a_function_that_reaches_textures_through_handles()
     assert!(ran > 0);
 }
 
-/// A module's instructions, texel fetches (`OpImageFetch`), samples (`OpImageSample*`),
-/// selection merges and loop merges.
-fn sizes(words: &[u32]) -> String {
-    let (mut at, mut instructions) = (5, 0);
-    let (mut fetches, mut samples, mut selections, mut loops) = (0, 0, 0, 0);
-    while at < words.len() {
-        match words[at] & 0xffff {
-            95 => fetches += 1,
-            87..=94 => samples += 1,
-            247 => selections += 1,
-            246 => loops += 1,
-            _ => {}
-        }
-        instructions += 1;
-        at += ((words[at] >> 16) as usize).max(1);
-    }
-    format!(
-        "{} words, {instructions} instructions, {fetches} fetches, {samples} samples, \
-         {selections} selections, {loops} loops",
-        words.len()
-    )
+/// A module's counts: words, instructions, texel fetches (`OpImageFetch`), samples
+/// (`OpImageSample*`), selection merges, loop merges and integer remainders (`OpUMod`, `OpSRem`,
+/// `OpSMod`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Sizes {
+    words: usize,
+    instructions: usize,
+    fetches: usize,
+    samples: usize,
+    selections: usize,
+    loops: usize,
+    remainders: usize,
 }
 
-/// The size of each module a 4:2:2 decode lowers, beside the module lowered without it: a
-/// kernel's read, sample through a runtime sampler and gather of slot 0 (`fpv_swizzled_reads`),
-/// a fragment function's sample through a runtime sampler (`device_level`'s `dl_runtime`), the 40
-/// samples of fragment texture 3 of `grd_half_many_samples`, and `a4_heap_sample`'s samples
-/// through a handle.
+fn sizes(words: &[u32]) -> Sizes {
+    let mut n = Sizes {
+        words: words.len(),
+        ..Sizes::default()
+    };
+    let mut at = 5;
+    while at < words.len() {
+        match words[at] & 0xffff {
+            95 => n.fetches += 1,
+            87..=94 => n.samples += 1,
+            137..=139 => n.remainders += 1,
+            247 => n.selections += 1,
+            246 => n.loops += 1,
+            _ => {}
+        }
+        n.instructions += 1;
+        at += ((words[at] >> 16) as usize).max(1);
+    }
+    n
+}
+
+/// What a 4:2:2 decode adds at each site (`lower::sampler::chroma`, `lower::texture::chroma`),
+/// over the module lowered without it, on every committed profile: a sample through a runtime
+/// sampler 16 fetches (its linear body's 12, two rows of six shared fetches, and its nearest
+/// body's 4) and one selection, the branch on its word; a gather 12 fetches; a read 4; a sample
+/// through a constexpr sampler its own filter's body alone, 12 fetches magnifying linearly and 4
+/// magnifying nearest, with no selection; and at no site an integer remainder, the taps clamping
+/// to the edge whatever the sampler states. A kernel sampling its 4:2:2 slot through eight
+/// constexpr samplers (`msf_lvl2d`, five magnifying linearly) fetches at most 72 texels. The
+/// sizes of every row, and of `grd_half_many_samples`' 40 samples of fragment texture 3, are
+/// printed.
 #[test]
-fn four_two_two_module_sizes() {
-    let (Some(slots), Some(levels), Some(many), Some(heap)) = (
+fn a_four_two_two_decode_fetches_each_footprint_row_once() {
+    let (Some(slots), Some(levels), Some(mips), Some(many)) = (
         fixture("fpv_swizzled_reads"),
         fixture("device_level"),
+        fixture("msf_mip_levels"),
         fixture("grd_half_many_samples"),
-        fixture("a4_heap_sample"),
     ) else {
         return;
     };
-    let fragment = SlotRef {
-        stage: Stage::Fragment,
-        ..SLOT
+    let slot = |stage, index| {
+        let mut inputs = LowerInputs::new();
+        inputs.chroma_pairs.insert(SlotRef {
+            stage,
+            class: SlotClass::Texture,
+            index,
+        });
+        inputs
     };
-    let mut kernel_inputs = LowerInputs::new();
-    kernel_inputs.chroma_pairs.insert(SLOT);
-    let mut fragment_inputs = LowerInputs::new();
-    fragment_inputs.chroma_pairs.insert(fragment);
-    let mut third_inputs = LowerInputs::new();
-    third_inputs.chroma_pairs.insert(SlotRef {
-        index: 3,
-        ..fragment
-    });
-    let mut handle_inputs = LowerInputs::new();
-    handle_inputs.chroma_handles = true;
-    let rows: [(&[u8], &str, &LowerInputs); 6] = [
-        (&slots, "fpv_swz_read", &kernel_inputs),
-        (&slots, "fpv_swz_sample", &kernel_inputs),
-        (&slots, "fpv_swz_gather_x", &kernel_inputs),
-        (&levels, "dl_runtime", &fragment_inputs),
-        (&many, "grd_half_many_samples", &third_inputs),
-        (&heap, "a4_heap_sample", &handle_inputs),
+    let kernel = slot(Stage::Kernel, 0);
+    let fragment = slot(Stage::Fragment, 0);
+    let third = slot(Stage::Fragment, 3);
+    // Each site's added fetches and selections, where one site decodes.
+    let rows: [(&[u8], &str, &LowerInputs, Option<(usize, usize)>); 8] = [
+        (&slots, "fpv_swz_read", &kernel, Some((4, 0))),
+        (&slots, "fpv_swz_sample", &kernel, Some((16, 1))),
+        (&slots, "fpv_swz_gather_x", &kernel, Some((12, 0))),
+        (&levels, "dl_runtime", &fragment, Some((16, 1))),
+        (&levels, "dl_linear_mips", &fragment, Some((12, 0))),
+        (&levels, "dl_nearest_base", &fragment, Some((4, 0))),
+        (&mips, "msf_lvl2d", &kernel, None),
+        (&many, "grd_half_many_samples", &third, None),
     ];
+    let mut ran = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
-        for (bc, entry, inputs) in rows {
-            let (Ok(plain), Ok(decoded)) = (
-                compile_with(bc, entry, &p, &LowerInputs::new()),
-                compile_with(bc, entry, &p, inputs),
-            ) else {
-                println!("{stem}: {entry}: not compiled");
-                continue;
+        for (bc, entry, inputs, site) in rows {
+            let what = format!("{entry} on {stem}");
+            let compiled = |inputs: &LowerInputs| {
+                compile_with(bc, entry, &p, inputs).unwrap_or_else(|e| panic!("{what}: {e}"))
             };
-            println!(
-                "{stem}: {entry}: plain {}; decoded {}",
-                sizes(&plain.module.words),
-                sizes(&decoded.module.words)
-            );
+            let plain = sizes(&compiled(&LowerInputs::new()).module.words);
+            let decoded = sizes(&compiled(inputs).module.words);
+            println!("{what}: plain {plain:?}; decoded {decoded:?}");
+            assert_eq!(plain.remainders, decoded.remainders, "{what}");
+            match (site, entry) {
+                (Some((fetches, selections)), _) => {
+                    assert_eq!(decoded.fetches - plain.fetches, fetches, "{what}");
+                    assert_eq!(decoded.selections - plain.selections, selections, "{what}");
+                }
+                (None, "msf_lvl2d") => assert!(decoded.fetches <= 72, "{what}"),
+                (None, _) => {}
+            }
+            ran += 1;
         }
     }
+    assert!(ran > 0);
 }
