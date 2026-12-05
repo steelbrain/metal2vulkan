@@ -441,7 +441,7 @@ pub(crate) struct Core {
     /// A kernel the runtime lowers reads its constant-space arguments through uniform buffers of
     /// set 0 (`LoweringInputs::uniform_constant_buffers`): the translator's profile binds them so
     /// (`DeviceProfile::binds_constant_buffers`) and set 1 holds them beside set 0's storage
-    /// buffers ([`Capabilities::constant_views`](crate::Capabilities::constant_views)).
+    /// buffers ([`Capabilities::constant_views`](crate::floor::Capabilities::constant_views)).
     pub(crate) constant_views: bool,
     /// The parameter ring.
     pub(crate) ring: Ring,
