@@ -2508,8 +2508,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   region's words are long, which then overlap: that layout is `Gap::TwoPlaneUse` of `TexelPitch`
   (one Vulkan copy region takes no row stride below its width). Metal's own copies and
   `replaceRegion:` of a Shared texture of the format, alone or in a heap, at a width that is no
-  multiple of 4 move other words than the region's (the conformance cases `two-plane-row-blits`,
-  `two-plane-announced-row-blits` and `two-plane-heap-blits`, an Apple M3 Max); that is not
+  multiple of 4 move other words than the region's, texels of the texture outside the region among
+  them (the conformance cases `two-plane-row-blits`, `two-plane-announced-row-blits` and
+  `two-plane-heap-blits`, an Apple M3 Max; docs/API.md, accepted differences); that is not
   emulated, and the runtime's words are the region's as written. Trigger: a guest's walk or kept
   stream that copies such a texture.
 - A dispatch or draw encoded while no texture with a second plane lives on the device

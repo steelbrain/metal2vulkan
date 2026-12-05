@@ -3265,10 +3265,16 @@ named states the rule in full.
   color words take 4, and its copies and `replaceRegion:` of a Shared texture of the format, alone
   or in a heap, at a width that is no multiple of 4 move other words than the region's (the
   conformance cases `two-plane-row-blits`, `two-plane-announced-row-blits` and
-  `two-plane-heap-blits`, each word recorded on an Apple M3 Max under macOS 27.0.1). No documented
-  rule gives those words, so the runtime keeps the region's as written. A layout of Metal's 2-byte
-  texels that the words do not fill is `Gap::TwoPlaneUse` of `TwoPlaneGap::TexelPitch` (the
-  runtime's README).
+  `two-plane-heap-blits`, each word recorded on an Apple M3 Max under macOS 27.0.1). The recorded
+  words show them to be texels inside the texture, which a program reads back, not padding past
+  its width: a copy from a buffer into the 4 by 3 region at (2, 1) of a 7 by 4 texture
+  (`two-plane-row-blits`' blit 7) writes 6 texels outside the region, (6, 0) and (0, 1) among
+  them, and leaves 8 of the region's 12 as they were, as `getBytes:` reads them back; a copy of a
+  whole 5 by 3 texture into a buffer (its blit 0) reads its second row as the first row's last
+  texel, three zero words and the second row's first texel. No documented rule gives a copy any
+  effect outside its region, so the runtime keeps the region's words as written. A layout of
+  Metal's 2-byte texels that the words do not fill is `Gap::TwoPlaneUse` of
+  `TwoPlaneGap::TexelPitch` (the runtime's README).
 
 **Thread memory**
 
