@@ -36,10 +36,15 @@
 //! positions), at `level(x)` and at a kernel's `bias(x)` for `x` of -2, -0.5, 0, 1/64, 1/4, 1/2, 1,
 //! 2 and 5: every sample at -2, -0.5 and 0 is the magnification filter's, and every sample at 1/64
 //! and above the minification filter's. So the choice is made before the clamp into the texture's
-//! levels, which would have magnified at every level. A level between 0 and 1/64 (`q` of 0) on a
-//! texture of one level is not measured. No sample this module's levels serve takes the choice: an
-//! extended-range sample's constexpr sampler has one filter for both (`select`), and a runtime
-//! sampler's word whose filters differ reads nearest (`extended`'s open gap).
+//! levels, which would have magnified at every level. It is made after the sampler's clamp: the
+//! conformance cases `sampler-one-level-filters-level` and `-bias` (the same levels and positions
+//! on a 16 x 4 `r32Float` texture of one level, through runtime samplers of every mip filter whose
+//! filters differ) read so under the clamp `[0, FLT_MAX]`, the minification filter at every level
+//! under a `lodMinClamp` of 1, and the magnification filter at every level under a `lodMaxClamp`
+//! of 0. A level between 0 and 1/64 (`q` of 0) on a texture of one level is not measured. No
+//! sample this module's levels serve takes the choice: an extended-range sample's constexpr
+//! sampler has one filter for both (`select`), and a runtime sampler's word whose filters differ
+//! reads nearest (`extended`'s open gap).
 //!
 //! **A depth comparison** reads its level by the same rule through a runtime, an argument
 //! buffer's, and a constexpr sampler alike (2,048,400 comparisons at 1,707 levels through nearest

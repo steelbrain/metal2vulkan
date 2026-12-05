@@ -1,0 +1,2054 @@
+{
+  "format": 1,
+  "case": "sampler-one-level-filters-level",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "unv_runtime_levels.ll",
+      "entry": "unv_rpos2d",
+      "source_sha256": "62b9e4a266ccd8fbbec7b4e2f13b75a8e4a017db824e52e7ed734611075f1746"
+    },
+    {
+      "fixture": "unv_runtime_levels.air.ll",
+      "entry": "unv_rpos2d",
+      "source_sha256": "a38c4149697919e4e7e274c6f5b36e5b8845a5d53df16b41469223deb5eddceb"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62b9e4a266ccd8fbbec7b4e2f13b75a8e4a017db824e52e7ed734611075f1746"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a38c4149697919e4e7e274c6f5b36e5b8845a5d53df16b41469223deb5eddceb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "entry",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "969d5f49eff3d4783c93f6f8de6a82a6509870df9be7f289f533bfe54ba50b44"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:params",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc33afebcf1ac5776f10b27a6021eaeb5431d287b37d0fc77357dc668ad757ba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:out",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "41bcbb8f4738076e1066d2e74fe4b63ef27422624dfeff64a34268ac630c92c6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:level-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "04caa3941706988319409ae71d5f9dbc7d382a168fb8d035556f575573e9be6b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:not-mipmapped-nearest-min-linear-mag-clamp-default",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0cba842fd03dbba8a1fe7d758718c9a0d444b24bccab3772f6c2482272a0aeb7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:not-mipmapped-nearest-min-linear-mag-clamp-from-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bda950b0a6759bc964d49ff11bc5f15cb010f4e607879bd48071bf8d529e32ba"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:not-mipmapped-nearest-min-linear-mag-clamp-to-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "00b317a60b2515b1a64ae36cc519bc424f3730f6b77951ad0adca52933681d8f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:not-mipmapped-linear-min-nearest-mag-clamp-default",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0c3dfebf98a5f60965bcf6ccbb9909852ac21a22f9806f520bf230ebabd9c5d1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:not-mipmapped-linear-min-nearest-mag-clamp-from-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "020c00d6953730408dba7b919690bdb9ae4c945db2ba833197f8e1bc60919469"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:not-mipmapped-linear-min-nearest-mag-clamp-to-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3c56e14cb0c6364866eb9c7c8d4e7b9be66498cbf855f04af9be7d60c93bda92"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:nearest-nearest-min-linear-mag-clamp-default",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3cf8b2d1af5943bf6af718013cce58c6cb73aea8614b60fcc2fe30e4b17188f1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:nearest-nearest-min-linear-mag-clamp-from-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "71660e3e6a0e877631f7478668e3725214669fede5a630d116c0bb40632ea8a3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:nearest-nearest-min-linear-mag-clamp-to-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3b7c0e442c32e784d8c0d2716b987937c858b142312879c915b28d40e084e47f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:nearest-linear-min-nearest-mag-clamp-default",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a09e08d5a4ed0742d7cf15c752749d3d4ea7058db7348c54c5c870c4abc425dd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:nearest-linear-min-nearest-mag-clamp-from-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5d12cb9369a24f25812506f3ce9c358916c75440fd4a5e0359640fef075c1670"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:nearest-linear-min-nearest-mag-clamp-to-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ad91a6ab81066ef10fb4941990114b148a8757d177e6e9ed298c72fa1051b43b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:linear-nearest-min-linear-mag-clamp-default",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1c9f4fabad3ed57752a6e8d8e8f40d743e923d059a84bf2c6443bb2b46e65e0e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:linear-nearest-min-linear-mag-clamp-from-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "51d64232f7f3f496062b5bf910e6ccb6046cda0fbc84df245bbfdf7569ea5444"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:linear-nearest-min-linear-mag-clamp-to-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "92bed66b93602d59bce0aaed4ad399aabb4df9d1e53719dd56e50ad166697e6a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:linear-linear-min-nearest-mag-clamp-default",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "27b7fed31cb9097731641bacb41f3416dd77d5eac18a2cd71ebe3ee2ff8541e2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:linear-linear-min-nearest-mag-clamp-from-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d0aa1420462b106389386a467c5bb0ea8d982b7940f3f18b64f660b6b56fa63"
+                        }
+                      }
+                    },
+                    {
+                      "name": "sampler:linear-linear-min-nearest-mag-clamp-to-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4199d84d1746862ef1f436daf95d39fb2986efb8ed11383399fdf4377104d3c9"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/params",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-default/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-default/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-default/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-default/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-default/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-default",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxC"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-from-1/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-from-1/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-from-1/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-from-1/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-from-1/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-from-1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxC"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-to-0/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-to-0/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-to-0/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-to-0/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-to-0/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-nearest-min-linear-mag-clamp-to-0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1C"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-default/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-default/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-default/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-default/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-default/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-default",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1C"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-from-1/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-from-1/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-from-1/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-from-1/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-from-1/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-from-1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1C"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-to-0/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-to-0/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-to-0/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-to-0/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-to-0/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "not-mipmapped-linear-min-nearest-mag-clamp-to-0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxC"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-default/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-default/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-default/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-default/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-default/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-default",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxC"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-from-1/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-from-1/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-from-1/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-from-1/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-from-1/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-from-1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxC"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-to-0/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-to-0/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-to-0/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-to-0/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-to-0/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-nearest-min-linear-mag-clamp-to-0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1C"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-default/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-default/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-default/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-default/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-default/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-default",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1C"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-from-1/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-from-1/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-from-1/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-from-1/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-from-1/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-from-1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1C"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-to-0/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-to-0/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-to-0/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-to-0/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-to-0/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "nearest-linear-min-nearest-mag-clamp-to-0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxC"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-default/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-default/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-default/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-default/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-default/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-default",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxC"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-from-1/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-from-1/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-from-1/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-from-1/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-from-1/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-from-1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxC"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-to-0/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-to-0/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-to-0/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-to-0/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-to-0/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-nearest-min-linear-mag-clamp-to-0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1C"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-default/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-default/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-default/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-default/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-default/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-default",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1C"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-from-1/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-from-1/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-from-1/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-from-1/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-from-1/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-from-1",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1CAACgPwAAEEAAAFBAAACIQAAAqEAAAMhAAADoQAAABEEAABRBAAAkQQAANEEAAERBAABUQQAAZEEAAHRBAACKQQAAkkEAAJpBAACiQQAAqkEAALJBAAC6QQAAwkEAAMpBAADSQQAA2kEAAOJBAADqQQAA8kEAAPpBAAAFQgAACUIAAA1CAAARQgAAFUIAABlCAAAdQgAAIUIAACVCAAApQgAALUIAADFCAAA1QgAAOUIAAD1CAABFQgAASUIAAE1CAABRQgAAVUIAAFlCAABdQgAAYUIAAGVCAABpQgAAbUIAAHFCAAB1QgAAeUIAAH1C"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-to-0/sampler",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-to-0/buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-to-0/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-to-0/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-to-0/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "linear-linear-min-nearest-mag-clamp-to-0",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "sampled",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxCAACAPwAAAEAAAEBAAACAQAAAoEAAAMBAAADgQAAAAEEAABBBAAAgQQAAMEEAAEBBAABQQQAAYEEAAHBBAACIQQAAkEEAAJhBAACgQQAAqEEAALBBAAC4QQAAwEEAAMhBAADQQQAA2EEAAOBBAADoQQAA8EEAAPhBAAAEQgAACEIAAAxCAAAQQgAAFEIAABhCAAAcQgAAIEIAACRCAAAoQgAALEIAADBCAAA0QgAAOEIAADxCAABEQgAASEIAAExCAABQQgAAVEIAAFhCAABcQgAAYEIAAGRCAABoQgAAbEIAAHBCAAB0QgAAeEIAAHxC"
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 2160
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 60,
+                            "row_pitch": 240,
+                            "rows": 9,
+                            "image_pitch": 2160,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

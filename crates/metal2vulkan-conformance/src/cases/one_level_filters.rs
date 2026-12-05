@@ -31,6 +31,21 @@
 //! writes the first channel. **`sampler-one-level-filters-bias`**: `mip_level_sampling`'s
 //! `mip_bias_kernel` samples at `bias(p.z)`, a kernel's level `p.z`, and writes the `float4`.
 //!
+//! **What Metal answered** (the Apple M3 Max on macOS 27.0.1, job m3-max-87749), alike in both
+//! cases and under all three mip filters, every lane of a cell one filter (`mag` the magnifying
+//! filter, `min` the minifying one):
+//!
+//! | clamp | -2 | -0.5 | 0 | 1/64 | 1/4 | 1/2 | 1 | 2 | 5 |
+//! |---|---|---|---|---|---|---|---|---|---|
+//! | `[0, FLT_MAX]` | mag | mag | mag | min | min | min | min | min | min |
+//! | `lodMinClamp` 1 | min | min | min | min | min | min | min | min | min |
+//! | `lodMaxClamp` 0 | mag | mag | mag | mag | mag | mag | mag | mag | mag |
+//!
+//! So Metal reads its choice after the sampler's clamp and before the clamp into the texture's
+//! one level, the rule `tests` holds every recorded lane to. The device's own sampler takes
+//! Vulkan's choice, which reads `λ` after the sampler's `[minLod, maxLod]` and before the view's
+//! levels, so the runtime's answer is expected to be Metal's on every device.
+//!
 //! Nothing here can fault a GPU: one compute dispatch of 540 threads a row, one read-only 16 by 4
 //! texture, no loop.
 
