@@ -1506,8 +1506,9 @@ pub enum Gap {
     TwoPlaneUse {
         /// The use not built.
         cause: TwoPlaneGap,
+    },
     /// A texture of a two-plane YCbCr format held as its planes
-    /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture), `YCBCR10_420_2P`) asked
+    /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) asked
     /// for a use the runtime does not build, `cause` naming it. Its planes are two images of their
     /// codes, which only the functions the runtime lowers for the texture read and convert as
     /// Metal's texels.
@@ -2466,6 +2467,8 @@ pub enum TwoPlaneGap {
     /// reads, or, while one lives on the device, runs such a function that may reach a `float`
     /// colour texture through a handle: no lowering for the texture made that function.
     CompiledFunction,
+}
+
 /// What of a two-plane YCbCr texture held as its planes the runtime does not build
 /// ([`Gap::YCbCrPlanes`]).
 #[non_exhaustive]
