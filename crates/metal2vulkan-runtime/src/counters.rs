@@ -3122,7 +3122,7 @@ pub struct Metrics {
     /// Translations made at encode, on the encoding thread, which the draw or dispatch that needs
     /// one waits for: each the make of a module or content the state's creation did not make,
     /// whether the translator lowers it or the cache directory holds its lowering, and whether it
-    /// is made or refused. Five makes count: an observing kernel's partial-threadgroups variant
+    /// is made or refused. Six makes count: an observing kernel's partial-threadgroups variant
     /// on emulated SIMD groups (`KernelVariant::EmulatedPartialThreadgroups`) that a dispatch
     /// lowers because no
     /// [`ComputePipelineState::prepare_dispatch`](crate::ComputePipelineState::prepare_dispatch)
@@ -3131,12 +3131,13 @@ pub struct Metrics {
     /// render state's content for a draw's buffers bound at a multiple of 4 below their
     /// alignment or its 8-bit sRGB textures' UNORM twins; a render state's content for a pass it
     /// does not render into as made (a colour attachment the pass lacks, or a fetched colour in a
-    /// 2D array); and a render content's depth range twin, for a draw under a viewport depth range
-    /// past `[0, 1]` that reads the depth ([`depth_range_twins`](Self::depth_range_twins)). Each is
-    /// made once and
-    /// kept in the device's map of contents, or with its content, so a reuse counts nothing; a
-    /// content the map forgot counts again when it is made again. A consumer whose pre-pass
-    /// prepares every dispatch reads none of the first kind; the other three have no pre-pass.
+    /// 2D array); a compute or render state's content for the 4:2:2 textures a dispatch or draw
+    /// reaches ([`chroma_contents`](Self::chroma_contents)); and a render content's depth range
+    /// twin, for a draw under a viewport depth range past `[0, 1]` that reads the depth
+    /// ([`depth_range_twins`](Self::depth_range_twins)). Each is made once and kept in the
+    /// device's map of contents, or with its content, so a reuse counts nothing; a content the map
+    /// forgot counts again when it is made again. A consumer whose pre-pass prepares every
+    /// dispatch reads none of the first kind; the other five have no pre-pass.
     /// No Metal counterpart: Metal compiles a state whole when it is made.
     pub translations_at_encode: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) the

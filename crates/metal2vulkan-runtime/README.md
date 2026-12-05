@@ -4799,10 +4799,12 @@ cache is answered compile-required on both.
   its 8-bit sRGB textures' UNORM twins; a render state's content for a draw's buffers bound so,
   or for its 8-bit sRGB textures' UNORM twins; and a render state's content for a pass it does
   not render into as made (a colour attachment the pass lacks, or a fetched colour in a 2D
-  array). Each is made once and kept, with its content or in the device's map of contents, so a
-  reuse makes nothing; a content the map forgot is made again. `Metrics::translations_at_encode`
-  counts these makes, made or refused, and `translation_at_encode_max_nanos` holds the longest
-  one. Only the first kind has a pre-pass that moves it off the encoding thread.
+  array); a compute or render state's content for the 4:2:2 textures a dispatch or draw reaches;
+  and a render content's depth range twin. Each is made once and kept, with its content or in the
+  device's map of contents, so a reuse makes nothing; a content the map forgot is made again.
+  `Metrics::translations_at_encode` counts these makes, made or refused,
+  `translation_at_encode_nanos` sums their time and `translation_at_encode_max_nanos` holds the
+  longest one. Only the first kind has a pre-pass that moves it off the encoding thread.
 - On Intel's Windows driver (101.2145) for the UHD 630, the driver's compile of a tiling kernel's
   `VkPipeline`, the state's main one, took medians of 6,680 to 6,853 µs for the harness's
   `create_state` kernel, in three processes of 40 compiles each with no driver cache hit. The
