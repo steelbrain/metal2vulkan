@@ -3298,11 +3298,15 @@ named states the rule in full.
   been resolved and the command buffer has been scheduled for execution", and promises no time
   between the two. Every queue's command buffers go to the device's one `VkQueue`, which takes one
   `vkQueueSubmit2` call at a time, all made by the device's one submit thread, and the runtime
-  schedules each command buffer there once that thread's earlier calls have returned, whichever
-  queue they were for (the runtime's README, Queues, command buffers and events). So a command
-  buffer whose wait an earlier submission's signal meets stays `Committed`, its scheduled handlers
-  not run, for as long as that submission's driver call lasts, where an Apple M3 Max had scheduled
-  it while the signalling command buffer still ran.
+  schedules each command buffer there once that thread is free: its earlier calls have returned,
+  whichever queue they were for, and so have the scheduled handlers it runs (the runtime's README,
+  Queues, command buffers and events). So a command buffer whose wait an earlier submission's
+  signal meets stays `Committed`, its scheduled handlers not run, for as long as that submission's
+  driver call lasts, where an Apple M3 Max had scheduled it while the signalling command buffer
+  still ran. A command buffer that waits for nothing, the signalling one among them, stays
+  `Committed` from its commit until that thread reaches it, where the M3 Max had scheduled the
+  signalling command buffer by the time the waiting one was read, in 5 of 5 runs (the conformance
+  case `event-wait-behind-a-running-signal`).
 - **A command buffer that waits for a shared event's value is `Scheduled` as it is submitted**
   (`metal2vulkan-runtime`'s `CommandBufferStatus::Scheduled`, `Device::new_shared_event`), its
   scheduled handlers run, while the GPU still waits for the value, as for an `MTLEvent`'s value.

@@ -517,7 +517,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | cases whose Metal answer is `carried` | 88 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 20 |
-| tolerances in all | 24 |
+| tolerances in all | 25 |
 | modules declaring a notice (loosening no value) | 51 |
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute` |
 | justifications named | `Degradation`, `AcceptedDifference`, `WithoutCompression` |
@@ -585,7 +585,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `dynamic_libraries` | 3 | 3 | every field | 6 |
 | `empty_command_buffers` | 1 | 1 | every field | 20 |
 | `etc_textures` | 10 | 10 | every field | 39 |
-| `event_orders` | 5 | 5 | 4 tolerance(s): `AcceptedDifference` | 27 |
+| `event_orders` | 5 | 5 | 5 tolerance(s): `AcceptedDifference` | 27 |
 | `extended_range_blends` | 18 | 18 | every field | 128 |
 | `extended_range_gamut` | 39 | 39 | every field | 119 |
 | `extended_range_gradients` | 8 | 8 | every field | 120 |

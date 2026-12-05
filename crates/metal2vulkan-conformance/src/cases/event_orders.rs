@@ -38,7 +38,9 @@
 //! On `metal2vulkan-runtime` the `MTLEvent` row's waiting command buffer may still read `Committed`,
 //! with no handler run, though its wait is met: the runtime schedules a command buffer once
 //! its device's one submit thread is free, and Metal promises no time between a command buffer's
-//! dependencies resolving and its scheduling. The case declares that in its allowances.
+//! dependencies resolving and its scheduling. So may either row's signalling command buffer,
+//! which waits for nothing, where that thread has not reached it by the reading. The case
+//! declares both in its allowances.
 //!
 //! # What this pulls forward
 //!
@@ -330,23 +332,37 @@ impl Case for EventOrder {
 const SCHEDULED_ONCE_THE_SUBMIT_THREAD_IS_FREE: &str =
     "the-runtime-schedules-a-command-buffer-once-its-submit-thread-is-free";
 
-/// The declaration [`WAIT_BEHIND_A_RUNNING_SIGNAL`]'s `MTLEvent` row needs on `metal2vulkan-runtime`:
-/// the waiting command buffer's status while the signaller runs may be `Committed` or
-/// `Scheduled`, and its handlers then none or the scheduled one.
+/// The declaration [`WAIT_BEHIND_A_RUNNING_SIGNAL`] needs on `metal2vulkan-runtime` for when its
+/// submit thread schedules: the `MTLEvent` row's waiting command buffer's status while the
+/// signaller runs may be `Committed` or `Scheduled`, and its handlers then none or the scheduled
+/// one; and in each row, the signalling command buffer's status when the waiting one was read may
+/// be `Committed` or `Scheduled`.
 ///
 /// **What it rests on**, the accepted difference [`SCHEDULED_ONCE_THE_SUBMIT_THREAD_IS_FREE`]
 /// names: Apple's `Scheduled` is "All dependencies have been resolved and the command buffer has
 /// been scheduled for execution", with no time promised between the two, and the runtime
-/// schedules a command buffer on its device's one submit thread, once that thread's earlier
-/// `vkQueueSubmit2` calls have returned, whichever queue they were for. Where the signaller's call
-/// outlasts the reading, the waiting one, its wait already met by that signal, is still
-/// `Committed` with no handler run.
+/// schedules a command buffer on its device's one submit thread once that thread is free: its
+/// earlier `vkQueueSubmit2` calls have returned, whichever queue they were for, and so have the
+/// scheduled handlers it runs. Where the signaller's call outlasts the reading, the waiting one,
+/// its wait already met by that signal, is still `Committed` with no handler run. Where the thread
+/// has not reached the signalling one by the reading, that one, which waits for nothing, is still
+/// `Committed` too, in either row.
 ///
-/// **It loosens those two sites alone.** The shared event's row has its own declaration
-/// ([`shared_wait_scheduled_as_submitted`]).
+/// **It loosens those four sites alone.** The shared event's waiting command buffer has its own
+/// declaration ([`shared_wait_scheduled_as_submitted`]).
 fn scheduled_once_the_submit_thread_is_free() -> Vec<Allowance> {
     let justified = || Justification::accepted(SCHEDULED_ONCE_THE_SUBMIT_THREAD_IS_FREE);
-    vec![
+    let signalling = EVENT_KINDS.map(|(_, kind)| {
+        Allowance::new(
+            format!("case/{AT}/{kind}/signalling/status-when-the-waiting-one-was-read"),
+            Loosening::AnyOf(vec![
+                Value::unit_variant("Committed"),
+                Value::unit_variant("Scheduled"),
+            ]),
+            justified(),
+        )
+    });
+    let mut allowances = vec![
         Allowance::new(
             "case/order/event/waiting/status-while-the-signaller-runs",
             Loosening::AnyOf(vec![
@@ -363,7 +379,9 @@ fn scheduled_once_the_submit_thread_is_free() -> Vec<Allowance> {
             ]),
             justified(),
         ),
-    ]
+    ];
+    allowances.extend(signalling);
+    allowances
 }
 
 /// [`WAIT_BEHIND_A_RUNNING_SIGNAL`] replayed on `metal2vulkan-runtime` while the device's one submit

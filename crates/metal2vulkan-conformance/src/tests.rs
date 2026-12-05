@@ -3249,7 +3249,8 @@ fn a_site_only_metal_reached_after_a_refusal_is_that_refusal_s() {
 /// reading `Scheduled`.** The case names the accepted difference that the runtime schedules a
 /// command buffer once its submit thread is free ([`Justification::AcceptedDifference`]): a
 /// waiting command buffer still `Committed` with no handler run, where Metal had scheduled it, is
-/// no divergence. It names the one that the runtime schedules a shared event's waiter as it is
+/// no divergence, nor is either row's signalling command buffer still `Committed` when the waiting
+/// one was read. It names the one that the runtime schedules a shared event's waiter as it is
 /// submitted: such a waiter `Scheduled` with its handler run, where Metal held it at `Committed`,
 /// is none either. A status other than the two is a row.
 #[test]
@@ -3258,7 +3259,7 @@ fn a_wait_met_by_a_running_signal_may_read_committed() {
         .find(|case| case.name() == crate::cases::event_orders::WAIT_BEHIND_A_RUNNING_SIGNAL)
         .expect("the running-signal case");
     let allowances = case.allowances();
-    let row = |name: &str, status: &str, handlers: Value| {
+    let row = |name: &str, status: &str, handlers: Value, signaller: &str| {
         Node::branch(
             name,
             vec![
@@ -3270,19 +3271,30 @@ fn a_wait_met_by_a_running_signal_may_read_committed() {
                     "waiting/handlers-while-the-signaller-runs",
                     Observed::value(handlers),
                 ),
+                Node::leaf(
+                    "signalling/status-when-the-waiting-one-was-read",
+                    Observed::value(Value::unit_variant(signaller)),
+                ),
             ],
         )
     };
     let scheduled = || Value::Lines(vec!["scheduled".to_owned()]);
     let none = || Value::Nothing(Negative::RanNothing);
-    let transcript = |event: (&str, Value), shared: (&str, Value)| {
+    let transcript = |event: (&str, Value, &str), shared: (&str, Value, &str)| {
         Transcript::new(vec![
-            row("order/event", event.0, event.1),
-            row("order/shared-event", shared.0, shared.1),
+            row("order/event", event.0, event.1, event.2),
+            row("order/shared-event", shared.0, shared.1, shared.2),
         ])
     };
-    let metal = transcript(("Scheduled", scheduled()), ("Committed", none()));
-    let ours = transcript(("Committed", none()), ("Committed", none()));
+    let metal = transcript(
+        ("Scheduled", scheduled(), "Scheduled"),
+        ("Committed", none(), "Scheduled"),
+    );
+    // Both signallers not yet reached by the submit thread when the waiting ones were read.
+    let ours = transcript(
+        ("Committed", none(), "Committed"),
+        ("Committed", none(), "Committed"),
+    );
     // The divergences' paths, sorted: the handlers' site ahead of the status's.
     let paths = |found: &crate::compare::Comparison| -> Vec<String> {
         let mut paths: Vec<String> = found.divergences.iter().map(|at| at.path.clone()).collect();
@@ -3299,12 +3311,18 @@ fn a_wait_met_by_a_running_signal_may_read_committed() {
     assert!(found.bad_allowances.is_empty(), "{found:?}");
 
     // The shared event's waiter scheduled as it was submitted, its handler run.
-    let shared = transcript(("Scheduled", scheduled()), ("Scheduled", scheduled()));
+    let shared = transcript(
+        ("Scheduled", scheduled(), "Scheduled"),
+        ("Scheduled", scheduled(), "Scheduled"),
+    );
     let found = compare(&metal, &shared, &allowances, rt);
     assert!(found.divergences.is_empty(), "{found:?}");
     assert!(found.bad_allowances.is_empty(), "{found:?}");
     // Its status other than the two is a row.
-    let completed = transcript(("Scheduled", scheduled()), ("Completed", scheduled()));
+    let completed = transcript(
+        ("Scheduled", scheduled(), "Scheduled"),
+        ("Completed", scheduled(), "Scheduled"),
+    );
     let found = compare(&metal, &completed, &allowances, rt);
     assert_eq!(
         paths(&found),
@@ -3312,10 +3330,26 @@ fn a_wait_met_by_a_running_signal_may_read_committed() {
         "{found:?}"
     );
 
-    // Nor is a status other than `Committed` or `Scheduled`.
-    let completed = transcript(("Completed", scheduled()), ("Committed", none()));
+    // Nor is a status other than `Committed` or `Scheduled`, the waiting one's or a signaller's.
+    let completed = transcript(
+        ("Completed", scheduled(), "Scheduled"),
+        ("Committed", none(), "Scheduled"),
+    );
     let found = compare(&metal, &completed, &allowances, rt);
     assert_eq!(paths(&found), event_sites[1..], "{found:?}");
+    let ended = transcript(
+        ("Scheduled", scheduled(), "Completed"),
+        ("Committed", none(), "Completed"),
+    );
+    let found = compare(&metal, &ended, &allowances, rt);
+    assert_eq!(
+        paths(&found),
+        [
+            "case/order/event/signalling/status-when-the-waiting-one-was-read",
+            "case/order/shared-event/signalling/status-when-the-waiting-one-was-read"
+        ],
+        "{found:?}"
+    );
 
     // A slug `docs/API.md` does not hold fails the case.
     let unknown = vec![Allowance::new(

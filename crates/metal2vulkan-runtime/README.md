@@ -3347,8 +3347,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - Every queue's command buffers go to the device's one `VkQueue`, which takes one
   `vkQueueSubmit2` call at a time (Vulkan requires a queue's host access to be externally
   synchronized), all of them made by the device's one submit thread. A command buffer is
-  scheduled (its status, its scheduled handlers, `wait_until_scheduled`) by that thread once its
-  earlier calls have returned, whichever queue they were for, so one long driver call delays
+  scheduled (its status, its scheduled handlers, `wait_until_scheduled`) by that thread once it
+  is free: its earlier calls have returned, whichever queue they were for, and so have the
+  scheduled handlers it runs. So one long driver call, or one long scheduled handler, delays
   every queue's scheduling by its length. Metal promises no time between a command buffer's
   dependencies resolving and its scheduling. Measured on an Iris Xe (RPL-P, Mesa's ANV): the
   device's first submission, one command buffer filling a new 256 MiB block 192 times, spent 27 to
