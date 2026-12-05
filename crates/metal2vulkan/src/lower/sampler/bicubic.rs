@@ -278,7 +278,7 @@ pub(super) fn plan(
 /// Scalar and vector types and constants the emission uses.
 pub(super) struct Tys {
     pub(super) f32_: TypeId,
-    i32_: TypeId,
+    pub(super) i32_: TypeId,
     pub(super) u32_: TypeId,
     pub(super) vec4: TypeId,
 }
@@ -323,7 +323,7 @@ fn f32_value(fb: &mut FunctionBuilder<'_>, t: &Tys, x: f32) -> BResult<SValue> {
     value(fb, c)
 }
 
-fn i32_value(fb: &mut FunctionBuilder<'_>, t: &Tys, x: i32) -> BResult<SValue> {
+pub(super) fn i32_value(fb: &mut FunctionBuilder<'_>, t: &Tys, x: i32) -> BResult<SValue> {
     let c = scalar(fb, t.i32_, u64::from(x as u32))?;
     value(fb, c)
 }
@@ -468,7 +468,7 @@ fn placed_offset(
 /// A nearest filter's texel `floor(x)` plus `offset` (an `int` value) of texel-space position
 /// `x` (an `f32`), its floor clamped into `±(2^31 - 128)` before the conversion as [`quantize`]'s
 /// is (a position past it, or a non-finite one, reads an unspecified texel within the level).
-fn floor_index(
+pub(super) fn floor_index(
     fb: &mut FunctionBuilder<'_>,
     t: &Tys,
     x: SValue,
