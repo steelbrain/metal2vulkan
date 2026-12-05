@@ -2501,6 +2501,17 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   shaders read or a pass renders is `Gap::TextureView` of `SecondPlane`, as it would take a view
   of the plane of its own; an attachment of the format whose texture holds no plane that renders
   is `Gap::RenderPass` of `SecondPlane`. Trigger: a guest's walk or kept stream that meets one.
+- A copy between a buffer and an `RGB10A8_2P_XR10` texture moves its 4-byte colour words, laid out
+  as documented Metal lays a region's rows. Metal describes the format at 2 bytes a texel
+  (`Device::pixel_format_info`, and the rows of `Device::texture_level_info`), so a layout of
+  Metal's own takes an offset or a row stride of no whole word, or rows closer together than the
+  region's words are long, which then overlap: that layout is `Gap::TwoPlaneUse` of `TexelPitch`
+  (one Vulkan copy region takes no row stride below its width). Metal's own copies and
+  `replaceRegion:` of a Shared texture of the format, alone or in a heap, at a width that is no
+  multiple of 4 move other words than the region's (the conformance cases `two-plane-row-blits`,
+  `two-plane-announced-row-blits` and `two-plane-heap-blits`, an Apple M3 Max); that is not
+  emulated, and the runtime's words are the region's as written. Trigger: a guest's walk or kept
+  stream that copies such a texture.
 - A dispatch or draw encoded while no texture with a second plane lives on the device
   (`Gauges::two_plane_textures` 0) runs its functions' content lowered without the planes
   (`LoweringInputs::two_plane_handles` off), so a texture of a two-plane YCbCr format held as its

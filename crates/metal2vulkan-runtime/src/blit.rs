@@ -43,11 +43,12 @@ use crate::copy_out;
 use crate::counters::Metric;
 use crate::device::Core;
 use crate::encoder::Resource;
-use crate::error::{ChromaPairsGap, Error, Gap, Refusal, TextureBytesCause};
+use crate::error::{ChromaPairsGap, Error, Gap, Refusal, TextureBytesCause, TwoPlaneGap};
 use crate::fence::Fence;
 use crate::hazard::Access;
 use crate::indirect::{reset_regions, IndirectCommandBuffer};
 use crate::over::Reached;
+use crate::pixel_format_info::pixel_format_info;
 use crate::record::{memory_barrier, Reach};
 use crate::texture::{
     copy_unit, place, BytesPlace, CopyUnit, Placed, Region, Rows, StorageMode, Texture,
@@ -1913,13 +1914,15 @@ impl BufferCopy {
 /// whole number of its texels, rows or images closer than the region's, and a region past the
 /// buffer's end ([`Refusal::BufferCopyLayout`]), but takes a `GBGR422` or `BGRG422` region's rows
 /// closer than the region's (the conformance case `chroma-pair-copies`, an Apple M3 Max), which
-/// is a gap ([`Gap::ChromaPairsUse`] of [`ChromaPairsGap::CloseRows`]). A copy command in the
+/// is a gap ([`Gap::ChromaPairsUse`] of [`ChromaPairsGap::CloseRows`]), and an
+/// `RGB10A8_2P_XR10` layout of Metal's 2-byte texels that its 4-byte color words do not fill
+/// ([`Gap::TwoPlaneUse`] of [`TwoPlaneGap::TexelPitch`]). A copy command in the
 /// floor further takes an offset of whole texel blocks, a multiple of 4 for a depth or stencil
 /// aspect, for each image, and a row stride of whole blocks ([`Gap::BufferCopyAlignment`]).
 ///
 /// Err: [`Gap::TextureBytes`]; [`Refusal::TextureRegion`];
-/// [`Refusal::BufferCopyLayout`]; [`Gap::ChromaPairsUse`]; [`Gap::BufferCopyAlignment`];
-/// [`Refusal::AliasingCopy`].
+/// [`Refusal::BufferCopyLayout`]; [`Gap::ChromaPairsUse`]; [`Gap::TwoPlaneUse`];
+/// [`Gap::BufferCopyAlignment`]; [`Refusal::AliasingCopy`].
 pub(crate) fn buffer_copy(
     texture: &Side<'_>,
     at: TexturePlace,
@@ -1976,37 +1979,70 @@ pub(crate) fn buffer_copy(
     };
     let [bw, bh] = unit.block;
     let bytes = u64::from(unit.bytes);
-    let row = u64::from(placed.size[0].div_ceil(bw)) * bytes;
+    let across = u64::from(placed.size[0].div_ceil(bw));
+    let row = across * bytes;
     let rows = u64::from(placed.size[1].div_ceil(bh));
     let images = u64::from(placed.size[2]);
     let single = unit.block == [1, 1];
-    if single && (offset % bytes != 0 || (rows > 1 && bytes_per_row % bytes != 0)) {
+    // The bytes a texel takes in Metal's layouts of a level: the unit's, but for
+    // `RGB10A8_2P_XR10`, whose 4-byte color words Metal describes at 2 bytes a texel, so that a
+    // layout of Metal's 2-byte texels the words do not fill is that gap rather than Metal's
+    // refusal (`TwoPlaneGap::TexelPitch`).
+    let pitch = match formats::second_plane(pixel_format) {
+        Some(_) => pixel_format_info(u64::from(pixel_format.as_raw())).words[0].clamp(1, bytes),
+        None => bytes,
+    };
+    let texel_pitch = || {
+        Error::Unsupported(Gap::TwoPlaneUse {
+            cause: TwoPlaneGap::TexelPitch,
+        })
+    };
+    let whole = |unit: u64| offset % unit == 0 && (rows == 1 || bytes_per_row % unit == 0);
+    if single && !whole(pitch) {
         return Err(refused());
     }
+    if single && !whole(bytes) {
+        return Err(texel_pitch());
+    }
     let pairs = matches!(pixel_format, PixelFormat::GBGR422 | PixelFormat::BGRG422);
-    let image_span = match rows {
-        1 => Some(row),
-        _ if bytes_per_row < row && pairs => {
-            return Err(Error::Unsupported(Gap::ChromaPairsUse {
-                cause: ChromaPairsGap::CloseRows,
-            }));
-        }
-        _ if bytes_per_row < row => return Err(refused()),
-        _ => (rows - 1)
-            .checked_mul(bytes_per_row)
-            .and_then(|span| span.checked_add(row)),
+    // The bytes the region's rows and images reach from `offset` where a row is `row` bytes long.
+    let span_of = |row: u64| -> Result<Option<u64>, Error> {
+        let image_span = match rows {
+            1 => Some(row),
+            _ if bytes_per_row < row => return Err(refused()),
+            _ => (rows - 1)
+                .checked_mul(bytes_per_row)
+                .and_then(|span| span.checked_add(row)),
+        };
+        Ok(match (images, image_span) {
+            (_, None) => None,
+            (1, span) => span,
+            (_, Some(image_span)) if bytes_per_image < image_span => return Err(refused()),
+            (_, Some(image_span)) => (images - 1)
+                .checked_mul(bytes_per_image)
+                .and_then(|span| span.checked_add(image_span)),
+        })
     };
-    let span = match (images, image_span) {
-        (_, None) => None,
-        (1, span) => span,
-        (_, Some(image_span)) if bytes_per_image < image_span => return Err(refused()),
-        (_, Some(image_span)) => (images - 1)
-            .checked_mul(bytes_per_image)
-            .and_then(|span| span.checked_add(image_span)),
+    let fits = |span: Option<u64>| {
+        span.filter(|span| span.checked_add(offset).is_some_and(|end| end <= len))
     };
-    let Some(span) = span.filter(|span| span.checked_add(offset).is_some_and(|end| end <= len))
-    else {
-        return Err(refused());
+    if rows > 1 && bytes_per_row < row && pairs {
+        return Err(Error::Unsupported(Gap::ChromaPairsUse {
+            cause: ChromaPairsGap::CloseRows,
+        }));
+    }
+    let span = match span_of(row) {
+        Ok(span) => fits(span),
+        Err(error) if pitch == bytes => return Err(error),
+        Err(_) => None,
+    };
+    let Some(span) = span else {
+        return Err(
+            match pitch < bytes && fits(span_of(across * pitch)?).is_some() {
+                true => texel_pitch(),
+                false => refused(),
+            },
+        );
     };
     let align = match unit.aspect {
         vk::ImageAspectFlags::COLOR => bytes,

@@ -1502,7 +1502,9 @@ pub enum Gap {
     /// `cause` naming it: only the functions the runtime lowers for such a texture read its second
     /// plane (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`).
     ///
-    /// Basis: ours (the runtime builds the reads the functions it lowers make).
+    /// Basis: ours (the runtime builds the reads the functions it lowers make, and a copy at a
+    /// layout of 2-byte texels that the color words do not fill, `TwoPlaneGap::TexelPitch`, is
+    /// not built).
     TwoPlaneUse {
         /// The use not built.
         cause: TwoPlaneGap,
@@ -2481,6 +2483,15 @@ pub enum TwoPlaneGap {
     /// from itself: a function's read takes its alpha lane from the alpha plane, which the
     /// swizzle would move.
     Swizzle,
+    /// A copy between a buffer and an `RGB10A8_2P_XR10` texture at a layout of 2-byte texels that
+    /// its 4-byte color words do not fill: an offset or a row stride of no whole word, or rows
+    /// closer together than the region's words are long. Metal describes the format at 2 bytes a
+    /// texel ([`Device::pixel_format_info`](crate::Device::pixel_format_info)'s first word, and the
+    /// rows of [`Device::texture_level_info`](crate::Device::texture_level_info)), so its layouts
+    /// of a level hold such rows, which then overlap; one Vulkan copy region takes no row stride
+    /// below its width (`VUID-VkBufferImageCopy-bufferRowLength-09101`) and an offset of whole
+    /// texels.
+    TexelPitch,
 }
 
 /// What of a two-plane YCbCr texture held as its planes the runtime does not build

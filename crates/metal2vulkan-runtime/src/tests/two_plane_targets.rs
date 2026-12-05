@@ -15,7 +15,9 @@
 //! - in a heap of a Private block, a target placed at the range's start and an `RGBA8Unorm` texture
 //!   placed at the target's size and alignment answer
 //!   ([`Device::heap_texture_size_and_align`](crate::Device::heap_texture_size_and_align)) are
-//!   cleared in one pass, and each keeps its own clear: the answer holds the target's alpha plane.
+//!   cleared in one pass, and each keeps its own clear: the answer holds the target's alpha plane;
+//! - a copy between a buffer and a texture of the format at a layout of Metal's 2-byte texels that
+//!   its colour words do not fill is `Gap::TwoPlaneUse` of `TwoPlaneGap::TexelPitch`.
 //!
 //! The targets are made with shader-read usage too, and their alpha planes are read as Metal reads
 //! them, by a kernel's read of each texel (`fpv_swizzled_reads`' `fpv_swz_read`), whose alpha is
@@ -324,6 +326,60 @@ mod on_device {
             let ours = matches!(&made, Err(crate::Error::Refused(r)) if *r == metal);
             assert!(ours, "{name}: a swizzled render target: made {made:?}");
             println!("{name}: a read two-plane texture of another type or swizzle is refused");
+        });
+    }
+
+    /// A copy between a buffer and a texture of the format at a layout of Metal's 2-byte texels
+    /// that its 4-byte colour words do not fill is `TwoPlaneGap::TexelPitch`: rows 2 bytes a texel
+    /// apart (Metal's level layout) and a row stride of no whole word; a stride of no whole 2-byte
+    /// texel is Metal's own refusal, and the words' rows copy.
+    #[test]
+    fn every_device_answers_a_two_plane_copy_at_metal_s_texel_pitch_with_its_gap() {
+        use crate::{Error, Gap, Refusal, TwoPlaneGap};
+        each_device("two-plane texel pitch", |name, _, device| {
+            let (w, h) = (7u32, 3u32);
+            let mut d = TextureDescriptor::new(TextureType::Type2D, TWO, w, h);
+            d.usage = TextureUsage::SHADER_READ;
+            let texture =
+                (device.new_texture_for_views(&d)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let mut buffers = Buffers::new(&device);
+            let source = buffers.of(&device, &vec![0x5a; (4 * w * h) as usize]);
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
+            // A copy of a region `width` texels wide, its rows `bytes_per_row` apart.
+            let mut copy = |width: u32, bytes_per_row: u32| {
+                let layout = BufferLayout {
+                    offset: 0,
+                    bytes_per_row: u64::from(bytes_per_row),
+                    bytes_per_image: 0,
+                };
+                let place = TexturePlace::default();
+                blit.copy_from_buffer(&source, layout, [width, h, 1], &texture, place)
+            };
+            let gap = Gap::TwoPlaneUse {
+                cause: TwoPlaneGap::TexelPitch,
+            };
+            // Metal's level layout of the texture (2 bytes a texel, no whole word), a stride of
+            // no whole word, and rows of whole words closer than a region 4 texels wide.
+            for (width, bytes_per_row) in [(w, 2 * w), (w, 4 * w + 2), (4, 8)] {
+                let copied = copy(width, bytes_per_row);
+                let held = matches!(&copied, Err(Error::Unsupported(g)) if *g == gap);
+                assert!(
+                    held,
+                    "{name}: {width} texels, rows {bytes_per_row} apart: {copied:?}"
+                );
+            }
+            let copied = copy(w, 4 * w + 1);
+            let metal = matches!(
+                &copied,
+                Err(Error::Refused(Refusal::BufferCopyLayout { .. }))
+            );
+            assert!(metal, "{name}: rows {} bytes apart: {copied:?}", 4 * w + 1);
+            copy(w, 4 * w).unwrap_or_else(|e| panic!("{name}: the words' rows: {e}"));
+            blit.end_encoding();
+            run(name, &command_buffer);
+            println!("{name}: a two-plane copy at Metal's 2-byte texel pitch is its gap");
         });
     }
 

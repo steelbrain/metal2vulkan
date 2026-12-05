@@ -3260,6 +3260,15 @@ named states the rule in full.
   others' 1), and another base mapping of a depth view would be a non-identity component mapping,
   whose opaque black border Vulkan defines only with `borderColorSwizzle`, outside the runtime's
   floor.
+- **A copy or `replaceRegion:` of an `RGB10A8_2P_XR10` texture moves the region's color words as
+  documented Metal lays out a region.** Metal describes the format at 2 bytes a texel, where its
+  color words take 4, and its copies and `replaceRegion:` of a Shared texture of the format, alone
+  or in a heap, at a width that is no multiple of 4 move other words than the region's (the
+  conformance cases `two-plane-row-blits`, `two-plane-announced-row-blits` and
+  `two-plane-heap-blits`, each word recorded on an Apple M3 Max under macOS 27.0.1). No documented
+  rule gives those words, so the runtime keeps the region's as written. A layout of Metal's 2-byte
+  texels that the words do not fill is `Gap::TwoPlaneUse` of `TwoPlaneGap::TexelPitch` (the
+  runtime's README).
 
 **Thread memory**
 

@@ -9044,6 +9044,7 @@ variant	metal2vulkan-runtime::TextureViewKind::TextureBuffer	TextureBuffer
 variant	metal2vulkan-runtime::TextureViewKind::TextureType	TextureType
 variant	metal2vulkan-runtime::TwoPlaneGap::CompiledFunction	CompiledFunction
 variant	metal2vulkan-runtime::TwoPlaneGap::Swizzle	Swizzle
+variant	metal2vulkan-runtime::TwoPlaneGap::TexelPitch	TexelPitch
 variant	metal2vulkan-runtime::VariantStart::Ahead	Ahead
 variant	metal2vulkan-runtime::VariantStart::Finish	Finish
 variant	metal2vulkan-runtime::VariantStart::FirstUse	FirstUse
