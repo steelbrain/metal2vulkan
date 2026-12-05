@@ -1231,7 +1231,6 @@ pub(crate) fn sampled(
     let f = f32_ty(fb)?;
     let u = u32_ty(fb)?;
     let fv2 = fb.module().ty(SType::Vector { elem: f, len: 2 })?;
-    let fv4 = fb.module().ty(SType::Vector { elem: f, len: 4 })?;
     let uv2 = fb.module().ty(SType::Vector { elem: u, len: 2 })?;
     let zero = ku(fb, 0)?;
     let size = fb.query(ImageQuery::SizeLod(zero), planes.luma)?;
