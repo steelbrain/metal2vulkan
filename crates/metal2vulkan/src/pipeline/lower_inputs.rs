@@ -654,7 +654,10 @@ pub struct LoweringInputs {
     /// fragment stage, from the two specialized entries' types; behind a vertex function compiled
     /// without it, link answers such a pipeline `Unsupported{UnmatchedVarying, NotImplemented}`.
     /// Empty for any other function.
-    #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, with = "crate::pipeline::serde_pairs")
+    )]
     pub widened_varyings: BTreeMap<VaryingKey, u8>,
     /// The attributes, by Metal attribute index, that the vertex function fetches in fixed
     /// function from layouts its vertex descriptor steps per instance, which every vertex of one
