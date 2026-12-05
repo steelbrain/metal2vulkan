@@ -1766,7 +1766,7 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
             let texel = super::chroma::read(cx, fb, (bound, img), coord, &ops, texel)?;
             // A texture held as its planes: the texel converted from both, where the function
             // converts its texture (`super::planes`).
-            super::planes::read(cx, fb, bound, coord, texel)?
+            super::planes::read(cx, fb, bound, (coord, &ops), texel)?
         }
         false => texel,
     };

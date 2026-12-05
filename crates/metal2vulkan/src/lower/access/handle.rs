@@ -1239,7 +1239,8 @@ pub fn emit(
 /// above the index where the function reads an argument buffer's texture through a sampler, whose
 /// border texels they hold (`AccessPlan::heap_border`), or samples, gathers or reads an argument
 /// buffer's texture as a `float` sampled image, with `lower::texture::extended_unorm`'s
-/// `HANDLE_EXTENDED` where the word names a format held as UNORM codes
+/// `HANDLE_EXTENDED` where the word names a format held as UNORM codes, and
+/// `lower::texture::planes::HANDLE_PLANES` beside it for `RGB10A8_2P_XR10`
 /// (`AccessPlan::heap_extended`), or reaches an argument buffer's texture
 /// buffer held as words and its stage's `SpecKey::TexelBufferWords` holds
 /// (`lower::texture::HANDLE_WORD`). The program writes the ID, so
@@ -1298,22 +1299,16 @@ fn emit_identity_handle(
         false => h,
     };
     // Where the function maps an argument buffer's extended-range texture's codes, whether the
-    // word names such a format (`lower::texture::extended_unorm`).
+    // word names such a format, and `RGB10A8_2P_XR10`'s plane mark beside it
+    // (`lower::texture::extended_unorm::handle_marks`).
     let h = match extended {
         true => {
-            use crate::lower::texture::extended_unorm::{FIRST, HANDLE_EXTENDED, SPAN};
             use crate::metal::resource_word::TextureWord;
             let word = fb.composite_extract(id, &[1])?;
             let shift = k32(fb, TextureWord::PIXEL_FORMAT_SHIFT)?;
             let format = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
-            let first = k32(fb, FIRST)?;
-            let past = fb.binary(BinOp::ISub, format, first)?;
-            let span = k32(fb, SPAN)?;
-            let named = fb.binary(BinOp::ULessThanEqual, past, span)?;
-            let bit = k32(fb, HANDLE_EXTENDED)?;
-            let none = k32(fb, 0)?;
-            let bit = fb.select(named, bit, none)?;
-            let h = fb.binary(BinOp::BitwiseOr, h, bit)?;
+            let marks = crate::lower::texture::extended_unorm::handle_marks(fb, format)?;
+            let h = fb.binary(BinOp::BitwiseOr, h, marks)?;
             // And, under `LoweringInputs::chroma_handles`, a 4:2:2 texture's marks in place of
             // the word's low bits (`lower::texture::chroma`), and under
             // `LoweringInputs::two_plane_handles` a texture held as its planes' marks, range and

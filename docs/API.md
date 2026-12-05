@@ -1061,6 +1061,14 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   `X` can leave `[0, 1]` for a source in Metal's range. A blend whose factors read the destination's colour,
   `BGRA10_XR`'s destination alpha, the blend colour or a second output of the function's own, or a
   reverse subtraction, is refused (`Unsupported{Format}` at the color attachment).
+  An `RGB10A8_2P_XR10` texture's own image is its color plane, `BGR10_XR`'s, and its second plane
+  (`metal::format::second_plane`) an `R8_UNORM` image read with its byte in every lane, the element
+  of set 2's array at the texture's index. A function lowered for it
+  (`LoweringInputs::two_plane_slots` at a slot, `two_plane_handles` through a handle, whose
+  `RGB10A8_2P_XR10` texture carries both the extended-range and the planes marks) reads its red,
+  green and blue as `BGR10_XR`'s and its alpha from the plane: a read and a pixel fetch the plane's
+  texel, a sample the plane's own sample with the site's coordinate and operands, and a gather of
+  alpha the plane's gather. A function lowered without it reads alpha 1 from the color plane.
   An `RGB10A8_2P_XR10` attachment is two Vulkan color attachments. Its color plane, at the
   attachment's own index, is `BGR10_XR`'s image, written and blended as `BGR10_XR`'s but for its two
   top bits, which it stores as zeros, as Metal does. Its alpha plane is an `R8_UNORM` image at a

@@ -1,11 +1,15 @@
 //! Metal's values of an extended-range texture held as the UNORM codes of its bits
 //! (`metal::format::FormatEmulation::ExtendedRangeUnorm`): `BGR10_XR` in
 //! `A2R10G10B10_UNORM_PACK32` and `BGRA10_XR` in `R16G16B16A16_UNORM`, each channel's field read
-//! by the device as its normalized value `u`, the field over its maximum.
+//! by the device as its normalized value `u`, the field over its maximum. `RGB10A8_2P_XR10`'s
+//! color plane is `BGR10_XR`'s image, its red, green and blue decoded as `BGR10_XR`'s; its alpha
+//! is its second plane's byte, which `lower::texture::planes` reads into the alpha lane where the
+//! function reads that plane, so the decode leaves that lane as it is.
 //!
 //! Under the identity domains a function learns its texture's format only at run time, from the
 //! texture's word (`TextureWord`): a slot's from its resource ID, a heap element's from the bits
-//! its handle carries ([`HANDLE_EXTENDED`] and `HANDLE_WORD`). So each `float` or `half` sample,
+//! its handle carries ([`HANDLE_EXTENDED`], with `planes::HANDLE_PLANES` for `RGB10A8_2P_XR10`,
+//! and `HANDLE_WORD`; [`handle_marks`]). So each `float` or `half` sample,
 //! gather and read of a sampled image keeps the device's value, maps each of its lanes to Metal's
 //! value as below, and selects the mapped lane where the word names one of these formats and the
 //! lane holds a channel's code ([`decoded`]). The site adds no block: its arithmetic runs on every
@@ -50,7 +54,7 @@ use crate::lower::emit::EmitCx;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value as SValue};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, GlslOp, Type as SType};
+use crate::spirv::ir::{BinOp, ConstBits, Constant, GlslOp, Type as SType, UnOp};
 
 use crate::metal::resource_word::TextureWord;
 
@@ -65,18 +69,25 @@ const _: () = assert!(
         && HANDLE_EXTENDED & (crate::pipeline::link::IDENTITY_TEXTURES - 1) == 0
 );
 
-/// `MTLPixelFormatBGRA10_XR`, the lowest raw value of the formats held so; `BGR10_XR` is 554.
-/// The value between, `BGRA10_XR_sRGB` (553), is never held so: the runtime makes no texture of
-/// it, so no word names it.
-pub(crate) const FIRST: u32 = 552;
+/// `MTLPixelFormatBGRA10_XR`, the lowest raw value of the one-image formats held so; `BGR10_XR`
+/// is 554. The value between, `BGRA10_XR_sRGB` (553), is never held so: the runtime makes no
+/// texture of it, so no word names it.
+const FIRST: u32 = 552;
 
 /// The raw values from [`FIRST`] a word's format may be past it and be held so.
-pub(crate) const SPAN: u32 = 2;
+const SPAN: u32 = 2;
+
+/// `MTLPixelFormatRGB10A8_2P_XR10`, whose color plane is held so: its own raw value, compared
+/// alone, as its `_sRGB` twin (551) is held raw.
+const PLANES: u32 = 550;
+
+const _: () = assert!(PLANES == crate::metal::PixelFormat::RGB10A82PXR10.as_raw());
 
 /// The estimated words the decode adds at a site: the code space, a filter's decorated difference
 /// or a texel's nudge and floor, the clamp, the value's two products and decorated sum, and the
-/// selection; a heap element's site adds its decode, a slot's binding its decode once.
-pub(crate) const ARM_WORDS: u32 = 48;
+/// selection; a heap element's site adds its decode, with its handle's tests and
+/// `RGB10A8_2P_XR10`'s alpha lanes left (about 36 words), a slot's binding its decode once.
+pub(crate) const ARM_WORDS: u32 = 84;
 
 /// The bound of a lane that is not alpha's: past every value of the code space (`[0, 1024)`, a
 /// filter's included), and finite, so no device's float controls change its clamp.
@@ -275,27 +286,79 @@ fn width(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<u8> {
     })
 }
 
-/// Whether a slot's word `w` names a format from [`FIRST`], and the word bits the decode reads
-/// (bits 0-12 of the word).
-fn slot_test(fb: &mut FunctionBuilder<'_>, w: SValue) -> BResult<(SValue, SValue)> {
+/// What a site's test reads of its texture's word: whether it names a format held as UNORM
+/// codes, the word bits the decode reads (bits 0-12 of the word), and whether the format is
+/// `RGB10A8_2P_XR10`, whose alpha the decode leaves (module docs).
+#[derive(Clone, Copy)]
+struct Tested {
+    named: SValue,
+    bits: SValue,
+    planes: SValue,
+}
+
+/// Whether the format code `format` (a `u32`) is one held as UNORM codes, and whether it is
+/// `RGB10A8_2P_XR10`.
+fn named(fb: &mut FunctionBuilder<'_>, format: SValue) -> BResult<(SValue, SValue)> {
     let u = u32_ty(fb)?;
-    let shift = scalar(fb, u, u64::from(TextureWord::PIXEL_FORMAT_SHIFT))?;
-    let format = fb.binary(BinOp::ShiftRightLogical, w, shift)?;
     let first = scalar(fb, u, u64::from(FIRST))?;
     let past = fb.binary(BinOp::ISub, format, first)?;
     let span = scalar(fb, u, u64::from(SPAN))?;
-    Ok((fb.binary(BinOp::ULessThanEqual, past, span)?, w))
+    let one = fb.binary(BinOp::ULessThanEqual, past, span)?;
+    let planes = scalar(fb, u, u64::from(PLANES))?;
+    let planes = fb.binary(BinOp::IEqual, format, planes)?;
+    Ok((fb.binary(BinOp::LogicalOr, one, planes)?, planes))
 }
 
-/// Whether a heap handle `h` carries [`HANDLE_EXTENDED`], and the word bits it carries.
-fn heap_test(fb: &mut FunctionBuilder<'_>, h: SValue) -> BResult<(SValue, SValue)> {
+/// The marks an identity heap handle of a texture whose word's format code is `format` (a `u32`)
+/// carries for this module (a `u32` to OR into the handle): [`HANDLE_EXTENDED`] for a format held
+/// as UNORM codes, with `planes::HANDLE_PLANES` for `RGB10A8_2P_XR10` (the 550 kind
+/// `lower::texture::planes`' readers tell apart), else 0.
+pub(crate) fn handle_marks(fb: &mut FunctionBuilder<'_>, format: SValue) -> BResult<SValue> {
     let u = u32_ty(fb)?;
+    let (named, planes) = named(fb, format)?;
+    let extended = scalar(fb, u, u64::from(HANDLE_EXTENDED))?;
+    let both = scalar(
+        fb,
+        u,
+        u64::from(HANDLE_EXTENDED | super::planes::HANDLE_PLANES),
+    )?;
+    let none = scalar(fb, u, 0)?;
+    let marks = fb.select(named, extended, none)?;
+    fb.select(planes, both, marks)
+}
+
+/// A slot's word `w`'s test.
+fn slot_test(fb: &mut FunctionBuilder<'_>, w: SValue) -> BResult<Tested> {
+    let u = u32_ty(fb)?;
+    let shift = scalar(fb, u, u64::from(TextureWord::PIXEL_FORMAT_SHIFT))?;
+    let format = fb.binary(BinOp::ShiftRightLogical, w, shift)?;
+    let (named, planes) = named(fb, format)?;
+    Ok(Tested {
+        named,
+        bits: w,
+        planes,
+    })
+}
+
+/// A heap handle `h`'s test: whether it carries [`HANDLE_EXTENDED`], the word bits it carries, and
+/// whether it carries `planes::HANDLE_PLANES` beside it ([`handle_marks`]).
+fn heap_test(fb: &mut FunctionBuilder<'_>, h: SValue) -> BResult<Tested> {
+    let u = u32_ty(fb)?;
+    let zero = scalar(fb, u, 0)?;
     let bit = scalar(fb, u, u64::from(HANDLE_EXTENDED))?;
     let set = fb.binary(BinOp::BitwiseAnd, h, bit)?;
-    let zero = scalar(fb, u, 0)?;
-    let test = fb.binary(BinOp::INotEqual, set, zero)?;
+    let named = fb.binary(BinOp::INotEqual, set, zero)?;
+    let both = HANDLE_EXTENDED | super::planes::HANDLE_PLANES;
+    let both = scalar(fb, u, u64::from(both))?;
+    let marks = fb.binary(BinOp::BitwiseAnd, h, both)?;
+    let planes = fb.binary(BinOp::IEqual, marks, both)?;
     let shift = scalar(fb, u, u64::from(super::HANDLE_WORD_SHIFT))?;
-    Ok((test, fb.binary(BinOp::ShiftRightLogical, h, shift)?))
+    let bits = fb.binary(BinOp::ShiftRightLogical, h, shift)?;
+    Ok(Tested {
+        named,
+        bits,
+        planes,
+    })
 }
 
 /// The value of `x`, the device's `f32` value (a scalar or vector) of a `float` sampled image's
@@ -396,23 +459,25 @@ fn flags(
 }
 
 /// The decode of `n` lanes of kind `lanes` from `source` for a word that names a format of this
-/// module where `test` holds, of word bits `bits` (bits 0-12 of the word valid): the lanes it
-/// maps, and each lane's code space scale, bounds and, for a texel, nudge (module docs). Word
-/// bits 0 where `test` fails map no lane.
+/// module where `tested`'s test holds, of its word bits (bits 0-12 of the word valid): the lanes
+/// it maps, and each lane's code space scale, bounds and, for a texel, nudge (module docs). Word
+/// bits 0 where the test fails map no lane; `RGB10A8_2P_XR10`'s alpha lanes are not mapped.
 fn decode(
     fb: &mut FunctionBuilder<'_>,
-    (test, bits): (SValue, SValue),
+    tested: Tested,
     (lanes, source): (Lanes, Source),
     n: u8,
 ) -> BResult<Decode> {
     let u = u32_ty(fb)?;
     let f = f32_ty(fb)?;
     let zero = scalar(fb, u, 0)?;
-    let bits = fb.select(test, bits, zero)?;
-    // The field's maximum over the code's step, and a texel's nudge: `BGR10_XR` has no alpha.
+    let bits = fb.select(tested.named, tested.bits, zero)?;
+    // The field's maximum over the code's step, and a texel's nudge: 10-bit fields for
+    // `BGR10_XR`, which has no alpha, and `RGB10A8_2P_XR10`'s color plane.
     let alpha_one = scalar(fb, u, u64::from(TextureWord::OUT_OF_BOUNDS_ALPHA_ONE))?;
     let alpha_one = fb.binary(BinOp::BitwiseAnd, bits, alpha_one)?;
-    let ten = fb.binary(BinOp::INotEqual, alpha_one, zero)?;
+    let alpha_one = fb.binary(BinOp::INotEqual, alpha_one, zero)?;
+    let ten = fb.binary(BinOp::LogicalOr, alpha_one, tested.planes)?;
     let m10 = scalar(fb, f, u64::from(1023.0f32.to_bits()))?;
     let m16 = scalar(fb, f, u64::from((65535.0f32 / 64.0).to_bits()))?;
     let m = fb.select(ten, m10, m16)?;
@@ -427,6 +492,11 @@ fn decode(
         }
     };
     let (mapped, alpha) = flags(fb, bits, lanes, n)?;
+    // `RGB10A8_2P_XR10`'s alpha is its second plane's, which the decode leaves as it is.
+    let planes = spread_bool(fb, tested.planes, n)?;
+    let planes_alpha = fb.binary(BinOp::LogicalAnd, alpha, planes)?;
+    let other = fb.unary(UnOp::LogicalNot, planes_alpha)?;
+    let mapped = fb.binary(BinOp::LogicalAnd, mapped, other)?;
     // Alpha's `n` clamped to `[0, 510]`, its code to `[384, 894]`; another lane's to
     // `[-OPEN, OPEN]`, past every value of the code space, so its clamp leaves it as it is.
     let lo = splat_f32(fb, n, 0.0)?;

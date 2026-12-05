@@ -14,7 +14,12 @@
 //! (`planes::chosen`), its derivatives in uniform control flow; a gather, a pixel fetch and a
 //! sample at an explicit level or by gradients take no implicit derivative and compute Metal's
 //! value only in a branch taken where the texture is held as its planes (`planes::branched`). A
-//! bicubic sample of such a texture is refused at selection (`Feature::TwoPlaneBicubic`).
+//! bicubic sample of such a texture is refused at selection (`Feature::TwoPlaneBicubic`). An
+//! `RGB10A8_2P_XR10` texture's alpha is its alpha plane's own sample at the site's coordinate with
+//! its operands, its gather there, or its texel at a pixel fetch's: read beside the device's
+//! sample at the fragment's implicit level (`planes::with_alpha`), else in a branch taken only for
+//! that format (`planes::alpha_branched`). Its red, green and blue are its color plane's, decoded
+//! as `BGR10_XR`'s (`lower::texture::extended_unorm`).
 
 use crate::lower::emit::EmitCx;
 use crate::lower::texture::planes::{self, Axis, Flag, SamplerFlags};
@@ -31,7 +36,9 @@ use super::{CombinedImage, SampleOp, Sampling};
 
 /// The device's sample or gather `native` (a `vec4` of `f32`) of sampling `s` of image `image`
 /// through `parts` at `coord` with operands `ops`: the converted sample or Metal's gather where the
-/// function converts its texture (module docs), else `native`.
+/// function converts its texture (module docs), else `native`; an `RGB10A8_2P_XR10` texel's alpha
+/// its alpha plane's sample, or its alpha plane's gather for a gather of its alpha
+/// (`planes::with_alpha`, `planes::alpha_branched`).
 pub(super) fn sampled(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -56,16 +63,38 @@ pub(super) fn sampled(
         return Ok(native);
     };
     let access = (parts, sample, gather, native);
+    let (coord, ops) = sample;
     // A sample at the fragment's implicit level takes the derivatives of its coordinate, which
-    // need uniform control flow: both values are computed and one chosen.
-    let (_, ops) = sample;
+    // need uniform control flow: both values are computed and one chosen, and an
+    // `RGB10A8_2P_XR10` texture's alpha plane is sampled beside them at the site's coordinate with
+    // its operands.
     if gather.is_none() && ops.lod.is_none() && ops.grad.is_none() {
+        let chroma = planes::chroma_image(cx, fb, bound(s))?;
+        let si = fb.sampled_image(chroma, parts.sampler)?;
+        let plane = fb.sample(si, coord, None, false, &ops)?;
         let v = metal_value(cx, fb, &held, s, access)?;
-        return planes::chosen(fb, &held, v, native);
+        let v = planes::chosen(fb, &held, v, native)?;
+        return planes::with_alpha(fb, &held, plane, v);
     }
-    planes::branched(cx, fb, held, native, move |cx, fb, held| {
+    let alpha = held.clone();
+    let v = planes::branched(cx, fb, held, native, move |cx, fb, held| {
         metal_value(cx, fb, held, s, access)
-    })
+    })?;
+    // A gather of an `RGB10A8_2P_XR10` texture's red, green or blue is its color plane's, which
+    // `lower::texture::extended_unorm` decodes; a gather of its alpha (component 3, which no
+    // swizzle moves: such a texture is unswizzled) is its alpha plane's.
+    if gather.is_some_and(|component| component != 3) {
+        return Ok(v);
+    }
+    let plane = move |cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>| {
+        let chroma = planes::chroma_image(cx, fb, bound(s))?;
+        let si = fb.sampled_image(chroma, parts.sampler)?;
+        match gather {
+            None => fb.sample(si, coord, None, false, &ops),
+            Some(_) => fb.gather(si, coord, 0, &ops),
+        }
+    };
+    planes::alpha_branched(cx, fb, &alpha, v, (plane, gather.is_some()))
 }
 
 /// Metal's value (a `vec4` of `f32`) of sampling `s` of a texture held as its planes `held`,
@@ -188,8 +217,21 @@ pub(super) fn fetched(
     let Some(held) = planes::held(cx, fb, bound)? else {
         return Ok(native);
     };
-    planes::branched(cx, fb, held, native, move |cx, fb, held| {
+    let alpha = held.clone();
+    let v = planes::branched(cx, fb, held, native, move |cx, fb, held| {
         let chroma = planes::chroma_image(cx, fb, bound)?;
         planes::texel(fb, held, (native, chroma), at)
-    })
+    })?;
+    // `RGB10A8_2P_XR10`'s alpha: its plane's texel at the fetched one, of the base level.
+    let plane = move |cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>| {
+        let chroma = planes::chroma_image(cx, fb, bound)?;
+        let zero = fb.u32_const(0)?;
+        let zero = fb.module().const_value(zero)?;
+        let base = ImageOperands {
+            lod: Some(zero),
+            ..ImageOperands::default()
+        };
+        fb.fetch(chroma, at, &base)
+    };
+    planes::alpha_branched(cx, fb, &alpha, v, (plane, false))
 }

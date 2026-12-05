@@ -1,6 +1,11 @@
 //! The two-plane formats held as their planes (`metal::format::plane_formats`: `YCBCR10_420_2P`,
 //! `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`): a function's reads, samples and gathers of such
-//! a texture, its texels read from its two planes as Metal reads them.
+//! a texture, its texels read from its two planes as Metal reads them. And `RGB10A8_2P_XR10`, whose
+//! own image is its color plane and whose second plane (`metal::format::second_plane`, an
+//! `R8Unorm` image read with its byte in every lane) its alpha: at the same sites a texel's alpha
+//! is that plane's read, sample, gather or fetch with the site's own operands ([`with_alpha`],
+//! [`alpha_gathered`]), its red, green and blue the color plane's, which `extended_unorm` decodes
+//! as `BGR10_XR`'s.
 //!
 //! **Held.** The texture is two images over its surface's bytes: its luma plane at the texture's
 //! size, the element of the sampled-image array at its index, and its chroma plane (a Cb and then
@@ -129,6 +134,11 @@ pub(crate) const HANDLE_COLUMNS_WHOLE: u32 = 1 << (HANDLE_WORD_SHIFT + 5);
 /// A shape bit: the texels read the codes themselves (`RGB*_2P`), not converted. The place of
 /// the word's bit 6.
 pub(crate) const HANDLE_CODES: u32 = 1 << (HANDLE_WORD_SHIFT + 6);
+
+/// The marks of an `RGB10A8_2P_XR10` texture's handle: [`HANDLE_PLANES`] with the extended-range
+/// mark, which `extended_unorm::handle_marks` sets where the function maps extended-range codes;
+/// the handle keeps its word's bits 0-12. Its reader tests these two bits alone.
+pub(crate) const ALPHA_MARKS: u32 = HANDLE_PLANES | super::extended_unorm::HANDLE_EXTENDED;
 
 /// The shape bits, which with [`HANDLE_KIND`] tell the formats held as their planes apart.
 pub(crate) const HANDLE_SHAPE: u32 =
@@ -312,13 +322,15 @@ pub(crate) struct Planes {
 /// rules of the format whose test in `formats` holds (each format held as its planes, with the
 /// `bool` that holds where the site's texture is of it), and for a converted format by the full
 /// range where `full` (a `bool`) and matrix `matrix` (a `u32`, `TextureWord::YCBCR_MATRIX`'s
-/// value).
+/// value). Where `alpha` (a `bool`) holds the texture is `RGB10A8_2P_XR10`, whose own image is its
+/// color plane and whose second plane its alpha ([`with_alpha`]).
 #[derive(Clone)]
 pub(crate) struct Held {
     test: SValue,
     full: SValue,
     matrix: SValue,
     formats: Vec<(YCbCrFormat, SValue)>,
+    alpha: SValue,
 }
 
 impl Held {
@@ -467,6 +479,18 @@ pub(crate) fn held(
     let Some(test) = test else {
         return Ok(None);
     };
+    // `RGB10A8_2P_XR10`: its format, or both its marks (`extended_unorm::handle_marks`).
+    let alpha = match format {
+        Some(format) => {
+            let named = ku(fb, PixelFormat::RGB10A82PXR10.as_raw())?;
+            fb.binary(BinOp::IEqual, format, named)?
+        }
+        None => {
+            let both = ku(fb, ALPHA_MARKS)?;
+            let marks = fb.binary(BinOp::BitwiseAnd, bits, both)?;
+            fb.binary(BinOp::IEqual, marks, both)?
+        }
+    };
     let range = ku(fb, range)?;
     let range = fb.binary(BinOp::BitwiseAnd, bits, range)?;
     let full = fb.binary(BinOp::INotEqual, range, zero)?;
@@ -478,6 +502,7 @@ pub(crate) fn held(
         full,
         matrix,
         formats,
+        alpha,
     }))
 }
 
@@ -1474,30 +1499,89 @@ pub(crate) fn chosen(
     fb.select(test, converted, native)
 }
 
-/// A sampled read's texel `native` (the device's fetch, a `vec4` of `f32`) at `at` (a `uvec2`)
-/// of image `img`'s texture, bound at `bound`: Metal's texel where the function converts there
-/// ([`held`]), computed in a branch taken only where the texture is held as its planes
-/// ([`branched`]), else `native`.
+/// `v` (a `vec4` of `f32`) with its alpha the second plane's `plane` (the plane's `vec4`, its
+/// byte's value in every lane) where `held`'s texture is `RGB10A8_2P_XR10`, else `v`: Metal reads
+/// that format's alpha from its alpha plane, a byte over 255, and its red, green and blue from
+/// its color plane, which `extended_unorm` decodes and whose alpha lane it leaves for this. For a
+/// sample at the fragment's implicit level, whose alpha plane's sample is taken in uniform control
+/// flow ([`chosen`]); an access that takes no implicit derivative reads the plane in a branch
+/// ([`alpha_branched`]).
+pub(crate) fn with_alpha(
+    fb: &mut FunctionBuilder<'_>,
+    held: &Held,
+    plane: SValue,
+    v: SValue,
+) -> BResult<SValue> {
+    let alpha = fb.vector_shuffle(v, plane, &[0, 1, 2, 4])?;
+    let test = splat(fb, held.alpha, 4)?;
+    fb.select(test, alpha, v)
+}
+
+/// `v` (a `vec4` of `f32`) where `held`'s texture is not `RGB10A8_2P_XR10`; where it is, in a
+/// branch taken only there, `v` with its alpha its alpha plane's read that `plane` makes (the
+/// plane's `vec4`, its byte's value in every lane), or, for a gather of its alpha (`gather`),
+/// that plane's gather itself ([`with_alpha`]). For an access that takes no implicit derivative,
+/// so a texture of another format runs no read of a second plane.
+pub(crate) fn alpha_branched<'a, 'c>(
+    cx: &mut EmitCx<'c>,
+    fb: &mut FunctionBuilder<'_>,
+    held: &Held,
+    v: SValue,
+    (plane, gather): (
+        impl FnOnce(&mut EmitCx<'c>, &mut FunctionBuilder<'_>) -> BResult<SValue> + 'a,
+        bool,
+    ),
+) -> BResult<SValue> {
+    let alpha: ArmFn<'a, EmitCx<'c>> = Box::new(move |fb, cx| {
+        let p = plane(cx, fb)?;
+        let v = if gather {
+            p
+        } else {
+            fb.vector_shuffle(v, p, &[0, 1, 2, 4])?
+        };
+        Ok(ArmEnd::FallThrough(vec![v]))
+    });
+    let other: ArmFn<'a, EmitCx<'c>> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![v])));
+    let Merged(merged) = fb.if_(cx, held.alpha, alpha, Some(other))?;
+    match merged[..] {
+        [v] => Ok(v),
+        _ => Err(cx.fail("an alpha plane read without its merged value")),
+    }
+}
+
+/// A sampled read's texel `native` (the device's fetch, a `vec4` of `f32`, with operands `ops`)
+/// at `at` (a `uvec2`) of image `img`'s texture, bound at `bound`: Metal's texel where the
+/// function converts there ([`held`]), computed in a branch taken only where the texture is held
+/// as its planes ([`branched`]), else `native`; an `RGB10A8_2P_XR10` texel's alpha its second
+/// plane's fetch with the same operands, in a branch taken only for that format
+/// ([`alpha_branched`]).
 pub(crate) fn read(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     bound: Bound,
-    at: SValue,
+    (at, ops): (SValue, &ImageOperands),
     native: SValue,
 ) -> BResult<SValue> {
     let Some(held) = held(cx, fb, bound)? else {
         return Ok(native);
     };
-    branched(cx, fb, held, native, move |cx, fb, held| {
+    let alpha = held.clone();
+    let v = branched(cx, fb, held, native, move |cx, fb, held| {
         let chroma = chroma_image(cx, fb, bound)?;
         texel(fb, held, (native, chroma), at)
-    })
+    })?;
+    let ops = *ops;
+    let plane = move |cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>| {
+        let chroma = chroma_image(cx, fb, bound)?;
+        fb.fetch(chroma, at, &ops)
+    };
+    alpha_branched(cx, fb, &alpha, v, (plane, false))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        handle_kind, shape_bits, HANDLE_FULL_RANGE, HANDLE_KIND, HANDLE_MATRIX_SHIFT,
+        handle_kind, shape_bits, ALPHA_MARKS, HANDLE_FULL_RANGE, HANDLE_KIND, HANDLE_MATRIX_SHIFT,
         HANDLE_PLANES, HANDLE_PLANES_YCBCR,
     };
     use crate::lower::texture::chroma::{HANDLE_CHROMA, HANDLE_CHROMA_BGRG};
@@ -1574,10 +1658,7 @@ mod tests {
                     .map(|w| HANDLE_EXTENDED | HANDLE_PLANES | w << HANDLE_WORD_SHIFT)
                     .flat_map(around)
                     .collect(),
-                reader: (
-                    HANDLE_EXTENDED | HANDLE_PLANES,
-                    HANDLE_EXTENDED | HANDLE_PLANES,
-                ),
+                reader: (ALPHA_MARKS, ALPHA_MARKS),
             },
         ];
         for (pf, _) in SHAPED {
