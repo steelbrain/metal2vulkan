@@ -1661,10 +1661,12 @@ impl Counters {
         answer
     }
 
-    /// A make at encode that took `nanos` nanoseconds ([`Metrics::translations_at_encode`]).
+    /// A make at encode that took `nanos` nanoseconds ([`Metrics::translations_at_encode`],
+    /// [`Metrics::translation_at_encode_nanos`]).
     pub(crate) fn translation_at_encode(&self, nanos: u64) {
         let a = &self.atomics;
         a.translations_at_encode.fetch_add(1, Relaxed);
+        a.translation_at_encode_nanos.fetch_add(nanos, Relaxed);
         a.translation_at_encode_max_nanos.fetch_max(nanos, Relaxed);
     }
 
