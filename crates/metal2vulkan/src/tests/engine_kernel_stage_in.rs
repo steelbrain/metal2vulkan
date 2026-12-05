@@ -671,3 +671,64 @@ fn half_encodes(words: &[u32]) -> usize {
     }
     encodes
 }
+
+/// A kernel's `[[stage_in]]` fetch of a narrow float into `float` lanes records
+/// `PrecisionNote::DeviceNanEncoding` (`fetch::decode_notes`, as a vertex function's pulled fetch
+/// and a post-tessellation function's do): Metal answers `0x7fc00000` for a field whose exponent
+/// is all ones, payload and sign dropped, where the device's widening of the field as a `half`'s
+/// bits can carry its mantissa into the payload (a Radeon 780M under RADV answered `0x7fe80000`
+/// for a `FloatRG11B10` field). `FloatRG11B10` and `Half4` into the fixture's `float4 f` record it
+/// on every committed profile that compiles the kernel; `FloatRGB9E5`, whose shared exponent
+/// decodes every code to a finite value, and `Float3` do not.
+#[test]
+fn a_narrow_float_stage_in_attribute_read_as_float_notes_the_device_s_nan() {
+    use crate::pipeline::artifact::PrecisionNote;
+    let Some(bc) = fixture() else { return };
+    let mut checked = Vec::new();
+    for (format, noted) in [
+        (AttributeFormat::FloatRG11B10, true),
+        (AttributeFormat::Half4, true),
+        (AttributeFormat::FloatRGB9E5, false),
+        (AttributeFormat::Float3, false),
+    ] {
+        let mut d = fetch_descriptor(
+            (StepFunction::ThreadPositionInGridX, 1),
+            (StepFunction::ThreadPositionInGridY, 1),
+            IndexType::UInt16,
+        );
+        d.attributes
+            .insert(0, StageInputAttributeDescriptor::new(format, 4, 1));
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let a = match compile_bitcode(
+                &bc,
+                EntryRef::Name("stage_in_fetch"),
+                &FunctionConstantValues::defaults(),
+                &p,
+                &inputs(&d),
+                &mut meter(),
+                SPIRV_WORDS,
+            ) {
+                Ok(a) => a,
+                Err(Error::Unsupported(u)) if u.needs != Needs::NotImplemented => continue,
+                Err(e) => panic!("{stem} {format:?}: {e}"),
+            };
+            assert_eq!(
+                a.precision.contains(&PrecisionNote::DeviceNanEncoding),
+                noted,
+                "{stem}: attribute 0 of {format:?}"
+            );
+            checked.push(format);
+        }
+    }
+    for format in [
+        AttributeFormat::FloatRG11B10,
+        AttributeFormat::Half4,
+        AttributeFormat::FloatRGB9E5,
+        AttributeFormat::Float3,
+    ] {
+        assert!(
+            checked.contains(&format),
+            "no committed profile compiled {format:?}"
+        );
+    }
+}

@@ -2063,7 +2063,12 @@ category, and says what makes an operation carry the note and what may differ. E
   format family whose stored NaN is the device's (for a `half` write, a texture of any format that
   holds a NaN; for a `float` write, a 16-bit float or `RG11B10Float` one). So does a fragment
   function's color output where the device's conversion stores its NaN, but one every return of
-  which holds such a constant records nothing.
+  which holds such a constant records nothing. So does a fetch of a 16-bit float or
+  `FloatRG11B10` attribute into `float` lanes: a render pipeline's vertex fetch, fixed-function or
+  pulled, a kernel's `[[stage_in]]` fetch and a post-tessellation function's. Metal answers
+  `0x7fc00000` for a field whose exponent is all ones; the device widens the field as a `half`'s
+  bits, which can carry its mantissa into the payload (`0x7fe80000` on a Radeon 780M under RADV).
+  `FloatRGB9E5` decodes every code to a finite value and records nothing.
 - `metal2vulkan-degrade-restricted-depth-range` (precision). `PrecisionNote::RestrictedDepthRange`:
   The device compares a depth texture's texels, on every device: without
   `VK_EXT_depth_range_unrestricted`, which no runtime enables, Vulkan gives a depth image no
