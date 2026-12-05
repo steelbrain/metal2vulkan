@@ -1476,7 +1476,7 @@ pub enum Gap {
     ///
     /// Basis: ours (Metal's render pipelines refuse the formats as colour attachments, and the
     /// runtime builds reads, samples, gathers and copies of them, but for a copy of rows closer
-    /// than the region's, [`ChromaPairsGap::CloseRows`]).
+    /// than the region's, `ChromaPairsGap::CloseRows`).
     ChromaPairsUse {
         /// The use not built.
         cause: ChromaPairsGap,
