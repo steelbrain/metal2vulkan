@@ -1317,7 +1317,7 @@ impl NewRuntime {
     /// (`rt::Device::new_texture_for_views`), or, for a format the runtime holds as its planes
     /// (`metal2vulkan::metal::format::plane_formats`), the texture Metal makes over a surface's
     /// planes (`rt::Buffer::new_ycbcr_texture`): 64 by 16 over a Shared buffer, each plane's rows
-    /// [`LIVE_PLANE_ROW`] bytes apart, at the texture class's last index, since a texture held as
+    /// `LIVE_PLANE_ROW` bytes apart, at the texture class's last index, since a texture held as
     /// its planes has its chroma plane at its index's element of the second-plane array. A
     /// measurement's arm: the runtime chooses contents by what lives on the device (a 4:2:2
     /// texture's handles content, `rt::Metrics::chroma_contents`; a two-plane texture's,
