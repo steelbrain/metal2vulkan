@@ -7507,11 +7507,12 @@ impl Buffer {
 
     /// `newTextureWithDescriptor:iosurface:plane:` of plane 0 of a two-plane YCbCr surface whose
     /// bytes this buffer holds: a texture of `descriptor`'s format held as its planes
-    /// (`metal::format::plane_formats`: `YCBCR10_420_2P`, `RGB8_420_2P`), at `index` as for
+    /// (`metal::format::plane_formats`: `YCBCR10_420_2P`, `RGB8_420_2P`, `RGB8_444_2P`,
+    /// `YCBCR8_444_2P`), at `index` as for
     /// [`Device::new_texture`]. Its luma plane lies from `planes[0]`'s offset, rows its bytes per
     /// row apart, one code a texel of `descriptor`'s width and height; its chroma plane from
     /// `planes[1]`'s, a Cb and a Cr code a texel, half the width and height rounded up for a 4:2:0
-    /// format; `range` and `matrix` are the surface's (its OSType's range, its
+    /// format and the texture's own for a 4:4:4 one; `range` and `matrix` are the surface's (its OSType's range, its
     /// `IOSurfaceYCbCrMatrix`, none being BT.601), which Metal reads at the make, and which an
     /// `RGB*_2P` texture's texels, its codes, do not read. Each plane is the image
     /// [`Buffer::new_texture`] makes over the buffer of the plane's own format (`R16Unorm` and

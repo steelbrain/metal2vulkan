@@ -1,21 +1,23 @@
 //! The two-plane formats held as their planes (`metal::format::plane_formats`: `YCBCR10_420_2P`,
-//! `RGB8_420_2P`): a function's reads and samples of such a texture, its texels read from its two
-//! planes as Metal reads them.
+//! `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`): a function's reads and samples of such a
+//! texture, its texels read from its two planes as Metal reads them.
 //!
 //! **Held.** The texture is two images over its surface's bytes: its luma plane at the texture's
 //! size, the element of the sampled-image array at its index, and its chroma plane (a Cb and then
-//! a Cr code a texel) at half the size rounded up, the element of the second-plane array at the
-//! same index ([`declare`]): `R16Unorm` and `RG16Unorm` for `YCBCR10_420_2P`, each code the high
-//! 10 bits of its 16-bit word, and `R8Unorm` and `RG8Unorm` for `RGB8_420_2P`, a byte a code. The
+//! a Cr code a texel) at half the size rounded up for a 4:2:0 format and at the texture's size for
+//! a 4:4:4 one, the element of the second-plane array at the same index ([`declare`]): `R16Unorm`
+//! and `RG16Unorm` for `YCBCR10_420_2P`, each code the high 10 bits of its 16-bit word, and
+//! `R8Unorm` and `RG8Unorm` for the 8-bit formats, a byte a code. The
 //! texture's resource ID's word carries the surface's range and matrix
 //! (`TextureWord::YCBCR_FULL_RANGE`, `TextureWord::YCBCR_MATRIX`), which a converted format reads.
 //!
 //! **Metal's texel** (`bind::ycbcr_convert`, measured): luma code `Y` of the texel; chroma the
 //! `9 / 3 / 3 / 1` filter of the four nearest chroma texels, the nearer column and row weighted 3,
 //! each clamped to the plane, `C = (S + 8) >> 4` (on an axis the plane does not halve, the texel's
-//! own pair). `YCBCR10_420_2P` then converts in integers by the range and matrix, each channel `v /
-//! 2048`, alpha 1; `RGB8_420_2P` reads the codes themselves, red `Cr`, green `Y` and blue `Cb`,
-//! each `code / 255`, alpha 1, whatever the range and matrix.
+//! own pair). A `YCBCR*` format then converts in integers by the range and matrix, the codes
+//! counted as 10-bit, each channel `v / 2048`, alpha 1; an `RGB*_2P` format reads the codes
+//! themselves, red `Cr`, green `Y` and blue `Cb`, each `code / 255`, alpha 1, whatever the range
+//! and matrix.
 //!
 //! **A read** ([`read`]) and a pixel fetch compute it exactly: the luma fetch the access makes,
 //! four chroma fetches, the codes of the device's values (a byte's `floor(255 v + 1/2)`, a 16-bit
