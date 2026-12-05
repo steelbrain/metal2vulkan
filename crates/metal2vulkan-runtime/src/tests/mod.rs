@@ -97,6 +97,7 @@ mod mesh_draw;
 mod mesh_state;
 mod min_lod;
 mod mipmaps;
+mod mismatched_varyings;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod multisample_bytes;
 mod narrow;

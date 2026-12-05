@@ -10,18 +10,24 @@
 //! count of a class, with or without the agx flag, and a fragment function reading `user(locn0)`
 //! at some count under an interpolation. `llvm-as` assembles each; a missing tool skips visibly.
 
+use crate::budget::Budget;
+use crate::device::Device;
 use crate::error::{Error, Feature, Unsupported};
-use crate::library::FunctionArtifact;
+use crate::library::{FunctionArtifact, Library};
 use crate::metal::PixelFormat;
-use crate::pipeline::descriptor::ColorAttachmentDescriptor;
+use crate::pipeline::descriptor::{
+    ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
+};
 use crate::pipeline::link::{link, LinkInputs, RenderLinkInputs};
 use crate::pipeline::relocate::relocate;
 use crate::pipeline::sym::{Symbol, VaryingKey};
 use crate::pipeline::testing::{
-    compile, compile_with, fixtures_dir, fragment_inputs, link_and_validate, llvm_assemble,
-    llvm_assemble_text, profile, AssembleError,
+    compile, compile_with, description, fixtures_dir, fragment_inputs, link_and_validate,
+    llvm_assemble, llvm_assemble_text, profile, AssembleError,
 };
 use crate::spirv::testing::check_words_valid;
+use crate::spirv_binary::{parse_bytes, Operand};
+use crate::spv::{Decoration, Op, StorageClass};
 
 /// The function compiles, links and validates under the converter's module flags.
 #[test]
@@ -304,4 +310,141 @@ fn behind_the_agx_flag_a_narrower_input_links_at_its_output() {
             assert_eq!(location(&fs, &words[1], &key), at, "{case}");
         }
     }
+}
+
+/// The component count of the `storage` variable decorated `Location` `at` in `words`: its
+/// pointee's vector length, 1 for a scalar.
+fn located(words: &[u32], storage: StorageClass, at: u32) -> u32 {
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let module = parse_bytes(&bytes).expect("parse");
+    let def = |id: u32| {
+        (module.instructions.iter())
+            .find(|i| i.result_id == Some(id))
+            .unwrap_or_else(|| panic!("no definition of %{id}"))
+    };
+    let at_location: Vec<u32> = (module.instructions.iter())
+        .filter(|i| i.opcode == Op::Decorate)
+        .filter_map(|i| match i.operands.as_slice() {
+            [Operand::IdRef(id), Operand::Word(d), Operand::Word(l)]
+                if *d == Decoration::Location as u32 && *l == at =>
+            {
+                Some(*id)
+            }
+            _ => None,
+        })
+        .collect();
+    let counts: Vec<u32> = (at_location.iter().map(|&id| def(id)))
+        .filter(|v| {
+            v.opcode == Op::Variable && v.operands.first() == Some(&Operand::Word(storage as u32))
+        })
+        .map(|v| {
+            let pointer = def(v.result_type.expect("a variable's type"));
+            let [Operand::Word(_), Operand::IdRef(pointee)] = pointer.operands.as_slice() else {
+                panic!("{pointer:?}: no pointer");
+            };
+            let pointee = def(*pointee);
+            match (pointee.opcode, pointee.operands.as_slice()) {
+                (Op::TypeVector, [Operand::IdRef(_), Operand::Word(n)]) => *n,
+                (Op::TypeFloat | Op::TypeInt, _) => 1,
+                _ => panic!("{pointee:?}: no scalar or vector"),
+            }
+        })
+        .collect();
+    assert_eq!(counts.len(), 1, "{storage:?} variables at Location {at}");
+    counts[0]
+}
+
+/// Behind a vertex function whose module states the agx flag as 1, a render pipeline whose
+/// fragment function reads a varying wider than the vertex function writes it (Metal makes it,
+/// reading values past the output's lanes that it leaves undefined) compiles: the vertex function
+/// declares the output at the count the fragment function reads, its own lanes first and a
+/// constant 0 in each lane past them (`LoweringInputs::widened_varyings`), for `float` under
+/// perspective, no-perspective and flat interpolation and for `uint` and `int` flat. Every stage
+/// passes L3, the output and the input at the varying's `Location` (past `user(locn1)`) have the
+/// input's count, and the pipeline's key is the one `Device::render_pipeline_key` gives. Behind
+/// a module stating 0 it stays Metal's link error.
+#[test]
+fn behind_the_agx_flag_a_render_pipeline_widens_its_vertex_output() {
+    let device = Device::from_queries(description("lavapipe").expect("profile")).expect("device");
+    let budget = Budget::standard();
+    let link_error: Error = Unsupported::not_representable(Feature::UnmatchedVarying).into();
+    let cases = [
+        (Class::Float, PERSPECTIVE),
+        (Class::Float, NO_PERSPECTIVE),
+        (Class::Float, FLAT),
+        (Class::Uint, FLAT),
+        (Class::Int, FLAT),
+    ];
+    let function = |bc: &[u8], name: &str| {
+        let library = Library::from_air(bc).expect("library");
+        StageSource::Function(FunctionDescriptor::new(
+            library.function(name).expect("function"),
+        ))
+    };
+    for (c, interpolation) in cases {
+        for (written, read) in [(1, 2), (1, 4), (2, 3), (2, 4), (3, 4)] {
+            let case = format!("{c:?} {interpolation}: {written} written, {read} read");
+            let (Some(vs), Some(unflagged), Some(fs)) = (
+                assemble(&vertex_text(c, written, Some(1))),
+                assemble(&vertex_text(c, written, Some(0))),
+                assemble(&fragment_text(c, read, interpolation)),
+            ) else {
+                return;
+            };
+            let mut d = RenderPipelineDescriptor::new(function(&vs, "vs"));
+            d.fragment = Some(function(&fs, "fs"));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+            let p = (device.compile_render_pipeline(&d, &budget))
+                .unwrap_or_else(|e| panic!("{case}: {e}"));
+            for m in &p.stages {
+                check_words_valid(&m.spirv, &p.requirements, device.profile())
+                    .unwrap_or_else(|e| panic!("{case} {:?}: L3: {e}", m.stage));
+            }
+            let stage = |s: crate::vk::ShaderStage| {
+                &(p.stages.iter().find(|m| m.stage == s))
+                    .unwrap_or_else(|| panic!("{case}: no {s:?} stage"))
+                    .spirv
+            };
+            let vertex = stage(crate::vk::ShaderStage::VERTEX);
+            let fragment = stage(crate::vk::ShaderStage::FRAGMENT);
+            assert_eq!(located(vertex, StorageClass::Output, 1), read, "{case}");
+            assert_eq!(located(fragment, StorageClass::Input, 1), read, "{case}");
+            assert_eq!(zeros_stored(vertex, read), read - written, "{case}");
+            let keys = (device.render_pipeline_key(&d, &budget))
+                .unwrap_or_else(|e| panic!("{case}: keys: {e}"));
+            assert_eq!(keys.pipeline, p.key, "{case}");
+            d.vertex = function(&unflagged, "vs");
+            let r = device.compile_render_pipeline(&d, &budget);
+            assert_eq!(r.err().as_ref(), Some(&link_error), "{case}, flag 0");
+        }
+    }
+}
+
+/// The constant zeros after the first constituent of `words`' composite of `n` lanes the vertex
+/// function stores: the lanes it declares past those it writes.
+fn zeros_stored(words: &[u32], n: u32) -> u32 {
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let module = parse_bytes(&bytes).expect("parse");
+    let def = |id: u32| (module.instructions.iter()).find(|i| i.result_id == Some(id));
+    let zero = |id: &Operand| match id {
+        Operand::IdRef(id) => def(*id).is_some_and(|c| {
+            matches!(
+                (c.opcode, c.operands.as_slice()),
+                (Op::Constant, [Operand::Word(0)]) | (Op::ConstantNull, [])
+            )
+        }),
+        _ => false,
+    };
+    let lanes = |ty: Option<u32>| {
+        ty.and_then(def)
+            .map(|t| match (t.opcode, t.operands.as_slice()) {
+                (Op::TypeVector, [Operand::IdRef(_), Operand::Word(n)]) => *n,
+                _ => 1,
+            })
+    };
+    (module.instructions.iter())
+        .filter(|i| i.opcode == Op::CompositeConstruct && lanes(i.result_type) == Some(n))
+        .map(|i| i.operands.iter().skip(1).filter(|o| zero(o)).count() as u32)
+        .max()
+        .unwrap_or(0)
 }
