@@ -38,7 +38,7 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::error::{DiagName, InputError, InputErrorKind, Location, VerifyError};
 use crate::graph::{Cfg, DomTree};
-use crate::intrinsics::LlvmIntrinsic;
+use crate::intrinsics::{LlvmIntrinsic, Template};
 
 /// A verified AIR module. Immutable: passes consume it with [`Module::into_parts`] and build a
 /// new one through [`Module::new`].
@@ -919,7 +919,9 @@ impl<'a> Verifier<'a> {
                 };
                 // A memory intrinsic declared with an alignment operand (an older LLVM's form,
                 // its `i32` alignment before the `i1` volatile flag) is called without it: decode
-                // moved its value to the pointers' `align`.
+                // moved its value to the pointers' `align`. So is one whose volatile flag is not
+                // yet a constant (`Callee::Unbound`), which specialization binds as it binds the
+                // current form's.
                 let upgraded: Vec<TypeId>;
                 let legacy = |params: &[TypeId]| match params {
                     [.., align, flag] if params.len() == 5 => {
@@ -933,6 +935,15 @@ impl<'a> Verifier<'a> {
                             LlvmIntrinsic::Memset { .. }
                             | LlvmIntrinsic::Memcpy { .. }
                             | LlvmIntrinsic::Memmove { .. },
+                        ..
+                    }
+                    | Callee::Unbound {
+                        template:
+                            Template::Llvm(
+                                LlvmIntrinsic::Memset { .. }
+                                | LlvmIntrinsic::Memcpy { .. }
+                                | LlvmIntrinsic::Memmove { .. },
+                            ),
                         ..
                     } if !vararg && call.args.len() + 1 == params.len() && legacy(params) => {
                         upgraded = params
