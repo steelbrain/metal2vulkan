@@ -396,7 +396,7 @@ impl Arrays {
     /// Places a texture at `index` ([`Grants::place`]) and writes its elements before another
     /// object can be placed there: the sampled-texture array's with `sampled` and its layout, a
     /// null descriptor where it is `None`, the storage-texture array's with `storage`, the
-    /// second-plane array's with `plane` (shader-read-only), and with
+    /// second-plane array's with `plane` and its layout, and with
     /// `looped` the second element (`index` plus [`TEXTURES`]) with that view, the texture's
     /// sampled view, in the attachment feedback layout: a colour render target shaders do not
     /// read has it there alone. A texture without a storage view, or without a second element
@@ -429,7 +429,7 @@ impl Arrays {
         (sampled, storage, plane): (
             Option<(vk::ImageView, vk::ImageLayout)>,
             Option<vk::ImageView>,
-            Option<vk::ImageView>,
+            Option<(vk::ImageView, vk::ImageLayout)>,
         ),
         looped: Option<vk::ImageView>,
     ) -> Result<Owner, Error> {
@@ -452,7 +452,7 @@ impl Arrays {
         unsafe {
             self.write_texture(device, index, sampled, storage, second);
             if plane.is_some() || displaced {
-                self.write_plane(device, index, plane.unwrap_or_default());
+                self.write_plane(device, index, plane.unwrap_or(NULL_PLANE));
             }
             if displaced {
                 self.write_texels(device, index, [vk::BufferView::null(); 2]);
@@ -495,7 +495,7 @@ impl Arrays {
                 let null = vk::ImageView::null();
                 let second = Some((null, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL));
                 self.write_texture(device, index, None, Some(null), second);
-                self.write_plane(device, index, null);
+                self.write_plane(device, index, NULL_PLANE);
             }
         }
         Ok(owner)
@@ -607,25 +607,31 @@ impl Arrays {
             // before its elements are null.
             unsafe {
                 self.write_texture(device, index, None, Some(null), second);
-                self.write_plane(device, index, null);
+                self.write_plane(device, index, NULL_PLANE);
             }
             counters.fall(Gauge::DescriptorSlots);
         }
     }
 
-    /// Writes texture `index`'s second-plane element with `view`, shader-read-only, a null
-    /// descriptor where it is null; nothing where the set holds no second-plane array.
+    /// Writes texture `index`'s second-plane element with a view and its layout, the plane's image's
+    /// home ([`NULL_PLANE`] for a null descriptor); nothing where the set holds no second-plane
+    /// array.
     ///
     /// # Safety
     ///
     /// As [`Arrays::write_texture`]'s, the grants' lock held for the index's owner.
-    unsafe fn write_plane(&self, device: &ash::Device, index: u32, view: vk::ImageView) {
+    unsafe fn write_plane(
+        &self,
+        device: &ash::Device,
+        index: u32,
+        (view, layout): (vk::ImageView, vk::ImageLayout),
+    ) {
         if !self.planes {
             return;
         }
         let info = [vk::DescriptorImageInfo::default()
             .image_view(view)
-            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+            .image_layout(layout)];
         let write = write(
             self.set,
             SECOND_PLANE_BINDING,
@@ -1236,6 +1242,12 @@ pub(crate) unsafe fn supported(
         })),
     }
 }
+
+/// A null second-plane element: no view, in the layout every device takes for a sampled image.
+const NULL_PLANE: (vk::ImageView, vk::ImageLayout) = (
+    vk::ImageView::null(),
+    vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+);
 
 /// The elements of each binding of set 1's layout, by [`BINDINGS`]: theirs, the sampled-texture
 /// array's [`SAMPLED_ELEMENTS`], the storage-texture array's level elements past its textures,
