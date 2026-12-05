@@ -120,14 +120,18 @@ fn two_plane_handles_convert_only_in_a_function_that_reaches_textures_through_ha
 }
 
 /// For each load of an image of the second-plane array (set 2) in linked module `words`, whether
-/// its block is the true target of an `OpBranchConditional` whose own block makes an image access
-/// first (a sample, gather, fetch or read: the device's own, made before the branch).
+/// its block is the true target of an `OpBranchConditional` that an image access of its function
+/// comes before (a sample, gather, fetch or read: the device's own, made before the branch, in
+/// the branch's own block or one laid out before it, as a structured function lays out a block's
+/// dominators first). `RGB10A8_2P_XR10`'s alpha plane is read in a branch of its own, after the
+/// merge of the planes' branch (`lower::texture::planes::alpha_branched`).
 fn second_plane_loads(words: &[u32]) -> Vec<bool> {
     const DECORATE: u32 = 71;
     const DESCRIPTOR_SET: u32 = 34;
     const ACCESS_CHAIN: u32 = 65;
     const IN_BOUNDS_ACCESS_CHAIN: u32 = 66;
     const LOAD: u32 = 61;
+    const FUNCTION: u32 = 54;
     const LABEL: u32 = 248;
     const BRANCH_CONDITIONAL: u32 = 250;
     // OpImageSample{Implicit,Explicit}Lod, their Dref forms, OpImageFetch, OpImageGather,
@@ -142,7 +146,8 @@ fn second_plane_loads(words: &[u32]) -> Vec<bool> {
     let (mut block, mut accessed) = (0, false);
     for (op, i) in insts(words) {
         match op {
-            LABEL => (block, accessed) = (i[1], false),
+            FUNCTION => accessed = false,
+            LABEL => block = i[1],
             ACCESS_CHAIN | IN_BOUNDS_ACCESS_CHAIN if planes.contains(&i[3]) => {
                 planes.insert(i[2]);
             }
