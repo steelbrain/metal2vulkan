@@ -56,10 +56,13 @@
 //! `two_plane_handles` each heap handle the function loads carries whether its texture is held as
 //! its planes, its format's shape ([`shape_bits`]: bytes, chroma rows and columns whole, codes
 //! read) and the surface's range and matrix ([`marked`]). A property every format held as its
-//! planes shares is known at compile time; one they differ in is read. Each `float` 2D read,
-//! sample and pixel fetch there selects between Metal's texel and the device's own, both computed,
-//! so a sample from the fragment's derivatives stays in uniform control flow; a gather, which takes
-//! no derivative, computes Metal's texels only in a branch where the texture is held as its planes.
+//! planes shares is known at compile time; one they differ in is read. A sample at the fragment's
+//! implicit level there computes Metal's value and the device's own and selects one ([`chosen`]),
+//! so the derivatives it takes stay in uniform control flow. Every other `float` 2D access, which
+//! takes no implicit derivative (a read, a pixel fetch, a gather, a sample at an explicit level or
+//! by gradients, as every sample outside a fragment function is), computes Metal's value only in a
+//! branch taken where the texture is held as its planes ([`branched`]): a texture not held so runs
+//! the device's access alone.
 
 use crate::bind::ycbcr_convert::coefficients;
 use crate::lower::emit::EmitCx;
@@ -72,6 +75,7 @@ use crate::pipeline::sym::{
     HandleClass, ImageAccess, ImageDim, ImageHandleClass, ResourceKind, ResourceSlot, SampledType,
     Stage, StorageFormatClass,
 };
+use crate::spirv::builder::constructs::{ArmEnd, ArmFn, Merged};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{GlobalId, Value as SValue};
@@ -318,11 +322,6 @@ pub(crate) struct Held {
 }
 
 impl Held {
-    /// Whether the site's texture is held as its planes (a `bool`).
-    pub(crate) fn test(&self) -> SValue {
-        self.test
-    }
-
     /// Whether `prop` holds of the site's format, in a branch that runs for the formats `among`
     /// alone: known where those formats agree, else read from their tests.
     fn flag(
@@ -1440,7 +1439,31 @@ pub(crate) fn texel(
     )
 }
 
-/// `converted` (a `vec4`) where `held`'s test holds, else `native`.
+/// Metal's value where `held`'s test holds, which `metal` computes in a branch taken only there,
+/// else `native` (a `vec4`): for an access that takes no implicit derivative (module docs, **Where
+/// a function converts**), so a texture not held as its planes runs the device's access alone.
+pub(crate) fn branched<'a, 'c>(
+    cx: &mut EmitCx<'c>,
+    fb: &mut FunctionBuilder<'_>,
+    held: Held,
+    native: SValue,
+    metal: impl FnOnce(&mut EmitCx<'c>, &mut FunctionBuilder<'_>, &Held) -> BResult<SValue> + 'a,
+) -> BResult<SValue> {
+    let test = held.test;
+    let planes: ArmFn<'a, EmitCx<'c>> = Box::new(move |fb, cx| {
+        let v = metal(cx, fb, &held)?;
+        Ok(ArmEnd::FallThrough(vec![v]))
+    });
+    let device: ArmFn<'a, EmitCx<'c>> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![native])));
+    let Merged(merged) = fb.if_(cx, test, planes, Some(device))?;
+    match merged[..] {
+        [v] => Ok(v),
+        _ => Err(cx.fail("a plane access without its merged value")),
+    }
+}
+
+/// `converted` (a `vec4`) where `held`'s test holds, else `native`: for a sample at the
+/// fragment's implicit level, whose derivatives need both computed in uniform control flow.
 pub(crate) fn chosen(
     fb: &mut FunctionBuilder<'_>,
     held: &Held,
@@ -1453,7 +1476,8 @@ pub(crate) fn chosen(
 
 /// A sampled read's texel `native` (the device's fetch, a `vec4` of `f32`) at `at` (a `uvec2`)
 /// of image `img`'s texture, bound at `bound`: Metal's texel where the function converts there
-/// ([`held`]), else `native`.
+/// ([`held`]), computed in a branch taken only where the texture is held as its planes
+/// ([`branched`]), else `native`.
 pub(crate) fn read(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -1464,9 +1488,10 @@ pub(crate) fn read(
     let Some(held) = held(cx, fb, bound)? else {
         return Ok(native);
     };
-    let chroma = chroma_image(cx, fb, bound)?;
-    let v = texel(fb, &held, (native, chroma), at)?;
-    chosen(fb, &held, v, native)
+    branched(cx, fb, held, native, move |cx, fb, held| {
+        let chroma = chroma_image(cx, fb, bound)?;
+        texel(fb, held, (native, chroma), at)
+    })
 }
 
 #[cfg(test)]

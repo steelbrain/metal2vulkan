@@ -7,17 +7,19 @@
 //! axis's addressed coordinate and converts the two samples (`planes::sampled`):
 //! `PrecisionNote::PlaneSampleConversion`. Its gather without a comparison reads Metal's texel at
 //! each of the footprint's four texels and hands back the gathered component of each
-//! (`planes::gathered`), exactly, in a branch that runs where the texture is held as its planes:
-//! a gather takes no derivative. The sampler's filters, address modes and border colour are its
+//! (`planes::gathered`), exactly. The sampler's filters, address modes and border colour are its
 //! word's (`metal::sampler::SamplerWord`), known for a constexpr sampler and read for any other. A
-//! pixel fetch reads Metal's texel at the texel it fetches (`planes::texel`), exactly. A bicubic
-//! sample of such a texture is refused at selection (`Feature::TwoPlaneBicubic`).
+//! pixel fetch reads Metal's texel at the texel it fetches (`planes::texel`), exactly. A sample at
+//! the fragment's implicit level computes Metal's value beside the device's and selects one
+//! (`planes::chosen`), its derivatives in uniform control flow; a gather, a pixel fetch and a
+//! sample at an explicit level or by gradients take no implicit derivative and compute Metal's
+//! value only in a branch taken where the texture is held as its planes (`planes::branched`). A
+//! bicubic sample of such a texture is refused at selection (`Feature::TwoPlaneBicubic`).
 
 use crate::lower::emit::EmitCx;
 use crate::lower::texture::planes::{self, Axis, Flag, SamplerFlags};
 use crate::metal::sampler::SamplerWord;
 use crate::metal::{SamplerAddressMode, SamplerBorderColor};
-use crate::spirv::builder::constructs::{ArmEnd, ArmFn, Merged};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
@@ -30,8 +32,8 @@ use super::{CombinedImage, SampleOp, Sampling};
 /// The device's sample or gather `native` (a `vec4` of `f32`) of sampling `s` of image `image`
 /// through `parts` at `coord` with operands `ops`: the converted sample or Metal's gather where the
 /// function converts its texture (module docs), else `native`.
-pub(super) fn sampled<'c>(
-    cx: &mut EmitCx<'c>,
+pub(super) fn sampled(
+    cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     s: &Sampling,
     (image, parts): (CombinedImage, Parts),
@@ -50,31 +52,43 @@ pub(super) fn sampled<'c>(
     if !reaches(s, image) {
         return Ok(native);
     }
-    let bound = bound(s);
-    let Some(held) = planes::held(cx, fb, bound)? else {
+    let Some(held) = planes::held(cx, fb, bound(s))? else {
         return Ok(native);
     };
-    let chroma = planes::chroma_image(cx, fb, bound)?;
+    let access = (parts, sample, gather, native);
+    // A sample at the fragment's implicit level takes the derivatives of its coordinate, which
+    // need uniform control flow: both values are computed and one chosen.
+    let (_, ops) = sample;
+    if gather.is_none() && ops.lod.is_none() && ops.grad.is_none() {
+        let v = metal_value(cx, fb, &held, s, access)?;
+        return planes::chosen(fb, &held, v, native);
+    }
+    planes::branched(cx, fb, held, native, move |cx, fb, held| {
+        metal_value(cx, fb, held, s, access)
+    })
+}
+
+/// Metal's value (a `vec4` of `f32`) of sampling `s` of a texture held as its planes `held`,
+/// through `parts` at `sample`'s coordinate with its operands: the gathered component of each
+/// footprint texel where `gather` names one, else the sample, whose device sample of the luma plane
+/// is `native`.
+fn metal_value(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    held: &planes::Held,
+    s: &Sampling,
+    (parts, sample, gather, native): (Parts, (SValue, ImageOperands), Option<u32>, SValue),
+) -> BResult<SValue> {
+    let chroma = planes::chroma_image(cx, fb, bound(s))?;
     let flags = sampler_flags(cx, fb, s)?;
     let images = planes::Planes {
         luma: parts.img,
         chroma,
         sampler: parts.sampler,
     };
-    let Some(component) = gather else {
-        let v = planes::sampled(fb, &held, images, sample, flags, native)?;
-        return planes::chosen(fb, &held, v, native);
-    };
-    let test = held.test();
-    let gathered: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, _| {
-        let v = planes::gathered(fb, &held, images, sample, component, flags)?;
-        Ok(ArmEnd::FallThrough(vec![v]))
-    });
-    let device: ArmFn<'_, EmitCx<'c>> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![native])));
-    let Merged(merged) = fb.if_(cx, test, gathered, Some(device))?;
-    match merged[..] {
-        [v] => Ok(v),
-        _ => Err(cx.fail("a plane gather without its merged texels")),
+    match gather {
+        Some(component) => planes::gathered(fb, held, images, sample, component, flags),
+        None => planes::sampled(fb, held, images, sample, flags, native),
     }
 }
 
@@ -158,7 +172,7 @@ fn sampler_flags(
 
 /// The device's fetch `native` (a `vec4` of `f32`) of pixel fetch `s` of image `image` at `at`
 /// (the texel it fetched): Metal's texel there where the function converts its texture (module
-/// docs), else `native`.
+/// docs), computed in a branch taken only there, else `native`.
 pub(super) fn fetched(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -174,7 +188,8 @@ pub(super) fn fetched(
     let Some(held) = planes::held(cx, fb, bound)? else {
         return Ok(native);
     };
-    let chroma = planes::chroma_image(cx, fb, bound)?;
-    let v = planes::texel(fb, &held, (native, chroma), at)?;
-    planes::chosen(fb, &held, v, native)
+    planes::branched(cx, fb, held, native, move |cx, fb, held| {
+        let chroma = planes::chroma_image(cx, fb, bound)?;
+        planes::texel(fb, held, (native, chroma), at)
+    })
 }
