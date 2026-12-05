@@ -267,14 +267,19 @@ mod on_device {
             for (at, target) in targets.iter().enumerate() {
                 let words = read(target, 4);
                 let plane = plane_bytes(name, &device, target);
-                for i in 0..texels {
+                assert_eq!(
+                    plane.len(),
+                    texels,
+                    "{name}: target {at}: the plane's bytes"
+                );
+                for (i, &byte) in plane.iter().enumerate() {
                     let (color, top) = word(&words, i);
                     assert_eq!(
                         top, 0,
                         "{name}: target {at} texel {i}: the clear's top bits"
                     );
                     assert_eq!(
-                        (color, u32::from(plane[i])),
+                        (color, u32::from(byte)),
                         cleared,
                         "{name}: target {at} texel {i}: the clear"
                     );
@@ -302,7 +307,7 @@ mod on_device {
             encoder.end_encoding();
             run(name, &command_buffer);
             // Colour 1 is `tint.yzwx`, as the function wrote it.
-            let tints: Vec<[f32; 4]> = (read(&source, 16).chunks_exact(16))
+            let tints: Vec<[f32; 4]> = (read(&source, 16).as_chunks::<16>().0.iter())
                 .map(|t| {
                     let f = |c: usize| f32::from_le_bytes(t[4 * c..4 * c + 4].try_into().unwrap());
                     [f(3), f(0), f(1), f(2)]
@@ -342,7 +347,7 @@ mod on_device {
             d.storage_mode = StorageMode::Private;
             let fit =
                 (device.heap_texture_size_and_align(&d)).unwrap_or_else(|e| panic!("{name}: {e}"));
-            let mut n = d.clone();
+            let mut n = d;
             n.pixel_format = PixelFormat::RGBA8Unorm;
             let next =
                 (device.heap_texture_size_and_align(&n)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -399,7 +404,11 @@ mod on_device {
             let bytes =
                 unsafe { std::slice::from_raw_parts(contents.as_ptr(), row * SIDE as usize) };
             assert!(
-                bytes.chunks_exact(4).all(|t| t == [255, 0, 255, 255]),
+                bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|t| *t == [255, 0, 255, 255]),
                 "{name}: the neighbour's clear"
             );
             drop((target, neighbour, command_buffer, queue));
