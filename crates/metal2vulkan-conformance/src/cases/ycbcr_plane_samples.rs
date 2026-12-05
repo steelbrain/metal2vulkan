@@ -8,7 +8,7 @@
 //! planes' samples at a `sample()` (`PrecisionNote::PlaneSampleConversion`). This family is
 //! Metal's answer to both, recorded on the oracle, which the note's bound is taken from.
 //!
-//! Each surface is 12 by 6 texels of noise codes, each plane's rows [`ROW`] bytes apart. The
+//! Each surface is 12 by 6 texels of noise codes, each plane's rows 64 bytes apart. The
 //! runtime takes a buffer standing for the surface and the range and matrix a consumer states
 //! beside it (`PlaneTexture::conversion`: full range, BT.601, which a `420f` or `444f` surface
 //! with no matrix attachment carries); the Metal side lays a real IOSurface out as the buffer is

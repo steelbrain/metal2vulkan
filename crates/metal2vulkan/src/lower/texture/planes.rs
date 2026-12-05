@@ -571,10 +571,11 @@ fn as_ten(fb: &mut FunctionBuilder<'_>, eight: Flag, c: SValue) -> BResult<SValu
 }
 
 /// Metal's converted texel (a `vec4` of `f32`) of luma code `y` and chroma codes `cb` and `cr`
-/// (`u32`s, bytes where `eight`, else 10-bit): the codes counted as 10-bit, `(c << u)` with `u = 10
-/// - b`; the luma term of the range, `9576 ((Y << u) - 64)` or `256 floor((32768 Y + floor(m / 2))
-/// / m)` with `m = 2^b - 1`; the sums `T = L + kb Cb' + kr Cr'` in integers, `Cb' = (Cb << u) -
-/// 512`; each channel `clamp((T + 2048) >> 12, 0, 2048) / 2048`, alpha 1 (`bind::ycbcr_convert`).
+/// (`u32`s, bytes where `eight`, else 10-bit): the codes counted as 10-bit, `(c << u)` with
+/// `u = 10 - b`; the luma term of the range, `9576 ((Y << u) - 64)` or
+/// `256 floor((32768 Y + floor(m / 2)) / m)` with `m = 2^b - 1`; the sums
+/// `T = L + kb Cb' + kr Cr'` in integers, `Cb' = (Cb << u) - 512`; each channel
+/// `clamp((T + 2048) >> 12, 0, 2048) / 2048`, alpha 1 (`bind::ycbcr_convert`).
 fn converted_codes(
     fb: &mut FunctionBuilder<'_>,
     held: &Held,
