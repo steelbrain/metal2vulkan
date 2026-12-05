@@ -582,6 +582,9 @@ surface! {
         fn ycbcr_renders;
         fn ycbcr_pass_refused;
         fn extended_unorm_clear;
+        fn second_plane;
+        fn second_plane_clear;
+        fn second_plane_attachments;
         fn x_channel;
         fn bound_texel_format;
         fn integer_channels_word;
