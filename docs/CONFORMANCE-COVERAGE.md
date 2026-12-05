@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1380 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 9057 |
+| ledger rows (a case whose gap is recorded) | 9062 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -10000,6 +10000,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
 | `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
 | `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
 | `visibility-boolean-accumulate` | Not built: Accumulate's documented sum. Metal on the M3 Max adds a Counting result into the word's low 32 bits and ORs a Boolean one; the runtime writes each re… |
 | `visibility-boolean-accumulate` | Not built: Accumulate's documented sum. Metal on the M3 Max adds a Counting result into the word's low 32 bits and ORs a Boolean one; the runtime writes each re… |
 | `visibility-boolean-revisit-after-covering` | Metal's own refusal (Refusal::VisibilityResultOffsetTaken): Apple's page for setVisibilityResultMode(_:offset:) says "You can set a specific offset value only o… |
