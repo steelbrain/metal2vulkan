@@ -7507,13 +7507,15 @@ impl Buffer {
 
     /// `newTextureWithDescriptor:iosurface:plane:` of plane 0 of a two-plane YCbCr surface whose
     /// bytes this buffer holds: a texture of `descriptor`'s format held as its planes
-    /// (`metal::format::plane_formats`, `YCBCR10_420_2P`), at `index` as for
+    /// (`metal::format::plane_formats`: `YCBCR10_420_2P`, `RGB8_420_2P`), at `index` as for
     /// [`Device::new_texture`]. Its luma plane lies from `planes[0]`'s offset, rows its bytes per
     /// row apart, one code a texel of `descriptor`'s width and height; its chroma plane from
-    /// `planes[1]`'s, a Cb and a Cr code a texel, half the width and height rounded up; `range`
-    /// and `matrix` are the surface's (its OSType's range, its `IOSurfaceYCbCrMatrix`, none being
-    /// BT.601), which Metal reads at the make. Each plane is the image [`Buffer::new_texture`]
-    /// makes over the buffer of the plane's own format (`R16Unorm`, `RG16Unorm`) at the plane's
+    /// `planes[1]`'s, a Cb and a Cr code a texel, half the width and height rounded up for a 4:2:0
+    /// format; `range` and `matrix` are the surface's (its OSType's range, its
+    /// `IOSurfaceYCbCrMatrix`, none being BT.601), which Metal reads at the make, and which an
+    /// `RGB*_2P` texture's texels, its codes, do not read. Each plane is the image
+    /// [`Buffer::new_texture`] makes over the buffer of the plane's own format (`R16Unorm` and
+    /// `RG16Unorm`, or `R8Unorm` and `RG8Unorm`) at the plane's
     /// place, in place where the device's linear image takes it and the counted copy elsewhere,
     /// for the same causes; nothing else is copied. The texture answers `descriptor`, and its
     /// [`Texture::gpu_resource_id`]'s word carries the range and matrix
@@ -7539,6 +7541,9 @@ impl Buffer {
         let pf = d.pixel_format;
         let gap = || Error::Unsupported(Gap::TextureFormat { pixel_format: pf });
         let [luma, chroma] = formats::plane_formats(pf).ok_or_else(gap)?;
+        let halved = (formats::ycbcr_format(pf).ok_or_else(gap)?)
+            .subsampling
+            .halved();
         let device = self.device();
         let planes_gap = |cause| {
             Err(Error::Unsupported(Gap::YCbCrPlanes {
@@ -7571,8 +7576,8 @@ impl Buffer {
         let read = TextureUsage::SHADER_READ;
         let chroma = TextureDescriptor {
             pixel_format: chroma,
-            width: d.width.div_ceil(2),
-            height: d.height.div_ceil(2),
+            width: d.width.div_ceil(1 + u32::from(halved[0])),
+            height: d.height.div_ceil(1 + u32::from(halved[1])),
             usage: read,
             ..d
         };

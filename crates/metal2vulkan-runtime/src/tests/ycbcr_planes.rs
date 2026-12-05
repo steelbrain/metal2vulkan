@@ -1,20 +1,22 @@
-//! The two planes a `YCBCR10_420_2P` texture reads, under a device cfg, on every device of the
-//! cfg's kind: its luma plane as an `R16Unorm` texture and its chroma plane as an `RG16Unorm`
-//! one, both over one Shared buffer, each the device's linear image in the buffer's bytes where
+//! The two planes a two-plane texture held as its planes reads, under a device cfg, on every
+//! device of the cfg's kind: its luma plane as an `R16Unorm` or `R8Unorm` texture and its chroma
+//! plane as an `RG16Unorm` or `RG8Unorm` one, both over one Shared buffer, each the device's linear image in the buffer's bytes where
 //! the device takes it in place.
 //!
-//! The probe, at two layouts: a 4K `x420` surface's (3840 x 2160 luma codes, rows 7680 bytes
-//! apart, and 1920 x 1080 chroma pairs at the same pitch directly below them), and a small one at
-//! the device's pitch for each plane, the chroma plane at its linear image's memory alignment.
-//! Each code is a 10-bit code in the high bits of its 16-bit word, as `x420` holds it. Each plane
+//! The probe, at two layouts of 10-bit codes: a 4K `x420` surface's (3840 x 2160 luma codes, rows
+//! 7680 bytes apart, and 1920 x 1080 chroma pairs at the same pitch directly below them), and a
+//! small one at the device's pitch for each plane, the chroma plane at its linear image's memory
+//! alignment, each code a 10-bit code in the high bits of its 16-bit word, as `x420` holds it; and
+//! at three of byte codes, `R8Unorm` and `RG8Unorm` planes at the offsets and pitches of the
+//! surfaces a consumer's textures were met over (`byte_surfaces`). Each plane
 //! is asked whether it lies in place (`Buffer::texture_copy_cause`), made in place alone where it
 //! does (no copy counted, then or at its sampling) and otherwise in the form `Buffer::new_texture`
 //! makes (its counted copy, of the cause it answered), and sampled through a linear filter
-//! clamping to the edge by the harness's `sample_up`: the 4K planes at the centres of 8 x 8
+//! clamping to the edge by the harness's `sample_up`: the surfaces' planes at the centres of 8 x 8
 //! texels, between four codes each, the small ones at twice their size, a quarter of a texel off
 //! each code's centre. Each lane is compared with the bilinear filter of the codes' values, and the
 //! lanes the plane lacks with 0 and 1. A `PROBE` line prints each plane's form and its largest
-//! difference, in 10-bit codes.
+//! difference, in the plane's codes.
 //!
 //! `llvm-as` assembles the kernel; without it the test skips visibly.
 
@@ -82,17 +84,32 @@ mod on_device {
         /// The codes a texel holds: one luma code, or a Cb and a Cr code.
         fn channels(&self) -> u32 {
             match self.format {
-                PixelFormat::R16Unorm => 1,
+                PixelFormat::R16Unorm | PixelFormat::R8Unorm => 1,
                 _ => 2,
+            }
+        }
+
+        /// Whether a code is a byte (`420f`, `444f`), else the high 10 bits of a 16-bit word
+        /// (`x420`).
+        fn bytes(&self) -> bool {
+            matches!(self.format, PixelFormat::R8Unorm | PixelFormat::RG8Unorm)
+        }
+
+        /// The largest code: 255 of a byte, 1023 of 10 bits.
+        fn top(&self) -> u16 {
+            match self.bytes() {
+                true => 255,
+                false => 1023,
             }
         }
 
         /// The byte past its last texel.
         fn end(&self) -> u64 {
             let (width, height) = self.size;
+            let word = 2 - u32::from(self.bytes());
             self.offset
                 + u64::from(height - 1) * self.bytes_per_row
-                + u64::from(width * 2 * self.channels())
+                + u64::from(width * word * self.channels())
         }
 
         fn descriptor(&self) -> TextureDescriptor {
@@ -102,7 +119,7 @@ mod on_device {
             d
         }
 
-        /// Channel `c`'s 10-bit code at texel `(x, y)`: a hash of them and the plane's format.
+        /// Channel `c`'s code at texel `(x, y)`: a hash of them and the plane's format.
         fn code(&self, x: u32, y: u32, c: u32) -> u16 {
             let plane = self.channels() * 2 + c;
             let mut h = x.wrapping_mul(0x9e37_79b1)
@@ -111,13 +128,24 @@ mod on_device {
             h ^= h >> 15;
             h = h.wrapping_mul(0x2c1b_3c6d);
             h ^= h >> 12;
-            (h & 1023) as u16
+            (h as u16) & self.top()
         }
 
-        /// The value a device reads of channel `c` at texel `(x, y)`: its code in the high bits of
-        /// a 16-bit unorm word.
+        /// The value a device reads of channel `c` at texel `(x, y)`: its byte as unorm, or its
+        /// code in the high bits of a 16-bit unorm word.
         fn value(&self, x: u32, y: u32, c: u32) -> f64 {
-            f64::from(self.code(x, y, c) << 6) / 65535.0
+            match self.bytes() {
+                true => f64::from(self.code(x, y, c)) / 255.0,
+                false => f64::from(self.code(x, y, c) << 6) / 65535.0,
+            }
+        }
+
+        /// The value of one code's step.
+        fn step(&self) -> f64 {
+            match self.bytes() {
+                true => 1.0 / 255.0,
+                false => 64.0 / 65535.0,
+            }
         }
 
         /// Writes every code into `buffer`'s bytes.
@@ -128,7 +156,13 @@ mod on_device {
             for y in 0..height {
                 let row: Vec<u8> = (0..width)
                     .flat_map(|x| (0..channels).map(move |c| (x, c)))
-                    .flat_map(|(x, c)| (self.code(x, y, c) << 6).to_le_bytes())
+                    .flat_map(|(x, c)| {
+                        let code = self.code(x, y, c);
+                        match self.bytes() {
+                            true => vec![code as u8],
+                            false => (code << 6).to_le_bytes().to_vec(),
+                        }
+                    })
                     .collect();
                 let at = self.offset + u64::from(y) * self.bytes_per_row;
                 // SAFETY: the buffer is Shared and mapped, at least `self.end()` bytes long, and
@@ -201,7 +235,7 @@ mod on_device {
 
     /// Makes `plane` over `buffer` in the form the device answers, samples it into `size` texels
     /// and compares each lane: the form (`None` in place, else the copy's cause) and the largest
-    /// difference in 10-bit codes.
+    /// difference in the plane's codes.
     fn probe(
         name: &str,
         (device, queue, up): (&Device, &CommandQueue, &ComputePipelineState),
@@ -250,8 +284,7 @@ mod on_device {
                 }
             }
         }
-        // A 10-bit code's step is 64 / 65535 of the unorm word.
-        (answer, worst * 65535.0 / 64.0)
+        (answer, worst / plane.step())
     }
 
     /// A Shared buffer of `len` bytes at [`AT`] in a block of its own.
@@ -262,6 +295,34 @@ mod on_device {
             .unwrap_or_else(|error| panic!("{name}: {error}"))
     }
 
+    /// The byte-code surfaces a consumer's textures were met over, each plane at its offset and
+    /// pitch: a 1024 x 1024 `420f` surface's (`RGB8_420_2P`), a 512 x 512 `444f` one's
+    /// (`RGB8_444_2P`) and a 3840 x 2160 `444f` one's (`YCBCR8_444_2P`), luma and then chroma.
+    fn byte_surfaces() -> [[Plane; 2]; 3] {
+        let plane = |what, format, size, offset, bytes_per_row| Plane {
+            what,
+            format,
+            size,
+            offset,
+            bytes_per_row,
+        };
+        let (luma, chroma) = (PixelFormat::R8Unorm, PixelFormat::RG8Unorm);
+        [
+            [
+                plane("1024 420f luma", luma, (1024, 1024), 0, 1024),
+                plane("1024 420f chroma", chroma, (512, 512), 1_048_576, 1024),
+            ],
+            [
+                plane("512 444f luma", luma, (512, 512), 0, 512),
+                plane("512 444f chroma", chroma, (512, 512), 262_144, 1024),
+            ],
+            [
+                plane("4K 444f luma", luma, (3840, 2160), 0, 4096),
+                plane("4K 444f chroma", chroma, (3840, 2160), 10_485_760, 8192),
+            ],
+        ]
+    }
+
     #[test]
     fn every_device_samples_a_two_plane_surface_s_planes_through_a_linear_filter() {
         let Some(library) = library() else {
@@ -269,7 +330,7 @@ mod on_device {
         };
         each_device("ycbcr planes probe", |name, _, device| {
             let first = IndexClass::Texture.range().start;
-            let _grant = (device.grant_indices(IndexClass::Texture, first, 16)).expect("a grant");
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 32)).expect("a grant");
             let _sampler =
                 (device.grant_indices(IndexClass::Sampler, CONSTEXPR, 1)).expect("a grant");
             let queue = device.new_command_queue(4).expect("a queue");
@@ -315,11 +376,15 @@ mod on_device {
             let memory = (device.linear_memory_alignment(&small_chroma.descriptor()))
                 .expect("a linear image");
             small_chroma.offset = small_luma.end().next_multiple_of(memory);
+            let [nv12, yuv444, yuv444_4k] = byte_surfaces();
 
             let mut index = first;
             for (luma, chroma, out) in [
                 (&luma, &chroma, [(8, 8), (8, 8)]),
                 (&small_luma, &small_chroma, [(32, 16), (16, 8)]),
+                (&nv12[0], &nv12[1], [(8, 8), (8, 8)]),
+                (&yuv444[0], &yuv444[1], [(8, 8), (8, 8)]),
+                (&yuv444_4k[0], &yuv444_4k[1], [(8, 8), (8, 8)]),
             ] {
                 let surface = buffer(name, &device, chroma.end());
                 luma.fill(&surface);
@@ -329,7 +394,7 @@ mod on_device {
                     index += 2;
                     println!(
                         "PROBE ycbcr-planes {name}: {} {:?} {}x{} at {}, rows {} apart: {}, \
-                         linear samples within {worst:.4} of a 10-bit code",
+                         linear samples within {worst:.4} of a code",
                         plane.what,
                         plane.format,
                         plane.size.0,
@@ -346,16 +411,14 @@ mod on_device {
         });
     }
 
-    /// A 4K `x420` surface's texture of `YCBCR10_420_2P` made over its buffer: each plane in
-    /// place where the device's answer for the plane's own format is in place, nothing copied at
-    /// the make; the texture answers its own format and its word the surface's range and matrix;
-    /// its bytes and views are refused. A device whose limits hold no second-plane array refuses
-    /// the make.
+    /// A 4K `x420` surface's texture of `YCBCR10_420_2P`, and a 1024 x 1024 `420f` one's of
+    /// `RGB8_420_2P`, made over its buffer: each plane in place where the device's answer for the
+    /// plane's own format is in place, nothing copied at the make; the texture answers its own
+    /// format and its word the surface's range and matrix; its bytes and views are refused. A
+    /// device whose limits hold no second-plane array refuses the make.
     #[test]
     fn a_two_plane_surface_s_texture_lies_in_its_planes_and_answers_its_format() {
-        use crate::error::{Error, Gap, TextureBytesCause, YCbCrPlanesGap};
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
-        use metal2vulkan::metal::resource_word::TextureWord;
         each_device("ycbcr planes make", |name, _, device| {
             let first = IndexClass::Texture.range().start;
             let _grant = (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
@@ -373,85 +436,127 @@ mod on_device {
                 offset: luma.end(),
                 bytes_per_row: 7680,
             };
-            let surface = buffer(name, &device, chroma.end());
-            let pf = PixelFormat::YCBCR104202P;
-            let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 3840, 2160);
-            d.usage = TextureUsage::SHADER_READ;
-            let planes = [
-                (luma.offset, luma.bytes_per_row),
-                (chroma.offset, chroma.bytes_per_row),
+            let [nv12, _, _] = byte_surfaces();
+            let cases = [
+                (
+                    PixelFormat::YCBCR104202P,
+                    [&luma, &chroma],
+                    (YCbCrRange::Video, YCbCrMatrix::Bt709),
+                ),
+                (
+                    PixelFormat::RGB84202P,
+                    [&nv12[0], &nv12[1]],
+                    (YCbCrRange::Full, YCbCrMatrix::Bt601),
+                ),
             ];
-            let conversion = (YCbCrRange::Video, YCbCrMatrix::Bt709);
-            let copies = || device.counters().metrics().over_copies;
-            let before = copies();
-            let made = surface.new_ycbcr_texture(&d, Some(first), planes, conversion);
-            if !device.core().translator.profile().second_planes() {
-                let refused = matches!(
-                    made,
-                    Err(Error::Unsupported(Gap::YCbCrPlanes {
-                        cause: YCbCrPlanesGap::SecondPlaneArray,
-                        ..
-                    }))
-                );
-                assert!(refused, "{name}: no second-plane array: {:?}", made.err());
-                println!("PROBE ycbcr-make {name}: refused, no second-plane array");
-                return;
+            for (at, (pf, [luma, chroma], conversion)) in (first..).zip(cases) {
+                made(name, &device, at, pf, [luma, chroma], conversion);
             }
-            let texture = made.unwrap_or_else(|error| panic!("{name}: the make: {error}"));
-            assert_eq!(texture.descriptor().pixel_format, pf, "{name}: its format");
-            assert_eq!(texture.descriptor().width, 3840, "{name}: its width");
-            let word = TextureWord(texture.gpu_resource_id().word);
-            assert_eq!(
-                word.ycbcr_conversion(),
-                Ok(Some(conversion)),
-                "{name}: its word"
-            );
-            let chroma_texture = (texture.object().chroma()).expect("its chroma plane");
-            let mut in_place = true;
-            for (plane, texture) in [(&luma, texture.object()), (&chroma, chroma_texture)] {
-                let answer = (surface.texture_copy_cause(
-                    &plane.descriptor(),
-                    plane.offset,
-                    plane.bytes_per_row,
-                ))
-                .unwrap_or_else(|error| panic!("{name}: {}: the answer: {error}", plane.what));
-                let form = texture.copied_over().map(|(_, copy)| copy.kind.cause);
-                assert_eq!(form, answer, "{name}: {}: its form", plane.what);
-                in_place &= form.is_none();
-            }
-            if in_place {
-                assert_eq!(copies(), before, "{name}: in place, nothing is copied");
-            }
-            let mut bytes = vec![0u8; 16];
-            let region = Region {
-                origin: [0; 3],
-                size: [2, 2, 1],
-            };
-            let read = texture.get_bytes(&mut bytes, 8, 16, region, 0, 0);
-            let refused = matches!(
-                read,
-                Err(Error::Unsupported(Gap::TextureBytes {
-                    cause: TextureBytesCause::YCbCrPlanes,
-                    ..
-                }))
-            );
-            assert!(refused, "{name}: its bytes: {read:?}");
-            let view = texture.new_texture_view(pf, TextureType::Type2D, 0..1, 0..1, None);
-            let refused = matches!(
-                view,
-                Err(Error::Unsupported(Gap::YCbCrPlanes {
-                    cause: YCbCrPlanesGap::View,
-                    ..
-                }))
-            );
-            assert!(refused, "{name}: its view: {:?}", view.err());
-            println!(
-                "PROBE ycbcr-make {name}: {}",
-                match in_place {
-                    true => "both planes in place, nothing copied",
-                    false => "a plane copied",
-                }
-            );
         });
+    }
+
+    /// A texture of `pf` made at index `at` over a surface of planes `luma` and `chroma` and of
+    /// `conversion`, checked as [`a_two_plane_surface_s_texture_lies_in_its_planes_and_answers_its_format`]
+    /// states.
+    fn made(
+        name: &str,
+        device: &Device,
+        at: u32,
+        pf: PixelFormat,
+        [luma, chroma]: [&Plane; 2],
+        conversion: (
+            metal2vulkan::metal::format::YCbCrRange,
+            metal2vulkan::metal::format::YCbCrMatrix,
+        ),
+    ) {
+        use crate::error::{Error, Gap, TextureBytesCause, YCbCrPlanesGap};
+        use metal2vulkan::metal::resource_word::TextureWord;
+        let surface = buffer(name, device, chroma.end());
+        let (width, height) = luma.size;
+        let mut d = TextureDescriptor::new(TextureType::Type2D, pf, width, height);
+        d.usage = TextureUsage::SHADER_READ;
+        let planes = [
+            (luma.offset, luma.bytes_per_row),
+            (chroma.offset, chroma.bytes_per_row),
+        ];
+        let copies = || device.counters().metrics().over_copies;
+        let before = copies();
+        let make = surface.new_ycbcr_texture(&d, Some(at), planes, conversion);
+        if !device.core().translator.profile().second_planes() {
+            let refused = matches!(
+                make,
+                Err(Error::Unsupported(Gap::YCbCrPlanes {
+                    cause: YCbCrPlanesGap::SecondPlaneArray,
+                    ..
+                }))
+            );
+            assert!(refused, "{name}: no second-plane array: {:?}", make.err());
+            println!("PROBE ycbcr-make {name} {pf:?}: refused, no second-plane array");
+            return;
+        }
+        let texture = make.unwrap_or_else(|error| panic!("{name}: the make: {error}"));
+        assert_eq!(texture.descriptor().pixel_format, pf, "{name}: its format");
+        assert_eq!(texture.descriptor().width, width, "{name}: its width");
+        let chroma_size = chroma_texture_size(&texture);
+        assert_eq!(chroma_size, chroma.size, "{name}: {pf:?}: its chroma plane");
+        let word = TextureWord(texture.gpu_resource_id().word);
+        assert_eq!(
+            word.ycbcr_conversion(),
+            Ok(Some(conversion)),
+            "{name}: its word"
+        );
+        let chroma_texture = (texture.object().chroma()).expect("its chroma plane");
+        let mut in_place = true;
+        for (plane, texture) in [(luma, texture.object()), (chroma, chroma_texture)] {
+            let answer = (surface.texture_copy_cause(
+                &plane.descriptor(),
+                plane.offset,
+                plane.bytes_per_row,
+            ))
+            .unwrap_or_else(|error| panic!("{name}: {}: the answer: {error}", plane.what));
+            let form = texture.copied_over().map(|(_, copy)| copy.kind.cause);
+            assert_eq!(form, answer, "{name}: {}: its form", plane.what);
+            in_place &= form.is_none();
+        }
+        if in_place {
+            assert_eq!(copies(), before, "{name}: in place, nothing is copied");
+        }
+        let mut bytes = vec![0u8; 16];
+        let region = Region {
+            origin: [0; 3],
+            size: [2, 2, 1],
+        };
+        let read = texture.get_bytes(&mut bytes, 8, 16, region, 0, 0);
+        let refused = matches!(
+            read,
+            Err(Error::Unsupported(Gap::TextureBytes {
+                cause: TextureBytesCause::YCbCrPlanes,
+                ..
+            }))
+        );
+        assert!(refused, "{name}: its bytes: {read:?}");
+        let view = texture.new_texture_view(pf, TextureType::Type2D, 0..1, 0..1, None);
+        let refused = matches!(
+            view,
+            Err(Error::Unsupported(Gap::YCbCrPlanes {
+                cause: YCbCrPlanesGap::View,
+                ..
+            }))
+        );
+        assert!(refused, "{name}: its view: {:?}", view.err());
+        println!(
+            "PROBE ycbcr-make {name} {pf:?}: {}",
+            match in_place {
+                true => "both planes in place, nothing copied",
+                false => "a plane copied",
+            }
+        );
+    }
+
+    /// The width and height of the chroma plane of `texture`, held as its planes.
+    fn chroma_texture_size(texture: &Texture) -> (u32, u32) {
+        let chroma = (texture.object().chroma()).expect("its chroma plane");
+        let d = chroma.descriptor();
+        (d.width, d.height)
     }
 }
