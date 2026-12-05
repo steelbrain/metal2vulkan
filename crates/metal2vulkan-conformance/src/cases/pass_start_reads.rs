@@ -976,6 +976,7 @@ impl Case for PassStartRead {
                             size: MASK,
                             plane: 0,
                             planes: [(0, MASK_ROW), (0, 0)],
+                            conversion: None,
                         },
                     ),
                 )?

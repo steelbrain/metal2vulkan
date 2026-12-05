@@ -1910,23 +1910,37 @@ impl Side for RtSide<'_> {
     /// A texture over the buffer itself, the buffer's `newTextureWithDescriptor:offset:bytesPerRow:`
     /// of one 2D level at its first plane's offset and pitch, readable and writable by shaders, as
     /// the old side makes it. A texture over a surface's plane the buffer stands for is one of
-    /// Metal's two-plane YCbCr formats, which converts the codes of both planes as it reads, and
-    /// the runtime has no texture of one; another format over a surface's plane is
-    /// [`Side::surface_texture`]'s.
+    /// Metal's two-plane YCbCr formats, which converts the codes of both planes as it reads: the
+    /// runtime's `Buffer::new_ycbcr_texture` over both planes, by the range and matrix the case
+    /// states beside the surface, and unavailable where it states none; another format over a
+    /// surface's plane is [`Side::surface_texture`]'s.
     fn plane_texture(
         &mut self,
         buffer: Handle,
         over: &crate::case::PlaneTexture,
     ) -> Answer<Handle> {
-        if over.ostype.is_some() {
-            return Err(Failure::unavailable(
-                "newTextureWithDescriptor:iosurface:plane: of a two-plane YCbCr format",
-            ));
-        }
         let format = rt::PixelFormat::try_from(over.format).map_err(|problem| {
             Failure::named("NoSuchPixelFormat", format!("{}: {problem}", over.format))
         })?;
         let [width, height] = over.size;
+        if over.ostype.is_some() {
+            // A texture of a two-plane YCbCr format over the surface the buffer stands for, made
+            // as the runtime holds one: over both planes, converted by the range and matrix the
+            // case states beside the surface, as a consumer does.
+            let Some(conversion) = over.conversion else {
+                return Err(Failure::unavailable(
+                    "newTextureWithDescriptor:iosurface:plane: of a two-plane YCbCr format",
+                ));
+            };
+            let mut descriptor =
+                rt::TextureDescriptor::new(rt::TextureType::Type2D, format, width, height);
+            descriptor.usage = rt::TextureUsage::SHADER_READ;
+            let index = (self.on).texture_index(descriptor.pixel_format, descriptor.usage);
+            let texture = (self.held(buffer)?)
+                .new_ycbcr_texture(&descriptor, index, over.planes, conversion)
+                .map_err(|error| self.on.failure(&error))?;
+            return Ok(keep(&mut self.textures, texture));
+        }
         let mut descriptor =
             rt::TextureDescriptor::new(rt::TextureType::Type2D, format, width, height);
         descriptor.usage = rt::TextureUsage::SHADER_READ | rt::TextureUsage::SHADER_WRITE;

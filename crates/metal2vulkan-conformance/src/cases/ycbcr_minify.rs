@@ -319,6 +319,7 @@ impl Case for MinifyBand {
                     size: [W as u32, H as u32],
                     plane: 0,
                     planes: [LUMA, CHROMA],
+                    conversion: None,
                 },
             ),
         )?;

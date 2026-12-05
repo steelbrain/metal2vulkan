@@ -274,6 +274,7 @@ impl Case for Kernels {
             size: [WIDTH as u32, HEIGHT as u32],
             plane: 0,
             planes: [(OFFSET, PITCH), (0, 0)],
+            conversion: None,
         };
         let texture = made(sites, "texture", side.plane_texture(buffer, &over))?;
         // As made: the buffer's bytes inside the length, the allocation's zeros past it.

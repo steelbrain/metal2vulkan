@@ -3071,6 +3071,16 @@ pub struct PlaneTexture {
     /// Each of the surface's two planes: its first byte in the buffer and its `bytesPerRow`. A
     /// texture over the buffer itself uses the first alone.
     pub planes: [(u64, u64); 2],
+    /// The range and matrix of a two-plane YCbCr texture's conversion as a consumer states them
+    /// beside the surface (`Buffer::new_ycbcr_texture`): the range the surface's OSType names and
+    /// the matrix its `IOSurfaceYCbCrMatrix` names, none read as BT.601, which is what Metal reads
+    /// when it makes the texture, so the Metal side takes them from the surface it lays out.
+    /// `None` where the case states none: the runtime side then makes no texture of a two-plane
+    /// YCbCr format over a surface.
+    pub conversion: Option<(
+        metal2vulkan::metal::format::YCbCrRange,
+        metal2vulkan::metal::format::YCbCrMatrix,
+    )>,
 }
 
 /// One fill of a texture, as the probe encoded it.

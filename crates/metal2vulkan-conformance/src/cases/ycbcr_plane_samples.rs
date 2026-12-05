@@ -1,0 +1,470 @@
+//! The two-plane YCbCr formats the runtime holds as their planes, over byte surfaces: what a
+//! kernel's `read()` of each texel and its `sample()` through a sampler state answer.
+//!
+//! The formats are the three a consumer's guest met over full-range surfaces: `RGB8_420_2P` over a
+//! `420f` surface, and `RGB8_444_2P` and `YCBCR8_444_2P` over `444f` ones. The runtime holds each
+//! as an `R8Unorm` luma plane and an `RG8Unorm` chroma plane (`metal::format::plane_formats`), and
+//! a function lowered for such a texture reads Metal's texel at a `read()` and converts the two
+//! planes' samples at a `sample()` (`PrecisionNote::PlaneSampleConversion`). This family is
+//! Metal's answer to both, recorded on the oracle, which the note's bound is taken from.
+//!
+//! Each surface is 12 by 6 texels of noise codes, each plane's rows [`ROW`] bytes apart. The
+//! runtime takes a buffer standing for the surface and the range and matrix a consumer states
+//! beside it (`PlaneTexture::conversion`: full range, BT.601, which a `420f` or `444f` surface
+//! with no matrix attachment carries); the Metal side lays a real IOSurface out as the buffer is
+//! (`metal_surface.rs`).
+//!
+//! - [`READS`] reads every texel through `fpv_swz_read`. Metal's texel is a code or a step of
+//!   `1 / 2048`, which the runtime answers exactly, so the reads compare bit for bit.
+//! - The sample cases sample through `fpv_swz_sample` at positions a third of a texel apart, from
+//!   a texel before the texture to a texel past it (the texel centres among them), under one
+//!   sampler state each: nearest and linear, clamped to the edge, and linear under clamp to zero,
+//!   each opaque border colour and repeat.
+//!
+//! # Why it cannot fault a GPU
+//!
+//! Three surfaces of at most 768 bytes, one sampler state and at most three dispatches of 1,008
+//! threads each, with no loop.
+
+use crate::allowance::Allowance;
+use crate::case::{
+    made, Abort, Bindings, Case, Failure, Input, MetalSource, PlaneTexture, SamplerSpec, Side,
+};
+use crate::degradation::Degradation;
+use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::recording::ShaderRef;
+use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use metal2vulkan::metal::format::{ycbcr_format, ChromaSubsampling, YCbCrMatrix, YCbCrRange};
+use metal2vulkan::metal::{
+    PixelFormat, SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter,
+};
+
+/// The reads case's name.
+pub const READS: &str = "ycbcr-plane-reads";
+
+/// The fixture whose kernels read and sample, and their entries.
+const FIXTURE: &str = "fpv_swizzled_reads";
+const READ_ENTRY: &str = "fpv_swz_read";
+const SAMPLE_ENTRY: &str = "fpv_swz_sample";
+
+/// The texture's extent in texels: even, so a 4:2:0 chroma plane's rows hold whole pairs.
+const W: u64 = 12;
+const H: u64 = 6;
+/// The bytes between rows of either plane.
+const ROW: u64 = 64;
+/// The chroma plane's first byte.
+const CHROMA_AT: u64 = ROW * H;
+
+/// The surfaces: their OSType, their format, and the seed of their codes.
+const SURFACES: [([u8; 4], PixelFormat, u64); 3] = [
+    (*b"420f", PixelFormat::RGB84202P, 6),
+    (*b"444f", PixelFormat::RGB84442P, 7),
+    (*b"444f", PixelFormat::YCBCR84442P, 8),
+];
+
+/// The range and matrix a consumer states beside each surface: a full-range OSType's, with no
+/// matrix attachment, which Metal reads as BT.601.
+const CONVERSION: (YCbCrRange, YCbCrMatrix) = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+
+/// Positions a third of a texel apart on each axis, from a texel before the texture to a texel
+/// past it.
+const COLUMNS: u64 = 3 * (W + 2);
+const ROWS: u64 = 3 * (H + 2);
+const POSITIONS: u64 = COLUMNS * ROWS;
+
+/// The texels the texture holds, each read once.
+const TEXELS: u64 = W * H;
+
+/// The threads in a threadgroup of each dispatch.
+const GROUP: u32 = 64;
+
+/// The byte the read-back buffers hold before the dispatches.
+const BLANK: u8 = 0xab;
+
+/// One case: the reads, or the samples through one sampler state.
+pub struct YCbCrPlaneSamples {
+    name: &'static str,
+    sampler: Option<SamplerSpec>,
+}
+
+/// Every case of the family.
+pub fn all() -> Vec<Box<dyn Case>> {
+    let linear = SamplerSpec::filtered(SamplerMinMagFilter::Linear);
+    let border = linear.addressed(SamplerAddressMode::ClampToBorderColor);
+    [
+        (READS, None),
+        (
+            "ycbcr-plane-samples-nearest",
+            Some(
+                SamplerSpec::filtered(SamplerMinMagFilter::Nearest)
+                    .addressed(SamplerAddressMode::ClampToEdge),
+            ),
+        ),
+        (
+            "ycbcr-plane-samples-edge",
+            Some(linear.addressed(SamplerAddressMode::ClampToEdge)),
+        ),
+        (
+            "ycbcr-plane-samples-zero",
+            Some(linear.addressed(SamplerAddressMode::ClampToZero)),
+        ),
+        (
+            "ycbcr-plane-samples-black",
+            Some(border.bordered(SamplerBorderColor::OpaqueBlack)),
+        ),
+        (
+            "ycbcr-plane-samples-white",
+            Some(border.bordered(SamplerBorderColor::OpaqueWhite)),
+        ),
+        (
+            "ycbcr-plane-samples-repeat",
+            Some(linear.addressed(SamplerAddressMode::Repeat)),
+        ),
+    ]
+    .into_iter()
+    .map(|(name, sampler)| Box::new(YCbCrPlaneSamples { name, sampler }) as Box<dyn Case>)
+    .collect()
+}
+
+/// A 64-bit LCG, the generator of the surfaces' codes.
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u8 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) as u8
+    }
+}
+
+/// The rows and the pairs a row of `format`'s chroma plane holds: half the texture's of each on a
+/// 4:2:0 surface, the texture's own on a 4:4:4 one.
+fn chroma_extent(format: PixelFormat) -> (u64, u64) {
+    match ycbcr_format(format).map(|f| f.subsampling) {
+        Some(ChromaSubsampling::Chroma420) => (H / 2, W / 2),
+        _ => (H, W),
+    }
+}
+
+/// The surface buffer's length: the chroma plane's rows end it.
+fn length(format: PixelFormat) -> usize {
+    (CHROMA_AT + ROW * chroma_extent(format).0) as usize
+}
+
+/// The bytes of a surface of `format` from generator `seed`: every luma code and every chroma
+/// pair's Cb and Cr codes noise, every byte past a plane's codes `0xa5`.
+fn surface_bytes(format: PixelFormat, seed: u64) -> Vec<u8> {
+    let mut random = Random(seed);
+    let mut bytes = vec![0xa5; length(format)];
+    for y in 0..H {
+        for x in 0..W {
+            bytes[(y * ROW + x) as usize] = random.next();
+        }
+    }
+    let (rows, pairs) = chroma_extent(format);
+    for y in 0..rows {
+        for x in 0..2 * pairs {
+            bytes[(CHROMA_AT + y * ROW + x) as usize] = random.next();
+        }
+    }
+    bytes
+}
+
+/// The words the input fingerprint takes of [`CONVERSION`].
+fn conversion_words() -> [u8; 2] {
+    let range = match CONVERSION.0 {
+        YCbCrRange::Video => 0,
+        _ => 1,
+    };
+    let matrix = match CONVERSION.1 {
+        YCbCrMatrix::Bt601 => 0,
+        YCbCrMatrix::Bt709 => 1,
+        _ => 2,
+    };
+    [range, matrix]
+}
+
+/// The texels the reads case reads, row by row, as the `uint2`s its kernel reads.
+fn texels() -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(TEXELS as usize * 8);
+    for y in 0..H as u32 {
+        for x in 0..W as u32 {
+            bytes.extend(x.to_le_bytes());
+            bytes.extend(y.to_le_bytes());
+        }
+    }
+    bytes
+}
+
+/// The positions, row by row, as the `float2`s the sampling kernel reads: normalized, at texel
+/// coordinates `-1 + (k + 1/2) / 3` on each axis.
+fn positions() -> Vec<u8> {
+    let at = |k: u64, n: u64| ((-1.0 + (k as f64 + 0.5) / 3.0) / n as f64) as f32;
+    let mut bytes = Vec::with_capacity(POSITIONS as usize * 8);
+    for j in 0..ROWS {
+        for i in 0..COLUMNS {
+            bytes.extend(at(i, W).to_le_bytes());
+            bytes.extend(at(j, H).to_le_bytes());
+        }
+    }
+    bytes
+}
+
+/// The layout a kernel's `float4`s are read under: `rows` rows of `columns` texels or positions,
+/// so a diff names the texel or the position and the channel.
+fn layout(columns: u64, rows: u64) -> ByteLayout {
+    let row_pitch = (columns * 16) as u32;
+    let length = u64::from(row_pitch) * rows;
+    ByteLayout {
+        region: Region::Buffer { offset: 0, length },
+        element: Element::F32,
+        row_offset: 0,
+        row_elements: (columns * 4) as u32,
+        row_pitch,
+        rows: rows as u32,
+        image_pitch: length as u32,
+        images: 1,
+        // A row's `float4`s fill it, so there is nothing between them.
+        gaps: Gaps::Ignored,
+    }
+}
+
+impl YCbCrPlaneSamples {
+    /// The kernel the case runs, and the threads, columns and rows of its dispatch's results.
+    fn dispatch(&self) -> (&'static str, u64, u64) {
+        match self.sampler {
+            None => (READ_ENTRY, W, H),
+            Some(_) => (SAMPLE_ENTRY, COLUMNS, ROWS),
+        }
+    }
+}
+
+impl Case for YCbCrPlaneSamples {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn metal_source(&self) -> MetalSource {
+        MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        // Metal announces nothing. A sample of a texture held as its planes states
+        // `plane-sample-conversion` (`PrecisionNote::PlaneSampleConversion`), and a sample through
+        // the fixture's runtime sampler slot `pixel-sampler-scaling`
+        // (`crate::replay::pixel_sampler_scaling_notice` holds why); an opaque-black border is the
+        // sampler state's own note (`SamplerState::precision_note`). Each is a declaration at the
+        // notices site alone: every value still compares exactly. A read states none.
+        let Some(sampler) = self.sampler else {
+            return Vec::new();
+        };
+        let mut allowances = vec![
+            crate::replay::notice_allowance(Degradation::PlaneSampleConversion.code()),
+            crate::replay::pixel_sampler_scaling_notice(),
+        ];
+        if sampler.border_color == SamplerBorderColor::OpaqueBlack {
+            allowances.push(crate::replay::notice_allowance(
+                Degradation::SwizzledOpaqueBlackBorder.code(),
+            ));
+        }
+        allowances
+    }
+
+    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        let (entry, _, _) = self.dispatch();
+        let fixture = Fixture {
+            name: FIXTURE,
+            entry,
+        };
+        let mut shaders = Vec::new();
+        for extension in [RUNTIME_TEXT, METAL_TEXT] {
+            shaders.push(ShaderRef {
+                fixture: format!("{FIXTURE}{extension}"),
+                entry: entry.to_owned(),
+                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
+            });
+        }
+        Ok(shaders)
+    }
+
+    fn inputs(&self) -> Result<Vec<Input>, String> {
+        let (entry, _, _) = self.dispatch();
+        let fixture = Fixture {
+            name: FIXTURE,
+            entry,
+        };
+        let mut inputs = vec![
+            Input {
+                name: "air:kernel".to_owned(),
+                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
+            },
+            Input {
+                name: "air-typed:kernel".to_owned(),
+                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
+            },
+            Input::bytes("conversion", &conversion_words()),
+        ];
+        for (ostype, format, seed) in SURFACES {
+            let name = format!("{format:?}");
+            inputs.push(Input::bytes(format!("ostype:{name}"), &ostype));
+            inputs.push(Input::bytes(
+                format!("format:{name}"),
+                &format.as_raw().to_le_bytes(),
+            ));
+            inputs.push(Input::bytes(
+                format!("surface:{name}"),
+                &surface_bytes(format, seed),
+            ));
+        }
+        match self.sampler {
+            None => inputs.push(Input::bytes("texels", &texels())),
+            Some(sampler) => {
+                inputs.push(Input::bytes("sampler", &sampler.words()));
+                inputs.push(Input::bytes("positions", &positions()));
+            }
+        }
+        inputs.push(Input::bytes("buffer:blank", &[BLANK]));
+        Ok(inputs)
+    }
+
+    fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        let (entry, columns, rows) = self.dispatch();
+        let fixture = Fixture {
+            name: FIXTURE,
+            entry,
+        };
+        let source = fixture.loaded().map_err(|why| Abort {
+            at: "library".to_owned(),
+            failure: Failure::named("FixtureNotRead", why),
+        })?;
+        let library = made(sites, "library", side.library(&source.source()))?;
+        let pipeline = made(sites, "pipeline", side.compute_pipeline(library, entry))?;
+        let sampler = match &self.sampler {
+            None => None,
+            Some(spec) => Some(made(sites, "sampler", side.sampler(spec))?),
+        };
+        let at = match self.sampler {
+            None => texels(),
+            Some(_) => positions(),
+        };
+        let at = made(sites, "positions", side.buffer(&at))?;
+        let threads = columns * rows;
+        let length = threads as usize * 16;
+        for (ostype, format, seed) in SURFACES {
+            let name = format!("{format:?}");
+            let surface = made(
+                sites,
+                &format!("surface/{name}"),
+                side.buffer(&surface_bytes(format, seed)),
+            )?;
+            let texture = made(
+                sites,
+                &format!("texture/{name}"),
+                side.plane_texture(
+                    surface,
+                    &PlaneTexture {
+                        ostype: Some(ostype),
+                        format: format.as_raw(),
+                        size: [W as u32, H as u32],
+                        plane: 0,
+                        planes: [(0, ROW), (CHROMA_AT, ROW)],
+                        conversion: Some(CONVERSION),
+                    },
+                ),
+            )?;
+            let output = made(
+                sites,
+                &format!("output/{name}"),
+                side.buffer(&vec![BLANK; length]),
+            )?;
+            let textures = [texture];
+            let buffers = [output, at];
+            let samplers: Vec<_> = sampler.into_iter().collect();
+            let command_buffer = made(
+                sites,
+                &format!("dispatch/{name}"),
+                side.dispatch_threads(
+                    pipeline,
+                    &Bindings::new(&textures, &buffers).sampled(&samplers),
+                    &[],
+                    [threads as u32, 1, 1],
+                    [GROUP, 1, 1],
+                ),
+            )?;
+            let status = made(sites, &format!("status/{name}"), side.wait(command_buffer))?;
+            if status != Value::unit_variant("Completed") {
+                return Err(Abort {
+                    at: format!("status/{name}"),
+                    failure: Failure::named("CommandBufferStatus", crate::diff::print(&status)),
+                });
+            }
+            let bytes = made(
+                sites,
+                &format!("read-back/{name}"),
+                side.read_buffer(output, 0, length),
+            )?;
+            let digest = Digest::sha256(&bytes);
+            sites.push(Node::leaf(
+                format!("texels/{name}"),
+                Observed::bytes(bytes, layout(columns, rows)).digested(digest),
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The family is the reads and six sampler states, each a distinct input, over surfaces of the
+    /// three formats the runtime holds as byte planes, whose rows hold their codes.
+    #[test]
+    fn the_cases_ask_six_states_over_three_byte_surfaces() {
+        let cases = all();
+        assert_eq!(cases.len(), 7);
+        let mut samplers = std::collections::BTreeSet::new();
+        for case in &cases {
+            let inputs = case.inputs().expect("inputs");
+            if let Some(sampler) = inputs.iter().find(|i| i.name == "sampler") {
+                assert!(
+                    samplers.insert(format!("{:?}", sampler.digest)),
+                    "{}",
+                    case.name()
+                );
+            }
+        }
+        assert_eq!(samplers.len(), 6);
+        for (_, format, seed) in SURFACES {
+            let planes = metal2vulkan::metal::format::plane_formats(format);
+            assert_eq!(
+                planes,
+                Some([PixelFormat::R8Unorm, PixelFormat::RG8Unorm]),
+                "{format:?}"
+            );
+            let (_, pairs) = chroma_extent(format);
+            assert!(W <= ROW && 2 * pairs <= ROW, "{format:?}: a row's codes");
+            assert_eq!(surface_bytes(format, seed).len(), length(format));
+        }
+    }
+
+    /// The positions start a texel before the texture and end a texel past it, and every third
+    /// one on each axis is a texel's centre.
+    #[test]
+    fn the_positions_cross_the_edges_and_the_centres() {
+        let bytes = positions();
+        assert_eq!(bytes.len() as u64, POSITIONS * 8);
+        let x = |i: usize| f32::from_le_bytes(bytes[8 * i..8 * i + 4].try_into().unwrap());
+        let texel = |i: usize| f64::from(x(i)) * W as f64;
+        assert!(texel(0) < 0.0, "{}", texel(0));
+        assert!(
+            texel(COLUMNS as usize - 1) > W as f64,
+            "{}",
+            texel(COLUMNS as usize - 1)
+        );
+        let centre = texel(1) - 0.5;
+        assert!((centre - centre.round()).abs() < 1e-5, "{centre}");
+    }
+}

@@ -425,6 +425,7 @@ impl Case for TexelReads {
                     size: [W as u32, H as u32],
                     plane: 0,
                     planes: [(0, ROW), (CHROMA_AT, ROW)],
+                    conversion: None,
                 },
             ),
         )?;

@@ -265,6 +265,7 @@ impl Row {
                 size,
                 plane,
                 planes: surface.planes,
+                conversion: None,
             },
             PlaneTextureOf::Buffer {
                 format,
@@ -276,6 +277,7 @@ impl Row {
                 size,
                 plane: 0,
                 planes: [(0, bytes_per_row), (0, 0)],
+                conversion: None,
             },
         }
     }
