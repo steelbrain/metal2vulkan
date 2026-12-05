@@ -50,8 +50,8 @@ use crate::indirect::{reset_regions, IndirectCommandBuffer};
 use crate::over::Reached;
 use crate::record::{memory_barrier, Reach};
 use crate::texture::{
-    copy_unit, place, BytesPlace, CopyUnit, Placed, Region, Rows, Texture, TextureDescriptor,
-    TextureObject,
+    copy_unit, place, BytesPlace, CopyUnit, Placed, Region, Rows, StorageMode, Texture,
+    TextureDescriptor, TextureObject,
 };
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation};
@@ -61,6 +61,16 @@ use std::ops::Range;
 use std::sync::Arc;
 
 mod samples;
+
+/// Whether a blit may read or write `texture`: not one of `Memoryless` storage, of which
+/// `MTLResource.h` says "Blit operations are disallowed" and plain Metal fails the command buffer
+/// that holds such a blit ([`Refusal::MemorylessBlit`]).
+fn blittable(texture: &Texture) -> Result<(), Error> {
+    match texture.descriptor().storage_mode {
+        StorageMode::Memoryless => Err(Error::Refused(Refusal::MemorylessBlit)),
+        _ => Ok(()),
+    }
+}
 
 /// No Metal counterpart as a type: the slice, mipmap level and origin a blit names in one
 /// texture, which Metal's calls take as three arguments (`sourceSlice:sourceLevel:sourceOrigin:`).
@@ -197,8 +207,10 @@ impl BlitCommandEncoder {
     /// buffer as [`copy_from_buffer`](Self::copy_from_buffer) or
     /// [`copy_from_texture_to_buffer`](Self::copy_from_texture_to_buffer) does.
     ///
-    /// Err: [`Refusal::OtherDevice`] for another device's texture; [`Refusal::TextureRegion`] for
-    /// a level, slice or region outside either texture or off its format's block grid;
+    /// Err: [`Refusal::OtherDevice`] for another device's texture; [`Refusal::MemorylessBlit`]
+    /// where either is a texture of `Memoryless` storage, whatever the size;
+    /// [`Refusal::TextureRegion`] for a level, slice or region outside either texture or off its
+    /// format's block grid;
     /// [`Refusal::TextureCopyMismatch`]; [`Gap::TextureCopy`]; [`Gap::OverlappingCopy`], counted,
     /// for regions of two textures over one buffer whose rows meet where neither a cut along one
     /// axis nor rows one at a time order them (one destination row on a source row before its own
@@ -222,6 +234,8 @@ impl BlitCommandEncoder {
         if !source.is_of(&self.core) || !destination.is_of(&self.core) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
+        blittable(source)?;
+        blittable(destination)?;
         // A texture buffer's texels are its buffer's bytes: the copy is one of a buffer's bytes.
         let (source_texels, destination_texels) =
             (source.texel_buffer(), destination.texel_buffer());
@@ -470,6 +484,7 @@ impl BlitCommandEncoder {
     /// that call refuses bytes that meet.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's buffer or texture;
+    /// [`Refusal::MemorylessBlit`] for a texture of `Memoryless` storage, whatever the size;
     /// [`Refusal::TextureRegion`]; [`Refusal::BufferCopyLayout`] for a layout Metal's validation
     /// stops; [`Gap::BufferCopyAlignment`] for one no copy command in the floor addresses;
     /// [`Gap::TextureBytes`]; [`Gap::OverlappingCopy`], counted, for rows of a texture in place
@@ -716,6 +731,7 @@ impl BlitCommandEncoder {
         if !texture.is_of(&self.core) || !buffer.is_of(&self.core) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
+        blittable(texture)?;
         // A texture buffer's texels are its buffer's bytes: the copy is one between two buffers.
         if let Some(texels) = texture.texel_buffer() {
             return self.texel_copy(texture, texels, (at, size), buffer, layout, way);
@@ -1105,8 +1121,10 @@ impl BlitCommandEncoder {
     /// home layout for the chain and come back in the same call, between a copy's barriers with
     /// one between each level and the next; the command buffer keeps the texture until it retires.
     ///
-    /// Err: [`Refusal::OtherDevice`] for another device's texture; [`Refusal::MipmapFormat`] for
-    /// a format Apple defines no mipmaps of; [`Gap::MipmapFilter`] where the device's blits do not
+    /// Err: [`Refusal::OtherDevice`] for another device's texture; [`Refusal::MemorylessBlit`]
+    /// for a texture of `Memoryless` storage of more than one level (one of one level records
+    /// nothing, as plain Metal's call fails nothing); [`Refusal::MipmapFormat`] for a format
+    /// Apple defines no mipmaps of; [`Gap::MipmapFilter`] where the device's blits do not
     /// filter the texture's image; [`Error::Vulkan`] where the command buffer cannot record.
     pub fn generate_mipmaps(&mut self, texture: &Texture) -> Result<(), Error> {
         let (core, building) = self.parts();
@@ -1118,6 +1136,7 @@ impl BlitCommandEncoder {
         if d.mipmap_level_count < 2 {
             return Ok(());
         }
+        blittable(texture)?;
         if !mipmapped(pixel_format) {
             return Err(Error::Refused(Refusal::MipmapFormat { pixel_format }));
         }

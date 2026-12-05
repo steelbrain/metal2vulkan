@@ -31,7 +31,7 @@ Columns:
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 8 | 8 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 100 | 98 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 100 | 100 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 23 | 23 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 30 | 30 | 0 | 0 | 0 | 0 | 0 |
 
@@ -268,8 +268,8 @@ Columns:
 | `TextureSampleCount` | A texture with a sample count of 0, or other than 1 of a type that is not multisample | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: plain Metal asserts "has sampleCount set but is using a type that does not allow sampleCount" for 0 and for 2 of a 2D texture | 2: `crates/metal2vulkan-runtime/src/texture.rs (shape)`, `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)` | `-` |
 | `TextureSwizzleWithWrites` | A texture with a swizzle other than each channel from itself and shader-write or render-target usage | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: plain Metal asserts "Texture swizzling is not compatable with MTLTextureUsageShaderWrite", where a swizzle of read usage alone is made | 2: `crates/metal2vulkan-runtime/src/texture.rs (own_checks)`, `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)` | `-` |
 | `TextureBytesPrivate` | `Texture::replace_region` or `Texture::get_bytes` of a Private or Memoryless texture | every device (a public call's own check of its arguments) | `metal-documented`: Apple's documentation of `MTLStorageModePrivate`: "The resource is accessible only to the GPU." | 1: `crates/metal2vulkan-runtime/src/texture.rs (copy)` | `-` |
-| `MemorylessBlit` | A blit command that reads or writes a texture of `Memoryless` storage | - | `metal-documented`: `MTLStorageModeMemoryless`, `MTLResource.h`: "Blit operations are disallowed." | 0 | `-` |
-| `MemorylessView` | A view of a texture of `Memoryless` storage (`Texture::new_texture_view`, `Texture::new_texture_view_with_swizzle`) | - | `metal-measured`: an Apple M3 Max, macOS 27.0.1, `probes/memoryless_uses.m`: every view of a memoryless texture is nil | 0 | `-` |
+| `MemorylessBlit` | A blit command that reads or writes a texture of `Memoryless` storage | every device (a public call's own check of its arguments) | `metal-documented`: `MTLStorageModeMemoryless`, `MTLResource.h`: "Blit operations are disallowed." | 1: `crates/metal2vulkan-runtime/src/blit.rs (blittable)` | `-` |
+| `MemorylessView` | A view of a texture of `Memoryless` storage (`Texture::new_texture_view`, `Texture::new_texture_view_with_swizzle`) | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1, `probes/memoryless_uses.m`: every view of a memoryless texture is nil | 1: `crates/metal2vulkan-runtime/src/texture.rs (view)` | `-` |
 | `TextureRegion` | `Texture::replace_region`, `Texture::get_bytes` or a blit copy (`BlitCommandEncoder::copy_from_texture`) of a level or slice past the texture's,... | every device (a public call's own check of its arguments) | `ours`: no texel of the texture is there to copy | 1: `crates/metal2vulkan-runtime/src/texture.rs (place)` | `-` |
 | `TextureBytesLayout` | `Texture::replace_region` or `Texture::get_bytes` with rows closer than a row of the region, images closer than an image of it, or bytes too few... | every device (a public call's own check of its arguments) | `ours`: the call would read or write past the bytes it is given, or one texel's bytes over another's | 1: `crates/metal2vulkan-runtime/src/texture.rs (copy)` | `-` |
 | `BufferCopyLayout` | `BlitCommandEncoder::copy_from_buffer` or `BlitCommandEncoder::copy_from_texture_to_buffer` whose offset or row stride, for a format of single... | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1, probe `blit_buffer_copy_rules.m` in the conformance crate: Metal's validation layer stops an RGBA8Unorm offset of 2, `sourceOffset (2) must be a multiple of 4 bytes`, a row stride of 18, `sourceBytesPerRow (18) must be a multiple of 4 bytes`, and the same of a copy into a buffer, a row stride of 12 for rows of 16 bytes, an image stride of 12 for images of 16, and a region 16 bytes past the buffer's end, `totalBytesUsed(4112) must be <= [sourceBuffer length](4096)`; it takes an R8Unorm offset of 2, a row stride of 0 for one row, image strides of no whole number of rows, and an image stride on a 2D texture and on a slice of a 1D array | 2: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)`, `crates/metal2vulkan-runtime/src/blit/samples.rs (check)` | `-` |
@@ -575,6 +575,8 @@ Each refusal's sites, with the function that builds it.
 - `rt:Refusal::TextureSampleCount`: `crates/metal2vulkan-runtime/src/texture.rs (shape)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)`
 - `rt:Refusal::TextureSwizzleWithWrites`: `crates/metal2vulkan-runtime/src/texture.rs (own_checks)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)`
 - `rt:Refusal::TextureBytesPrivate`: `crates/metal2vulkan-runtime/src/texture.rs (copy)`
+- `rt:Refusal::MemorylessBlit`: `crates/metal2vulkan-runtime/src/blit.rs (blittable)`
+- `rt:Refusal::MemorylessView`: `crates/metal2vulkan-runtime/src/texture.rs (view)`
 - `rt:Refusal::TextureRegion`: `crates/metal2vulkan-runtime/src/texture.rs (place)`
 - `rt:Refusal::TextureBytesLayout`: `crates/metal2vulkan-runtime/src/texture.rs (copy)`
 - `rt:Refusal::BufferCopyLayout`: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)`; `crates/metal2vulkan-runtime/src/blit/samples.rs (check)`

@@ -1754,7 +1754,7 @@ impl Device {
     ) -> Result<Source<'static>, Error> {
         let block = self.block(heap.block)?;
         let apart = block.memory.class == MemoryClass::Shared && !self.core().unified_memory();
-        if apart {
+        if apart || descriptor.storage_mode == StorageMode::Memoryless {
             let fit = self.heap_texture_size_and_align(descriptor)?;
             let (base, block_len) = (block.memory.base(), block.memory.len);
             heap_place(heap, offset, fit, base, block_len)?;
@@ -5276,6 +5276,10 @@ impl Texture {
         let inner = &self.inner;
         let p = &inner.descriptor;
         let gap = |kind| Err(Error::Unsupported(Gap::TextureView { kind }));
+        // Metal answers nil for every view of a memoryless texture.
+        if p.storage_mode == StorageMode::Memoryless {
+            return Err(Error::Refused(Refusal::MemorylessView));
+        }
         if let Body::Texels(_) = inner.body {
             return gap(TextureViewKind::TextureBuffer);
         }
