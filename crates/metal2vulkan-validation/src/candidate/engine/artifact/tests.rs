@@ -151,6 +151,7 @@ fn the_runtime_sources_are_the_committed_ones() {
         ("metal2vulkan/src/pipeline/facts.rs", values),
         ("metal2vulkan/src/pipeline/graphics.rs", "the compiled pipeline's value types; the artifact digests their values (the graphics state)"),
         ("metal2vulkan/src/pipeline/interface.rs", values),
+        ("metal2vulkan/src/pipeline/link.rs", "the identity arrays' sizes, which every compiled pipeline's layout carries (the artifact digests it) and device/profile.rs reads to decide whether the device's limits hold the second-plane array; a change to a size is a translation change (SEMANTICS_VERSION) that moves the artifact digests"),
         ("metal2vulkan/src/pipeline/lower_inputs.rs", "the compiled pipeline's value types; the artifact digests their values (the storage image classes)"),
         ("metal2vulkan/src/pipeline/mod.rs", values),
         ("metal2vulkan/src/pipeline/sym.rs", "the compiled pipeline's value types; the artifact digests their values (slots, push fields, handle classes)"),
