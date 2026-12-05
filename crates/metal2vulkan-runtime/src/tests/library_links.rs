@@ -34,10 +34,10 @@
 //! time of a command buffer of the first triangle draw (a strip of the frame's corners), then of
 //! the first line draw (a strip of the same corners, 20 instances), then of a second triangle
 //! draw, each recorded, committed and waited for, and each into a 16 by 16 viewport, so the GPU's
-//! share of it is small; then, once the GPU has drawn for 300 ms, the median GPU time of five
-//! command buffers of one triangle draw over the whole frame each, and of one line draw each. The
-//! pipelines the runtime made during the draws are printed too: none, where the draws took the
-//! arm's own.
+//! share of it is small; then, once the GPU has drawn for 300 ms, the median of three readings of
+//! the GPU time of one triangle draw over the whole frame, read in bands of rows, a command buffer
+//! each, and of one line draw. The pipelines the runtime made during the draws are printed too:
+//! none, where the draws took the arm's own.
 
 use super::{
     lines_by_device_rule, lock, stage_infos, subgroup_sizes, Gauge, Raster, RenderCompiled, DYNAMIC,
@@ -51,8 +51,8 @@ use crate::{
     DeviceExtension, DeviceOptions, Error, FunctionDescriptor, IndexClass, IndexGrant, LoadAction,
     MemoryClass, PixelFormat, PrimitiveType, RenderCommandEncoder, RenderPassDescriptor,
     RenderPipelineDescriptor, RenderPipelineState, SamplerDescriptor, SamplerMinMagFilter,
-    SamplerState, StageSource, StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
-    Viewport,
+    SamplerState, ScissorRect, StageSource, StorageMode, Texture, TextureDescriptor, TextureType,
+    TextureUsage, Viewport,
 };
 use ash::vk;
 use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues};
@@ -68,9 +68,8 @@ const WIDTH: u32 = 1920;
 const HEIGHT: u32 = 1080;
 /// The side of each sampled texture.
 const SIDE: u32 = 512;
-/// The command buffers of a GPU time's median, and the draws in each.
-const RUNS: usize = 5;
-const DRAWS: usize = 1;
+/// The command buffers of a GPU time's median.
+const RUNS: usize = 3;
 /// The instances of a line draw.
 const LINE_INSTANCES: u32 = 20;
 /// The viewport of the first draws.
@@ -540,17 +539,24 @@ impl Scene {
         d
     }
 
-    /// `base` and what `case` draws with bound, then `draws` draws of `primitive` over the
-    /// frame's four corners, `instances` each.
+    /// `base` and what `case` draws with bound, then `draws`.
     fn record(
         &self,
         encoder: &mut RenderCommandEncoder,
         (case, base): (Case, &RenderPipelineState),
-        (primitive, instances, draws, small): (PrimitiveType, u32, usize, bool),
+        draws: Draws,
     ) -> Result<(), Error> {
         encoder.set_render_pipeline_state(base)?;
-        if small {
-            encoder.set_viewport(SMALL)?;
+        if let Some(viewport) = draws.viewport {
+            encoder.set_viewport(viewport)?;
+        }
+        if let Some((y, height)) = draws.rows {
+            encoder.set_scissor_rect(ScissorRect {
+                x: 0,
+                y: u64::from(y),
+                width: u64::from(WIDTH),
+                height: u64::from(height),
+            });
         }
         match case {
             Case::Attributes => {
@@ -571,20 +577,15 @@ impl Scene {
             }
         }
         encoder.set_fragment_sampler_state(Some(&self.sampler), 0)?;
-        for _ in 0..draws {
-            encoder.draw_primitives(primitive, 0, 4, instances, 0)?;
+        for _ in 0..draws.count {
+            encoder.draw_primitives(draws.primitive, 0, 4, draws.instances, 0)?;
         }
         Ok(())
     }
 
     /// A command buffer of [`record`](Self::record)'s pass, committed and complete with no
     /// error.
-    fn run(
-        &self,
-        name: &str,
-        drawn: (Case, &RenderPipelineState),
-        draws: (PrimitiveType, u32, usize, bool),
-    ) -> CommandBuffer {
+    fn run(&self, name: &str, drawn: (Case, &RenderPipelineState), draws: Draws) -> CommandBuffer {
         let command_buffer = self.queue.command_buffer().expect("a command buffer");
         let mut encoder = (command_buffer.render_command_encoder(&self.pass(drawn.0)))
             .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -597,15 +598,50 @@ impl Scene {
         }
         command_buffer
     }
+
+    /// The GPU nanoseconds of a command buffer of `draws`.
+    fn gpu_nanos(&self, name: &str, drawn: (Case, &RenderPipelineState), draws: Draws) -> u64 {
+        let done = self.run(name, drawn, draws);
+        (done.gpu_end_time()).saturating_sub(done.gpu_start_time())
+    }
 }
 
-/// A strip of the frame's corners, once; a strip of the same corners, `LINE_INSTANCES` times.
-const TRIANGLES: (PrimitiveType, u32) = (PrimitiveType::TriangleStrip, 1);
-const LINES: (PrimitiveType, u32) = (PrimitiveType::LineStrip, LINE_INSTANCES);
+/// One command buffer's draws: `count` draws of `primitive` over the frame's four corners,
+/// `instances` each, into `viewport` where not the whole frame, shading the rows `rows` holds
+/// (the first and the count) where not every row.
+#[derive(Clone, Copy)]
+struct Draws {
+    primitive: PrimitiveType,
+    instances: u32,
+    count: usize,
+    viewport: Option<Viewport>,
+    rows: Option<(u32, u32)>,
+}
+
+/// A strip of the frame's corners, once.
+const TRIANGLES: Draws = Draws {
+    primitive: PrimitiveType::TriangleStrip,
+    instances: 1,
+    count: 1,
+    viewport: None,
+    rows: None,
+};
+/// A strip of the same corners, `LINE_INSTANCES` times.
+const LINES: Draws = Draws {
+    primitive: PrimitiveType::LineStrip,
+    instances: LINE_INSTANCES,
+    ..TRIANGLES
+};
+/// The GPU time a band of a triangle read is made to take, and the rows of the band that
+/// measures it.
+const BAND: Duration = Duration::from_millis(150);
+const PROBE_ROWS: u32 = 8;
 
 /// The draws of `drawn` (its case, and the state its encoder takes): the first draws' wall
 /// milliseconds and a draw's GPU milliseconds, as the module's documentation says; and the
-/// pipelines the runtime made during them.
+/// pipelines the runtime made during them. A triangle draw's GPU time is read band by band, each
+/// band a command buffer of its own of rows that take about `BAND` (from a draw of `PROBE_ROWS`
+/// rows), summed over the frame's rows, so no command buffer runs long on a slow GPU.
 fn draws_of(
     label: &str,
     device: &Device,
@@ -614,28 +650,48 @@ fn draws_of(
 ) -> ([f64; 3], [f64; 2], u64) {
     let made = || device.counters().metrics().pipelines_created;
     let before = made();
-    scene.run(label, drawn, (TRIANGLES.0, TRIANGLES.1, 0, true));
-    let wall = |(primitive, instances): (PrimitiveType, u32)| {
+    let small = |draws: Draws| Draws {
+        viewport: Some(SMALL),
+        ..draws
+    };
+    scene.run(
+        label,
+        drawn,
+        Draws {
+            count: 0,
+            ..small(TRIANGLES)
+        },
+    );
+    let wall = |draws: Draws| {
         let began = Instant::now();
-        scene.run(label, drawn, (primitive, instances, 1, true));
+        scene.run(label, drawn, small(draws));
         began.elapsed().as_secs_f64() * 1e3
     };
     let first = [wall(TRIANGLES), wall(LINES), wall(TRIANGLES)];
+    let rows = |y, height| Draws {
+        rows: Some((y, height)),
+        ..TRIANGLES
+    };
+    let probe = scene.gpu_nanos(label, drawn, rows(0, PROBE_ROWS)).max(1);
+    let band = (u128::from(PROBE_ROWS) * BAND.as_nanos() / u128::from(probe))
+        .clamp(u128::from(PROBE_ROWS), u128::from(HEIGHT)) as u32;
+    let frame = || -> u64 {
+        (0..HEIGHT)
+            .step_by(band as usize)
+            .map(|y| scene.gpu_nanos(label, drawn, rows(y, band.min(HEIGHT - y))))
+            .sum()
+    };
     let warming = Instant::now();
     while warming.elapsed() < WARM {
-        scene.run(label, drawn, (TRIANGLES.0, TRIANGLES.1, DRAWS, false));
+        scene.gpu_nanos(label, drawn, rows(0, band));
     }
-    let gpu = |(primitive, instances): (PrimitiveType, u32)| {
-        let mut times: Vec<u64> = (0..RUNS)
-            .map(|_| {
-                let done = scene.run(label, drawn, (primitive, instances, DRAWS, false));
-                (done.gpu_end_time()).saturating_sub(done.gpu_start_time())
-            })
-            .collect();
+    let read = |nanos: &dyn Fn() -> u64| {
+        let mut times: Vec<u64> = (0..RUNS).map(|_| nanos()).collect();
         times.sort_unstable();
-        times[RUNS / 2] as f64 / DRAWS as f64 / 1e6
+        times[RUNS / 2] as f64 / 1e6
     };
-    let gpu = [gpu(TRIANGLES), gpu(LINES)];
+    let gpu = [read(&frame), read(&|| scene.gpu_nanos(label, drawn, LINES))];
+    eprintln!("gplprobe-band {label} {band} rows a band, {probe} ns for {PROBE_ROWS} rows");
     (first, gpu, made() - before)
 }
 
