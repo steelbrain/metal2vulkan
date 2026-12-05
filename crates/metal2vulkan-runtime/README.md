@@ -2508,11 +2508,17 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   once at the store. After one draw or clear a channel reads within half a code (`1 / 1020`) of
   Metal's, a NaN colour channel reads 0 where Metal reads `-0.7529`, and a negative zero reads
   `+0`; a loaded code reads Metal's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md). A
-  read of an `RGB10A8_2P_XR10` attachment reaches its colour plane alone, so one whose function
-  may use the input's alpha lane, which the alpha plane holds, is refused at creation on every
-  device (`NotImplemented(Format)` naming `FormatCause::TwoPlaneAlphaRead`). Trigger: a guest's
-  walk or kept stream that meets that refusal; the alpha read then goes back to the planner with
-  set 2's descriptor memory measured and KosmicKrisp's limit read.
+  read of an `RGB10A8_2P_XR10` attachment whose function may use the input's alpha lane reads it
+  from the attachment's alpha plane, within half a byte step and the roundings to `half` of
+  Metal's (`1 / 510 + 2^-11` at most), under the same note. On a device with the attachment
+  feedback loop, every `RGB10A8_2P_XR10` render target's alpha plane is at home in the feedback
+  layout, read or not, and its pass renders it there; RADV keeps an image in that layout
+  uncompressed (no DCC), so a pass that renders such a plane may cost more there than one in the
+  attachment layout. A device without the loop refuses that read at creation (needing
+  `VkFeature::AttachmentFeedbackLoopLayout`, at the attachment), and a draw whose plane the
+  device's image format query did not make in that layout is `Gap::Draw` of
+  `FetchedAttachment`. Trigger for the refusal: a guest's walk or kept stream on such a device
+  that meets it.
 - The runtime makes no texture of a padded 10-bit format (`R10Unorm_X6`, `RG10Unorm_X12`, their
   `_sRGB` twins, `RGB10A2Unorm_sRGB`), a bfloat format or an extended-range `_sRGB` twin
   (`BGR10_XR_sRGB`, `BGRA10_XR_sRGB`, `RGB10A8_2P_XR10_sRGB`) (`Gap::TextureFormat`, above), and
@@ -6110,9 +6116,10 @@ cache is answered compile-required on both.
   whose first slice is not the one the pass renders, a slice past an array's first), a 2D array
   texture of a pass that renders more than one layer (the fragment's own layer would be read), a
   texture of an image another attachment of the pass shares (two planes of one surface; an
-  `RGB10A8_2P_XR10` attachment's own alpha plane, which the read does not reach, is not one), a
-  surface plane the pass renders in its stand-in (below), and every attachment on a device without
-  the attachment reads.
+  `RGB10A8_2P_XR10` attachment's own alpha plane is not one), an `RGB10A8_2P_XR10` attachment
+  whose alpha the function reads where its plane is not at home in the feedback layout, a surface
+  plane the pass renders in its stand-in (below), and every attachment on a device without the
+  attachment reads.
 - A pass that mixes a surface plane that renders as a linear colour attachment alone (Exported
   surfaces: an opaque handle's plane in place through
   `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`, every plane format measured on the RTX 3090

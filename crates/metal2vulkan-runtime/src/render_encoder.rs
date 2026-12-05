@@ -42,6 +42,12 @@
 //! none reads no attachment other than as one, and its pipelines take no flag. A draw that reads
 //! none needs nothing set.
 //!
+//! An `RGB10A8_2P_XR10` render target's alpha plane is at home in the feedback layout on such a
+//! device (`crate::texture`'s `Plan::plane_loop`), and its pass renders it there, so a draw whose
+//! `[[color(n)]]` read takes the attachment's alpha (`PushField::FetchedPlane`) reads the plane
+//! through its set-2 element with no move; the global barriers that order the colour plane's reads
+//! order the plane's too.
+//!
 //! What such a draw reads that an earlier draw of the pass rendered, Metal orders by a memory
 //! barrier between the two. A memory barrier after draws that wrote no memory, where the pass
 //! moved an image, is owed to the next draw that reads an attachment: the rendering ends, one
@@ -4192,7 +4198,9 @@ impl RenderCommandEncoder {
     /// what it reads first, and one that reaches neither reads its image at home.
     ///
     /// A colour attachment the fragment function reads (`Draws::fetched`) is read so through its
-    /// texture, at the fragment's own pixel.
+    /// texture, at the fragment's own pixel, and an `RGB10A8_2P_XR10` one whose alpha it reads
+    /// (`Draws::planes_fetched`) through its alpha plane's set-2 element too, the plane at home in
+    /// the feedback layout, in which the pass renders it.
     ///
     /// Err: [`Gap::Draw`] of [`DrawKind::AttachmentRead`] for a read the device cannot make, and of
     /// [`DrawKind::FetchedAttachment`] for a colour attachment the fragment function cannot read
@@ -4321,6 +4329,16 @@ impl RenderCommandEncoder {
                     == 1 + planes;
             if !readable {
                 return fetched();
+            }
+            // Its alpha plane, read through its set-2 element, which holds the plane at home in
+            // the feedback layout, the layout the pass renders it in: where the device's image
+            // format query made the plane so (`Plan::plane_loop`).
+            if draws.planes_fetched.binary_search(&color).is_ok() {
+                let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+                let plane = (self.pass.planes.iter()).find(|p| p.texture.hazard_id() == hazard);
+                if !texture.looped() || plane.is_none_or(|p| p.layout != looped) {
+                    return fetched();
+                }
             }
             if !texture.looped() {
                 found.shadow_reads.push(ShadowRead {

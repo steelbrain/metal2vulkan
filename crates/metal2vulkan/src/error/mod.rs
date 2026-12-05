@@ -1376,9 +1376,10 @@ pub enum FormatCause {
     /// color attachment 0 alone, with no attachment past it; the destination color, or the blend
     /// color; or a reverse subtraction of the color.
     TwoPlaneBlend,
-    /// A fragment function reads an `RGB10A8_2P_XR10` attachment (`[[color(n)]]`) and may use its
-    /// alpha lane, which the attachment's alpha plane holds: the read reaches the color plane
-    /// alone, whose red, green and blue it decodes. Whether the lane is used is the function's
+    /// A fragment function reads an `RGB10A8_2P_XR10` attachment (`[[color(n)]]`) through a 2D
+    /// array view (`LoweringInputs::arrayed_fetches`) and may use its alpha lane, which the
+    /// attachment's alpha plane holds: the second-plane array's elements, through which a read of
+    /// a 2D attachment takes its alpha, are 2D views. Whether the lane is used is the function's
     /// structure: any use of the input but an extract of lane 0, 1 or 2, a shuffle that takes none
     /// of lane 3, or an insert over lane 3, of the input or of a value that carries it whole.
     TwoPlaneAlphaRead,

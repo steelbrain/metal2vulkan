@@ -903,11 +903,13 @@ pub fn declare(
         d.images.insert(*index, (g, decl.declare(mb)?));
     }
     // The chroma planes of the textures held as their planes the function reads or samples, at a
-    // slot or through a handle.
+    // slot or through a handle, and the alpha planes of the color attachments it reads so
+    // (`fragment::color`'s `PushField::FetchedPlane`).
     let slots = &plan.families.texture.slots;
     let sampled = |index: u32| (plan.families.sampler.identity.keys()).any(|k| k.texture == index);
     if plan.families.access.heap_two_plane
         || (slots.iter()).any(|(&i, s)| s.two_plane && (s.decl.is_some() || sampled(i)))
+        || !plan.families.fragment.plane_fetches.is_empty()
     {
         d.planes = Some(planes::declare(mb, plan.stage)?);
     }

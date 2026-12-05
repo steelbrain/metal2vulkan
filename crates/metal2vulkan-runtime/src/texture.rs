@@ -2685,6 +2685,14 @@ struct Plan {
     /// ([`check_over`]). Where the image with them does not lie as the texture's bytes do, it is
     /// made without them, in place, and a draw reads it through its shadow.
     linear_loop: bool,
+    /// The second plane of a texture a pass renders, `RGB10A8_2P_XR10`'s alpha plane, is at home
+    /// in the attachment feedback layout and sampled there through its set-2 element
+    /// ([`Plan::second_plane`]), so that a draw's `[[color(n)]]` read of the attachment reads its
+    /// alpha there (`PushField::FetchedPlane`): where the texture's own image reads attachments
+    /// through the loop (`attachment_reads` on a device with it) and the device's image format
+    /// query makes the plane with the sampled and feedback usages at the texture's extent
+    /// ([`planned`]).
+    plane_loop: bool,
 }
 
 impl Plan {
@@ -2779,32 +2787,40 @@ impl Plan {
     }
 
     /// The plan of the second plane, of `format` read through `components`, of a texture of the
-    /// plan ([`Image`]'s `plane`): its samples; where shaders read the texture, sampled through a
-    /// view of that mapping (an `RGB10A8_2P_XR10` alpha plane's byte in every lane, of which the
-    /// texture's sites take those its swizzle reads alpha into, the translator's
-    /// `lower::texture::extended_unorm`), shader-read-only at home; where a pass renders it, of
-    /// the color attachment usage, at home in the attachment layout where shaders do not read
-    /// it; cleared in its move home, and no other view or use.
+    /// plan ([`Image`]'s `plane`): its samples; where shaders read the texture or a draw reads its
+    /// attachment there (`plane_loop`), sampled through a view of that mapping (an
+    /// `RGB10A8_2P_XR10` alpha plane's byte in every lane, of which the texture's sites take
+    /// those its swizzle reads alpha into, the translator's `lower::texture::extended_unorm`);
+    /// where a pass renders it, of the color attachment usage; at home in the attachment feedback
+    /// layout, of its usage, under `plane_loop`, else shader-read-only where shaders read it and
+    /// the attachment layout where they do not; cleared in its move home, and no other view or
+    /// use.
     fn second_plane(&self, format: vk::Format, components: vk::ComponentMapping) -> Plan {
         let render = self.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
+        let looped = render && self.plane_loop;
+        let sampled = self.read || looped;
         let mut usage = vk::ImageUsageFlags::TRANSFER_DST;
-        if self.read {
+        if sampled {
             usage |= vk::ImageUsageFlags::SAMPLED;
         }
         if render {
             usage |= vk::ImageUsageFlags::COLOR_ATTACHMENT;
         }
+        if looped {
+            usage |= vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+        }
         Plan {
             format,
             usage,
-            sampled: (self.read).then_some((components, vk::ImageAspectFlags::COLOR)),
+            sampled: sampled.then_some((components, vk::ImageAspectFlags::COLOR)),
             read: self.read,
             storage: false,
             twin: None,
             storage_reads: false,
-            home: match self.read {
-                true => vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                false => vk::ImageLayout::ATTACHMENT_OPTIMAL,
+            home: match (looped, self.read) {
+                (true, _) => vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT,
+                (false, true) => vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                (false, false) => vk::ImageLayout::ATTACHMENT_OPTIMAL,
             },
             extended: false,
             attachment_reads: false,
@@ -3675,6 +3691,21 @@ fn planned(
     plan.attachment_reads = attachment_reads;
     plan.cube = cube;
     plan.resolves = resolves;
+    // The second plane of a render target whose own image reads attachments through the loop is
+    // at home in the feedback layout, where the device's image format query makes it so at the
+    // texture's extent (`Plan::plane_loop`).
+    if attachment_reads && looped {
+        plan.plane_loop = true;
+        if let Some(second) = plan.second_of(d) {
+            let info = vk::PhysicalDeviceImageFormatInfo2::default()
+                .format(second.format)
+                .ty(shape.image_type)
+                .tiling(vk::ImageTiling::OPTIMAL)
+                .usage(second.usage)
+                .flags(second.flags(shape));
+            plan.plane_loop = fits(&core.image_format_properties(&info));
+        }
+    }
     if !plan.read && !attachment_reads {
         plan.sampled = None;
     }
@@ -3932,6 +3963,7 @@ fn form(core: &Core, d: &TextureDescriptor, usage: TextureUsage) -> Result<Plan,
         resolves: false,
         linear_resolves: false,
         linear_loop: false,
+        plane_loop: false,
     })
 }
 

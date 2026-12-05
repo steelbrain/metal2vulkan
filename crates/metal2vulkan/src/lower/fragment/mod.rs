@@ -153,6 +153,10 @@ pub struct FragmentPlan {
     /// (`color`), by index: the class of the element's
     /// image, whose array the texture family declares (`texture::declare`).
     pub texture_fetches: BTreeMap<u32, crate::pipeline::sym::ImageHandleClass>,
+    /// The colors of `texture_fetches` whose alpha the function reads from the attachment's alpha
+    /// plane (`RGB10A8_2P_XR10`), through the second-plane array's element the consumer pushes
+    /// for each (`PushField::FetchedPlane`), whose array the texture family declares.
+    pub plane_fetches: BTreeSet<u32>,
     /// The function is in a raster order group: its body runs inside this interlock mode's
     /// critical section, called from the entry [`wrap_entry`] builds.
     pub interlock: Option<ExecMode>,

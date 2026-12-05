@@ -17,9 +17,9 @@
 //! one sees after a load, a clear and an earlier draw of the pass: each stored code's value, or the
 //! `half` the clear or the draw left in Metal's tile. The `xr-fetch-planes-rgb` cases read
 //! `RGB10A8_2P_XR10`'s red, green and blue alone, through the owned fixture `xrf_fetch`, whose
-//! reads write an alpha of `0.25`: the runtime's read reaches the color plane alone and refuses one
-//! that may use the alpha lane (`FormatCause::TwoPlaneAlphaRead`), as the whole-input
-//! `xr-fetch-planes` cases do.
+//! reads write an alpha of `0.25`; the whole-input `xr-fetch-planes` cases read its alpha too,
+//! which the runtime reads from the attachment's alpha plane on a device with the attachment
+//! feedback loop, and a device without it refuses.
 //!
 //! Each case is a 128 x 64 target, color 0 of the format, beside an `RGBA32Float` color 1;
 //! the owned fixture `pfx_fetch`'s `pfx_fetch_read` (a `float4` input) or `pfx_fetch_read_half`
@@ -379,11 +379,11 @@ impl ExtendedRangeFetch {
         ]
     }
 
-    /// Whether the runtime builds the read: a `BGR10_XR` or `BGRA10_XR` one, and an
-    /// `RGB10A8_2P_XR10` one of red, green and blue alone. A padded format's read, and a
-    /// whole-input read of `RGB10A8_2P_XR10`'s, are refused.
+    /// Whether the runtime builds the read: an extended-range format's (a whole-input read of
+    /// `RGB10A8_2P_XR10`'s on a device with the attachment feedback loop). A padded format's read
+    /// is refused.
     fn decoded(&self) -> bool {
-        is_extended(&self.format) && (self.rgb || self.format.format != PixelFormat::RGB10A82PXR10)
+        is_extended(&self.format)
     }
 
     /// Whether the pass loads color 0's words: a load, and a padded format's draw.
