@@ -17,6 +17,8 @@
 //!   colour 2's attachment (`pass-pipeline-color-unattached-between`).
 //! - The lacking state is refused in a pass whose colour 0 is another format, in a pass with a
 //!   depth attachment, and at a raster sample count other than the pass's.
+//!
+//! It prints, per device, the time of the make at encode.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -271,9 +273,9 @@ mod on_device {
             run(name, &command_buffer);
             println!(
                 "{name}: colour 0 drawn in a pass that lacks colour 1, through 1 state made at the \
-                 first set and 1 pipeline at its first draw, none at the second pass's; the \
-                 between shape, another format, a depth attachment and another sample count \
-                 refused"
+                 first set ({total} ns at encode) and 1 pipeline at its first draw, none at the \
+                 second pass's; the between shape, another format, a depth attachment and another \
+                 sample count refused"
             );
         });
     }
