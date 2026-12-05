@@ -1360,9 +1360,11 @@ pub enum ImageblockCause {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FormatCause {
-    /// A fragment function reads the attachment (`[[color(n)]]`): the image holds the codes or
-    /// raw texels an earlier draw stored, where Metal's tile holds that draw's `half` through the
-    /// pass, or, for a bfloat form, what the read sees is unmeasured.
+    /// A fragment function reads (`[[color(n)]]`) an attachment held raw
+    /// (`metal::format::ExtendedRange`: a padded, bfloat or `_sRGB` extended-range form): the
+    /// image holds the raw texels an earlier draw stored, which the read's element does not
+    /// decode, where Metal's tile holds that draw's `half` through the pass (measured for the
+    /// padded forms; unmeasured for the bfloat forms and the `_sRGB` twins).
     ExtendedRangeRead,
     /// Alpha to coverage over such an attachment 0: the function writes raw texels or codes there,
     /// whose alpha the device's coverage cannot read, and Metal's coverage there is unmeasured.
@@ -1374,6 +1376,12 @@ pub enum FormatCause {
     /// color attachment 0 alone, with no attachment past it; the destination color, or the blend
     /// color; or a reverse subtraction of the color.
     TwoPlaneBlend,
+    /// A fragment function reads an `RGB10A8_2P_XR10` attachment (`[[color(n)]]`) and may use its
+    /// alpha lane, which the attachment's alpha plane holds: the read reaches the color plane
+    /// alone, whose red, green and blue it decodes. Whether the lane is used is the function's
+    /// structure: any use of the input but an extract of lane 0, 1 or 2, a shuffle that takes none
+    /// of lane 3, or an insert over lane 3, of the input or of a value that carries it whole.
+    TwoPlaneAlphaRead,
     /// An `RGB10A8_2P_XR10` attachment of a pipeline that rasterizes more than one sample: its
     /// alpha plane is an image of one sample, and Metal's multisampled two-plane target is
     /// unmeasured.

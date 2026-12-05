@@ -428,107 +428,197 @@ pub(super) fn holds_srgb_table(words: &[u32]) -> bool {
     false
 }
 
-/// In the shape of a pipeline a guest made: a function that reads color 0, an `RGB10A8_2P_XR10`
-/// attachment, and writes it back under every channel with blending disabled, beside an `RG16Float`
-/// color 1 and a second `RGB10A8_2P_XR10` attachment, both of mask none. Metal's tile holds such an
-/// attachment as `half` through the pass, which the codes it holds do not keep, so the fetch is
-/// refused `NotImplemented(Format)` at color 0 on every committed profile, in whichever form the
-/// device fetches, for each of Apple's extended-range forms at color 0 (`exf_fetch_blend`'s `float4`)
-/// and for the `_sRGB` twin among two such attachments (`exf_fetch_three`'s `float4` and `half4`),
-/// each naming its cause, `FormatCause::ExtendedRangeRead`. The whole pipeline is refused so on
-/// `moltenvk-m3`.
-#[test]
-fn a_fetched_extended_range_attachment_is_refused() {
+/// The attachments of a pipeline a guest made: color 0 of `pf`, unblended under every channel,
+/// beside an `RG16Float` color 1 and an `RGB10A8_2P_XR10` color 2, both of mask none.
+fn fetched_colors(pf: PixelFormat) -> Vec<Option<ColorAttachmentDescriptor>> {
     use crate::metal::ColorWriteMask;
-    let (Some(blend), Some(three)) = (fixture("exf_fetch_blend"), fixture("exf_fetch_three"))
-    else {
-        return;
-    };
-    // The guest's attachments: color 0 of `pf`, unblended under every channel, beside the two of
-    // mask none.
-    let colors = |pf: PixelFormat| {
-        let fetched = ColorAttachmentDescriptor::new(pf);
-        let mut read = ColorAttachmentDescriptor::new(PixelFormat::RG16Float);
-        read.write_mask = ColorWriteMask::NONE;
-        let mut unwritten = ColorAttachmentDescriptor::new(PixelFormat::RGB10A82PXR10);
-        unwritten.write_mask = ColorWriteMask::NONE;
-        vec![Some(fetched), Some(read), Some(unwritten)]
-    };
-    let state = |colors: &[Option<ColorAttachmentDescriptor>], p: &DeviceProfile| {
-        let mut inputs = LoweringInputs::new();
-        inputs.color_writes = crate::pipeline::color_writes::color_writes(
-            0..colors.len() as u32,
-            colors,
-            (false, Default::default()),
-            p,
-        );
-        inputs.extended_range_colors =
-            crate::pipeline::color_writes::extended_range_colors(colors, Default::default());
-        inputs.extended_unorm_colors = crate::pipeline::color_writes::extended_unorm_colors(colors);
-        inputs
-    };
-    let read = crate::error::Cause::Format(crate::error::FormatCause::ExtendedRangeRead);
-    let refused = |r: Result<std::sync::Arc<crate::library::FunctionArtifact>, Error>,
-                   what: &str| match r {
-        Err(Error::Unsupported(u)) => {
-            assert_eq!(u.feature, Feature::Format, "{what}: {u:?}");
-            assert_eq!(u.needs, Needs::NotImplemented, "{what}: {u:?}");
-            assert_eq!(u.cause, Some(read), "{what}: {u:?}");
-            let at = u.location.as_ref().and_then(|l| l.attachment());
-            assert_eq!(
-                at,
-                Some(crate::error::Attachment::Color(0)),
-                "{what}: {u:?}"
-            );
-        }
-        other => panic!("{what}: {:?}", other.as_ref().map(|a| &a.facts)),
-    };
-    let xr = [
-        PixelFormat::BGR10XR,
-        PixelFormat::BGR10XRSRGB,
-        PixelFormat::BGRA10XR,
-        PixelFormat::BGRA10XRSRGB,
-        PixelFormat::RGB10A82PXR10,
-        PixelFormat::RGB10A82PXR10SRGB,
-    ];
-    let mut checked = 0;
-    for (stem, p) in committed_profiles().expect("profiles") {
-        for pf in xr {
-            let r = compile_with(&blend, "exf_fetch_blend", &p, &state(&colors(pf), &p));
-            refused(r, &format!("{stem}: {pf:?}"));
-            checked += 1;
-        }
-        let mut both = colors(PixelFormat::RGB10A82PXR10SRGB);
-        both[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::R32Uint));
-        both[2] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGB10A82PXR10));
-        let r = compile_with(&three, "exf_fetch_three", &p, &state(&both, &p));
-        refused(r, &format!("{stem}: three"));
+    let fetched = ColorAttachmentDescriptor::new(pf);
+    let mut read = ColorAttachmentDescriptor::new(PixelFormat::RG16Float);
+    read.write_mask = ColorWriteMask::NONE;
+    let mut unwritten = ColorAttachmentDescriptor::new(PixelFormat::RGB10A82PXR10);
+    unwritten.write_mask = ColorWriteMask::NONE;
+    vec![Some(fetched), Some(read), Some(unwritten)]
+}
+
+/// The attachments of a pipeline whose function reads color 0 of `pf`: color 0 written under every
+/// channel where the function writes it (`writes_read`), else of mask none, and an `RGBA32Float`
+/// color 1 written where the function writes color 0 not.
+fn read_colors(pf: PixelFormat, writes_read: bool) -> Vec<Option<ColorAttachmentDescriptor>> {
+    use crate::metal::ColorWriteMask;
+    let mut read = ColorAttachmentDescriptor::new(pf);
+    let mut wide = ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float);
+    match writes_read {
+        true => wide.write_mask = ColorWriteMask::NONE,
+        false => read.write_mask = ColorWriteMask::NONE,
     }
-    assert!(checked > 0, "no committed profile");
-    let Some(io) = fixture("stage_io") else {
-        return;
-    };
-    let function = |bc: &[u8], name: &str| {
-        FunctionDescriptor::new(
-            Library::from_air(bc)
-                .expect("library")
-                .function(name)
-                .expect("function"),
-        )
-    };
-    let stem = "moltenvk-m3";
+    vec![Some(read), Some(wide)]
+}
+
+/// The lowering inputs `Device::compile_render_pipeline` gives a fragment function of a render
+/// pipeline whose color attachments are `colors`, on `p`.
+fn fetch_inputs(colors: &[Option<ColorAttachmentDescriptor>], p: &DeviceProfile) -> LoweringInputs {
+    let mut inputs = LoweringInputs::new();
+    inputs.color_writes = crate::pipeline::color_writes::color_writes(
+        0..colors.len() as u32,
+        colors,
+        (false, Default::default()),
+        p,
+    );
+    inputs.extended_range_colors =
+        crate::pipeline::color_writes::extended_range_colors(colors, Default::default());
+    inputs.extended_unorm_colors = crate::pipeline::color_writes::extended_unorm_colors(colors);
+    inputs
+}
+
+/// `stem`'s committed profile, as a device.
+fn committed_device(stem: &str) -> Device {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../metal2vulkan-validation/profiles")
         .join(format!("{stem}.json"));
     let text = std::fs::read_to_string(path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    let dev = Device::from_queries(desc).expect("device");
-    let mut d = RenderPipelineDescriptor::new(StageSource::Function(function(
+    Device::from_queries(desc).expect("device")
+}
+
+/// Function `name` of the library of bitcode `bc`.
+fn library_function(bc: &[u8], name: &str) -> FunctionDescriptor {
+    FunctionDescriptor::new(
+        Library::from_air(bc)
+            .expect("library")
+            .function(name)
+            .expect("function"),
+    )
+}
+
+/// A fragment function reads a `BGR10_XR` or `BGRA10_XR` color 0 (`exf_fetch_blend`'s `float4`,
+/// every lane of it, color 0 written back) and an `RGB10A8_2P_XR10` color 0's red, green and blue
+/// (`xrf_fetch`'s `float4` and `half4` reads, an `RGBA32Float` color 1 written alone) on every
+/// committed profile: each read
+/// decodes the image's codes and records `PrecisionNote::ExtendedRangeFetch`, and the function's
+/// interface names the attachment among its extended-range colors, which link holds to the
+/// pipeline's. The whole pipeline of each links on `moltenvk-m3` and `lavapipe`.
+#[test]
+fn a_fetched_extended_unorm_attachment_is_decoded() {
+    let (Some(blend), Some(rgb)) = (fixture("exf_fetch_blend"), fixture("xrf_fetch")) else {
+        return;
+    };
+    let note = PrecisionNote::ExtendedRangeFetch;
+    let reads = [
+        (PixelFormat::BGR10XR, &blend, "exf_fetch_blend"),
+        (PixelFormat::BGRA10XR, &blend, "exf_fetch_blend"),
+        (PixelFormat::RGB10A82PXR10, &rgb, "xrf_fetch_read_rgb"),
+        (PixelFormat::RGB10A82PXR10, &rgb, "xrf_fetch_read_rgb_half"),
+    ];
+    let mut checked = 0;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for (pf, bc, entry) in reads {
+            let colors = read_colors(pf, entry == "exf_fetch_blend");
+            let what = format!("{stem}: {pf:?} {entry}");
+            let a = compile_with(bc, entry, &p, &fetch_inputs(&colors, &p))
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert!(a.precision.contains(&note), "{what}: {:?}", a.precision);
+            assert!(
+                a.interface.io.extended_unorm_colors.contains_key(&0),
+                "{what}: {:?}",
+                a.interface.io.extended_unorm_colors
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no committed profile");
+    let Some(io) = fixture("stage_io") else {
+        return;
+    };
+    for stem in ["moltenvk-m3", "lavapipe"] {
+        let dev = committed_device(stem);
+        for (pf, bc, entry) in reads {
+            let mut d = RenderPipelineDescriptor::new(StageSource::Function(library_function(
+                &io,
+                "stage_io_vertex_position",
+            )));
+            d.fragment = Some(StageSource::Function(library_function(bc, entry)));
+            let colors = read_colors(pf, entry == "exf_fetch_blend");
+            for (i, c) in colors.into_iter().enumerate() {
+                d.color_attachments[i] = c;
+            }
+            let made = dev.compile_render_pipeline(&d, &Budget::standard());
+            assert!(
+                made.is_ok(),
+                "{stem}: {pf:?} {entry}: {:?}",
+                made.map(|_| ())
+            );
+        }
+    }
+}
+
+/// A read of an `RGB10A8_2P_XR10` color 0 whose function may use its alpha lane
+/// (`exf_fetch_blend`'s `float4`, read whole into its blend) is refused `NotImplemented(Format)`
+/// at color 0 on every committed profile, naming `FormatCause::TwoPlaneAlphaRead`: the alpha
+/// plane is not read. A read of a format held raw, each `_sRGB` twin of Apple's extended-range
+/// formats (`exf_fetch_blend`'s, and `exf_fetch_three`'s `float4` and `half4` of the
+/// `RGB10A8_2P_XR10_sRGB` twin among two such attachments), is refused the same way naming
+/// `FormatCause::ExtendedRangeRead`. The guest's whole pipeline of the alpha read is refused so on
+/// `moltenvk-m3`.
+#[test]
+fn a_fetched_extended_range_attachment_is_refused() {
+    use crate::error::{Attachment, Cause, FormatCause};
+    let (Some(blend), Some(three)) = (fixture("exf_fetch_blend"), fixture("exf_fetch_three"))
+    else {
+        return;
+    };
+    let refused = |r: Result<std::sync::Arc<crate::library::FunctionArtifact>, Error>,
+                   cause: FormatCause,
+                   what: &str| match r {
+        Err(Error::Unsupported(u)) => {
+            assert_eq!(u.feature, Feature::Format, "{what}: {u:?}");
+            assert_eq!(u.needs, Needs::NotImplemented, "{what}: {u:?}");
+            assert_eq!(u.cause, Some(Cause::Format(cause)), "{what}: {u:?}");
+            let at = u.location.as_ref().and_then(|l| l.attachment());
+            assert_eq!(at, Some(Attachment::Color(0)), "{what}: {u:?}");
+        }
+        other => panic!("{what}: {:?}", other.as_ref().map(|a| &a.facts)),
+    };
+    let xr = [
+        (PixelFormat::BGR10XRSRGB, FormatCause::ExtendedRangeRead),
+        (PixelFormat::BGRA10XRSRGB, FormatCause::ExtendedRangeRead),
+        (PixelFormat::RGB10A82PXR10, FormatCause::TwoPlaneAlphaRead),
+        (
+            PixelFormat::RGB10A82PXR10SRGB,
+            FormatCause::ExtendedRangeRead,
+        ),
+    ];
+    let mut checked = 0;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for (pf, cause) in xr {
+            let colors = fetched_colors(pf);
+            let r = compile_with(&blend, "exf_fetch_blend", &p, &fetch_inputs(&colors, &p));
+            refused(r, cause, &format!("{stem}: {pf:?}"));
+            checked += 1;
+        }
+        let mut both = fetched_colors(PixelFormat::RGB10A82PXR10SRGB);
+        both[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::R32Uint));
+        both[2] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGB10A82PXR10));
+        let r = compile_with(&three, "exf_fetch_three", &p, &fetch_inputs(&both, &p));
+        refused(r, FormatCause::ExtendedRangeRead, &format!("{stem}: three"));
+    }
+    assert!(checked > 0, "no committed profile");
+    let Some(io) = fixture("stage_io") else {
+        return;
+    };
+    let stem = "moltenvk-m3";
+    let dev = committed_device(stem);
+    let mut d = RenderPipelineDescriptor::new(StageSource::Function(library_function(
         &io,
         "stage_io_vertex_position",
     )));
-    d.fragment = Some(StageSource::Function(function(&blend, "exf_fetch_blend")));
-    for (i, c) in colors(PixelFormat::RGB10A82PXR10).into_iter().enumerate() {
+    d.fragment = Some(StageSource::Function(library_function(
+        &blend,
+        "exf_fetch_blend",
+    )));
+    for (i, c) in fetched_colors(PixelFormat::RGB10A82PXR10)
+        .into_iter()
+        .enumerate()
+    {
         d.color_attachments[i] = c;
     }
     d.depth_format = Some(PixelFormat::Depth32FloatStencil8);
@@ -537,7 +627,8 @@ fn a_fetched_extended_range_attachment_is_refused() {
         Err(Error::Unsupported(u)) => {
             assert_eq!(u.feature, Feature::Format, "{stem}: {u:?}");
             assert_eq!(u.needs, Needs::NotImplemented, "{stem}: {u:?}");
-            assert_eq!(u.cause, Some(read), "{stem}: {u:?}");
+            let alpha = Cause::Format(FormatCause::TwoPlaneAlphaRead);
+            assert_eq!(u.cause, Some(alpha), "{stem}: {u:?}");
         }
         other => panic!("{stem}: the guest's pipeline: {:?}", other.map(|_| ())),
     }

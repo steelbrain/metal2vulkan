@@ -178,6 +178,8 @@ pub enum Degradation {
     ExtendedRangeBlendWindow,
     /// [`PrecisionNote::PlaneSampleConversion`].
     PlaneSampleConversion,
+    /// [`PrecisionNote::ExtendedRangeFetch`].
+    ExtendedRangeFetch,
 }
 
 impl Degradation {
@@ -266,6 +268,7 @@ impl Degradation {
         Degradation::ExtendedRangeBlend,
         Degradation::ExtendedRangeBlendWindow,
         Degradation::PlaneSampleConversion,
+        Degradation::ExtendedRangeFetch,
     ];
 
     /// The kind's code, `metal2vulkan-degrade-<kind>`: its precision note's, which the translator
@@ -362,6 +365,7 @@ impl Degradation {
             Degradation::ExtendedRangeBlend => PrecisionNote::ExtendedRangeBlend,
             Degradation::ExtendedRangeBlendWindow => PrecisionNote::ExtendedRangeBlendWindow,
             Degradation::PlaneSampleConversion => PrecisionNote::PlaneSampleConversion,
+            Degradation::ExtendedRangeFetch => PrecisionNote::ExtendedRangeFetch,
         }
     }
 
@@ -453,6 +457,7 @@ impl Degradation {
             PrecisionNote::ExtendedRangeBlend => Degradation::ExtendedRangeBlend,
             PrecisionNote::ExtendedRangeBlendWindow => Degradation::ExtendedRangeBlendWindow,
             PrecisionNote::PlaneSampleConversion => Degradation::PlaneSampleConversion,
+            PrecisionNote::ExtendedRangeFetch => Degradation::ExtendedRangeFetch,
         }
     }
 }

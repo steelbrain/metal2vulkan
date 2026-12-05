@@ -67,6 +67,7 @@ fn every_precision_note_has_its_table_row() {
         (N::RotatedBlendRounding, Allowance::Recorded),
         (N::ExtendedRangeBlend, Allowance::Recorded),
         (N::ExtendedRangeBlendWindow, Allowance::Recorded),
+        (N::ExtendedRangeFetch, Allowance::Recorded),
         (N::UnorderedFetchWithinDraw, Allowance::Recorded),
         (N::NativeLogicOperation, Allowance::Recorded),
         (N::CappedLodBias, Allowance::Unbounded),
