@@ -7213,7 +7213,11 @@ word and a count into its command buffer, with no lock; a commit writes its comm
 of its queue's 8 slots under the work lock it already holds; a retirement marks the slot. The report
 reads them under the same lock, and nothing reads them before the loss. Not recorded: a command
 buffer committed after the loss, which ends at once; one ended before it ran; and a queue dropped
-before the loss.
+before the loss. Its cost, measured on a Radeon 780M (RADV, Mesa 26.2.6) with the harness against
+the runtime without it, two runs of each: about 130 more user-space instructions a command buffer
+in `burst_2000` (2,000 command buffers of one dispatch, 0.5% of its count), and none a draw or a
+dispatch past the noise of the two runs (`draw_2000`, `bind_2000`, `dispatch_chain`); the lock
+budget's three counts did not change.
 
 A device that does not list `VK_EXT_device_fault` gives no fault report, so its loss names no
 command buffers either (`DeviceLoss::fault` is None). Lavapipe (Mesa 26.2.4) lists none.
