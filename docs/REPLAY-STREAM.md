@@ -562,10 +562,13 @@ that stand in for a consumer's pre-pass, each preparing a compute dispatch ahead
 (`ComputePipelineState::prepare_dispatch`) once its command buffer and its state are made, while
 the play goes on: 4 where it is not given, 0 for none; the report's `prepass width` line says how
 many ran. `--live-texture FORMAT` (an `MTLPixelFormat` name) holds one 2 by 2 2D texture of that
-format, shader-read usage and no index of its own, live from the device's start to its end; no
+format, shader-read usage and no index of its own (for a format the runtime holds as its planes,
+a 64 by 16 texture over a Shared buffer's two planes at the texture class's last index, as Metal
+makes one over a surface's planes), live from the device's start to its end; no
 recorded call reaches it, but contents the runtime chooses by what lives on the device run as they
 would beside it (a 4:2:2 texture's handles content, counted in the `chroma_contents` and
-`chroma_launches` metrics), so two plays with and without it measure that choice. `--video-handle`
+`chroma_launches` metrics; a two-plane texture's, in `two_plane_contents` and
+`two_plane_launches`), so two plays with and without it measure that choice. `--video-handle`
 names the consumer's decoder route, the handle its video surfaces are made
 with (a dma-buf where it is not given; below), and the handle and multiples its exported surfaces
 are made with in place of the recorded ones (where it is not given, the recorded ones). Each wait on the device's work is bounded by `--gpu-wait-timeout` (10 seconds

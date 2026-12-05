@@ -15,7 +15,8 @@
 //! handle, `opaque-win32`, on a Windows host), and where given, the handle and multiples of the
 //! stream's exported surfaces in place of the recorded ones, and
 //! `--live-texture FORMAT` (an `MTLPixelFormat` name) holding one 2 by 2 texture of that format
-//! live from the device's start to its end, which no recorded call reaches (a measurement's
+//! (64 by 16 over a buffer's two planes for a format the runtime holds as its planes) live from
+//! the device's start to its end, which no recorded call reaches (a measurement's
 //! arm: contents the runtime chooses by what lives on the device run as they would beside such
 //! a texture), and
 //! `--gpu-wait-timeout` bounding each device wait (10 s unless it says otherwise; a CPU device's

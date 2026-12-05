@@ -1843,6 +1843,28 @@ fn an_accumulate_pass_s_visibility_results_play_as_a_reset_pass_s() {
     assert_eq!(report.first_skip, None);
 }
 
+/// `--live-texture` of a format the runtime holds as its planes (`RGB8_420_2P`) holds a texture
+/// held as its planes, which the device counts live (`rt::Gauges::two_plane_textures`), so a play
+/// runs the contents it chooses beside one; a device whose limits hold no second-plane array
+/// refuses it as `Gap::YCbCrPlanes`. Ending the play drops it.
+#[test]
+fn a_live_two_plane_texture_counts_live_through_the_play() {
+    use metal2vulkan_runtime as rt;
+    let cache = ScratchCache::new().unwrap();
+    let device = rt_device(&cache);
+    let counters = device.counters();
+    let backend = NewRuntime::new(device, gpu::TEST_DEVICE).unwrap();
+    match backend.with_live_texture(rt::PixelFormat::RGB84202P) {
+        Ok(backend) => {
+            assert_eq!(counters.gauges().two_plane_textures, 1);
+            let ended = backend.end();
+            assert!(ended.zero, "{:?}", ended.gauges);
+        }
+        Err(rt::Error::Unsupported(rt::Gap::YCbCrPlanes { .. })) => {}
+        Err(error) => panic!("{error}"),
+    }
+}
+
 #[test]
 fn the_host_s_library_from_source_is_made_of_its_display_library() {
     let dir = ScratchDir::new("rt-replay-display").unwrap();

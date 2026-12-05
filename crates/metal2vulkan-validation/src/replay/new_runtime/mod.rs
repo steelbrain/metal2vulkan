@@ -100,6 +100,7 @@ use super::value::{Name, Value};
 use crate::gpu::wait::new_runtime::{wait_until_retired, Retired};
 use crate::gpu::wait::SubmissionBackend;
 use crate::gpu::DeviceType;
+use metal2vulkan::metal::format::{plane_formats, YCbCrMatrix, YCbCrRange};
 use metal2vulkan::metal::resource_word::TextureWord;
 use metal2vulkan::metal::sampler::SamplerWord;
 use metal2vulkan::pipeline::{LinkedFunction, LinkedFunctions};
@@ -709,8 +710,9 @@ pub struct NewRuntime {
     /// arguments is made of.
     display: Option<Vec<u8>>,
     /// The texture the play holds live from its start to its end (`with_live_texture`), outside
-    /// the stream's objects.
-    live: Option<rt::Texture>,
+    /// the stream's objects, and the buffer holding its planes' bytes where it is held as its
+    /// planes.
+    live: Option<(rt::Texture, Option<rt::Buffer>)>,
     /// The Managed buffers made.
     managed_buffers: u64,
     /// The no-copy Managed buffers of a two-copy stream whose first use has not been committed,
@@ -1010,6 +1012,11 @@ fn texture_class(pf: rt::PixelFormat, usage: rt::TextureUsage) -> Option<rt::Ind
         .then_some(rt::IndexClass::Texture)
 }
 
+/// The bytes between rows of each plane of a live texture held as its planes
+/// (`NewRuntime::with_live_texture`): room for a 64-texel row of any plane format, a chroma plane
+/// of 16-bit codes at full width the widest.
+const LIVE_PLANE_ROW: u64 = 256;
+
 /// How long the device has, once the backend ends or drops, to finish its GPU work and stop its
 /// threads.
 const QUIESCE: std::time::Duration = std::time::Duration::from_secs(30);
@@ -1305,15 +1312,34 @@ impl NewRuntime {
         self
     }
 
-    /// The backend holding one texture of `format` live through the play: a 2 by 2 2D texture of
-    /// shader-read usage with no index of its own (`rt::Device::new_texture_for_views`), which no
-    /// recorded call reaches. A measurement's arm: the runtime chooses contents by what lives on
-    /// the device (a 4:2:2 texture's handles content, `rt::Metrics::chroma_contents`), so a play
-    /// holding one runs every state that reaches a float image through a handle on that content.
+    /// The backend holding one texture of `format` live through the play, which no recorded call
+    /// reaches: a 2 by 2 2D texture of shader-read usage with no index of its own
+    /// (`rt::Device::new_texture_for_views`), or, for a format the runtime holds as its planes
+    /// (`metal2vulkan::metal::format::plane_formats`), the texture Metal makes over a surface's
+    /// planes (`rt::Buffer::new_ycbcr_texture`): 64 by 16 over a Shared buffer, each plane's rows
+    /// [`LIVE_PLANE_ROW`] bytes apart, at the texture class's last index, since a texture held as
+    /// its planes has its chroma plane at its index's element of the second-plane array. A
+    /// measurement's arm: the runtime chooses contents by what lives on the device (a 4:2:2
+    /// texture's handles content, `rt::Metrics::chroma_contents`; a two-plane texture's,
+    /// `rt::Metrics::two_plane_contents`), so a play holding one runs every state that reaches a
+    /// float image through a handle on that content.
     pub fn with_live_texture(mut self, format: rt::PixelFormat) -> Result<Self, rt::Error> {
         let mut d = rt::TextureDescriptor::new(rt::TextureType::Type2D, format, 2, 2);
         d.usage = rt::TextureUsage::SHADER_READ;
-        self.live = Some(self.device.new_texture_for_views(&d)?);
+        if plane_formats(format).is_none() {
+            self.live = Some((self.device.new_texture_for_views(&d)?, None));
+            return Ok(self);
+        }
+        (d.width, d.height) = (64, 16);
+        let length = 2 * LIVE_PLANE_ROW * u64::from(d.height);
+        let block = (self.device).take_block(rt::MemoryClass::Shared, length)?;
+        let surface = (self.device).new_buffer(block.id, 0, length, None)?;
+        let index = rt::IndexClass::Texture.range().end - 1;
+        let chroma = LIVE_PLANE_ROW * u64::from(d.height);
+        let planes = [(0, LIVE_PLANE_ROW), (chroma, LIVE_PLANE_ROW)];
+        let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+        let texture = surface.new_ycbcr_texture(&d, Some(index), planes, conversion)?;
+        self.live = Some((texture, Some(surface)));
         Ok(self)
     }
 
@@ -3554,6 +3580,8 @@ impl Backend for NewRuntime {
             ("translations_at_encode", metrics.translations_at_encode),
             ("chroma_contents", metrics.chroma_contents),
             ("chroma_launches", metrics.chroma_launches),
+            ("two_plane_contents", metrics.two_plane_contents),
+            ("two_plane_launches", metrics.two_plane_launches),
             (
                 "first_use_unfinished_waits",
                 metrics.first_use_unfinished_waits,
