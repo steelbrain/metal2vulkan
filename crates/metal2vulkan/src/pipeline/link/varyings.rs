@@ -7,8 +7,10 @@
 //! - **Varyings** match across the stages by user key, never by ordinal. The vertex function's
 //!   outputs are numbered densely in output order, one location each at component 0, and each
 //!   fragment input takes the number of its key; a fragment input without a vertex output of its
-//!   key and type is a Metal link error (`UnmatchedVarying`). Unmatched vertex outputs stay (legal
-//!   in both APIs). A fragment function alone numbers its inputs densely in declaration order.
+//!   key and type is a Metal link error (`UnmatchedVarying`, `NotRepresentable`), but for one that
+//!   differs from its output in component count alone behind a vertex or mesh function of
+//!   `StageIo::mismatched_component_counts`, which Metal links and this translator does not yet
+//!   (`UnmatchedVarying`, `NotImplemented`). Unmatched vertex outputs stay (legal in both APIs). A fragment function alone numbers its inputs densely in declaration order.
 //!   The raw viewport index (`IoRole::ViewportIndex`) is such a varying, of its own key, which the
 //!   fragment stage reads flat: one more flat input component under the limits below. A fragment
 //!   function reads it exactly when compiled for a vertex function that writes
@@ -76,6 +78,23 @@ fn invariant(detail: &str) -> Error {
         InternalKind::Invariant,
         format!("stage interface: {detail}"),
     ))
+}
+
+/// The refusal of fragment input `input` of type `read` whose producer `producer` writes its key
+/// as `written` (`None`: not at all): Metal's link error, but for a type that differs in
+/// component count alone behind a producer of [`StageIo::mismatched_component_counts`], which
+/// Metal links and this translator does not yet (see the module docs).
+fn unmatched(producer: &StageIo, written: Option<IoType>, read: IoType) -> Error {
+    let counts_alone = written.is_some_and(|w| {
+        w.numeric == read.numeric
+            && w.source_bits == read.source_bits
+            && w.components != read.components
+    });
+    if counts_alone && producer.mismatched_component_counts {
+        Unsupported::not_implemented(Feature::UnmatchedVarying).into()
+    } else {
+        Unsupported::not_representable(Feature::UnmatchedVarying).into()
+    }
 }
 
 fn limit_error(limit: VkLimit, locations: u64, max_components: u32) -> Error {
@@ -296,7 +315,7 @@ fn mesh_fragment(
                 .get(&x.key)
                 .copied()
                 .ok_or_else(|| invariant("a mesh output without its location"))?,
-            _ => return Err(Unsupported::not_representable(Feature::UnmatchedVarying).into()),
+            o => return Err(unmatched(m, o.map(|o| o.ty), x.ty)),
         };
         end = end.max(u64::from(at.0) + 1);
     }
@@ -473,7 +492,7 @@ fn varyings<'a>(
                 matched.insert(&x.key);
                 *interp
             }
-            Some(_) => return Err(Unsupported::not_representable(Feature::UnmatchedVarying).into()),
+            Some((ty, _)) => return Err(unmatched(v, Some(x.ty), *ty)),
             None => None,
         };
         out.push(Varying {

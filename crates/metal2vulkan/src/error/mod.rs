@@ -746,7 +746,11 @@ pub enum Feature {
     PixelCoverageAtSampleRate,
     /// Too many interface components or locations.
     InterfaceComponents,
-    /// A fragment input without a vertex producer (a Metal link error).
+    /// A fragment input without a vertex or mesh output of its key and type: a Metal link error
+    /// (`NotRepresentable`). One that differs from its output in component count alone, behind a
+    /// vertex or mesh function whose module states `agx.allow_mismatched_component_counts` as 1
+    /// (`StageIo::mismatched_component_counts`), Metal links (measured for a vertex function):
+    /// not implemented yet (`NotImplemented`).
     UnmatchedVarying,
     /// A vertex buffer layout stepped per instance at a rate above 1, on a profile that fetches
     /// every attribute in fixed function (the identity domains, where the pulled fetch is not

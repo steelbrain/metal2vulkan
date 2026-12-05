@@ -3437,7 +3437,8 @@ fn static_samplers_decode_from_their_globals() {
 }
 
 /// The converter's module flags (`agx.allow_mismatched_component_counts`, `irc.version_*`) are
-/// checked for their shapes and kept nowhere: the module decodes as without them.
+/// checked for their shapes, and a module with no entry decodes as without them: `irc.version_*`
+/// is kept nowhere, and the agx flag only on producing entries (the next test).
 #[test]
 fn converter_module_flags_are_checked_and_dropped() {
     let flags = |nodes: &[(u64, &'static str, u64)]| {

@@ -120,6 +120,9 @@ pub(super) fn decode(
         pointees,
         layouts,
     };
+    // `agx.allow_mismatched_component_counts` stated as 1: the module's, so its producing
+    // functions' (`EntryPoint::mismatched_component_counts`).
+    let mut mismatched = false;
     for &(kind, ops) in &lists {
         let site = Site::module();
         match kind {
@@ -137,7 +140,9 @@ pub(super) fn decode(
                 n.finish()?;
             }
             Named::CompileOptions => abi.compile = compile_options(m, ops, &site, cx.meter)?,
-            Named::ModuleFlags => abi.limits = module_flags(m, ops, &site, cx.meter)?,
+            Named::ModuleFlags => {
+                (abi.limits, mismatched) = module_flags(m, ops, &site, cx.meter)?;
+            }
             Named::Ident => {
                 // Only the first producer is kept, so only it is allocated and charged.
                 for &id in ops {
@@ -271,7 +276,7 @@ pub(super) fn decode(
             }
             cx.meter.reserve(&mut abi.entries, ops.len())?;
             for &id in ops {
-                abi.entries.push(entry(&mut cx, stage, id)?);
+                abi.entries.push(entry(&mut cx, stage, id, mismatched)?);
             }
         }
     }
@@ -387,30 +392,35 @@ fn plain_signature(n: &mut Ops<'_>, site: &Site) -> Result<LinkageSignature, Err
 }
 
 /// `!llvm.module.flags`: `!{i32 <behavior>, !"<key>", <value>}`. The `air.max_*` limits are
-/// decoded; `wchar_size`, `frame-pointer`, `SDK Version`, and debug info's `Dwarf Version` and
-/// `Debug Info Version` are LLVM's and carry nothing the translation reads, and neither do
-/// `agx.allow_mismatched_component_counts` (an integer, 0 or 1) and `irc.version_major`,
+/// decoded, and returned with whether `agx.allow_mismatched_component_counts` (an integer, 0 or
+/// 1, stated at most once) is 1, which the module's vertex and mesh functions carry
+/// (`EntryPoint::mismatched_component_counts`, which says what it changes). `wchar_size`,
+/// `frame-pointer`, `SDK Version`, and debug info's `Dwarf Version` and `Debug Info Version` are
+/// LLVM's and carry nothing the translation reads, and neither do `irc.version_major`,
 /// `irc.version_minor` and `irc.version_patch` (integers), each stated once: their shapes are
-/// checked and nothing is kept. `air.workaround.sampler_state_variable_length_encoding` (an `i1`)
-/// names the form of the module's constexpr sampler words, which each `air.sampler_state` global's
-/// own type states. Any other flag is unknown.
+/// checked and nothing is kept (a measured render pipeline linked the same whatever they state).
+/// `air.workaround.sampler_state_variable_length_encoding` (an `i1`) names the form of the
+/// module's constexpr sampler words, which each `air.sampler_state` global's own type states. Any
+/// other flag is unknown.
 fn module_flags(
     m: &Module,
     ops: &[MdId],
     site: &Site,
     meter: &mut Meter,
-) -> Result<ModuleLimits, Error> {
+) -> Result<(ModuleLimits, bool), Error> {
     let key = Some("llvm.module.flags");
     let mut l = ModuleLimits::default();
     let (mut mismatch, mut major, mut minor, mut patch) = (false, false, false, false);
+    let mut mismatched = false;
     for &id in ops {
         meter.tick(1)?;
         let mut n = Ops::node(m, id, site.clone())?;
         n.u32(key)?;
         let flag = n.string(key)?;
         // The converter's flags: an integer each, stated once; the agx flag 0 or 1.
+        let agx = flag == b"agx.allow_mismatched_component_counts";
         let shape = match flag {
-            b"agx.allow_mismatched_component_counts" => Some((&mut mismatch, 1)),
+            _ if agx => Some((&mut mismatch, 1)),
             b"irc.version_major" => Some((&mut major, u32::MAX)),
             b"irc.version_minor" => Some((&mut minor, u32::MAX)),
             b"irc.version_patch" => Some((&mut patch, u32::MAX)),
@@ -418,9 +428,11 @@ fn module_flags(
         };
         if let Some((seen, limit)) = shape {
             let repeated = std::mem::replace(seen, true);
-            if n.u32(key)? > limit || repeated {
+            let value = n.u32(key)?;
+            if value > limit || repeated {
                 return Err(site.err(AbiError::BadValue, key));
             }
+            mismatched |= agx && value == 1;
             n.finish()?;
             continue;
         }
@@ -455,7 +467,7 @@ fn module_flags(
         }
         n.finish()?;
     }
-    Ok(l)
+    Ok((l, mismatched))
 }
 
 /// `!{ptr @init, !"<type>", !"<name>", i32 <index>[, i1 <flag>]}`.
@@ -521,8 +533,15 @@ fn global_binding(cx: &mut Cx<'_, '_>, id: MdId, site: &Site) -> Result<GlobalBi
     cx.global_binding(node, global)
 }
 
-/// An entry node: `!{ptr @fn, !outputs, !inputs, <stage attribute>...}`.
-fn entry(cx: &mut Cx<'_, '_>, stage: Named, id: MdId) -> Result<EntryPoint, Error> {
+/// An entry node: `!{ptr @fn, !outputs, !inputs, <stage attribute>...}`, of a module whose
+/// `agx.allow_mismatched_component_counts` is 1 where `mismatched`, which a vertex or mesh
+/// function carries.
+fn entry(
+    cx: &mut Cx<'_, '_>,
+    stage: Named,
+    id: MdId,
+    mismatched: bool,
+) -> Result<EntryPoint, Error> {
     cx.meter.tick(1)?;
     let m = cx.m;
     let module_site = Site::module();
@@ -616,7 +635,8 @@ fn entry(cx: &mut Cx<'_, '_>, stage: Named, id: MdId) -> Result<EntryPoint, Erro
         outputs,
         name,
         user_annotation,
-        mismatched_component_counts: false,
+        mismatched_component_counts: mismatched
+            && matches!(stage, Stage::Vertex { .. } | Stage::Mesh { .. }),
     })
 }
 

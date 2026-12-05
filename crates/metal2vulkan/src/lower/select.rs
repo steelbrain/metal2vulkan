@@ -1161,6 +1161,10 @@ fn select_entry(
                 .into_iter()
                 .collect();
     }
+    // A vertex or mesh function of a module stating `agx.allow_mismatched_component_counts` as 1,
+    // which link reads when a fragment input's component count differs from its output's.
+    cx.families.stage_io.interface.mismatched_component_counts =
+        cx.entry.ep.mismatched_component_counts;
     tessellation::plan_entry(&mut cx).map_err(|e| located_param(e, &cx, None))?;
     // The framebuffer-fetch forms first: a write the function computes over its input attachment
     // decides its output's interface variable.
