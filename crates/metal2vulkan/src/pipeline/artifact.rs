@@ -2026,16 +2026,29 @@ pub enum PrecisionNote {
     /// explains.
     ExtendedRangeBlendWindow,
     /// A sample of a texture held as its planes (`metal::format::plane_formats`;
-    /// `LoweringInputs::two_plane_slots` and `LoweringInputs::two_plane_handles`) is the device's
-    /// sample of each plane by the program's sampler at the coordinate, the chroma plane's moved by
-    /// a texel offset's luma texels, its sampled codes converted by the surface's range and matrix
-    /// in `f32` with nothing rounded, or for an `RGB*_2P` format taken as they are
-    /// (`lower::texture::planes`). Metal reads a texel's chroma as the `9 / 3 / 3 / 1` filter of
-    /// the four nearest chroma texels and converts in integers onto the grid of `1 / 2048`, or
-    /// reads that filter's codes (`bind::ycbcr_convert`): a nearest sample's chroma here is the one
-    /// chroma texel the device picks, a linear sample filters each plane's codes, and the device's
-    /// filter is its own. Metal's sample of such a texture is not measured: the bound is
-    /// unmeasured. A read and a pixel fetch are Metal's texel exactly and record nothing.
+    /// `LoweringInputs::two_plane_slots` and `LoweringInputs::two_plane_handles`) through a sampler
+    /// that may filter linearly is the device's bilinear sample of each plane by the program's
+    /// sampler, a texel offset moving both planes' coordinate by as many luma texels, its sampled
+    /// codes converted by the surface's range and matrix in `f32` with nothing rounded, or for an
+    /// `RGB*_2P` format taken as they are (`lower::texture::planes`). Metal filters its own texels
+    /// (`bind::ycbcr_convert`): a 4:2:0 texel's chroma is the `9 / 3 / 3 / 1` filter of the four
+    /// nearest chroma texels, and a converted texel lies on the grid of `1 / 2048`, clamped to
+    /// `[0, 1]`, before the filter. The addressing is each format's own, as Metal's, and a nearest
+    /// sample, a read and a pixel fetch are Metal's texel exactly and record nothing.
+    ///
+    /// The bound is the largest difference from Metal's sample, recorded on an Apple M3 Max, over
+    /// 12 x 6 texels of noise codes (the conformance suite's `ycbcr-plane-samples-*`) under edge,
+    /// border and repeat addressing, on lavapipe, the RX 7900 XTX, RX 550 and 780M, the Iris Xe,
+    /// the RTX 3090, 2080 and 5080, and KosmicKrisp on the M3: `RGB8_420_2P` 0.158 on each, where
+    /// the device filters the half-size chroma plane on its own grid; `RGB8_444_2P` 0.0037 on
+    /// lavapipe, 0.0015 on the NVIDIA cards, 0.00012 on the AMD cards and the Iris Xe, and none on
+    /// KosmicKrisp, the filters' weights apart; `YCBCR8_444_2P` 0.332 on each, where a neighbouring
+    /// texel converts outside `[0, 1]`. Over a smooth gradient (`ycbcr-plane-samples-gradient`, a
+    /// few codes a texel) the largest difference on the cards and KosmicKrisp is 0.0074 for
+    /// `RGB8_420_2P`, 0.00013 for `RGB8_444_2P` and 0.021 for `YCBCR8_444_2P` (on lavapipe 0.0083,
+    /// 0.0027 and 0.0225). At a texel's centre a linear sample is within one code, or
+    /// `1.022 / 2048`, of Metal's (the runtime's byte-plane values test). `YCBCR10_420_2P`'s sample
+    /// is not recorded.
     ///
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.

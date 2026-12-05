@@ -2894,8 +2894,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   place where the device's linear image lies there, and otherwise that plane's counted copy
   (`Metrics::over_copies`, of its cause). Only a function lowered for the texture reads its texels
   as Metal's (`LoweringInputs::two_plane_slots`, `two_plane_handles`, made as the set 2 paragraph
-  above says): a read and a pixel fetch are Metal's texel exactly; a sample is the device's sample
-  of each plane converted or taken as it is, under `PrecisionNote::PlaneSampleConversion`; a gather
+  above says): a read, a pixel fetch and a nearest sample are Metal's texel exactly, under each
+  format's own addressing; a linear sample is the device's sample of each plane converted or taken
+  as it is, under `PrecisionNote::PlaneSampleConversion`; a gather
   and a bicubic sample are refused (`Feature::TwoPlaneGather`, `Feature::TwoPlaneBicubic`), as is,
   by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, shader-write and render-target usage,
   a swizzle, a view and a copy of its bytes.
