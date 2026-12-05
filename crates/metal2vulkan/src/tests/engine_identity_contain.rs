@@ -113,7 +113,7 @@ fn insts(words: &[u32]) -> impl Iterator<Item = (u32, &[u32])> {
 /// The device-address accesses of serialized module `words`: the loads through an address an
 /// `OpSelect` makes and through one it does not, and the stores and atomics in the true arm of
 /// an `OpBranchConditional` and elsewhere.
-fn accesses(words: &[u32]) -> ([usize; 2], [usize; 2]) {
+pub(super) fn accesses(words: &[u32]) -> ([usize; 2], [usize; 2]) {
     const TYPE_POINTER: u32 = 32;
     const PHYSICAL_STORAGE_BUFFER: u32 = 5349;
     const CONVERT_U_TO_PTR: u32 = 120;
