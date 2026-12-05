@@ -2560,6 +2560,7 @@ field	metal2vulkan::pipeline::ExtendedUnormBlend.source_alpha	pub source_alpha: 
 field	metal2vulkan::pipeline::ExtendedUnormBlend.source_rgb	pub source_rgb: metal::BlendFactor
 field	metal2vulkan::pipeline::ExtendedUnormColor.blend	pub blend: Option<ExtendedUnormBlend>
 field	metal2vulkan::pipeline::ExtendedUnormColor.pixel_format	pub pixel_format: metal::PixelFormat
+field	metal2vulkan::pipeline::ExtendedUnormColor.plane	pub plane: Option<u32>
 field	metal2vulkan::pipeline::FunctionDescriptor.constants	pub constants: FunctionConstantValues
 field	metal2vulkan::pipeline::FunctionDescriptor.function	pub function: Function
 field	metal2vulkan::pipeline::FunctionDescriptor.libraries	pub libraries: DynamicLibraries
@@ -2994,6 +2995,9 @@ fn	metal2vulkan::metal::format::plane_formats	pub fn plane_formats(pf: PixelForm
 fn	metal2vulkan::metal::format::required_storage_texel_buffer	pub fn required_storage_texel_buffer(f: vk::Format) -> bool
 fn	metal2vulkan::metal::format::rotated_channels	pub fn rotated_channels(pf: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::sampled_type	pub fn sampled_type(pf: PixelFormat) -> Option<SampledType>
+fn	metal2vulkan::metal::format::second_plane	pub fn second_plane(pf: PixelFormat) -> Option<(vk::Format, vk::ComponentMapping)>
+fn	metal2vulkan::metal::format::second_plane_attachments	pub fn second_plane_attachments(formats: &[Option<PixelFormat>]) -> Vec<(u32, u32)>
+fn	metal2vulkan::metal::format::second_plane_clear	pub fn second_plane_clear(pf: PixelFormat, rgba: [f64; 4]) -> Option<[f32; 4]>
 fn	metal2vulkan::metal::format::srgb_raw_twin	pub fn srgb_raw_twin(pf: PixelFormat) -> Option<PixelFormat>
 fn	metal2vulkan::metal::format::srgb_sibling	pub fn srgb_sibling(pf: PixelFormat) -> Option<PixelFormat>
 fn	metal2vulkan::metal::format::storage_image_choice	pub fn storage_image_choice(pf: PixelFormat, profile: &DeviceProfile) -> Result<StorageImageChoice, Error>
@@ -6715,6 +6719,7 @@ method	metal2vulkan::pipeline::ExtendedRangeColor::with_rounding	pub fn with_rou
 method	metal2vulkan::pipeline::ExtendedUnormBlend::of	pub fn of(c: &crate::pipeline::ColorAttachmentDescriptor) -> ExtendedUnormBlend
 method	metal2vulkan::pipeline::ExtendedUnormColor::new	pub fn new(pixel_format: metal::PixelFormat) -> ExtendedUnormColor
 method	metal2vulkan::pipeline::ExtendedUnormColor::with_blend	pub fn with_blend(self, blend: ExtendedUnormBlend) -> ExtendedUnormColor
+method	metal2vulkan::pipeline::ExtendedUnormColor::with_plane	pub fn with_plane(self, plane: u32) -> ExtendedUnormColor
 method	metal2vulkan::pipeline::FunctionDescriptor::needs_specialization	pub fn needs_specialization(&self, budget: &Budget, entries: &StageEntries) -> Result<bool, Error>
 method	metal2vulkan::pipeline::FunctionDescriptor::new	pub fn new(function: Function) -> FunctionDescriptor
 method	metal2vulkan::pipeline::FunctionDescriptor::with_libraries	pub fn with_libraries(mut self, libraries: DynamicLibraries) -> FunctionDescriptor
@@ -8951,6 +8956,7 @@ variant	metal2vulkan-runtime::RenderPassKind::ResolveFilter	ResolveFilter
 variant	metal2vulkan-runtime::RenderPassKind::ResolveUsage	ResolveUsage
 variant	metal2vulkan-runtime::RenderPassKind::SampleCounts	SampleCounts
 variant	metal2vulkan-runtime::RenderPassKind::SamplePositions	SamplePositions
+variant	metal2vulkan-runtime::RenderPassKind::SecondPlane	SecondPlane
 variant	metal2vulkan-runtime::RenderPassKind::StoreAction	StoreAction
 variant	metal2vulkan-runtime::RenderPassKind::TextureType	TextureType
 variant	metal2vulkan-runtime::RenderPipelineKind::DepthStencilFormats	DepthStencilFormats
@@ -9031,6 +9037,7 @@ variant	metal2vulkan-runtime::TextureBytesCause::PackedDepth	PackedDepth
 variant	metal2vulkan-runtime::TextureBytesCause::YCbCrPlanes	YCbCrPlanes
 variant	metal2vulkan-runtime::TextureViewKind::CubeOfArray	CubeOfArray
 variant	metal2vulkan-runtime::TextureViewKind::PixelFormat	PixelFormat
+variant	metal2vulkan-runtime::TextureViewKind::SecondPlane	SecondPlane
 variant	metal2vulkan-runtime::TextureViewKind::Slices	Slices
 variant	metal2vulkan-runtime::TextureViewKind::SurfacePixelFormat	SurfacePixelFormat
 variant	metal2vulkan-runtime::TextureViewKind::TextureBuffer	TextureBuffer
@@ -9865,6 +9872,8 @@ variant	metal2vulkan::error::Feature::WideSwitchLiteral	WideSwitchLiteral
 variant	metal2vulkan::error::Feature::ZeroedThreadgroupMemory	ZeroedThreadgroupMemory
 variant	metal2vulkan::error::FormatCause::ExtendedRangeCoverage	ExtendedRangeCoverage
 variant	metal2vulkan::error::FormatCause::ExtendedRangeRead	ExtendedRangeRead
+variant	metal2vulkan::error::FormatCause::TwoPlaneBlend	TwoPlaneBlend
+variant	metal2vulkan::error::FormatCause::TwoPlaneSamples	TwoPlaneSamples
 variant	metal2vulkan::error::GenericPointer::Aggregate	Aggregate
 variant	metal2vulkan::error::GenericPointer::Call	Call
 variant	metal2vulkan::error::GenericPointer::Integer	Integer

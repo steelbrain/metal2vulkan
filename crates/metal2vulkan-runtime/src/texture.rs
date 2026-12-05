@@ -7021,6 +7021,15 @@ pub(crate) trait TextureObject {
         }))
     }
 
+    /// The image of this texture's second plane ([`Image`]'s `plane`) and the layout it is in
+    /// outside a copy, where it has one: what a test copies the plane's bytes out of.
+    #[cfg(test)]
+    fn plane_image(&self) -> Option<(vk::Image, vk::ImageLayout)> {
+        let object = self.object();
+        let plane = object.imaged().plane.as_ref()?;
+        Some((plane.image, plane.home))
+    }
+
     /// The unit its copies move; `None` where no copy is built, a two-plane YCbCr texture's
     /// among them (`TextureBytesCause::YCbCrPlanes`).
     fn unit(&self) -> Option<CopyUnit> {

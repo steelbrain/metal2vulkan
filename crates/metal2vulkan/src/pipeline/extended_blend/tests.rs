@@ -1,17 +1,18 @@
 //! [`window_holds`] and [`notes`] against a dense numeric model of the source term: every factor
-//! pair and operation Metal names, at both formats, so a factor or an operation that is added later
-//! is classified here before it reaches a pipeline.
+//! pair and operation Metal names, at the three formats, so a factor or an operation that is added
+//! later is classified here before it reaches a pipeline; and `RGB10A8_2P_XR10`'s two planes'
+//! blends ([`extended_blend`], [`plane_blend`]).
 
 use super::*;
 
 /// Metal's factor `f` in a term of the color (`alpha` false) or the alpha at an attachment of
 /// `pf`, for the clamped source whose channel in the term is `s` and alpha `a`, as Metal's
 /// documentation states each factor, with `BGR10_XR`'s destination alpha 1; `None` for a factor
-/// that reads the destination's color, `BGRA10_XR`'s destination alpha, the blend color or a
-/// second output.
+/// that reads the destination's color, `BGRA10_XR`'s or `RGB10A8_2P_XR10`'s destination alpha, the
+/// blend color or a second output.
 fn metal_factor(pf: PixelFormat, f: BlendFactor, alpha: bool, s: f64, a: f64) -> Option<f64> {
     use BlendFactor as F;
-    let wide = pf == PixelFormat::BGRA10XR;
+    let opaque = pf == PixelFormat::BGR10XR;
     match f {
         F::Zero => Some(0.0),
         F::One => Some(1.0),
@@ -19,11 +20,11 @@ fn metal_factor(pf: PixelFormat, f: BlendFactor, alpha: bool, s: f64, a: f64) ->
         F::OneMinusSourceColor => Some(1.0 - s),
         F::SourceAlpha => Some(a),
         F::OneMinusSourceAlpha => Some(1.0 - a),
-        F::DestinationAlpha if !wide => Some(1.0),
-        F::OneMinusDestinationAlpha if !wide => Some(0.0),
-        F::SourceAlphaSaturated if !wide && alpha => Some(1.0),
+        F::DestinationAlpha if opaque => Some(1.0),
+        F::OneMinusDestinationAlpha if opaque => Some(0.0),
+        F::SourceAlphaSaturated if opaque && alpha => Some(1.0),
         // `min(a, 1 - Ad)` with the destination alpha 1.
-        F::SourceAlphaSaturated if !wide => Some(a.min(0.0)),
+        F::SourceAlphaSaturated if opaque => Some(a.min(0.0)),
         _ => None,
     }
 }
@@ -90,7 +91,7 @@ fn blend(src: BlendFactor, dst: BlendFactor, op: BlendOperation) -> ExtendedUnor
     ExtendedUnormBlend::of(&c)
 }
 
-/// For every factor pair and operation Metal names, at both formats: a covered blend's corner
+/// For every factor pair and operation Metal names, at the three formats: a covered blend's corner
 /// evaluation is the dense model's, and its notes are none where it stores its source as it is,
 /// `ExtendedRangeBlend` elsewhere, with `ExtendedRangeBlendWindow` where the window does not hold;
 /// an uncovered one is a factor or an operation the module refuses.
@@ -107,7 +108,11 @@ fn every_factor_pair_and_operation_is_classified_at_the_corners() {
         .filter(|o| *o != BlendOperation::Unspecialized)
         .collect();
     let mut counted = [0usize; 4];
-    for pf in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR] {
+    for pf in [
+        PixelFormat::BGR10XR,
+        PixelFormat::BGRA10XR,
+        PixelFormat::RGB10A82PXR10,
+    ] {
         for &src in &factors {
             for &dst in &factors {
                 for &op in &operations {
@@ -198,4 +203,143 @@ fn the_named_blends_hold_the_window_or_not() {
         assert!(identity.stores_source(pf), "{pf:?}");
         assert!(notes(pf, &identity).is_empty(), "{pf:?}");
     }
+}
+
+/// An `RGB10A8_2P_XR10` attachment of `(src, dst, op)` for the color and the alpha alike.
+fn two_plane(src: BlendFactor, dst: BlendFactor, op: BlendOperation) -> ColorAttachmentDescriptor {
+    let mut c = ColorAttachmentDescriptor::new(PixelFormat::RGB10A82PXR10);
+    c.blending_enabled = true;
+    c.source_rgb_blend_factor = src;
+    c.destination_rgb_blend_factor = dst;
+    c.rgb_blend_operation = op;
+    c.source_alpha_blend_factor = src;
+    c.destination_alpha_blend_factor = dst;
+    c.alpha_blend_operation = op;
+    c
+}
+
+/// `RGB10A8_2P_XR10`'s color plane blends as `BGR10_XR`'s where its destination factors read the
+/// source's alpha (`SRC_ALPHA` from the first output, no second output), one or zero, its alpha
+/// bits blended to zeros; a destination alpha, the source color as a destination factor and a
+/// reverse subtraction are refused naming `FormatCause::TwoPlaneBlend`. Its alpha plane blends
+/// Metal's alpha equation in red, every operation natively, a color factor of the source or the
+/// destination its alpha there; one and zero added is no blend, and a second output's factor is
+/// refused naming the same cause.
+#[test]
+fn two_plane_blends_split_between_the_planes() {
+    use crate::error::{Cause, FormatCause};
+    use vk::BlendFactor as V;
+    use BlendFactor as F;
+    use BlendOperation as O;
+    let p = crate::pipeline::testing::profile("lavapipe").expect("profile");
+    let two_plane_refusal = |e: &Error| {
+        matches!(e, Error::Unsupported(u)
+            if u.cause == Some(Cause::Format(FormatCause::TwoPlaneBlend)))
+    };
+    // The color plane.
+    for (name, factors, dst) in [
+        (
+            "source-over",
+            [F::One, F::OneMinusSourceAlpha],
+            V::ONE_MINUS_SRC_ALPHA,
+        ),
+        (
+            "straight-over",
+            [F::SourceAlpha, F::OneMinusSourceAlpha],
+            V::ONE_MINUS_SRC_ALPHA,
+        ),
+        ("destination-in", [F::Zero, F::SourceAlpha], V::SRC_ALPHA),
+        ("plus", [F::One, F::One], V::ONE),
+    ] {
+        let c = two_plane(factors[0], factors[1], O::Add);
+        let b = extended_blend(&c, &p)
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .unwrap_or_else(|| panic!("{name}: a blend"));
+        assert_eq!(
+            (
+                b.state.src_color,
+                b.state.dst_color,
+                b.state.src_alpha,
+                b.state.dst_alpha
+            ),
+            (V::ONE, dst, V::ZERO, V::ZERO),
+            "{name}"
+        );
+        assert!(!b.state.reads_second_output(), "{name}");
+        assert_eq!(b.lanes, None, "{name}");
+    }
+    for (name, c) in [
+        (
+            "destination-over",
+            two_plane(F::OneMinusDestinationAlpha, F::One, O::Add),
+        ),
+        (
+            "source-atop",
+            two_plane(F::DestinationAlpha, F::OneMinusSourceAlpha, O::Add),
+        ),
+        ("modulate", two_plane(F::Zero, F::SourceColor, O::Add)),
+        (
+            "saturated",
+            two_plane(F::SourceAlphaSaturated, F::One, O::Add),
+        ),
+        ("multiply", two_plane(F::DestinationColor, F::Zero, O::Add)),
+        ("constant", two_plane(F::BlendColor, F::One, O::Add)),
+        ("second", two_plane(F::One, F::OneMinusSource1Alpha, O::Add)),
+        ("reverse", two_plane(F::One, F::One, O::ReverseSubtract)),
+    ] {
+        let e = extended_blend(&c, &p).expect_err(name);
+        assert!(two_plane_refusal(&e), "{name}: {e}");
+    }
+    // The alpha plane.
+    for (name, c, want) in [
+        (
+            "source-over",
+            two_plane(F::One, F::OneMinusSourceAlpha, O::Add),
+            Some((V::ONE, V::ONE_MINUS_SRC_COLOR, vk::BlendOp::ADD)),
+        ),
+        (
+            "destination-over",
+            two_plane(F::OneMinusDestinationAlpha, F::One, O::Add),
+            Some((V::ONE_MINUS_DST_COLOR, V::ONE, vk::BlendOp::ADD)),
+        ),
+        (
+            "multiply",
+            two_plane(F::DestinationColor, F::Zero, O::Add),
+            Some((V::DST_COLOR, V::ZERO, vk::BlendOp::ADD)),
+        ),
+        (
+            "constant",
+            two_plane(F::BlendAlpha, F::OneMinusBlendColor, O::Subtract),
+            Some((
+                V::CONSTANT_ALPHA,
+                V::ONE_MINUS_CONSTANT_ALPHA,
+                vk::BlendOp::SUBTRACT,
+            )),
+        ),
+        (
+            "reverse",
+            two_plane(F::SourceAlphaSaturated, F::One, O::ReverseSubtract),
+            Some((V::ONE, V::ONE, vk::BlendOp::REVERSE_SUBTRACT)),
+        ),
+        (
+            "maximum",
+            two_plane(F::One, F::One, O::Max),
+            Some((V::ONE, V::ONE, vk::BlendOp::MAX)),
+        ),
+        ("replace", two_plane(F::One, F::Zero, O::Add), None),
+    ] {
+        let b = plane_blend(&c, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(
+            b.map(|b| (b.src_color, b.dst_color, b.color_op)),
+            want,
+            "{name}"
+        );
+        assert_eq!(
+            b.map(|b| (b.src_alpha, b.dst_alpha, b.alpha_op)),
+            want,
+            "{name}: alpha"
+        );
+    }
+    let e = plane_blend(&two_plane(F::One, F::Source1Alpha, O::Add), &p).expect_err("second");
+    assert!(two_plane_refusal(&e), "{e}");
 }

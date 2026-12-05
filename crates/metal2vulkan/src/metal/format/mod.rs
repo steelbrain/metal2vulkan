@@ -2003,10 +2003,10 @@ pub(crate) fn extended_unorm_field(sixteen: bool) -> (f32, f32, f32) {
 /// clears to the color `rgba` (red first): each channel's value rounded to `float`, then to `half`
 /// (nearest even), stored as the code a write of it stores ([`ExtendedRange::write_code`]; a NaN
 /// is code 384), as its field's value (a little above the code, over the field's maximum);
-/// `BGRA10_XR`'s red and blue exchanged, `BGR10_XR`'s alpha 1, `RGB10A8_2P_XR10`'s 0. Metal clears a plain private target of 16 by 16 in a pass with
-/// no draw from the `float` instead, which stores another code at a tie between codes and at a NaN
-/// (an Apple M3 Max, macOS 27.0.1): this is the route its smaller, `ShaderWrite` and drawn targets
-/// take. `None` for another format.
+/// `BGRA10_XR`'s red and blue exchanged, `BGR10_XR`'s alpha 1, `RGB10A8_2P_XR10`'s 0. Metal clears
+/// a plain private target of 16 by 16 in a pass with no draw from the `float` instead, which
+/// stores another code at a tie between codes and at a NaN (an Apple M3 Max, macOS 27.0.1): this is
+/// the route its smaller, `ShaderWrite` and drawn targets take. `None` for another format.
 pub fn extended_unorm_clear(pf: PixelFormat, rgba: [f64; 4]) -> Option<[f32; 4]> {
     let sixteen = match pf {
         PixelFormat::BGRA10XR => true,

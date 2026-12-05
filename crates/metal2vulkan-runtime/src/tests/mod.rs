@@ -192,6 +192,7 @@ mod texture_buffers;
 mod times;
 mod translate;
 mod translator_fields;
+mod two_plane_targets;
 mod unattached_colors;
 mod upload;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]

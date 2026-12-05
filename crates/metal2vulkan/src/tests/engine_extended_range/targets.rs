@@ -1,8 +1,9 @@
 //! Extended-range render targets: a fragment function's `float` or `half` output to an attachment
 //! of one of Apple's extended-range formats held raw is written as the raw texel Metal stores, and
 //! the attachment holds the format's raw texels; to a `BGR10_XR` or `BGRA10_XR` attachment, held
-//! as the UNORM codes of its bits, as the codes' fractions
-//! ([`fragment_outputs_to_unorm_targets_write_codes`]).
+//! as the UNORM codes of its bits, as the codes' fractions, and to an `RGB10A8_2P_XR10` one, its
+//! color plane held as `BGR10_XR`'s and its alpha plane a color attachment of its own
+//! ([`fragment_outputs_to_unorm_targets_write_codes`], [`two_plane_targets_render_their_alpha_planes_past_the_last_attachment`]).
 //!
 //! - On every committed profile, a fragment function compiled for a pipeline with such an
 //!   attachment (`rt6_fill_rgba32float`, `rt6_fill_rgba16float`) records the attachment
@@ -16,8 +17,8 @@
 //!   a padded form's blend is `engine_padded_blends`'). A mask of some
 //!   of `BGRA10_XR`'s channels is the mask of its fields (red and blue traded; a padded format's
 //!   are its raw words, so its mask is theirs).
-//!   A two-plane form's mask of its three color codes alone is its color word's, of alpha alone its
-//!   alpha byte's. A blended attachment no first output writes links so whatever its form, a padded
+//!   The two-plane `_sRGB` twin's mask of its three color codes alone is its color word's, of alpha
+//!   alone its alpha byte's. A blended attachment no first output writes links so whatever its form, a padded
 //!   or bfloat one's too.
 //! - Refused, typed: a blended attachment the function writes, a fetch of the attachment
 //!   (`NotImplemented(Format)`, on every device), a mask of some of the codes one word holds
@@ -27,7 +28,7 @@
 //!   without the pipeline's attachments (`NeedsInput(ColorWrites)`).
 
 use super::*;
-use crate::error::{DescriptorError, Error, MetalAnswer, Needs, RuntimeInput};
+use crate::error::{Cause, DescriptorError, Error, FormatCause, MetalAnswer, Needs, RuntimeInput};
 use crate::metal::ColorWriteMask;
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
 use crate::pipeline::link::{link, LinkInputs, RenderLinkInputs};
@@ -47,8 +48,8 @@ const VENUES: [&str; 5] = [
     "nvidia-rtx5080-laptop",
 ];
 
-/// The four formats held raw and their forms.
-const FORMATS: [(PixelFormat, ExtendedRange); 4] = [
+/// The three formats held raw and their forms.
+const FORMATS: [(PixelFormat, ExtendedRange); 3] = [
     (
         PixelFormat::BGR10XRSRGB,
         ExtendedRange::Bgr10 { srgb: true },
@@ -56,10 +57,6 @@ const FORMATS: [(PixelFormat, ExtendedRange); 4] = [
     (
         PixelFormat::BGRA10XRSRGB,
         ExtendedRange::Bgra10 { srgb: true },
-    ),
-    (
-        PixelFormat::RGB10A82PXR10,
-        ExtendedRange::Planes { srgb: false },
     ),
     (
         PixelFormat::RGB10A82PXR10SRGB,
@@ -137,7 +134,7 @@ fn fragment_outputs_to_extended_range_targets_write_raw_texels() {
                     let linked = link(&[&v, &f], &render(&r), &p);
                     // A mask of alpha alone keeps some of a four-channel format's channels:
                     // `BGRA10_XR`'s alpha field, a raw component of its own, and the two-plane
-                    // forms' alpha byte, the second raw component beside the color word.
+                    // `_sRGB` twin's alpha byte, the second raw component beside the color word.
                     if mask == ColorWriteMask::ALPHA && !matches!(form, ExtendedRange::Bgr10 { .. })
                     {
                         let field = match form {
@@ -213,15 +210,20 @@ fn fragment_outputs_to_extended_range_targets_write_raw_texels() {
     }
 }
 
-/// The fixture's `float4` and `half4` fills compile for a `BGR10_XR` and a `BGRA10_XR` attachment
-/// on every venue: the function records the attachment (`StageIo::extended_unorm_colors`), keeps
-/// its interface variable's Metal type, declares four `float`s, and links with the UNORM image's
-/// format, Metal's mask on its channels (`BGRA10_XR`'s red and blue traded; `BGR10_XR`'s alpha
-/// bits written with its codes) and no blend, both modules passing L3. Under premultiplied
-/// source-over, either format blends with Vulkan's source factor one over one minus the source
-/// alpha, which it reads from a second output the function writes, Metal's channels in the image's
-/// (every venue blends dual-source), `BGR10_XR`'s alpha bits written as ones; a blend reading
-/// `BGRA10_XR`'s destination alpha is refused `NotImplemented(Format)`.
+/// The fixture's `float4` and `half4` fills compile for a `BGR10_XR`, a `BGRA10_XR` and an
+/// `RGB10A8_2P_XR10` attachment on every venue: the function records the attachment
+/// (`StageIo::extended_unorm_colors`, with `RGB10A8_2P_XR10`'s alpha plane at Vulkan's color
+/// attachment 1), keeps its interface variable's Metal type, declares four `float`s, and links with
+/// the UNORM image's format, Metal's mask on its channels (`BGRA10_XR`'s red and blue traded;
+/// `BGR10_XR`'s and the color plane's alpha bits written with its codes) and no blend, both modules
+/// passing L3; `RGB10A8_2P_XR10`'s alpha plane is an `R8_UNORM` attachment whose red the mask's
+/// alpha bit keeps. Under premultiplied source-over, each format blends with Vulkan's source
+/// factor one over one minus the source alpha, which `BGR10_XR` and `BGRA10_XR` read from a second
+/// output the function writes, Metal's channels in the image's (every venue blends dual-source),
+/// `BGR10_XR`'s alpha bits written as ones, and `RGB10A8_2P_XR10`'s color plane from its first
+/// output's alpha lane, its alpha bits blended to zeros, its alpha plane blending Metal's alpha
+/// equation in red; a blend reading `BGRA10_XR`'s destination alpha is refused
+/// `NotImplemented(Format)`, and `RGB10A8_2P_XR10`'s naming `FormatCause::TwoPlaneBlend`.
 #[test]
 fn fragment_outputs_to_unorm_targets_write_codes() {
     use crate::metal::BlendFactor as F;
@@ -242,8 +244,19 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
         let p = venue(stem);
         assert!(p.fields().fragment.dual_src_blend, "{stem}");
         let v = compile(&bc, "rt6_fill_vertex", &p).expect("vertex");
-        for pf in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR] {
+        for pf in [
+            PixelFormat::BGR10XR,
+            PixelFormat::BGRA10XR,
+            PixelFormat::RGB10A82PXR10,
+        ] {
             let four = pf == PixelFormat::BGRA10XR;
+            let planes = pf == PixelFormat::RGB10A82PXR10;
+            // The write the function records: `RGB10A8_2P_XR10`'s alpha plane at Vulkan's color
+            // attachment 1, past the pipeline's one.
+            let recorded = |write: ExtendedUnormColor| match planes {
+                true => write.with_plane(1),
+                false => write,
+            };
             for entry in ["rt6_fill_rgba32float", "rt6_fill_rgba16float"] {
                 for mask in masks {
                     let what = format!("{stem} {entry} {pf:?} {mask:?}");
@@ -253,13 +266,14 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
                         .unwrap_or_else(|e| panic!("{what}: {e}"));
                     assert_eq!(
                         f.interface.io.extended_unorm_colors,
-                        BTreeMap::from([(0, ExtendedUnormColor::new(pf))]),
+                        BTreeMap::from([(0, recorded(ExtendedUnormColor::new(pf)))]),
                         "{what}"
                     );
                     let l = link(&[&v, &f], &render(&r), &p)
                         .unwrap_or_else(|e| panic!("{what}: link: {e}"));
-                    let a = l.graphics.as_ref().expect("graphics").color_attachments[0]
-                        .expect("attachment");
+                    let states = &l.graphics.as_ref().expect("graphics").color_attachments;
+                    assert_eq!(states.len(), 1 + usize::from(planes), "{what}");
+                    let a = states[0].expect("attachment");
                     let format = match four {
                         true => vk::Format::R16G16B16A16_UNORM,
                         false => vk::Format::A2R10G10B10_UNORM_PACK32,
@@ -277,6 +291,24 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
                     };
                     assert_eq!(a.write_mask, want, "{what}");
                     assert!(a.blend.is_none(), "{what}");
+                    if planes {
+                        let plane = states[1].expect("the alpha plane");
+                        assert_eq!(plane.format, vk::Format::R8_UNORM, "{what}");
+                        let kept = match mask.contains(ColorWriteMask::ALPHA) {
+                            true => C::R,
+                            false => C::empty(),
+                        };
+                        assert_eq!(plane.write_mask, kept, "{what}");
+                        assert!(plane.blend.is_none(), "{what}");
+                        assert!(
+                            f.interface.io.outputs.iter().any(|o| o.role
+                                == IoRole::Color {
+                                    attachment: 1,
+                                    index: 0
+                                }),
+                            "{what}"
+                        );
+                    }
                     for s in [&*v, &*f] {
                         let w = relocate(s, &l.table).expect("relocate");
                         check_words_valid(&w, &s.requirements, &p)
@@ -298,35 +330,61 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
                     c.destination_alpha_blend_factor = factors[1];
                     let inputs = fragment_inputs(&r, &p);
                     let compiled = compile_with(&bc, entry, &p, &inputs);
-                    if four && name == "destination-over" {
+                    if (four || planes) && name == "destination-over" {
                         let e = compiled.expect_err("refused");
                         assert!(is_format_refusal(&e), "{what}: {e:?}");
+                        if planes {
+                            assert!(
+                                matches!(&e, Error::Unsupported(u)
+                                    if u.cause == Some(Cause::Format(FormatCause::TwoPlaneBlend))),
+                                "{what}: {e:?}"
+                            );
+                        }
                         continue;
                     }
                     let f = compiled.unwrap_or_else(|e| panic!("{what}: {e}"));
                     let blend = ExtendedUnormBlend::of(r.color_attachments[0].as_ref().unwrap());
                     assert_eq!(
                         f.interface.io.extended_unorm_colors,
-                        BTreeMap::from([(0, ExtendedUnormColor::new(pf).with_blend(blend))]),
+                        BTreeMap::from([(
+                            0,
+                            recorded(ExtendedUnormColor::new(pf).with_blend(blend))
+                        )]),
                         "{what}"
                     );
                     let l = link(&[&v, &f], &render(&r), &p)
                         .unwrap_or_else(|e| panic!("{what}: link: {e}"));
-                    let a = l.graphics.as_ref().expect("graphics").color_attachments[0]
-                        .expect("attachment");
+                    let states = &l.graphics.as_ref().expect("graphics").color_attachments;
+                    let a = states[0].expect("attachment");
                     let b = a.blend.expect("a blend");
                     assert_eq!(b.src_color, V::ONE, "{what}");
-                    let (dst, lanes) = match (four, name) {
-                        (true, _) => (
+                    let (dst, lanes) = match (four, planes, name) {
+                        (true, ..) => (
                             V::ONE_MINUS_SRC1_ALPHA,
                             Some([2, 1, 0, 3].map(FactorLane::Output)),
                         ),
-                        (false, "over") => (
+                        // The color plane reads the source alpha from the first output's alpha
+                        // lane, its alpha bits blended to zeros.
+                        (false, true, _) => (V::ONE_MINUS_SRC_ALPHA, None),
+                        (false, false, "over") => (
                             V::ONE_MINUS_SRC1_ALPHA,
                             Some([0, 1, 2, 3].map(FactorLane::Output)),
                         ),
-                        (false, _) => (V::ONE, None),
+                        (false, false, _) => (V::ONE, None),
                     };
+                    if planes {
+                        assert_eq!((b.src_alpha, b.dst_alpha), (V::ZERO, V::ZERO), "{what}");
+                        // The alpha plane: Metal's alpha equation in red.
+                        let plane = states[1].expect("the alpha plane");
+                        assert_eq!(plane.format, vk::Format::R8_UNORM, "{what}");
+                        assert_eq!(plane.write_mask, C::R, "{what}");
+                        let pb = plane.blend.expect("the alpha plane's blend");
+                        assert_eq!(
+                            (pb.src_color, pb.dst_color, pb.color_op),
+                            (V::ONE, V::ONE_MINUS_SRC_COLOR, vk::BlendOp::ADD),
+                            "{what}"
+                        );
+                    }
                     let mask = C::R | C::G | C::B | C::A;
                     assert_eq!(b.dst_color, dst, "{what}");
                     assert_eq!(a.write_mask, mask, "{what}");
@@ -669,5 +727,154 @@ fn unmodelled_extended_range_targets_are_refused() {
         let f = compile(&fetch, "exf_fetch_blend", &p).expect("fragment");
         let e = link(&[&v, &f], &render(&r), &p).expect_err(&what);
         assert!(is_format_refusal(&e), "{what} standalone: {e}");
+    }
+}
+
+/// Two `RGB10A8_2P_XR10` attachments, 0 and 2, beside an `RGBA8Unorm` attachment 1, under
+/// `color_groups`' `cg_five` (colors 0 to 4, its colors 3 and 4 stored nowhere), on every venue:
+/// the function records each with its alpha plane at Vulkan's color attachments 3 and 4, in index
+/// order past the last attachment (`metal::format::second_plane_attachments`), and writes an
+/// output at each; link gives the planes `R8_UNORM` states there whose red the mask's alpha bit
+/// keeps, attachment 0's blended by Metal's alpha equation under premultiplied source-over and
+/// attachment 2's unblended, and both modules pass L3. Refused, typed: more than one raster sample
+/// (`FormatCause::TwoPlaneSamples`, at link), a plane past the device's `maxColorAttachments` (an
+/// `RGB10A8_2P_XR10` attachment at the last index, at link), and a blend reading the destination
+/// alpha (destination-over, `FormatCause::TwoPlaneBlend`, in the lowering).
+#[test]
+fn two_plane_targets_render_their_alpha_planes_past_the_last_attachment() {
+    use crate::device::requirements::VkLimit;
+    use crate::error::Capability;
+    use crate::metal::BlendFactor as F;
+    use crate::pipeline::lower_inputs::{ExtendedUnormBlend, ExtendedUnormColor};
+    use vk::BlendFactor as V;
+    use vk::ColorComponentFlags as C;
+    let groups = match llvm_assemble(&engine_dir().join("color_groups.ll")) {
+        Ok(b) => b,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected color_groups.ll: {why}"),
+    };
+    let two = PixelFormat::RGB10A82PXR10;
+    // Blended by `factors`, source and destination, in both terms.
+    let blended = |factors: [F; 2]| {
+        let mut a = ColorAttachmentDescriptor::new(two);
+        a.blending_enabled = true;
+        a.source_rgb_blend_factor = factors[0];
+        a.source_alpha_blend_factor = factors[0];
+        a.destination_rgb_blend_factor = factors[1];
+        a.destination_alpha_blend_factor = factors[1];
+        a
+    };
+    let over = blended([F::One, F::OneMinusSourceAlpha]);
+    let mut r = RenderLinkInputs::new();
+    r.color_attachments[0] = Some(over);
+    r.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+    r.color_attachments[2] = Some(ColorAttachmentDescriptor::new(two));
+    // `cg_five`'s colors the pipeline has no attachment for are stored nowhere, as
+    // `Device::compile_render_pipeline` asks.
+    let inputs = |r: &RenderLinkInputs, p: &crate::device::profile::DeviceProfile| {
+        let mut inputs = fragment_inputs(r, p);
+        inputs.unattached_colors = (0..5u32)
+            .filter(|&c| r.color_attachments[c as usize].is_none())
+            .collect();
+        inputs
+    };
+    let is_cause = |e: &Error, cause: FormatCause| matches!(e, Error::Unsupported(u) if u.cause == Some(Cause::Format(cause)));
+    for stem in VENUES {
+        let p = venue(stem);
+        let v = compile(&groups, "cg_cover", &p).expect("vertex");
+        let f = compile_with(&groups, "cg_five", &p, &inputs(&r, &p))
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let io = &f.interface.io;
+        assert_eq!(
+            io.extended_unorm_colors,
+            BTreeMap::from([
+                (
+                    0,
+                    ExtendedUnormColor::new(two)
+                        .with_blend(ExtendedUnormBlend::of(&over))
+                        .with_plane(3)
+                ),
+                (2, ExtendedUnormColor::new(two).with_plane(4)),
+            ]),
+            "{stem}"
+        );
+        assert_eq!(io.unattached_colors, [3, 4], "{stem}");
+        for place in [3, 4] {
+            assert!(
+                io.outputs.iter().any(|o| o.role
+                    == IoRole::Color {
+                        attachment: place,
+                        index: 0
+                    }),
+                "{stem}: the alpha plane at {place}"
+            );
+        }
+        let l = link(&[&v, &f], &render(&r), &p).unwrap_or_else(|e| panic!("{stem}: link: {e}"));
+        let states = &l.graphics.as_ref().expect("graphics").color_attachments;
+        assert_eq!(states.len(), 5, "{stem}");
+        let state = |at: usize| states[at].unwrap_or_else(|| panic!("{stem}: attachment {at}"));
+        assert_eq!(
+            state(0)
+                .blend
+                .map(|b| (b.dst_color, b.src_alpha, b.dst_alpha)),
+            Some((V::ONE_MINUS_SRC_ALPHA, V::ZERO, V::ZERO)),
+            "{stem}"
+        );
+        assert_eq!(state(1).format, vk::Format::R8G8B8A8_UNORM, "{stem}");
+        assert_eq!(
+            state(2).format,
+            vk::Format::A2R10G10B10_UNORM_PACK32,
+            "{stem}"
+        );
+        assert!(state(2).blend.is_none(), "{stem}");
+        for (at, blend) in [
+            (3, Some((V::ONE, V::ONE_MINUS_SRC_COLOR, vk::BlendOp::ADD))),
+            (4, None),
+        ] {
+            let plane = state(at);
+            assert_eq!(plane.format, vk::Format::R8_UNORM, "{stem} {at}");
+            assert_eq!(plane.write_mask, C::R, "{stem} {at}");
+            assert_eq!(
+                plane.blend.map(|b| (b.src_color, b.dst_color, b.color_op)),
+                blend,
+                "{stem} {at}"
+            );
+        }
+        for s in [&*v, &*f] {
+            let w = relocate(s, &l.table).expect("relocate");
+            check_words_valid(&w, &s.requirements, &p)
+                .unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        }
+        // More than one raster sample: the alpha plane is an image of one sample.
+        let mut multisampled = r.clone();
+        multisampled.raster_sample_count = 4;
+        let e = link(&[&v, &f], &render(&multisampled), &p).expect_err(stem);
+        assert!(is_cause(&e, FormatCause::TwoPlaneSamples), "{stem}: {e}");
+        // A plane past the device's color attachments.
+        let max = p.fields().limits.max_color_attachments;
+        let mut last = RenderLinkInputs::new();
+        last.color_attachments[max as usize - 1] = Some(ColorAttachmentDescriptor::new(two));
+        let f = compile_with(&groups, "cg_five", &p, &inputs(&last, &p))
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        match link(&[&v, &f], &render(&last), &p) {
+            Err(Error::Unsupported(u)) => assert_eq!(
+                u.needs,
+                Needs::AnyOf(vec![vec![Capability::Limit {
+                    limit: VkLimit::MaxColorAttachments,
+                    required: u64::from(max) + 1,
+                    available: u64::from(max),
+                }]]),
+                "{stem}"
+            ),
+            other => panic!("{stem}: a plane past the attachments: {other:?}"),
+        }
+        // Destination-over reads the destination alpha, which the alpha plane holds.
+        let mut under = r.clone();
+        under.color_attachments[0] = Some(blended([F::OneMinusDestinationAlpha, F::One]));
+        let e = compile_with(&groups, "cg_five", &p, &inputs(&under, &p)).expect_err(stem);
+        assert!(is_cause(&e, FormatCause::TwoPlaneBlend), "{stem}: {e}");
     }
 }
