@@ -1,20 +1,23 @@
-//! Samples and pixel fetches of a texture held as its planes (`lower::texture::planes`, whose docs
-//! state Metal's texels, its addressing, and where a function converts).
+//! Samples, gathers and pixel fetches of a texture held as its planes (`lower::texture::planes`,
+//! whose docs state Metal's texels, its addressing, and where a function converts).
 //!
 //! A `float` 2D sampled image's sample without a comparison, where the function converts its
 //! texture, reads Metal's texel at the texel the coordinate selects through a sampler whose filters
 //! are both nearest, exactly; through any other, it samples both planes by the same sampler at each
 //! axis's addressed coordinate and converts the two samples (`planes::sampled`):
-//! `PrecisionNote::PlaneSampleConversion`. The sampler's filters, address modes and border colour
-//! are its word's (`metal::sampler::SamplerWord`), known for a constexpr sampler and read for any
-//! other. A pixel fetch reads Metal's texel at the texel it fetches (`planes::texel`), exactly. A
-//! gather or a bicubic sample of such a texture is refused at selection (`Feature::TwoPlaneGather`,
-//! `Feature::TwoPlaneBicubic`).
+//! `PrecisionNote::PlaneSampleConversion`. Its gather without a comparison reads Metal's texel at
+//! each of the footprint's four texels and hands back the gathered component of each
+//! (`planes::gathered`), exactly, in a branch that runs where the texture is held as its planes:
+//! a gather takes no derivative. The sampler's filters, address modes and border colour are its
+//! word's (`metal::sampler::SamplerWord`), known for a constexpr sampler and read for any other. A
+//! pixel fetch reads Metal's texel at the texel it fetches (`planes::texel`), exactly. A bicubic
+//! sample of such a texture is refused at selection (`Feature::TwoPlaneBicubic`).
 
 use crate::lower::emit::EmitCx;
 use crate::lower::texture::planes::{self, Axis, Flag, SamplerFlags};
 use crate::metal::sampler::SamplerWord;
 use crate::metal::{SamplerAddressMode, SamplerBorderColor};
+use crate::spirv::builder::constructs::{ArmEnd, ArmFn, Merged};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
@@ -24,18 +27,27 @@ use super::chroma::{bound, reaches, sampler_word, Word};
 use super::emit::Parts;
 use super::{CombinedImage, SampleOp, Sampling};
 
-/// The device's sample `native` (a `vec4` of `f32`) of sampling `s` of image `image` through
-/// `parts` at `coord` with operands `ops`: the converted sample where the function converts its
-/// texture (module docs), else `native`.
-pub(super) fn sampled(
-    cx: &mut EmitCx<'_>,
+/// The device's sample or gather `native` (a `vec4` of `f32`) of sampling `s` of image `image`
+/// through `parts` at `coord` with operands `ops`: the converted sample or Metal's gather where the
+/// function converts its texture (module docs), else `native`.
+pub(super) fn sampled<'c>(
+    cx: &mut EmitCx<'c>,
     fb: &mut FunctionBuilder<'_>,
     s: &Sampling,
     (image, parts): (CombinedImage, Parts),
     sample: (SValue, ImageOperands),
     native: SValue,
 ) -> BResult<SValue> {
-    if !reaches(s, image) || !matches!(s.op, SampleOp::Sample { dref: None, .. }) {
+    let gather = match s.op {
+        SampleOp::Sample { dref: None, .. } => None,
+        SampleOp::Gather {
+            dref: None,
+            component,
+            ..
+        } => Some(component),
+        _ => return Ok(native),
+    };
+    if !reaches(s, image) {
         return Ok(native);
     }
     let bound = bound(s);
@@ -49,8 +61,21 @@ pub(super) fn sampled(
         chroma,
         sampler: parts.sampler,
     };
-    let v = planes::sampled(fb, &held, images, sample, flags, native)?;
-    planes::chosen(fb, &held, v, native)
+    let Some(component) = gather else {
+        let v = planes::sampled(fb, &held, images, sample, flags, native)?;
+        return planes::chosen(fb, &held, v, native);
+    };
+    let test = held.test();
+    let gathered: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, _| {
+        let v = planes::gathered(fb, &held, images, sample, component, flags)?;
+        Ok(ArmEnd::FallThrough(vec![v]))
+    });
+    let device: ArmFn<'_, EmitCx<'c>> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![native])));
+    let Merged(merged) = fb.if_(cx, test, gathered, Some(device))?;
+    match merged[..] {
+        [v] => Ok(v),
+        _ => Err(cx.fail("a plane gather without its merged texels")),
+    }
 }
 
 /// What sampling `s` reads of its sampler's word (`metal::sampler::SamplerWord`): known here for

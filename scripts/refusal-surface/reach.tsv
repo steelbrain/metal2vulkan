@@ -43,7 +43,6 @@ feature	MinLodClamp	rare	min_lod_clamp on a device without shaderResourceMinLod
 feature	TexelOffset	app	texel offsets a device cannot apply
 feature	GatherExtended	rare	gathers with dynamic offsets or components
 feature	TwoPlaneBicubic	rare	bicubic samples of a texture of a two-plane format (YCBCR10_420_2P, RGB10A8_2P_XR10)
-feature	TwoPlaneGather	rare	gathers of a texture held as its planes (metal::format::plane_formats)
 feature	StorageImageMultisample	rare	writable multisampled textures
 feature	StorageTextureInVertexStage	rare	writable textures in vertex functions
 feature	CubeArray	rare	cube arrays on a device without imageCubeArray

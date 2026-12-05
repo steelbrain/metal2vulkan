@@ -3808,7 +3808,8 @@ pub struct Metrics {
     /// ([`chroma_contents`](Self::chroma_contents)). No Metal counterpart.
     pub chroma_launches: u64,
     /// Contents lowered for a texture of a format Metal holds in two planes (`YCBCR10_420_2P`,
-    /// `RGB10A8_2P_XR10`), whose second plane is its element of set 2: a compute or render
+    /// `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`, `RGB10A8_2P_XR10`), whose second plane is
+    /// its element of set 2: a compute or render
     /// state's content made at the first dispatch or draw that binds one at a slot its functions
     /// read, or that may reach one through a handle while one lives on the device
     /// (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`), each a

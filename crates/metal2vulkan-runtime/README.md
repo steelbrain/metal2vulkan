@@ -2896,8 +2896,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   as Metal's (`LoweringInputs::two_plane_slots`, `two_plane_handles`, made as the set 2 paragraph
   above says): a read, a pixel fetch and a nearest sample are Metal's texel exactly, under each
   format's own addressing; a linear sample is the device's sample of each plane converted or taken
-  as it is, under `PrecisionNote::PlaneSampleConversion`; a gather
-  and a bicubic sample are refused (`Feature::TwoPlaneGather`, `Feature::TwoPlaneBicubic`), as is,
+  as it is, under `PrecisionNote::PlaneSampleConversion`; a gather is Metal's texel at each of its
+  footprint's four texels, exactly; a bicubic sample is refused (`Feature::TwoPlaneBicubic`), as is,
   by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, shader-write and render-target usage,
   a swizzle, a view and a copy of its bytes.
 - A two-plane surface whose rows are not at the device's linear pitch is copied: the 3840 x 2160

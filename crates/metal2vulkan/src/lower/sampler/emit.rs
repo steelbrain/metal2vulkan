@@ -840,8 +840,8 @@ pub(super) fn sampled_value(
     // bias past the device's limit scales.
     let plane = coord;
     let (coord, _) = layered(cx, fb, s, coord)?;
-    // A sample's coordinate and operands, which a texture held as its planes samples its chroma
-    // plane with (`super::planes`).
+    // A sample's or gather's coordinate and operands, which a texture held as its planes samples
+    // its chroma plane with or gathers its texels at (`super::planes`).
     let mut sampled = None;
     let texel = match &s.op {
         SampleOp::Sample {
@@ -903,7 +903,10 @@ pub(super) fn sampled_value(
             };
             match dref {
                 Some(r) => fb.dref_gather(si, coord, r, &ops)?,
-                None => fb.gather(si, coord, component, &ops)?,
+                None => {
+                    sampled = Some((coord, ops));
+                    fb.gather(si, coord, component, &ops)?
+                }
             }
         }
         SampleOp::Lod { clamped } => {
@@ -920,7 +923,8 @@ pub(super) fn sampled_value(
     // A 4:2:2 texture's sample or gather from its decoded texels, where the stage decodes one
     // (`super::chroma`).
     let texel = super::chroma::sampled(cx, fb, s, image, texel)?;
-    // A texture held as its planes: each plane's sample, converted (`super::planes`).
+    // A texture held as its planes: each plane's sample, converted, or Metal's gather
+    // (`super::planes`).
     let texel = match sampled {
         Some(sampled) => super::planes::sampled(cx, fb, s, (image, parts), sampled, texel)?,
         None => texel,

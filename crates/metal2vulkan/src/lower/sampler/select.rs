@@ -1719,7 +1719,8 @@ fn select_one(
     // `float` 2D colour texture at a slot `LoweringInputs::two_plane_slots` names or reached
     // through a handle under `LoweringInputs::two_plane_handles`. A nearest sample reads Metal's
     // texel, exactly; a sample that may filter linearly takes each plane's own sample (`planes`); a
-    // gather's and a bicubic sample's footprint over the planes is not built.
+    // gather reads Metal's texel at each texel of its footprint, exactly; a bicubic sample's
+    // footprint over the planes is not built.
     let two_plane = match image {
         ImageRef::Slot(index) => (cx.families.texture.slots.get(&index))
             .is_some_and(|s| cx.inputs.two_plane_slots.contains(&s.slot)),
@@ -1739,9 +1740,6 @@ fn select_one(
                 if !nearest {
                     cx.precision.insert(PrecisionNote::PlaneSampleConversion);
                 }
-            }
-            SampleOp::Gather { dref: None, .. } => {
-                return Err(Unsupported::not_implemented(Feature::TwoPlaneGather).into());
             }
             SampleOp::Bicubic(_) => {
                 return Err(Unsupported::not_implemented(Feature::TwoPlaneBicubic).into());

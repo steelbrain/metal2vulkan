@@ -685,11 +685,6 @@ pub enum Feature {
     /// in a function lowered under `LoweringInputs::two_plane_handles`: the filter over the
     /// converted texels is not built.
     TwoPlaneBicubic,
-    /// A gather of a texture held as its planes (`metal::format::plane_formats`), at a slot
-    /// `LoweringInputs::two_plane_slots` names or through a handle in a function lowered under
-    /// `LoweringInputs::two_plane_handles`: the texels of its footprint, read from both planes, are
-    /// not built.
-    TwoPlaneGather,
     /// Multisampled storage images.
     StorageImageMultisample,
     /// Storage images in the vertex stage.

@@ -782,11 +782,11 @@ pub struct LoweringInputs {
     /// image: its first the element of the sampled-image array at the texture's index, its second
     /// the element there of set 2's array ([`SECOND_PLANE_SET`](crate::pipeline::SECOND_PLANE_SET)).
     /// At such a slot under the identity domains, where the slot's resource ID's word names a
-    /// format held as its planes, each read, sample and pixel fetch of a `float` 2D sampled image
-    /// takes Metal's texel from both planes, converted by the surface's range and matrix, which the
-    /// word holds, or the codes themselves (`lower::texture::planes`); a sample through a sampler
-    /// that may filter linearly records `PrecisionNote::PlaneSampleConversion`. A gather of a `float` 2D colour texture at such a
-    /// slot is refused (`Feature::TwoPlaneGather`), and so is a bicubic sample
+    /// format held as its planes, each read, sample, gather and pixel fetch of a `float` 2D sampled
+    /// image takes Metal's texels from both planes, converted by the surface's range and matrix,
+    /// which the word holds, or the codes themselves (`lower::texture::planes`); a sample through a
+    /// sampler that may filter linearly records `PrecisionNote::PlaneSampleConversion`. A bicubic
+    /// sample of a `float` 2D colour texture at such a slot is refused
     /// (`Feature::TwoPlaneBicubic`). A slot of another image type or access is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub two_plane_slots: BTreeSet<SlotRef>,
@@ -794,9 +794,9 @@ pub struct LoweringInputs {
     /// argument buffer's texture, a resource ID), as [`two_plane_slots`](Self::two_plane_slots)
     /// names one at a slot: under the identity domains each texture handle it loads carries
     /// whether its texture is held as its planes, with its format's shape and the surface's range
-    /// and matrix, and each read, sample and pixel fetch of a `float` 2D sampled image through a
-    /// handle takes Metal's texel where it is; a gather or a bicubic sample through a handle is
-    /// refused (`Feature::TwoPlaneGather`, `Feature::TwoPlaneBicubic`). A function that reaches no
+    /// and matrix, and each read, sample, gather and pixel fetch of a `float` 2D sampled image
+    /// through a handle takes Metal's texels where it is; a bicubic sample through a handle is
+    /// refused (`Feature::TwoPlaneBicubic`). A function that reaches no
     /// such image through a handle (`StageInterface::handle_float_images`) compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub two_plane_handles: bool,

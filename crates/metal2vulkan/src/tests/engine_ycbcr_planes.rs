@@ -7,7 +7,6 @@
 //!
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
-use crate::error::{Error, Feature, Unsupported};
 use crate::lower::select::LowerInputs;
 use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{compile_with, link_and_validate};
@@ -23,13 +22,12 @@ const SLOT: SlotRef = SlotRef {
     index: 0,
 };
 
-/// Each of `fpv_swizzled_reads`' read and sample kernels lowered with its texture slot named in
-/// `LoweringInputs::two_plane_slots` is not the module lowered without it, and links and validates
-/// on every committed profile whose limits hold the second-plane array; the sample through a
-/// runtime sampler records `PrecisionNote::PlaneSampleConversion`, and neither the read nor any
-/// module lowered without the slot does. The gather kernel is refused as
-/// `Feature::TwoPlaneGather`. A slot the kernel does not declare leaves its module as it was,
-/// word for word.
+/// Each of `fpv_swizzled_reads`' read, sample and gather kernels lowered with its texture slot
+/// named in `LoweringInputs::two_plane_slots` is not the module lowered without it, and links and
+/// validates on every committed profile whose limits hold the second-plane array; the sample
+/// through a runtime sampler records `PrecisionNote::PlaneSampleConversion`, and neither the read,
+/// a gather (Metal's texels, exactly) nor any module lowered without the slot does. A slot the
+/// kernel does not declare leaves its module as it was, word for word.
 #[test]
 fn a_slot_bound_to_a_texture_held_as_its_planes_converts_them() {
     let Some(bc) = fixture("fpv_swizzled_reads") else {
@@ -44,7 +42,14 @@ fn a_slot_bound_to_a_texture_held_as_its_planes_converts_them() {
     let note = PrecisionNote::PlaneSampleConversion;
     let mut linked = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
-        for entry in ["fpv_swz_read", "fpv_swz_sample"] {
+        for entry in [
+            "fpv_swz_read",
+            "fpv_swz_sample",
+            "fpv_swz_gather_x",
+            "fpv_swz_gather_y",
+            "fpv_swz_gather_z",
+            "fpv_swz_gather_w",
+        ] {
             let what = format!("{entry} on {stem}");
             let compiled = |inputs: &LowerInputs| {
                 compile_with(&bc, entry, &p, inputs).unwrap_or_else(|e| panic!("{what}: {e}"))
@@ -65,14 +70,6 @@ fn a_slot_bound_to_a_texture_held_as_its_planes_converts_them() {
             );
             let unbound = compiled(&elsewhere);
             assert_eq!(plain.module.words, unbound.module.words, "{what}");
-        }
-        let what = format!("fpv_swz_gather_x on {stem}");
-        match compile_with(&bc, "fpv_swz_gather_x", &p, &planes) {
-            Err(Error::Unsupported(Unsupported {
-                feature: Feature::TwoPlaneGather,
-                ..
-            })) => {}
-            other => panic!("{what}: {:?}", other.map(|c| c.precision.clone())),
         }
     }
     assert!(

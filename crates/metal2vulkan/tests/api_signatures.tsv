@@ -9853,7 +9853,6 @@ variant	metal2vulkan::error::Feature::TileShading	TileShading
 variant	metal2vulkan::error::Feature::TriangleFillLines	TriangleFillLines
 variant	metal2vulkan::error::Feature::TriangleFillPoints	TriangleFillPoints
 variant	metal2vulkan::error::Feature::TwoPlaneBicubic	TwoPlaneBicubic
-variant	metal2vulkan::error::Feature::TwoPlaneGather	TwoPlaneGather
 variant	metal2vulkan::error::Feature::Type	Type { code: u32 }
 variant	metal2vulkan::error::Feature::UnknownIntrinsic	UnknownIntrinsic
 variant	metal2vulkan::error::Feature::UnmatchedVarying	UnmatchedVarying
