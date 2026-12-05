@@ -20,6 +20,9 @@
 //!   (`sp_into_slot`, generated), through a pointer loaded from memory (`sp_through_loaded`), and
 //!   into a thread cell whose bytes are read at an offset only the run knows, an open cell
 //!   (`sp_open_cell`): each passes L3 and stores Metal's address on the CPU interpreter.
+//! - A null pointer loaded from memory, and its members up to 64 KiB past it, reach no byte near
+//!   address 0: `ab_address` at a `gpuAddress` of 8 reads zeros at the zero range, and
+//!   `sp_through_loaded` through a loaded pointer of 0 writes nothing.
 //! - A thread's array of slot pointers read and written at run-time indices
 //!   (`engine/kernel_buffer_pointer_arrays`) is a closed cell, its address carried by value in an
 //!   `array_ref` or the array zero-filled beside those accesses: each element is its slot
@@ -433,6 +436,82 @@ fn a_slot_pointer_stored_through_a_loaded_pointer_or_into_an_open_cell_is_its_me
                 compile_kept(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: L3: {e}"));
         }
+    }
+}
+
+/// Where the interpreter holds the zero range in [`a_loaded_null_pointer_and_its_members_read_zeros_and_write_nothing`]:
+/// 16 bytes of zeros.
+const ZERO_MAPPED: u64 = 0x6_0000_0000;
+
+/// `push` with its zero range's field (`PushField::ZeroAddress`), where `plan` pushes one, at
+/// [`ZERO_MAPPED`].
+fn with_zero_mapped(plan: &Plan, mut push: Vec<u8>) -> Vec<u8> {
+    for f in &plan.push.fields {
+        if let (PushField::ZeroAddress, PushLoc::Push { offset }) = (f.field, f.loc) {
+            let o = offset as usize;
+            push[o..o + 8].copy_from_slice(&ZERO_MAPPED.to_le_bytes());
+        }
+    }
+    push
+}
+
+/// A null pointer loaded from memory, and its members up to 64 KiB past it
+/// (`lower::access::dynamic::NULL_FLOOR`), reach no byte near address 0: `ab_address` reads the
+/// words at a `gpuAddress` of 8, a member of a null pointer, as zeros, which it reads at the zero
+/// range, and `sp_through_loaded` stores through a loaded pointer of 0 and writes nothing. No
+/// buffer lies below 64 KiB, so a load or a store there traps the interpreter.
+#[test]
+fn a_loaded_null_pointer_and_its_members_read_zeros_and_write_nothing() {
+    let Some(bc) = assemble("ab_pointers") else {
+        return;
+    };
+    let stored = match llvm_assemble_text(STORED_SLOT_POINTERS) {
+        Ok(bc) => bc,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(e) => panic!("stored slot pointers: {e:?}"),
+    };
+    let zeros = [0u8; 16];
+    let held = addresses(&[8]);
+    // One spare word past the output's end, which the kernel must not write.
+    let out = vec![0xEE; 4 * THREADS + 4];
+    let mut want = vec![0u8; 4 * THREADS];
+    want.extend_from_slice(&[0xEE; 4]);
+    let holder = addresses(&[0]);
+    let buf = vec![0x5A; 4 * (THREADS + 1)];
+    let profiles = identity_profiles();
+    assert!(
+        !profiles.is_empty(),
+        "no profile the identity domains derive"
+    );
+    for (stem, p) in profiles {
+        let (plan, module) = compiled(&bc, ("ab_address", true), &stem, &p);
+        let slots = [(SLOT0, 0, held.len()), (SLOT1, 0, out.len())];
+        let res = Resources {
+            push: with_zero_mapped(&plan, push(&plan, &stem, &slots)),
+            buffers: buffers(&[(SLOT0, &held), (SLOT1, &out), (ZERO_MAPPED, &zeros)]),
+            spec: spec(),
+        };
+        let got =
+            run(&module, &config(), res).unwrap_or_else(|e| panic!("{stem}: ab_address: {e}"));
+        assert_eq!(got.buffers[1], want, "{stem}: ab_address: out");
+        assert_eq!(got.buffers[2], zeros, "{stem}: ab_address: the zero range");
+        let (plan, module) = compiled(&stored, ("sp_through_loaded", true), &stem, &p);
+        let slots = [(SLOT0, 0, holder.len()), (SLOT1, 0, buf.len())];
+        let res = Resources {
+            push: with_zero_mapped(&plan, push(&plan, &stem, &slots)),
+            buffers: buffers(&[(SLOT0, &holder), (SLOT1, &buf), (ZERO_MAPPED, &zeros)]),
+            spec: spec(),
+        };
+        let got = (run(&module, &config(), res))
+            .unwrap_or_else(|e| panic!("{stem}: sp_through_loaded: {e}"));
+        assert_eq!(
+            (&got.buffers[0], &got.buffers[1], &got.buffers[2][..]),
+            (&holder, &buf, &zeros[..]),
+            "{stem}: sp_through_loaded writes nothing"
+        );
     }
 }
 
