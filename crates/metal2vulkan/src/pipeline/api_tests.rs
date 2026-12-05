@@ -6,16 +6,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::cache::{PipelineKey, VariantKey};
-use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
 use crate::{metal, vk};
-
-fn slot(stage: Stage, class: SlotClass, index: u32) -> SlotRef {
-    SlotRef {
-        stage,
-        class,
-        index,
-    }
-}
 
 #[test]
 fn keys_and_inputs_start_empty() {
@@ -60,7 +51,15 @@ mod serde_round_trips {
 
     use crate::cache::{ArtifactError, SpecializationKey};
     use crate::pipeline::facts::{Mechanism, RuntimeFact};
-    use crate::pipeline::sym::{SampledType, SpecKey, SyntheticBinding};
+    use crate::pipeline::sym::{SampledType, SlotClass, SlotRef, SpecKey, Stage, SyntheticBinding};
+
+    fn slot(stage: Stage, class: SlotClass, index: u32) -> SlotRef {
+        SlotRef {
+            stage,
+            class,
+            index,
+        }
+    }
 
     fn round_trip<T>(value: &T)
     where
@@ -593,9 +592,6 @@ fn descriptor_and_library_serde_round_trips() {
     });
     round_trip(&FunctionCompileKey::new([9; 32]));
 }
-
-#[cfg(feature = "serde")]
-mod bind_serde_round_trips {}
 
 /// Every precision note's code is `metal2vulkan-degrade-` and the note's name in kebab case, and
 /// no two notes share one. The names are read from the enum's source, each note made from its
