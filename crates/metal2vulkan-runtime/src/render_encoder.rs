@@ -91,18 +91,21 @@ use crate::alias;
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::coherence::Range;
 use crate::command::{Building, CommandBuffer};
-use crate::counters::Metric;
+use crate::counters::{Gauge, Metric};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
 use crate::encoder::{
     check_alignment, check_usage, merge, Declared, Resource, ResourceUsage, BUFFER_SLOTS,
     SAMPLER_SLOTS, TEXTURE_SLOTS,
 };
-use crate::error::{DrawKind, Error, Gap, IndirectCommandsKind, Limit, Refusal, RenderPassKind};
+use crate::error::{
+    ChromaPairsGap, DrawKind, Error, Gap, IndirectCommandsKind, Limit, Refusal, RenderPassKind,
+};
 use crate::fence::Fence;
 use crate::hazard::Access;
 use crate::indirect::{CommandDraw, IndirectCommandBuffer, UNCHECKED_BOUNDS};
 use crate::kept::{Handle, Lent, Uncounted};
+use crate::kernel_map::Chroma;
 use crate::memory::BlockId;
 use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
 use crate::over::{self, Reached};
@@ -836,6 +839,9 @@ pub struct RenderCommandEncoder {
     /// The texture slots whose writes `pipeline`'s content encodes, as
     /// [`RenderPipelineState::for_draws`] takes them; 0 where it is `base`.
     srgb: [u128; 2],
+    /// The 4:2:2 textures `pipeline`'s content decodes, as [`RenderPipelineState::for_draws`]
+    /// takes them; none where it is `base`.
+    chroma: Chroma,
     /// Whether `pipeline` is a depth range twin's state ([`RenderPipelineState::folded`]).
     folded: bool,
     /// The tessellation factor buffer and its offset, borrowed likewise.
@@ -969,6 +975,7 @@ impl CommandBuffer {
                     base: None,
                     words: 0,
                     srgb: [0; 2],
+                    chroma: Chroma::default(),
                     folded: false,
                     factors: None,
                     patch_indices: [0; 2],
@@ -1254,6 +1261,7 @@ impl RenderCommandEncoder {
         self.base = Some(state);
         self.words = 0;
         self.srgb = [0; 2];
+        self.chroma = Chroma::default();
         self.folded = false;
         self.route_draws();
         self.changed();
@@ -1327,6 +1335,28 @@ impl RenderCommandEncoder {
         let lowers = base.word_slots();
         let lowered = base.lowered_stages();
         let draws = &base.inner.compiled.draws;
+        // The texture slots bound to a 4:2:2 texture, and whether a function may reach one through
+        // a handle while one lives on the device: only a content lowered for them reads its texels
+        // as Metal's, which a function the consumer compiled, or a mesh state's, has none of.
+        let compiled_function = || {
+            Error::Unsupported(Gap::ChromaPairsUse {
+                cause: ChromaPairsGap::CompiledFunction,
+            })
+        };
+        let mut chroma = Chroma::default();
+        for &(table, slot, _) in &draws.textures {
+            if (self.tables[table].texture(slot)).is_some_and(|t| t.chroma_pairs()) {
+                match (lowered[table], chroma.slots.get_mut(table)) {
+                    (true, Some(slots)) => *slots |= 1 << slot,
+                    _ => return Err(compiled_function()),
+                }
+            }
+        }
+        chroma.handles =
+            draws.handle_float_images && self.core.counters.live(Gauge::ChromaTextures) > 0;
+        if chroma.handles && !base.lowers_every_stage() {
+            return Err(compiled_function());
+        }
         let mut srgb = [0u128; 2];
         for &(table, slot, access) in &draws.textures {
             let encodes = lowered[table]
@@ -1352,16 +1382,16 @@ impl RenderCommandEncoder {
             }
         }
         let words = words & lowers;
-        if (words, srgb, self.fold) == (self.words, self.srgb, self.folded) {
+        if (words, srgb, chroma, self.fold) == (self.words, self.srgb, self.chroma, self.folded) {
             return Ok(());
         }
-        let drawn = match (words, srgb) {
-            (0, [0, 0]) => base,
+        let drawn = match (words, srgb, chroma.any()) {
+            (0, [0, 0], false) => base,
             _ => {
                 let device = &(self.building.as_ref())
                     .expect("an encoder holds its command buffer's recording until it ends")
                     .device;
-                let made = base.for_draws(device, (words, srgb))?;
+                let made = base.for_draws(device, (words, srgb, chroma))?;
                 // SAFETY: the encoder holds the borrow, and it ends before its command buffer
                 // commits.
                 unsafe { self.building().lend_render_pipeline(&made) }
@@ -1378,6 +1408,7 @@ impl RenderCommandEncoder {
         self.pipeline = Some(drawn);
         self.words = words;
         self.srgb = srgb;
+        self.chroma = chroma;
         self.folded = self.fold;
         self.push_filled = false;
         Ok(())
@@ -3372,10 +3403,23 @@ impl RenderCommandEncoder {
                 self.push_filled = false;
             }
         }
+        // A state that may reach a 4:2:2 texture through a handle draws through its content for
+        // one while one lives on the device: a change of that binds its content again.
+        if let Some(base) = &self.base {
+            let handles = base.inner.compiled.draws.handle_float_images
+                && self.core.counters.live(Gauge::ChromaTextures) > 0;
+            if handles != self.chroma.handles {
+                self.facts.held = false;
+            }
+        }
         // The buffers bound, looked at again, may ask the state's content that holds some of
         // them to 4: the draw draws through it from here.
         if !self.facts.held {
             self.bind_content(executes)?;
+        }
+        // A draw of a content lowered for a 4:2:2 texture.
+        if self.chroma.any() {
+            self.building().count(Metric::ChromaLaunches);
         }
         let Some(state) = &self.pipeline else {
             return Err(Error::Refused(Refusal::NoPipeline));

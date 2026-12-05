@@ -828,6 +828,21 @@ pub enum Refusal {
         /// The texture's pixel format.
         pixel_format: PixelFormat,
     },
+    /// A texture of `GBGR422` or `BGRG422` that breaks one of Metal's rules for the format, `rule`
+    /// naming which: a type other than 2D, an odd width, more than one level, or a view of one.
+    ///
+    /// Basis: metal-measured (our probe on an Apple M3 Max, macOS 27.0.1: plain Metal asserts
+    /// "MTLPixelFormat422 requires even width", "MTLTextureDescriptor requests 4 mipmap levels,
+    /// but the MTLPixelFormat422 pixel format does not support mipmaps", and for a view "source
+    /// texture pixelFormat (MTLPixelFormatGBGR422) not castable"; the SDK's `MTLPixelFormat.h`:
+    /// "422 textures must have a width that is a multiple of 2, and can only be used for 2D
+    /// non-mipmap textures").
+    ChromaPairs {
+        /// The texture's pixel format.
+        pixel_format: PixelFormat,
+        /// The rule it breaks.
+        rule: ChromaPairsRule,
+    },
     /// [`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture)
     /// between textures of two pixel formats, or of two sample counts.
     ///
@@ -1452,6 +1467,18 @@ pub enum Gap {
     TextureFormat {
         /// The pixel format asked for.
         pixel_format: PixelFormat,
+    },
+    /// A texture of `GBGR422` or `BGRG422` asked for a use the runtime does not build, `cause`
+    /// naming it. Its image holds the texture's bytes as `R8G8_UNORM`, which only the functions
+    /// the runtime lowers for it read as Metal's texels (`LoweringInputs::chroma_pairs`): a
+    /// shader's write, a render pass's store and a swizzle would read or store the bytes
+    /// themselves, and a function compiled outside the runtime is not lowered for the texture.
+    ///
+    /// Basis: ours (Metal's render pipelines refuse the formats as colour attachments, and the
+    /// runtime builds reads, samples, gathers and copies of them).
+    ChromaPairsUse {
+        /// The use not built.
+        cause: ChromaPairsGap,
     },
     /// [`BlitCommandEncoder::generate_mipmaps`](crate::BlitCommandEncoder::generate_mipmaps) of a
     /// texture whose image the device's blits do not filter: its format query lacks blits from
@@ -2345,6 +2372,38 @@ pub enum TextureViewKind {
     TextureBuffer,
 }
 
+/// Which of Metal's rules for a `GBGR422` or `BGRG422` texture a descriptor or a view breaks
+/// ([`Refusal::ChromaPairs`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChromaPairsRule {
+    /// A texture type other than `Type2D`.
+    TextureType,
+    /// An odd width.
+    OddWidth,
+    /// More than one mipmap level.
+    Levels,
+    /// A view of the texture, of any format, type or range.
+    View,
+}
+
+/// What use of a `GBGR422` or `BGRG422` texture the runtime does not build
+/// ([`Gap::ChromaPairsUse`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChromaPairsGap {
+    /// `ShaderWrite` usage, or Metal's unknown usage, which the runtime takes as every usage.
+    ShaderWrite,
+    /// `RenderTarget` usage.
+    RenderTarget,
+    /// A swizzle other than each channel from itself.
+    Swizzle,
+    /// A draw or dispatch binds the texture at a slot a function compiled outside the runtime
+    /// reads, or, while one lives on the device, runs such a function that may reach a `float`
+    /// colour texture through a handle: no lowering for the texture made that function.
+    CompiledFunction,
+}
+
 /// Why an observing kernel's partial-threadgroups variant does not run a grid that ends in
 /// partial threadgroups ([`Gap::PartialThreadgroups`]). Metal has no counterpart: Metal runs every
 /// partial threadgroup.
@@ -3132,6 +3191,10 @@ impl fmt::Display for Refusal {
             Refusal::TextureSwizzleWithWrites => {
                 f.write_str("a swizzled texture takes no shader-write or render-target usage")
             }
+            Refusal::ChromaPairs { pixel_format, rule } => write!(
+                f,
+                "a {pixel_format:?} texture breaks Metal's rule of the format: {rule:?}"
+            ),
             Refusal::TextureBytesPrivate => {
                 f.write_str("the CPU reaches no Private or Memoryless texture")
             }
@@ -3418,6 +3481,9 @@ impl fmt::Display for Gap {
                 f,
                 "no texture of {pixel_format:?} is made on this device for the usage"
             ),
+            Gap::ChromaPairsUse { cause } => {
+                write!(f, "a 4:2:2 texture's {cause:?} is not built")
+            }
             Gap::MipmapFilter { pixel_format } => write!(
                 f,
                 "mipmaps of a {pixel_format:?} texture, whose image this device's blits do not filter"

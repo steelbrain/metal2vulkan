@@ -6,15 +6,18 @@ use crate::bound::{Descriptor, NULL};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::coherence::Range;
 use crate::command::{Building, CommandBuffer, Owed};
-use crate::counters::Metric;
+use crate::counters::{Gauge, Metric};
 use crate::device::Core;
-use crate::error::{Error, Gap, Limit, PartialThreadgroupsSite, Refusal, StageInKind};
+use crate::error::{
+    ChromaPairsGap, Error, Gap, Limit, PartialThreadgroupsSite, Refusal, StageInKind,
+};
 use crate::fence::Fence;
 use crate::floor;
 use crate::function_table::VisibleFunctionTable;
 use crate::hazard::{Access, Dependency};
 use crate::indirect::IndirectCommandBuffer;
 use crate::kept::{Handle, Lent, Uncounted};
+use crate::kernel_map::Chroma;
 use crate::memory::BlockId;
 use crate::over::{self, Reached, Span};
 use crate::pipeline::{
@@ -349,6 +352,10 @@ struct DispatchFacts {
     /// buffer slot at a multiple of 4 below its argument's alignment ([`check_alignments`]),
     /// found with the alignments.
     variant: Option<Arc<Compiled>>,
+    /// Where the kernel reads a 4:2:2 texture, which the variant is lowered for
+    /// ([`Chroma`]): its slots bound to one, found with the alignments, and whether it may reach
+    /// one through a handle while one lives on the device, which each dispatch looks at again.
+    chroma: Chroma,
 }
 
 /// Which of its state's modules a dispatch runs.
@@ -1238,6 +1245,13 @@ impl ComputeCommandEncoder {
         let inner = &state.compiled;
         let max = inner.whole.interface.max_total_threads;
         size_checked(&inner.whole.interface, size)?;
+        // A kernel that may reach a 4:2:2 texture through a handle runs its content for one while
+        // one lives on the device: a change of that decides the content again.
+        let handles = inner.whole.interface.handle_float_images
+            && self.core.counters.live(Gauge::ChromaTextures) > 0;
+        if handles != self.facts.chroma.handles {
+            self.facts.aligned = false;
+        }
         // Every module of a state is the same function, with the same arguments and alignments,
         // so the whole module answers this check and the next, once after each change; a buffer
         // bound at a multiple of 4 below its argument's alignment is the variant's below.
@@ -1318,25 +1332,51 @@ impl ComputeCommandEncoder {
                     return Err(element(slot, gap));
                 }
             }
+            // The texture slots bound to a 4:2:2 texture, which only a content lowered for it reads
+            // as Metal's texels.
+            let mut slots = 0u128;
+            for &(slot, _) in &interface.textures {
+                if matches!(self.textures.get(slot as usize), Some(Some(t)) if t.chroma_pairs()) {
+                    slots |= 1 << slot;
+                }
+            }
+            let chroma = Chroma {
+                slots: [slots, 0],
+                handles,
+            };
+            self.facts.chroma = chroma;
             // The variant of those slots and of the buffers bound at a multiple of 4 below their
             // argument's alignment, which holds each to what its accesses need, as it checks. A
-            // kernel the consumer compiled has none: its own module refuses such a buffer.
-            self.facts.variant = match (first, words) {
-                (None, 0) => None,
-                (first, words) => match state.variant(first.map_or(0, |_| srgb), words) {
-                    Some(variant) => {
-                        let variant = variant?;
-                        check_alignments(&self.core, &self.slots, &variant.whole.interface, false)?;
-                        Some(variant)
-                    }
-                    None => {
-                        check_alignments(&self.core, &self.slots, interface, false)?;
-                        match first {
-                            Some((slot, gap)) => return Err(element(slot, gap)),
-                            None => None,
+            // kernel the consumer compiled has none: its own module refuses such a buffer, and a
+            // 4:2:2 texture it would read.
+            self.facts.variant = match (first, words, chroma.any()) {
+                (None, 0, false) => None,
+                (first, words, _) => {
+                    match state.variant(first.map_or(0, |_| srgb), words, chroma) {
+                        Some(variant) => {
+                            let variant = variant?;
+                            check_alignments(
+                                &self.core,
+                                &self.slots,
+                                &variant.whole.interface,
+                                false,
+                            )?;
+                            Some(variant)
+                        }
+                        None => {
+                            check_alignments(&self.core, &self.slots, interface, false)?;
+                            if chroma.any() {
+                                return Err(Error::Unsupported(Gap::ChromaPairsUse {
+                                    cause: ChromaPairsGap::CompiledFunction,
+                                }));
+                            }
+                            match first {
+                                Some((slot, gap)) => return Err(element(slot, gap)),
+                                None => None,
+                            }
                         }
                     }
-                },
+                }
             };
             // A texture declared written with no storage element, which the kernel may reach
             // through its storage image beyond its slots.
@@ -1384,6 +1424,10 @@ impl ComputeCommandEncoder {
         if !inner.whole.interface.has_effects {
             recording(&mut self.building).count(Metric::DispatchesWithoutEffects);
             return Ok(());
+        }
+        // A dispatch of a content lowered for a 4:2:2 texture.
+        if variant.is_some() && self.facts.chroma.any() {
+            recording(&mut self.building).count(Metric::ChromaLaunches);
         }
         // What a kernel reads of a stage-in region the encoder never set is not established.
         if inner.whole.interface.stage_in_region && self.stage_in_region.is_none() {

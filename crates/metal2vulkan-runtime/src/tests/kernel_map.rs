@@ -199,6 +199,7 @@ mod on_device {
                 srgb: [0; 2],
                 words: 0,
                 arrays: 0,
+                chroma: crate::kernel_map::Chroma::default(),
             };
             let held = (core.kernels.find(&key(&tiled))).expect("the tiled kernel");
             let ours = (core.kernels.find(&key(&observing))).expect("the observing kernel");

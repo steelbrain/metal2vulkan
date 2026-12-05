@@ -48,8 +48,8 @@ use crate::copy_out;
 use crate::counters::{Counters, Gauge, Metric, OverCause, OverCopyKind, Part, Site};
 use crate::device::{lock, Core, Device};
 use crate::error::{
-    Error, Gap, Limit, Refusal, RenderPassKind, StorageElementCase, TextureBacking,
-    TextureBytesCause, TextureViewKind,
+    ChromaPairsGap, ChromaPairsRule, Error, Gap, Limit, Refusal, RenderPassKind,
+    StorageElementCase, TextureBacking, TextureBytesCause, TextureViewKind,
 };
 use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
@@ -1333,6 +1333,9 @@ impl Drop for TextureInner {
             let views = attachments.views.drain(..).map(|(a, _)| a.view).collect();
             core.reaper.give(Job::Free(Free::AttachmentViews(views)));
         }
+        if self.view.is_none() && self.emulation == FormatEmulation::ChromaPairs {
+            core.counters.fall(Gauge::ChromaTextures);
+        }
         // A view's id and image are its parent's, which it keeps.
         if self.view.is_none() {
             if let Some(named) =
@@ -1927,6 +1930,10 @@ impl Device {
             }
             None => None,
         };
+        // A 4:2:2 texture counts live while it lives ([`Gauge::ChromaTextures`]).
+        if plan.emulation == FormatEmulation::ChromaPairs {
+            core.counters.rise(Gauge::ChromaTextures);
+        }
         let inner = TextureInner {
             core: Arc::clone(core),
             descriptor: d,
@@ -2303,6 +2310,10 @@ impl Device {
             None => None,
         };
         let views_usage = plan.own_views(image.usage);
+        // A 4:2:2 texture counts live while it lives ([`Gauge::ChromaTextures`]).
+        if plan.emulation == FormatEmulation::ChromaPairs {
+            core.counters.rise(Gauge::ChromaTextures);
+        }
         let inner = TextureInner {
             core: Arc::clone(core),
             descriptor: d,
@@ -3227,6 +3238,24 @@ pub(crate) fn shape(d: &TextureDescriptor) -> Result<Shape, Error> {
             sample_count: d.sample_count,
         });
     }
+    // Metal's rules for a 4:2:2 texture: 2D, of an even width and one level.
+    if matches!(d.pixel_format, PixelFormat::GBGR422 | PixelFormat::BGRG422) {
+        let rule = if d.texture_type != T::Type2D {
+            Some(ChromaPairsRule::TextureType)
+        } else if !d.width.is_multiple_of(2) {
+            Some(ChromaPairsRule::OddWidth)
+        } else if d.mipmap_level_count != 1 {
+            Some(ChromaPairsRule::Levels)
+        } else {
+            None
+        };
+        if let Some(rule) = rule {
+            return refused(Refusal::ChromaPairs {
+                pixel_format: d.pixel_format,
+                rule,
+            });
+        }
+    }
     let max = match multisample || one_d {
         true => 1,
         false => 32 - d.width.max(d.height).max(d.depth).leading_zeros(),
@@ -3420,13 +3449,17 @@ fn planned(
 /// Whether a format held so gives Metal's values through its view, with no conversion in the
 /// shader but the one every identity function makes where a texture's word names it: an
 /// extended-range format held as the UNORM codes of its bits (`ExtendedRangeUnorm`), whose
-/// `float` sample, gather and read map the codes to Metal's values.
+/// `float` sample, gather and read map the codes to Metal's values; or the one a function
+/// lowered for the texture makes: a 4:2:2 format held as its bytes (`ChromaPairs`), whose reads,
+/// samples and gathers a function lowered under `LoweringInputs::chroma_pairs` or
+/// `chroma_handles` decodes ([`chroma_pairs_use`] refuses its other uses).
 fn viewed(emulation: FormatEmulation) -> bool {
     matches!(
         emulation,
         FormatEmulation::Direct
             | FormatEmulation::SwizzledView
             | FormatEmulation::ExtendedRangeUnorm
+            | FormatEmulation::ChromaPairs
             | FormatEmulation::AlphaInRed
             | FormatEmulation::RotatedView
             | FormatEmulation::XChannel
@@ -3521,6 +3554,22 @@ fn reached(pf: PixelFormat, usage: TextureUsage) -> bool {
         || (usage.contains(TextureUsage::RENDER_TARGET) && !formats::is_depth_stencil(pf))
 }
 
+/// The uses a texture of `d` (a 4:2:2 format) and `usage` asks that the runtime does not build
+/// ([`Gap::ChromaPairsUse`]): shader writes, render-target usage and a swizzle. Its image holds
+/// the bytes, which only the functions lowered for it read as Metal's texels.
+fn chroma_pairs_use(d: &TextureDescriptor, usage: TextureUsage) -> Result<(), Error> {
+    let cause = if usage.contains(TextureUsage::SHADER_WRITE) {
+        ChromaPairsGap::ShaderWrite
+    } else if usage.contains(TextureUsage::RENDER_TARGET) {
+        ChromaPairsGap::RenderTarget
+    } else if d.swizzle != TextureSwizzleChannels::DEFAULT {
+        ChromaPairsGap::Swizzle
+    } else {
+        return Ok(());
+    };
+    Err(Error::Unsupported(Gap::ChromaPairsUse { cause }))
+}
+
 /// What a texture of `d` and `usage` holds in its views, as its own image or as a view of
 /// another's: the format and how it holds Metal's, the aspects, the sampled view's components and
 /// aspect, whether it has a storage view, the image usage its uses ask, its home layout, the copy
@@ -3535,6 +3584,9 @@ fn form(core: &Core, d: &TextureDescriptor, usage: TextureUsage) -> Result<Plan,
         formats::vk_format(pf, &formats::texture_usages(pf, usage), profile).map_err(|_| gap())?;
     if !viewed(mapping.emulation) {
         return Err(gap());
+    }
+    if mapping.emulation == FormatEmulation::ChromaPairs {
+        chroma_pairs_use(d, usage)?;
     }
     let block = mapping.format.block().ok_or_else(gap)?;
     let format: vk::Format = mapping.format.into();
@@ -5216,6 +5268,13 @@ impl Texture {
                 slice_count,
             }));
         }
+        // Metal casts no 4:2:2 texture to a view.
+        if matches!(p.pixel_format, PixelFormat::GBGR422 | PixelFormat::BGRG422) {
+            return Err(Error::Refused(Refusal::ChromaPairs {
+                pixel_format: p.pixel_format,
+                rule: ChromaPairsRule::View,
+            }));
+        }
         let refused = || {
             Err(Error::Refused(Refusal::TextureViewFormat {
                 texture: p.pixel_format,
@@ -6663,6 +6722,12 @@ pub(crate) trait TextureObject {
         (self.object().view.as_ref()).is_some_and(|view| view.extended)
     }
 
+    /// Whether it is a texture of `GBGR422` or `BGRG422`, held as its bytes, which only a
+    /// function lowered for it reads as Metal's texels (`LoweringInputs::chroma_pairs`).
+    fn chroma_pairs(&self) -> bool {
+        self.object().emulation == FormatEmulation::ChromaPairs
+    }
+
     /// Where it has a storage element the device cannot write without a format: a texture buffer
     /// whose format's buffer features lack `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT`
     /// ([`Texels`]' `writes`). An image has a storage view only where its format has the bit
@@ -7140,6 +7205,14 @@ impl Buffer {
     /// buffer's device copy only at Metal's Managed events. Each copy counts in
     /// [`Metrics::over_copies`](crate::Metrics::over_copies).
     ///
+    /// A 4:2:2 texture (`GBGR422`, `BGRG422`) is made over the buffer as any other 2D texture,
+    /// its image `R8G8_UNORM` of the bytes at the buffer's pitch, which the functions lowered for
+    /// it decode as Metal reads it. Metal itself refuses such a texture over a buffer (asked for its
+    /// linear alignment, Metal's validation answers "Linear textures do not support compressed
+    /// pixel formats", our probe on an Apple M3 Max under macOS 27.0.1), and makes one over an
+    /// IOSurface: the runtime takes it here because a consumer makes a surface's texture
+    /// (`newTextureWithDescriptor:iosurface:plane:`) as a texture over the surface's buffer.
+    ///
     /// A texture buffer (`MTLTextureTypeTextureBuffer`) is one Vulkan buffer view of the bytes
     /// shaders reach, from `offset`, its width's texels long: nothing is copied or allocated, and
     /// its texels are the buffer's bytes, which the host, a blit or a shader writing the buffer
@@ -7488,10 +7561,18 @@ fn texel_form(core: &Core, pf: PixelFormat, usage: TextureUsage) -> Result<Texel
 ///
 /// Err: [`Refusal::TextureZeroExtent`], [`Refusal::TextureExtentForType`],
 /// [`Refusal::TextureArrayLength`], [`Refusal::TextureSampleCount`],
-/// [`Refusal::TextureLevelCount`] and [`Refusal::TextureSwizzleWithWrites`] for any other;
+/// [`Refusal::TextureLevelCount`] and [`Refusal::TextureSwizzleWithWrites`] for any other,
+/// [`Refusal::ChromaPairs`] for a 4:2:2 format;
 /// [`Gap::TextureBufferSwizzle`] for a swizzle of a texture buffer shaders only read.
 fn texel_shape(d: &TextureDescriptor) -> Result<TextureUsage, Error> {
     let refused = |refusal| Err(Error::Refused(refusal));
+    // Metal makes a 4:2:2 texture of the 2D type alone.
+    if matches!(d.pixel_format, PixelFormat::GBGR422 | PixelFormat::BGRG422) {
+        return refused(Refusal::ChromaPairs {
+            pixel_format: d.pixel_format,
+            rule: ChromaPairsRule::TextureType,
+        });
+    }
     if d.width == 0 || d.height == 0 || d.depth == 0 {
         return refused(Refusal::TextureZeroExtent);
     }
@@ -8066,6 +8147,10 @@ impl Device {
             }
             None => None,
         };
+        // A 4:2:2 texture counts live while it lives ([`Gauge::ChromaTextures`]).
+        if plan.emulation == FormatEmulation::ChromaPairs {
+            core.counters.rise(Gauge::ChromaTextures);
+        }
         let inner = TextureInner {
             core: Arc::clone(core),
             descriptor: d,

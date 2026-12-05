@@ -616,6 +616,8 @@ enum	metal2vulkan-air::tensor_ops::OperandForm	#[derive(Clone, Copy, Debug, Part
 enum	metal2vulkan-air::tensor_ops::OperandIndex	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum OperandIndex
 enum	metal2vulkan-air::tensor_ops::TensorSpace	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum TensorSpace
 enum	metal2vulkan-runtime::BlitOption	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub enum BlitOption
+enum	metal2vulkan-runtime::ChromaPairsGap	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ChromaPairsGap
+enum	metal2vulkan-runtime::ChromaPairsRule	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ChromaPairsRule
 enum	metal2vulkan-runtime::CommandBufferError	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum CommandBufferError
 enum	metal2vulkan-runtime::CommandBufferStatus	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum CommandBufferStatus
 enum	metal2vulkan-runtime::CompareFunction	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum CompareFunction
@@ -1358,6 +1360,7 @@ field	metal2vulkan-runtime::Gauges.attachment_views	pub attachment_views: u64
 field	metal2vulkan-runtime::Gauges.blocks	pub blocks: u64
 field	metal2vulkan-runtime::Gauges.buffer_set_pools	pub buffer_set_pools: u64
 field	metal2vulkan-runtime::Gauges.buffers	pub buffers: u64
+field	metal2vulkan-runtime::Gauges.chroma_textures	pub chroma_textures: u64
 field	metal2vulkan-runtime::Gauges.command_buffers	pub command_buffers: u64
 field	metal2vulkan-runtime::Gauges.descriptor_slots	pub descriptor_slots: u64
 field	metal2vulkan-runtime::Gauges.device_samplers	pub device_samplers: u64
@@ -1495,6 +1498,8 @@ field	metal2vulkan-runtime::Metrics.cache_bytes_written	pub cache_bytes_written:
 field	metal2vulkan-runtime::Metrics.cache_writes_dropped	pub cache_writes_dropped: u64
 field	metal2vulkan-runtime::Metrics.calibration_nanos	pub calibration_nanos: u64
 field	metal2vulkan-runtime::Metrics.calibrations	pub calibrations: u64
+field	metal2vulkan-runtime::Metrics.chroma_contents	pub chroma_contents: u64
+field	metal2vulkan-runtime::Metrics.chroma_launches	pub chroma_launches: u64
 field	metal2vulkan-runtime::Metrics.commit_lock_wait_max_nanos	pub commit_lock_wait_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.commit_lock_wait_nanos	pub commit_lock_wait_nanos: u64
 field	metal2vulkan-runtime::Metrics.commit_to_scheduled	pub commit_to_scheduled: [u64; STAGE_BUCKETS]
@@ -8498,6 +8503,14 @@ variant	metal2vulkan-air::tensor_ops::TensorSpace::Threadgroup	Threadgroup
 variant	metal2vulkan-runtime::BlitOption::DepthFromDepthStencil	DepthFromDepthStencil
 variant	metal2vulkan-runtime::BlitOption::None	None
 variant	metal2vulkan-runtime::BlitOption::StencilFromDepthStencil	StencilFromDepthStencil
+variant	metal2vulkan-runtime::ChromaPairsGap::CompiledFunction	CompiledFunction
+variant	metal2vulkan-runtime::ChromaPairsGap::RenderTarget	RenderTarget
+variant	metal2vulkan-runtime::ChromaPairsGap::ShaderWrite	ShaderWrite
+variant	metal2vulkan-runtime::ChromaPairsGap::Swizzle	Swizzle
+variant	metal2vulkan-runtime::ChromaPairsRule::Levels	Levels
+variant	metal2vulkan-runtime::ChromaPairsRule::OddWidth	OddWidth
+variant	metal2vulkan-runtime::ChromaPairsRule::TextureType	TextureType
+variant	metal2vulkan-runtime::ChromaPairsRule::View	View
 variant	metal2vulkan-runtime::CommandBufferError::DeviceLost	DeviceLost { in_flight: bool }
 variant	metal2vulkan-runtime::CommandBufferError::NotRun	NotRun
 variant	metal2vulkan-runtime::CommandBufferStatus::Committed	Committed
@@ -8561,6 +8574,7 @@ variant	metal2vulkan-runtime::ExportHandle::OpaqueFd	OpaqueFd
 variant	metal2vulkan-runtime::ExportHandle::OpaqueWin32	OpaqueWin32
 variant	metal2vulkan-runtime::Gap::BicubicTexels	BicubicTexels { slot: u32, pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Gap::BufferCopyAlignment	BufferCopyAlignment { pixel_format: PixelFormat, offset: u64, bytes_per_row: u64, bytes_per_image: u64 }
+variant	metal2vulkan-runtime::Gap::ChromaPairsUse	ChromaPairsUse { cause: ChromaPairsGap }
 variant	metal2vulkan-runtime::Gap::D3d11SurfaceBuffer	D3d11SurfaceBuffer
 variant	metal2vulkan-runtime::Gap::Draw	Draw { kind: DrawKind }
 variant	metal2vulkan-runtime::Gap::FillAlignment	FillAlignment { start: u64, end: u64 }
@@ -8777,6 +8791,7 @@ variant	metal2vulkan-runtime::Refusal::BufferOffsetAlignment	BufferOffsetAlignme
 variant	metal2vulkan-runtime::Refusal::BufferPastBlock	BufferPastBlock { offset: u64, length: u64, block_len: u64 }
 variant	metal2vulkan-runtime::Refusal::BufferTextureLayout	BufferTextureLayout { offset: u64, bytes_per_row: u64, len: u64 }
 variant	metal2vulkan-runtime::Refusal::BufferTooLong	BufferTooLong { length: u64, max: u64 }
+variant	metal2vulkan-runtime::Refusal::ChromaPairs	ChromaPairs { pixel_format: PixelFormat, rule: ChromaPairsRule }
 variant	metal2vulkan-runtime::Refusal::CommandRange	CommandRange
 variant	metal2vulkan-runtime::Refusal::Committed	Committed
 variant	metal2vulkan-runtime::Refusal::ControlPointIndexBufferOffset	ControlPointIndexBufferOffset { offset: u64, index_size: u64 }

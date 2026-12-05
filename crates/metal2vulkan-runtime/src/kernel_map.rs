@@ -34,8 +34,9 @@ pub(crate) const KERNEL_ENTRIES: usize = 1024;
 /// the buffer slots bound at a multiple of 4 below their argument's alignment, bit `i` the vertex
 /// function's slot `i` and bit `32 + i` the fragment function's, and the texture slots that hold
 /// an 8-bit sRGB texture's UNORM twin, bit `i` of `srgb`'s first the vertex function's slot `i`
-/// and of its second the fragment function's (`RenderPipelineState::for_draws`). Each is 0 for
-/// every other content.
+/// and of its second the fragment function's (`RenderPipelineState::for_draws`); and for either
+/// state's content for a 4:2:2 texture, where its draws or dispatches read one ([`Chroma`]).
+/// Each is 0 for every other content.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct KernelKey {
     pub(crate) pipeline: PipelineKey,
@@ -43,6 +44,28 @@ pub(crate) struct KernelKey {
     pub(crate) srgb: [u128; 2],
     pub(crate) words: u64,
     pub(crate) arrays: u8,
+    pub(crate) chroma: Chroma,
+}
+
+/// Where a content's functions read a texture of `GBGR422` or `BGRG422`, which only a function
+/// lowered for it decodes: `slots`' texture slots bound to one, bit `i` slot `i`, the first a
+/// kernel's or a vertex function's and the second a fragment function's
+/// (`LoweringInputs::chroma_pairs`), and, in `handles`, whether one may be reached through a
+/// handle, a stage reaching a `float` colour texture so while a 4:2:2 texture lives on the device
+/// (`LoweringInputs::chroma_handles`). A content made for it is counted
+/// ([`Metric::ChromaContents`]) and each draw or dispatch of one too
+/// ([`Metric::ChromaLaunches`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Chroma {
+    pub(crate) slots: [u128; 2],
+    pub(crate) handles: bool,
+}
+
+impl Chroma {
+    /// Whether a content is made for it: some slot, or a handle.
+    pub(crate) fn any(self) -> bool {
+        self.slots != [0; 2] || self.handles
+    }
 }
 
 /// What one content compiles to.

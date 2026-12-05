@@ -16,7 +16,14 @@
 //!   values in Metal's order, `(i0, j1)`, `(i1, j1)`, `(i1, j0)`, `(i0, j0)`;
 //! - a linear sample a quarter of the way between two texels, and at the corner of a footprint,
 //!   answers the weighted mean of the decoded texels (weights 3/4 and 1/4, or 1/4 each), within
-//!   `f32` rounding.
+//!   `f32` rounding;
+//! - each kernel state's dispatches run its content lowered for the texture: one content a state
+//!   (`Metrics::chroma_contents`), every dispatch counted (`Metrics::chroma_launches`), and the
+//!   texture counted live while it lives (`Gauges::chroma_textures`).
+//!
+//! On every device too, what Metal refuses of the formats is refused (`Refusal::ChromaPairs`: a
+//! 2D array, an odd width, two levels, a view), and the uses the runtime does not build are gaps
+//! (`Gap::ChromaPairsUse`: shader-write and render-target usage, a swizzle).
 //!
 //! The bytes are a hash of their place, so neighbouring pairs' chroma do not all differ by
 //! multiples of 4 and the decode's rounding shows. `llvm-as` assembles the kernels; without it the
@@ -27,10 +34,10 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
-        FunctionDescriptor, IndexClass, Library, MemoryClass, PixelFormat, SamplerDescriptor,
-        SamplerMinMagFilter, SamplerState, StageSource, Texture, TextureDescriptor, TextureType,
-        TextureUsage,
+        Buffer, ChromaPairsGap, ChromaPairsRule, ComputePipelineDescriptor, ComputePipelineState,
+        Device, DispatchType, Error, FunctionDescriptor, Gap, IndexClass, Library, MemoryClass,
+        PixelFormat, Refusal, SamplerDescriptor, SamplerMinMagFilter, SamplerState, StageSource,
+        Texture, TextureDescriptor, TextureSwizzle, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 
@@ -282,6 +289,7 @@ mod on_device {
             let sample = state(&device, &library, "fpv_swz_sample");
             let gathers = ["x", "y", "z", "w"]
                 .map(|c| state(&device, &library, &format!("fpv_swz_gather_{c}")));
+            let before = device.counters().metrics();
             for (format, fourcc) in FORMATS {
                 for case in &CASES {
                     let (width, height) = case.size;
@@ -304,6 +312,8 @@ mod on_device {
                         .unwrap_or_else(|error| panic!("{label}: the texture: {error}"));
                     let made = texture.copied_over().map(|(_, copy)| copy.kind.cause);
                     assert_eq!(made, answer, "{label}: the form made against the answer");
+                    let live = device.counters().gauges().chroma_textures;
+                    assert_eq!(live, 1, "{label}: the texture counted live");
                     if case.in_place {
                         assert_eq!(made, None, "{label}: in place");
                     }
@@ -414,8 +424,94 @@ mod on_device {
                         }
                     );
                     drop((texture, buffer));
+                    let live = device.counters().gauges().chroma_textures;
+                    assert_eq!(live, 0, "{label}: the texture no longer counted");
                 }
             }
+            // Six kernel states, each with one content lowered for its texture slot 0 bound to a
+            // 4:2:2 texture, which every one of a case's eight dispatches runs.
+            let after = device.counters().metrics();
+            let contents = after.chroma_contents - before.chroma_contents;
+            let launches = after.chroma_launches - before.chroma_launches;
+            assert_eq!(
+                contents, 6,
+                "{name}: the contents lowered for 4:2:2 textures"
+            );
+            let dispatches = (8 * FORMATS.len() * CASES.len()) as u64;
+            assert_eq!(launches, dispatches, "{name}: the dispatches that ran them");
+            println!("{name}: chroma_contents +{contents}, chroma_launches +{launches}");
+        });
+    }
+
+    #[test]
+    fn every_device_refuses_what_metal_refuses_of_four_two_two_textures() {
+        each_device("4:2:2 refusals", |name, _, device| {
+            for (format, _) in FORMATS {
+                let plain = || {
+                    let mut d = TextureDescriptor::new(TextureType::Type2D, format, 64, 8);
+                    d.usage = TextureUsage::SHADER_READ;
+                    d
+                };
+                // A refusal as `Ok`, a gap as `Err`.
+                let refused = |rule| -> Result<Refusal, Gap> {
+                    Ok(Refusal::ChromaPairs {
+                        pixel_format: format,
+                        rule,
+                    })
+                };
+                let gap = |cause| -> Result<Refusal, Gap> { Err(Gap::ChromaPairsUse { cause }) };
+                let answered = |error: Error, what: &str| match error {
+                    Error::Refused(refusal) => Ok(refusal),
+                    Error::Unsupported(gap) => Err(gap),
+                    other => panic!("{name}: {format:?}, {what}: {other}"),
+                };
+                let mut array = plain();
+                array.texture_type = TextureType::Type2DArray;
+                let mut odd = plain();
+                odd.width = 63;
+                let mut levels = plain();
+                levels.mipmap_level_count = 2;
+                let mut written = plain();
+                written.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+                let mut rendered = plain();
+                rendered.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+                let mut swizzled = plain();
+                swizzled.swizzle.red = TextureSwizzle::Green;
+                for (d, want, what) in [
+                    (array, refused(ChromaPairsRule::TextureType), "a 2D array"),
+                    (odd, refused(ChromaPairsRule::OddWidth), "an odd width"),
+                    (levels, refused(ChromaPairsRule::Levels), "two levels"),
+                    (
+                        written,
+                        gap(ChromaPairsGap::ShaderWrite),
+                        "shader-write usage",
+                    ),
+                    (
+                        rendered,
+                        gap(ChromaPairsGap::RenderTarget),
+                        "render-target usage",
+                    ),
+                    (swizzled, gap(ChromaPairsGap::Swizzle), "a swizzle"),
+                ] {
+                    match device.new_texture(&d, None) {
+                        Err(error) => {
+                            assert_eq!(answered(error, what), want, "{name}: {format:?}, {what}");
+                        }
+                        Ok(_) => panic!("{name}: {format:?}, {what}: made"),
+                    }
+                }
+                let texture = (device.new_texture(&plain(), None))
+                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                let view = texture.new_texture_view(format, TextureType::Type2D, 0..1, 0..1, None);
+                match view {
+                    Err(error) => {
+                        let want = refused(ChromaPairsRule::View);
+                        assert_eq!(answered(error, "a view"), want, "{name}: {format:?}");
+                    }
+                    Ok(_) => panic!("{name}: {format:?}: a view made"),
+                }
+            }
+            println!("{name}: every 4:2:2 refusal and gap answered");
         });
     }
 }

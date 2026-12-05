@@ -336,6 +336,10 @@ pub(crate) enum Metric {
     SurfacesCopied,
     /// [`Metrics::textures_in_place_over_imports`].
     TexturesInPlaceOverImports,
+    /// [`Metrics::chroma_contents`].
+    ChromaContents,
+    /// [`Metrics::chroma_launches`].
+    ChromaLaunches,
     /// [`Metrics::exported_blocks_addressed`].
     ExportedBlocksAddressed,
     /// [`Metrics::texture_clear_barriers`].
@@ -445,6 +449,8 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::SurfacesInPlace,
     Metric::SurfacesCopied,
     Metric::TexturesInPlaceOverImports,
+    Metric::ChromaContents,
+    Metric::ChromaLaunches,
     Metric::ExportedBlocksAddressed,
     Metric::TextureClearBarriers,
     Metric::AttachmentLoopReads,
@@ -532,6 +538,8 @@ pub(crate) enum Gauge {
     WordPipelines,
     /// [`Gauges::word_texture_buffers`].
     WordTextureBuffers,
+    /// [`Gauges::chroma_textures`].
+    ChromaTextures,
     /// [`Gauges::kernel_entries`].
     KernelEntries,
     /// [`Gauges::render_contents`].
@@ -967,6 +975,8 @@ struct Atomics {
     surfaces_in_place: AtomicU64,
     surfaces_copied: AtomicU64,
     textures_in_place_over_imports: AtomicU64,
+    chroma_contents: AtomicU64,
+    chroma_launches: AtomicU64,
     exported_blocks_addressed: AtomicU64,
     surface_waits: AtomicU64,
     surface_wait_nanos: AtomicU64,
@@ -1012,6 +1022,7 @@ struct Atomics {
     kernel_variants: AtomicU64,
     word_pipelines: AtomicU64,
     word_texture_buffers: AtomicU64,
+    chroma_textures: AtomicU64,
     kernel_entries: AtomicU64,
     render_contents: AtomicU64,
     attachment_views: AtomicU64,
@@ -1204,6 +1215,8 @@ impl Counters {
             Metric::SurfacesInPlace => &a.surfaces_in_place,
             Metric::SurfacesCopied => &a.surfaces_copied,
             Metric::TexturesInPlaceOverImports => &a.textures_in_place_over_imports,
+            Metric::ChromaContents => &a.chroma_contents,
+            Metric::ChromaLaunches => &a.chroma_launches,
             Metric::ExportedBlocksAddressed => &a.exported_blocks_addressed,
             Metric::TextureClearBarriers => &a.texture_clear_barriers,
             Metric::AttachmentLoopReads => &a.attachment_loop_reads,
@@ -2040,6 +2053,7 @@ impl Counters {
             Gauge::KernelVariants => &a.kernel_variants,
             Gauge::WordPipelines => &a.word_pipelines,
             Gauge::WordTextureBuffers => &a.word_texture_buffers,
+            Gauge::ChromaTextures => &a.chroma_textures,
             Gauge::KernelEntries => &a.kernel_entries,
             Gauge::RenderContents => &a.render_contents,
             Gauge::AttachmentViews => &a.attachment_views,
@@ -2432,6 +2446,8 @@ impl Counters {
             surfaces_in_place: a.surfaces_in_place.load(Relaxed),
             surfaces_copied: a.surfaces_copied.load(Relaxed),
             textures_in_place_over_imports: a.textures_in_place_over_imports.load(Relaxed),
+            chroma_contents: a.chroma_contents.load(Relaxed),
+            chroma_launches: a.chroma_launches.load(Relaxed),
             exported_blocks_addressed: a.exported_blocks_addressed.load(Relaxed),
             surface_waits: a.surface_waits.load(Relaxed),
             surface_wait_nanos: a.surface_wait_nanos.load(Relaxed),
@@ -2517,6 +2533,7 @@ impl Counters {
             kernel_variants: a.kernel_variants.load(Relaxed),
             word_pipelines: a.word_pipelines.load(Relaxed),
             word_texture_buffers: a.word_texture_buffers.load(Relaxed),
+            chroma_textures: a.chroma_textures.load(Relaxed),
             kernel_entries: a.kernel_entries.load(Relaxed),
             render_contents: a.render_contents.load(Relaxed),
             attachment_views: a.attachment_views.load(Relaxed),
@@ -3740,6 +3757,17 @@ pub struct Metrics {
     /// copies in [`over_copies_host_memory_restore`](Self::over_copies_host_memory_restore). No
     /// Metal counterpart: Metal's texture over a no-copy buffer is its bytes, with no move.
     pub textures_in_place_over_imports: u64,
+    /// Contents lowered for a 4:2:2 texture (`GBGR422`, `BGRG422`): a compute or render state's
+    /// content made at the first dispatch or draw that binds one at a slot its functions read, or
+    /// that may reach one through a handle while one lives on the device
+    /// (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`), each a translation
+    /// and its pipelines' compiles at encode, counted also in
+    /// [`translations_at_encode`](Self::translations_at_encode). No Metal counterpart: Metal's
+    /// functions read the format's texels directly.
+    pub chroma_contents: u64,
+    /// Dispatches and draws that ran a content lowered for a 4:2:2 texture
+    /// ([`chroma_contents`](Self::chroma_contents)). No Metal counterpart.
+    pub chroma_launches: u64,
     /// Exported blocks a public call handed out a device address of, each counted at the first:
     /// [`Buffer::gpu_address`](crate::Buffer::gpu_address) answering an address in one, and a
     /// texture buffer's storage element at an index over its bytes; the block's own handle states
@@ -4145,6 +4173,11 @@ pub struct Gauges {
     /// texture buffer through a handle runs its words twin
     /// ([`word_pipelines`](Self::word_pipelines)).
     pub word_texture_buffers: u64,
+    /// Textures of `GBGR422` or `BGRG422`, held as their bytes: while any lives, a draw or
+    /// dispatch of a stage that reaches a `float` colour texture through a handle
+    /// (`PipelineInterface::handle_float_images`) runs the content lowered under
+    /// `LoweringInputs::chroma_handles`.
+    pub chroma_textures: u64,
     /// Entries of the device's map of compiled contents, compute and render, which holds at most
     /// 1,024 and forgets the least recently used past them.
     pub kernel_entries: u64,
