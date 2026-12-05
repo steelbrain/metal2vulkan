@@ -7,8 +7,12 @@
 //!
 //! Each operation reads the header's capacity, slot counts and stride, and writes only where the
 //! command's index is below the capacity and, for a buffer setter, the slot below its stage's
-//! count; any other write, which Metal leaves undefined, writes nothing. Every write is a plain
-//! `PhysicalStorageBuffer` store at `address + HEADER_BYTES + index * stride + field`:
+//! count; any other write, which Metal leaves undefined, writes nothing. A command buffer word of
+//! 0, a nil command buffer's `gpuResourceID` (a guest's encoder over a command buffer the runtime
+//! refused to make holds it), holds no records: the operation reads its header only where the word
+//! is not 0, and takes a capacity of 0 where it is, so it reads no byte at address 0 and writes
+//! nothing. Every write is a plain `PhysicalStorageBuffer` store at
+//! `address + HEADER_BYTES + index * stride + field`:
 //!
 //! - `set_vertex_buffer` and `set_fragment_buffer` write the buffer's Metal address less 2^31 (the
 //!   word an execution pushes as the slot's `SlotGuestBase`) at the slot's word. The attribute
@@ -127,7 +131,7 @@ pub enum Address {
     Wide(ValueId),
 }
 
-/// SPIR-V words of an operation: the header's loads, the checks, its stores and the construct.
+/// SPIR-V words of an operation: the header's guarded loads, the checks, its stores and the constructs.
 const WORDS: u32 = 400;
 
 /// The offset of a draw's arguments past the index token's place, any kind's
@@ -390,14 +394,57 @@ fn emit_address(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, a: &Address) 
     }
 }
 
+/// The header's capacity, vertex slots, fragment slots and stride at `records` (a `u64`), and,
+/// for a reset (`reset`), its reset index address, each read only where `records` is not 0: a
+/// word of 0, a nil command buffer's `gpuResourceID`, holds no records, and its header is all
+/// zeros, a capacity of 0, so the operation writes nothing and reads no byte at address 0.
+fn headers(fb: &mut FunctionBuilder<'_>, records: SValue, reset: bool) -> BResult<Vec<SValue>> {
+    let zero = k64(fb, 0)?;
+    let present = fb.binary(BinOp::INotEqual, records, zero)?;
+    let read: ArmFn<'_, ()> = Box::new(move |fb, _| {
+        let mut words = Vec::with_capacity(5);
+        for at in [
+            Records::CAPACITY_AT,
+            Records::VERTEX_SLOTS_AT,
+            Records::FRAGMENT_SLOTS_AT,
+            Records::STRIDE_AT,
+        ] {
+            words.push(header(fb, records, at)?);
+        }
+        if reset {
+            let at = k64(fb, u64::from(Records::RESET_INDEX_AT))?;
+            let at = fb.binary(BinOp::IAdd, records, at)?;
+            let u64_ = fb.module().ty(SType::Int {
+                width: 64,
+                signed: false,
+            })?;
+            let place = fb.device_place_read_only(at, u64_)?;
+            words.push(fb.load(
+                place,
+                MemAccess {
+                    aligned: Some(8),
+                    ..MemAccess::default()
+                },
+            )?);
+        }
+        Ok(ArmEnd::FallThrough(words))
+    });
+    let none: ArmFn<'_, ()> = Box::new(move |fb, _| {
+        let mut words = vec![k32(fb, 0)?; 4];
+        if reset {
+            words.push(k64(fb, 0)?);
+        }
+        Ok(ArmEnd::FallThrough(words))
+    });
+    Ok(fb.if_(&mut (), present, read, Some(none))?.0)
+}
+
 /// Emit command `c`'s writes, where its index is below the capacity (and its slot below its
-/// stage's count).
+/// stage's count); a command buffer word of 0 reads and writes nothing ([`headers`]).
 pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> BResult<()> {
     let records = cx.operand(fb, c.records)?;
-    let capacity = header(fb, records, Records::CAPACITY_AT)?;
-    let vertex_slots = header(fb, records, Records::VERTEX_SLOTS_AT)?;
-    let fragment_slots = header(fb, records, Records::FRAGMENT_SLOTS_AT)?;
-    let stride = header(fb, records, Records::STRIDE_AT)?;
+    let words = headers(fb, records, c.write == Write::Reset)?;
+    let (capacity, vertex_slots, fragment_slots, stride) = (words[0], words[1], words[2], words[3]);
     let index = cx.operand(fb, c.index)?;
     let mut valid = fb.binary(BinOp::ULessThan, index, capacity)?;
     // The command's first byte: the records past the header, `index` strides on.
@@ -518,21 +565,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             }
         }
         Write::Reset => {
-            let at = k64(fb, u64::from(Records::RESET_INDEX_AT))?;
-            let at = fb.binary(BinOp::IAdd, records, at)?;
-            let u64_ = fb.module().ty(SType::Int {
-                width: 64,
-                signed: false,
-            })?;
-            let place = fb.device_place_read_only(at, u64_)?;
-            let reset = fb.load(
-                place,
-                MemAccess {
-                    aligned: Some(8),
-                    ..MemAccess::default()
-                },
-            )?;
-            stores.push((token, reset, 8));
+            stores.push((token, words[4], 8));
             let ty = k32(fb, Records::INDEX_UINT32)?;
             let zero = k32(fb, 0)?;
             let words = [(8, zero), (12, ty)]
