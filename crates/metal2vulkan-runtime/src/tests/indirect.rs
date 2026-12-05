@@ -60,7 +60,8 @@
 //!     words there, the encoder's own bytes kept; a vertex function with rasterization disabled
 //!     rebinds each command's vertex and fragment buffer 0 from the addresses there, and the
 //!     commands, executed by a later render encoder of the draw's command buffer, draw as the
-//!     same draws direct through those buffers.
+//!     same draws direct through those buffers; where those addresses are 0 (nil), the commands
+//!     draw as the same draws direct with nothing bound there (lavapipe, or a GPU's hazard set).
 //!   - a command's slots go unchecked on both sides: a vertex function that reads four elements
 //!     before its slot's address, inside the buffer, reads the buffer's bytes there, and one that
 //!     reads past the end of the buffer its command named reads the bytes past it, each drawing
@@ -2035,6 +2036,105 @@ mod on_device {
             println!(
                 "{name}: {N} commands a draw rebound from the addresses past an encoder, executed \
                  later in its command buffer, draw as their draws direct"
+            );
+        });
+    }
+
+    /// `tail_bind` (`icb_encoder_tail`) over words past its encoder that are all 0, a nil
+    /// buffer's address: every command's vertex buffer 0 and fragment buffer 0 are bound to nil.
+    /// The encoding writes the nil buffer's address in their place, so an execution of the commands
+    /// `icb_indexed_16` encoded draws as the same draws direct with nothing bound at those slots,
+    /// reading the nil buffer's zeros, and reads no byte at address 0, which on lavapipe ends the
+    /// process. On a GPU such a read can lose the device: there it runs only as a hazard test.
+    #[cfg(any(m2v_cpu_icd, all(m2v_gpu, m2v_gpu_hazards)))]
+    #[test]
+    fn every_device_executes_commands_bound_to_nil_as_draws_with_nothing_bound() {
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        let Some(tail) = library(&engine_dir().join("icb_encoder_tail.ll")) else {
+            return;
+        };
+        each_device("icb_nil_bind", |name, _, device| {
+            let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
+                return;
+            };
+            let drawing = flagged(
+                name,
+                &device,
+                &indexed,
+                ("icb_indexed_vertex", "icb_indexed_fragment"),
+            );
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::new(&device, &mut buffers, &commands);
+            let kernel = kernel(name, &device, &indexed, "icb_indexed_16");
+            encode(name, &device, &kernel, &commands, (&s, &s.xy, 0), N);
+            let nil = vec![0u8; 16 * N as usize];
+            let encoder = buffers.of(&device, &encoder_tail(&commands, [2, 0], &nil));
+            let mut d = RenderPipelineDescriptor::new(function(&tail, "tail_bind"));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+            d.rasterization_enabled = false;
+            let producer = state(name, &device, &d);
+            let unseen = target(
+                &device,
+                PixelFormat::RGBA32Uint,
+                TextureUsage::RENDER_TARGET,
+            );
+            let color = target(
+                &device,
+                PixelFormat::RGBA32Uint,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut e = ok(
+                name,
+                command_buffer.render_command_encoder(&pass(&unseen, None)),
+            );
+            ok(name, e.set_render_pipeline_state(&producer));
+            ok(name, e.set_vertex_buffer(Some(&encoder), 0, 0));
+            ok(
+                name,
+                e.use_resource(
+                    Resource::IndirectCommandBuffer(&commands),
+                    ResourceUsage::WRITE,
+                ),
+            );
+            ok(name, e.draw_primitives(PrimitiveType::Point, 0, 1, N, 0));
+            e.end_encoding();
+            let mut e = ok(
+                name,
+                command_buffer.render_command_encoder(&pass(&color, None)),
+            );
+            ok(name, e.set_render_pipeline_state(&drawing));
+            e.set_cull_mode(CullMode::None);
+            ok(name, e.execute_commands_in_buffer(&commands, 0..N));
+            e.end_encoding();
+            run(name, &command_buffer);
+            let executed = read(&color, 16);
+            let direct = drawn(name, &device, &drawing, |e| {
+                for i in 0..N {
+                    ok(name, e.set_vertex_buffer(None, 0, 0));
+                    ok(name, e.set_vertex_buffer(Some(&s.frame), 0, 1));
+                    ok(name, e.set_vertex_buffer(Some(&s.xy), 0, 2));
+                    ok(name, e.set_fragment_buffer(None, 0, 0));
+                    let indices = IndexBuffer {
+                        buffer: &s.indices,
+                        offset: 2 * u64::from(first(i)),
+                        index_type: IndexType::UInt16,
+                    };
+                    let triangles = PrimitiveType::Triangle;
+                    let base = 4 * i as i32;
+                    ok(
+                        name,
+                        e.draw_indexed_primitives(triangles, 6, indices, 1, base, i),
+                    );
+                }
+            });
+            assert_eq!(executed, direct, "{name}: the commands bound to nil");
+            println!(
+                "{name}: {N} commands whose vertex and fragment buffer 0 a function bound to nil \
+                 draw as their draws direct with nothing bound there"
             );
         });
     }
