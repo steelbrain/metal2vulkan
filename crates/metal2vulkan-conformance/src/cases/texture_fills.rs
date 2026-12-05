@@ -718,11 +718,16 @@ impl Case for TextureFills {
         // by copies from a buffer, which carry the note of an upload into one
         // (`restricted-depth-upload`): those bytes are a depth below 0, which Metal keeps and a
         // device that clamps does not, so the note loosens the notices site alone and the digest
-        // still decides. The format's own digest still compares.
+        // still decides. A 4:2:2 texture (`GBGR422`, `BGRG422`) states the static note of its
+        // linear and bicubic samples, which the rt side announces where it makes one
+        // (`bicubic-filter-arithmetic`). The format's own digest still compares.
         use crate::degradation::Degradation as D;
         let mut allowances = vec![notice_allowance(D::CompressedTexelDecode.code())];
         if matches!(self.raw, 252 | 260) {
             allowances.push(notice_allowance(D::RestrictedDepthUpload.code()));
+        }
+        if matches!(self.raw, 240 | 241) {
+            allowances.push(notice_allowance(D::BicubicFilterArithmetic.code()));
         }
         allowances
     }
