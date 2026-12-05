@@ -4283,7 +4283,9 @@ impl RenderCommandEncoder {
         // fetches at layer 0 (`Draws::arrays`) where the pass renders one layer, whose first level
         // and layer the pass renders, which a shader reaches and the device reads attachments
         // through, and whose image no other attachment of the pass shares (a surface's planes
-        // share one hazard id).
+        // share one hazard id). An `RGB10A8_2P_XR10` attachment's own alpha plane
+        // (`Pass::planes`) shares its texture's hazard id and not the image the read reaches, its
+        // colour plane's.
         for &color in &draws.fetched {
             let fetched = || {
                 Err(Error::Unsupported(Gap::Draw {
@@ -4297,6 +4299,9 @@ impl RenderCommandEncoder {
             let texture = &target.texture;
             let a = &target.attachment;
             let hazard = texture.hazard_id();
+            let planes = (self.pass.planes.iter())
+                .filter(|p| p.texture.hazard_id() == hazard)
+                .count();
             let arrayed = draws.arrays & 1 << color != 0;
             let shaped = match texture.descriptor().texture_type {
                 crate::TextureType::Type2D | crate::TextureType::Type2DMultisample => !arrayed,
@@ -4313,7 +4318,7 @@ impl RenderCommandEncoder {
                 && (self.pass.targets())
                     .filter(|t| t.texture.hazard_id() == hazard)
                     .count()
-                    == 1;
+                    == 1 + planes;
             if !readable {
                 return fetched();
             }
