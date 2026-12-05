@@ -193,14 +193,7 @@ mod on_device {
             // A make whose equal landed first: the observing kernel's content kept under the
             // tiled kernel's key, which the map holds.
             let core = device.core();
-            let key = |descriptor: &ComputePipelineDescriptor| KernelKey {
-                pipeline: core.translator.compute_pipeline_key(descriptor),
-                required: descriptor.required_threads_per_threadgroup,
-                srgb: [0; 2],
-                words: 0,
-                arrays: 0,
-                chroma: crate::kernel_map::Chroma::default(),
-            };
+            let key = |descriptor: &ComputePipelineDescriptor| KernelKey::compute(core, descriptor);
             let held = (core.kernels.find(&key(&tiled))).expect("the tiled kernel");
             let ours = (core.kernels.find(&key(&observing))).expect("the observing kernel");
             let dropped = counters.metrics().kernel_makes_dropped;

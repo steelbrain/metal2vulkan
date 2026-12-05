@@ -1231,14 +1231,7 @@ impl crate::Device {
             }));
         }
         let core = self.core();
-        let key = KernelKey {
-            pipeline: core.translator.compute_pipeline_key(descriptor),
-            required: descriptor.required_threads_per_threadgroup,
-            srgb: [0; 2],
-            words: 0,
-            arrays: 0,
-            chroma: Chroma::default(),
-        };
+        let key = KernelKey::compute(core, descriptor);
         let compiled = match core.kernels.find(&key) {
             Some(compiled) => compiled,
             None => {

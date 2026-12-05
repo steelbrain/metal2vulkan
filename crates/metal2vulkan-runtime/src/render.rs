@@ -1203,6 +1203,7 @@ impl crate::Device {
             words,
             arrays,
             chroma,
+            constant_views: false,
         };
         let compiled = match core.kernels.find_render(&key) {
             Some(compiled) => compiled,

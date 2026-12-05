@@ -15,10 +15,11 @@
 //! buffers (`LoweringInputs::uniform_constant_buffers`): its state's make is refused, naming the
 //! table's index (`KernelInputKind::UniformConstantBuffer`).
 //!
-//! A third binds the table to a buffer over all of an exported block, zeroed: of a length off 64
-//! bytes, whose rounded uniform range could read past the block's memory, the dispatch runs the
-//! storage variant, made there; of a multiple of 64, the uniform view, with none made. Each writes
-//! the folds of a zero table. A device that exports no handle is skipped, visibly.
+//! A third binds the table to a buffer over all of a dma-buf import (Linux) of a fresh memfd's
+//! zeros: of a length off 64 bytes, whose rounded uniform range could read past the import, the
+//! dispatch runs the storage variant, made there; of a multiple of 64, the uniform view, with
+//! none made. Each writes the folds of a zero table. A device that imports no dma-buf, or a host
+//! without `/dev/udmabuf`, is skipped, visibly.
 //!
 //! A device that binds no constant-space argument as a uniform buffer, or whose
 //! `maxUniformBufferRange` is past 256 MiB, is skipped, visibly. `llvm-as` assembles the function;
@@ -31,7 +32,7 @@ mod on_device {
     use crate::tests::no_constexpr_samplers;
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
-        ExportHandle, FunctionDescriptor, Gap, KernelInputKind, MemoryClass, StageSource,
+        FunctionDescriptor, Gap, KernelInputKind, MemoryClass, StageSource,
     };
     use metal2vulkan::Budget;
     use metal2vulkan_devtools::fixtures_dir;
@@ -209,10 +210,13 @@ mod on_device {
         });
     }
 
-    /// The table in a buffer over all of an exported block, zeroed: a block of a length off 64
-    /// bytes takes the storage variant at the dispatch, one of a multiple of 64 the uniform view.
+    /// The table in a buffer over all of a dma-buf import, of a fresh memfd's zeros: an import of
+    /// a length off 64 bytes takes the storage variant at the dispatch, one of a multiple of 64
+    /// the uniform view.
+    #[cfg(target_os = "linux")]
     #[test]
-    fn every_device_reads_constants_of_a_block_off_64_bytes_through_a_storage_view() {
+    fn every_device_reads_constants_in_memory_off_64_bytes_through_a_storage_view() {
+        use crate::tests::import::on_device::dma_buf;
         let Some(workloads) = library(&fixtures_dir().join("harness/workloads.ll")) else {
             return;
         };
@@ -223,12 +227,6 @@ mod on_device {
                 println!("SKIPPED: {name}: binds no constant buffer as a uniform buffer");
                 return;
             }
-            let Some(handle) = (ExportHandle::ALL.into_iter())
-                .find(|&handle| device.new_exported_block(handle, 4096).is_ok())
-            else {
-                println!("SKIPPED: {name}: exports no handle");
-                return;
-            };
             let function = workloads.function("constant_reads").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                 FunctionDescriptor::new(function),
@@ -239,9 +237,19 @@ mod on_device {
             // Below every device's `maxUniformBufferRange` (16 KiB at least), so only the length
             // decides.
             for (len, made) in [(4096 + 40, 1), (4096, 0)] {
-                let (block, _export) = (device.new_exported_block(handle, len))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-                let table = (device.new_buffer(block.id, 0, len, Some(0)))
+                let Some((fd, _memfd)) = dma_buf(8192) else {
+                    println!("SKIPPED: {name}: no /dev/udmabuf here");
+                    return;
+                };
+                let block = match device.import_dma_buf(fd, len, None) {
+                    Ok((block, _)) => block,
+                    Err(Error::Limit(crate::Limit::NoImport { .. })) => {
+                        println!("SKIPPED: {name}: imports no dma-buf");
+                        return;
+                    }
+                    Err(error) => panic!("{name}: {error}"),
+                };
+                let table = (device.new_buffer(block.id, 0, len, None))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 let before = at_encode();
                 let read = folds(name, &device, &state, (&table, 0));
@@ -255,7 +263,7 @@ mod on_device {
                     "{name}: {len} bytes: the storage variants made at the dispatch"
                 );
             }
-            println!("{name}: {handle:?}: a block off 64 bytes read through a storage view");
+            println!("{name}: an import off 64 bytes read through a storage view");
         });
     }
 }

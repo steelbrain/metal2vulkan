@@ -7,7 +7,7 @@
 //! one kind never meets a content of the other.
 
 use crate::counters::{Counters, Gauge, Metric};
-use crate::device::lock;
+use crate::device::{lock, Core};
 use crate::pipeline::Compiled;
 use crate::render::RenderCompiled;
 use metal2vulkan::cache::PipelineKey;
@@ -26,17 +26,18 @@ pub(crate) const KERNEL_ENTRIES: usize = 1024;
 /// functions keyed as a kernel is; neither key decodes a function), and a compute descriptor's
 /// `requiredThreadsPerThreadgroup`, which the state answers as its `maxTotalThreadsPerThreadgroup`
 /// and the translator's key leaves out (`None` for a render pipeline); for a compute state's
-/// variant, its texture slots that hold an 8-bit sRGB texture's UNORM twin (`srgb`'s first) and
-/// its buffer slots bound at a multiple of 4 below their argument's alignment, bit `i` slot `i`
-/// in each (`PipelineInner::variant`); for a render state's content for a pass, the colours its
-/// fragment function fetches through an element holding a 2D array view, bit `i` colour `i`
-/// (`RenderPipelineState::for_pass`); and for a render state's content for its draws' bindings,
-/// the buffer slots bound at a multiple of 4 below their argument's alignment, bit `i` the vertex
-/// function's slot `i` and bit `32 + i` the fragment function's, and the texture slots that hold
-/// an 8-bit sRGB texture's UNORM twin, bit `i` of `srgb`'s first the vertex function's slot `i`
-/// and of its second the fragment function's (`RenderPipelineState::for_draws`); and for either
-/// state's content for a 4:2:2 texture, where its draws or dispatches read one ([`Chroma`]).
-/// Each is 0 for every other content.
+/// variant, its texture slots that hold an 8-bit sRGB texture's UNORM twin (`srgb`'s first) and its
+/// buffer slots bound at a multiple of 4 below their argument's alignment, bit `i` slot `i` in
+/// each, and the constant-space slots it reads through storage buffers where no uniform range holds
+/// what is bound there, bit `32 + i` of `words` slot `i` (`PipelineInner::variant`); for a render
+/// state's content for a pass, the colours its fragment function fetches through an element holding
+/// a 2D array view, bit `i` colour `i` (`RenderPipelineState::for_pass`); and for a render state's
+/// content for its draws' bindings, the buffer slots bound at a multiple of 4 below their
+/// argument's alignment, bit `i` the vertex function's slot `i` and bit `32 + i` the fragment
+/// function's, and the texture slots that hold an 8-bit sRGB texture's UNORM twin, bit `i` of
+/// `srgb`'s first the vertex function's slot `i` and of its second the fragment function's
+/// (`RenderPipelineState::for_draws`); and for either state's content for a 4:2:2 texture, where
+/// its draws or dispatches read one ([`Chroma`]). Each is 0 for every other content.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct KernelKey {
     pub(crate) pipeline: PipelineKey,
@@ -45,6 +46,29 @@ pub(crate) struct KernelKey {
     pub(crate) words: u64,
     pub(crate) arrays: u8,
     pub(crate) chroma: Chroma,
+    /// The runtime's ask of a kernel it lowers itself, its constant-space arguments through
+    /// uniform buffers (`Core::constant_views`, `LoweringInputs::uniform_constant_buffers`), which
+    /// the translator's key of its descriptor leaves out: false for a kernel the consumer
+    /// compiled, whose own key carries the inputs it was lowered under, and for a render state's
+    /// content. A consumer's kernel lowered under the descriptor's inputs and the runtime's
+    /// lowering of the same function so have two keys.
+    pub(crate) constant_views: bool,
+}
+
+impl KernelKey {
+    /// The key of the compute state `descriptor` makes on `core`'s device.
+    pub(crate) fn compute(core: &Core, descriptor: &crate::ComputePipelineDescriptor) -> KernelKey {
+        KernelKey {
+            pipeline: core.translator.compute_pipeline_key(descriptor),
+            required: descriptor.required_threads_per_threadgroup,
+            srgb: [0; 2],
+            words: 0,
+            arrays: 0,
+            chroma: Chroma::default(),
+            constant_views: core.constant_views
+                && matches!(descriptor.kernel, crate::StageSource::Function(_)),
+        }
+    }
 }
 
 /// Where a content's functions read a texture that only a function lowered for it reads as
