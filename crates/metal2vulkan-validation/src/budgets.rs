@@ -1,12 +1,12 @@
 //! Budget gates over recorded engine rows.
 //!
 //! Every engine translation sweep records each row's measured cost (the worker's wall time
-//! and process-group RSS, the meter's ledger peak and work units, the counting allocator's peak
+//! and process-group memory, the meter's ledger peak and work units, the counting allocator's peak
 //! attributable bytes, the final words, and each strategy's emitted words). [`BudgetReport`]
 //! derives the L7 gates from those rows:
 //!
-//! - **Time and memory:** the slowest row, the p50/p99 attempt time, and the peak worker RSS,
-//!   including rows the worker boundary stopped (their wall time and peak RSS up to the stop).
+//! - **Time and memory:** the slowest row, the p50/p99 attempt time, and the peak worker memory,
+//!   including rows the worker boundary stopped (their wall time and peak memory up to the stop).
 //!   Every row the boundary stopped (`failed timeout`, `failed oom`, `failed worker_exit`) and
 //!   every in-process budget refusal (`limit_exceeded budget`, which trips before the ceilings)
 //!   fails the gate whatever its measure, because a stop is a breach even when the sample that
@@ -193,10 +193,10 @@ pub struct BudgetReport {
     pub p99_ms: Option<u64>,
     pub peak_resident: Option<(String, u64)>,
     /// The largest counting-allocator peak a worker reported (above its budget's baseline), and
-    /// its row: exact where the 10-ms RSS sampler behind [`BudgetReport::peak_resident`] can miss a
-    /// short peak. It is recorded evidence the worker's in-child budget bounds by 500 MiB (an
-    /// allocation past it aborts the worker, a budget stop), not an independent gate, and it covers
-    /// only the [`BudgetReport::allocator_measured`] rows.
+    /// its row: exact where the 10-ms memory sampler behind [`BudgetReport::peak_resident`] can
+    /// miss a short peak. It is recorded evidence the worker's in-child budget bounds by 500 MiB
+    /// (an allocation past it aborts the worker, a budget stop), not an independent gate, and it
+    /// covers only the [`BudgetReport::allocator_measured`] rows.
     pub peak_allocator: Option<(String, u64)>,
     /// Timed rows whose worker reported an allocator peak: rows recorded previously have none, so
     /// [`BudgetReport::peak_allocator`] is over these rows, not every timed one.
@@ -305,7 +305,7 @@ impl BudgetReport {
 
     /// The per-attempt ceiling breaches (AGENTS.md: 20 s and 500 MiB per translation attempt),
     /// one line each: every budget stop, the slowest row above the deadline, and the peak worker
-    /// RSS above the memory limit. Each is a failing result on its own, so the engine
+    /// memory above the memory limit. Each is a failing result on its own, so the engine
     /// translation sweep exits non-zero on any of them in the batch it ran; the ledger gate is
     /// [`BudgetReport::failures`]' alone.
     pub fn ceiling_breaches(&self) -> Vec<String> {
@@ -735,7 +735,7 @@ mod tests {
         assert!(breaches[0].starts_with("time: slow took 20001 ms"));
         assert!(breaches[1].starts_with("memory: big peaked at"));
 
-        // A short peak the RSS sampler missed is recorded from the allocator, up to the most the
+        // A short peak the memory sampler missed is recorded from the allocator, up to the most the
         // in-child budget admits (the whole budget), which is no breach; a row recorded before
         // the allocator was measured is not counted as measured.
         let missed = [

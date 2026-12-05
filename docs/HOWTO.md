@@ -121,9 +121,10 @@ down, or a hard memory ceiling must hold, compile in a child process:
    keys).
 2. In the child, install a counting global allocator that refuses allocations above a budget, build
    the `Device`, and compile with the same `Budget`.
-3. In the parent, poll the deadline, cancellation and the process group's resident memory. On a
-   breach, kill the whole group and remove its scratch files. A result that arrives late is a
-   timeout.
+3. In the parent, poll the deadline, cancellation and the process group's memory: each member's
+   resident memory and what the system compressed or swapped out of it, which leaves the resident
+   set under memory pressure. On a breach, kill the whole group and remove its scratch files. A
+   result that arrives late is a timeout.
 4. Load the result with `PipelineArtifact::from_bytes` against the parent's own `Device`, and check
    that its key is the one the parent computed (`Device::compute_pipeline_key`,
    `render_pipeline_key`).

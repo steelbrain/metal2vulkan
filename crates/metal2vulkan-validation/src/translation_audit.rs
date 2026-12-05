@@ -41,8 +41,9 @@ const PRODUCT_FINGERPRINT: &str = env!("METAL2VULKAN_PRODUCT_FINGERPRINT");
 /// in its L3 stage, a fresh image of itself, so an attempt's peak is the larger of its
 /// translation's and its validation's, not their sum. 7: a fragment function refused for writing
 /// more colors than the profile draws at once is translated in color groups, one module a group,
-/// each checked by L3. 8: such a function keeps its limit refusal.
-pub const ENGINE_CENSUS_VERSION: u32 = 8;
+/// each checked by L3. 8: such a function keeps its limit refusal. 9: a worker group member is
+/// charged what the system compressed or swapped out of its memory beside what it holds resident.
+pub const ENGINE_CENSUS_VERSION: u32 = 9;
 
 /// The external tools a census row can depend on: `llvm-as` (a public row's bitcode) and
 /// `spirv-val` (L3). Each is keyed by its `--version` output.
@@ -203,10 +204,10 @@ pub struct EngineAuditResult {
 pub struct WorkerMeasure {
     /// From preparing the worker's input through decoding its result.
     pub elapsed_ms: u64,
-    /// The worker process group's peak sampled RSS (worker, `spirv-val`, and any descendant).
+    /// The worker process group's peak sampled memory (worker, `spirv-val`, and any descendant).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peak_resident_bytes: Option<u64>,
-    /// The worker's counting-allocator peak, as its report states it: exact where the 10-ms RSS
+    /// The worker's counting-allocator peak, as its report states it: exact where the 10-ms memory
     /// sampler can miss a short peak. Absent when the worker reported no result, and in rows
     /// recorded before it was measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -214,8 +215,9 @@ pub struct WorkerMeasure {
 }
 
 impl WorkerMeasure {
-    /// The larger of the sampled RSS and the allocator peak ([`crate::worker::Measured::peak_bytes`]):
-    /// the measure the 500-MiB ceiling is checked against.
+    /// The larger of the sampled memory and the allocator peak
+    /// ([`crate::worker::Measured::peak_bytes`]): the measure the 500-MiB ceiling is checked
+    /// against.
     pub fn peak_bytes(&self) -> Option<u64> {
         self.peak_resident_bytes.max(self.allocator_peak_bytes)
     }

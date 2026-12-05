@@ -1,12 +1,13 @@
-//! What a Linux process-group member holds resident on its own.
+//! What a Linux process-group member is charged of its own memory.
 //!
-//! The watchdog sums the resident memory of every member of a worker's process group. On Linux a
-//! process started through glibc's `posix_spawn` (which `std::process::Command` uses) or `vfork`
-//! runs in its parent's memory from its creation until its `exec` installs its own image, and the
-//! kernel lets the parent go on before that switch. `/proc` then reports the parent's resident
-//! memory as the child's: a worker sampled just after its spawn would be charged the supervisor's
-//! memory, and a tool the worker starts would charge the worker's memory a second time. So a
-//! member is charged only memory that is its own:
+//! The watchdog sums the memory of every member of a worker's process group: what it holds
+//! resident and what it has swapped out (`process_charged_bytes`). On Linux a process started
+//! through glibc's `posix_spawn` (which `std::process::Command` uses) or `vfork` runs in its
+//! parent's memory from its creation until its `exec` installs its own image, and the kernel lets
+//! the parent go on before that switch. `/proc` then reports the parent's memory as the child's: a
+//! worker sampled just after its spawn would be charged the supervisor's memory, and a tool the
+//! worker starts would charge the worker's memory a second time. So a member is charged only
+//! memory that is its own:
 //!
 //! - One read of `/proc/<pid>/stat` states its process group, its parent, and its flags together:
 //!   the kernel takes the process's exec lock for that read, the lock an exec holds across the
@@ -22,8 +23,8 @@
 //!   is a member. Where the kernel refuses the comparison (a container whose seccomp filter refuses
 //!   `kcmp` without `CAP_SYS_PTRACE`, a kernel built without it), the member is counted as before,
 //!   so the measure can briefly overcount and never undercounts.
-//! - Every other member is charged its own `VmRSS`, read after its flags, so it is the resident
-//!   size of its own image.
+//! - Every other member is charged its own `VmRSS` and `VmSwap` (`process_charged_bytes`), read
+//!   after its flags, so they are its own image's.
 
 /// `PF_FORKNOEXEC` (`include/linux/sched.h`): the process has not completed an `exec` since its
 /// creation.
@@ -41,9 +42,9 @@ struct Stat {
     before_exec: bool,
 }
 
-/// The resident bytes `pid`, a member of `group` (whose leader is the supervisor's spawn), holds
-/// on its own; `None` once it has left the group or is gone.
-pub(super) fn member_resident_bytes(group: u32, pid: u32) -> Result<Option<u64>, String> {
+/// The bytes `pid`, a member of `group` (whose leader is the supervisor's spawn), is charged of
+/// its own memory; `None` once it has left the group or is gone.
+pub(super) fn member_charged_bytes(group: u32, pid: u32) -> Result<Option<u64>, String> {
     let Some(stat) = stat(pid)? else {
         return Ok(None);
     };
@@ -53,7 +54,7 @@ pub(super) fn member_resident_bytes(group: u32, pid: u32) -> Result<Option<u64>,
     if stat.before_exec && (pid == group || shares_address_space(pid, stat.parent)) {
         return Ok(Some(0));
     }
-    super::process_resident_bytes(pid)
+    super::process_charged_bytes(pid)
 }
 
 /// One read of `/proc/<pid>/stat`, or `None` when the process is gone. The read waits while the
@@ -122,7 +123,7 @@ fn shares_address_space(pid: u32, other: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        process_resident_bytes, worker_resident_bytes, MonitoredChild, ProcessControl,
+        process_charged_bytes, worker_charged_bytes, MonitoredChild, ProcessControl,
         ProcessFailure, ProcessStop,
     };
     use super::*;
@@ -295,14 +296,14 @@ mod tests {
         let held = hold(CEILING + 100 * MIB);
         let leader = SharedMemoryChild::start(Some(0));
         let group = leader.pid as u32;
-        let reported = process_resident_bytes(group).unwrap().unwrap();
+        let reported = process_charged_bytes(group).unwrap().unwrap();
         assert!(
             reported > CEILING,
             "the shared leader reads as the supervisor's {} MiB, not {} MiB",
             held.len() as u64 / MIB,
             reported / MIB
         );
-        assert_eq!(worker_resident_bytes(group), Ok(Some(0)));
+        assert_eq!(worker_charged_bytes(group), Ok(Some(0)));
         drop(leader);
         drop(held);
     }

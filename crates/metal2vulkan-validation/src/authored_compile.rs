@@ -356,7 +356,7 @@ pub struct Cost {
     pub elapsed: Duration,
     /// The slowest compile's time.
     pub slowest: Duration,
-    /// The largest sampled process-group RSS of a compile worker.
+    /// The largest sampled process-group memory of a compile worker.
     pub peak_resident_bytes: Option<u64>,
     /// The largest counting-allocator peak a compile worker reported.
     pub allocator_peak_bytes: Option<u64>,
@@ -478,7 +478,7 @@ pub const CASE_WORKER_ARG: &str = "--authored-compile-case-worker";
 /// runs [`compile_case`] over the corpus at `root`, reading private sources by the byte ranges the
 /// index at `index` records (`source::use_source_index`). The case's admission, its sources, its linked
 /// modules, its templates, and its compile inputs live in that child, under the 500-MiB ceiling
-/// (its process group's RSS and its counting allocator), and go with it; the census's process
+/// (its process group's memory and its counting allocator), and go with it; the census's process
 /// holds the committed cases and the cells, whatever the cases' sizes. The child's wall ceiling is
 /// a safety rail of [`CaseWorkers::deadline`]: each compile in it has its own 20-s ceiling.
 pub struct CaseWorkers {
@@ -1287,12 +1287,13 @@ pub struct Report {
     pub blessed: bool,
     pub written: bool,
     /// Of the cells compiled in this run: the slowest single compile, the slowest cell (its
-    /// compiles summed), and the largest worker RSS and allocator peak.
+    /// compiles summed), and the largest worker memory and allocator peak.
     pub slowest_compile: Option<Measure>,
     pub slowest_cell: Option<Measure>,
     pub peak_resident: Option<Measure>,
     pub peak_allocator: Option<Measure>,
-    /// Of the case workers this run spawned: the slowest, and the largest RSS and allocator peak.
+    /// Of the case workers this run spawned: the slowest, and the largest memory and allocator
+    /// peak.
     pub case_workers: usize,
     /// How the case workers found the private sources they read: by the index's byte ranges, or
     /// by parsing a whole shard (a source the index does not locate).

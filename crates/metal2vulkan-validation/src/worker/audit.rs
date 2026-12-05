@@ -78,7 +78,7 @@ pub fn read(program: &Path, blob_b64: &str) -> Result<(Reading, Measured), Worke
 }
 
 /// What a lane's attempt workers measured over a sweep: how many ran, how many the boundary
-/// stopped, the most resident memory and the largest counting-allocator peak any of them
+/// stopped, the most memory and the largest counting-allocator peak any of them
 /// reached, and the slowest.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tally {

@@ -6,7 +6,7 @@
 //! process, never in the process that holds the Vulkan device. [`compile_compute`],
 //! [`compile_compute_request`], and [`compile_render_request`] run one child per pipeline
 //! through [`super::run_json`], so the 20-second
-//! deadline (input preparation through decoding the artifact), the 500-MiB process-group RSS
+//! deadline (input preparation through decoding the artifact), the 500-MiB process-group memory
 //! limit, and the process-group kill apply to the compile.
 //!
 //! The recipe (`docs/HOWTO.md` section 5), step by step:
@@ -22,7 +22,8 @@
 //!    500-MiB budget, and compiles through the public API ([`compile_pipeline`]:
 //!    `Device::compile_compute_pipeline` or `Device::compile_render_pipeline`) under a `Budget`
 //!    with the 20-s deadline.
-//! 3. The parent polls the group (deadline, RSS) and kills it on any breach ([`super::run_json`]).
+//! 3. The parent polls the group (deadline, memory) and kills it on any breach
+//!    ([`super::run_json`]).
 //! 4. The child writes the pipeline's cache artifact bytes (`PipelineArtifact::to_bytes`) to the
 //!    file the parent names in [`ARTIFACT_FILE`], a chunk at a time (`PipelineArtifact::write_to`),
 //!    so reporting holds little beside the pipeline: a constant blob the ledger admits is never
@@ -109,7 +110,7 @@ impl CompileWorker {
 
     /// This crate's lib test binary, the running one, serving each compile through its fixture
     /// test ([`LIB_TESTS_FIXTURE`]) as a binary serves it: in a child of its own process group,
-    /// under the deadline, the process-group RSS limit and the allocator budget, its scratch
+    /// under the deadline, the process-group memory limit and the allocator budget, its scratch
     /// removed. Any selection that runs the lib's tests holds it, where a `--lib` build builds no
     /// package binary.
     #[cfg(test)]
@@ -214,7 +215,7 @@ pub struct WorkerCompile<P> {
     pub result: Result<P, NotCompiled>,
     /// Peak live heap bytes the compile allocated in the worker (its counting allocator).
     pub allocator_peak: Option<u64>,
-    /// From preparing the input through decoding the artifact, and the group's peak RSS.
+    /// From preparing the input through decoding the artifact, and the group's peak memory.
     pub measured: Measured,
 }
 
@@ -1112,7 +1113,7 @@ mod tests {
         /// Never answer: the deadline stops the worker.
         Stall,
         /// Hold resident memory the counting allocator never sees (as a driver's or a tool's
-        /// would be) past the limit: the process-group RSS watchdog stops the worker.
+        /// would be) past the limit: the process-group memory watchdog stops the worker.
         Resident,
         /// Allocate close to the 500-MiB budget, then past it: the allocator admits the first and
         /// refuses the second, which aborts the worker.

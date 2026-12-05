@@ -615,10 +615,10 @@ struct Tally {
     /// The current row's compile worker time, when the worker reported one: its row's last
     /// column.
     row_compile: Option<Duration>,
-    /// The peak compile-worker process-group RSS.
+    /// The peak compile-worker process-group memory.
     peak_compile_rss: Option<(String, u64)>,
-    /// The largest counting-allocator peak a compile worker reported, which the RSS sampler can
-    /// miss.
+    /// The largest counting-allocator peak a compile worker reported, which the memory sampler
+    /// can miss.
     peak_compile_allocator: Option<(String, u64)>,
 }
 

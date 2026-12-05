@@ -10,12 +10,13 @@
 //! [`run_json`] is the one parent-side exchange: the input goes to the child's stdin from a
 //! scratch file (no feeder thread per row), the child writes one JSON report to stdout
 //! ([`report`]: its result, its counting allocator's process peak and its resident high water),
-//! and every scratch file is removed before the call returns. The parent samples the group's RSS
-//! every 10 ms, which can miss a short peak or a whole worker that runs between two samples: the
-//! result's peak also takes the high water the worker states, and the allocator's peak, counted
-//! exactly in the child, is recorded beside it in every result ([`Measured`]). Each member is
-//! charged only memory of its own, never its parent's while it still runs in it ([`process`]),
-//! and a supervising process gives its large freed buffers back to the system
+//! and every scratch file is removed before the call returns. The parent samples the group's
+//! memory (each member's resident memory and what the system compressed or swapped out of it,
+//! [`process`]) every 10 ms, which can miss a short peak or a whole worker that runs between two
+//! samples: the result's peak also takes the high water the worker states, and the allocator's
+//! peak, counted exactly in the child, is recorded beside it in every result ([`Measured`]). Each
+//! member is charged only memory of its own, never its parent's while it still runs in it
+//! ([`process`]), and a supervising process gives its large freed buffers back to the system
 //! ([`alloc::release_large_frees`]), so its own RSS does not grow from sweep to sweep.
 //! [`compile`] runs every engine pipeline compile of a device-holding tool (L4 acceptance, the
 //! engine candidate, the device tests) through it, and [`audit`] every attempt of the canon and
@@ -47,7 +48,8 @@ use std::time::{Duration, Instant};
 /// The per-attempt wall ceiling, from handing the input to the worker through its report.
 pub const DEADLINE: Duration = Duration::from_secs(20);
 
-/// The per-attempt memory ceiling: the worker's process-group RSS (sampled by the parent) and
+/// The per-attempt memory ceiling: the worker's process-group memory (sampled by the parent: each
+/// member's resident memory and what the system compressed or swapped out of it, [`process`]) and
 /// the live heap bytes its counting allocator admits above its startup state.
 pub const MEMORY_LIMIT_BYTES: u64 = 500 * 1024 * 1024;
 
@@ -56,20 +58,20 @@ pub const MEMORY_LIMIT_BYTES: u64 = 500 * 1024 * 1024;
 pub struct Measured {
     /// From preparing the input through the result or the stop.
     pub elapsed: Duration,
-    /// The peak resident size up to the result or the stop: for a worker that exited, the larger
-    /// of the sampled process-group RSS and the kernel's peak for the worker at its reap
+    /// The peak memory up to the result or the stop: for a worker that exited, the larger of the
+    /// sampled process-group memory ([`process`]) and the kernel's peak for the worker at its reap
     /// ([`ProcessExit::peak_resident_bytes`]), and for one that reported, of its own resident
     /// high water as its report states it ([`report`]), so known for every worker that reported
     /// on Linux and macOS; for a stopped one, the sampled peak alone.
     pub peak_resident_bytes: Option<u64>,
     /// The worker's counting-allocator peak ([`alloc::peak_bytes`]): the most live heap bytes it
-    /// held at once, which the RSS sampler can miss. `None` when the worker reported no result
+    /// held at once, which the memory sampler can miss. `None` when the worker reported no result
     /// (a stop, an exit, an unreadable report) or counts no allocations.
     pub allocator_peak_bytes: Option<u64>,
 }
 
 impl Measured {
-    /// The larger of the sampled RSS and the allocator peak, whichever are known: the measure
+    /// The larger of the peak memory and the allocator peak, whichever are known: the measure
     /// the 500-MiB ceiling ([`MEMORY_LIMIT_BYTES`]) is checked against.
     pub fn peak_bytes(&self) -> Option<u64> {
         self.peak_resident_bytes.max(self.allocator_peak_bytes)
@@ -262,7 +264,7 @@ impl WorkerFailure {
 #[derive(Debug)]
 pub struct WorkerRun<R> {
     pub result: R,
-    /// The larger of the peak sampled process-group RSS (the worker and every descendant, e.g.
+    /// The larger of the peak sampled process-group memory (the worker and every descendant, e.g.
     /// `spirv-val`, summed), the kernel's peak for the worker alone at its reap
     /// ([`ProcessExit::peak_resident_bytes`]), and the worker's own resident high water as its
     /// report states it ([`report`]).
@@ -441,7 +443,7 @@ mod tests {
         .unwrap();
         assert_eq!(run.result, vec![1, 2]);
         assert!(run.elapsed < DEADLINE);
-        // The allocator's peak is recorded beside the sampled RSS.
+        // The allocator's peak is recorded beside the sampled memory.
         assert_eq!(run.allocator_peak_bytes, Some(4096));
         let measured = run.measured();
         assert_eq!(measured.allocator_peak_bytes, Some(4096));

@@ -3,7 +3,7 @@
 //! A worker binary installs [`CountingAllocator`] as its `#[global_allocator]`. It counts live
 //! heap bytes, keeps a resettable peak, and can refuse allocations above a byte limit, so a row
 //! that grows past the 500-MiB budget fails as an allocation failure inside the worker (the
-//! process-group RSS watchdog in [`super::process`] stays the backstop).
+//! process-group memory watchdog in [`super::process`] stays the backstop).
 //!
 //! [`measure`] reports the peak live bytes attributable to one closure: the peak during the
 //! closure minus the live bytes when it started. The counters are process-global, so measurements
@@ -13,7 +13,7 @@
 //!
 //! [`peak_bytes`] is the high-water mark of live bytes above the budget's baseline (the live bytes
 //! at [`enable_budget`], the fixed runtime state the budget does not charge), which no measurement
-//! resets: a worker reports it beside the parent's sampled RSS in every result
+//! resets: a worker reports it beside the parent's sampled memory in every result
 //! ([`super::report`]), since a sampler polling every 10 ms can miss a short peak that the
 //! allocator counts exactly. Under the budget it never exceeds the budget: an allocation past it is
 //! refused, uncounted, and aborts the worker.

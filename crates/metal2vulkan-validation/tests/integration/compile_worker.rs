@@ -85,7 +85,7 @@ fn every_device_tool_serves_the_compile_worker_with_the_public_apis_pipeline() {
             assert!(compiled.measured.peak_resident_bytes.is_some(), "{program}");
         }
         // The worker's report carries its counting allocator's process peak beside the sampled
-        // RSS: at least the compile's own peak, which it contains.
+        // memory: at least the compile's own peak, which it contains.
         let process_peak = compiled.measured.allocator_peak_bytes;
         assert!(
             process_peak.is_some_and(|peak| peak >= compiled.allocator_peak.unwrap()),

@@ -40,8 +40,10 @@ use std::path::Path;
 /// not their sum. 6: a visible-function table's stop is structural, taken after a compile that
 /// translated and used a table, where it was taken at the compile's `NeedsInput` before; a row
 /// whose table has candidates is translated with them, and every row whose table the stop reached
-/// records it, with no candidate where there was none to link.
-pub const SPECIALIZATION_AUDIT_VERSION: u32 = 6;
+/// records it, with no candidate where there was none to link. 7: a planning or attempt worker's
+/// group member is charged what the system compressed or swapped out of its memory beside what it
+/// holds resident.
+pub const SPECIALIZATION_AUDIT_VERSION: u32 = 7;
 
 const PRODUCT_FINGERPRINT: &str = env!("METAL2VULKAN_PRODUCT_FINGERPRINT");
 

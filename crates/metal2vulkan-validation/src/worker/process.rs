@@ -3,12 +3,15 @@
 //! It began as a copy of the product's `src/process.rs`, which 0.2.0 deleted with the old engine's
 //! CLI: the engine is in-process only, so the killable worker boundary is validation tooling
 //! and the consumer's out-of-process recipe (`docs/HOWTO.md` section 5), not a product
-//! API. It charges a group member only the memory that is its own (`process/linux.rs`).
+//! API. It charges a group member only the memory that is its own (`process/linux.rs`): what it
+//! holds resident and what the system compressed or swapped out of that (`process_charged_bytes`),
+//! since under memory pressure a worker's pages leave its resident set and a sum of resident
+//! memory alone stops counting them.
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-use linux::member_resident_bytes;
+use linux::member_charged_bytes;
 
 #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
 use std::fs;
@@ -36,7 +39,7 @@ impl std::fmt::Display for ProcessFailure {
         match self {
             Self::DeadlineExceeded => f.write_str("worker deadline exceeded"),
             Self::Cancelled => f.write_str("worker cancelled"),
-            Self::MemoryLimitExceeded { limit, measured } => write!(f, "worker exceeded {limit} byte process-group resident-memory budget (measured {measured} bytes)"),
+            Self::MemoryLimitExceeded { limit, measured } => write!(f, "worker exceeded {limit} byte process-group memory budget (measured {measured} bytes)"),
             Self::Monitoring(error) => write!(f, "worker monitoring: {error}"),
         }
     }
@@ -44,12 +47,13 @@ impl std::fmt::Display for ProcessFailure {
 
 impl std::error::Error for ProcessFailure {}
 
-/// Why [`MonitoredChild::wait`] stopped a child, with the group's peak sampled RSS up to the
+/// Why [`MonitoredChild::wait`] stopped a child, with the group's peak sampled memory up to the
 /// stop: a stopped attempt is measured like a finished one.
 #[derive(Debug)]
 pub struct ProcessStop {
     pub failure: ProcessFailure,
-    /// Maximum sampled process-group RSS before the stop when memory monitoring was enabled.
+    /// Maximum sampled process-group memory (`worker_charged_bytes`) before the stop when memory
+    /// monitoring was enabled.
     pub peak_resident_bytes: Option<u64>,
 }
 
@@ -82,7 +86,8 @@ impl ProcessControl<'_> {
 #[derive(Debug)]
 pub struct ProcessExit {
     pub status: ExitStatus,
-    /// The larger of the process group's peak sampled RSS (with memory monitoring) and the
+    /// The larger of the process group's peak sampled memory (with memory monitoring;
+    /// `worker_charged_bytes`: resident, and compressed or swapped out) and the
     /// kernel's peak resident size of the leader at its reap (`ru_maxrss` from `wait4`) where that
     /// figure is the leader's own (`own_kernel_peak`). The sampler sums every member but samples
     /// only while the leader runs, every 1 ms until a sample finds memory of the group's own and
@@ -167,14 +172,14 @@ impl MonitoredChild {
                     Err(error) => return Err(ProcessFailure::Monitoring(error.to_string())),
                 }
                 if let Some(limit) = control.memory_limit_bytes {
-                    if let Some(resident) =
-                        worker_resident_bytes(self.id()).map_err(ProcessFailure::Monitoring)?
+                    if let Some(charged) =
+                        worker_charged_bytes(self.id()).map_err(ProcessFailure::Monitoring)?
                     {
-                        peak = Some(peak.unwrap_or(0).max(resident));
-                        if resident > limit {
+                        peak = Some(peak.unwrap_or(0).max(charged));
+                        if charged > limit {
                             return Err(ProcessFailure::MemoryLimitExceeded {
                                 limit,
-                                measured: resident,
+                                measured: charged,
                             });
                         }
                     }
@@ -222,34 +227,34 @@ impl Drop for MonitoredChild {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const MAX_WORKER_GROUP_MEMBERS: usize = 1024;
 
-/// The group's resident bytes: the sum of what each member holds on its own, or `None` when no
-/// member was left to sample.
+/// The group's memory: the sum of what each member is charged on its own
+/// (`process_charged_bytes`), or `None` when no member was left to sample.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn worker_resident_bytes(group: u32) -> Result<Option<u64>, String> {
-    let mut resident = None::<u64>;
+fn worker_charged_bytes(group: u32) -> Result<Option<u64>, String> {
+    let mut charged = None::<u64>;
     for pid in worker_group_members(group)? {
-        if let Some(bytes) = member_resident_bytes(group, pid)? {
-            resident = Some(
-                resident
+        if let Some(bytes) = member_charged_bytes(group, pid)? {
+            charged = Some(
+                charged
                     .unwrap_or(0)
                     .checked_add(bytes)
-                    .ok_or("worker process-group resident sum overflow")?,
+                    .ok_or("worker process-group memory sum overflow")?,
             );
         }
     }
-    Ok(resident)
+    Ok(charged)
 }
 
-/// What member `pid` of `group` holds resident, or `None` once it is gone or has left the group.
-/// macOS's `posix_spawn` creates a process and its image in one call, so a spawned member never
-/// runs in its parent's memory, the Linux case.
+/// What member `pid` of `group` is charged (`process_charged_bytes`), or `None` once it is gone or
+/// has left the group. macOS's `posix_spawn` creates a process and its image in one call, so a
+/// spawned member never runs in its parent's memory, the Linux case.
 #[cfg(target_os = "macos")]
-fn member_resident_bytes(group: u32, pid: u32) -> Result<Option<u64>, String> {
+fn member_charged_bytes(group: u32, pid: u32) -> Result<Option<u64>, String> {
     // Recheck membership because a process can exit between enumeration and sampling.
     if process_group(pid)? != Some(group) {
         return Ok(None);
     }
-    process_resident_bytes(pid)
+    process_charged_bytes(pid)
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -318,8 +323,9 @@ fn worker_group_members(group: u32) -> Result<Vec<u32>, String> {
     Ok(members)
 }
 
+/// Process `pid`'s usage as the kernel states it (`proc_pid_rusage`), or `None` once it is gone.
 #[cfg(target_os = "macos")]
-fn process_resident_bytes(pid: u32) -> Result<Option<u64>, String> {
+fn process_usage(pid: u32) -> Result<Option<libc::rusage_info_v2>, String> {
     let mut usage = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
     let result = unsafe {
         libc::proc_pid_rusage(
@@ -329,32 +335,66 @@ fn process_resident_bytes(pid: u32) -> Result<Option<u64>, String> {
         )
     };
     if result == 0 {
-        Ok(Some(unsafe { usage.assume_init() }.ri_resident_size))
+        Ok(Some(unsafe { usage.assume_init() }))
     } else if std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
         Ok(None)
     } else {
         Err(format!(
-            "read translation worker resident memory: {}",
+            "read translation worker memory: {}",
             std::io::Error::last_os_error()
         ))
     }
 }
 
-#[cfg(target_os = "linux")]
+/// Process `pid`'s resident bytes, or `None` once it is gone.
+#[cfg(target_os = "macos")]
 fn process_resident_bytes(pid: u32) -> Result<Option<u64>, String> {
-    let path = format!("/proc/{pid}/status");
-    let status = match fs::read_to_string(&path) {
-        Ok(status) => status,
-        Err(error) if process_gone(&error) => return Ok(None),
-        Err(error) => return Err(format!("read {path}: {error}")),
-    };
-    Ok(status_charged_bytes(&status))
+    Ok(process_usage(pid)?.map(|usage| usage.ri_resident_size))
 }
 
-/// What the watchdog charges a member whose `/proc/<pid>/status` reads `status`.
+/// What the watchdog charges process `pid`, or `None` once it is gone: the larger of its resident
+/// size and its physical footprint. The footprint is the kernel's ledger of the dirty memory the
+/// process owns, compressed or swapped out included, so it keeps counting the pages the
+/// compressor takes out of the resident set under memory pressure; it leaves out clean
+/// file-backed pages, which the resident size counts, so the larger of the two never charges less
+/// than the resident size alone.
+#[cfg(target_os = "macos")]
+fn process_charged_bytes(pid: u32) -> Result<Option<u64>, String> {
+    Ok(process_usage(pid)?.map(|usage| usage.ri_resident_size.max(usage.ri_phys_footprint)))
+}
+
+/// Process `pid`'s `/proc/<pid>/status`, or `None` once it is gone.
+#[cfg(target_os = "linux")]
+fn process_status(pid: u32) -> Result<Option<String>, String> {
+    let path = format!("/proc/{pid}/status");
+    match fs::read_to_string(&path) {
+        Ok(status) => Ok(Some(status)),
+        Err(error) if process_gone(&error) => Ok(None),
+        Err(error) => Err(format!("read {path}: {error}")),
+    }
+}
+
+/// Process `pid`'s resident bytes (`VmRSS`), or `None` once it is gone.
+#[cfg(target_os = "linux")]
+fn process_resident_bytes(pid: u32) -> Result<Option<u64>, String> {
+    Ok(process_status(pid)?.and_then(|status| status_bytes(&status, "VmRSS:")))
+}
+
+/// What the watchdog charges process `pid` (`status_charged_bytes`), or `None` once it is gone.
+#[cfg(target_os = "linux")]
+fn process_charged_bytes(pid: u32) -> Result<Option<u64>, String> {
+    Ok(process_status(pid)?.and_then(|status| status_charged_bytes(&status)))
+}
+
+/// What the watchdog charges a process whose `/proc/<pid>/status` reads `status`: its resident
+/// memory (`VmRSS`) and its anonymous memory swapped out (`VmSwap`), to a disk or to compressed
+/// RAM such as zram, which under memory pressure leaves the resident set; `None` for a status
+/// with no `VmRSS` (a zombie's), as before. The kernel prints `VmSwap` beside `VmRSS`
+/// (`task_mem`), so one read states both.
 #[cfg(target_os = "linux")]
 fn status_charged_bytes(status: &str) -> Option<u64> {
-    status_bytes(status, "VmRSS:")
+    let resident = status_bytes(status, "VmRSS:")?;
+    Some(resident.saturating_add(status_bytes(status, "VmSwap:").unwrap_or(0)))
 }
 
 /// Whether reading a group member's `/proc/<pid>/status` failed because the member is gone: its
@@ -367,12 +407,13 @@ fn process_gone(error: &std::io::Error) -> bool {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn worker_resident_bytes(_pid: u32) -> Result<Option<u64>, String> {
+fn worker_charged_bytes(_pid: u32) -> Result<Option<u64>, String> {
     Ok(None)
 }
 
-/// This process's resident bytes now, as its workers' are read; `None` where RSS monitoring is
-/// unsupported or the read failed. A supervisor reports its own memory beside its workers'.
+/// This process's resident bytes now (`VmRSS`, or `ri_resident_size` on macOS), without the
+/// compressed or swapped memory a worker is charged beside them (`process_charged_bytes`); `None`
+/// where it cannot be read. A supervisor reports its own memory beside its workers'.
 pub fn own_resident_bytes() -> Option<u64> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
@@ -390,7 +431,7 @@ pub fn own_resident_bytes() -> Option<u64> {
 /// may be the parent's own (`own_kernel_peak`), but the worker knows its own high water. On Linux
 /// it is the image's own `VmHWM`, not `getrusage`'s `ru_maxrss`, which holds the spawner's high
 /// water folded in at the exec; on macOS it is `ru_maxrss`, which is the process's own
-/// (`member_resident_bytes`).
+/// (`member_charged_bytes`).
 pub fn own_peak_resident_bytes() -> Option<u64> {
     #[cfg(target_os = "linux")]
     {
@@ -485,7 +526,7 @@ fn own_memory(peak: Option<u64>) -> Option<u64> {
 /// alone. (The kernel records a high water before an unmap lowers the resident size, though not
 /// before reclaim does, so a supervisor whose pages were reclaimed between the exec and the reap
 /// is the one case this can misread.) macOS's `posix_spawn` starts the child in its own memory
-/// (`member_resident_bytes`), so there the figure is the worker's.
+/// (`member_charged_bytes`), so there the figure is the worker's.
 fn own_kernel_peak(kernel_peak_bytes: u64) -> Option<u64> {
     #[cfg(target_os = "linux")]
     {
@@ -719,8 +760,8 @@ mod tests {
             if members.len() != 2 || !members.contains(&worker.id()) {
                 return Err(format!("unexpected fixture process group: {members:?}"));
             }
-            let leader = process_resident_bytes(worker.id())?.ok_or("leader disappeared")?;
-            let group = worker_resident_bytes(worker.id())?.ok_or("group disappeared")?;
+            let leader = process_charged_bytes(worker.id())?.ok_or("leader disappeared")?;
+            let group = worker_charged_bytes(worker.id())?.ok_or("group disappeared")?;
             Ok((leader, group))
         })();
         terminate_child(&mut worker);
