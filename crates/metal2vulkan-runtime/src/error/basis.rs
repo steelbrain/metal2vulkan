@@ -161,6 +161,7 @@ impl Gap {
             Gap::TextureFormat { .. } => RefusalBasis::Ours,
             Gap::ChromaPairsUse { .. } => RefusalBasis::Ours,
             Gap::TwoPlaneUse { .. } => RefusalBasis::Ours,
+            Gap::YCbCrPlanes { .. } => RefusalBasis::Ours,
             Gap::MipmapFilter { .. } => RefusalBasis::Ours,
             Gap::TextureBytes { .. } => RefusalBasis::Ours,
             Gap::TextureCopy { .. } => RefusalBasis::Ours,

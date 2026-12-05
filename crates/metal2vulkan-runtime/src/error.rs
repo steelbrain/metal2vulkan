@@ -3569,6 +3569,13 @@ impl fmt::Display for Gap {
             Gap::TwoPlaneUse { cause } => {
                 write!(f, "a two-plane texture's {cause:?} is not built")
             }
+            Gap::YCbCrPlanes {
+                pixel_format,
+                cause,
+            } => write!(
+                f,
+                "a {pixel_format:?} texture held as its planes: its {cause:?} is not built"
+            ),
             Gap::MipmapFilter { pixel_format } => write!(
                 f,
                 "mipmaps of a {pixel_format:?} texture, whose image this device's blits do not filter"
