@@ -285,39 +285,6 @@ mod on_device {
         }
     }
 
-    /// The device's memory in use, each heap's `heapUsage` (`VK_EXT_memory_budget`) summed, and the
-    /// process's resident bytes: `None` for either the device or the host does not answer.
-    fn memory_in_use(
-        instance: &crate::Instance,
-        physical: vk::PhysicalDevice,
-    ) -> (Option<u64>, Option<u64>) {
-        let (_, vk_instance) = instance.raw();
-        // SAFETY: `physical` is one of `instance`'s.
-        let extensions = unsafe { vk_instance.enumerate_device_extension_properties(physical) }
-            .unwrap_or_default();
-        let budget = extensions
-            .iter()
-            .any(|e| e.extension_name_as_c_str() == Ok(ash::ext::memory_budget::NAME));
-        let device = budget.then(|| {
-            let mut budget = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
-            let mut properties =
-                vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut budget);
-            // SAFETY: `physical` is one of `instance`'s, and it supports `VK_EXT_memory_budget`.
-            unsafe {
-                vk_instance.get_physical_device_memory_properties2(physical, &mut properties)
-            };
-            let heaps = properties.memory_properties.memory_heap_count as usize;
-            budget.heap_usage[..heaps].iter().sum()
-        });
-        let statm = std::fs::read_to_string("/proc/self/statm").ok();
-        let resident = statm
-            .as_deref()
-            .and_then(|s| s.split_whitespace().nth(1))
-            .and_then(|pages| pages.parse::<u64>().ok())
-            .map(|pages| pages * 4096);
-        (device, resident)
-    }
-
     /// Set 2 on each device of the cfg's kind whose limits hold the second-plane array: none with
     /// the device (`Gauges::second_plane_sets` 0, no set), one where asked, the same set when
     /// asked again (the gauge 1), and none once the device drops (the gauge 0).

@@ -163,9 +163,9 @@ impl DeviceProfile {
     /// elements and the storage texel buffers) and the device's `maxColorAttachments`; and in all
     /// pools those with 24,000 sampler descriptors. A device that answers otherwise holds no such
     /// array: the format mapping refuses it a texture of a format held in two planes, naming the
-    /// first limit it misses ([`second_plane_limit`](Self::second_plane_limit)), and a layout
-    /// whose stages read a second plane is refused the same way. The runtime's floor holds
-    /// 196,608 sampled images, so a device can meet the floor and not hold the array.
+    /// first limit it misses, and a layout whose stages read a second plane is refused the same
+    /// way. The runtime's floor holds 196,608 sampled images, so a device can meet the floor and
+    /// not hold the array.
     pub fn second_planes(&self) -> bool {
         self.second_plane_limit().is_none()
     }

@@ -75,6 +75,9 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Mutex;
 
+/// A sampled element's view and the layout its image is in whenever work samples it.
+pub(crate) type Sampled = (vk::ImageView, vk::ImageLayout);
+
 /// The binding of the sampled-texture array.
 pub(crate) const SAMPLED_BINDING: u32 = 0;
 /// The binding of the storage-texture array.
@@ -464,11 +467,7 @@ impl Arrays {
         device: &ash::Device,
         counters: &Counters,
         index: u32,
-        (sampled, storage, plane): (
-            Option<(vk::ImageView, vk::ImageLayout)>,
-            Option<vk::ImageView>,
-            Option<(vk::ImageView, vk::ImageLayout)>,
-        ),
+        (sampled, storage, plane): (Option<Sampled>, Option<vk::ImageView>, Option<Sampled>),
         looped: Option<vk::ImageView>,
     ) -> Result<Owner, Error> {
         // Set 2 before the index, so that a failure to make it places nothing.
@@ -686,9 +685,9 @@ impl Arrays {
         &self,
         device: &ash::Device,
         index: u32,
-        sampled: Option<(vk::ImageView, vk::ImageLayout)>,
+        sampled: Option<Sampled>,
         storage: Option<vk::ImageView>,
-        second: Option<(vk::ImageView, vk::ImageLayout)>,
+        second: Option<Sampled>,
     ) {
         let (view, layout) = sampled.unwrap_or((
             vk::ImageView::null(),
@@ -733,12 +732,7 @@ impl Arrays {
     /// # Safety
     ///
     /// As [`Arrays::write_texture`]'s, the grants' lock held for the index's owner.
-    unsafe fn write_second(
-        &self,
-        device: &ash::Device,
-        index: u32,
-        (view, layout): (vk::ImageView, vk::ImageLayout),
-    ) {
+    unsafe fn write_second(&self, device: &ash::Device, index: u32, (view, layout): Sampled) {
         let second = [vk::DescriptorImageInfo::default()
             .image_view(view)
             .image_layout(layout)];
@@ -1375,7 +1369,7 @@ unsafe fn write_plane(
     device: &ash::Device,
     set: vk::DescriptorSet,
     index: u32,
-    (view, layout): (vk::ImageView, vk::ImageLayout),
+    (view, layout): Sampled,
 ) {
     let info = [vk::DescriptorImageInfo::default()
         .image_view(view)
@@ -1388,7 +1382,7 @@ unsafe fn write_plane(
 }
 
 /// A null second-plane element: no view, in the layout every device takes for a sampled image.
-const NULL_PLANE: (vk::ImageView, vk::ImageLayout) = (
+const NULL_PLANE: Sampled = (
     vk::ImageView::null(),
     vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
 );
