@@ -49,7 +49,8 @@ use crate::counters::{Counters, Gauge, Metric, OverCause, OverCopyKind, Part, Si
 use crate::device::{lock, Core, Device};
 use crate::error::{
     ChromaPairsGap, ChromaPairsRule, Error, Gap, Limit, Refusal, RenderPassKind,
-    StorageElementCase, TextureBacking, TextureBytesCause, TextureViewKind, YCbCrPlanesGap,
+    StorageElementCase, TextureBacking, TextureBytesCause, TextureViewKind, TwoPlaneGap,
+    YCbCrPlanesGap,
 };
 use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
@@ -1579,6 +1580,7 @@ impl Device {
         descriptor: &TextureDescriptor,
     ) -> Result<(vk::MemoryRequirements, bool), Error> {
         let (shape, plan, _) = self.prepare(descriptor)?;
+        plane_read(descriptor, &plan)?;
         let core = self.core();
         let (own, dedicated) = image_requirements(core, descriptor, &shape, &plan);
         // A texture with a second plane lies in the heap with it, after its own image
@@ -2121,6 +2123,7 @@ impl Device {
         // past the texture's own image in its range ([`plane_offset`]), which reaches to its end
         // (`planed_end`, from the range's first byte).
         let mut planed_end = None;
+        plane_read(&d, &plan)?;
         let plane = match plan.second_of(&d) {
             Some(_) if matches!(source, Source::Over(..)) => {
                 return Err(Error::Unsupported(Gap::TextureOverBuffer {
@@ -4122,6 +4125,26 @@ unsafe fn make(
         unsafe { made.destroy(core) };
     }
     objects
+}
+
+/// Whether a texture of `d` and `plan` that holds a second plane ([`Plan::second_of`]) and that
+/// shaders read is one whose plane the functions the runtime lowers read: they read it at a
+/// `float` 2D image's sites, into the texel's alpha lane (`LoweringInputs::two_plane_slots`).
+///
+/// Err: [`Gap::TwoPlaneUse`] of [`TwoPlaneGap::TextureType`] for a type other than 2D, and of
+/// [`TwoPlaneGap::Swizzle`] for a swizzle other than each channel from itself.
+fn plane_read(d: &TextureDescriptor, plan: &Plan) -> Result<(), Error> {
+    if plan.second_of(d).is_none() || !plan.read {
+        return Ok(());
+    }
+    let unread = |cause| Err(Error::Unsupported(Gap::TwoPlaneUse { cause }));
+    if d.texture_type != TextureType::Type2D {
+        return unread(TwoPlaneGap::TextureType);
+    }
+    if d.swizzle != TextureSwizzleChannels::DEFAULT {
+        return unread(TwoPlaneGap::Swizzle);
+    }
+    Ok(())
 }
 
 /// Makes the second plane of a texture of `d` and `shape`, of `plan` ([`Plan::second_plane`],
@@ -7019,15 +7042,6 @@ pub(crate) trait TextureObject {
             volume: false,
             ..*attachment
         }))
-    }
-
-    /// The image of this texture's second plane ([`Image`]'s `plane`) and the layout it is in
-    /// outside a copy, where it has one: what a test copies the plane's bytes out of.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    fn plane_image(&self) -> Option<(vk::Image, vk::ImageLayout)> {
-        let object = self.object();
-        let plane = object.imaged().plane.as_ref()?;
-        Some((plane.image, plane.home))
     }
 
     /// The unit its copies move; `None` where no copy is built, a two-plane YCbCr texture's

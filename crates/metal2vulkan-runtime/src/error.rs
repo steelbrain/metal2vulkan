@@ -2477,6 +2477,14 @@ pub enum TwoPlaneGap {
     /// reads, or, while one lives on the device, runs such a function that may reach a `float`
     /// colour texture through a handle: no lowering for the texture made that function.
     CompiledFunction,
+    /// An `RGB10A8_2P_XR10` texture that shaders read, of a type other than 2D: the second-plane
+    /// array holds 2D images, and the functions the runtime lowers read the alpha plane at a
+    /// `float` 2D image's sites alone.
+    TextureType,
+    /// An `RGB10A8_2P_XR10` texture that shaders read, made with a swizzle other than each channel
+    /// from itself: a function's read takes its alpha lane from the alpha plane, which the
+    /// swizzle would move.
+    Swizzle,
 }
 
 /// What of a two-plane YCbCr texture held as its planes the runtime does not build

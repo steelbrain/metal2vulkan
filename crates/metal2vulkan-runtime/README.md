@@ -1973,14 +1973,20 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   Metal's values where the texture's word names them, and for rendering: a fragment function
   writes the codes Metal stores, a pass clears to them and resolves them, and a blend whose source
   the function can correct is Vulkan's blend of the codes (docs/API.md). `RGB10A8_2P_XR10` is
-  rendered as `BGR10_XR`'s image, its two top bits zeros as Metal stores them, beside an `R8_UNORM`
-  alpha plane of its own, made for a 2D texture that shaders read or a pass renders, in memory of
+  rendered and read as `BGR10_XR`'s image, its two top bits zeros as Metal stores them, beside an
+  `R8_UNORM` alpha plane of its own, made for a 2D texture that shaders read or a pass renders, in
+  memory of
   the runtime's own or, in a heap, past the texture's image in the range the size and alignment
   answer holds (`Device::heap_texture_size_and_align`), zeroed where the texture's image is. A pass
   renders the plane as a colour attachment of its own past its last
   (`metal::format::second_plane_attachments`, as the pipeline places it), loaded, stored and
   cleared as its attachment is, the clear the alpha's byte, and a blend's alpha equation blends
-  there natively; a pass without such an attachment has none. On a device whose format query
+  there natively; a pass without such an attachment has none. Shaders read the plane through set
+  2 (below): a function the runtime lowers for the texture (`LoweringInputs::two_plane_slots`,
+  `two_plane_handles`) reads, samples and fetches its alpha from the plane, with the site's own
+  coordinate and operands, its byte over 255, and its red, green and blue as `BGR10_XR`'s; a
+  texture of the format that shaders read is 2D and unswizzled, else `Gap::TwoPlaneUse` of
+  `TwoPlaneGap::TextureType` or `TwoPlaneGap::Swizzle`. On a device whose format query
   lacks that format for the usage the texture is `Gap::TextureFormat`, and one made for shader writes has no storage element (below). Elsewhere it is `Gap::TextureFormat`: the shaders of the
   identity domains read a texture through its view alone, so another format whose texels the
   shader converts (the
