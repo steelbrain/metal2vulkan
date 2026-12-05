@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1362 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8498 |
+| ledger rows (a case whose gap is recorded) | 8501 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -7105,6 +7105,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-pairs-heap-texture-getters` | refused: the consumer's own (MTLHeap). rt keeps no heap object: its consumer places resources in the blocks it takes and implements MTLHeap's calls and getters. |
 | `texture-pairs-heap-texture-getters` | refused: the consumer's own (MTLHeap). rt keeps no heap object: its consumer places resources in the blocks it takes and implements MTLHeap's calls and getters. |
 | `texture-pairs-heap-texture-getters` | refused: the consumer's own (MTLHeap). rt keeps no heap object: its consumer places resources in the blocks it takes and implements MTLHeap's calls and getters. |
+| `texture-pairs-plain-contents` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
+| `texture-pairs-plain-contents` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
+| `texture-pairs-plain-contents` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
 | `texture-pairs-plain-contents` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
 | `texture-pairs-plain-contents` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
 | `texture-pairs-plain-contents` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
