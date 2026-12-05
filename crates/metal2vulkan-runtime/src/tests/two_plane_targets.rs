@@ -294,10 +294,10 @@ mod on_device {
     /// A texture of the format is 2D, and one that shaders read is unswizzled, at its make and in
     /// the heap's answer: a function's read takes its alpha from the plane at a 2D image's sites
     /// into the alpha lane. A 2D array is the format's gap; a swizzled one that shaders read is
-    /// `TwoPlaneGap::Swizzle`, and one that shaders do not read takes the swizzle.
+    /// `TwoPlaneGap::Swizzle`; a swizzled render target is Metal's own refusal, before the plane's.
     #[test]
     fn every_device_refuses_a_read_two_plane_texture_of_another_type_or_swizzle() {
-        use crate::{Gap, TextureSwizzle, TextureSwizzleChannels, TwoPlaneGap};
+        use crate::{Gap, Refusal, TextureSwizzle, TextureSwizzleChannels, TwoPlaneGap};
         each_device("two-plane refusals", |name, _, device| {
             let refused = |d: &TextureDescriptor, want: Gap| {
                 let gap = |r: &Result<(), crate::Error>| matches!(r, Err(crate::Error::Unsupported(g)) if *g == want);
@@ -318,9 +318,11 @@ mod on_device {
             };
             let cause = TwoPlaneGap::Swizzle;
             refused(&d, Gap::TwoPlaneUse { cause });
-            // Rendered alone, a swizzle reaches no read.
-            d.usage = TextureUsage::RENDER_TARGET;
-            (device.new_texture_for_views(&d)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let made = device.new_texture_for_views(&d).map(|_| ());
+            let metal = Refusal::TextureSwizzleWithWrites;
+            let ours = matches!(&made, Err(crate::Error::Refused(r)) if *r == metal);
+            assert!(ours, "{name}: a swizzled render target: made {made:?}");
             println!("{name}: a read two-plane texture of another type or swizzle is refused");
         });
     }
