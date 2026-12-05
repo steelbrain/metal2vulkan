@@ -348,7 +348,13 @@ fn process_resident_bytes(pid: u32) -> Result<Option<u64>, String> {
         Err(error) if process_gone(&error) => return Ok(None),
         Err(error) => return Err(format!("read {path}: {error}")),
     };
-    Ok(status_bytes(&status, "VmRSS:"))
+    Ok(status_charged_bytes(&status))
+}
+
+/// What the watchdog charges a member whose `/proc/<pid>/status` reads `status`.
+#[cfg(target_os = "linux")]
+fn status_charged_bytes(status: &str) -> Option<u64> {
+    status_bytes(status, "VmRSS:")
 }
 
 /// Whether reading a group member's `/proc/<pid>/status` failed because the member is gone: its
@@ -969,6 +975,33 @@ mod tests {
         assert!(status.success());
         let stated: u64 = fs::read_to_string(&path).unwrap().parse().unwrap();
         assert!(stated > 0 && stated < HELD, "{stated}");
+    }
+
+    /// A member's swapped-out memory is charged beside its resident memory: under memory pressure
+    /// the kernel swaps pages out of `VmRSS` (to a disk or to compressed RAM such as zram), and a
+    /// worker charged its resident memory alone would pass the ceiling unseen. A status with no
+    /// `VmRSS` (a zombie's) charges nothing.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_members_swapped_memory_is_charged() {
+        let status = |rss: &str, swap: &str| {
+            format!(
+                "Name:\tworker\nState:\tS (sleeping)\nVmHWM:\t  600000 kB\nVmRSS:\t{rss}\n\
+                 RssAnon:\t  290000 kB\nVmSwap:\t{swap}\nThreads:\t1\n"
+            )
+        };
+        assert_eq!(
+            status_charged_bytes(&status("  300000 kB", "  250000 kB")),
+            Some(550_000 * 1024)
+        );
+        assert_eq!(
+            status_charged_bytes(&status("  300000 kB", "       0 kB")),
+            Some(300_000 * 1024)
+        );
+        assert_eq!(
+            status_charged_bytes("Name:\tworker\nState:\tZ (zombie)\nThreads:\t1\n"),
+            None
+        );
     }
 
     /// On Linux the kernel's figure for a reaped worker counts only above this process's own
