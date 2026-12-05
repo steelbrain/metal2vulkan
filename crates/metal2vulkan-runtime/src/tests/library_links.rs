@@ -1,12 +1,14 @@
 //! A probe of graphics pipeline libraries (`VK_EXT_graphics_pipeline_library`, which the floor
 //! does not hold), run by hand once per card (`--run-ignored only`), asserting nothing about time:
-//! what a heavy content's line-class `VkPipeline` costs after its triangle-class one, made whole as
-//! the runtime makes each today, and linked from libraries.
+//! what a content's line-class `VkPipeline` costs after its triangle-class one, made whole as the
+//! runtime makes each today and linked from libraries, and how each draws.
 //!
 //! The contents: `grd_many_vertex` with `grd_half_many_samples`, 40 samples of each of its eight
 //! textures through one runtime sampler, into two `RGBA16Float` colours, its
-//! `inputPrimitiveTopology` unset (plain); and the same descriptor's content lowered for a 4:2:2
-//! texture at texture 3, its 40 sites decoded (4:2:2). Each content of each arm of each round is
+//! `inputPrimitiveTopology` unset (plain); the same descriptor's content lowered for a 4:2:2
+//! texture at fragment texture 3, its 40 sites decoded (4:2:2); and `dic_full_screen` with
+//! `dic_post_process`, whose vertex function reads two `[[stage_in]]` attributes from buffers 0
+//! and 5, into one `RGBA16Float` colour (attributes). Each content of each arm of each round is
 //! made on a device of its own, which enables the extension as a consumer's
 //! (`DeviceOptions::extensions`), so no driver cache of an earlier make holds its shaders; the job
 //! keeps the driver's disk cache off. The arms, in an order that turns each round:
@@ -25,18 +27,70 @@
 //! Every create goes through the device's pipeline cache, as the runtime's do. Each create's
 //! milliseconds go to standard error between markers, so under `RADV_DEBUG=shaderstats` the
 //! shaders the driver compiled in it show between them.
+//!
+//! Then each arm draws through the runtime's render encoder into a 1920 by 1080 frame, a library
+//! arm's linked pipelines put in the content's cells, where a draw finds them as it finds the ones
+//! the runtime makes: after a command buffer that binds everything and draws nothing, the wall
+//! time of a command buffer of the first triangle draw (a strip over the whole frame), then of
+//! the first line draw (a strip of the frame's corners, 1000 instances), then of a second
+//! triangle draw, each recorded, committed and waited for; then, once the GPU has drawn for
+//! 300 ms, the median GPU time of nine command buffers of four triangle draws each, and of four
+//! line draws each, a draw's share printed. The pipelines the runtime made during the draws are
+//! printed too: none, where the draws took the arm's own.
 
-use super::{lines_by_device_rule, stage_infos, subgroup_sizes, Raster, RenderCompiled, DYNAMIC};
+use super::{
+    lines_by_device_rule, lock, stage_infos, subgroup_sizes, Gauge, Raster, RenderCompiled, DYNAMIC,
+};
+use crate::kernel_map::Chroma;
 use crate::tests::command::on_device::{each_device_with, within};
-use crate::tests::devices_of_the_cfgs_kind;
-use crate::tests::draw::on_device::library;
+use crate::tests::draw::on_device::{floats, library};
+use crate::tests::{devices_of_the_cfgs_kind, no_constexpr_samplers};
 use crate::{
-    ColorAttachmentDescriptor, Device, DeviceExtension, DeviceOptions, FunctionDescriptor,
-    PixelFormat, RenderPipelineDescriptor, RenderPipelineState, StageSource,
+    Buffer, ClearColor, ColorAttachmentDescriptor, CommandBuffer, CommandQueue, Device,
+    DeviceExtension, DeviceOptions, Error, FunctionDescriptor, IndexClass, IndexGrant, LoadAction,
+    MemoryClass, PixelFormat, PrimitiveType, RenderCommandEncoder, RenderPassDescriptor,
+    RenderPipelineDescriptor, RenderPipelineState, SamplerDescriptor, SamplerMinMagFilter,
+    SamplerState, StageSource, StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
 };
 use ash::vk;
+use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues};
+use metal2vulkan::metal::{DataType, VertexFormat};
+use metal2vulkan::pipeline::{
+    VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
+};
 use metal2vulkan_devtools::engine_dir;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// The frame's width and height.
+const WIDTH: u32 = 1920;
+const HEIGHT: u32 = 1080;
+/// The side of each sampled texture.
+const SIDE: u32 = 512;
+/// The command buffers of a GPU time's median, and the draws in each.
+const RUNS: usize = 9;
+const DRAWS: usize = 4;
+/// The instances of a line draw.
+const LINE_INSTANCES: u32 = 1000;
+/// How long the GPU draws before its times are read.
+const WARM: Duration = Duration::from_millis(300);
+
+/// A content the probe makes and draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Case {
+    Plain,
+    Chroma,
+    Attributes,
+}
+
+impl Case {
+    fn label(self) -> &'static str {
+        match self {
+            Case::Plain => "plain",
+            Case::Chroma => "4:2:2",
+            Case::Attributes => "attributes",
+        }
+    }
+}
 
 /// How an arm makes the two classes' pipelines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,12 +103,16 @@ enum Arm {
 /// Creates by their step, each with its milliseconds.
 type Steps = Vec<(&'static str, f64)>;
 
-/// One arm's milliseconds: the triangle class's creates, then the line class's, each by its step.
+/// One arm's milliseconds: the triangle class's creates, then the line class's, each by its step;
+/// the wall time of the first triangle draw's command buffer, of the first line draw's and of the
+/// second triangle draw's; and the GPU time of a triangle draw and of a line draw.
 struct Row {
-    case: &'static str,
+    case: Case,
     arm: Arm,
     triangle: Steps,
     lines: Steps,
+    first: [f64; 3],
+    gpu: [f64; 2],
 }
 
 impl Row {
@@ -274,20 +332,22 @@ fn link(
     create(label, compiled, &info)
 }
 
-/// The two classes' pipelines of `state`'s content made as `arm` makes them, each create's
-/// milliseconds by its step; the probe's own pipelines destroyed after.
-fn arm_of(label: &str, arm: Arm, state: &RenderPipelineState) -> [Steps; 2] {
+/// The two classes' pipelines of `content` made as `arm` makes them, each create's milliseconds by
+/// its step. A library arm's linked pipelines go into the content's cells, where its draws find
+/// them as they find the ones the runtime makes, counted as the runtime counts its own; and the
+/// content frees them with its own, in order: the linked ones first, then the libraries, which it
+/// holds under keys no draw takes (the point class at raster states the probe never sets), so each
+/// library outlives the pipelines linked from it.
+fn arm_of(label: &str, arm: Arm, content: &RenderPipelineState) -> [Steps; 2] {
     use vk::GraphicsPipelineLibraryFlagsEXT as L;
     use vk::PrimitiveTopology as T;
-    let compiled = &state.inner.compiled;
+    let compiled = &content.inner.compiled;
+    let counters = &compiled.core.counters;
     if arm == Arm::Whole {
-        let counters = &compiled.core.counters;
         let nanos = || counters.metrics().pipeline_creation_nanos;
         eprintln!("gplprobe-begin {label} triangle whole");
         let before = nanos();
-        state
-            .finish_pipeline()
-            .expect("the triangle class's pipeline");
+        (content.finish_pipeline()).expect("the triangle class's pipeline");
         let triangle = (nanos() - before) as f64 / 1e6;
         eprintln!("gplprobe-end {label} triangle whole: {triangle:.2} ms");
         eprintln!("gplprobe-begin {label} lines whole");
@@ -309,13 +369,8 @@ fn arm_of(label: &str, arm: Arm, state: &RenderPipelineState) -> [Steps; 2] {
         ),
     };
     let part = |step: &'static str, parts, topology| {
-        let (made, ms) = library_of(
-            &format!("{label} {step}"),
-            compiled,
-            parts,
-            topology,
-            compiled.flags | kept,
-        );
+        let label = format!("{label} {step}");
+        let (made, ms) = library_of(&label, compiled, parts, topology, compiled.flags | kept);
         (made, (step, ms))
     };
     let parts = [
@@ -327,31 +382,245 @@ fn arm_of(label: &str, arm: Arm, state: &RenderPipelineState) -> [Steps; 2] {
     let (libraries, mut triangle): (Vec<vk::Pipeline>, Steps) = (parts.iter())
         .map(|&(step, parts)| part(step, parts, T::TRIANGLE_LIST))
         .unzip();
+    let flags = compiled.flags | linking;
     let (linked_triangle, ms) = link(
         &format!("{label} triangle link"),
         compiled,
         &libraries,
-        compiled.flags | linking,
+        flags,
     );
     triangle.push(("link", ms));
     let (lines_input, step) = part("vertex input", L::VERTEX_INPUT_INTERFACE, T::LINE_LIST);
     let shared = [lines_input, libraries[1], libraries[2], libraries[3]];
-    let (linked_lines, ms) = link(
-        &format!("{label} lines link"),
-        compiled,
-        &shared,
-        compiled.flags | linking,
-    );
+    let (linked_lines, ms) = link(&format!("{label} lines link"), compiled, &shared, flags);
     let lines = vec![step, ("link", ms)];
-    for pipeline in [linked_triangle, linked_lines]
-        .into_iter()
-        .chain(libraries)
-        .chain([lines_input])
-    {
-        // SAFETY: the pipeline is the probe's, of the device, and no command buffer records it.
-        unsafe { compiled.core.device.destroy_pipeline(pipeline, None) };
+    let cells = &compiled.cells;
+    assert!(
+        cells.primary.made.set(linked_triangle).is_ok(),
+        "{label}: the triangle class's pipeline was made before the link"
+    );
+    let mut later = lock(&cells.later);
+    later.push((T::LINE_LIST, Raster::default(), linked_lines));
+    for (at, library) in libraries.into_iter().chain([lines_input]).enumerate() {
+        let raster = Raster {
+            clamp: at & 1 != 0,
+            lines: at & 2 != 0,
+            positions: at & 4 != 0,
+        };
+        later.push((T::POINT_LIST, raster, library));
+    }
+    // The triangle class's, then each in `later`.
+    for _ in 0..1 + later.len() {
+        counters.rise(Gauge::Pipelines);
     }
     [triangle, lines]
+}
+
+/// The frame the probe draws into and what its draws bind, made once per device.
+struct Scene {
+    queue: CommandQueue,
+    /// The two `RGBA16Float` colours, 1920 by 1080.
+    colors: [Texture; 2],
+    /// Eight `RGBA8Unorm` textures, `SIDE` a side, at indices 1 to 8.
+    textures: Vec<Texture>,
+    /// A `GBGR422` texture, `SIDE` a side, at index 9, over the buffer beside it.
+    chroma: Texture,
+    _chroma_bytes: Buffer,
+    /// A linear sampler state at index 1.
+    sampler: SamplerState,
+    /// The frame's corners, a float4 position each and a float2 coordinate each.
+    vertices: [Buffer; 2],
+    _grants: Vec<IndexGrant>,
+}
+
+/// A Shared buffer holding `bytes`, in a block of its own.
+fn shared(name: &str, device: &Device, bytes: &[u8]) -> Buffer {
+    let len = bytes.len() as u64;
+    let block =
+        (device.take_block(MemoryClass::Shared, len)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let buffer =
+        (device.new_buffer(block.id, 0, len, None)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let contents = buffer.contents().expect("a Shared buffer");
+    // SAFETY: the buffer holds `len` bytes, and no work is pending on it.
+    unsafe { (bytes.as_ptr()).copy_to_nonoverlapping(contents.as_ptr(), bytes.len()) };
+    buffer
+}
+
+impl Scene {
+    fn new(name: &str, device: &Device) -> Scene {
+        let grants = [(IndexClass::Texture, 9), (IndexClass::Sampler, 1)]
+            .map(|(class, count)| {
+                (device.grant_indices(class, 1, count)).unwrap_or_else(|e| panic!("{name}: {e}"))
+            })
+            .into();
+        let mut d = SamplerDescriptor::new();
+        d.min_filter = SamplerMinMagFilter::Linear;
+        d.mag_filter = SamplerMinMagFilter::Linear;
+        let sampler = (device.new_sampler_state(&d, 1)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let textures = (1..=8)
+            .map(|index| {
+                let mut d = TextureDescriptor::new(
+                    TextureType::Type2D,
+                    PixelFormat::RGBA8Unorm,
+                    SIDE,
+                    SIDE,
+                );
+                d.usage = TextureUsage::SHADER_READ;
+                d.storage_mode = StorageMode::Private;
+                (device.new_texture(&d, Some(index))).unwrap_or_else(|e| panic!("{name}: {e}"))
+            })
+            .collect();
+        let pitch = 2 * u64::from(SIDE);
+        let chroma_bytes = shared(
+            name,
+            device,
+            &vec![0x80; (pitch * u64::from(SIDE)) as usize],
+        );
+        let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::GBGR422, SIDE, SIDE);
+        d.usage = TextureUsage::SHADER_READ;
+        let chroma = (chroma_bytes.new_texture(&d, Some(9), 0, pitch))
+            .unwrap_or_else(|e| panic!("{name}: GBGR422: {e}"));
+        let colors = [0, 1].map(|_| {
+            let mut d = TextureDescriptor::new(
+                TextureType::Type2D,
+                PixelFormat::RGBA16Float,
+                WIDTH,
+                HEIGHT,
+            );
+            d.usage = TextureUsage::RENDER_TARGET;
+            d.storage_mode = StorageMode::Private;
+            (device.new_texture_for_views(&d)).unwrap_or_else(|e| panic!("{name}: {e}"))
+        });
+        let corners = [
+            -1.0, -1.0, 0.0, 1.0, 1.0, -1.0, 0.0, 1.0, -1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 0.0, 1.0,
+        ];
+        let coordinates = [0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0];
+        let vertices = [
+            shared(name, device, &floats(&corners)),
+            shared(name, device, &floats(&coordinates)),
+        ];
+        Scene {
+            queue: device.new_command_queue(4).expect("a queue"),
+            colors,
+            textures,
+            chroma,
+            _chroma_bytes: chroma_bytes,
+            sampler,
+            vertices,
+            _grants: grants,
+        }
+    }
+
+    /// A pass over the frame's colours `case`'s state renders into, each cleared.
+    fn pass(&self, case: Case) -> RenderPassDescriptor {
+        let mut d = RenderPassDescriptor::default();
+        let count = match case {
+            Case::Attributes => 1,
+            _ => 2,
+        };
+        for (at, color) in (d.color_attachments.iter_mut())
+            .zip(&self.colors)
+            .take(count)
+        {
+            at.texture = Some(color.clone());
+            at.load_action = LoadAction::Clear;
+            at.clear_color = ClearColor::new(0.0, 0.0, 0.0, 0.0);
+        }
+        d
+    }
+
+    /// `base` and what `case` draws with bound, then `draws` draws of `primitive` over the
+    /// frame's four corners, `instances` each.
+    fn record(
+        &self,
+        encoder: &mut RenderCommandEncoder,
+        (case, base): (Case, &RenderPipelineState),
+        (primitive, instances, draws): (PrimitiveType, u32, usize),
+    ) -> Result<(), Error> {
+        encoder.set_render_pipeline_state(base)?;
+        match case {
+            Case::Attributes => {
+                encoder.set_vertex_buffer(Some(&self.vertices[0]), 0, 0)?;
+                encoder.set_vertex_buffer(Some(&self.vertices[1]), 0, 5)?;
+                encoder.set_fragment_texture(Some(&self.textures[0]), 0)?;
+            }
+            _ => {
+                for (slot, texture) in (0..).zip(&self.textures) {
+                    let texture = match (case, slot) {
+                        (Case::Chroma, 3) => &self.chroma,
+                        _ => texture,
+                    };
+                    encoder.set_fragment_texture(Some(texture), slot)?;
+                }
+                let scale = [1.0 / WIDTH as f32, 1.0 / HEIGHT as f32, 1.0, 0.0];
+                encoder.set_fragment_bytes(&floats(&scale), 0)?;
+            }
+        }
+        encoder.set_fragment_sampler_state(Some(&self.sampler), 0)?;
+        for _ in 0..draws {
+            encoder.draw_primitives(primitive, 0, 4, instances, 0)?;
+        }
+        Ok(())
+    }
+
+    /// A command buffer of [`record`](Self::record)'s pass, committed and complete with no
+    /// error.
+    fn run(
+        &self,
+        name: &str,
+        drawn: (Case, &RenderPipelineState),
+        draws: (PrimitiveType, u32, usize),
+    ) -> CommandBuffer {
+        let command_buffer = self.queue.command_buffer().expect("a command buffer");
+        let mut encoder = (command_buffer.render_command_encoder(&self.pass(drawn.0)))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        (self.record(&mut encoder, drawn, draws)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        encoder.end_encoding();
+        command_buffer.commit().expect("a commit");
+        (command_buffer.wait_until_completed()).expect("a wait outside a scheduled handler");
+        assert_eq!(command_buffer.error(), None, "{name}");
+        command_buffer
+    }
+}
+
+/// A strip over the whole frame, once; a strip of its corners, `LINE_INSTANCES` times.
+const TRIANGLES: (PrimitiveType, u32) = (PrimitiveType::TriangleStrip, 1);
+const LINES: (PrimitiveType, u32) = (PrimitiveType::LineStrip, LINE_INSTANCES);
+
+/// The draws of `drawn` (its case, and the state its encoder takes): the first draws' wall
+/// milliseconds and a draw's GPU milliseconds, as the module's documentation says; and the
+/// pipelines the runtime made during them.
+fn draws_of(
+    label: &str,
+    device: &Device,
+    scene: &Scene,
+    drawn: (Case, &RenderPipelineState),
+) -> ([f64; 3], [f64; 2], u64) {
+    let made = || device.counters().metrics().pipelines_created;
+    let before = made();
+    scene.run(label, drawn, (TRIANGLES.0, TRIANGLES.1, 0));
+    let wall = |(primitive, instances): (PrimitiveType, u32)| {
+        let began = Instant::now();
+        scene.run(label, drawn, (primitive, instances, 1));
+        began.elapsed().as_secs_f64() * 1e3
+    };
+    let first = [wall(TRIANGLES), wall(LINES), wall(TRIANGLES)];
+    let warming = Instant::now();
+    while warming.elapsed() < WARM {
+        scene.run(label, drawn, (TRIANGLES.0, TRIANGLES.1, DRAWS));
+    }
+    let gpu = |(primitive, instances): (PrimitiveType, u32)| {
+        let mut times: Vec<u64> = (0..RUNS)
+            .map(|_| {
+                let done = scene.run(label, drawn, (primitive, instances, DRAWS));
+                (done.gpu_end_time()).saturating_sub(done.gpu_start_time())
+            })
+            .collect();
+        times.sort_unstable();
+        times[RUNS / 2] as f64 / DRAWS as f64 / 1e6
+    };
+    let gpu = [gpu(TRIANGLES), gpu(LINES)];
+    (first, gpu, made() - before)
 }
 
 /// The median of `values`.
@@ -366,7 +635,10 @@ fn median(mut values: Vec<f64>) -> f64 {
 #[test]
 #[ignore]
 fn library_links_print_per_card() {
-    let Some(many) = library(&engine_dir().join("grd_half_many_samples.ll")) else {
+    let (Some(many), Some(post)) = (
+        library(&engine_dir().join("grd_half_many_samples.ll")),
+        library(&engine_dir().join("dic_post_process.ll")),
+    ) else {
         return;
     };
     let function = |name| {
@@ -374,12 +646,40 @@ fn library_links_print_per_card() {
             many.function(name).expect("the function"),
         ))
     };
-    let mut descriptor = RenderPipelineDescriptor::new(function("grd_many_vertex"));
-    descriptor.fragment = Some(function("grd_half_many_samples"));
-    for color in &mut descriptor.color_attachments[..2] {
+    let mut grd = RenderPipelineDescriptor::new(function("grd_many_vertex"));
+    grd.fragment = Some(function("grd_half_many_samples"));
+    for color in &mut grd.color_attachments[..2] {
         *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float));
     }
+    // `dic_post_process`' state as `tests::render` makes it: its bool constants 0 false, 1 true,
+    // 3 false and 4 true, attribute 0 a float4 from buffer 0 at stride 16 and attribute 1 a
+    // float2 from buffer 5 at stride 8.
+    let bool_of = |on: bool| FunctionConstantValue::new(DataType::Bool, [u8::from(on)]);
+    let constants = FunctionConstantValues::defaults()
+        .with_index(0, bool_of(false))
+        .with_index(1, bool_of(true))
+        .with_index(3, bool_of(false))
+        .with_index(4, bool_of(true));
+    let function = |name| {
+        let mut f = FunctionDescriptor::new(post.function(name).expect("the function"));
+        f.constants = constants.clone();
+        f.specialized = true;
+        StageSource::Function(f)
+    };
+    let mut dic = RenderPipelineDescriptor::new(function("dic_full_screen"));
+    dic.fragment = Some(function("dic_post_process"));
+    dic.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float));
+    let mut vertex = VertexDescriptor::new();
+    for (attribute, format, buffer, stride) in [
+        (0, VertexFormat::Float4, 0, 16),
+        (1, VertexFormat::Float2, 5, 8),
+    ] {
+        (vertex.attributes).insert(attribute, VertexAttributeDescriptor::new(format, 0, buffer));
+        (vertex.layouts).insert(buffer, VertexBufferLayoutDescriptor::new(Some(stride)));
+    }
+    dic.vertex_descriptor = Some(vertex);
     let arms = [Arm::Whole, Arm::Fast, Arm::Optimized];
+    let cases = [Case::Plain, Case::Chroma, Case::Attributes];
     each_device_with("library_links", options, |name, instance, device| {
         if !enabled(name, &device) {
             eprintln!("gplprobe: {name}: no graphics pipeline libraries; nothing timed");
@@ -394,67 +694,95 @@ fn library_links_print_per_card() {
         for round in 1..=3 {
             for at in 0..arms.len() {
                 let arm = arms[(at + round - 1) % arms.len()];
-                for case in ["plain", "4:2:2"] {
+                for case in cases {
                     let device = Device::new(physical, options())
                         .unwrap_or_else(|error| panic!("{name}: {error}"));
                     // The device's own first work done, so no internal make runs beside the
                     // creates.
                     device.core().pool.await_internals();
                     within("the seed", || device.core().caches.is_seeded());
-                    let plain = (device.new_render_pipeline_state(&descriptor, |samplers| {
-                        Ok((0..samplers.len() as u32).collect())
-                    }))
+                    let scene = Scene::new(name, &device);
+                    let descriptor = match case {
+                        Case::Attributes => &dic,
+                        _ => &grd,
+                    };
+                    let base = (device
+                        .new_render_pipeline_state(descriptor, no_constexpr_samplers))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-                    let state = match case {
-                        "plain" => plain,
-                        _ => {
-                            let chroma = crate::kernel_map::Chroma {
+                    // The content a draw with a 4:2:2 texture at fragment texture 3 takes, which
+                    // the device's map of contents holds.
+                    let content = match case {
+                        Case::Chroma => {
+                            let chroma = Chroma {
                                 slots: [0, 1 << 3],
                                 handles: false,
                             };
-                            (plain.for_draws(&device, (0, [0; 2], chroma)))
-                                .unwrap_or_else(|error| panic!("{name}: {case}: {error}"))
+                            (base.for_draws(&device, (0, [0; 2], chroma)))
+                                .unwrap_or_else(|error| panic!("{name}: {case:?}: {error}"))
                         }
+                        _ => base.clone(),
                     };
-                    let label = format!("{name}: {case}: {arm:?} round {round}:");
-                    let [triangle, lines] = arm_of(&label, arm, &state);
+                    let label = format!("{name}: {}: {arm:?} round {round}:", case.label());
+                    let [triangle, lines] = arm_of(&label, arm, &content);
+                    let (first, gpu, made) = draws_of(&label, &device, &scene, (case, &base));
                     eprintln!(
-                        "gplprobe-row {label} triangle {triangle:?} = {:.2} ms; lines {lines:?} = {:.2} ms",
+                        "gplprobe-row {label} triangle {triangle:?} = {:.2} ms; lines {lines:?} = \
+                         {:.2} ms; first draws: triangle {:.2} ms, lines {:.2} ms, second \
+                         triangle {:.2} ms; GPU a draw: triangle {:.3} ms, lines {:.3} ms; \
+                         pipelines the runtime made during the draws {made}",
                         Row::total(&triangle),
                         Row::total(&lines),
+                        first[0],
+                        first[1],
+                        first[2],
+                        gpu[0],
+                        gpu[1],
                     );
                     rows.push(Row {
                         case,
                         arm,
                         triangle,
                         lines,
+                        first,
+                        gpu,
                     });
-                    drop(state);
+                    drop((content, base, scene));
                     drop(device);
                 }
             }
         }
-        for case in ["plain", "4:2:2"] {
-            let of = |arm: Arm, class: fn(&Row) -> &Steps| {
+        for case in cases {
+            let of = |arm: Arm, value: &dyn Fn(&Row) -> f64| {
                 median(
                     (rows.iter())
                         .filter(|row| row.case == case && row.arm == arm)
-                        .map(|row| Row::total(class(row)))
+                        .map(value)
                         .collect(),
                 )
             };
+            let case = case.label();
             for arm in arms {
                 eprintln!(
-                    "gplprobe-median {name}: {case}: {arm:?}: triangle {:.2} ms, lines {:.2} ms",
-                    of(arm, |row| &row.triangle),
-                    of(arm, |row| &row.lines),
+                    "gplprobe-median {name}: {case}: {arm:?}: creates: triangle {:.2} ms, lines \
+                     {:.2} ms; first draws: triangle {:.2} ms, lines {:.2} ms, second triangle \
+                     {:.2} ms; GPU a draw: triangle {:.3} ms, lines {:.3} ms",
+                    of(arm, &|row| Row::total(&row.triangle)),
+                    of(arm, &|row| Row::total(&row.lines)),
+                    of(arm, &|row| row.first[0]),
+                    of(arm, &|row| row.first[1]),
+                    of(arm, &|row| row.first[2]),
+                    of(arm, &|row| row.gpu[0]),
+                    of(arm, &|row| row.gpu[1]),
                 );
             }
-            let whole = of(Arm::Whole, |row| &row.lines);
+            let whole = |value: &dyn Fn(&Row) -> f64| of(Arm::Whole, value);
             for arm in [Arm::Fast, Arm::Optimized] {
                 eprintln!(
-                    "gplprobe-ratio {name}: {case}: lines whole / lines {arm:?} = {:.1}",
-                    whole / of(arm, |row| &row.lines),
+                    "gplprobe-ratio {name}: {case}: {arm:?}: lines create whole / {arm:?} {:.1}; \
+                     GPU {arm:?} / whole: triangle {:.3}, lines {:.3}",
+                    whole(&|row| Row::total(&row.lines)) / of(arm, &|row| Row::total(&row.lines)),
+                    of(arm, &|row| row.gpu[0]) / whole(&|row| row.gpu[0]),
+                    of(arm, &|row| row.gpu[1]) / whole(&|row| row.gpu[1]),
                 );
             }
         }
