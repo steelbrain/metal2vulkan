@@ -282,9 +282,18 @@ fn a_hoisted_load_reads_nothing_outside_a_short_or_unbound_binding() {
         ),
         ("flag off, extra unbound", 0, Extra::Nil, SENTINEL),
     ];
-    for (case, flag, extra, word) in cases {
-        let got = dispatch(&bc, flag, extra)
-            .unwrap_or_else(|trap| panic!("{case}: the hoisted load read outside: {trap}"));
-        assert_eq!(got, vec![word; THREADS as usize], "{case}: out");
-    }
+    // Every case runs, and each that fails is named.
+    let failed: Vec<String> = cases
+        .into_iter()
+        .filter_map(
+            |(case, flag, extra, word)| match dispatch(&bc, flag, extra) {
+                Err(trap) => Some(format!("{case}: the hoisted load read outside: {trap}")),
+                Ok(got) if got != vec![word; THREADS as usize] => {
+                    Some(format!("{case}: out {got:x?}"))
+                }
+                Ok(_) => None,
+            },
+        )
+        .collect();
+    assert!(failed.is_empty(), "{failed:#?}");
 }
