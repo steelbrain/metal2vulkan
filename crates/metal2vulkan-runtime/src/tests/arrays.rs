@@ -324,8 +324,8 @@ mod on_device {
             let counters = device.counters();
             let buffers = profile.binds_kernel_buffers();
             let mut grown = [[(0i64, 0i64); 3]; 2];
-            for (at, planes) in [false, true].into_iter().enumerate() {
-                for run in 0..3 {
+            for (runs, planes) in grown.iter_mut().zip([false, true]) {
+                for run in runs.iter_mut() {
                     let before = memory_in_use(&instance, physical.raw());
                     // SAFETY: the device is live and made at the floor, and with `planes` its
                     // limits hold the array (`second_planes`).
@@ -338,7 +338,7 @@ mod on_device {
                         (Some(a), Some(b)) => b as i64 - a as i64,
                         _ => -1,
                     };
-                    grown[at][run] = (delta(before.0, after.0), delta(before.1, after.1));
+                    *run = (delta(before.0, after.0), delta(before.1, after.1));
                 }
             }
             let median = |runs: [(i64, i64); 3], pick: fn((i64, i64)) -> i64| {
