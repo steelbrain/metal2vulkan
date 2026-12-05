@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1392 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 9245 |
+| ledger rows (a case whose gap is recorded) | 9252 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -3877,6 +3877,13 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-fetch-planes-rgb-clear-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`), as the case's llvmpipe row records, with the device's narrowing to `half` folded (`PrecisionNote:… |
 | `xr-fetch-planes-rgb-draw-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`), as the case's llvmpipe row records, with the device's narrowing to `half` folded (`PrecisionNote:… |
 | `xr-fetch-planes-rgb-draw-half` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`), as the case's llvmpipe row records, with the device's narrowing to `half` folded (`PrecisionNote:… |
+| `xr-fetch-bgr10xr-clear-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
+| `xr-fetch-bgr10xr-draw-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
+| `xr-fetch-bgra10xr-clear-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
+| `xr-fetch-bgra10xr-draw-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
+| `xr-fetch-planes-rgb-clear-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
+| `xr-fetch-planes-rgb-draw-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
+| `xr-fetch-planes-rgb-draw-half` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
 | `xr-fetch-bgr10xr-clear-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
 | `xr-fetch-bgr10xr-draw-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
 | `xr-fetch-bgra10xr-clear-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
