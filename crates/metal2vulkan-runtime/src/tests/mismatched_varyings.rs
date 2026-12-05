@@ -1,9 +1,9 @@
 //! A varying read at another component count than its vertex function writes it, behind a vertex
 //! function whose module states `agx.allow_mismatched_component_counts` as 1 (the flag modules
 //! Apple's Metal shader converter writes carry), under a device cfg on every device of the cfg's
-//! kind. Metal makes such a pipeline (measured on the M3 Max under macOS 27.0.1, job
-//! m3-max-87586): a narrower input reads the output's first lanes, and a wider one reads values
-//! past the output's lanes that are no constant, which Metal leaves undefined.
+//! kind. Metal makes such a pipeline (measured on the M3 Max under macOS 27.0.1): a narrower input
+//! reads the output's first lanes, and a wider one reads values past the output's lanes that are no
+//! constant, which Metal leaves undefined.
 //!
 //! The vertex function covers the target with one triangle from its vertex ID and writes
 //! `user(locn0)` at some component count of a class, each lane a constant; the fragment function

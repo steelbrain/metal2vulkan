@@ -649,7 +649,7 @@ pub struct LoweringInputs {
     /// each such output at that count, its own lanes first and 0 in every lane past them, and
     /// lists it so among its `StageIo::outputs`, so the two match. Metal makes that pipeline, and
     /// its input reads values past the output's lanes that are no constant (measured on an Apple
-    /// M3 Max, job m3-max-87586): Metal defines none, so the 0 there emulates nothing
+    /// M3 Max under macOS 27.0.1): Metal defines none, so the 0 there emulates nothing
     /// (docs/API.md, Accepted differences). `Device::compile_render_pipeline` and
     /// `Device::render_variant_key` set it for a `Function` vertex stage behind a `Function`
     /// fragment stage, from the two specialized entries' types; behind a vertex function compiled

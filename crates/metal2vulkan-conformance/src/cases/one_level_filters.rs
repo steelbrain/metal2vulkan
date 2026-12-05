@@ -5,11 +5,11 @@
 //! magnifying one at a level of 0 or below, the minifying one above it. On a texture of one level
 //! the clamp into the texture's levels takes every level to 0, so whether Metal reads the level
 //! before or after that clamp is the whole question: after it, every sample would magnify. A Metal
-//! probe of a one-level `rgba8Unorm` texture through samplers without a mip filter (job
-//! m3-max-87718, the Apple M3 Max on macOS 27.0.1) read the choice before the clamp, and
-//! `metal2vulkan`'s `lower::sampler::level` states the rule so. This case puts the question to
-//! Metal under every mip filter and through clamps that move the level across 0 from either side,
-//! and compares the runtime's answer, the device's own sampler, with Metal's.
+//! probe of a one-level `rgba8Unorm` texture through samplers without a mip filter (the Apple M3
+//! Max on macOS 27.0.1) read the choice before the clamp, and `metal2vulkan`'s
+//! `lower::sampler::level` states the rule so. This case puts the question to Metal under every mip
+//! filter and through clamps that move the level across 0 from either side, and compares the
+//! runtime's answer, the device's own sampler, with Metal's.
 //!
 //! **The texture** is 16 by 4 `R32Float` of one level, texel `(x, y)` holding `1 + x + 16 y`, so a
 //! sample names the texel it read and how it read it. **The lanes** sample a quarter of a texel
@@ -31,7 +31,7 @@
 //! writes the first channel. **`sampler-one-level-filters-bias`**: `mip_level_sampling`'s
 //! `mip_bias_kernel` samples at `bias(p.z)`, a kernel's level `p.z`, and writes the `float4`.
 //!
-//! **What Metal answered** (the Apple M3 Max on macOS 27.0.1, job m3-max-87749), alike in both
+//! **What Metal answered** (the Apple M3 Max on macOS 27.0.1), alike in both
 //! cases and under all three mip filters, every lane of a cell one filter (`mag` the magnifying
 //! filter, `min` the minifying one):
 //!
@@ -380,7 +380,7 @@ mod tests {
     /// where `L + q` of the level clamped into the sampler's clamp is above 0, `L` its floor and
     /// `q` its fraction truncated onto sixty-fourths (`lower::sampler::level`). `last`, where
     /// given, also clamps the level into the texture's levels `[0, last]` first, the reading that
-    /// module stated before job m3-max-87718: on this texture of one level it magnifies everywhere.
+    /// module stated before that probe: on this texture of one level it magnifies everywhere.
     fn minifies(level: f32, (lo, hi): (f32, f32), last: Option<f32>) -> bool {
         let mut h = level.max(lo).min(hi);
         if let Some(last) = last {

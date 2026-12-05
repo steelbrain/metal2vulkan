@@ -15,11 +15,11 @@
 //!
 //! That probe covered 64 texels and is not re-runnable. These cases take Metal's answer over 256
 //! texels of a fixed pattern and commit it, so a new macOS is one `conformance record` from saying
-//! whether Apple changed it. A second probe (jobs m3-max-87650 and m3-max-87653, an Apple M3 Max
-//! under macOS 27.0.1) took the model's rule over 64 texels of hashed bytes: a texel's green is its
-//! own luma, and its red and blue are `(3c + n + 2) >> 2` of its pair's chroma `c` and the chroma
-//! `n` of the pair on its side (left for an even texel, right for an odd one, the pair itself at the
-//! texture's edges); a linear sample filters those texels.
+//! whether Apple changed it. A second probe (an Apple M3 Max under macOS 27.0.1) took the model's
+//! rule over 64 texels of hashed bytes: a texel's green is its own luma, and its red and blue are
+//! `(3c + n + 2) >> 2` of its pair's chroma `c` and the chroma `n` of the pair on its side (left
+//! for an even texel, right for an odd one, the pair itself at the texture's edges); a linear
+//! sample filters those texels.
 //!
 //! # The families
 //!

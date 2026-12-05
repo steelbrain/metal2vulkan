@@ -8,7 +8,7 @@
 //!   Private buffer (the consumer's camera frames: 'yuvs', 1280 bytes a row): each is made, in the
 //!   form `Buffer::texture_copy_cause` answers for it, which for the 640 by 480 one is in place;
 //! - a read of each texel, and a nearest sample at its centre, answer Metal's decode exactly
-//!   (jobs m3-max-87650 and m3-max-87653, an Apple M3 Max under macOS 27.0.1): green the texel's own
+//!   (an Apple M3 Max under macOS 27.0.1): green the texel's own
 //!   luma, red and blue `(3c + n + 2) >> 2` of its pair's chroma `c` and the chroma `n` of the pair
 //!   on its side (left for an even texel, right for an odd one, the pair itself at the edges), each
 //!   code `c / 255` correctly rounded, alpha 1;
