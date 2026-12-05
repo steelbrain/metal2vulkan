@@ -500,7 +500,7 @@ mod on_device {
                         Ok(_) => panic!("{name}: {format:?}, {what}: made"),
                     }
                 }
-                let texture = (device.new_texture(&plain(), None))
+                let texture = (device.new_texture(&plain(), Some(2)))
                     .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
                 let view = texture.new_texture_view(format, TextureType::Type2D, 0..1, 0..1, None);
                 match view {
