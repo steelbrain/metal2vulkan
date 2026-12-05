@@ -7023,7 +7023,7 @@ pub(crate) trait TextureObject {
 
     /// The image of this texture's second plane ([`Image`]'s `plane`) and the layout it is in
     /// outside a copy, where it has one: what a test copies the plane's bytes out of.
-    #[cfg(test)]
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     fn plane_image(&self) -> Option<(vk::Image, vk::ImageLayout)> {
         let object = self.object();
         let plane = object.imaged().plane.as_ref()?;
