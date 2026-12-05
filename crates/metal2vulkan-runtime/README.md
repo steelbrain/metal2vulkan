@@ -3510,8 +3510,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   function's constant-offset accesses to it meets the device's own out-of-bounds behaviour, and
   where nothing maps there that is a fault, which loses the device on NVIDIA's driver and on RADV
   (above). An access through a pointer loaded from memory or made from an integer is not checked
-  against a binding either: no binding bounds it, and only the null floor (above) holds it. The check's measured cost, in GPU time and in cold pipeline
-  makes, is in docs/API.md, section 5 (`PushField::SlotBounds`). A kernel on a device that binds
+  against a binding either: no binding bounds it, and only the null floor (above) holds it. The
+  check's measured cost, in GPU time and in cold pipeline makes, is in docs/API.md, section 5
+  (`PushField::SlotBounds`). A kernel on a device that binds
   its buffers (Bound kernel buffers) carries no such check on its views, which its pipeline's
   robust buffer access 2 contains; the check stays, by structure and not by device, on four kinds
   of its slots, which keep their addresses: one a wide pointer may reach, one a typed atomic
