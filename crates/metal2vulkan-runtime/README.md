@@ -1793,11 +1793,13 @@ format in two planes, a null descriptor elsewhere. The device makes its layout a
 The first texture with a second plane makes its pool and its one set, every element null, which
 stay until the device drops (`Gauges::second_plane_sets`, 0 until then), so a device on which no
 such texture lives holds no descriptor of it, and only a pipeline whose functions read a second
-plane takes set 2 in its layout. The array's elements take, measured as the growth of a set that
-holds them (the medians of three makes, `VK_EXT_memory_budget` heap usage for the device and the
-process's resident bytes for the host): on an RX 7900 XTX and a Radeon 780M (RADV), 2,097,152
-device bytes (32 a descriptor) and about 7.1 MB of host memory; on an RTX 3090, no device bytes
-the budget counts and 2,883,584 host bytes; on an Iris Xe (RPL-P), 13,336,576 host bytes. A device
+plane takes set 2 in its layout. Set 2's pool and set take, measured as their growth (the medians
+of three makes, `VK_EXT_memory_budget` heap usage for the device and the process's resident bytes
+for the host): on an RX 7900 XTX and a Radeon 780M (RADV, Mesa 26.2.6), 2,097,152 device bytes (32
+a descriptor) and no host growth; on an RX 550 (RADV, Mesa 26.2.6), 4,194,304 device bytes (64 a
+descriptor) and no host growth; on an RTX 3090 (NVIDIA 620.70.06), neither device bytes the budget
+counts nor host growth; on an Iris Xe (RPL-P, ANV, Mesa 26.2.6), no device bytes and 8,323,072
+host bytes; on llvmpipe (Mesa 26.2.6, LLVM 23.1.4), no device bytes and 4,194,304 host bytes. A device
 below those limits, or one that does not support set 2's layout, has no set 2 and makes no
 texture of a format held in two planes. A pipeline that reads set 2 is made with the device's
 second pipeline layout, sets 0, 1 and 2 under the one layout's push range, and a command buffer
