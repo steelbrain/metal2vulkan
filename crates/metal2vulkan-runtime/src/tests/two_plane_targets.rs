@@ -24,6 +24,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::buffer::BufferObject;
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{library, read, run, state, Buffers, SIDE};
     use crate::texture::TextureObject;

@@ -5692,10 +5692,10 @@ impl Texture {
         // A view of a format with a second plane, or of a texture holding one, that shaders read
         // or a pass renders would take a view of the plane's of its own levels and slices, which
         // the runtime does not make.
-        let reached = plan.read || plan.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
+        let reaches = plan.read || plan.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
         let planed =
             formats::second_plane(pixel_format).is_some() || inner.imaged().plane.is_some();
-        if planed && reached {
+        if planed && reaches {
             return gap(TextureViewKind::SecondPlane);
         }
         let image = inner.imaged();
