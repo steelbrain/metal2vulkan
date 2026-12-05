@@ -8,7 +8,8 @@
 //! planes' samples at a `sample()` (`PrecisionNote::PlaneSampleConversion`). This family is
 //! Metal's answer to both, recorded on the oracle, which the note's bound is taken from.
 //!
-//! Each surface is 12 by 6 texels of noise codes, each plane's rows 64 bytes apart. The
+//! Each surface is 12 by 6 texels of noise codes, or for [`GRADIENT`] of a smooth gradient, each
+//! plane's rows 64 bytes apart. The
 //! runtime takes a buffer standing for the surface and the range and matrix a consumer states
 //! beside it (`PlaneTexture::conversion`: full range, BT.601, which a `420f` or `444f` surface
 //! with no matrix attachment carries); the Metal side lays a real IOSurface out as the buffer is
@@ -20,6 +21,9 @@
 //!   a texel before the texture to a texel past it (the texel centres among them), under one
 //!   sampler state each: nearest and linear, clamped to the edge, and linear under clamp to zero,
 //!   each opaque border colour and repeat.
+//! - [`GRADIENT`] samples as the linear edge case does, over surfaces whose codes ramp a few codes
+//!   a texel along each axis, as a picture's do: the typical difference beside the noise codes'
+//!   worst.
 //!
 //! # Why it cannot fault a GPU
 //!
@@ -41,6 +45,9 @@ use metal2vulkan::metal::{
 
 /// The reads case's name.
 pub const READS: &str = "ycbcr-plane-reads";
+
+/// The gradient case's name.
+pub const GRADIENT: &str = "ycbcr-plane-samples-gradient";
 
 /// The fixture whose kernels read and sample, and their entries.
 const FIXTURE: &str = "fpv_swizzled_reads";
@@ -81,17 +88,27 @@ const GROUP: u32 = 64;
 /// The byte the read-back buffers hold before the dispatches.
 const BLANK: u8 = 0xab;
 
-/// One case: the reads, or the samples through one sampler state.
+/// What a surface's codes are.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Content {
+    /// Noise, from the surface's seed.
+    Noise,
+    /// A smooth gradient ([`gradient_codes`]).
+    Gradient,
+}
+
+/// One case: the reads, or the samples through one sampler state, over surfaces of one content.
 pub struct YCbCrPlaneSamples {
     name: &'static str,
     sampler: Option<SamplerSpec>,
+    content: Content,
 }
 
 /// Every case of the family.
 pub fn all() -> Vec<Box<dyn Case>> {
     let linear = SamplerSpec::filtered(SamplerMinMagFilter::Linear);
     let border = linear.addressed(SamplerAddressMode::ClampToBorderColor);
-    [
+    let noise = [
         (READS, None),
         (
             "ycbcr-plane-samples-nearest",
@@ -121,9 +138,35 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Some(linear.addressed(SamplerAddressMode::Repeat)),
         ),
     ]
-    .into_iter()
-    .map(|(name, sampler)| Box::new(YCbCrPlaneSamples { name, sampler }) as Box<dyn Case>)
-    .collect()
+    .map(|(name, sampler)| (name, sampler, Content::Noise));
+    let gradient = (
+        GRADIENT,
+        Some(linear.addressed(SamplerAddressMode::ClampToEdge)),
+        Content::Gradient,
+    );
+    noise
+        .into_iter()
+        .chain([gradient])
+        .map(|(name, sampler, content)| {
+            Box::new(YCbCrPlaneSamples {
+                name,
+                sampler,
+                content,
+            }) as Box<dyn Case>
+        })
+        .collect()
+}
+
+/// The codes of a smooth gradient at luma texel `(x, y)` (a chroma texel's luma position on a
+/// subsampled plane): luma `32 + 14 x + 9 y`, Cb `96 + 5 x + 3 y`, Cr `160 - 4 x + 5 y`, each
+/// within a byte over the texture.
+fn gradient_codes(x: u64, y: u64) -> [u8; 3] {
+    let code = |v: u64| u8::try_from(v).unwrap_or(u8::MAX);
+    [
+        code(32 + 14 * x + 9 * y),
+        code(96 + 5 * x + 3 * y),
+        code(160 + 5 * y - 4 * x),
+    ]
 }
 
 /// A 64-bit LCG, the generator of the surfaces' codes.
@@ -153,20 +196,35 @@ fn length(format: PixelFormat) -> usize {
     (CHROMA_AT + ROW * chroma_extent(format).0) as usize
 }
 
-/// The bytes of a surface of `format` from generator `seed`: every luma code and every chroma
-/// pair's Cb and Cr codes noise, every byte past a plane's codes `0xa5`.
-fn surface_bytes(format: PixelFormat, seed: u64) -> Vec<u8> {
+/// The bytes of a surface of `format` of `content`: every luma code and every chroma pair's Cb and
+/// Cr codes noise from generator `seed`, or the gradient's ([`gradient_codes`]), every byte past a
+/// plane's codes `0xa5`.
+fn surface_bytes(format: PixelFormat, seed: u64, content: Content) -> Vec<u8> {
     let mut random = Random(seed);
     let mut bytes = vec![0xa5; length(format)];
     for y in 0..H {
         for x in 0..W {
-            bytes[(y * ROW + x) as usize] = random.next();
+            bytes[(y * ROW + x) as usize] = match content {
+                Content::Noise => random.next(),
+                Content::Gradient => gradient_codes(x, y)[0],
+            };
         }
     }
     let (rows, pairs) = chroma_extent(format);
+    let (across, down) = (W / pairs, H / rows);
     for y in 0..rows {
         for x in 0..2 * pairs {
-            bytes[(CHROMA_AT + y * ROW + x) as usize] = random.next();
+            bytes[(CHROMA_AT + y * ROW + x) as usize] = match content {
+                Content::Noise => random.next(),
+                Content::Gradient => {
+                    let [_, cb, cr] = gradient_codes(x / 2 * across, y * down);
+                    if x % 2 == 0 {
+                        cb
+                    } else {
+                        cr
+                    }
+                }
+            };
         }
     }
     bytes
@@ -315,7 +373,7 @@ impl Case for YCbCrPlaneSamples {
             ));
             inputs.push(Input::bytes(
                 format!("surface:{name}"),
-                &surface_bytes(format, seed),
+                &surface_bytes(format, seed, self.content),
             ));
         }
         match self.sampler {
@@ -357,7 +415,7 @@ impl Case for YCbCrPlaneSamples {
             let surface = made(
                 sites,
                 &format!("surface/{name}"),
-                side.buffer(&surface_bytes(format, seed)),
+                side.buffer(&surface_bytes(format, seed, self.content)),
             )?;
             let texture = made(
                 sites,
@@ -420,21 +478,20 @@ impl Case for YCbCrPlaneSamples {
 mod tests {
     use super::*;
 
-    /// The family is the reads and six sampler states, each a distinct input, over surfaces of the
-    /// three formats the runtime holds as byte planes, whose rows hold their codes.
+    /// The family is the reads, six sampler states over noise codes, each a distinct input, and the
+    /// linear edge state over a gradient, over surfaces of the three formats the runtime holds as
+    /// byte planes, whose rows hold their codes.
     #[test]
     fn the_cases_ask_six_states_over_three_byte_surfaces() {
         let cases = all();
-        assert_eq!(cases.len(), 7);
+        assert_eq!(cases.len(), 8);
         let mut samplers = std::collections::BTreeSet::new();
+        let mut inputs = std::collections::BTreeSet::new();
         for case in &cases {
-            let inputs = case.inputs().expect("inputs");
-            if let Some(sampler) = inputs.iter().find(|i| i.name == "sampler") {
-                assert!(
-                    samplers.insert(format!("{:?}", sampler.digest)),
-                    "{}",
-                    case.name()
-                );
+            let ins = case.inputs().expect("inputs");
+            assert!(inputs.insert(format!("{ins:?}")), "{}", case.name());
+            if let Some(sampler) = ins.iter().find(|i| i.name == "sampler") {
+                samplers.insert(format!("{:?}", sampler.digest));
             }
         }
         assert_eq!(samplers.len(), 6);
@@ -447,7 +504,9 @@ mod tests {
             );
             let (_, pairs) = chroma_extent(format);
             assert!(W <= ROW && 2 * pairs <= ROW, "{format:?}: a row's codes");
-            assert_eq!(surface_bytes(format, seed).len(), length(format));
+            for content in [Content::Noise, Content::Gradient] {
+                assert_eq!(surface_bytes(format, seed, content).len(), length(format));
+            }
         }
     }
 
