@@ -25,6 +25,9 @@
 //!   command buffer (one the runtime refused to make), reads and writes nothing: run on the CPU
 //!   interpreter, `icb_extras_reset` over a word of 0 reads no byte at address 0 and leaves the
 //!   records as they were, and over the records' address resets the command.
+//! - A kernel's command that names a nil buffer (an address of 0) writes the address of the nil
+//!   buffer the header names in its place: run on the CPU interpreter, `icb_merged_ipatches` with
+//!   its frame, control-point indices and factors nil.
 //!
 //! `llvm-as` assembles the fixtures; without it a test skips visibly.
 
@@ -219,7 +222,16 @@ const ZERO: u64 = 0x7_0000_0000;
 /// whose command buffer word is `word`, `[[buffer(1)]]` the parameters (command 0), then the
 /// records at [`RECORDS`] and the zero range.
 fn reset_resources(plan: &Plan, word: u64, records: &[u8]) -> Resources {
-    let slots = [word.to_le_bytes().to_vec(), vec![0u8; 16]];
+    let slots = [Some(word.to_le_bytes().to_vec()), Some(vec![0u8; 16])];
+    thread_resources(plan, &slots, records)
+}
+
+/// The resources of a kernel's `plan` for one thread: `[[buffer(i)]]` the bytes of `slots[i]` at
+/// [`guest`]`(i)`, or nil (address 0, no bytes) where it is `None`, then the records at
+/// [`RECORDS`] and the zero range.
+fn thread_resources(plan: &Plan, slots: &[Option<Vec<u8>>], records: &[u8]) -> Resources {
+    let address = |i: usize| slots[i].as_ref().map_or(0, |_| guest(i));
+    let len = |i: usize| slots[i].as_ref().map_or(0, Vec::len);
     let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
     for f in &plan.push.fields {
         let PushLoc::Push { offset } = f.loc else {
@@ -234,9 +246,9 @@ fn reset_resources(plan: &Plan, word: u64, records: &[u8]) -> Resources {
                 .flat_map(|w| w.to_le_bytes())
                 .collect(),
             PushField::SlotGuestBase(s) => {
-                slot_word(guest(s.index as usize)).to_le_bytes().to_vec()
+                slot_word(address(s.index as usize)).to_le_bytes().to_vec()
             }
-            PushField::SlotBounds(s) => bounds_word(slots[s.index as usize].len(), 0).to_vec(),
+            PushField::SlotBounds(s) => bounds_word(len(s.index as usize), 0).to_vec(),
             PushField::ZeroAddress => ZERO.to_le_bytes().to_vec(),
             other => panic!("unexpected push field {other:?}"),
         };
@@ -248,10 +260,12 @@ fn reset_resources(plan: &Plan, word: u64, records: &[u8]) -> Resources {
         index,
     };
     let mut buffers: Vec<Buffer> = (slots.iter().enumerate())
-        .map(|(i, b)| Buffer {
-            slot: Some(slot(i as u32)),
-            address: Some(guest(i)),
-            bytes: b.clone(),
+        .filter_map(|(i, b)| {
+            Some(Buffer {
+                slot: Some(slot(i as u32)),
+                address: Some(guest(i)),
+                bytes: b.clone()?,
+            })
         })
         .collect();
     buffers.push(Buffer {
@@ -311,5 +325,79 @@ fn an_operation_on_a_command_buffer_word_of_0_reads_and_writes_nothing() {
             records,
             "{stem}: the reset wrote nothing"
         );
+    }
+}
+
+/// The address of the nil buffer a command buffer's header names, which the interpreter runs
+/// place apart from every buffer.
+const NIL: u64 = 0x3_0000_0000;
+
+/// The offset in a command buffer's header of the nil buffer's address.
+const NIL_AT: usize = 24;
+
+/// A kernel's indexed patch draw that names nil buffers (an address of 0: a vertex buffer, the
+/// control-point indices and the factors) writes the address of the nil buffer the header names
+/// in their place, so that no execution reads at address 0; a buffer that is not nil keeps its
+/// address, and the patch indices' nil stays 0, Metal's "none". Run on the CPU interpreter:
+/// `icb_merged_ipatches` encodes command 0 with `frame`, `points` and `factors` nil.
+#[test]
+fn a_kernels_command_that_names_a_nil_buffer_writes_the_nil_buffers_address() {
+    let Some(bc) = assemble("icb_merged_ipatches") else {
+        return;
+    };
+    let entry = "icb_merged_ipatches";
+    let layout = Records::new(3, 0).expect("a layout");
+    let mut records = vec![0u8; layout.bytes(1) as usize];
+    let header = [(Records::CAPACITY_AT, 1u32), (Records::VERTEX_SLOTS_AT, 3)]
+        .into_iter()
+        .chain([
+            (Records::FRAGMENT_SLOTS_AT, 0),
+            (Records::STRIDE_AT, layout.stride()),
+        ]);
+    for (at, v) in header {
+        records[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    let at = Records::RESET_INDEX_AT as usize;
+    records[at..at + 8].copy_from_slice(&ZERO.to_le_bytes());
+    records[NIL_AT..NIL_AT + 8].copy_from_slice(&NIL.to_le_bytes());
+    // The encoder, one draw (start 0, a patch, an instance, base 0), a mark, the frame (nil), the
+    // corners, the control-point indices (nil) and the factors (nil).
+    let draw: Vec<u8> = [0u32, 1, 1, 0]
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
+        .collect();
+    let slots = [
+        Some(RECORDS.to_le_bytes().to_vec()),
+        Some(draw),
+        Some(vec![0u8; 4]),
+        None,
+        Some(vec![0u8; 32]),
+        None,
+        None,
+    ];
+    let command = layout.command(0) as usize;
+    let word = |bytes: &[u8], at: u32| {
+        let at = command + at as usize;
+        u64::from_le_bytes(bytes[at..at + 8].try_into().expect("8 bytes"))
+    };
+    for stem in ["lavapipe", "moltenvk-m3", "amd-780m-hawkpoint-radv"] {
+        let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
+        let (plan, m) = typed_module(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {e:?}"));
+        let out = run(
+            &m,
+            &Config::default(),
+            thread_resources(&plan, &slots, &records),
+        )
+        .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let after = &out.buffers[4];
+        let written = [
+            word(after, layout.vertex_slot(1)),
+            word(after, layout.vertex_slot(2)),
+            word(after, layout.factors()),
+            word(after, layout.patch_indices()),
+            word(after, layout.control_point_indices()),
+        ];
+        let want = [slot_word(NIL), slot_word(guest(4)), NIL, 0, NIL];
+        assert_eq!(written, want, "{stem}: the nil buffers' addresses");
     }
 }
