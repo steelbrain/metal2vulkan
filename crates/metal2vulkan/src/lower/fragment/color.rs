@@ -292,9 +292,9 @@ fn reads_alpha_lane(cx: &SelectCx<'_>, param: u32) -> bool {
                 InstKind::InsertElement { vec, elt, idx } if *vec == v && *elt != v => {
                     lane(*idx) != Some(3)
                 }
-                InstKind::Phi { incoming, .. } if incoming.iter().any(|&(x, _)| x == v) => true,
-                InstKind::Select { c, t, f, .. } if *c != v && (*t == v || *f == v) => true,
-                InstKind::Freeze(x) if *x == v => true,
+                InstKind::Phi { incoming, .. } => incoming.iter().any(|&(x, _)| x == v),
+                InstKind::Select { c, t, f, .. } if *c != v => *t == v || *f == v,
+                InstKind::Freeze(x) => *x == v,
                 kind => {
                     let mut used = false;
                     kind.for_each_value(|x| used |= x == v);
