@@ -774,7 +774,7 @@ mod tests {
         let size = vec![ExecMode::LocalSize { x: 1, y: 1, z: 1 }];
         b.entry(ExecModel::GLCompute, main, size).expect("entry");
         let m = b.finalize().expect("finalize");
-        (m.blocks.iter().flat_map(|block| block.insts.iter()))
+        (m.blocks().iter().flat_map(|block| block.insts.iter()))
             .filter_map(|node| match &node.inst {
                 Inst::Load { .. } => None,
                 Inst::Binary { op, .. } => Some(format!("{op:?}")),
