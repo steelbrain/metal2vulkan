@@ -14,8 +14,8 @@
 //! makes (its counted copy, of the cause it answered), and sampled through a linear filter
 //! clamping to the edge by the harness's `sample_up`: the surfaces' planes at the centres of 8 x 8
 //! texels, between four codes each, the small ones at twice their size, a quarter of a texel off
-//! each code's centre. Each lane is compared with the bilinear filter of the codes' values, and the
-//! lanes the plane lacks with 0 and 1. A `PROBE` line prints each plane's form and its largest
+//! each code's centre. Each lane is compared with the bilinear filter of the codes' values, within
+//! 1/256 or one and a half of the plane's codes, and the lanes the plane lacks with 0 and 1. A `PROBE` line prints each plane's form and its largest
 //! difference, in the plane's codes.
 //!
 //! `llvm-as` assembles the kernel; without it the test skips visibly.
@@ -262,6 +262,8 @@ mod on_device {
             assert_eq!(copies(), before, "{label}: in place, nothing is copied");
         }
         let (width, height) = size;
+        // A device's filter of byte codes may round to the code beside the exact mean.
+        let tolerance = (1.0f64 / 256.0).max(1.5 * plane.step());
         let mut worst = 0.0f64;
         for y in 0..height {
             for x in 0..width {
@@ -276,7 +278,7 @@ mod on_device {
                     };
                     let off = (f64::from(lanes[c as usize]) - want).abs();
                     assert!(
-                        off <= 1.0 / 256.0,
+                        off <= tolerance,
                         "{label}: texel ({x}, {y}) lane {c}: {} against {want}",
                         lanes[c as usize]
                     );
