@@ -154,7 +154,8 @@ impl NewRuntime {
     /// `useResource:usage:`'s resource and each of `useResources:count:usage:`'s list, with the
     /// usage at argument 1; `useHeap:`'s heap and each of `useHeaps:count:`'s. A render encoder's
     /// forms with `stages:` read as those without: the runtime takes no stages. A skipped object
-    /// uses nothing, and is counted.
+    /// uses nothing, and is counted; a nil one (an object the recording's run refused among
+    /// them) uses nothing.
     pub(super) fn uses(&mut self, call: &Call) -> Result<Vec<Use>, PlayError> {
         let items = match call.selector.contains("count:") {
             true => list(call, 0)?,
@@ -165,7 +166,7 @@ impl NewRuntime {
             false => None,
         };
         let mut uses = Vec::with_capacity(items.len());
-        for item in items {
+        for item in items.iter().filter(|item| !matches!(item, Value::Nil)) {
             let used = match usage {
                 Some(usage) => match self.held(call, item)? {
                     Held::Buffer(buffer) => Some(Use::Buffer(buffer, usage)),

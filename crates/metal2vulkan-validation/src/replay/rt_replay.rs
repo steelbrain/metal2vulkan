@@ -22,6 +22,8 @@
 //!   refused (its result 0), makes nothing and skips nothing: the draw after it plays.
 //! - A pipeline state the recording's run refused (its result 0) that the runtime makes is
 //!   dropped and counted by its selector: the draw after it plays.
+//! - An indirect command buffer the recording's run refused (its result 0) makes nothing and is
+//!   counted, and a nil in a residency list uses nothing: the draw after them plays.
 //! - A texture buffer the device makes is a skipped texture, counted by its cause: the draw
 //!   after it plays.
 //! - `setLineWidth:` plays: at width 1 a draw of lines after it plays; at width 2 a draw of
@@ -2167,6 +2169,34 @@ fn a_state_the_recording_refused_is_made_dropped_and_counted() {
                 newRenderPipelineStateWithDescriptor:error: 1, the first at frame 0, call ";
     assert!(lines.iter().any(|l| l.starts_with(line)), "{lines:?}");
     assert_eq!(report.total.executed["skipped_draws"], 0);
+}
+
+/// An indirect command buffer the recording's run refused (its result 0) makes nothing, counted,
+/// and the program's nil in a residency list uses nothing: the draw after them plays.
+#[test]
+fn a_refused_indirect_command_buffer_makes_nothing_and_its_nil_uses_nothing() {
+    let dir = ScratchDir::new("rt-replay-refused-icb").unwrap();
+    let green = [0u8, 255, 0, 255].repeat(16);
+    let refused = |w: &mut StreamWriter<File>| {
+        let descriptor = uints(&[("commandTypes", 15), ("maxVertexBufferBindCount", 31)]);
+        let at = [descriptor, Value::Uint(64), Value::Uint(0)];
+        let made = "newIndirectCommandBufferWithDescriptor:maxCommandCount:options:";
+        w.call(made, 1, 0, &at, &[])
+    };
+    let path = range_draw(&dir, "colored_fragment", &green, refused, |w| {
+        let uses = [Value::List(vec![Value::Nil]), Value::Uint(3)];
+        w.call("useResources:count:usage:", 13, 0, &uses, &[])?;
+        vertices(w)?;
+        w.call(DRAW, 13, 0, &TRIANGLE, &[])
+    });
+    let (report, lines) = play("refused-icb", &path);
+    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    let line = "not made, as the recording's run refused them, \
+                newIndirectCommandBufferWithDescriptor:maxCommandCount:options: 1, the first at \
+                frame 0, call ";
+    assert!(lines.iter().any(|l| l.starts_with(line)), "{lines:?}");
+    let executed = &report.total.executed;
+    assert_eq!(executed["skipped_draws"], 0, "{executed:?}");
 }
 
 /// A texture buffer the device makes (`newTextureWithDescriptor:` of `MTLTextureTypeTextureBuffer`)

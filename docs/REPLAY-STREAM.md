@@ -877,7 +877,11 @@ contract (below) where the surface is made, and each check matches where the sta
     refused it (its result 0) is dropped the same way, its index free again, and a `made where
     the recording's run refused them, dropped SELECTOR N, the first at frame F, call C` line
     counts each selector; a texture over a surface's planes that reads across them, whose make
-    the recording's run refused, makes nothing and skips nothing;
+    the recording's run refused, makes nothing and skips nothing, as does an indirect command
+    buffer the recording's run refused, which the player does not make yet (a `not made, as the
+    recording's run refused them, SELECTOR N, the first at frame F, call C` line counts them; one
+    the recording's run made ends the play), and a nil in a residency list
+    (`useResources:count:usage:` and its kin) uses nothing;
   - a texture buffer the device makes (`newTextureWithDescriptor:` of
     `MTLTextureTypeTextureBuffer`), which the runtime makes only over a buffer its consumer
     places (`Buffer::new_texture`) and the player does not place yet: a skipped texture, counted

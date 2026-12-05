@@ -146,6 +146,10 @@ struct Skips {
     /// the program given nil, and no later call names them), each dropped at once, by the
     /// selector that made it: how many, and the frame and call of the first.
     made_dropped: BTreeMap<String, (u64, u64, u64)>,
+    /// Makes of objects the play does not make yet where the recording's run refused them (their
+    /// result 0, the program given nil, and no later call names them), each nothing, by the
+    /// selector: how many, and the frame and call of the first.
+    unmade_refused: BTreeMap<String, (u64, u64, u64)>,
     /// Dispatches that bind a skipped object, a skipped compute pipeline state among them.
     dispatches: u64,
     /// Draws whose pipeline state, or a buffer or texture bound to either stage, is a skipped
@@ -339,6 +343,7 @@ impl Skips {
             textures_dropped: _,
             textures_made: _,
             made_dropped: _,
+            unmade_refused: _,
             dispatches,
             draws,
             render_commands: _,
@@ -2429,6 +2434,15 @@ impl NewRuntime {
                 let event = self.device.new_shared_event().map_err(failed(call))?;
                 unaddressed(Object::SharedEvent(event))
             }
+            // An indirect command buffer, which the play does not make yet: nothing where the
+            // recording's run refused it (its result 0: the program got nil), counted.
+            "newIndirectCommandBufferWithDescriptor:maxCommandCount:options:"
+                if call.result == 0 =>
+            {
+                let selector = call.selector.to_string();
+                Skips::note(&mut self.skips.unmade_refused, selector, self.at);
+                Ok(None)
+            }
             _ => Err(refuse(call, "not played on a device")),
         }
     }
@@ -3853,6 +3867,12 @@ impl Backend for NewRuntime {
             lines.push(format!(
                 "made where the recording's run refused them, dropped {selector} {count}, the \
                  first at frame {frame}, call {at}"
+            ));
+        }
+        for (selector, (count, frame, at)) in &self.skips.unmade_refused {
+            lines.push(format!(
+                "not made, as the recording's run refused them, {selector} {count}, the first at \
+                 frame {frame}, call {at}"
             ));
         }
         for (gap, (count, frame, at)) in &self.skips.render_commands {
