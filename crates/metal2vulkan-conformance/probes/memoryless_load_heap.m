@@ -9,8 +9,8 @@
 // mode; the heap cases read what such a texture is and what it takes of its heap.
 //
 // Measured on an Apple M3 Max under macOS 27.0.1 (26A434), `MTL_DEBUG_LAYER` out of the
-// environment, one case a process (job m3-max-88417); every command buffer Completed with no
-// error, and every canary ran:
+// environment, one case a process; every command buffer Completed with no error, and every canary
+// ran:
 //  - load-across and load-first copy 00000000 over the whole target; load-across-private and
 //    load-within copy ff0000ff (red).
 //  - heap-auto and heap-auto-shared make the memoryless texture: storage 3, heapOffset 0,
