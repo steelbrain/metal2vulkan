@@ -113,7 +113,8 @@
 //!   backend's end quiesces it and drops every handle, and the gauges read zero.
 //! - A buffer's linear texture (the SPI `newLinearTextureWithDescriptor:offset:bytesPerRow:
 //!   bytesPerImage:`) of a 2D descriptor plays as the public texture over the buffer, and one of a
-//!   2D array, whose slices Metal lays out itself, is refused.
+//!   2D array, whose slices Metal lays out itself, as the runtime's typed gap of it: an ordinary
+//!   texture in its place, counted, or nothing where the recording's run refused it.
 //! - A no-copy buffer plays by its creator. A bytes-form one is made over host pages the player
 //!   imports: a texture over it is the runtime's counted copy (one copy of its 64 bytes, on the
 //!   imported side), a blit of the texture reads the stream's bytes, and the imports end with the
@@ -4832,11 +4833,11 @@ fn a_command_buffer_naming_an_object_after_a_later_one_took_its_index_owes_it_no
 }
 
 #[test]
-fn a_linear_texture_over_a_buffer_plays_where_2d_and_is_refused_as_an_array() {
+fn a_linear_texture_over_a_buffer_plays_where_2d_and_as_a_substitute_where_an_array() {
     let dir = ScratchDir::new("rt-replay-linear").unwrap();
     // An RGBA8Unorm 4 by 4 texture of `fields`, shader-read, over Shared buffer #2's first 1 KiB,
-    // 256 bytes a row.
-    let linear = |fields: &[(&str, u64)]| {
+    // 256 bytes a row; the recording's run answered #4, or nil where `result` is 0.
+    let linear = |fields: &[(&str, u64)], result| {
         written(&dir, |w| {
             w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
             let made = [Value::Uint(4096), Value::Uint(0)];
@@ -4853,26 +4854,30 @@ fn a_linear_texture_over_a_buffer_plays_where_2d_and_is_refused_as_an_array() {
                 Value::Object(3),
                 Value::Uint(0),
                 Value::Uint(256),
-                Value::Uint(0),
+                Value::Uint(1024),
             ];
             let selector = "newLinearTextureWithDescriptor:offset:bytesPerRow:bytesPerImage:";
-            w.call(selector, 2, 4, &at, &[])
+            w.call(selector, 2, result, &at, &[])
         })
     };
-    let (report, _) = play("linear", &linear(&[("textureType", 2)]));
-    let executed = &report.total.executed;
-    assert_eq!(executed["skipped_objects"], 0, "{executed:?}");
-    let array = linear(&[("textureType", 3), ("arrayLength", 2)]);
-    let cache = ScratchCache::new().unwrap();
-    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
-    let mut reader = StreamReader::open(&[array], None).unwrap();
-    let (_, ended) = Player::new(&mut backend).play(&mut reader);
-    match ended {
-        Err(PlayError::Refused { why, .. }) => {
-            assert_eq!(why, "a linear texture of a type other than 2D");
-        }
-        other => panic!("a linear 2D array's refusal: {other:?}"),
-    }
+    let counts = |fields: &[(&str, u64)], result| {
+        let (report, _) = play("linear", &linear(fields, result));
+        let executed = &report.total.executed;
+        let counted = |key: &str| executed.get(key).copied().unwrap_or(0);
+        let keys = [
+            "skipped_objects",
+            "substituted_gap_textures",
+            "textures_refused_as_recorded",
+        ];
+        keys.map(counted)
+    };
+    assert_eq!(counts(&[("textureType", 2)], 4), [0, 0, 0]);
+    // A 2D array over a buffer is the runtime's typed gap, as it is of
+    // `newTextureWithDescriptor:offset:bytesPerRow:`: an ordinary texture in its place, or
+    // nothing where the recording's run refused it.
+    let array = [("textureType", 3), ("arrayLength", 2)];
+    assert_eq!(counts(&array, 4), [0, 1, 0]);
+    assert_eq!(counts(&array, 0), [0, 0, 1]);
 }
 
 /// A bytes-form no-copy buffer is an import: a texture over it, which a blit of the texture reads

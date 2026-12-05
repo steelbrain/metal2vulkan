@@ -177,7 +177,9 @@ and the (name id, value) answer pairs.
   `newLinearTextureWithDescriptor:offset:bytesPerRow:bytesPerImage:`, a heap's
   `newTextureWithDescriptor:offset:`, each taking a texture descriptor object (section 9). The
   linear form (Apple's SPI) makes what the first makes of a 2D descriptor, and also a 2D array,
-  whose slices Metal lays out itself; the player plays a 2D one as the first and refuses another.
+  whose slices Metal lays out itself; the player plays a 2D one as the first, and another as the
+  first of its descriptor, which the runtime answers with the typed gap of a texture over a buffer
+  other than 2D (section 10).
 - **The address map** is the ranges `[gpuAddress, gpuAddress + gpuLength)` of the live objects that
   answered them; `release` removes an object's range. A range that meets a live one in part (the
   program put a newer object in memory an older one still held, as a guest's own allocator in a

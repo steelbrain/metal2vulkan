@@ -2689,12 +2689,10 @@ impl NewRuntime {
                     self.seconds.over(call.receiver, call.result);
                     return Ok(made);
                 }
-                // The linear form of a 2D texture is the public one; Metal lays out the slices
-                // of the array it also makes itself, which the runtime takes no form of.
-                let linear = call.selector.starts_with("newLinear");
-                if linear && descriptor.texture_type != rt::TextureType::Type2D {
-                    return Err(refuse(call, "a linear texture of a type other than 2D"));
-                }
+                // The linear form of a 2D texture is the public one. Of another type (an array,
+                // whose slices Metal lays out itself) the runtime answers the typed gap of a
+                // texture over a buffer other than 2D: an ordinary texture in its place, counted,
+                // or nothing where the recording's run refused it (`texture_or_substitute`).
                 let (offset, bytes_per_row) = (uint(call, 1)?, uint(call, 2)?);
                 let make = |index| buffer.new_texture(&descriptor, index, offset, bytes_per_row);
                 let (gaps, copied) = (self.substitutes.gaps, self.copied_over());
