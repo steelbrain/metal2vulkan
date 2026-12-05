@@ -131,7 +131,8 @@ pub enum Address {
     Wide(ValueId),
 }
 
-/// SPIR-V words of an operation: the header's guarded loads, the checks, its stores and the constructs.
+/// SPIR-V words of an operation: the header's guarded loads, the checks, its stores and the
+/// constructs.
 const WORDS: u32 = 400;
 
 /// The offset of a draw's arguments past the index token's place, any kind's
