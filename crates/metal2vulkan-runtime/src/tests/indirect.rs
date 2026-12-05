@@ -1462,6 +1462,51 @@ mod on_device {
         });
     }
 
+    /// A GPU hazard (`m2v_gpu_hazards`, docs/VALIDATION.md; a CPU device runs it always): a
+    /// kernel's reset of commands of a nil command buffer, whose `gpuResourceID` its encoder holds
+    /// as 0, as a guest's encoder does once the runtime refused to make its command buffer. The
+    /// translator reads no byte at address 0 for it and writes nothing, so the command buffer
+    /// completes with no error, and the fill its blit encoder runs after the dispatch reaches the
+    /// buffer it fills; a read at address 0 would end the process on a CPU device, and lose the
+    /// device on a GPU.
+    #[cfg(any(m2v_cpu_icd, all(m2v_gpu, m2v_gpu_hazards)))]
+    #[test]
+    fn every_device_runs_a_kernels_reset_of_a_nil_command_buffer_as_nothing() {
+        let Some(extras) = library(&engine_dir().join("icb_indexed_extras.ll")) else {
+            return;
+        };
+        each_device("icb_nil_reset", |name, _, device| {
+            let reset = kernel(name, &device, &extras, "icb_extras_reset");
+            let mut buffers = Buffers::new(&device);
+            // The encoder's command buffer word: a nil command buffer's resource ID.
+            let nil = buffers.of(&device, &[0; 16]);
+            let first = buffers.of(&device, &words(&[0]));
+            let sentinel = buffers.of(&device, &[0; 16]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut e = ok(
+                name,
+                command_buffer.compute_command_encoder(DispatchType::Serial),
+            );
+            ok(name, e.set_compute_pipeline_state(&reset));
+            ok(name, e.set_buffer(Some(&nil), 0, 0));
+            ok(name, e.set_buffer(Some(&first), 0, 1));
+            ok(name, e.dispatch_threadgroups([4, 1, 1], [1, 1, 1]));
+            e.end_encoding();
+            let mut blit = ok(name, command_buffer.blit_command_encoder());
+            ok(name, blit.fill_buffer(&sentinel, 0..16, 0x5A));
+            blit.end_encoding();
+            run(name, &command_buffer);
+            assert_eq!(
+                bytes(&sentinel, 16),
+                [0x5A; 16],
+                "{name}: the fill after it"
+            );
+            assert_eq!(bytes(&nil, 16), [0; 16], "{name}: the encoder");
+            println!("{name}: a kernel's reset of a nil command buffer's commands ran as nothing");
+        });
+    }
+
     /// Two buffers over one block's bytes: `whole` of `bytes`, and the first `part` bytes of it.
     fn aliased(device: &Device, bytes: &[u8], part: u64) -> (crate::Block, Buffer, Buffer) {
         let block = (device.take_block(MemoryClass::Shared, 65536)).expect("a block");
