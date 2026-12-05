@@ -357,6 +357,9 @@ mod on_device {
             want.push((0x201, 1, vec![BoundState::Compute(0xb)], Vec::new(), false));
 
             let report = recent(device.core());
+            for cb in &report {
+                println!("{name}: {cb}");
+            }
             let of = |high: u64| -> Vec<&RecentCommandBuffer> {
                 (report.iter()).filter(|cb| cb.tag >> 8 == high).collect()
             };

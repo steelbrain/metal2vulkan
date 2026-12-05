@@ -7216,7 +7216,7 @@ buffer committed after the loss, which ends at once; one ended before it ran; an
 before the loss.
 
 A device that does not list `VK_EXT_device_fault` gives no fault report, so its loss names no
-command buffers either (`DeviceLoss::fault` is None).
+command buffers either (`DeviceLoss::fault` is None). Lavapipe (Mesa 26.2.4) lists none.
 
 | Fault-report feature | Structure | Used for |
 |---|---|---|
