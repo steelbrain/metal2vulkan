@@ -2,7 +2,7 @@
 //! apart from the accesses, each list in the driver's order, and places them among the runtime's
 //! ranges. A queue's record keeps its last commits, each with the first and last states it set.
 //! Under a device cfg, the report names each queue's last command buffers and the pipeline states
-//! they set.
+//! they set, and the device's own read names them too, after a loss without a fault report.
 
 use crate::fault::{
     split, Binds, FaultAddress, RangeKind, Recent, Spans, BINDS_KEPT, FREED, RECENT,
@@ -247,7 +247,7 @@ fn a_queue_keeps_its_last_commits_with_their_first_and_last_states() {
 }
 
 /// Under a device cfg, on every device of the cfg's kind: the fault report's record of each
-/// queue's last command buffers, read as the report reads it.
+/// queue's last command buffers, read as the report reads it and as the device's own read does.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::fault::{recent, BINDS_KEPT, RECENT};
@@ -423,6 +423,104 @@ mod on_device {
             drop((
                 drawn, states, x, arena, event, held, late, queue, other, device,
             ));
+        });
+    }
+
+    /// Each type's tag reads back what it or any clone of it was given, 0 until then. The
+    /// device's own read of its record names each queue's last command buffers committed by
+    /// their tags and the states they set, before any loss and after a loss whose report carries
+    /// no fault report, as every loss does on a device without `VK_EXT_device_fault`: then it
+    /// names those committed up to the loss, and none after it.
+    #[test]
+    fn a_device_names_its_last_command_buffers_after_a_loss_without_a_fault_report() {
+        each_device("fault_recent_read", |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let x = arena.buffer();
+            let compute = step(&device);
+            assert_eq!(
+                compute.tag(),
+                0,
+                "{name}: a compute state's tag until given"
+            );
+            compute.clone().set_tag(0xc0);
+            assert_eq!(
+                (compute.tag(), compute.clone().tag()),
+                (0xc0, 0xc0),
+                "{name}"
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            assert_eq!(
+                device.recent_command_buffers(),
+                Vec::new(),
+                "{name}: none yet"
+            );
+
+            let first = queue.command_buffer().expect("a command buffer");
+            assert_eq!(first.tag(), 0, "{name}: a command buffer's tag until given");
+            first.clone().set_tag(0x400);
+            assert_eq!((first.tag(), first.clone().tag()), (0x400, 0x400), "{name}");
+            let mut encoder =
+                (first.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            encoder.set_buffer(Some(&x), 0, 0).expect("a buffer");
+            (encoder.set_compute_pipeline_state(&compute)).expect("a state");
+            (encoder.dispatch_threadgroups([1, 1, 1], [16, 1, 1])).expect("a dispatch");
+            encoder.end_encoding();
+            run(name, &first);
+            let mut want = vec![(0x400, 1, vec![BoundState::Compute(0xc0)], Vec::new(), true)];
+            // A render state, where `llvm-as` assembles the render fixture.
+            let drawn = examples().map(|library| {
+                let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+                let drawn = state(name, &device, &d);
+                assert_eq!(drawn.tag(), 0, "{name}: a render state's tag until given");
+                drawn.clone().set_tag(0xd0);
+                assert_eq!((drawn.tag(), drawn.clone().tag()), (0xd0, 0xd0), "{name}");
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA8Unorm,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                command_buffer.set_tag(0x401);
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                (encoder.set_render_pipeline_state(&drawn)).expect("a state");
+                encoder.end_encoding();
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                (encoder.set_compute_pipeline_state(&compute)).expect("a state");
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let set = vec![BoundState::Render(0xd0), BoundState::Compute(0xc0)];
+                want.push((0x401, 2, set, Vec::new(), true));
+                (drawn, color)
+            });
+            let named: Vec<_> = device.recent_command_buffers().iter().map(seen).collect();
+            assert_eq!(named, want, "{name}: before the loss");
+
+            device.report_loss(DeviceLoss {
+                call: "vkQueuePresentKHR",
+                result: vk::Result::ERROR_DEVICE_LOST,
+                fault: None,
+            });
+            let loss = device.loss().expect("the loss");
+            assert!(loss.fault.is_none(), "{name}: no fault report: {loss:?}");
+            let late = queue.command_buffer().expect("a command buffer");
+            late.set_tag(0x402);
+            late.commit().expect("a commit");
+            finished(name, &late);
+            let report = device.recent_command_buffers();
+            for cb in &report {
+                println!("{name}: after the loss: {cb}");
+            }
+            let named: Vec<_> = report.iter().map(seen).collect();
+            assert_eq!(named, want, "{name}: after the loss");
+            let line = report[0].to_string();
+            assert!(
+                line.starts_with("command buffer 0x400 of queue ")
+                    && line.ends_with("1 pipeline states set; first compute 0xc0"),
+                "{name}: {line}"
+            );
+            drop((drawn, compute, x, arena, first, late, queue, device));
         });
     }
 }
