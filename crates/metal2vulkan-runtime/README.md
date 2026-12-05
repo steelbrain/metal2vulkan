@@ -2784,13 +2784,26 @@ once, as it is made, with no lock, and never rewritten for layouts.
 - A drawable's texture (see "Presenting") has no view of another pixel format
   (`Gap::TextureView`), and a draw that reads it as an attachment of its own pass is `Gap::Draw`
   of `AttachmentRead`: the swapchain's image lists no other format and has no feedback usage.
-- A texture of Metal's 4:2:2 chroma-pair formats, `GBGR422` and `BGRG422`, is
-  `Gap::TextureFormat` at every make and at `heap_texture_size_and_align`. Vulkan's 4:2:2 formats
-  (`G8B8G8R8_422_UNORM`, `B8G8R8G8_422_UNORM`) are viewed only through a sampler Y′CbCr
-  conversion, whose chroma reconstruction is the implementation's, so the translator's format
-  table holds these two as a decoded `RGBA8Unorm` twin, which is not a form the runtime makes (a
-  format held otherwise than through its view, above). The conformance cases `chroma_pairs` and
-  `heap-sizes-422` record the refusal on every venue (`known-gaps-rt.tsv`).
+- A texture of Metal's 4:2:2 chroma-pair formats, `GBGR422` and `BGRG422`, is held as its bytes,
+  an `R8G8_UNORM` image at its full width, since Vulkan's 4:2:2 formats (`G8B8G8R8_422_UNORM`,
+  `B8G8R8G8_422_UNORM`) are viewed only through a sampler Y′CbCr conversion, whose chroma
+  reconstruction is the implementation's. Only a function lowered for the texture reads its texels
+  as Metal's (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`): a draw or
+  dispatch that binds one at a texture slot its functions read, or that runs a function that may
+  reach a `float` colour texture through a handle while one lives on the device
+  (`Gauges::chroma_textures`), runs the state's content lowered for it. That content is made at
+  the first such draw or dispatch, a translation and its pipelines' compiles on the encoding thread
+  (`Metrics::chroma_contents`, within `Metrics::translations_at_encode`), kept in the device's map
+  of contents, and run by every such draw or dispatch (`Metrics::chroma_launches`); a state never
+  used with such a texture makes none, and its own module is the one it was. The content's read,
+  nearest sample and gather of the texture are Metal's values exactly; each decoded texel is four
+  fetches, so a linear sample or a gather reads sixteen texels where the device's own access reads
+  four, and a bicubic sample sixty-four. In a content lowered for handles, each read, sample and
+  gather through a handle tests whether its texture is such a texture. A linear or bicubic sample
+  carries `PrecisionNote::BicubicFilterArithmetic`. Shader-write and render-target usage, a
+  swizzle, and a function compiled outside the runtime that would read such a texture are
+  `Gap::ChromaPairsUse`; a type other than 2D, an odd width, more than one level and a view are
+  `Refusal::ChromaPairs`, as Metal refuses them.
 - A clear of a depth attachment converts the clear depth to a fixed-point code by the device's
   rounding, which Vulkan lets be either of the two codes nearest it ("Conversion From Floating-Point
   to Normalized Fixed-Point"): KosmicKrisp (Mesa 26.3.1, on an Apple M3 Max) clears a `Depth16Unorm`

@@ -548,10 +548,12 @@ pub enum PrecisionNote {
     /// pixel, where they equal Metal's to the last bit or two.
     MultisamplePosition,
     /// A filter the module emulates by fetches sums its taps in the device's arithmetic, where
-    /// Metal's sampler has its own datapath: Metal's bicubic filter (every format), and an
+    /// Metal's sampler has its own datapath: Metal's bicubic filter (every format), an
     /// extended-range texture's linear, 3D and linear-mip-filter samples (`BGR10_XR_sRGB`,
     /// `BGRA10_XR_sRGB`, `RGB10A8_2P_XR10` and its `_sRGB` twin, the padded forms; read through
-    /// the slot's `extended_range` variant). The footprint, the
+    /// the slot's `extended_range` variant), and a 4:2:2 texture's linear sample of its decoded
+    /// texels (`GBGR422`, `BGRG422`, in a function lowered for it,
+    /// `LoweringInputs::chroma_pairs`), whose bicubic sample is the bicubic filter's. The footprint, the
     /// fraction (`1/256` of a texel), the addressing of each tap, the filter each format selects
     /// (a 32-bit float format's bicubic sample and a level under four texels bilinear), the level
     /// a mip filter reads, and each format's clamp are Metal's; the arithmetic is the device's:

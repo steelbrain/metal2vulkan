@@ -2021,7 +2021,9 @@ category, and says what makes an operation carry the note and what may differ. E
   where Metal does.
 - `metal2vulkan-degrade-bicubic-filter-arithmetic` (precision).
   `PrecisionNote::BicubicFilterArithmetic`: a filter emulated by fetches (Metal's bicubic filter on
-  every format, and an extended-range texture's linear, 3D and linear-mip-filter samples) sums its
+  every format, an extended-range texture's linear, 3D and linear-mip-filter samples, and a 4:2:2
+  texture's linear sample of its decoded texels, in a function lowered for it,
+  `LoweringInputs::chroma_pairs` or `chroma_handles`) sums its
   taps in the device's arithmetic: the Catmull-Rom weights computed in `f32` from the fraction, the
   taps summed by the device's multiply and add, a bilinear, trilinear or level blend by its `FMix`
   at the `f32` fractions, and a `half` result the device's narrowing. The footprint, addressing,
