@@ -1,5 +1,5 @@
 //! Metal's 4:2:2 chroma-pair textures (`GBGR422`, `BGRG422`): what a copy moves, and what a
-//! kernel's `read()` and nearest sample of one answer.
+//! kernel's `read()`, nearest and linear sample and gather of one answer.
 //!
 //! Both of these formats are **public** Metal pixel formats, and every call the cases make of them
 //! — `newTextureWithDescriptor:`, `replaceRegion:`, `getBytes:`, the four blit copies and a
@@ -15,9 +15,13 @@
 //!
 //! That probe covered 64 texels and is not re-runnable. These cases take Metal's answer over 256
 //! texels of a fixed pattern and commit it, so a new macOS is one `conformance record` from saying
-//! whether Apple changed it.
+//! whether Apple changed it. A second probe (jobs m3-max-87650 and m3-max-87653, an Apple M3 Max
+//! under macOS 27.0.1) took the model's rule over 64 texels of hashed bytes: a texel's green is its
+//! own luma, and its red and blue are `(3c + n + 2) >> 2` of its pair's chroma `c` and the chroma
+//! `n` of the pair on its side (left for an even texel, right for an odd one, the pair itself at the
+//! texture's edges); a linear sample filters those texels.
 //!
-//! # The three families
+//! # The families
 //!
 //! [`ChromaCopies`] is a copy sweep as one declarative program ([`crate::work`]): a whole blit
 //! in and out, the host's whole `replaceRegion:`/`getBytes:`, seven blits in of regions whose x
@@ -37,6 +41,15 @@
 //! defined to be that texel, while whether Metal defines `read()` for these formats is what the
 //! recording answers rather than assumes. Comparison is exact and each case's allowances are on the
 //! notices site alone. Every texel compares bit for bit.
+//!
+//! [`ChromaTexels`] also takes two accesses over a texture of [`hashed`] bytes, whose neighbouring
+//! pairs' chroma differ by amounts that are not multiples of 4, so a decode's rounding shows (the
+//! pattern above steps every byte by 1, so `3c + n` is a multiple of 4 at every texel): `sample()`
+//! through a linear clamp-to-edge sampler at [`linear_positions`] (a quarter of the way between
+//! each texel and its right neighbour, the corner of each 2 by 2 footprint, the texel centres of
+//! two rows, and the edges and past them), and `gather()` of each component through the nearest
+//! sampler at the corner of each 2 by 2 footprint. Clamp to edge is the one address mode Metal's
+//! header grants these formats ("When sampling, ClampToEdge is the only usable wrap mode").
 //!
 //! # Why nothing here can fault a GPU
 //!
@@ -103,6 +116,14 @@ const FORMATS: [(PixelFormat, &str); 2] = [
 
 /// The case names, written out so each is a `&'static str` the report and `conformance replay`
 /// can name.
+const LINEAR_NAMES: [&str; 2] = [
+    "chroma-pair-texel-linear-samples-gbgr422",
+    "chroma-pair-texel-linear-samples-bgrg422",
+];
+const GATHER_NAMES: [&str; 2] = [
+    "chroma-pair-texel-gathers-gbgr422",
+    "chroma-pair-texel-gathers-bgrg422",
+];
 const COPY_NAMES: [&str; 2] = ["chroma-pair-copies-gbgr422", "chroma-pair-copies-bgrg422"];
 const READ_NAMES: [&str; 2] = [
     "chroma-pair-texel-reads-gbgr422",
@@ -113,8 +134,8 @@ const SAMPLE_NAMES: [&str; 2] = [
     "chroma-pair-texel-samples-bgrg422",
 ];
 
-/// Every case of the family: the copy sweep, the texel reads and the texel samples, of each
-/// format.
+/// Every case of the family: the copy sweep, the texel reads, the nearest and linear texel
+/// samples and the gathers, of each format.
 pub fn all() -> Vec<Box<dyn Case>> {
     let mut cases: Vec<Box<dyn Case>> = Vec::new();
     for (at, (format, word)) in FORMATS.into_iter().enumerate() {
@@ -128,6 +149,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         for (name, access) in [
             (READ_NAMES[at], Access::Read),
             (SAMPLE_NAMES[at], Access::NearestSample),
+            (LINEAR_NAMES[at], Access::LinearSample),
+            (GATHER_NAMES[at], Access::Gather),
         ] {
             cases.push(Box::new(ChromaTexels {
                 name,
@@ -155,14 +178,96 @@ enum Access {
     /// `t.sample(s, uv)` at every texel's centre, through a nearest clamp-to-edge sampler of
     /// normalized coordinates.
     NearestSample,
+    /// `t.sample(s, uv)` at [`linear_positions`], through a linear clamp-to-edge sampler of
+    /// normalized coordinates, over a texture of [`hashed`] bytes.
+    LinearSample,
+    /// `t.gather(s, uv, int2(0), c)` of each component `c` at [`gather_positions`], through a
+    /// nearest clamp-to-edge sampler, over a texture of [`hashed`] bytes.
+    Gather,
+}
+
+/// The gather kernels, one a component, and the word each one's site carries.
+const GATHER_ENTRIES: [(&str, &str); 4] = [
+    ("fpv_swz_gather_x", "x"),
+    ("fpv_swz_gather_y", "y"),
+    ("fpv_swz_gather_z", "z"),
+    ("fpv_swz_gather_w", "w"),
+];
+
+/// The 512 bytes a texture of the linear and gather accesses holds: byte `k` a hash of `k`, so
+/// neighbouring pairs' chroma differ by amounts that are not all multiples of 4 and the decode's
+/// rounding, `(3c + n + 2) >> 2`, shows.
+fn hashed() -> Vec<u8> {
+    (0..WHOLE as u32)
+        .map(|k| {
+            let mut h = k.wrapping_mul(2_654_435_761).wrapping_add(0x9e37_79b9);
+            h ^= h >> 15;
+            h = h.wrapping_mul(0x85eb_ca6b);
+            h ^= h >> 13;
+            h as u8
+        })
+        .collect()
+}
+
+/// A normalized coordinate on one axis of a [`SIDE`]-wide texture, `at` texels in.
+fn normalized(at: f32) -> f32 {
+    at / SIDE as f32
+}
+
+/// The linear sample's positions, rows outer: in every row's centre, a quarter of the way past
+/// each texel's centre toward its right neighbour (the texel weighted 3 to 1); the corner of each
+/// 2 by 2 footprint, where the four texels weigh alike; the centres of rows 0 and 7, where the
+/// sample is the texel itself; and in rows 0 and 15, `u` at 0, at 1 and a quarter of the texture
+/// past each edge, which clamp to the edge texels.
+fn linear_positions() -> Vec<[f32; 2]> {
+    let mut points = Vec::new();
+    for y in 0..SIDE as u32 {
+        for x in 0..SIDE as u32 {
+            points.push([normalized(x as f32 + 0.75), normalized(y as f32 + 0.5)]);
+        }
+    }
+    for y in 0..SIDE as u32 {
+        for x in 0..SIDE as u32 {
+            points.push([normalized(x as f32 + 1.0), normalized(y as f32 + 1.0)]);
+        }
+    }
+    for y in [0u32, 7] {
+        for x in 0..SIDE as u32 {
+            points.push([normalized(x as f32 + 0.5), normalized(y as f32 + 0.5)]);
+        }
+    }
+    for y in [0u32, 15] {
+        for u in [0.0, 1.0, -0.25, 1.25] {
+            points.push([u, normalized(y as f32 + 0.5)]);
+        }
+    }
+    points
+}
+
+/// The gather's positions, rows outer: the corner of each 2 by 2 footprint, `(x + 1, y + 1)`
+/// texels in, whose four texels are `(x, y)` to `(x + 1, y + 1)`, clamped to the edge in the last
+/// row and column.
+fn gather_positions() -> Vec<[f32; 2]> {
+    let mut points = Vec::new();
+    for y in 0..SIDE as u32 {
+        for x in 0..SIDE as u32 {
+            points.push([normalized(x as f32 + 1.0), normalized(y as f32 + 1.0)]);
+        }
+    }
+    points
 }
 
 impl Access {
-    /// The fixture's entry point this access runs.
-    fn entry(self) -> &'static str {
+    /// The fixture's entry points this access runs, each with the word its site carries after
+    /// the access's own (none where the access runs one).
+    fn entries(self) -> Vec<(&'static str, Option<&'static str>)> {
         match self {
-            Access::Read => READ_ENTRY,
-            Access::NearestSample => SAMPLE_ENTRY,
+            Access::Read => vec![(READ_ENTRY, None)],
+            Access::NearestSample | Access::LinearSample => vec![(SAMPLE_ENTRY, None)],
+            Access::Gather => GATHER_ENTRIES
+                .iter()
+                .map(|&(entry, word)| (entry, Some(word)))
+                .collect(),
         }
     }
 
@@ -171,12 +276,44 @@ impl Access {
         match self {
             Access::Read => "reads",
             Access::NearestSample => "samples",
+            Access::LinearSample => "linear-samples",
+            Access::Gather => "gathers",
         }
     }
 
-    /// The positions the kernel reads: integer texel positions, or the texel centres as
-    /// normalized coordinates.
+    /// The bytes the texture holds: the step pattern for the read and the nearest sample, whose
+    /// recordings were taken over it, the hashed bytes for the linear sample and the gather.
+    fn texture_bytes(self) -> Vec<u8> {
+        match self {
+            Access::Read | Access::NearestSample => pattern(),
+            Access::LinearSample | Access::Gather => hashed(),
+        }
+    }
+
+    /// The positions the access reads, one a lane.
+    fn lanes(self) -> usize {
+        match self {
+            Access::Read | Access::NearestSample => TEXELS,
+            Access::LinearSample => linear_positions().len(),
+            Access::Gather => gather_positions().len(),
+        }
+    }
+
+    /// The positions the kernel reads: integer texel positions, the texel centres as normalized
+    /// coordinates, or the linear sample's or the gather's normalized positions.
     fn positions(self) -> Vec<u8> {
+        let floats = |points: Vec<[f32; 2]>| {
+            points
+                .iter()
+                .flatten()
+                .flat_map(|axis| axis.to_le_bytes())
+                .collect()
+        };
+        match self {
+            Access::LinearSample => return floats(linear_positions()),
+            Access::Gather => return floats(gather_positions()),
+            Access::Read | Access::NearestSample => {}
+        }
         let mut bytes = Vec::with_capacity(TEXELS * 8);
         for y in 0..SIDE as u32 {
             for x in 0..SIDE as u32 {
@@ -185,7 +322,7 @@ impl Access {
                         bytes.extend(x.to_le_bytes());
                         bytes.extend(y.to_le_bytes());
                     }
-                    Access::NearestSample => {
+                    _ => {
                         let centre = |index: u32| (index as f32 + 0.5) / SIDE as f32;
                         bytes.extend(centre(x).to_le_bytes());
                         bytes.extend(centre(y).to_le_bytes());
@@ -198,13 +335,12 @@ impl Access {
 
     /// The sampler state the access binds, where it binds one.
     fn sampler(self) -> Option<SamplerSpec> {
-        match self {
-            Access::Read => None,
-            Access::NearestSample => Some(
-                SamplerSpec::filtered(SamplerMinMagFilter::Nearest)
-                    .addressed(SamplerAddressMode::ClampToEdge),
-            ),
-        }
+        let filter = match self {
+            Access::Read => return None,
+            Access::NearestSample | Access::Gather => SamplerMinMagFilter::Nearest,
+            Access::LinearSample => SamplerMinMagFilter::Linear,
+        };
+        Some(SamplerSpec::filtered(filter).addressed(SamplerAddressMode::ClampToEdge))
     }
 }
 
@@ -647,32 +783,43 @@ pub struct ChromaTexels {
 /// The texels a [`SIDE`]-square texture holds.
 const TEXELS: usize = (SIDE * SIDE) as usize;
 
-/// The layout a read's `float4`s are compared under: one row a texel of four lanes, so a diff
-/// names the texel and the channel.
-fn texel_layout() -> ByteLayout {
+/// The layout `lanes` `float4`s are compared under: one row a lane of four channels, so a diff
+/// names the position and the channel.
+fn texel_layout(lanes: usize) -> ByteLayout {
     ByteLayout {
         region: Region::Buffer {
             offset: 0,
-            length: (TEXELS * 16) as u64,
+            length: (lanes * 16) as u64,
         },
         element: Element::F32,
         row_offset: 0,
         row_elements: 4,
         row_pitch: 16,
-        rows: TEXELS as u32,
-        image_pitch: (TEXELS * 16) as u32,
+        rows: lanes as u32,
+        image_pitch: (lanes * 16) as u32,
         images: 1,
         // A texel's four lanes fill its row, so there is nothing between them.
         gaps: Gaps::Ignored,
     }
 }
 
+/// The entries `access` runs, one a line, as the case's `entry` input: the read's and the nearest
+/// sample's input keeps its one entry's name alone, as their recordings were taken under.
+fn entry_names(access: Access) -> String {
+    access
+        .entries()
+        .iter()
+        .map(|&(entry, _)| entry)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 impl ChromaTexels {
-    /// The fixture this case runs.
+    /// The fixture this case runs, at its first entry: every entry lives in the one fixture.
     fn fixture(&self) -> Fixture {
         Fixture {
             name: READ_FIXTURE,
-            entry: self.access.entry(),
+            entry: self.access.entries()[0].0,
         }
     }
 }
@@ -689,12 +836,14 @@ impl Case for ChromaTexels {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.fixture();
         let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{READ_FIXTURE}{extension}"),
-                entry: self.access.entry().to_owned(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
+        for (entry, _) in self.access.entries() {
+            for extension in [RUNTIME_TEXT, METAL_TEXT] {
+                shaders.push(ShaderRef {
+                    fixture: format!("{READ_FIXTURE}{extension}"),
+                    entry: entry.to_owned(),
+                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
+                });
+            }
         }
         Ok(shaders)
     }
@@ -710,9 +859,9 @@ impl Case for ChromaTexels {
                 name: "air-typed".to_owned(),
                 digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
             },
-            Input::bytes("entry", fixture.entry.as_bytes()),
+            Input::bytes("entry", entry_names(self.access).as_bytes()),
             Input::bytes("format", &self.format.as_raw().to_le_bytes()),
-            Input::bytes("texture:bytes", &pattern()),
+            Input::bytes("texture:bytes", &self.access.texture_bytes()),
             Input::bytes("positions", &self.access.positions()),
             Input::bytes("buffer:blank", &[BLANK]),
         ];
@@ -729,11 +878,18 @@ impl Case for ChromaTexels {
             failure: Failure::named("FixtureNotRead", why),
         })?;
         let library = made(sites, "library", side.library(&source.source()))?;
-        let pipeline = made(
-            sites,
-            "pipeline",
-            side.compute_pipeline(library, self.access.entry()),
-        )?;
+        let entries = self.access.entries();
+        // An access of one entry makes its calls in the order its recording was taken in: the
+        // pipeline before the texture, the output before the sampler.
+        let single = entries.len() == 1;
+        let first = match single {
+            true => Some(made(
+                sites,
+                "pipeline",
+                side.compute_pipeline(library, entries[0].0),
+            )?),
+            false => None,
+        };
         // The texture is made with its bytes, which is the whole of what the case feeds it: what
         // a fresh texture reads is a separate question from what Metal's decode does with known
         // codes, and this case asks the second.
@@ -750,50 +906,85 @@ impl Case for ChromaTexels {
                     // different question of Metal.
                     TextureRole::Read,
                 ),
-                &pattern(),
+                &self.access.texture_bytes(),
             ),
         )?;
         let positions = made(sites, "positions", side.buffer(&self.access.positions()))?;
-        let output = made(sites, "output", side.buffer(&vec![BLANK; TEXELS * 16]))?;
+        let lanes = self.access.lanes();
+        let first_output = match single {
+            true => Some(made(
+                sites,
+                "output",
+                side.buffer(&vec![BLANK; lanes * 16]),
+            )?),
+            false => None,
+        };
         let mut samplers = Vec::new();
         if let Some(spec) = self.access.sampler() {
             samplers.push(made(sites, "sampler", side.sampler(&spec))?);
         }
-        let textures = [texture];
-        let buffers = [output, positions];
-        let command_buffer = made(
-            sites,
-            "dispatch",
-            side.dispatch_threads(
-                pipeline,
-                &Bindings::new(&textures, &buffers).sampled(&samplers),
-                &[],
-                [TEXELS as u32, 1, 1],
-                [GROUP, 1, 1],
-            ),
-        )?;
-        let status = made(sites, "status", side.wait(command_buffer))?;
-        if status != Value::unit_variant("Completed") {
-            return Err(Abort {
-                at: "status".to_owned(),
-                failure: Failure::named("CommandBufferStatus", crate::diff::print(&status)),
-            });
-        }
-        let bytes = made(sites, "read-back", side.read_buffer(output, 0, TEXELS * 16))?;
-        if bytes.len() != TEXELS * 16 {
-            return Err(Abort {
-                at: "read-back".to_owned(),
-                failure: Failure::named(
-                    "ShortReadBack",
-                    format!("{} bytes of {}", bytes.len(), TEXELS * 16),
+        for (entry, component) in entries {
+            // A site of its own for each entry's calls where the access runs several.
+            let at = |name: &str| match component {
+                Some(word) => format!("{word}/{name}"),
+                None => name.to_owned(),
+            };
+            let pipeline = match first {
+                Some(pipeline) => pipeline,
+                None => made(
+                    sites,
+                    &at("pipeline"),
+                    side.compute_pipeline(library, entry),
+                )?,
+            };
+            let output = match first_output {
+                Some(output) => output,
+                None => made(sites, &at("output"), side.buffer(&vec![BLANK; lanes * 16]))?,
+            };
+            let textures = [texture];
+            let buffers = [output, positions];
+            let command_buffer = made(
+                sites,
+                &at("dispatch"),
+                side.dispatch_threads(
+                    pipeline,
+                    &Bindings::new(&textures, &buffers).sampled(&samplers),
+                    &[],
+                    [lanes as u32, 1, 1],
+                    [GROUP, 1, 1],
                 ),
-            });
+            )?;
+            let status = made(sites, &at("status"), side.wait(command_buffer))?;
+            if status != Value::unit_variant("Completed") {
+                return Err(Abort {
+                    at: at("status"),
+                    failure: Failure::named("CommandBufferStatus", crate::diff::print(&status)),
+                });
+            }
+            let bytes = made(
+                sites,
+                &at("read-back"),
+                side.read_buffer(output, 0, lanes * 16),
+            )?;
+            if bytes.len() != lanes * 16 {
+                return Err(Abort {
+                    at: at("read-back"),
+                    failure: Failure::named(
+                        "ShortReadBack",
+                        format!("{} bytes of {}", bytes.len(), lanes * 16),
+                    ),
+                });
+            }
+            let digest = Digest::sha256(&bytes);
+            let leaf = match component {
+                Some(word) => format!("texels/{}/{}/{word}", self.word, self.access.word()),
+                None => format!("texels/{}/{}", self.word, self.access.word()),
+            };
+            sites.push(Node::leaf(
+                leaf,
+                Observed::bytes(bytes, texel_layout(lanes)).digested(digest),
+            ));
         }
-        let digest = Digest::sha256(&bytes);
-        sites.push(Node::leaf(
-            format!("texels/{}/{}", self.word, self.access.word()),
-            Observed::bytes(bytes, texel_layout()).digested(digest),
-        ));
         Ok(())
     }
 }
@@ -803,13 +994,13 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
-    /// Six cases, each of a different question, and each name says which format it is of.
+    /// Ten cases, each of a different question, and each name says which format it is of.
     #[test]
     fn the_cases_name_their_format() {
         let cases = all();
-        assert_eq!(cases.len(), 6);
+        assert_eq!(cases.len(), 10);
         let names: BTreeSet<&str> = cases.iter().map(|case| case.name()).collect();
-        assert_eq!(names.len(), 6);
+        assert_eq!(names.len(), 10);
         for name in names {
             assert!(
                 name.ends_with("gbgr422") || name.ends_with("bgrg422"),
@@ -931,11 +1122,56 @@ mod tests {
         assert!(spec.normalized_coordinates);
     }
 
+    /// The hashed texture makes the decode's rounding show: at some texel, for each chroma byte
+    /// of both formats, its pair's chroma `c` and the chroma `n` of the pair on its side give a
+    /// `3c + n` that is not a multiple of 4. The step pattern of the read and the nearest sample
+    /// gives none.
+    #[test]
+    fn the_hashed_texture_shows_the_decode_rounding() {
+        let row = ROW as usize;
+        let pairs = SIDE as usize / 2;
+        let off_quarter = |bytes: &[u8], chroma: usize| {
+            (0..SIDE as usize).any(|y| {
+                (0..SIDE as usize).any(|x| {
+                    let pair = x / 2;
+                    let side = match x % 2 {
+                        0 => pair.saturating_sub(1),
+                        _ => (pair + 1).min(pairs - 1),
+                    };
+                    let c = u32::from(bytes[y * row + pair * 4 + chroma]);
+                    let n = u32::from(bytes[y * row + side * 4 + chroma]);
+                    (3 * c + n) % 4 != 0
+                })
+            })
+        };
+        for chroma in [0, 1, 2, 3] {
+            assert!(off_quarter(&hashed(), chroma), "byte {chroma} of a pair");
+            assert!(!off_quarter(&pattern(), chroma), "byte {chroma} of a pair");
+        }
+    }
+
+    /// The linear sample and the gather read inside the texture and past its edges, and each
+    /// position is a normalized coordinate of the texture.
+    #[test]
+    fn the_linear_and_gather_positions_are_the_texture_s() {
+        assert_eq!(linear_positions().len(), 2 * TEXELS + 2 * SIDE as usize + 8);
+        assert_eq!(gather_positions().len(), TEXELS);
+        for [u, v] in linear_positions().into_iter().chain(gather_positions()) {
+            assert!((-0.25..=1.25).contains(&u), "{u}");
+            assert!((0.0..=1.0).contains(&v), "{v}");
+        }
+        assert_eq!(Access::Gather.entries().len(), 4);
+        let spec = Access::LinearSample.sampler().expect("a sampler state");
+        assert_eq!(spec.min_filter, SamplerMinMagFilter::Linear);
+        assert_eq!(spec.mag_filter, SamplerMinMagFilter::Linear);
+        assert_eq!(spec.s_address_mode, SamplerAddressMode::ClampToEdge);
+    }
+
     /// The layout covers every texel and names the texel as its row, so a diff over 256 texels
     /// says which one moved.
     #[test]
     fn the_texel_layout_names_the_texel() {
-        let layout = texel_layout();
+        let layout = texel_layout(TEXELS);
         assert_eq!(layout.extent(), TEXELS * 16);
         assert_eq!(layout.at(0, 255, 3), 255 * 16 + 12);
     }
