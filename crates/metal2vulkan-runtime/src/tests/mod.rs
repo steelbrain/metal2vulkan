@@ -19,6 +19,7 @@ mod cache;
 mod choice;
 mod chroma_makes;
 mod chroma_pairs;
+mod chroma_time;
 mod coherence;
 mod coherent_texels;
 pub(crate) mod command;

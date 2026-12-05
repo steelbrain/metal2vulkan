@@ -30,7 +30,7 @@
 //! test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::texture::TextureObject;
     use crate::{
@@ -48,7 +48,7 @@ mod on_device {
     ];
 
     /// The threads of a threadgroup of every dispatch.
-    const GROUP: u32 = 64;
+    pub(crate) const GROUP: u32 = 64;
 
     /// The fixture's library, or None where `llvm-as` is missing.
     fn library() -> Option<Library> {
@@ -74,7 +74,7 @@ mod on_device {
     }
 
     /// Byte `k` of a texture's rows, counted along the rows without their padding: a hash of `k`.
-    fn byte(k: u32) -> u8 {
+    pub(crate) fn byte(k: u32) -> u8 {
         let mut h = k.wrapping_mul(2_654_435_761).wrapping_add(0x9e37_79b9);
         h ^= h >> 15;
         h = h.wrapping_mul(0x85eb_ca6b);
@@ -122,7 +122,12 @@ mod on_device {
 
     /// A buffer of `class` holding `bytes` at its start, in a block of its own: a Private one
     /// written by a blit from a Shared one.
-    fn buffer_of(name: &str, device: &Device, class: MemoryClass, bytes: &[u8]) -> Buffer {
+    pub(crate) fn buffer_of(
+        name: &str,
+        device: &Device,
+        class: MemoryClass,
+        bytes: &[u8],
+    ) -> Buffer {
         let len = bytes.len() as u64;
         let shared = |len: u64| {
             let block = (device.take_block(MemoryClass::Shared, len))
