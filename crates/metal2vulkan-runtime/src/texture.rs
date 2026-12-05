@@ -5592,11 +5592,19 @@ impl Texture {
 
     /// No Metal counterpart: the static note of a read, sample or gather of its texels, where its
     /// own pixel format is block-compressed ([`PrecisionNote::CompressedTexelDecode`]: a texel is
-    /// the device's decode of its blocks, where Metal interpolates with 6-bit weights); `None` for
-    /// any other format. Decided by the pixel format alone, on every device: a view answers by
-    /// its own format, and its blocks' bytes, copies and sizes are Metal's either way.
+    /// the device's decode of its blocks, where Metal interpolates with 6-bit weights), or is
+    /// `GBGR422` or `BGRG422` ([`PrecisionNote::BicubicFilterArithmetic`]: a linear or bicubic
+    /// sample filters the texels the function lowered for the texture decodes from its bytes, in
+    /// the shader's arithmetic, where Metal's sampler filters them; reads, nearest samples and
+    /// gathers are Metal's decode exactly); `None` for any other format. Decided by the pixel
+    /// format alone, on every device: a view answers by its own format, and its blocks' bytes,
+    /// copies and sizes are Metal's either way.
     pub fn precision_note(&self) -> Option<PrecisionNote> {
-        let compressed = formats::block_extent(self.inner.descriptor.pixel_format).is_some();
+        let pixel_format = self.inner.descriptor.pixel_format;
+        if matches!(pixel_format, PixelFormat::GBGR422 | PixelFormat::BGRG422) {
+            return Some(PrecisionNote::BicubicFilterArithmetic);
+        }
+        let compressed = formats::block_extent(pixel_format).is_some();
         compressed.then_some(PrecisionNote::CompressedTexelDecode)
     }
 

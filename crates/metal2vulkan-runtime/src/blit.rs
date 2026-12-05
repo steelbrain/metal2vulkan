@@ -43,7 +43,7 @@ use crate::copy_out;
 use crate::counters::Metric;
 use crate::device::Core;
 use crate::encoder::Resource;
-use crate::error::{Error, Gap, Refusal, TextureBytesCause};
+use crate::error::{ChromaPairsGap, Error, Gap, Refusal, TextureBytesCause};
 use crate::fence::Fence;
 use crate::hazard::Access;
 use crate::indirect::{reset_regions, IndirectCommandBuffer};
@@ -1892,12 +1892,15 @@ impl BufferCopy {
 ///
 /// Metal's validation stops an offset or a row stride of a format of single texels that is no
 /// whole number of its texels, rows or images closer than the region's, and a region past the
-/// buffer's end ([`Refusal::BufferCopyLayout`]). A copy command in the floor further takes an
-/// offset of whole texel blocks, a multiple of 4 for a depth or stencil aspect, for each image,
-/// and a row stride of whole blocks ([`Gap::BufferCopyAlignment`]).
+/// buffer's end ([`Refusal::BufferCopyLayout`]), but takes a `GBGR422` or `BGRG422` region's rows
+/// closer than the region's (the conformance case `chroma-pair-copies`, an Apple M3 Max), which
+/// is a gap ([`Gap::ChromaPairsUse`] of [`ChromaPairsGap::CloseRows`]). A copy command in the
+/// floor further takes an offset of whole texel blocks, a multiple of 4 for a depth or stencil
+/// aspect, for each image, and a row stride of whole blocks ([`Gap::BufferCopyAlignment`]).
 ///
 /// Err: [`Gap::TextureBytes`]; [`Refusal::TextureRegion`];
-/// [`Refusal::BufferCopyLayout`]; [`Gap::BufferCopyAlignment`]; [`Refusal::AliasingCopy`].
+/// [`Refusal::BufferCopyLayout`]; [`Gap::ChromaPairsUse`]; [`Gap::BufferCopyAlignment`];
+/// [`Refusal::AliasingCopy`].
 pub(crate) fn buffer_copy(
     texture: &Side<'_>,
     at: TexturePlace,
@@ -1961,8 +1964,14 @@ pub(crate) fn buffer_copy(
     if single && (offset % bytes != 0 || (rows > 1 && bytes_per_row % bytes != 0)) {
         return Err(refused());
     }
+    let pairs = matches!(pixel_format, PixelFormat::GBGR422 | PixelFormat::BGRG422);
     let image_span = match rows {
         1 => Some(row),
+        _ if bytes_per_row < row && pairs => {
+            return Err(Error::Unsupported(Gap::ChromaPairsUse {
+                cause: ChromaPairsGap::CloseRows,
+            }));
+        }
         _ if bytes_per_row < row => return Err(refused()),
         _ => (rows - 1)
             .checked_mul(bytes_per_row)

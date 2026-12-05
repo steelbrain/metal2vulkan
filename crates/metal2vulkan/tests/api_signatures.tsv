@@ -8503,6 +8503,7 @@ variant	metal2vulkan-air::tensor_ops::TensorSpace::Threadgroup	Threadgroup
 variant	metal2vulkan-runtime::BlitOption::DepthFromDepthStencil	DepthFromDepthStencil
 variant	metal2vulkan-runtime::BlitOption::None	None
 variant	metal2vulkan-runtime::BlitOption::StencilFromDepthStencil	StencilFromDepthStencil
+variant	metal2vulkan-runtime::ChromaPairsGap::CloseRows	CloseRows
 variant	metal2vulkan-runtime::ChromaPairsGap::CompiledFunction	CompiledFunction
 variant	metal2vulkan-runtime::ChromaPairsGap::RenderTarget	RenderTarget
 variant	metal2vulkan-runtime::ChromaPairsGap::ShaderWrite	ShaderWrite

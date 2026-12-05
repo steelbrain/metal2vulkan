@@ -60,10 +60,12 @@
 //! process. So is a render target of these formats, whose pipeline Metal's validation aborts plain
 //! too.
 
+use crate::allowance::Allowance;
 use crate::case::{
     made, Abort, Bindings, Case, Failure, Input, MetalSource, SamplerSpec, Side, TextureRole,
     TextureSpec,
 };
+use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
@@ -698,6 +700,16 @@ impl Case for ChromaCopies {
         MetalSource::Run
     }
 
+    fn allowances(&self) -> Vec<Allowance> {
+        // Metal announces nothing. The runtime's 4:2:2 texture states the static note of its
+        // linear and bicubic samples, `bicubic-filter-arithmetic` (`Texture::precision_note`),
+        // which the rt side announces for every texture it makes. A declaration at the notices
+        // site alone: every byte still compares exactly.
+        vec![crate::replay::notice_allowance(
+            Degradation::BicubicFilterArithmetic.code(),
+        )]
+    }
+
     fn inputs(&self) -> Result<Vec<Input>, String> {
         // The tables and the bytes they move, named one by one, so a diff of a failed input
         // fingerprint says which of them changed rather than "the program".
@@ -831,6 +843,23 @@ impl Case for ChromaTexels {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        // Metal announces nothing. The runtime's 4:2:2 texture states the static note of its
+        // linear and bicubic samples, `bicubic-filter-arithmetic` (`Texture::precision_note`),
+        // which the rt side announces for every texture it makes; and a sample or gather through
+        // the fixture's runtime sampler slot announces `pixel-sampler-scaling` whatever the
+        // filter (`crate::replay::pixel_sampler_scaling_notice` holds why), measured through the
+        // rt side on lavapipe (Mesa 26.2.4) for every sampling access. Each is a declaration at
+        // the notices site alone: every texel still compares bit for bit.
+        let mut allowances = vec![crate::replay::notice_allowance(
+            Degradation::BicubicFilterArithmetic.code(),
+        )];
+        if self.access.sampler().is_some() {
+            allowances.push(crate::replay::pixel_sampler_scaling_notice());
+        }
+        allowances
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

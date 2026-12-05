@@ -2800,10 +2800,14 @@ once, as it is made, with no lock, and never rewritten for layouts.
   fetches, so a linear sample or a gather reads sixteen texels where the device's own access reads
   four, and a bicubic sample sixty-four. In a content lowered for handles, each read, sample and
   gather through a handle tests whether its texture is such a texture. A linear or bicubic sample
-  carries `PrecisionNote::BicubicFilterArithmetic`. Shader-write and render-target usage, a
-  swizzle, and a function compiled outside the runtime that would read such a texture are
-  `Gap::ChromaPairsUse`; a type other than 2D, an odd width, more than one level and a view are
-  `Refusal::ChromaPairs`, as Metal refuses them.
+  carries `PrecisionNote::BicubicFilterArithmetic`, which the texture states as its static note
+  (`Texture::precision_note`). Shader-write and render-target usage, a swizzle, and a function
+  compiled outside the runtime that would read such a texture are `Gap::ChromaPairsUse`; a type
+  other than 2D, an odd width, more than one level and a view are `Refusal::ChromaPairs`, as Metal
+  refuses them. A copy between a buffer and such a texture of more than one row whose buffer rows
+  lie closer together than the region's rows are long, which Metal takes, is `Gap::ChromaPairsUse`
+  of `CloseRows`: one Vulkan copy region takes no row stride below its width, and one region a
+  row, each at its row's own buffer offset, would build it with no extra copy.
 - A clear of a depth attachment converts the clear depth to a fixed-point code by the device's
   rounding, which Vulkan lets be either of the two codes nearest it ("Conversion From Floating-Point
   to Normalized Fixed-Point"): KosmicKrisp (Mesa 26.3.1, on an Apple M3 Max) clears a `Depth16Unorm`
