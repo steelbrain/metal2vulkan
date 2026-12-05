@@ -300,10 +300,11 @@ pub struct EntryPoint {
     /// m3-max-87508): Metal makes a render pipeline whose fragment function reads a user varying
     /// at another component count than its vertex function writes (a `float4` written and a
     /// `float2` read, or a `float2` written and a `float4` read) when the vertex function's module
-    /// states the flag as 1, and refuses the same pipeline when it states 0, states nothing, or
-    /// only the fragment function's module states 1 ("Fragment input(s) `user(locn0)`
-    /// mismatching vertex shader output type(s) or not written by vertex shader");
-    /// `irc.version_*` changed nothing there. A mesh function's has not been measured.
+    /// states the flag as 1, and refuses the same pipeline when the vertex function's module
+    /// states no such flag, whether or not the fragment function's states 1 ("Fragment input(s)
+    /// `user(locn0)` mismatching vertex shader output type(s) or not written by vertex shader");
+    /// `irc.version_*` changed nothing there. A module stating 0 is read as one stating nothing,
+    /// which is not measured, nor is a mesh function's.
     pub mismatched_component_counts: bool,
 }
 
