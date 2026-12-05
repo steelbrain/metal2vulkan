@@ -1,0 +1,162 @@
+//! Constant-space buffer arguments that a device binds as uniform buffers
+//! (`DeviceProfile::binds_constant_buffers`), under a device cfg on every device of the cfg's
+//! kind whose profile binds them so. The harness's `constant_reads` folds 64 entries of a 64 KiB
+//! table into one word a thread. Its table is bound at an offset of the device's
+//! `maxUniformBufferRange`, rounded up to 256 bytes, in a buffer that runs 64 KiB past it, so no
+//! uniform range holds the binding:
+//!
+//! - the kernel the runtime lowers runs the variant that reads the table through a storage view,
+//!   made at the dispatch (`Metrics::translations_at_encode` rises by one), and writes the folds
+//!   the host computes;
+//! - the same kernel compiled by the consumer (`StageSource::Compiled`) under the descriptor's own
+//!   lowering inputs writes those folds too.
+//!
+//! A device that binds no constant-space argument as a uniform buffer, or whose
+//! `maxUniformBufferRange` is past 256 MiB, is skipped, visibly. `llvm-as` assembles the function;
+//! without it the test skips visibly.
+
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod on_device {
+    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::draw::on_device::library;
+    use crate::tests::no_constexpr_samplers;
+    use crate::{
+        Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
+        FunctionDescriptor, MemoryClass, StageSource,
+    };
+    use metal2vulkan::Budget;
+    use metal2vulkan_devtools::fixtures_dir;
+
+    /// The bytes of the table `constant_reads` reads: 4,096 `uint4`s.
+    const TABLE: u64 = 65_536;
+    /// Threads, one fold each.
+    const THREADS: u32 = 1024;
+    /// The most `maxUniformBufferRange` a run allocates a buffer past.
+    const MOST: u64 = 256 << 20;
+
+    /// Word `i` of the table.
+    fn entry(i: u32) -> u32 {
+        i.wrapping_mul(0x9e37_79b9) ^ 0x5bd1_e995
+    }
+
+    /// Thread `index`'s fold, as `constant_reads` makes it.
+    fn fold(index: u32) -> u32 {
+        let mut folded = index;
+        for i in 0..64 {
+            let at = 4 * ((index + i * 67) & 4095);
+            let [x, y, z, w] = [0, 1, 2, 3].map(|c| entry(at + c));
+            folded = (folded ^ x ^ y).wrapping_add(z ^ w);
+        }
+        folded
+    }
+
+    /// A Shared buffer of `len` bytes in a block of its own.
+    fn shared(name: &str, device: &Device, len: u64) -> Buffer {
+        let block = (device.take_block(MemoryClass::Shared, len))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        (device.new_buffer(block.id, 0, len, None))
+            .unwrap_or_else(|error| panic!("{name}: {error}"))
+    }
+
+    /// The words one dispatch of `state` writes, its table `table` bound at `offset`.
+    fn folds(
+        name: &str,
+        device: &Device,
+        state: &ComputePipelineState,
+        (table, offset): (&Buffer, u64),
+    ) -> Vec<u32> {
+        let destination = shared(name, device, u64::from(THREADS) * 4);
+        let queue = device.new_command_queue(1).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder =
+            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+        encoder.set_compute_pipeline_state(state).expect("a state");
+        encoder
+            .set_buffer(Some(table), offset, 0)
+            .expect("the table");
+        (encoder.set_buffer(Some(&destination), 0, 1)).expect("the destination");
+        (encoder.dispatch_threads([THREADS, 1, 1], [64, 1, 1]))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        encoder.end_encoding();
+        command_buffer.commit().expect("a commit");
+        finished(name, &command_buffer);
+        assert_eq!(command_buffer.error(), None, "{name}");
+        let contents = (destination.contents())
+            .expect("a Shared buffer")
+            .cast::<u32>();
+        (0..THREADS as usize)
+            // SAFETY: the buffer is alive and holds `THREADS` words, and its work completed.
+            .map(|index| unsafe { contents.as_ptr().add(index).read_volatile() })
+            .collect()
+    }
+
+    /// A table bound past the device's uniform range: the kernel the runtime lowers reads it
+    /// through its storage variant, made at the dispatch, and the kernel the consumer compiled
+    /// reads it too; both write the host's folds.
+    #[test]
+    fn every_device_reads_a_constant_table_bound_past_its_uniform_range() {
+        let Some(workloads) = library(&fixtures_dir().join("harness/workloads.ll")) else {
+            return;
+        };
+        let want: Vec<u32> = (0..THREADS).map(fold).collect();
+        each_device("constant_views", |name, _, device| {
+            let translator = device.translator();
+            let profile = translator.profile();
+            let range = u64::from(profile.limits().max_uniform_buffer_range);
+            if !profile.binds_constant_buffers() || range > MOST {
+                println!(
+                    "SKIPPED: {name}: binds constant buffers: {}, maxUniformBufferRange {range}",
+                    profile.binds_constant_buffers()
+                );
+                return;
+            }
+            let offset = range.next_multiple_of(256);
+            let table = shared(name, &device, offset + TABLE);
+            let contents = (table.contents()).expect("a Shared buffer").cast::<u32>();
+            for i in 0..(TABLE / 4) as u32 {
+                let at = (offset / 4) as usize + i as usize;
+                // SAFETY: the word lies in the buffer, which no GPU work uses yet.
+                unsafe { contents.as_ptr().add(at).write_volatile(entry(i)) };
+            }
+            let function = workloads.function("constant_reads").expect("the kernel");
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            let lowered = (device.new_compute_pipeline_state(&descriptor, no_constexpr_samplers))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let at_encode = || device.counters().metrics().translations_at_encode;
+            let before = at_encode();
+            let read = folds(name, &device, &lowered, (&table, offset));
+            assert!(
+                read == want,
+                "{name}: the folds of the kernel the runtime lowers"
+            );
+            assert_eq!(
+                at_encode(),
+                before + 1,
+                "{name}: its storage variant, made at the dispatch"
+            );
+            let StageSource::Function(function) = &descriptor.kernel else {
+                unreachable!("a Function descriptor");
+            };
+            let mut compiled = descriptor.clone();
+            compiled.kernel = StageSource::Compiled(
+                (translator.compile_function(
+                    function,
+                    &descriptor.lowering_inputs(),
+                    &Budget::standard(),
+                ))
+                .unwrap_or_else(|error| panic!("{name}: {error}")),
+            );
+            let consumer = (device.new_compute_pipeline_state(&compiled, no_constexpr_samplers))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let read = folds(name, &device, &consumer, (&table, offset));
+            let wrong = (read.iter().zip(&want)).filter(|(a, b)| a != b).count();
+            assert!(
+                wrong == 0,
+                "{name}: {wrong} of {THREADS} folds wrong, of the kernel the consumer compiled"
+            );
+            println!("{name}: maxUniformBufferRange {range}: both kernels read the table past it");
+        });
+    }
+}
