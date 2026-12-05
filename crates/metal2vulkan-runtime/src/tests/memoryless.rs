@@ -10,9 +10,11 @@
 //!   format, another, a swizzle or a range past its levels, while a Private texture of the same
 //!   descriptor makes its view.
 //! - Under a device cfg, on every device of the cfg's kind, as `MTLHeap.h` lets a heap of either
-//!   mode make a texture of memoryless storage: placed in a Private heap and in a Shared one, it is
-//!   an image of its own, in no heap's memory and in the heap's use, and a placement past the
-//!   heap's end is `Refusal::HeapTexturePlace`, as in the heap's memory.
+//!   mode make a texture of memoryless storage: placed in a Private heap and in a Shared one, at
+//!   0, at the heap's end and past it, it is an image of its own, in no heap's memory and in the
+//!   heap's use, as plain Metal makes one at any offset of a placement heap, past its end too, and
+//!   takes none of the heap (probe `memoryless_load_heap.m`); a Private texture placed past the
+//!   heap's end is still `Refusal::HeapTexturePlace`.
 //! - Under a device cfg, on every device of the cfg's kind: a memoryless texture's image takes
 //!   the bytes a Private one's does, at the lifted walk's shapes (2D, one sample, `RenderTarget`;
 //!   `RG16Float`, `Depth32Float_Stencil8`, `RGBA16Float` and `BGRA8Unorm`; 1920 x 1080 and 3840 x
@@ -181,20 +183,24 @@ mod on_device {
                     offset: 0,
                     len: 4 << 20,
                 };
-                let texture = (device.new_heap_texture_for_views(&d, heap, 0))
-                    .unwrap_or_else(|error| panic!("{name}: {class:?}: {error}"));
-                let object = TextureObject::object(&texture);
-                assert!(
-                    object.placement().is_none() && object.heap_block() == Some(block.id),
-                    "{name}: {class:?}: an image of its own, in the heap's use"
-                );
-                let past = device.new_heap_texture_for_views(&d, heap, heap.len);
-                let past = past.map(drop);
-                assert!(
-                    matches!(past, Err(Error::Refused(Refusal::HeapTexturePlace { .. }))),
-                    "{name}: {class:?}: placed past the heap's end: {past:?}"
-                );
-                drop(texture);
+                for offset in [0, heap.len, 2 * heap.len + 1] {
+                    let texture = (device.new_heap_texture_for_views(&d, heap, offset))
+                        .unwrap_or_else(|error| panic!("{name}: {class:?} at {offset}: {error}"));
+                    let object = TextureObject::object(&texture);
+                    assert!(
+                        object.placement().is_none() && object.heap_block() == Some(block.id),
+                        "{name}: {class:?} at {offset}: an image of its own, in the heap's use"
+                    );
+                }
+                if class == MemoryClass::Private {
+                    let twin = target(StorageMode::Private, 1);
+                    let past = device.new_heap_texture_for_views(&twin, heap, heap.len);
+                    let past = past.map(drop);
+                    assert!(
+                        matches!(past, Err(Error::Refused(Refusal::HeapTexturePlace { .. }))),
+                        "{name}: a Private texture placed past the heap's end: {past:?}"
+                    );
+                }
                 (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             }
         });
