@@ -147,13 +147,18 @@ const FORMATS: [(PixelFormat, u32, &str); 76] = [
 /// for copies alone (`metal::format::copies_only`) is
 /// [`format_footprints`](crate::cases::format_footprints)'s, which records the same host round
 /// trip of it beside the footprints and texture types Metal answers for it, so it is none here.
+/// So is a 4:2:2 format (`GBGR422`, `BGRG422`), whose image holds Metal's bytes two to a texel of a
+/// 2-texel block: [`chroma_pairs`](crate::cases::chroma_pairs)' copy cases record its host round
+/// trips, of regions on and off the pairs.
 ///
 /// It is the table's guard and nothing else reads it: [`FORMATS`] holds the names a case must
 /// answer with as static strings, so the list cannot be built from the predicate at run time, and
 /// this is what keeps the two from parting.
 #[cfg(test)]
 fn texel_bytes(pf: PixelFormat) -> Option<u32> {
-    if metal2vulkan::metal::format::copies_only(pf) {
+    if metal2vulkan::metal::format::copies_only(pf)
+        || matches!(pf, PixelFormat::GBGR422 | PixelFormat::BGRG422)
+    {
         return None;
     }
     let block = metal2vulkan::metal::format::byte_format(pf)?.block()?;
