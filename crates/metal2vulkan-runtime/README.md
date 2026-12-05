@@ -2801,14 +2801,11 @@ once, as it is made, with no lock, and never rewritten for layouts.
   content and waits for it, where Metal makes none. On a Radeon 780M (RADV, Mesa 26.2.6), with the
   driver's shader cache empty and then warm, a fragment content that decodes 40 sample sites in
   line took 251 to 256 ms cold and 0.4 ms warm to create, after a 94 to 97 ms translation, where
-  the state's own pipeline took 78 to 83 ms cold (its 40 sites are the same code, measured in a
-  build that writes no loop, as for sites that differ); one sample site took 4.0 ms cold and
-  0.1 ms warm. Where the translator writes such sites as a loop, once the stage is large enough,
-  the same content took 217 to 223 ms cold, up from the 156 to 159 ms of the decode before a row's
-  taps shared their fetches, because the loop stops at the same size and leaves more of the
-  smaller copies in line. A camera preview's first open, whose fragment decodes 41 sample sites
-  in line, made its pipelines in 1,508 ms cold and about 145 ms warm before that change, and in
-  BOOT-COLD ms cold and BOOT-WARM ms warm after it (BOOT-JOB).
+  the state's own pipeline took 78 to 83 ms cold; one sample site took 4.0 ms cold and 0.1 ms
+  warm. A camera preview's first open on that card, with the driver's shader cache empty, held
+  its frames for about a second (989 ms at the 99th percentile): its content, whose fragment
+  decodes 41 sample sites in line, took 111 ms to translate and its pipeline 870 ms to create. A
+  second open in the same session waited for nothing, as the device keeps the content.
 - The content's read, nearest sample and gather of the texture are Metal's values exactly. A
   decoded texel reads its own pair and the pair beside it, four fetches, and the two taps of a
   footprint row share six, so a linear sample or a gather reads twelve texels where the device's
@@ -2819,8 +2816,8 @@ once, as it is made, with no lock, and never rewritten for layouts.
   "When sampling, ClampToEdge is the only usable wrap mode". In a content lowered for handles,
   each read, sample and gather through a handle tests whether its texture is such a texture; a
   state whose functions reach textures through handles makes that content at its first draw or
-  dispatch while one lives on the device, 0 of which were seen in the consumer's session in which
-  the camera preview opened (boot 88012). A linear or bicubic sample carries
+  dispatch while one lives on the device; in a consumer's session in which a camera preview opened,
+  0 such makes were seen. A linear or bicubic sample carries
   `PrecisionNote::BicubicFilterArithmetic`, which the texture states as its static note
   (`Texture::precision_note`). Shader-write and render-target usage, a swizzle, and a function
   compiled outside the runtime that would read such a texture are `Gap::ChromaPairsUse`; a type
