@@ -2374,6 +2374,18 @@ impl NewRuntime {
                     true => self.described(call, 0)?,
                     false => self.descriptor_or_map(call, 0)?,
                 };
+                // A texture buffer the device makes, which takes bytes of its own: the runtime
+                // makes one only over a buffer its consumer places (`Buffer::new_texture`), which
+                // the play does not yet; a skipped texture, counted by that cause, or nothing
+                // where the recording's run refused it.
+                if descriptor.texture_type == rt::TextureType::TextureBuffer {
+                    if call.result == 0 {
+                        return Ok(None);
+                    }
+                    let kind = "TextureBuffer of the device's own bytes".to_owned();
+                    Skips::note(&mut self.skips.textures, kind, self.at);
+                    return unaddressed(Object::Skipped);
+                }
                 let made = self.new_texture(call, &descriptor, None, outside)?;
                 self.made_texture(call, &descriptor, made)
             }

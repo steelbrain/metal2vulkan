@@ -876,6 +876,11 @@ contract (below) where the surface is made, and each check matches where the sta
     the recording's run refused them, dropped SELECTOR N, the first at frame F, call C` line
     counts each selector; a texture over a surface's planes that reads across them, whose make
     the recording's run refused, makes nothing and skips nothing;
+  - a texture buffer the device makes (`newTextureWithDescriptor:` of
+    `MTLTextureTypeTextureBuffer`), which the runtime makes only over a buffer its consumer
+    places (`Buffer::new_texture`) and the player does not place yet: a skipped texture, counted
+    on a `skipped textures TextureBuffer of the device's own bytes N` line, or nothing where the
+    recording's run refused it;
   - parallel render encoders, and render encoders of a pass the runtime does not build
     (`skipped_encoders`): a pass whose setter records leave in it what the runtime's render pass
     descriptor does not hold (store action options, tile or imageblock sizes, or a skipped

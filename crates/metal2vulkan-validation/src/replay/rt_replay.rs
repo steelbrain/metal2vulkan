@@ -22,6 +22,8 @@
 //!   refused (its result 0), makes nothing and skips nothing: the draw after it plays.
 //! - A pipeline state the recording's run refused (its result 0) that the runtime makes is
 //!   dropped and counted by its selector: the draw after it plays.
+//! - A texture buffer the device makes is a skipped texture, counted by its cause: the draw
+//!   after it plays.
 //! - `setLineWidth:` plays: at width 1 a draw of lines after it plays; at width 2 a draw of
 //!   triangles plays and one of lines is the runtime's gap, skipped and counted, and the report
 //!   says the play is no verdict past it: its gap, frame and call.
@@ -2162,6 +2164,34 @@ fn a_state_the_recording_refused_is_made_dropped_and_counted() {
     assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
     let line = "made where the recording's run refused them, dropped \
                 newRenderPipelineStateWithDescriptor:error: 1, the first at frame 0, call ";
+    assert!(lines.iter().any(|l| l.starts_with(line)), "{lines:?}");
+    assert_eq!(report.total.executed["skipped_draws"], 0);
+}
+
+/// A texture buffer the device makes (`newTextureWithDescriptor:` of `MTLTextureTypeTextureBuffer`)
+/// is a skipped texture, counted by its cause, and the play goes on: the draw after it plays.
+#[test]
+fn a_device_s_texture_buffer_is_a_skipped_texture() {
+    let dir = ScratchDir::new("rt-replay-device-texture-buffer").unwrap();
+    let green = [0u8, 255, 0, 255].repeat(16);
+    let made = |w: &mut StreamWriter<File>| {
+        let texture = uints(&[
+            ("textureType", 9),
+            ("pixelFormat", 70),
+            ("width", 4),
+            ("height", 1),
+            ("usage", 1),
+            ("storageMode", 0),
+        ]);
+        w.call("newTextureWithDescriptor:", 1, 16, &[texture], &[])
+    };
+    let path = range_draw(&dir, "colored_fragment", &green, made, |w| {
+        vertices(w)?;
+        w.call(DRAW, 13, 0, &TRIANGLE, &[])
+    });
+    let (report, lines) = play("device-texture-buffer", &path);
+    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    let line = "skipped textures TextureBuffer of the device's own bytes 1, the first at frame 0";
     assert!(lines.iter().any(|l| l.starts_with(line)), "{lines:?}");
     assert_eq!(report.total.executed["skipped_draws"], 0);
 }
