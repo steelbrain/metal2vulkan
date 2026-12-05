@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1392 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 9198 |
+| ledger rows (a case whose gap is recorded) | 9208 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -3840,17 +3840,27 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `norm-storage-codes-rgba8unorm` | The device's own answer (rule 1): a `float` the function writes to a normalized storage texture at a tie between two codes is rounded by the device's conversion… |
 | `norm-storage-codes-rgba8unorm` | The device's own answer (rule 1): a `float` the function writes to a normalized storage texture at a tie between two codes is rounded by the device's conversion… |
 | `norm-storage-codes-rgba8unorm` | The device's own answer (rule 1): a `float` the function writes to a normalized storage texture at a tie between two codes is rounded by the device's conversion… |
-| `padded-fetch-r10x6-clear-float` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `padded-fetch-r10x6-draw-float` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `padded-fetch-r10x6-load-float` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `padded-fetch-r10x6-load-half` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `padded-fetch-r10x6-srgb-load-float` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `padded-fetch-rg10x12-load-float` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `padded-fetch-rg10x12-srgb-load-float` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `padded-fetch-rgb10a2-srgb-clear-float` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `padded-fetch-rgb10a2-srgb-draw-float` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `padded-fetch-rgb10a2-srgb-load-float` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
-| `padded-fetch-rgb10a2-srgb-load-half` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
+| `padded-fetch-r10x6-clear-float` | Metal's read is measured (`probes/padded_fetch.m` and the `padded-fetch` recordings, an Apple M3 Max): a loaded code reads its value rounded to `half`, a `float… |
+| `padded-fetch-r10x6-draw-float` | Metal's read is measured (`probes/padded_fetch.m` and the `padded-fetch` recordings, an Apple M3 Max): a loaded code reads its value rounded to `half`, a `float… |
+| `padded-fetch-r10x6-load-float` | Metal's read is measured (`probes/padded_fetch.m` and the `padded-fetch` recordings, an Apple M3 Max): a loaded code reads its value rounded to `half`, a `float… |
+| `padded-fetch-r10x6-load-half` | Metal's read is measured (`probes/padded_fetch.m` and the `padded-fetch` recordings, an Apple M3 Max): a loaded code reads its value rounded to `half`, a `float… |
+| `padded-fetch-r10x6-srgb-load-float` | Metal's read is measured (`probes/padded_fetch.m` and the `padded-fetch` recordings, an Apple M3 Max): a loaded code reads its value rounded to `half`, a `float… |
+| `padded-fetch-rg10x12-load-float` | Metal's read is measured (`probes/padded_fetch.m` and the `padded-fetch` recordings, an Apple M3 Max): a loaded code reads its value rounded to `half`, a `float… |
+| `padded-fetch-rg10x12-srgb-load-float` | Metal's read is measured (`probes/padded_fetch.m` and the `padded-fetch` recordings, an Apple M3 Max): a loaded code reads its value rounded to `half`, a `float… |
+| `padded-fetch-rgb10a2-srgb-clear-float` | Metal's read is measured (`probes/padded_fetch.m` and the `padded-fetch` recordings, an Apple M3 Max): a loaded code reads its value rounded to `half`, a `float… |
+| `padded-fetch-rgb10a2-srgb-draw-float` | Metal's read is measured (`probes/padded_fetch.m` and the `padded-fetch` recordings, an Apple M3 Max): a loaded code reads its value rounded to `half`, a `float… |
+| `padded-fetch-rgb10a2-srgb-load-float` | Metal's read is measured (`probes/padded_fetch.m` and the `padded-fetch` recordings, an Apple M3 Max): a loaded code reads its value rounded to `half`, a `float… |
+| `padded-fetch-rgb10a2-srgb-load-half` | Metal's read is measured (`probes/padded_fetch.m` and the `padded-fetch` recordings, an Apple M3 Max): a loaded code reads its value rounded to `half`, a `float… |
+| `xr-fetch-bgr10xr-clear-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
+| `xr-fetch-bgr10xr-draw-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
+| `xr-fetch-bgra10xr-clear-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
+| `xr-fetch-bgra10xr-draw-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
+| `xr-fetch-planes-clear-float` | The runtime's read of an `RGB10A8_2P_XR10` attachment reaches its colour plane alone, and `pfx_fetch_read` returns the whole input, so the function uses the alp… |
+| `xr-fetch-planes-draw-float` | The runtime's read of an `RGB10A8_2P_XR10` attachment reaches its colour plane alone, and `pfx_fetch_read` returns the whole input, so the function uses the alp… |
+| `xr-fetch-planes-draw-half` | The runtime's read of an `RGB10A8_2P_XR10` attachment reaches its colour plane alone, and `pfx_fetch_read_half` returns the whole input, so the function uses th… |
+| `xr-fetch-planes-rgb-clear-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
+| `xr-fetch-planes-rgb-draw-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
+| `xr-fetch-planes-rgb-draw-half` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
 | `pass-bytes-half-tanh-regimes` | The device's own answer (rule 1): `fast::tanh` of a `float` by the device's own `Tanh` (Metal 0x357ffff0, ours 0x35800000 at the first differing element); the s… |
 | `pass-bytes-half-tanh-regimes` | The device's own answer (rule 1): `fast::tanh` of a `float` by the device's own `Tanh` (Metal 0x357ffff0, ours 0x35800000 at the first differing element); the s… |
 | `pass-bytes-half-tanh-regimes` | The device's own answer (rule 1): `fast::tanh` of a `float` by the device's own `Tanh` (Metal 0x357ffff0, ours 0x35800000 at the first differing element); the s… |
