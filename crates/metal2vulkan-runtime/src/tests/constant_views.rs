@@ -243,8 +243,13 @@ mod on_device {
                 };
                 let block = match device.import_dma_buf(fd, len, None) {
                     Ok((block, _)) => block,
-                    Err(Error::Limit(crate::Limit::NoImport { .. })) => {
-                        println!("SKIPPED: {name}: imports no dma-buf");
+                    // No import of a dma-buf of host pages here, of any length.
+                    Err(Error::Limit(
+                        error @ (crate::Limit::NoImport { .. }
+                        | crate::Limit::ImportType { .. }
+                        | crate::Limit::ImportCoherence { .. }),
+                    )) => {
+                        println!("SKIPPED: {name}: imports no dma-buf of host pages: {error}");
                         return;
                     }
                     // A length below the buffer's memory requirements: no import of it, so no
