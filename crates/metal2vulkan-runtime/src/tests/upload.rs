@@ -187,7 +187,20 @@ mod on_device {
                 );
             }
             assert!(in_use() <= ceiling, "{name}: after the reads");
-            // The reads waited for every copy, so the ring is empty, and starts again at 0.
+            // The reads waited for every copy on the progress semaphore itself, but the ring
+            // frees a span on the completion thread's mark (`Done::completed`), which may trail
+            // those waits. Once the mark reaches the reads' last submission, the ring is empty,
+            // and starts again at 0.
+            let (last_read, seen) = (core.work.progress(), core.done.completed());
+            wait_until(
+                "the completion thread's mark at the reads' last submission",
+                || core.done.completed() >= last_read,
+            );
+            println!(
+                "upload: {name}: after the reads, the completion thread's mark trailed their last \
+                 submission by {}",
+                last_read.saturating_sub(seen)
+            );
             targets[0]
                 .replace_region(
                     whole(side),
