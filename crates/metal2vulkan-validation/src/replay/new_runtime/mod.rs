@@ -3738,6 +3738,7 @@ impl Backend for NewRuntime {
             ("timestamp_pools", gauges.timestamp_pools),
             ("occlusion_pools", gauges.occlusion_pools),
             ("buffer_set_pools", gauges.buffer_set_pools),
+            ("second_plane_sets", gauges.second_plane_sets),
             ("surface_buffers", gauges.surface_buffers),
             ("indirect_command_buffers", gauges.indirect_command_buffers),
             ("releases_waiting", gauges.releases_waiting),

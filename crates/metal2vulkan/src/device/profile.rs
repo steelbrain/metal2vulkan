@@ -153,19 +153,19 @@ impl DeviceProfile {
             && u64::from(l.max_storage_buffer_range) >= IDENTITY_BUFFER_BYTES.saturating_add(ahead)
     }
 
-    /// Whether set 1 holds the second-plane array (binding 7, docs/API.md section 5): element `i`
+    /// Whether the device holds the second-plane array (set 2, docs/API.md section 5): element `i`
     /// the second plane of the texture at index `i` whose format Metal holds in two planes, which
-    /// a function's `float` sample, gather and read of a sampled image reads beside the texture's
-    /// own. It is the device's update-after-bind limits holding the array beside set 1's others:
-    /// per stage and per set, 262,144 sampled images (the sampled-image array's textures and
-    /// second elements, the uniform texel buffers, and the second planes, 65,536 each); per stage,
-    /// the resources those, 196,608 storage images (the storage-image array's textures and level
+    /// a function lowered for such textures reads beside the texture's own. It is the device's
+    /// update-after-bind limits holding the array beside set 1's arrays in one layout: per stage
+    /// and per set, 262,144 sampled images (the sampled-image array's textures and second
+    /// elements, the uniform texel buffers, and the second planes, 65,536 each); per stage, the
+    /// resources those, 196,608 storage images (the storage-image array's textures and level
     /// elements and the storage texel buffers) and the device's `maxColorAttachments`; and in all
     /// pools those with 24,000 sampler descriptors. A device that answers otherwise holds no such
     /// array: the format mapping refuses it a texture of a format held in two planes, naming the
-    /// first limit it misses ([`second_plane_limit`](Self::second_plane_limit)), and its
-    /// functions read no second plane. The runtime's floor holds 196,608 sampled images, so a
-    /// device can meet the floor and not hold the array.
+    /// first limit it misses ([`second_plane_limit`](Self::second_plane_limit)), and a layout
+    /// whose stages read a second plane is refused the same way. The runtime's floor holds
+    /// 196,608 sampled images, so a device can meet the floor and not hold the array.
     pub fn second_planes(&self) -> bool {
         self.second_plane_limit().is_none()
     }
@@ -686,7 +686,7 @@ pub struct Limits {
     pub max_per_stage_descriptor_update_after_bind_storage_images: u32,
     pub max_per_stage_update_after_bind_resources: u32,
     /// `maxUpdateAfterBindDescriptorsInAllPools`: the descriptors of every update-after-bind pool,
-    /// which set 1's arrays count against ([`DeviceProfile::second_planes`]).
+    /// which sets 1 and 2 count against ([`DeviceProfile::second_planes`]).
     pub max_update_after_bind_descriptors_in_all_pools: u32,
     pub max_storage_buffer_range: u32,
     pub max_uniform_buffer_range: u32,

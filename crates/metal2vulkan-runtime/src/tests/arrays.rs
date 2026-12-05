@@ -14,6 +14,10 @@
 //!   of it at every other index, and objects dropped one at a time give their index to the next,
 //!   more than 4,000 sampler states and 65,536 textures in all, the descriptor-slot gauge
 //!   counting each index once and back to zero after them.
+//! - On every device of the cfg's kind whose limits hold the second-plane array, the device
+//!   supports set 2's layout, makes no set 2 with itself (the gauge reads 0), makes it once
+//!   where asked, again asked hands back the same set (the gauge reads 1), and none is left once
+//!   the device drops; set 2's pool and set are measured, device and host bytes, and reported.
 
 use crate::arrays::Grants;
 use crate::error::{Error, Limit, Refusal};
@@ -96,7 +100,9 @@ fn an_index_has_one_grant_at_a_time() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use super::refusal;
-    use crate::arrays::{layout_counts, supported, with_arrays_layout, Arrays};
+    use crate::arrays::{
+        layout_counts, make_plane_set, supported, with_arrays_layout, with_planes_layout, Arrays,
+    };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::{
         Device, DeviceOptions, IndexClass, PixelFormat, Refusal, SamplerDescriptor, StorageMode,
@@ -214,13 +220,21 @@ mod on_device {
             let empty = vk::DescriptorSetLayoutCreateInfo::default();
             // SAFETY: the device is live, with the floor's features.
             unsafe { supported(raw, &empty, 0) }.unwrap_or_else(|error| panic!("{name}: {error}"));
-            let planes = device.core().translator.profile().second_planes();
-            with_arrays_layout(&layout_counts(planes), |info| {
+            with_arrays_layout(layout_counts(), |info| {
                 // SAFETY: the device is live, with the floor's features.
                 unsafe { supported(raw, info, 1) }
             })
             .unwrap_or_else(|error| panic!("{name}: {error}"));
             println!("floor: {name}: set layouts 0 and 1 supported");
+            if device.core().translator.profile().second_planes() {
+                with_planes_layout(|info| {
+                    // SAFETY: the device is live, with the floor's features.
+                    unsafe { supported(raw, info, 2) }
+                })
+                .unwrap_or_else(|error| panic!("{name}: set 2: {error}"));
+                assert!(device.core().arrays.planes_layout().is_some(), "{name}");
+                println!("{name}: set layout 2 supported");
+            }
         }
     }
 
@@ -304,11 +318,75 @@ mod on_device {
         (device, resident)
     }
 
-    /// The second-plane array's descriptor memory on each device of the cfg's kind that holds it
-    /// (`DeviceProfile::second_planes`): a set 1 made with the array and one without, each made
-    /// three times, with the device's memory in use (`VK_EXT_memory_budget`) and the process's
-    /// resident bytes read before and after each. Prints one `M2V-MATRIX second_plane_bytes` line
-    /// per device: the medians of the two sets' growth and their difference, the array's own.
+    /// Set 2 on each device of the cfg's kind whose limits hold the second-plane array: none with
+    /// the device (`Gauges::second_plane_sets` 0, no set), one where asked, the same set when
+    /// asked again (the gauge 1), and none once the device drops (the gauge 0).
+    #[test]
+    fn set_2_is_made_once_where_asked_and_gone_with_the_device() {
+        let instance = crate::tests::validation::instance(&[]);
+        for (name, physical) in devices_of_the_cfgs_kind(&instance) {
+            let device = Device::new(&physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            if !device.core().translator.profile().second_planes() {
+                println!("{name}: no second-plane array");
+                continue;
+            }
+            let counters = device.counters();
+            let core = device.core();
+            assert_eq!(counters.gauges().second_plane_sets, 0, "{name}");
+            assert_eq!(core.arrays.plane_set(), None, "{name}");
+            // SAFETY: the device is live and the set is its own.
+            let made = unsafe { core.arrays.plane_set_made(&core.device, &counters) };
+            let first = made.unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert!(first.is_some(), "{name}");
+            // SAFETY: as above.
+            let again = unsafe { core.arrays.plane_set_made(&core.device, &counters) };
+            assert_eq!(again.ok().flatten(), first, "{name}");
+            assert_eq!(core.arrays.plane_set(), first, "{name}");
+            assert_eq!(counters.gauges().second_plane_sets, 1, "{name}");
+            drop(device);
+            assert_eq!(counters.gauges().second_plane_sets, 0, "{name}");
+        }
+    }
+
+    /// The device's memory in use, each heap's `heapUsage` (`VK_EXT_memory_budget`) summed, and the
+    /// process's resident bytes: `None` for either the device or the host does not answer.
+    fn memory_in_use(
+        instance: &crate::Instance,
+        physical: vk::PhysicalDevice,
+    ) -> (Option<u64>, Option<u64>) {
+        let (_, vk_instance) = instance.raw();
+        // SAFETY: `physical` is one of `instance`'s.
+        let extensions = unsafe { vk_instance.enumerate_device_extension_properties(physical) }
+            .unwrap_or_default();
+        let budget = extensions
+            .iter()
+            .any(|e| e.extension_name_as_c_str() == Ok(ash::ext::memory_budget::NAME));
+        let device = budget.then(|| {
+            let mut budget = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
+            let mut properties =
+                vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut budget);
+            // SAFETY: `physical` is one of `instance`'s, and it supports `VK_EXT_memory_budget`.
+            unsafe {
+                vk_instance.get_physical_device_memory_properties2(physical, &mut properties)
+            };
+            let heaps = properties.memory_properties.memory_heap_count as usize;
+            budget.heap_usage[..heaps].iter().sum()
+        });
+        let statm = std::fs::read_to_string("/proc/self/statm").ok();
+        let resident = statm
+            .as_deref()
+            .and_then(|s| s.split_whitespace().nth(1))
+            .and_then(|pages| pages.parse::<u64>().ok())
+            .map(|pages| pages * 4096);
+        (device, resident)
+    }
+
+    /// Set 2's memory on each device of the cfg's kind that holds the second-plane array
+    /// (`DeviceProfile::second_planes`): its pool and set made, every element written null
+    /// (`make_plane_set`), three times, with the device's memory in use (`VK_EXT_memory_budget`)
+    /// and the process's resident bytes read before and after each. Prints one `M2V-MATRIX
+    /// second_plane_bytes` line per device, the medians of the growth.
     #[test]
     fn the_second_plane_arrays_memory_is_measured() {
         let instance = crate::tests::validation::instance(&[]);
@@ -316,44 +394,35 @@ mod on_device {
             let device = Device::new(&physical, DeviceOptions::default())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let core = device.core();
-            let profile = core.translator.profile();
-            if !profile.second_planes() {
+            let Some(layout) = core.arrays.planes_layout() else {
                 println!("M2V-MATRIX second_plane_bytes/{name} no array");
                 continue;
+            };
+            let mut grown = [(0i64, 0i64); 3];
+            for run in grown.iter_mut() {
+                let before = memory_in_use(&instance, physical.raw());
+                // SAFETY: the device is live, with `nullDescriptor`, and the layout is its set 2's.
+                let (pool, _) = unsafe { make_plane_set(&core.device, layout) }
+                    .unwrap_or_else(|error| panic!("{name}: set 2: {error}"));
+                let after = memory_in_use(&instance, physical.raw());
+                // SAFETY: nothing used the set; destroying the pool frees it.
+                unsafe { core.device.destroy_descriptor_pool(pool, None) };
+                let delta = |a: Option<u64>, b: Option<u64>| match (a, b) {
+                    (Some(a), Some(b)) => b as i64 - a as i64,
+                    _ => -1,
+                };
+                *run = (delta(before.0, after.0), delta(before.1, after.1));
             }
-            let counters = device.counters();
-            let buffers = profile.binds_kernel_buffers();
-            let mut grown = [[(0i64, 0i64); 3]; 2];
-            for (runs, planes) in grown.iter_mut().zip([false, true]) {
-                for run in runs.iter_mut() {
-                    let before = memory_in_use(&instance, physical.raw());
-                    // SAFETY: the device is live and made at the floor, and with `planes` its
-                    // limits hold the array (`second_planes`).
-                    let set = unsafe { Arrays::new(&core.device, &counters, (buffers, planes)) }
-                        .unwrap_or_else(|error| panic!("{name}: a set 1: {error}"));
-                    let after = memory_in_use(&instance, physical.raw());
-                    // SAFETY: nothing used the set or a layout made from it.
-                    unsafe { set.destroy(&core.device, &counters) };
-                    let delta = |a: Option<u64>, b: Option<u64>| match (a, b) {
-                        (Some(a), Some(b)) => b as i64 - a as i64,
-                        _ => -1,
-                    };
-                    *run = (delta(before.0, after.0), delta(before.1, after.1));
-                }
-            }
-            let median = |runs: [(i64, i64); 3], pick: fn((i64, i64)) -> i64| {
-                let mut v = runs.map(pick);
+            let median = |pick: fn((i64, i64)) -> i64| {
+                let mut v = grown.map(pick);
                 v.sort_unstable();
                 v[1]
             };
-            let (without, with) = (grown[0], grown[1]);
-            let (dw, dp) = (median(without, |g| g.0), median(with, |g| g.0));
-            let (hw, hp) = (median(without, |g| g.1), median(with, |g| g.1));
             println!(
-                "M2V-MATRIX second_plane_bytes/{name} device {} host {} (set 1 without the array: \
-                 device {dw} host {hw}; with: device {dp} host {hp}; -1 where not answered)",
-                dp - dw,
-                hp - hw,
+                "M2V-MATRIX second_plane_bytes/{name} device {} host {} (set 2's pool and set, \
+                 the medians of three; -1 where not answered)",
+                median(|g| g.0),
+                median(|g| g.1),
             );
         }
     }

@@ -1343,12 +1343,14 @@ for dependency in &pipeline.dependencies {
   or, without it, the formats' own read bits, section 10). A heap set the consumer keeps for
   every command holds each live texture at its resource ID, texture buffers among them. Push
   constants carry the values the runtime writes per command.
-- Where `DeviceProfile::second_planes` holds, set 1's binding `pipeline::SECOND_PLANE_BINDING` (7)
-  is the second-plane array, sampled images: element `i` the view of the second plane of the
+- A layout whose stages read a second plane has set `pipeline::SECOND_PLANE_SET` (2), the
+  second-plane array: binding 0, sampled images, element `i` the view of the second plane of the
   texture at resource ID `i` whose format Metal holds in two planes, a null descriptor elsewhere.
-  It needs 262,144 update-after-bind sampled images a stage and a set (the runtime's floor holds
-  196,608), with the per-stage resources and the descriptors in all pools that go with them; a
-  device below that has no binding 7 in its layouts, and maps no texture of a two-plane format.
+  Every other layout ends at set 1, and the consumer allocates set 2 only once a texture of a
+  two-plane format lives. Beside set 1 it needs 262,144 update-after-bind sampled images a stage
+  and a set (the runtime's floor holds 196,608), with the per-stage resources and the
+  descriptors in all pools that go with them (`DeviceProfile::second_planes`); a device below
+  that is refused such a layout and maps no texture of a two-plane format.
 - A heap texture sampled through one of several constexpr samplers, the one a sampler handle names
   at run time (a table of constexpr samplers read at a computed index), samples once through the
   set-1 sampler array of the use, at the index the consumer pushes for the candidate the handle

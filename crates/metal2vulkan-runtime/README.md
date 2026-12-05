@@ -1785,11 +1785,21 @@ elements stay null, as a texture's texel-buffer elements do. Every binding is pa
 updated after bind and updated while unused elements are pending, so an object's element is written
 once, as it is made, with no lock, and never rewritten for layouts.
 
-On a device whose update-after-bind limits hold it (`DeviceProfile::second_planes`: 262,144
-sampled images a stage and a set, with the per-stage resources and the descriptors in all pools
-that go with them; the floor holds 196,608), set 1 has an eighth array, binding 7: 65,536 sampled
-images whose element `i` is the second plane of texture `i` where Metal holds its format in two
-planes, a null descriptor elsewhere. A device below those limits has no binding 7.
+Set 2 is the second-plane array, on a device whose update-after-bind limits hold it beside set 1
+(`DeviceProfile::second_planes`: 262,144 sampled images a stage and a set, with the per-stage
+resources and the descriptors in all pools that go with them; the floor holds 196,608): binding 0,
+65,536 sampled images whose element `i` is the second plane of texture `i` where Metal holds its
+format in two planes, a null descriptor elsewhere. The device makes its layout and no set of it.
+The first texture with a second plane makes its pool and its one set, every element null, which
+stay until the device drops (`Gauges::second_plane_sets`, 0 until then), so a device on which no
+such texture lives holds no descriptor of it, and only a pipeline whose functions read a second
+plane takes set 2 in its layout. The array's elements take, measured as the growth of a set that
+holds them (the medians of three makes, `VK_EXT_memory_budget` heap usage for the device and the
+process's resident bytes for the host): on an RX 7900 XTX and a Radeon 780M (RADV), 2,097,152
+device bytes (32 a descriptor) and about 7.1 MB of host memory; on an RTX 3090, no device bytes
+the budget counts and 2,883,584 host bytes; on an Iris Xe (RPL-P), 13,336,576 host bytes. A device
+below those limits, or one that does not support set 2's layout, has no set 2 and makes no
+texture of a format held in two planes.
 
 - Binding 0's elements 65,536 to 131,071 are second elements: element `i + 65,536` is texture
   `i`'s second element, which a draw pushes in place of

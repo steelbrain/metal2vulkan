@@ -955,6 +955,7 @@ fn named(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
         ("command_buffers", gauges.command_buffers),
         ("timestamp_pools", gauges.timestamp_pools),
         ("buffer_set_pools", gauges.buffer_set_pools),
+        ("second_plane_sets", gauges.second_plane_sets),
         ("descriptor_slots", gauges.descriptor_slots),
         ("blocks", gauges.blocks),
         ("events", gauges.events),

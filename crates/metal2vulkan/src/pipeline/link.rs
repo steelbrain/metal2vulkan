@@ -729,8 +729,8 @@ struct HeapDecl {
     slots: Vec<ResourceSlot>,
 }
 
-/// Number every binding symbol densely in set 0 and every heap array in set 1, build the layout,
-/// and check the pipeline-wide limits.
+/// Number every binding symbol densely in set 0, every heap array in set 1 and the second-plane
+/// array in set 2, build the layout, and check the pipeline-wide limits.
 fn layout(
     ifaces: &[&StageInterface],
     table: &mut LinkTable,
@@ -806,14 +806,21 @@ fn layout(
         });
     }
     check_set_limits(&bindings, p)?;
+    let planes_set = second_plane_set(&heap, table, p)?;
     let heap_set = match heap.is_empty() {
         true => None,
-        false => Some(identity_set(&heap, table, p.second_planes())?),
+        false => Some(identity_set(&heap, table)?),
     };
+    if planes_set.is_some() && heap_set.is_none() {
+        return Err(Error::Internal(InternalError::new(
+            InternalKind::Invariant,
+            "a second-plane array without set 1's arrays".to_owned(),
+        )));
+    }
     let limits = &p.fields().limits;
-    // One set, two with the heap: `maxBoundDescriptorSets` is at least 4 on every Vulkan device;
-    // checked anyway.
-    let sets = 1 + u32::from(heap_set.is_some());
+    // One set, two with the heap, three with the second planes: `maxBoundDescriptorSets` is at
+    // least 4 on every Vulkan device; checked anyway.
+    let sets = 1 + u32::from(heap_set.is_some()) + u32::from(planes_set.is_some());
     if sets > limits.max_bound_descriptor_sets {
         return Err(limit_error(
             VkLimit::MaxBoundDescriptorSets,
@@ -847,6 +854,7 @@ fn layout(
         flags: vk::DescriptorSetLayoutCreateFlags::empty(),
     }];
     sets.extend(heap_set);
+    sets.extend(planes_set);
     Ok(PipelineLayout {
         sets,
         push_constants,
@@ -861,7 +869,7 @@ fn layout(
 pub(crate) const IDENTITY_TEXTURES: u32 = 65_536;
 const _: () = assert!(IDENTITY_TEXTURES.is_power_of_two());
 
-/// Set 1's sampled images on a device that holds the second-plane array
+/// The sampled images of a layout with the second-plane array, sets 1 and 2
 /// ([`DeviceProfile::second_planes`](crate::device::DeviceProfile::second_planes)): the
 /// sampled-image array's textures and second elements, the uniform texel buffers, which count as
 /// sampled images, and the second planes, [`IDENTITY_TEXTURES`] each.
@@ -875,11 +883,12 @@ pub(crate) const IDENTITY_STORAGE_IMAGES: u32 = 3 * IDENTITY_TEXTURES;
 /// ([`IDENTITY_SAMPLERS`]) and the variants past them, as many.
 pub(crate) const IDENTITY_SAMPLER_DESCRIPTORS: u32 = 3 * 2 * IDENTITY_SAMPLERS;
 
-/// The binding of set 1's second-plane array, where the device holds it
+/// The set of the second-plane array, its binding 0, where the device holds it
 /// ([`DeviceProfile::second_planes`](crate::device::DeviceProfile::second_planes)): element `i`
 /// the sampled view of the second plane of the texture at index `i` whose format Metal holds in
-/// two planes, a null descriptor elsewhere.
-pub const SECOND_PLANE_BINDING: u32 = 7;
+/// two planes, a null descriptor elsewhere. Only a layout whose stages read a second plane
+/// (`HandleClass::SecondPlane`) has it, after set 1; every other layout ends at set 1.
+pub const SECOND_PLANE_SET: u32 = 2;
 
 /// Each sampler array of the identity domains' set 1: bindings 2, 3 and 4, one element per index a
 /// sampler's resource ID may hold (`docs/RESOURCE-ID.md`). An argument buffer's sampler index not
@@ -894,23 +903,16 @@ pub(crate) const IDENTITY_SAMPLERS: u32 = 4_000;
 /// type's binding, as the variables of one set and binding may be (Vulkan's "DescriptorSet and
 /// Binding Assignment"). Bindings 2, 3 and 4 are the sampler arrays of the three uses, each element
 /// the device's sampler of that use made of the sampler whose resource ID holds its index: plain
-/// (2), with depth comparison (3), and for an integer texture (4), every filter nearest. Where the
-/// device holds it (`second_planes`,
-/// [`DeviceProfile::second_planes`](crate::device::DeviceProfile::second_planes)), binding 7 is the
-/// second-plane array ([`SECOND_PLANE_BINDING`]), each element the second plane of the texture
-/// whose resource ID holds its index, and every second-plane class a stage declares is a variable
-/// of it. Every stage sees every array, partially bound, updated after binding and while unused
-/// elements are pending: the floor's features.
+/// (2), with depth comparison (3), and for an integer texture (4), every filter nearest. Every
+/// stage sees every array, partially bound, updated after binding and while unused elements are
+/// pending: the floor's features. A second-plane class is set 2's ([`second_plane_set`]).
 fn identity_set(
     heap: &BTreeMap<HandleClass, HeapDecl>,
     table: &mut LinkTable,
-    second_planes: bool,
 ) -> Result<DescriptorSetLayout, Error> {
     for (class, h) in heap {
         let binding = match (h.ty, class) {
-            (vk::DescriptorType::SAMPLED_IMAGE, HandleClass::SecondPlane(_)) if second_planes => {
-                SECOND_PLANE_BINDING
-            }
+            (_, HandleClass::SecondPlane(_)) => continue,
             (vk::DescriptorType::SAMPLED_IMAGE, HandleClass::Image(_)) => 0,
             (vk::DescriptorType::STORAGE_IMAGE, _) => 1,
             (vk::DescriptorType::UNIFORM_TEXEL_BUFFER, _) => 5,
@@ -954,35 +956,76 @@ fn identity_set(
         flags,
         variables: 0,
     };
-    let mut bindings = vec![
-        array(0, vk::DescriptorType::SAMPLED_IMAGE, IDENTITY_TEXTURES),
-        array(1, vk::DescriptorType::STORAGE_IMAGE, IDENTITY_TEXTURES),
-        array(2, vk::DescriptorType::SAMPLER, IDENTITY_SAMPLERS),
-        array(3, vk::DescriptorType::SAMPLER, IDENTITY_SAMPLERS),
-        array(4, vk::DescriptorType::SAMPLER, IDENTITY_SAMPLERS),
-        array(
-            5,
-            vk::DescriptorType::UNIFORM_TEXEL_BUFFER,
-            IDENTITY_TEXTURES,
-        ),
-        array(
-            6,
-            vk::DescriptorType::STORAGE_TEXEL_BUFFER,
-            IDENTITY_TEXTURES,
-        ),
-    ];
-    if second_planes {
-        bindings.push(array(
-            SECOND_PLANE_BINDING,
-            vk::DescriptorType::SAMPLED_IMAGE,
-            IDENTITY_TEXTURES,
-        ));
-    }
     Ok(DescriptorSetLayout {
         set: 1,
-        bindings,
+        bindings: vec![
+            array(0, vk::DescriptorType::SAMPLED_IMAGE, IDENTITY_TEXTURES),
+            array(1, vk::DescriptorType::STORAGE_IMAGE, IDENTITY_TEXTURES),
+            array(2, vk::DescriptorType::SAMPLER, IDENTITY_SAMPLERS),
+            array(3, vk::DescriptorType::SAMPLER, IDENTITY_SAMPLERS),
+            array(4, vk::DescriptorType::SAMPLER, IDENTITY_SAMPLERS),
+            array(
+                5,
+                vk::DescriptorType::UNIFORM_TEXEL_BUFFER,
+                IDENTITY_TEXTURES,
+            ),
+            array(
+                6,
+                vk::DescriptorType::STORAGE_TEXEL_BUFFER,
+                IDENTITY_TEXTURES,
+            ),
+        ],
         flags: vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL,
     })
+}
+
+/// Set 2, the second-plane array ([`SECOND_PLANE_SET`]), where a stage declares a second-plane
+/// class: binding 0 one element per index a texture's resource ID may hold, element `i` the
+/// second plane of the texture at index `i`, and every second-plane class a stage declares a
+/// variable of it, every stage seeing it, partially bound, updated after binding and while unused
+/// elements are pending, as set 1's arrays are. None where no stage declares one. A device whose
+/// limits do not hold the array beside set 1's
+/// ([`DeviceProfile::second_planes`](crate::device::DeviceProfile::second_planes)) is refused it,
+/// naming the first limit it misses; the format mapping makes it no texture such a stage reads.
+fn second_plane_set(
+    heap: &BTreeMap<HandleClass, HeapDecl>,
+    table: &mut LinkTable,
+    p: &DeviceProfile,
+) -> Result<Option<DescriptorSetLayout>, Error> {
+    let mut declared = false;
+    for (class, h) in heap {
+        if !matches!(class, HandleClass::SecondPlane(_)) {
+            continue;
+        }
+        if h.ty != vk::DescriptorType::SAMPLED_IMAGE {
+            return Err(Unsupported::identity(IdentityCause::HeapResource).into());
+        }
+        for slot in &h.slots {
+            table.bindings.insert(*slot, (SECOND_PLANE_SET, 0));
+        }
+        declared = true;
+    }
+    if !declared {
+        return Ok(None);
+    }
+    if let Some(missed) = p.second_plane_limit() {
+        return Err(Unsupported::needs(Feature::DescriptorCount, missed).into());
+    }
+    Ok(Some(DescriptorSetLayout {
+        set: SECOND_PLANE_SET,
+        bindings: vec![DescriptorBinding {
+            binding: 0,
+            ty: vk::DescriptorType::SAMPLED_IMAGE,
+            count: IDENTITY_TEXTURES,
+            stages: vk::ShaderStageFlags::ALL,
+            source: BindingSource::IdentityArray,
+            flags: vk::DescriptorBindingFlags::PARTIALLY_BOUND
+                | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND
+                | vk::DescriptorBindingFlags::UPDATE_UNUSED_WHILE_PENDING,
+            variables: 0,
+        }],
+        flags: vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL,
+    }))
 }
 
 /// The features a set-1 array of descriptor type `ty` needs in its layout that `p` lacks (the

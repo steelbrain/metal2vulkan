@@ -40,18 +40,20 @@
 //! image's shadow, written at the first draw that reads through it where the texture still owns
 //! the index (`crate::shadow`). It is a null descriptor otherwise. No index of a grant reaches it.
 //!
-//! On a device whose limits hold it (`DeviceProfile::second_planes`), binding 7 is the
-//! second-plane array (`pipeline::SECOND_PLANE_BINDING`): element `i` the sampled view of the
-//! second plane of the texture at index `i` whose format Metal holds in two planes, a null
-//! descriptor elsewhere and again with the index. A device that does not hold it has no such
-//! binding, and makes no texture of such a format.
-//!
 //! Past its 65,536 textures the storage-texture array holds 65,536 level elements in runs of 16
 //! (`floor::LEVEL_ELEMENTS`, `floor::LEVEL_RUN`): a texture of more than one level bound to a slot
 //! a function writes or reads at a level other than the constant 0 takes a run at that bind, each
 //! element its own single-level storage view of a level, from its first, which the slot's
 //! `PushField::TextureLevelBase` names ([`Arrays::place_levels`]); the run is null again and free
 //! once the texture is released and its work retired. No grant and no resource ID reaches them.
+//!
+//! Set 2 is the second-plane array (`pipeline::SECOND_PLANE_SET`), on a device whose limits hold
+//! it beside set 1 (`DeviceProfile::second_planes`): binding 0, 65,536 sampled images, element `i`
+//! the sampled view of the second plane of the texture at index `i` whose format Metal holds in
+//! two planes, a null descriptor elsewhere and again with the index. Its layout is made with the
+//! device; its pool and its one set only with the first texture that has a second plane, kept
+//! until the device's drop ([`Gauge::SecondPlaneSets`]), so a device on which no such texture
+//! lives holds no descriptor of it. Only a pipeline whose functions read a second plane takes it.
 //!
 //! The consumer names each range of indices it takes ([`Device::grant_indices`]), so resource IDs
 //! are chosen on the guest's side and reproduce in replay. Two classes: textures of every usage
@@ -68,7 +70,7 @@ use crate::floor::{
 use crate::Device;
 use ash::vk;
 use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
-use metal2vulkan::pipeline::SECOND_PLANE_BINDING;
+use metal2vulkan::pipeline::SECOND_PLANE_SET;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Mutex;
@@ -96,9 +98,8 @@ const DEFAULTS: [(usize, Option<vk::Sampler>); SAMPLER_ARRAYS as usize] =
 /// names under the identity domains, which every pipeline's layout takes from this set. Shaders
 /// declare the arrays unsized, and the set's layout holds [`layout_counts`] elements: more in the
 /// sampled-texture array with the second elements, in the storage-texture array its level
-/// elements, and in each sampler array its variants'. The last, the second-plane array, is the
-/// set's only where the device holds it ([`layout_counts`]).
-pub(crate) const BINDINGS: [(u32, vk::DescriptorType, u32); 8] = [
+/// elements, and in each sampler array its variants'.
+pub(crate) const BINDINGS: [(u32, vk::DescriptorType, u32); 7] = [
     (SAMPLED_BINDING, vk::DescriptorType::SAMPLED_IMAGE, TEXTURES),
     (STORAGE_BINDING, vk::DescriptorType::STORAGE_IMAGE, TEXTURES),
     (FIRST_SAMPLER_BINDING, vk::DescriptorType::SAMPLER, SAMPLERS),
@@ -120,11 +121,6 @@ pub(crate) const BINDINGS: [(u32, vk::DescriptorType, u32); 8] = [
     (
         STORAGE_TEXELS_BINDING,
         vk::DescriptorType::STORAGE_TEXEL_BUFFER,
-        TEXTURES,
-    ),
-    (
-        SECOND_PLANE_BINDING,
-        vk::DescriptorType::SAMPLED_IMAGE,
         TEXTURES,
     ),
 ];
@@ -338,9 +334,13 @@ pub(crate) struct Arrays {
     pool: vk::DescriptorPool,
     /// The one set.
     set: vk::DescriptorSet,
-    /// The set holds the second-plane array ([`SECOND_PLANE_BINDING`]): the device's limits hold
-    /// it (`DeviceProfile::second_planes`), as the translator's layouts name it.
-    planes: bool,
+    /// Set 2's layout, the second-plane array's, where the device's limits hold it
+    /// (`DeviceProfile::second_planes`).
+    planes_layout: Option<vk::DescriptorSetLayout>,
+    /// Set 2's pool and its one set, made with the first texture that has a second plane
+    /// ([`Arrays::plane_set_made`]) and kept until the device's drop. Taken after the grants'
+    /// lock where both are.
+    planes: Mutex<Option<(vk::DescriptorPool, vk::DescriptorSet)>>,
     /// The default sampler of the plain and integer-texture arrays.
     pub(crate) plain: vk::Sampler,
     /// The default sampler of the comparison array.
@@ -354,14 +354,14 @@ pub(crate) struct Arrays {
 
 impl Arrays {
     /// Makes set 1 and writes every element its default. With `buffers`, set 0's layout holds a
-    /// kernel's storage buffers ([`buffer_bindings`]); without, it is empty. With `planes`, set 1
-    /// holds the second-plane array ([`SECOND_PLANE_BINDING`]).
+    /// kernel's storage buffers ([`buffer_bindings`]); without, it is empty. With `planes`, it
+    /// makes set 2's layout, the second-plane array's, and no set of it.
     ///
     /// # Safety
     ///
     /// `device` is live and was made with the floor's features, `nullDescriptor` and the
     /// update-after-bind features among them, and with `planes` its limits hold the second-plane
-    /// array.
+    /// array beside set 1's.
     pub(crate) unsafe fn new(
         device: &ash::Device,
         counters: &Counters,
@@ -393,10 +393,46 @@ impl Arrays {
         self.first
     }
 
+    /// Set 2's layout, the second-plane array's, where the device's limits hold it.
+    pub(crate) fn planes_layout(&self) -> Option<vk::DescriptorSetLayout> {
+        self.planes_layout
+    }
+
+    /// Set 2, where a texture with a second plane has made it.
+    pub(crate) fn plane_set(&self) -> Option<vk::DescriptorSet> {
+        lock(&self.planes).map(|(_, set)| set)
+    }
+
+    /// Set 2, made where it is not yet ([`make_plane_set`]): every element a null descriptor; the
+    /// second-plane sets gauge rises. None where the device holds no second-plane array.
+    ///
+    /// Err: [`Error::Vulkan`] where the device makes no pool or set.
+    ///
+    /// # Safety
+    ///
+    /// `device` is the set's.
+    pub(crate) unsafe fn plane_set_made(
+        &self,
+        device: &ash::Device,
+        counters: &Counters,
+    ) -> Result<Option<vk::DescriptorSet>, Error> {
+        let Some(layout) = self.planes_layout else {
+            return Ok(None);
+        };
+        let mut planes = lock(&self.planes);
+        if let Some((_, set)) = *planes {
+            return Ok(Some(set));
+        }
+        // SAFETY: the caller's contract; the layout is the device's.
+        let (pool, set) = unsafe { make_plane_set(device, layout) }?;
+        counters.rise(Gauge::SecondPlaneSets);
+        *planes = Some((pool, set));
+        Ok(Some(set))
+    }
+
     /// Places a texture at `index` ([`Grants::place`]) and writes its elements before another
     /// object can be placed there: the sampled-texture array's with `sampled` and its layout, a
-    /// null descriptor where it is `None`, the storage-texture array's with `storage`, the
-    /// second-plane array's with `plane` and its layout, and with
+    /// null descriptor where it is `None`, the storage-texture array's with `storage`, and with
     /// `looped` the second element (`index` plus [`TEXTURES`]) with that view, the texture's
     /// sampled view, in the attachment feedback layout: a colour render target shaders do not
     /// read has it there alone. A texture without a storage view, or without a second element
@@ -407,18 +443,20 @@ impl Arrays {
     /// every device takes for a sampled image, which the feedback layout is not: a device without
     /// `VK_EXT_attachment_feedback_loop_layout` refuses it
     /// (`VUID-VkWriteDescriptorSet-descriptorType-04149`). Where it displaced, it writes both
-    /// texel-buffer elements null too, which a texture buffer there may have held, and its
-    /// second-plane element where it has none. The descriptor-slot gauge rises where no object
-    /// held the index. Its owner word, which
+    /// texel-buffer elements null too, which a texture buffer there may have held. With `plane`,
+    /// the texture's second plane and its layout, it writes set 2's element there, making set 2
+    /// first where it is not yet ([`Arrays::plane_set_made`]); without, where it displaced and set
+    /// 2 is made, it writes that element null. The
+    /// descriptor-slot gauge rises where no object held the index. Its owner word, which
     /// [`Arrays::vacate_texture`] and [`Arrays::place_shadow`] take.
     ///
-    /// Err: [`Refusal::IndicesNotGranted`].
+    /// Err: [`Refusal::IndicesNotGranted`]; [`Error::Vulkan`] where set 2 cannot be made.
     ///
     /// # Safety
     ///
     /// Each view is live and of the device, of an image in that layout whenever work uses it,
     /// `looped` only where the set was made with the second elements and the image has the
-    /// feedback usage, `plane` only where the set holds the second-plane array, and where it
+    /// feedback usage, `plane` only where the device holds the second-plane array, and where it
     /// displaces, no work in flight uses the index's elements (the consumer's duty: Vulkan does
     /// not define that write).
     pub(crate) unsafe fn place_texture(
@@ -433,6 +471,12 @@ impl Arrays {
         ),
         looped: Option<vk::ImageView>,
     ) -> Result<Owner, Error> {
+        // Set 2 before the index, so that a failure to make it places nothing.
+        let planes = match plane {
+            // SAFETY: the caller's contract.
+            Some(_) => unsafe { self.plane_set_made(device, counters) }?,
+            None => None,
+        };
         let mut grants = counters.time(Part::TexturePlaceLock, 0, || lock(&self.grants));
         let Placed { owner, displaced } = grants.place(IndexClass::Texture, index)?;
         if !displaced {
@@ -451,8 +495,10 @@ impl Arrays {
         // SAFETY: the caller's contract; the texture owns the index, and the lock is held.
         unsafe {
             self.write_texture(device, index, sampled, storage, second);
-            if plane.is_some() || displaced {
-                self.write_plane(device, index, plane.unwrap_or(NULL_PLANE));
+            match (plane, planes) {
+                (Some(plane), Some(set)) => write_plane(device, set, index, plane),
+                (None, _) if displaced => self.null_plane(device, index),
+                _ => {}
             }
             if displaced {
                 self.write_texels(device, index, [vk::BufferView::null(); 2]);
@@ -465,7 +511,7 @@ impl Arrays {
     /// another object can be placed there: the uniform texel-buffer array's with `views[0]` and
     /// the storage one's with `views[1]`, a null descriptor where a view is null. Where it
     /// displaced, it writes the index's texture elements null too (the sampled, the storage, the
-    /// second and the second plane's), which a texture there may have held. The
+    /// second and set 2's), which a texture there may have held. The
     /// descriptor-slot gauge rises where no object held the index. Its owner word, which
     /// [`Arrays::vacate_texels`] takes.
     ///
@@ -495,7 +541,7 @@ impl Arrays {
                 let null = vk::ImageView::null();
                 let second = Some((null, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL));
                 self.write_texture(device, index, None, Some(null), second);
-                self.write_plane(device, index, NULL_PLANE);
+                self.null_plane(device, index);
             }
         }
         Ok(owner)
@@ -586,7 +632,8 @@ impl Arrays {
 
     /// The texture of `owner` goes from `index`: where it still owns the index, the index is free
     /// and its elements are null again (the second element too, where `second` says it may hold
-    /// one, and the second plane's), and the descriptor-slot gauge falls. A displaced texture's going touches nothing.
+    /// one, and set 2's where set 2 is made), and the descriptor-slot gauge falls. A displaced
+    /// texture's going touches nothing.
     ///
     /// # Safety
     ///
@@ -607,42 +654,22 @@ impl Arrays {
             // before its elements are null.
             unsafe {
                 self.write_texture(device, index, None, Some(null), second);
-                self.write_plane(device, index, NULL_PLANE);
+                self.null_plane(device, index);
             }
             counters.fall(Gauge::DescriptorSlots);
         }
     }
 
-    /// Writes texture `index`'s second-plane element with a view and its layout, the plane's image's
-    /// home ([`NULL_PLANE`] for a null descriptor); nothing where the set holds no second-plane
-    /// array.
+    /// Writes set 2's element at `index` null, where set 2 is made.
     ///
     /// # Safety
     ///
-    /// As [`Arrays::write_texture`]'s, the grants' lock held for the index's owner.
-    unsafe fn write_plane(
-        &self,
-        device: &ash::Device,
-        index: u32,
-        (view, layout): (vk::ImageView, vk::ImageLayout),
-    ) {
-        if !self.planes {
-            return;
+    /// The grants' lock is held by a placement or a vacating of the index.
+    unsafe fn null_plane(&self, device: &ash::Device, index: u32) {
+        if let Some(set) = self.plane_set() {
+            // SAFETY: the caller's contract; the set is the device's.
+            unsafe { write_plane(device, set, index, NULL_PLANE) };
         }
-        let info = [vk::DescriptorImageInfo::default()
-            .image_view(view)
-            .image_layout(layout)];
-        let write = write(
-            self.set,
-            SECOND_PLANE_BINDING,
-            vk::DescriptorType::SAMPLED_IMAGE,
-            &info,
-        )
-        .dst_array_element(index);
-        // SAFETY: the caller's contract; the binding is update-after-bind and
-        // update-unused-while-pending, the element is the index's owner's alone, and a null image
-        // view is a null descriptor under `nullDescriptor`.
-        unsafe { device.update_descriptor_sets(&[write], &[]) };
     }
 
     /// Writes a texture's elements at `index`: the sampled-texture array's with `sampled` and its
@@ -1030,9 +1057,16 @@ impl Arrays {
             pool: Some(self.pool),
             plain: Some(self.plain),
             compare: Some(self.compare),
+            planes_layout: self.planes_layout,
         };
-        // SAFETY: the caller's contract.
-        unsafe { made.destroy(device, counters) };
+        // SAFETY: the caller's contract; destroying set 2's pool frees its set.
+        unsafe {
+            if let Some((pool, _)) = lock(&self.planes).take() {
+                device.destroy_descriptor_pool(pool, None);
+                counters.fall(Gauge::SecondPlaneSets);
+            }
+            made.destroy(device, counters);
+        }
     }
 }
 
@@ -1044,6 +1078,7 @@ struct Made {
     pool: Option<vk::DescriptorPool>,
     plain: Option<vk::Sampler>,
     compare: Option<vk::Sampler>,
+    planes_layout: Option<vk::DescriptorSetLayout>,
 }
 
 impl Made {
@@ -1071,7 +1106,7 @@ impl Made {
         // SAFETY: the device is live, with the update-after-bind features of each binding's type
         // (the floor's).
         let layout = unsafe {
-            with_arrays_layout(&layout_counts(planes), |info| {
+            with_arrays_layout(layout_counts(), |info| {
                 supported(device, info, 1)?;
                 device
                     .create_descriptor_set_layout(info, None)
@@ -1079,10 +1114,24 @@ impl Made {
             })
         }?;
         self.layout = Some(layout);
+        // Set 2's layout where the device's limits hold the array and the device answers the
+        // layout supported; none otherwise, and the runtime makes no texture with a second plane.
+        if planes {
+            // SAFETY: the device is live, with the sampled-image update-after-bind feature (the
+            // floor's).
+            self.planes_layout = unsafe {
+                with_planes_layout(|info| match supported(device, info, SECOND_PLANE_SET) {
+                    Ok(()) => (device.create_descriptor_set_layout(info, None))
+                        .map(Some)
+                        .map_err(Error::vulkan("vkCreateDescriptorSetLayout")),
+                    Err(_) => Ok(None),
+                })
+            }?;
+        }
         let sizes = [
             vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::SAMPLED_IMAGE,
-                descriptor_count: SAMPLED_ELEMENTS + u32::from(planes) * TEXTURES,
+                descriptor_count: SAMPLED_ELEMENTS,
             },
             vk::DescriptorPoolSize {
                 ty: vk::DescriptorType::STORAGE_IMAGE,
@@ -1138,13 +1187,14 @@ impl Made {
         let compare = default(true)?;
         self.compare = Some(compare);
         // SAFETY: the set is the device's and no command buffer uses it yet.
-        unsafe { fill(device, set, (plain, compare), planes) };
+        unsafe { fill(device, set, plain, compare) };
         Ok(Arrays {
             first,
             layout,
             pool,
             set,
-            planes,
+            planes_layout: self.planes_layout,
+            planes: Mutex::new(None),
             plain,
             compare,
             grants: Mutex::new(Grants::new()),
@@ -1167,7 +1217,10 @@ impl Made {
             if let Some(pool) = self.pool {
                 device.destroy_descriptor_pool(pool, None);
             }
-            for layout in [self.layout, self.first].into_iter().flatten() {
+            for layout in [self.planes_layout, self.layout, self.first]
+                .into_iter()
+                .flatten()
+            {
                 device.destroy_descriptor_set_layout(layout, None);
             }
         }
@@ -1190,27 +1243,22 @@ pub(crate) fn buffer_bindings(
     })
 }
 
-/// Runs `f` with set 1's layout, `counts` elements in each binding of [`BINDINGS`] it names, the
-/// first `counts.len()`.
+/// Runs `f` with set 1's layout, `counts` elements in each binding of [`BINDINGS`].
 pub(crate) fn with_arrays_layout<R>(
-    counts: &[u32],
+    counts: [u32; 7],
     f: impl FnOnce(&vk::DescriptorSetLayoutCreateInfo) -> R,
 ) -> R {
-    let bindings: Vec<_> = (BINDINGS.iter().zip(counts))
-        .map(|(&(binding, ty, _), &count)| {
-            vk::DescriptorSetLayoutBinding::default()
-                .binding(binding)
-                .descriptor_type(ty)
-                .descriptor_count(count)
-                .stage_flags(vk::ShaderStageFlags::ALL)
-        })
-        .collect();
-    let flags = vec![
-        vk::DescriptorBindingFlags::PARTIALLY_BOUND
-            | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND
-            | vk::DescriptorBindingFlags::UPDATE_UNUSED_WHILE_PENDING;
-        bindings.len()
-    ];
+    let bindings = std::array::from_fn::<_, 7, _>(|index| {
+        let (binding, ty, _) = BINDINGS[index];
+        vk::DescriptorSetLayoutBinding::default()
+            .binding(binding)
+            .descriptor_type(ty)
+            .descriptor_count(counts[index])
+            .stage_flags(vk::ShaderStageFlags::ALL)
+    });
+    let flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND
+        | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND
+        | vk::DescriptorBindingFlags::UPDATE_UNUSED_WHILE_PENDING; 7];
     let mut binding_flags =
         vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&flags);
     let info = vk::DescriptorSetLayoutCreateInfo::default()
@@ -1243,6 +1291,102 @@ pub(crate) unsafe fn supported(
     }
 }
 
+/// Runs `f` with set 2's layout, the second-plane array's: binding 0, [`TEXTURES`] sampled images
+/// at every stage, partially bound and updated after bind, also while work that uses the set is
+/// pending, as set 1's arrays are.
+pub(crate) fn with_planes_layout<R>(f: impl FnOnce(&vk::DescriptorSetLayoutCreateInfo) -> R) -> R {
+    let bindings = [vk::DescriptorSetLayoutBinding::default()
+        .binding(0)
+        .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+        .descriptor_count(TEXTURES)
+        .stage_flags(vk::ShaderStageFlags::ALL)];
+    let flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND
+        | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND
+        | vk::DescriptorBindingFlags::UPDATE_UNUSED_WHILE_PENDING];
+    let mut binding_flags =
+        vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&flags);
+    let info = vk::DescriptorSetLayoutCreateInfo::default()
+        .flags(vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL)
+        .bindings(&bindings)
+        .push_next(&mut binding_flags);
+    f(&info)
+}
+
+/// Set 2's pool and its one set, of `layout` ([`with_planes_layout`]), every element written a
+/// null descriptor.
+///
+/// Err: [`Error::Vulkan`] where the device makes no pool or set; nothing is left made.
+///
+/// # Safety
+///
+/// `layout` is `device`'s set 2 layout, and `nullDescriptor` is enabled.
+pub(crate) unsafe fn make_plane_set(
+    device: &ash::Device,
+    layout: vk::DescriptorSetLayout,
+) -> Result<(vk::DescriptorPool, vk::DescriptorSet), Error> {
+    let sizes = [vk::DescriptorPoolSize {
+        ty: vk::DescriptorType::SAMPLED_IMAGE,
+        descriptor_count: TEXTURES,
+    }];
+    let info = vk::DescriptorPoolCreateInfo::default()
+        .flags(vk::DescriptorPoolCreateFlags::UPDATE_AFTER_BIND)
+        .max_sets(1)
+        .pool_sizes(&sizes);
+    // SAFETY: the device is live.
+    let pool = unsafe { device.create_descriptor_pool(&info, None) }
+        .map_err(Error::vulkan("vkCreateDescriptorPool"))?;
+    let layouts = [layout];
+    let info = vk::DescriptorSetAllocateInfo::default()
+        .descriptor_pool(pool)
+        .set_layouts(&layouts);
+    // SAFETY: the pool is the device's, sized for one set of this layout.
+    let set = match unsafe { device.allocate_descriptor_sets(&info) } {
+        Ok(sets) => sets[0],
+        Err(result) => {
+            // SAFETY: nothing uses the pool.
+            unsafe { device.destroy_descriptor_pool(pool, None) };
+            return Err(Error::Vulkan {
+                call: "vkAllocateDescriptorSets",
+                result,
+            });
+        }
+    };
+    let nulls = vec![
+        vk::DescriptorImageInfo::default()
+            .image_view(NULL_PLANE.0)
+            .image_layout(NULL_PLANE.1);
+        TEXTURES as usize
+    ];
+    let writes = [write(set, 0, vk::DescriptorType::SAMPLED_IMAGE, &nulls)];
+    // SAFETY: the set is new and no command buffer uses it; a null image view is a null
+    // descriptor under `nullDescriptor`.
+    unsafe { device.update_descriptor_sets(&writes, &[]) };
+    Ok((pool, set))
+}
+
+/// Writes set 2's element at `index` (`set`) with a view and its layout, the plane's image's home
+/// ([`NULL_PLANE`] for a null descriptor).
+///
+/// # Safety
+///
+/// `set` is `device`'s set 2, and the grants' lock is held for the index's owner; the view is
+/// live and of the device, of an image in that layout whenever work uses it.
+unsafe fn write_plane(
+    device: &ash::Device,
+    set: vk::DescriptorSet,
+    index: u32,
+    (view, layout): (vk::ImageView, vk::ImageLayout),
+) {
+    let info = [vk::DescriptorImageInfo::default()
+        .image_view(view)
+        .image_layout(layout)];
+    let write = write(set, 0, vk::DescriptorType::SAMPLED_IMAGE, &info).dst_array_element(index);
+    // SAFETY: the caller's contract; the binding is update-after-bind and
+    // update-unused-while-pending, the element is the index's owner's alone, and a null image view
+    // is a null descriptor under `nullDescriptor`.
+    unsafe { device.update_descriptor_sets(&[write], &[]) };
+}
+
 /// A null second-plane element: no view, in the layout every device takes for a sampled image.
 const NULL_PLANE: (vk::ImageView, vk::ImageLayout) = (
     vk::ImageView::null(),
@@ -1252,35 +1396,31 @@ const NULL_PLANE: (vk::ImageView, vk::ImageLayout) = (
 /// The elements of each binding of set 1's layout, by [`BINDINGS`]: theirs, the sampled-texture
 /// array's [`SAMPLED_ELEMENTS`], the storage-texture array's level elements past its textures,
 /// each sampler array's [`SAMPLER_ELEMENTS`], its variant elements past the [`SAMPLERS`] a
-/// pipeline's layout names; with `planes`, the second-plane array's [`TEXTURES`], else no such
-/// binding.
-pub(crate) fn layout_counts(planes: bool) -> Vec<u32> {
-    let mut counts: Vec<u32> = BINDINGS.iter().map(|&(_, _, count)| count).collect();
+/// pipeline's layout names.
+pub(crate) fn layout_counts() -> [u32; 7] {
+    let mut counts = BINDINGS.map(|(_, _, count)| count);
     counts[SAMPLED_BINDING as usize] = SAMPLED_ELEMENTS;
     counts[STORAGE_BINDING as usize] = TEXTURES + LEVEL_ELEMENTS;
     for array in 0..SAMPLER_ARRAYS {
         counts[(FIRST_SAMPLER_BINDING + array) as usize] = SAMPLER_ELEMENTS;
     }
-    if !planes {
-        counts.truncate(SECOND_PLANE_BINDING as usize);
-    }
     counts
 }
 
 /// Writes every element of `set` its default: a null descriptor in each texture and texel-buffer
-/// array, the sampled-texture array's second elements, the storage-texture array's level
-/// elements and, with `planes`, the second-plane array's elements among them, `plain` in the
-/// plain and integer-texture sampler arrays and `compare` in the comparison array.
+/// array, the sampled-texture array's second elements and the storage-texture array's level
+/// elements among them, `plain` in the plain and integer-texture sampler arrays and `compare` in
+/// the comparison array.
 ///
 /// # Safety
 ///
-/// `set` is set 1 of `device`, holding the second-plane array where `planes`, `nullDescriptor` is
-/// enabled, and no other thread writes an element of it meanwhile.
+/// `set` is set 1 of `device`, `nullDescriptor` is enabled, and no other thread writes an element
+/// of it meanwhile.
 unsafe fn fill(
     device: &ash::Device,
     set: vk::DescriptorSet,
-    (plain, compare): (vk::Sampler, vk::Sampler),
-    planes: bool,
+    plain: vk::Sampler,
+    compare: vk::Sampler,
 ) {
     let sampled = vec![
         vk::DescriptorImageInfo::default()
@@ -1339,18 +1479,10 @@ unsafe fn fill(
             vk::DescriptorType::STORAGE_TEXEL_BUFFER,
             &texels,
         ),
-        write(
-            set,
-            SECOND_PLANE_BINDING,
-            vk::DescriptorType::SAMPLED_IMAGE,
-            &sampled[..TEXTURES as usize],
-        ),
     ];
-    // The second-plane array's write where the set holds it.
-    let count = writes.len() - usize::from(!planes);
     // SAFETY: the caller's contract; a null image or buffer view is a null descriptor under
     // `nullDescriptor`, and each sampler is the device's.
-    unsafe { device.update_descriptor_sets(&writes[..count], &[]) };
+    unsafe { device.update_descriptor_sets(&writes, &[]) };
 }
 
 /// The write of `views` into texel-buffer `binding` of `set`, from its first element.

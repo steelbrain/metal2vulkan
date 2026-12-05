@@ -1083,6 +1083,94 @@ fn heap_arrays_are_set_one_s_identity_arrays() {
         .all(|(_, (set, _))| *set == 0));
 }
 
+/// A second-plane class a stage declares is set 2's one array ([`SECOND_PLANE_SET`]): binding 0,
+/// `IDENTITY_TEXTURES` sampled images seen by every stage, `PARTIALLY_BOUND | UPDATE_AFTER_BIND |
+/// UPDATE_UNUSED_WHILE_PENDING` in an `UPDATE_AFTER_BIND_POOL` set after set 1, where the texture's
+/// own class stays; a layout of no such class ends at set 1. A device whose limits do not hold
+/// the array beside set 1's is refused the layout, naming the first limit it misses.
+#[test]
+fn a_second_plane_class_is_set_two_s_array() {
+    use crate::device::requirements::VkLimit;
+    use vk::DescriptorType as T;
+    let p = profile("amd-780m-radv");
+    assert!(p.second_planes());
+    let (v, fr) = (Stage::Vertex, Stage::Fragment);
+    let sampled = heap_class(ImageAccess::Sampled);
+    let HandleClass::Image(image) = sampled else {
+        unreachable!("an image class");
+    };
+    let plane = HandleClass::SecondPlane(image);
+    let table = |s| StageDescriptor::new(res(s, ResourceKind::Buffer, 0), T::STORAGE_BUFFER, 1);
+    let vs = iface(v, vec![table(v)], vec![]);
+    let fs = |plane: bool| {
+        let mut d = vec![
+            table(fr),
+            StageDescriptor::new(res(fr, ResourceKind::Heap(sampled), 0), T::SAMPLED_IMAGE, 0),
+        ];
+        if plane {
+            let at = res(fr, ResourceKind::Heap(HandleClass::SecondPlane(image)), 0);
+            d.push(StageDescriptor::new(at, T::SAMPLED_IMAGE, 0));
+        }
+        iface(fr, d, vec![])
+    };
+    let va = artifact(vs, None);
+    let (plain, planes) = (artifact(fs(false), None), artifact(fs(true), None));
+    let l = link(&[&va, &plain], &render(), &p).expect("link");
+    assert_eq!(l.layout.sets.len(), 2);
+    let l = link(&[&va, &planes], &render(), &p).expect("link");
+    assert_eq!(l.layout.sets.len(), 3);
+    let set2 = &l.layout.sets[2];
+    assert_eq!(set2.set, SECOND_PLANE_SET);
+    assert_eq!(
+        set2.flags,
+        vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL
+    );
+    let got: Vec<_> = (set2.bindings.iter())
+        .map(|b| (b.binding, b.ty, b.count, b.stages, b.source, b.flags))
+        .collect();
+    let flags = vk::DescriptorBindingFlags::PARTIALLY_BOUND
+        | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND
+        | vk::DescriptorBindingFlags::UPDATE_UNUSED_WHILE_PENDING;
+    let all = vk::ShaderStageFlags::ALL;
+    let want = (
+        0,
+        T::SAMPLED_IMAGE,
+        IDENTITY_TEXTURES,
+        all,
+        BindingSource::IdentityArray,
+        flags,
+    );
+    assert_eq!(got, [want]);
+    assert_eq!(l.layout.sets[1].bindings.len(), 7);
+    assert_eq!(
+        l.table.bindings[&res(fr, ResourceKind::Heap(plane), 0)],
+        (SECOND_PLANE_SET, 0)
+    );
+    assert_eq!(
+        l.table.bindings[&res(fr, ResourceKind::Heap(sampled), 0)],
+        (1, 0)
+    );
+    let mut below = crate::pipeline::testing::description("amd-780m-radv").expect("profile");
+    below
+        .limits
+        .max_per_stage_descriptor_update_after_bind_sampled_images = 196_608;
+    let below = (crate::device::Device::from_queries(below).expect("device"))
+        .profile()
+        .clone();
+    assert!(!below.second_planes());
+    let refused = link(&[&va, &planes], &render(), &below);
+    let limit = VkLimit::MaxPerStageDescriptorUpdateAfterBindSampledImages;
+    assert!(
+        matches!(
+            &refused,
+            Err(Error::Unsupported(u)) if u.feature == Feature::DescriptorCount
+                && format!("{:?}", u.needs).contains(&format!("{limit:?}"))
+        ),
+        "{:?}",
+        refused.err()
+    );
+}
+
 // ---- Stage-interface locations ----
 
 /// A stage artifact of `io` whose module declares exactly its variables.

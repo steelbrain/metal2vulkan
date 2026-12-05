@@ -781,7 +781,7 @@ impl Device {
         // The translator's window: the device's `maxPushConstantsSize` up to 256 bytes.
         let window = translator.profile().push_window();
         // Whether a kernel reaches its buffer arguments through set 0's storage buffers, and
-        // whether set 1 holds the second-plane array.
+        // whether the device's limits hold set 2, the second-plane array.
         let buffers = translator.profile().binds_kernel_buffers();
         let planes = translator.profile().second_planes();
         // SAFETY: the device was made from `raw` with `capabilities.features`, the family is its
@@ -1683,9 +1683,9 @@ unsafe fn consumer_features(
 }
 
 /// The memory types the floor chooses on a new device, the completion thread's semaphores, set 1's
-/// arrays and the pipeline layout, whose one push range is `window` bytes, whose set 0 holds a
-/// kernel's storage buffers where `buffers` (`crate::arrays::buffer_bindings`), and whose set 1
-/// holds the second-plane array where `planes`.
+/// arrays (with set 2's layout where `planes`) and the pipeline layout, whose one push range is
+/// `window` bytes and whose set 0 holds a kernel's storage buffers where `buffers`
+/// (`crate::arrays::buffer_bindings`).
 ///
 /// # Safety
 ///

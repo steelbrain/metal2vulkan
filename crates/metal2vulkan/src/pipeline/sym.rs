@@ -133,9 +133,9 @@ pub struct ImageHandleClass {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum HandleClass {
     Image(ImageHandleClass),
-    /// The second-plane array of an image class (set 1's binding 7,
-    /// `pipeline::SECOND_PLANE_BINDING`): the second planes of the textures whose format Metal
-    /// holds in two planes, each at its texture's index, where the device holds the array
+    /// The second-plane array of an image class (set 2's binding 0,
+    /// `pipeline::SECOND_PLANE_SET`): the second planes of the textures whose format Metal holds
+    /// in two planes, each at its texture's index, where the device holds the array
     /// (`DeviceProfile::second_planes`).
     SecondPlane(ImageHandleClass),
     Sampler {

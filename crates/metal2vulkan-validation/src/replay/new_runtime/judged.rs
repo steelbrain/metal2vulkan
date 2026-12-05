@@ -23,7 +23,8 @@ use std::path::Path;
 /// object each (`blocks`, `pipelines`, `kernels`, `kernel_variants`, `kernel_entries`,
 /// `render_contents`, `attachment_views`, `descriptor_slots`, `device_samplers`,
 /// `lod_clamp_variants`, `level_elements`, `stage_entries`, `command_buffers`, `timestamp_pools`,
-/// `occlusion_pools`, `buffer_set_pools`, `shadows`, `resolve_images`, `plane_stand_ins`,
+/// `occlusion_pools`, `buffer_set_pools`, `second_plane_sets`, `shadows`, `resolve_images`,
+/// `plane_stand_ins`,
 /// `textures_copied_over`, `imports`, `exports`, `surface_imports`, `surface_buffers`,
 /// `indirect_command_buffers`): a play holds none flat, and the harness's loops hold those its
 /// workloads reach. Nor are the byte and age gauges here, which follow the program's bytes and the

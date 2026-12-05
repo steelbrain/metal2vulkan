@@ -594,6 +594,8 @@ pub(crate) enum Gauge {
     OcclusionPools,
     /// [`Gauges::buffer_set_pools`].
     BufferSetPools,
+    /// [`Gauges::second_plane_sets`].
+    SecondPlaneSets,
     /// [`Gauges::imports`].
     Imports,
     /// [`Gauges::exports`].
@@ -1066,6 +1068,7 @@ struct Atomics {
     timestamp_pools: AtomicU64,
     occlusion_pools: AtomicU64,
     buffer_set_pools: AtomicU64,
+    second_plane_sets: AtomicU64,
     imports: AtomicU64,
     exports: AtomicU64,
     surface_imports: AtomicU64,
@@ -2084,6 +2087,7 @@ impl Counters {
             Gauge::TimestampPools => &a.timestamp_pools,
             Gauge::OcclusionPools => &a.occlusion_pools,
             Gauge::BufferSetPools => &a.buffer_set_pools,
+            Gauge::SecondPlaneSets => &a.second_plane_sets,
             Gauge::Imports => &a.imports,
             Gauge::Exports => &a.exports,
             Gauge::SurfaceImports => &a.surface_imports,
@@ -2572,6 +2576,7 @@ impl Counters {
             timestamp_pools: a.timestamp_pools.load(Relaxed),
             occlusion_pools: a.occlusion_pools.load(Relaxed),
             buffer_set_pools: a.buffer_set_pools.load(Relaxed),
+            second_plane_sets: a.second_plane_sets.load(Relaxed),
             imports: a.imports.load(Relaxed),
             exports: a.exports.load(Relaxed),
             surface_imports: a.surface_imports.load(Relaxed),
@@ -4318,6 +4323,10 @@ pub struct Gauges {
     /// it retires. A pool is free once every set taken from it is back; at most 16 are kept free
     /// besides the one sets are handed out from, and the rest destroyed.
     pub buffer_set_pools: u64,
+    /// Set 2, the second-plane array, where it is made: 1 from the first texture of a format
+    /// Metal holds in two planes to the device's drop, 0 before (`DeviceProfile::second_planes`
+    /// in the translator). Its descriptors take memory only once it is made.
+    pub second_plane_sets: u64,
     /// Imports whose memory is not yet freed: one for each imported block
     /// (`Device::import_dma_buf` on Unix,
     /// [`Device::import_host_memory`](crate::Device::import_host_memory)), and one for each
