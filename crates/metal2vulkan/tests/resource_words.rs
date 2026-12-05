@@ -14,6 +14,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use metal2vulkan::bind::SamplerDescriptor;
+use metal2vulkan::metal::format::{plane_formats, YCbCrMatrix, YCbCrRange};
 use metal2vulkan::metal::resource_word::TextureWord;
 use metal2vulkan::metal::sampler::SamplerWord;
 use metal2vulkan::metal::{
@@ -24,9 +25,11 @@ use metal2vulkan::metal::{
 const HEADER: &str = "\
 # gpuResourceID high words (docs/RESOURCE-ID.md): one Metal descriptor per line, raw Metal values.
 # texture\tpixelFormat\tswizzleRed\tswizzleGreen\tswizzleBlue\tswizzleAlpha\tword
+# ycbcr\tpixelFormat\tswizzleRed\tswizzleGreen\tswizzleBlue\tswizzleAlpha\trange\tmatrix\tword
 # texturebuffer\tpixelFormat\twidth\tusage\tword
 # sampler\tminFilter\tmagFilter\tmipFilter\tsAddressMode\ttAddressMode\trAddressMode\tborderColor\tnormalizedCoordinates\tlodMinClamp\tlodMaxClamp\tlodAverage\tmaxAnisotropy\tcompareFunction\treductionMode\tword
 # lodMinClamp and lodMaxClamp are a float's IEEE-754 bits; booleans are 0 or 1; words are hex.
+# A ycbcr line is a two-plane YCbCr texture over its surface: range 0 video, 1 full; matrix 0 BT.601, 1 BT.709, 2 BT.2020.
 ";
 
 fn path() -> PathBuf {
@@ -214,12 +217,42 @@ fn texture_buffers(out: &mut String) {
     }
 }
 
-/// The file: the header, then the texture, texture buffer and sampler lines, each line once.
+/// A surface's ranges, by their raw value in the file.
+const RANGES: [YCbCrRange; 2] = [YCbCrRange::Video, YCbCrRange::Full];
+
+/// A surface's matrices, by their raw value in the file.
+const MATRICES: [YCbCrMatrix; 3] = [YCbCrMatrix::Bt601, YCbCrMatrix::Bt709, YCbCrMatrix::Bt2020];
+
+/// The two-plane YCbCr lines: every format held as its planes under the default swizzle, over a
+/// surface of each range and each matrix.
+fn ycbcr(out: &mut String) {
+    let channels = TextureSwizzleChannels::DEFAULT;
+    let s = swizzle(channels).map(|s| s.as_raw().to_string()).join("\t");
+    for &pf in PixelFormat::ALL
+        .iter()
+        .filter(|&&pf| plane_formats(pf).is_some())
+    {
+        for (r, &range) in RANGES.iter().enumerate() {
+            for (m, &matrix) in MATRICES.iter().enumerate() {
+                let Some(TextureWord(word)) = TextureWord::of_ycbcr(pf, channels, range, matrix)
+                else {
+                    continue;
+                };
+                let raw = pf.as_raw();
+                let _ = writeln!(out, "ycbcr\t{raw}\t{s}\t{r}\t{m}\t{word:#010x}");
+            }
+        }
+    }
+}
+
+/// The file: the header, then the texture, texture buffer, sampler and two-plane YCbCr lines,
+/// each line once.
 fn generate() -> String {
     let mut lines = String::new();
     textures(&mut lines);
     texture_buffers(&mut lines);
     samplers(&mut lines);
+    ycbcr(&mut lines);
     let mut seen = BTreeSet::new();
     let mut out = String::from(HEADER);
     for line in lines.lines().filter(|l| seen.insert(*l)) {
@@ -260,6 +293,16 @@ fn word_of(fields: &[&str]) -> u32 {
             let s = |f: &str| raw(TextureSwizzle::ALL, TextureSwizzle::as_raw, f);
             let channels = TextureSwizzleChannels::new(s(r), s(g), s(b), s(a));
             TextureWord::of(pf, channels).expect("a word").0
+        }
+        ["ycbcr", pf, r, g, b, a, range, matrix] => {
+            let pf = raw(PixelFormat::ALL, PixelFormat::as_raw, pf);
+            let s = |f: &str| raw(TextureSwizzle::ALL, TextureSwizzle::as_raw, f);
+            let channels = TextureSwizzleChannels::new(s(r), s(g), s(b), s(a));
+            let at = |f: &str| f.parse::<usize>().unwrap_or_else(|_| panic!("field {f}"));
+            let (range, matrix) = (RANGES[at(range)], MATRICES[at(matrix)]);
+            let word = TextureWord::of_ycbcr(pf, channels, range, matrix).expect("a word");
+            assert_eq!(word.ycbcr_conversion(), Ok(Some((range, matrix))));
+            word.0
         }
         ["texturebuffer", pf, width, usage] => {
             let pf = raw(PixelFormat::ALL, PixelFormat::as_raw, pf);

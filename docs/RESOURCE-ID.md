@@ -145,14 +145,20 @@ outside the arrays.
 |---|---|
 | 0-11 | the border texels: bit `3c + b` is set where channel `c` (0 red, 1 green, 2 blue, 3 alpha) reads 1 rather than 0 outside the level for border color `b` (`MTLSamplerBorderColor`'s raw value) |
 | 12 | the format has no alpha, so an out-of-bounds `read` reads alpha 1 |
-| 13-15 | 0 |
+| 13 | a two-plane YCbCr texture held as its planes: its surface's codes are full range (`420f`, `xf20`); 0 for video range (`420v`, `x420`) |
+| 14-15 | a two-plane YCbCr texture held as its planes: its surface's matrix, 0 BT.601 (or none), 1 BT.709, 2 BT.2020; 3 is reserved |
 | 16-31 | the `MTLPixelFormat` raw value |
 
 The border texels are taken after the swizzle. A color format's channels are its own, a missing
 red, green or blue reads 0 and a missing alpha reads 1; `A8Unorm`'s alpha is the color's red; a
 format held rotated (`ARGB8Unorm`) reads red from the color's green, green from its blue, blue from
 its alpha and alpha from its red; a depth or stencil format reads as red, green and blue, alpha 1.
-Every pixel format's raw value is above 0, so a texture's word is never 0. The placeholders
+Bits 13-15 are 0 for every format but a two-plane YCbCr one held as its planes
+(`metal::format::plane_formats`: `YCBCR10_420_2P`), whose format code scopes them:
+`TextureWord::of_ycbcr(pixelFormat, swizzle, range, matrix)` takes the surface's range and matrix
+beside the descriptor, as Metal makes such a texture only over a surface, and
+`TextureWord::ycbcr_conversion` reads them back, refusing the reserved matrix value 3
+(`ReservedYCbCrMatrix`). Every pixel format's raw value is above 0, so a texture's word is never 0. The placeholders
 (`Invalid`, `Unspecialized`) and the formats the translator holds no texture of or only copies have
 no word.
 
@@ -233,7 +239,9 @@ holds one descriptor per line with its word, in tab-separated raw Metal values; 
 the columns. A texture line is a pixel format and its four swizzle sources; a texture buffer line a
 pixel format, a width and a usage (`MTLTextureUsage`'s raw value); a sampler line is every
 `MTLSamplerDescriptor` field above, with `lodMinClamp` and `lodMaxClamp` as the float's IEEE-754
-bits. Words are hexadecimal.
+bits; a `ycbcr` line a two-plane YCbCr texture's pixel format, its four swizzle sources, its
+surface's range (0 video, 1 full) and matrix (0 BT.601, 1 BT.709, 2 BT.2020), one line for each
+range and matrix. Words are hexadecimal.
 
 The translator's tests (`tests/resource_words.rs`) recompute every line's word and hold the file
 equal to what the word functions generate, so a changed word changes the file. A guest's own

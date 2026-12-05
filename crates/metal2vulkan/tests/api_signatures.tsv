@@ -94,6 +94,9 @@ assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PADDIN
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_READ_WRITE	pub const TEXEL_BUFFER_READ_WRITE: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WIDE	pub const TEXEL_BUFFER_WIDE: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WORDS	pub const TEXEL_BUFFER_WORDS: u32
+assoc-const	metal2vulkan::metal::resource_word::TextureWord::YCBCR_FULL_RANGE	pub const YCBCR_FULL_RANGE: u32
+assoc-const	metal2vulkan::metal::resource_word::TextureWord::YCBCR_MATRIX	pub const YCBCR_MATRIX: u32
+assoc-const	metal2vulkan::metal::resource_word::TextureWord::YCBCR_MATRIX_SHIFT	pub const YCBCR_MATRIX_SHIFT: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::ADDRESS	pub const ADDRESS: [u32; 3]
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::ADDRESS_SHIFT	pub const ADDRESS_SHIFT: [u32; 3]
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::ANISOTROPIC	pub const ANISOTROPIC: u32
@@ -264,6 +267,9 @@ assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_READ_WRITE	1 <<11
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WIDE	1 <<10
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WORDS	0b11_1111 <<Self::TEXEL_BUFFER_CODE_SHIFT
+assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::YCBCR_FULL_RANGE	1 <<13
+assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::YCBCR_MATRIX	0b11 <<Self::YCBCR_MATRIX_SHIFT
+assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::YCBCR_MATRIX_SHIFT	14
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::ADDRESS	[0b111 <<Self::ADDRESS_SHIFT[0], 0b111 <<Self::ADDRESS_SHIFT[1], 0b111 <<Self::ADDRESS_SHIFT[2]]
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::ADDRESS_SHIFT	[5, 8, 11]
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::ANISOTROPIC	1 <<21
@@ -757,6 +763,8 @@ enum	metal2vulkan::metal::format::FormatEmulation	#[cfg_attr(feature = "serde", 
 enum	metal2vulkan::metal::format::TexelBufferForm	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum TexelBufferForm
 enum	metal2vulkan::metal::format::WordAttachment	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum WordAttachment
 enum	metal2vulkan::metal::format::WordLayout	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum WordLayout
+enum	metal2vulkan::metal::format::YCbCrMatrix	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum YCbCrMatrix
+enum	metal2vulkan::metal::format::YCbCrRange	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum YCbCrRange
 enum	metal2vulkan::metal::format::YCbCrReads	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum YCbCrReads
 enum	metal2vulkan::metal::sampler::DeviceLodBias	#[derive(Clone, Copy, Debug, PartialEq)] #[non_exhaustive] pub enum DeviceLodBias
 enum	metal2vulkan::metal::sampler::OpaqueBlackBorder	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum OpaqueBlackBorder
@@ -2979,6 +2987,7 @@ fn	metal2vulkan::metal::format::image_view_type	pub fn image_view_type(ty: Textu
 fn	metal2vulkan::metal::format::imageblock_sample_length	pub fn imageblock_sample_length(formats: &[Option<PixelFormat>]) -> Option<u32>
 fn	metal2vulkan::metal::format::integer_channels_word	pub fn integer_channels_word(pf: PixelFormat) -> u32
 fn	metal2vulkan::metal::format::is_depth_stencil	pub fn is_depth_stencil(pf: PixelFormat) -> bool
+fn	metal2vulkan::metal::format::plane_formats	pub fn plane_formats(pf: PixelFormat) -> Option<[PixelFormat; 2]>
 fn	metal2vulkan::metal::format::required_storage_texel_buffer	pub fn required_storage_texel_buffer(f: vk::Format) -> bool
 fn	metal2vulkan::metal::format::rotated_channels	pub fn rotated_channels(pf: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::sampled_type	pub fn sampled_type(pf: PixelFormat) -> Option<SampledType>
@@ -6664,6 +6673,8 @@ method	metal2vulkan::metal::format::WordAttachment::pack	pub fn pack(self, codes
 method	metal2vulkan::metal::format::WordAttachment::word_format	pub fn word_format(self) -> vk::Format
 method	metal2vulkan::metal::resource_word::TextureWord::of	pub fn of(pixel_format: PixelFormat, swizzle: TextureSwizzleChannels) -> Option<TextureWord>
 method	metal2vulkan::metal::resource_word::TextureWord::of_texture_buffer	pub fn of_texture_buffer(pixel_format: PixelFormat, width: u32, usage: TextureUsage) -> Option<TextureWord>
+method	metal2vulkan::metal::resource_word::TextureWord::of_ycbcr	pub fn of_ycbcr(pixel_format: PixelFormat, swizzle: TextureSwizzleChannels, range: YCbCrRange, matrix: YCbCrMatrix) -> Option<TextureWord>
+method	metal2vulkan::metal::resource_word::TextureWord::ycbcr_conversion	pub fn ycbcr_conversion(self) -> Result<Option<(YCbCrRange, YCbCrMatrix)>, ReservedYCbCrMatrix>
 method	metal2vulkan::metal::sampler::DeviceLodBias::bias	pub fn bias(self) -> f32
 method	metal2vulkan::metal::sampler::DeviceLodBias::note	pub fn note(self) -> Option<PrecisionNote>
 method	metal2vulkan::metal::sampler::SamplerUse::new	pub fn new(compare: bool, integer_texture: bool) -> SamplerUse
@@ -7183,6 +7194,7 @@ struct	metal2vulkan::metal::format::TexelField	#[derive(Clone, Copy, Debug, Part
 struct	metal2vulkan::metal::format::TexelWords	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct TexelWords
 struct	metal2vulkan::metal::format::WordField	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct WordField
 struct	metal2vulkan::metal::format::YCbCrFormat	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct YCbCrFormat
+struct	metal2vulkan::metal::resource_word::ReservedYCbCrMatrix	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct ReservedYCbCrMatrix
 struct	metal2vulkan::metal::resource_word::TextureWord	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct TextureWord(pub u32)
 struct	metal2vulkan::metal::sampler::SamplerUse	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct SamplerUse
 struct	metal2vulkan::metal::sampler::SamplerWord	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct SamplerWord(pub u32)
@@ -7428,6 +7440,8 @@ trait-impl	metal2vulkan::library::Function impl Eq	impl Eq for Function
 trait-impl	metal2vulkan::library::Function impl PartialEq	impl PartialEq for Function
 trait-impl	metal2vulkan::library::FunctionCompileKey impl fmt::Debug	impl fmt::Debug for FunctionCompileKey
 trait-impl	metal2vulkan::metal::TextureSwizzleChannels impl Default	impl Default for TextureSwizzleChannels
+trait-impl	metal2vulkan::metal::resource_word::ReservedYCbCrMatrix impl std::error::Error	impl std::error::Error for ReservedYCbCrMatrix
+trait-impl	metal2vulkan::metal::resource_word::ReservedYCbCrMatrix impl std::fmt::Display	impl std::fmt::Display for ReservedYCbCrMatrix
 trait-impl	metal2vulkan::metal::state::DepthStencilDescriptor impl Default	impl Default for DepthStencilDescriptor
 trait-impl	metal2vulkan::metal::state::StencilDescriptor impl Default	impl Default for StencilDescriptor
 trait-impl	metal2vulkan::pipeline::ComputePipeline impl PipelineArtifact	impl PipelineArtifact for ComputePipeline
@@ -10047,6 +10061,11 @@ variant	metal2vulkan::metal::format::WordLayout::Extended	Extended(ExtendedRange
 variant	metal2vulkan::metal::format::WordLayout::Fields	Fields { fields: [Option<TexelField>; 4], kind: FieldKind }
 variant	metal2vulkan::metal::format::WordLayout::SharedExponent	SharedExponent
 variant	metal2vulkan::metal::format::WordLayout::SmallFloats	SmallFloats
+variant	metal2vulkan::metal::format::YCbCrMatrix::Bt2020	Bt2020
+variant	metal2vulkan::metal::format::YCbCrMatrix::Bt601	Bt601
+variant	metal2vulkan::metal::format::YCbCrMatrix::Bt709	Bt709
+variant	metal2vulkan::metal::format::YCbCrRange::Full	Full
+variant	metal2vulkan::metal::format::YCbCrRange::Video	Video
 variant	metal2vulkan::metal::format::YCbCrReads::Codes	Codes
 variant	metal2vulkan::metal::format::YCbCrReads::Converted	Converted
 variant	metal2vulkan::metal::format::YCbCrReads::ExtendedRange	ExtendedRange

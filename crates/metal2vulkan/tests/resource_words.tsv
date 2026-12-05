@@ -1,8 +1,10 @@
 # gpuResourceID high words (docs/RESOURCE-ID.md): one Metal descriptor per line, raw Metal values.
 # texture	pixelFormat	swizzleRed	swizzleGreen	swizzleBlue	swizzleAlpha	word
+# ycbcr	pixelFormat	swizzleRed	swizzleGreen	swizzleBlue	swizzleAlpha	range	matrix	word
 # texturebuffer	pixelFormat	width	usage	word
 # sampler	minFilter	magFilter	mipFilter	sAddressMode	tAddressMode	rAddressMode	borderColor	normalizedCoordinates	lodMinClamp	lodMaxClamp	lodAverage	maxAnisotropy	compareFunction	reductionMode	word
 # lodMinClamp and lodMaxClamp are a float's IEEE-754 bits; booleans are 0 or 1; words are hex.
+# A ycbcr line is a two-plane YCbCr texture over its surface: range 0 video, 1 full; matrix 0 BT.601, 1 BT.709, 2 BT.2020.
 texture	1	2	3	4	5	0x00010800
 texture	10	2	3	4	5	0x000a1e04
 texture	11	2	3	4	5	0x000b1e04
@@ -1279,3 +1281,9 @@ sampler	0	0	0	0	0	0	0	1	0x00000000	0x7f7fffff	0	1	7	0	0x00070000
 sampler	0	0	0	0	0	0	0	1	0x00000000	0x7f7fffff	0	1	0	1	0x00080000
 sampler	0	0	0	0	0	0	0	1	0x00000000	0x7f7fffff	0	1	0	2	0x00100000
 sampler	1	2	2	2	3	5	2	0	0x40300000	0x41140000	1	8	6	2	0x18f6ab53
+ycbcr	505	2	3	4	5	0	0	0x01f91f24
+ycbcr	505	2	3	4	5	0	1	0x01f95f24
+ycbcr	505	2	3	4	5	0	2	0x01f99f24
+ycbcr	505	2	3	4	5	1	0	0x01f93f24
+ycbcr	505	2	3	4	5	1	1	0x01f97f24
+ycbcr	505	2	3	4	5	1	2	0x01f9bf24

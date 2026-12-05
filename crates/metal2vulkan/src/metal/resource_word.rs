@@ -3,6 +3,7 @@
 //! no round trip. `docs/RESOURCE-ID.md` is the specification; a sampler's word is
 //! [`SamplerWord`](crate::metal::sampler::SamplerWord).
 
+use crate::metal::format::{YCbCrMatrix, YCbCrRange};
 use crate::metal::{PixelFormat, TextureSwizzleChannels, TextureUsage};
 
 /// The high word of a texture's `gpuResourceID`, from its pixel format and swizzle alone. The
@@ -14,6 +15,12 @@ use crate::metal::{PixelFormat, TextureSwizzleChannels, TextureUsage};
 /// | 12 | [`OUT_OF_BOUNDS_ALPHA_ONE`](Self::OUT_OF_BOUNDS_ALPHA_ONE): the format has no alpha |
 /// | 13-15 | 0 |
 /// | 16-31 | [`PIXEL_FORMAT`](Self::PIXEL_FORMAT): the `MTLPixelFormat` raw value |
+///
+/// A two-plane YCbCr texture held as its planes (`metal::format::plane_formats`) has
+/// [`of_ycbcr`](Self::of_ycbcr)'s word: its surface's range in bit 13
+/// ([`YCBCR_FULL_RANGE`](Self::YCBCR_FULL_RANGE)) and matrix in bits 14-15
+/// ([`YCBCR_MATRIX`](Self::YCBCR_MATRIX)), which the format code in bits 16-31 scopes; they are 0
+/// in every other format's word.
 ///
 /// A texture buffer's word is [`of_texture_buffer`](Self::of_texture_buffer)'s: a texture's word
 /// under each channel's own swizzle, and where its format has a word layout
@@ -75,6 +82,17 @@ impl TextureWord {
         | Self::TEXEL_BUFFER_PACKING
         | Self::TEXEL_BUFFER_WIDE
         | Self::TEXEL_BUFFER_READ_WRITE;
+    /// A two-plane YCbCr texture held as its planes ([`of_ycbcr`](Self::of_ycbcr)): its surface's
+    /// codes are full range ([`YCbCrRange::Full`]); clear for video range. 0 in every other
+    /// format's word.
+    pub const YCBCR_FULL_RANGE: u32 = 1 << 13;
+    /// A two-plane YCbCr texture held as its planes ([`of_ycbcr`](Self::of_ycbcr)): its surface's
+    /// matrix, shifted by [`YCBCR_MATRIX_SHIFT`](Self::YCBCR_MATRIX_SHIFT): 0 BT.601, 1 BT.709, 2
+    /// BT.2020; 3 is reserved ([`ycbcr_conversion`](Self::ycbcr_conversion) refuses it). 0 in
+    /// every other format's word.
+    pub const YCBCR_MATRIX: u32 = 0b11 << Self::YCBCR_MATRIX_SHIFT;
+    /// The lowest bit of [`YCBCR_MATRIX`](Self::YCBCR_MATRIX).
+    pub const YCBCR_MATRIX_SHIFT: u32 = 14;
     /// The lowest bit of the pixel format.
     pub const PIXEL_FORMAT_SHIFT: u32 = 16;
     /// The pixel format's bits.
@@ -91,6 +109,62 @@ impl TextureWord {
             w |= Self::OUT_OF_BOUNDS_ALPHA_ONE;
         }
         Some(TextureWord(w))
+    }
+
+    /// The word of a texture of `pixel_format` made with `swizzle` over a two-plane YCbCr surface
+    /// of `range` and `matrix`, where the format is held as its planes
+    /// (`metal::format::plane_formats`): [`of`](Self::of)'s, with the range in
+    /// [`YCBCR_FULL_RANGE`](Self::YCBCR_FULL_RANGE) and the matrix in
+    /// [`YCBCR_MATRIX`](Self::YCBCR_MATRIX). Metal makes such a texture only over a surface, so its
+    /// word takes the surface's range and matrix beside the descriptor. `None` for any other
+    /// format.
+    pub fn of_ycbcr(
+        pixel_format: PixelFormat,
+        swizzle: TextureSwizzleChannels,
+        range: YCbCrRange,
+        matrix: YCbCrMatrix,
+    ) -> Option<TextureWord> {
+        crate::metal::format::plane_formats(pixel_format)?;
+        let TextureWord(w) = TextureWord::of(pixel_format, swizzle)?;
+        let range = match range {
+            YCbCrRange::Video => 0,
+            YCbCrRange::Full => Self::YCBCR_FULL_RANGE,
+        };
+        let matrix = match matrix {
+            YCbCrMatrix::Bt601 => 0,
+            YCbCrMatrix::Bt709 => 1,
+            YCbCrMatrix::Bt2020 => 2,
+        } << Self::YCBCR_MATRIX_SHIFT;
+        Some(TextureWord(w | range | matrix))
+    }
+
+    /// The range and matrix the word of a two-plane YCbCr texture held as its planes carries
+    /// ([`of_ycbcr`](Self::of_ycbcr)): `Ok(None)` for a word of another format, whose bits 13-15
+    /// say nothing of a surface.
+    ///
+    /// Err: [`ReservedYCbCrMatrix`] for the reserved matrix value 3, which no word
+    /// [`of_ycbcr`](Self::of_ycbcr) makes carries.
+    pub fn ycbcr_conversion(
+        self,
+    ) -> Result<Option<(YCbCrRange, YCbCrMatrix)>, ReservedYCbCrMatrix> {
+        let raw = (self.0 & Self::PIXEL_FORMAT) >> Self::PIXEL_FORMAT_SHIFT;
+        let held = PixelFormat::try_from(raw)
+            .ok()
+            .and_then(crate::metal::format::plane_formats);
+        if held.is_none() {
+            return Ok(None);
+        }
+        let range = match self.0 & Self::YCBCR_FULL_RANGE {
+            0 => YCbCrRange::Video,
+            _ => YCbCrRange::Full,
+        };
+        let matrix = match (self.0 & Self::YCBCR_MATRIX) >> Self::YCBCR_MATRIX_SHIFT {
+            0 => YCbCrMatrix::Bt601,
+            1 => YCbCrMatrix::Bt709,
+            2 => YCbCrMatrix::Bt2020,
+            _ => return Err(ReservedYCbCrMatrix),
+        };
+        Ok(Some((range, matrix)))
     }
 
     /// The word of a texture buffer (`MTLTextureTypeTextureBuffer`) of `pixel_format`, `width`
@@ -128,6 +202,19 @@ impl TextureWord {
     }
 }
 
+/// A two-plane YCbCr texture's word whose matrix bits hold the reserved value 3
+/// ([`TextureWord::ycbcr_conversion`]): no surface's matrix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ReservedYCbCrMatrix;
+
+impl std::fmt::Display for ReservedYCbCrMatrix {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a two-plane YCbCr word's matrix bits hold the reserved value 3")
+    }
+}
+
+impl std::error::Error for ReservedYCbCrMatrix {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +243,38 @@ mod tests {
             TextureWord::of(PixelFormat::Invalid, TextureSwizzleChannels::DEFAULT),
             None
         );
+    }
+
+    /// A two-plane YCbCr texture held as its planes carries its surface's range in bit 13 and its
+    /// matrix in bits 14-15 beside its texture word, and they read back; a format not held so has
+    /// no such word, another format's word carries no conversion, and the reserved matrix value 3
+    /// is refused.
+    #[test]
+    fn a_two_plane_word_carries_its_surface_s_range_and_matrix() {
+        let d = TextureSwizzleChannels::DEFAULT;
+        let pf = PixelFormat::YCBCR104202P;
+        let plain = TextureWord::of(pf, d).expect("a word").0;
+        let word = |range, matrix| TextureWord::of_ycbcr(pf, d, range, matrix).map(|w| w.0);
+        assert_eq!(word(YCbCrRange::Video, YCbCrMatrix::Bt601), Some(plain));
+        let full_709 = plain | 1 << 13 | 1 << 14;
+        assert_eq!(word(YCbCrRange::Full, YCbCrMatrix::Bt709), Some(full_709));
+        assert_eq!(
+            word(YCbCrRange::Video, YCbCrMatrix::Bt2020),
+            Some(plain | 2 << 14)
+        );
+        assert_eq!(
+            TextureWord(full_709).ycbcr_conversion(),
+            Ok(Some((YCbCrRange::Full, YCbCrMatrix::Bt709)))
+        );
+        let eight = PixelFormat::YCBCR84202P;
+        let none = TextureWord::of_ycbcr(eight, d, YCbCrRange::Video, YCbCrMatrix::Bt601);
+        assert_eq!(none, None);
+        assert_eq!(
+            TextureWord(plain | 3 << 14).ycbcr_conversion(),
+            Err(ReservedYCbCrMatrix)
+        );
+        let rgba = TextureWord::of(PixelFormat::RGBA8Unorm, d).expect("a word");
+        assert_eq!(rgba.ycbcr_conversion(), Ok(None));
     }
 
     /// A texture buffer of a format with a word layout carries bit 13, its code, packing and

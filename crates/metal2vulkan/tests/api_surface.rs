@@ -591,6 +591,9 @@ surface! {
         enum ChromaSubsampling N;
         enum YCbCrReads N;
         fn ycbcr_format;
+        enum YCbCrRange N;
+        enum YCbCrMatrix N;
+        fn plane_formats;
         fn rotated_channels;
         fn to_rotated_image;
         fn alpha_in_red;
@@ -610,6 +613,7 @@ surface! {
     }
     "metal::resource_word" => metal2vulkan::metal::resource_word {
         struct TextureWord E;
+        struct ReservedYCbCrMatrix E;
     }
     "metal::sampler" => metal2vulkan::metal::sampler {
         struct SamplerUse N;
