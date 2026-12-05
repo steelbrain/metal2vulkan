@@ -2292,7 +2292,7 @@ struct Parameters {
 /// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`), where a `set_bytes` copy lies at a multiple
 /// of that, its tail zeroed up to the device's `robustUniformBufferAccessSizeAlignment`
 /// ([`crate::ring::Writes::write_constant`]); a buffer whose range would pass
-/// `maxUniformBufferRange` or that is a dma-buf import of a length off that alignment runs the
+/// `maxUniformBufferRange` or that lies in memory of a length off that alignment runs the
 /// variant that reaches it through a storage view ([`storage_constants`]).
 fn view(slots: &[Slot], slot: u32, bases: Bases, uniform: bool) -> (Descriptor, u32) {
     let align = match uniform {
@@ -2347,9 +2347,9 @@ impl Bases {
 
 /// The slots `interface` reaches through uniform views (`DeviceProfile::binds_constant_buffers`)
 /// that `slots` binds where no uniform view holds them, bit `i` slot `i`: a buffer whose range
-/// from the uniform base alignment passes `maxUniformBufferRange`, or that is a dma-buf import
-/// whose length is not a multiple of `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`
-/// ([`BufferObject::unpadded_import`]); a `set_bytes` copy whose length rounded up to the device's
+/// from the uniform base alignment passes `maxUniformBufferRange`, or that lies in memory whose
+/// length is not a multiple of `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`
+/// ([`BufferObject::unpadded`]); a `set_bytes` copy whose length rounded up to the device's
 /// `robustUniformBufferAccessSizeAlignment` passes that range or a ring chunk. Their dispatch runs
 /// the variant that reaches them through storage views
 /// (`LoweringInputs::storage_constant_buffers`).
@@ -2361,7 +2361,7 @@ fn storage_constants(slots: &[Slot], interface: &Interface, bases: Bases) -> u32
                 Some(Slot::Buffer { buffer, .. }) if buffer.length() > 0 => {
                     let (_, at) = buffer.device_range();
                     let ahead = at & (bases.uniform - 1);
-                    ahead + buffer.length() <= bases.range && !buffer.unpadded_import()
+                    ahead + buffer.length() <= bases.range && !buffer.unpadded()
                 }
                 Some(Slot::Bytes(_, length, _)) => {
                     u64::from(*length).next_multiple_of(bases.granule) <= bases.range.min(CHUNK)

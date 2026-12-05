@@ -765,8 +765,8 @@ pub struct LoweringInputs {
     /// Constant-space buffer slots of a kernel that reads them through uniform buffers
     /// ([`uniform_constant_buffers`](Self::uniform_constant_buffers)) that it reaches through
     /// storage buffers instead, as every other bound slot: the dispatch binds there a buffer whose
-    /// descriptor no uniform range holds (its range past `maxUniformBufferRange`, or a dma-buf
-    /// import whose length is not a multiple of `CONSTANT_COPY_ALIGNMENT`). A slot that is no such
+    /// descriptor no uniform range holds (its range past `maxUniformBufferRange`, or in memory
+    /// whose length is not a multiple of `CONSTANT_COPY_ALIGNMENT`). A slot that is no such
     /// uniform slot is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub storage_constant_buffers: BTreeSet<SlotRef>,

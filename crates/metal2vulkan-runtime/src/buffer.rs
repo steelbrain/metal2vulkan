@@ -721,30 +721,23 @@ pub(crate) trait BufferObject {
         }
     }
 
-    /// Whether the bytes shaders reach are a dma-buf import (one, several behind one buffer, or
-    /// an exported surface's own) whose length is not a multiple of
-    /// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`: a uniform view of it, whose range robust
-    /// buffer access 2 rounds up, could read past the import (`crate::bound`), so a kernel reaches
-    /// it through a storage view (`LoweringInputs::storage_constant_buffers`).
-    fn unpadded_import(&self) -> bool {
+    /// Whether the memory shaders reach the buffer in, its block's or a Managed buffer's device
+    /// copy's, is of a length that is not a multiple of
+    /// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`, of whatever kind: a uniform view of it,
+    /// whose range robust buffer access 2 rounds up to the device's
+    /// `robustUniformBufferAccessSizeAlignment` (at most that alignment), could read past that
+    /// memory (`crate::bound`), so a kernel reaches it through a storage view
+    /// (`LoweringInputs::storage_constant_buffers`). A block starts at a multiple of the alignment
+    /// in its allocation (at 0, or at a multiple of the pool's granule), so the rounded range of a
+    /// view in a block of a length that is one stays within the block. The pool's blocks are
+    /// multiples of its granule; imported and exported memory is the length its handle gives.
+    fn unpadded(&self) -> bool {
         let inner = self.object();
-        if inner.copy.is_some() {
-            return false;
-        }
-        let memory = &inner.block.memory;
-        let dma_buf = match memory.own {
-            Some(crate::memory::Own::Import { handle, .. }) => {
-                matches!(
-                    handle,
-                    crate::ImportHandle::DmaBuf | crate::ImportHandle::DmaBufs
-                )
-            }
-            Some(crate::memory::Own::Surface { import, .. }) => import,
-            #[cfg(unix)]
-            Some(crate::memory::Own::Sparse { .. }) => true,
-            _ => false,
+        let memory = match &inner.copy {
+            Some(copy) => copy.memory(),
+            None => &inner.block.memory,
         };
-        dma_buf && memory.len % metal2vulkan::device::CONSTANT_COPY_ALIGNMENT != 0
+        memory.len % metal2vulkan::device::CONSTANT_COPY_ALIGNMENT != 0
     }
 
     /// The `VkBuffer` shaders reach the buffer through and the buffer's offset in it.
