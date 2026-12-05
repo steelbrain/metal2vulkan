@@ -93,7 +93,7 @@ pub use error::{
     KernelInputKind, Limit, PartialThreadgroupsCause, PartialThreadgroupsSite, Refusal,
     RefusalBasis, RenderPassKind, RenderPipelineKind, SamplePositionsKind, StageGap, StageInKind,
     StorageElementCase, TextureBacking, TextureBytesCause, TextureViewKind, TwoPlaneGap,
-    WorkGroupLimit,
+    WorkGroupLimit, YCbCrPlanesGap,
 };
 pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};
@@ -113,6 +113,9 @@ pub use memory::{AllocationId, AllocationInfo, BlockId, BlockInfo, BlockMappings
 /// `MTLSamplerDescriptor`: the translator's.
 pub use metal2vulkan::bind::SamplerDescriptor;
 pub use metal2vulkan::library::Library;
+/// A two-plane YCbCr surface's range and matrix ([`Buffer::new_ycbcr_texture`]): the
+/// translator's. Metal reads them from the IOSurface its texture is made over.
+pub use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
 /// `MTLDepthStencilDescriptor` and its `MTLStencilDescriptor`: the translator's.
 pub use metal2vulkan::metal::state::{DepthStencilDescriptor, StencilDescriptor};
 /// `MTLBindingAccess`, which a pipeline state's texture slots answer: the translator's.

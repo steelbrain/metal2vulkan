@@ -49,7 +49,7 @@ use crate::counters::{Counters, Gauge, Metric, OverCause, OverCopyKind, Part, Si
 use crate::device::{lock, Core, Device};
 use crate::error::{
     ChromaPairsGap, ChromaPairsRule, Error, Gap, Limit, Refusal, RenderPassKind,
-    StorageElementCase, TextureBacking, TextureBytesCause, TextureViewKind,
+    StorageElementCase, TextureBacking, TextureBytesCause, TextureViewKind, YCbCrPlanesGap,
 };
 use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
@@ -65,7 +65,9 @@ use crate::ImportHandle;
 use crate::PlaneLayout;
 use ash::vk;
 use metal2vulkan::device::FormatUsage;
-use metal2vulkan::metal::format::{self as formats, bicubic_texels_word, FormatEmulation};
+use metal2vulkan::metal::format::{
+    self as formats, bicubic_texels_word, FormatEmulation, YCbCrMatrix, YCbCrRange,
+};
 use metal2vulkan::metal::resource_word::TextureWord;
 use metal2vulkan::metal::{
     PixelFormat, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
@@ -283,6 +285,25 @@ pub(crate) struct TextureInner {
     /// in two planes, which only the functions the runtime lowers for it read
     /// ([`TextureObject::two_plane`], [`Gauge::TwoPlaneTextures`]).
     two_plane: bool,
+    /// What a two-plane YCbCr texture holds beside its luma plane ([`Buffer::new_ycbcr_texture`]);
+    /// `None` for any other texture.
+    planes: Option<Box<Planes>>,
+}
+
+/// What a two-plane YCbCr texture ([`Buffer::new_ycbcr_texture`]) holds beside its luma plane,
+/// which is its own image: its chroma plane, a texture over the same buffer that no index of its
+/// own reaches, whose view is the texture's element of set 1's second-plane array. The command
+/// buffers that use the texture hold it, and so hold the chroma plane until they complete.
+struct Planes {
+    chroma: Texture,
+}
+
+/// What a texture made as one plane of a two-plane YCbCr texture answers in place of the plane's
+/// own ([`Buffer::new_ycbcr_texture`]): the texture's descriptor and word, and its chroma plane.
+struct Answered {
+    descriptor: TextureDescriptor,
+    word: u32,
+    planes: Box<Planes>,
 }
 
 /// A texture's run of set 1's level elements ([`TextureInner`]'s `levels`): its first element,
@@ -1992,6 +2013,7 @@ impl Device {
             shadow: None,
             levels: Mutex::new(None),
             two_plane: false,
+            planes: None,
         };
         Ok(Texture {
             inner: Arc::new(inner),
@@ -2045,6 +2067,21 @@ impl Device {
         reach: Reach,
         source: Source<'_>,
         fence: Option<&mut dyn RestoreFence>,
+    ) -> Result<Texture, Error> {
+        self.texture_answered(descriptor, reach, source, fence, None)
+    }
+
+    /// [`Device::texture`]'s texture, answering as `answered` says where it is given: a
+    /// two-plane YCbCr texture's luma plane, made of the plane's descriptor, answers the
+    /// texture's descriptor and word, and its index's second-plane element is its chroma plane's
+    /// view ([`Buffer::new_ycbcr_texture`]).
+    fn texture_answered(
+        &self,
+        descriptor: &TextureDescriptor,
+        reach: Reach,
+        source: Source<'_>,
+        fence: Option<&mut dyn RestoreFence>,
+        answered: Option<Answered>,
     ) -> Result<Texture, Error> {
         let d = *descriptor;
         let (shape, mut plan, usage) = self.prepare(&d)?;
@@ -2328,8 +2365,12 @@ impl Device {
         }
         let shadow = ShadowView::of(&image, &plan, index, shape.view_type, whole);
         // The texture's second plane, its element of set 2, where its format is one Metal holds
-        // in two planes: none of the formats the runtime makes.
-        let plane: Option<crate::arrays::Sampled> = None;
+        // in two planes: a two-plane YCbCr texture's chroma plane, its view in its image's home
+        // layout.
+        let plane: Option<crate::arrays::Sampled> = answered.as_ref().and_then(|answered| {
+            let chroma = answered.planes.chroma.inner.imaged();
+            chroma.sampled.map(|view| (view, chroma.home))
+        });
         let two_plane = index.is_some() && plane.is_some();
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
         // image as `image` drops.
@@ -2337,8 +2378,10 @@ impl Device {
             Some(index) => {
                 let element = sampled.filter(|_| plan.read).map(|view| (view, home));
                 let looped = sampled.filter(|_| image.looped());
-                // SAFETY: the texture's views are live; its image is in its home layout whenever
-                // work uses it, the upload of the next commit going first.
+                // SAFETY: the texture's views are live; its image, and a chroma plane's, are in
+                // their home layouts whenever work uses them, the upload of the next commit going
+                // first; a chroma plane is given only where the set holds the second-plane array
+                // (`Buffer::new_ycbcr_texture`).
                 let owner = unsafe {
                     (core.arrays).place_texture(
                         &core.device,
@@ -2361,9 +2404,16 @@ impl Device {
         if two_plane {
             core.counters.rise(Gauge::TwoPlaneTextures);
         }
+        // A two-plane YCbCr texture answers its own descriptor and word; its copy unit is its luma
+        // plane's, which its copies over the buffer move, and no copy of its bytes takes it
+        // ([`TextureObject::unit`]).
+        let (descriptor, word, planes) = match answered {
+            Some(answered) => (answered.descriptor, answered.word, Some(answered.planes)),
+            None => (d, plan.word, None),
+        };
         let inner = TextureInner {
             core: Arc::clone(core),
-            descriptor: d,
+            descriptor,
             body: Body::Image(image),
             format: plan.format,
             storage_reads: plan.storage_reads,
@@ -2371,7 +2421,7 @@ impl Device {
             views_usage,
             unit: plan.unit,
             index,
-            word: plan.word,
+            word,
             id: core.ids.take(),
             heap: heap_id,
             place,
@@ -2382,6 +2432,7 @@ impl Device {
             shadow,
             levels: Mutex::new(None),
             two_plane,
+            planes,
         };
         // Over a buffer of no device copy, the commands track what they write while it lives
         // (`crate::over`).
@@ -4707,6 +4758,12 @@ impl Transfer {
 }
 
 impl TextureInner {
+    /// A two-plane YCbCr texture's chroma plane ([`Buffer::new_ycbcr_texture`]), which a command
+    /// that reaches the texture reaches too; `None` for any other texture.
+    pub(crate) fn chroma(&self) -> Option<&Arc<TextureInner>> {
+        (self.planes.as_ref()).map(|planes| &planes.chroma.inner)
+    }
+
     /// Whether it is a texture buffer held as words
     /// (`metal2vulkan::metal::format::texel_buffer_form` of its format and usage), for which a draw or dispatch that binds
     /// it where a function reaches it runs its words twin.
@@ -4732,10 +4789,12 @@ impl TextureInner {
         ) {
             return Err(Error::Refused(Refusal::TextureBytesPrivate));
         }
-        let unit = self.unit.ok_or(Error::Unsupported(Gap::TextureBytes {
-            pixel_format: d.pixel_format,
-            cause: TextureBytesCause::of_unit(d),
-        }))?;
+        let unit = (self.unit.filter(|_| self.planes.is_none())).ok_or(Error::Unsupported(
+            Gap::TextureBytes {
+                pixel_format: d.pixel_format,
+                cause: TextureBytesCause::of_unit(d),
+            },
+        ))?;
         let Some(placed) = place(d, self.base(), unit.block, region, level, slice)? else {
             return Ok(None);
         };
@@ -5307,6 +5366,12 @@ impl Texture {
         if let Body::Texels(_) = inner.body {
             return gap(TextureViewKind::TextureBuffer);
         }
+        if inner.planes.is_some() {
+            return Err(Error::Unsupported(Gap::YCbCrPlanes {
+                pixel_format: p.pixel_format,
+                cause: YCbCrPlanesGap::View,
+            }));
+        }
         let level_count = levels.end.saturating_sub(levels.start);
         let slice_count = slices.end.saturating_sub(slices.start);
         if level_count == 0
@@ -5564,6 +5629,7 @@ impl Texture {
             shadow,
             levels: Mutex::new(None),
             two_plane: false,
+            planes: None,
         };
         Ok(Texture {
             inner: Arc::new(view),
@@ -6626,9 +6692,11 @@ pub(crate) trait TextureObject {
         })
     }
 
-    /// The unit its copies move; `None` where no copy is built.
+    /// The unit its copies move; `None` where no copy is built, a two-plane YCbCr texture's
+    /// among them (`TextureBytesCause::YCbCrPlanes`).
     fn unit(&self) -> Option<CopyUnit> {
-        self.object().unit
+        let object = self.object();
+        object.unit.filter(|_| object.planes.is_none())
     }
 
     /// The layout a copy names the texture's image in, for its role's transfer `layout`
@@ -7437,6 +7505,94 @@ impl Buffer {
         self.texture_over(descriptor, reach, rows, Unplaced::Refuse, Some(fence))
     }
 
+    /// `newTextureWithDescriptor:iosurface:plane:` of plane 0 of a two-plane YCbCr surface whose
+    /// bytes this buffer holds: a texture of `descriptor`'s format held as its planes
+    /// (`metal::format::plane_formats`, `YCBCR10_420_2P`), at `index` as for
+    /// [`Device::new_texture`]. Its luma plane lies from `planes[0]`'s offset, rows its bytes per
+    /// row apart, one code a texel of `descriptor`'s width and height; its chroma plane from
+    /// `planes[1]`'s, a Cb and a Cr code a texel, half the width and height rounded up; `range`
+    /// and `matrix` are the surface's (its OSType's range, its `IOSurfaceYCbCrMatrix`, none being
+    /// BT.601), which Metal reads at the make. Each plane is the image [`Buffer::new_texture`]
+    /// makes over the buffer of the plane's own format (`R16Unorm`, `RG16Unorm`) at the plane's
+    /// place, in place where the device's linear image takes it and the counted copy elsewhere,
+    /// for the same causes; nothing else is copied. The texture answers `descriptor`, and its
+    /// [`Texture::gpu_resource_id`]'s word carries the range and matrix
+    /// (`TextureWord::of_ycbcr`). Its luma plane's view is its element of set 1's sampled-image
+    /// array and its chroma plane's its element of the second-plane array, which a function
+    /// lowered for the texture reads and converts. A copy of its bytes ([`Texture::get_bytes`],
+    /// [`Texture::replace_region`], a blit copy) is [`Gap::TextureBytes`], and a view of it
+    /// [`Gap::YCbCrPlanes`].
+    ///
+    /// Err: [`Gap::TextureFormat`] for a format not held as its planes; [`Gap::YCbCrPlanes`] on a
+    /// device whose limits hold no second-plane array (`DeviceProfile::second_planes`), and for
+    /// `RenderTarget` or `ShaderWrite` usage or a swizzle other than each channel's own, which the
+    /// planes do not hold; [`Gap::TextureOverBuffer`] for a texture other than 2D of one level, sample and slice; and
+    /// what [`Buffer::new_texture`] answers of either plane's texture.
+    pub fn new_ycbcr_texture(
+        &self,
+        descriptor: &TextureDescriptor,
+        index: Option<u32>,
+        planes: [(u64, u64); 2],
+        (range, matrix): (YCbCrRange, YCbCrMatrix),
+    ) -> Result<Texture, Error> {
+        let d = self.over_descriptor(descriptor);
+        let pf = d.pixel_format;
+        let gap = || Error::Unsupported(Gap::TextureFormat { pixel_format: pf });
+        let [luma, chroma] = formats::plane_formats(pf).ok_or_else(gap)?;
+        let device = self.device();
+        let planes_gap = |cause| {
+            Err(Error::Unsupported(Gap::YCbCrPlanes {
+                pixel_format: pf,
+                cause,
+            }))
+        };
+        if !device.core().translator.profile().second_planes() {
+            return planes_gap(YCbCrPlanesGap::SecondPlaneArray);
+        }
+        if d.usage.contains(TextureUsage::RENDER_TARGET) {
+            return planes_gap(YCbCrPlanesGap::RenderTarget);
+        }
+        if d.usage.contains(TextureUsage::SHADER_WRITE) {
+            return planes_gap(YCbCrPlanesGap::ShaderWrite);
+        }
+        if d.swizzle != TextureSwizzleChannels::DEFAULT {
+            return planes_gap(YCbCrPlanesGap::Swizzle);
+        }
+        if d.texture_type != TextureType::Type2D
+            || d.mipmap_level_count != 1
+            || d.sample_count != 1
+            || d.array_length != 1
+        {
+            return Err(Error::Unsupported(Gap::TextureOverBuffer {
+                pixel_format: pf,
+            }));
+        }
+        let word = TextureWord::of_ycbcr(pf, d.swizzle, range, matrix).ok_or_else(gap)?;
+        let read = TextureUsage::SHADER_READ;
+        let chroma = TextureDescriptor {
+            pixel_format: chroma,
+            width: d.width.div_ceil(2),
+            height: d.height.div_ceil(2),
+            usage: read,
+            ..d
+        };
+        let chroma = self.texture_over(&chroma, Reach::Views, planes[1], Unplaced::Copy, None)?;
+        let luma = TextureDescriptor {
+            pixel_format: luma,
+            usage: read,
+            ..d
+        };
+        let answered = Answered {
+            descriptor: d,
+            word: word.0,
+            planes: Box::new(Planes { chroma }),
+        };
+        let (offset, bytes_per_row) = planes[0];
+        let over = Source::Over(self, offset, bytes_per_row, Unplaced::Copy);
+        let reach = Reach::Index(index);
+        device.texture_answered(&luma, reach, over, None, Some(answered))
+    }
+
     /// No Metal counterpart, as Metal makes every texture over a buffer in place: whether
     /// [`Buffer::new_texture`] of `descriptor` at `offset`, rows `bytes_per_row` apart, over this
     /// buffer makes the texture in place, answered as `new_texture` decides it: `None` where it
@@ -7953,6 +8109,7 @@ impl Device {
             shadow: None,
             levels: Mutex::new(None),
             two_plane: false,
+            planes: None,
         };
         if form.words.is_some() {
             core.counters.rise(Gauge::WordTextureBuffers);
@@ -8242,6 +8399,7 @@ impl Device {
             shadow,
             levels: Mutex::new(None),
             two_plane: false,
+            planes: None,
         };
         let texture = Texture {
             inner: Arc::new(inner),

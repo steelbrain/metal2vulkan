@@ -1506,6 +1506,19 @@ pub enum Gap {
     TwoPlaneUse {
         /// The use not built.
         cause: TwoPlaneGap,
+    /// A texture of a two-plane YCbCr format held as its planes
+    /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture), `YCBCR10_420_2P`) asked
+    /// for a use the runtime does not build, `cause` naming it. Its planes are two images of their
+    /// codes, which only the functions the runtime lowers for the texture read and convert as
+    /// Metal's texels.
+    ///
+    /// Basis: ours (the runtime builds the texture's reads and samples through its slots and
+    /// handles, and nothing else of it).
+    YCbCrPlanes {
+        /// The texture's pixel format.
+        pixel_format: PixelFormat,
+        /// The use not built.
+        cause: YCbCrPlanesGap,
     },
     /// [`BlitCommandEncoder::generate_mipmaps`](crate::BlitCommandEncoder::generate_mipmaps) of a
     /// texture whose image the device's blits do not filter: its format query lacks blits from
@@ -1887,12 +1900,20 @@ pub enum TextureBytesCause {
     /// A blit copy out of the stencil of a multisample texture of depth and stencil both, whose
     /// element of set 1's sampled-image array reads its depth.
     MultisampleStencilBesideDepth,
+    /// A texture held as its planes ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)),
+    /// by [`Texture::replace_region`](crate::Texture::replace_region),
+    /// [`Texture::get_bytes`](crate::Texture::get_bytes) or a blit copy: its texels are two planes'
+    /// codes, which no copy unit names, and its bytes are its surface's, which the consumer reaches.
+    YCbCrPlanes,
 }
 
 impl TextureBytesCause {
-    /// Why a texture of `d` has no copy unit: it is multisample, or its format is of depth and
-    /// stencil both (`crate::texture::copy_unit`).
+    /// Why a texture of `d` has no copy unit: it is held as its planes, it is multisample, or its
+    /// format is of depth and stencil both (`crate::texture::copy_unit`).
     pub(crate) fn of_unit(d: &crate::TextureDescriptor) -> TextureBytesCause {
+        if metal2vulkan::metal::format::plane_formats(d.pixel_format).is_some() {
+            return TextureBytesCause::YCbCrPlanes;
+        }
         match d.sample_count > 1 {
             true => TextureBytesCause::Multisample,
             false => TextureBytesCause::BothAspects,
@@ -2445,6 +2466,23 @@ pub enum TwoPlaneGap {
     /// reads, or, while one lives on the device, runs such a function that may reach a `float`
     /// colour texture through a handle: no lowering for the texture made that function.
     CompiledFunction,
+/// What of a two-plane YCbCr texture held as its planes the runtime does not build
+/// ([`Gap::YCbCrPlanes`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum YCbCrPlanesGap {
+    /// The device's limits hold no second-plane array for set 1 (`DeviceProfile::second_planes`),
+    /// whose element is the chroma plane a function reads: a device can meet the runtime's floor
+    /// and not hold it.
+    SecondPlaneArray,
+    /// `RenderTarget` usage: a render pass's store into the planes is not built.
+    RenderTarget,
+    /// `ShaderWrite` usage: a function's write of a texel into the planes is not built.
+    ShaderWrite,
+    /// A swizzle other than each channel from itself, which would apply to the converted texel.
+    Swizzle,
+    /// A view of the texture, of any format, type or range.
+    View,
 }
 
 /// Why an observing kernel's partial-threadgroups variant does not run a grid that ends in

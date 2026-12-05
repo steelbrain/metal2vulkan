@@ -345,4 +345,113 @@ mod on_device {
             }
         });
     }
+
+    /// A 4K `x420` surface's texture of `YCBCR10_420_2P` made over its buffer: each plane in
+    /// place where the device's answer for the plane's own format is in place, nothing copied at
+    /// the make; the texture answers its own format and its word the surface's range and matrix;
+    /// its bytes and views are refused. A device whose limits hold no second-plane array refuses
+    /// the make.
+    #[test]
+    fn a_two_plane_surface_s_texture_lies_in_its_planes_and_answers_its_format() {
+        use crate::error::{Error, Gap, TextureBytesCause, YCbCrPlanesGap};
+        use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
+        use metal2vulkan::metal::resource_word::TextureWord;
+        each_device("ycbcr planes make", |name, _, device| {
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
+            let luma = Plane {
+                what: "4K x420 luma",
+                format: PixelFormat::R16Unorm,
+                size: (3840, 2160),
+                offset: 0,
+                bytes_per_row: 7680,
+            };
+            let chroma = Plane {
+                what: "4K x420 chroma",
+                format: PixelFormat::RG16Unorm,
+                size: (1920, 1080),
+                offset: luma.end(),
+                bytes_per_row: 7680,
+            };
+            let surface = buffer(name, &device, chroma.end());
+            let pf = PixelFormat::YCBCR104202P;
+            let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 3840, 2160);
+            d.usage = TextureUsage::SHADER_READ;
+            let planes = [
+                (luma.offset, luma.bytes_per_row),
+                (chroma.offset, chroma.bytes_per_row),
+            ];
+            let conversion = (YCbCrRange::Video, YCbCrMatrix::Bt709);
+            let copies = || device.counters().metrics().over_copies;
+            let before = copies();
+            let made = surface.new_ycbcr_texture(&d, Some(first), planes, conversion);
+            if !device.core().translator.profile().second_planes() {
+                let refused = matches!(
+                    made,
+                    Err(Error::Unsupported(Gap::YCbCrPlanes {
+                        cause: YCbCrPlanesGap::SecondPlaneArray,
+                        ..
+                    }))
+                );
+                assert!(refused, "{name}: no second-plane array: {:?}", made.err());
+                println!("PROBE ycbcr-make {name}: refused, no second-plane array");
+                return;
+            }
+            let texture = made.unwrap_or_else(|error| panic!("{name}: the make: {error}"));
+            assert_eq!(texture.descriptor().pixel_format, pf, "{name}: its format");
+            assert_eq!(texture.descriptor().width, 3840, "{name}: its width");
+            let word = TextureWord(texture.gpu_resource_id().word);
+            assert_eq!(
+                word.ycbcr_conversion(),
+                Ok(Some(conversion)),
+                "{name}: its word"
+            );
+            let chroma_texture = (texture.object().chroma()).expect("its chroma plane");
+            let mut in_place = true;
+            for (plane, texture) in [(&luma, texture.object()), (&chroma, chroma_texture)] {
+                let answer = (surface.texture_copy_cause(
+                    &plane.descriptor(),
+                    plane.offset,
+                    plane.bytes_per_row,
+                ))
+                .unwrap_or_else(|error| panic!("{name}: {}: the answer: {error}", plane.what));
+                let form = texture.copied_over().map(|(_, copy)| copy.kind.cause);
+                assert_eq!(form, answer, "{name}: {}: its form", plane.what);
+                in_place &= form.is_none();
+            }
+            if in_place {
+                assert_eq!(copies(), before, "{name}: in place, nothing is copied");
+            }
+            let mut bytes = vec![0u8; 16];
+            let region = Region {
+                origin: [0; 3],
+                size: [2, 2, 1],
+            };
+            let read = texture.get_bytes(&mut bytes, 8, 16, region, 0, 0);
+            let refused = matches!(
+                read,
+                Err(Error::Unsupported(Gap::TextureBytes {
+                    cause: TextureBytesCause::YCbCrPlanes,
+                    ..
+                }))
+            );
+            assert!(refused, "{name}: its bytes: {read:?}");
+            let view = texture.new_texture_view(pf, TextureType::Type2D, 0..1, 0..1, None);
+            let refused = matches!(
+                view,
+                Err(Error::Unsupported(Gap::YCbCrPlanes {
+                    cause: YCbCrPlanesGap::View,
+                    ..
+                }))
+            );
+            assert!(refused, "{name}: its view: {:?}", view.err());
+            println!(
+                "PROBE ycbcr-make {name}: {}",
+                match in_place {
+                    true => "both planes in place, nothing copied",
+                    false => "a plane copied",
+                }
+            );
+        });
+    }
 }
