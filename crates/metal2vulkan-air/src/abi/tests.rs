@@ -4668,6 +4668,118 @@ fn control_point_fetches_are_exposed() {
     );
 }
 
+/// A post-tessellation vertex function whose `air.patch_input` location, and each control-point
+/// field's, is followed by the attribute's user key (`generated(__air_placeholder__)`), as
+/// metalfe-32023.35 writes it, as a vertex input's is. The attribute binds by its location, so the
+/// key is read and not kept: the keyed function decodes to the unkeyed one's ABI. A second string
+/// after the location, and the string after the attribute's name, stay unknown keys.
+#[test]
+fn a_patch_input_s_and_a_control_point_field_s_location_may_carry_its_user_key() {
+    // `patch` and `field` are what follows each location (the key, or more); `patch_tail` and
+    // `field_tail` follow the argument's name.
+    let post = |patch: &[O<'static>],
+                patch_tail: &[O<'static>],
+                field: &[O<'static>],
+                field_tail: &[O<'static>]| {
+        let (patch, patch_tail, field, field_tail) = (
+            patch.to_vec(),
+            patch_tail.to_vec(),
+            field.to_vec(),
+            field_tail.to_vec(),
+        );
+        module_with(move |b| {
+            let ptr = b.ptr(AddrSpace::Thread);
+            let void = b.void();
+            let i32t = b.int(32);
+            let f32t = b.float();
+            let float4 = b.vector(f32t, 4);
+            let point = b.struct_ty(&[float4]);
+            let fetch_ty = b.fn_ty(point, &[i32t, ptr]);
+            let fetch = b.declare("fetch", fetch_ty);
+            let f = entry_fn(b, "post", void, &[float4, ptr]);
+            let function = node(b, &[S("air.patch_control_point_function"), F(fetch)]);
+            let mut field_ops = vec![S("air.location_index"), I(0), I(1)];
+            field_ops.extend(field.iter().copied());
+            field_ops.extend([
+                S("air.arg_type_name"),
+                S("float4"),
+                S("air.arg_name"),
+                S("p"),
+            ]);
+            field_ops.extend(field_tail.iter().copied());
+            let field = node(b, &field_ops);
+            let mut patch_ops = vec![
+                I(0),
+                S("air.patch_input"),
+                S("air.location_index"),
+                I(6),
+                I(1),
+            ];
+            patch_ops.extend(patch.iter().copied());
+            patch_ops.extend([
+                S("air.arg_type_name"),
+                S("float4"),
+                S("air.arg_name"),
+                S("q"),
+            ]);
+            patch_ops.extend(patch_tail.iter().copied());
+            let patch_input = node(b, &patch_ops);
+            let input = node(
+                b,
+                &[
+                    I(1),
+                    S("air.patch_control_point_input"),
+                    N(function),
+                    N(field),
+                ],
+            );
+            let inputs = node(b, &[N(patch_input), N(input)]);
+            let outputs = node(b, &[]);
+            let patch = node(
+                b,
+                &[
+                    S("air.patch"),
+                    S("triangle"),
+                    S("air.patch_control_point"),
+                    I(3),
+                ],
+            );
+            let e = node(b, &[F(f), N(outputs), N(inputs), N(patch)]);
+            b.named_md("air.vertex", &[e]);
+        })
+    };
+    let key = S("generated(__air_placeholder__)");
+    let unkeyed = post(&[], &[], &[], &[]).unwrap();
+    for keyed in [
+        post(&[key], &[], &[key], &[]).unwrap(),
+        post(&[key], &[], &[], &[]).unwrap(),
+        post(&[], &[], &[key], &[]).unwrap(),
+    ] {
+        assert_eq!(keyed, unkeyed);
+    }
+    assert!(matches!(
+        unkeyed.entries[0].params[1].role,
+        ParamRole::PatchInput(PatchInput::ControlPoints { .. })
+    ));
+    assert_eq!(
+        unkeyed.entries[0].params[0].role,
+        ParamRole::PatchInput(PatchInput::Patch {
+            location: Slot {
+                index: AbiInt::Const(6),
+                count: AbiInt::Const(1),
+            }
+        })
+    );
+    for refused in [
+        post(&[key, key], &[], &[], &[]),
+        post(&[], &[], &[key, key], &[]),
+        post(&[], &[key], &[], &[]),
+        post(&[], &[], &[], &[key]),
+    ] {
+        expect_abi(refused, AbiError::UnknownKey);
+    }
+}
+
 /// A patch control-point input belongs to a post-tessellation vertex function alone. Metal's
 /// compiler writes `air.patch_control_point_input` for no kernel, and Metal makes no compute
 /// pipeline of a kernel that takes one: an M3 Max under macOS 27.0.1 makes the library and the
