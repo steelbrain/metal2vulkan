@@ -3578,15 +3578,17 @@ fn chroma_pairs_use(d: &TextureDescriptor, usage: TextureUsage) -> Result<(), Er
 fn form(core: &Core, d: &TextureDescriptor, usage: TextureUsage) -> Result<Plan, Error> {
     let pf = d.pixel_format;
     let gap = || Error::Unsupported(Gap::TextureFormat { pixel_format: pf });
+    // A 4:2:2 use the runtime does not build is its own gap, asked before the format query,
+    // which offers the bytes' image no render-target use.
+    if matches!(pf, PixelFormat::GBGR422 | PixelFormat::BGRG422) {
+        chroma_pairs_use(d, usage)?;
+    }
     let word = TextureWord::of(pf, d.swizzle).ok_or_else(gap)?.0;
     let profile = core.translator.profile();
     let mapping =
         formats::vk_format(pf, &formats::texture_usages(pf, usage), profile).map_err(|_| gap())?;
     if !viewed(mapping.emulation) {
         return Err(gap());
-    }
-    if mapping.emulation == FormatEmulation::ChromaPairs {
-        chroma_pairs_use(d, usage)?;
     }
     let block = mapping.format.block().ok_or_else(gap)?;
     let format: vk::Format = mapping.format.into();
