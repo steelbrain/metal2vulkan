@@ -27,7 +27,7 @@
 //! shaders the driver compiled in it show between them.
 
 use super::{lines_by_device_rule, stage_infos, subgroup_sizes, Raster, RenderCompiled, DYNAMIC};
-use crate::tests::command::on_device::within;
+use crate::tests::command::on_device::{each_device_with, within};
 use crate::tests::devices_of_the_cfgs_kind;
 use crate::tests::draw::on_device::library;
 use crate::{
@@ -185,7 +185,7 @@ fn library_of(
         .filter(|info| match info.stage {
             vk::ShaderStageFlags::VERTEX => parts.contains(L::PRE_RASTERIZATION_SHADERS),
             vk::ShaderStageFlags::FRAGMENT => parts.contains(L::FRAGMENT_SHADER),
-            stage => panic!("{label}: a {stage:?} stage"),
+            stage => panic!("{label}: a stage {:#x}", stage.as_raw()),
         })
         .collect();
     let mut divided = vk::PipelineVertexInputDivisorStateCreateInfoKHR::default()
@@ -379,18 +379,17 @@ fn library_links_print_per_card() {
     for color in &mut descriptor.color_attachments[..2] {
         *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float));
     }
-    let instance = crate::tests::validation::instance(&[]);
-    let devices = devices_of_the_cfgs_kind(&instance);
-    assert!(!devices.is_empty(), "no device of this cfg's kind");
     let arms = [Arm::Whole, Arm::Fast, Arm::Optimized];
-    for (name, physical) in &devices {
-        let device =
-            Device::new(physical, options()).unwrap_or_else(|error| panic!("{name}: {error}"));
+    each_device_with("library_links", options, |name, instance, device| {
         if !enabled(name, &device) {
             eprintln!("gplprobe: {name}: no graphics pipeline libraries; nothing timed");
-            continue;
+            return;
         }
         drop(device);
+        let devices = devices_of_the_cfgs_kind(instance);
+        let (_, physical) = (devices.iter())
+            .find(|(other, _)| other.as_str() == name)
+            .expect("the device's physical device");
         let mut rows = Vec::new();
         for round in 1..=3 {
             for at in 0..arms.len() {
@@ -459,5 +458,5 @@ fn library_links_print_per_card() {
                 );
             }
         }
-    }
+    });
 }
