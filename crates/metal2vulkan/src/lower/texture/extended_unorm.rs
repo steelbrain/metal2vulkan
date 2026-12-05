@@ -54,7 +54,7 @@ use crate::lower::emit::EmitCx;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value as SValue};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, GlslOp, Type as SType, UnOp};
+use crate::spirv::ir::{BinOp, ConstBits, Constant, GlslOp, Type as SType};
 
 use crate::metal::resource_word::TextureWord;
 
@@ -69,25 +69,30 @@ const _: () = assert!(
         && HANDLE_EXTENDED & (crate::pipeline::link::IDENTITY_TEXTURES - 1) == 0
 );
 
-/// `MTLPixelFormatBGRA10_XR`, the lowest raw value of the one-image formats held so; `BGR10_XR`
-/// is 554. The value between, `BGRA10_XR_sRGB` (553), is never held so: the runtime makes no
-/// texture of it, so no word names it.
-const FIRST: u32 = 552;
+/// `MTLPixelFormatRGB10A8_2P_XR10`, the lowest raw value of the formats held so (its color plane);
+/// `BGRA10_XR` is 552 and `BGR10_XR` 554.
+const FIRST: u32 = 550;
 
-/// The raw values from [`FIRST`] a word's format may be past it and be held so.
-const SPAN: u32 = 2;
+/// The raw values from [`FIRST`] a word's format may be past it and be held so, one range test.
+/// The values between, `RGB10A8_2P_XR10_sRGB` (551) and `BGRA10_XR_sRGB` (553), are never held
+/// so, and no word names them: each is held raw (`FormatEmulation::ExtendedRange`), and the
+/// runtime makes no texture or view of a format held raw so.
+const SPAN: u32 = 4;
 
-/// `MTLPixelFormatRGB10A8_2P_XR10`, whose color plane is held so: its own raw value, compared
-/// alone, as its `_sRGB` twin (551) is held raw.
-const PLANES: u32 = 550;
-
-const _: () = assert!(PLANES == crate::metal::PixelFormat::RGB10A82PXR10.as_raw());
+const _: () = {
+    use crate::metal::PixelFormat;
+    assert!(
+        FIRST == PixelFormat::RGB10A82PXR10.as_raw()
+            && FIRST + 2 == PixelFormat::BGRA10XR.as_raw()
+            && FIRST + SPAN == PixelFormat::BGR10XR.as_raw()
+    );
+};
 
 /// The estimated words the decode adds at a site: the code space, a filter's decorated difference
 /// or a texel's nudge and floor, the clamp, the value's two products and decorated sum, and the
-/// selection; a heap element's site adds its decode, with its handle's tests and
-/// `RGB10A8_2P_XR10`'s alpha lanes left (about 36 words), a slot's binding its decode once.
-pub(crate) const ARM_WORDS: u32 = 84;
+/// selection; a heap element's site adds its decode, with its handle's `RGB10A8_2P_XR10` test and
+/// that format's bits ([`planes_bits`]; about 26 words), a slot's binding its decode once.
+pub(crate) const ARM_WORDS: u32 = 74;
 
 /// The bound of a lane that is not alpha's: past every value of the code space (`[0, 1024)`, a
 /// filter's included), and finite, so no device's float controls change its clamp.
@@ -296,17 +301,16 @@ struct Tested {
     planes: SValue,
 }
 
-/// Whether the format code `format` (a `u32`) is one held as UNORM codes, and whether it is
-/// `RGB10A8_2P_XR10`.
+/// Whether the format code `format` (a `u32`) is one held as UNORM codes, one range from
+/// [`FIRST`], and whether it is `RGB10A8_2P_XR10`, the range's first: three instructions.
 fn named(fb: &mut FunctionBuilder<'_>, format: SValue) -> BResult<(SValue, SValue)> {
     let u = u32_ty(fb)?;
     let first = scalar(fb, u, u64::from(FIRST))?;
     let past = fb.binary(BinOp::ISub, format, first)?;
     let span = scalar(fb, u, u64::from(SPAN))?;
-    let one = fb.binary(BinOp::ULessThanEqual, past, span)?;
-    let planes = scalar(fb, u, u64::from(PLANES))?;
-    let planes = fb.binary(BinOp::IEqual, format, planes)?;
-    Ok((fb.binary(BinOp::LogicalOr, one, planes)?, planes))
+    let named = fb.binary(BinOp::ULessThanEqual, past, span)?;
+    let planes = fb.binary(BinOp::IEqual, format, first)?;
+    Ok((named, planes))
 }
 
 /// The marks an identity heap handle of a texture whose word's format code is `format` (a `u32`)
@@ -458,6 +462,25 @@ fn flags(
     Ok((code, alpha))
 }
 
+/// The bits of a word's lane 3 among its border texels (`TextureWord::BORDER_TEXELS`, three bits a
+/// lane, lane `c` at bit `3c`).
+const ALPHA_LANE: u32 = 0b111 << 9;
+
+/// Word bits `bits` as the decode reads them where `planes` (a `bool`) holds, the texture
+/// `RGB10A8_2P_XR10`: lane 3's border bits cleared, so the decode maps no lane of its alpha, which
+/// is its second plane's (`lower::texture::planes` reads it into that lane: such a texture is
+/// unswizzled, its alpha lane 3), and [`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`] set, so its color
+/// plane's fields are read as `BGR10_XR`'s 10-bit ones. Elsewhere `bits`. Three instructions on
+/// the decode's own scalar; the texture's word is not changed.
+fn planes_bits(fb: &mut FunctionBuilder<'_>, planes: SValue, bits: SValue) -> BResult<SValue> {
+    let u = u32_ty(fb)?;
+    let keep = scalar(fb, u, u64::from(!ALPHA_LANE))?;
+    let cleared = fb.binary(BinOp::BitwiseAnd, bits, keep)?;
+    let one = scalar(fb, u, u64::from(TextureWord::OUT_OF_BOUNDS_ALPHA_ONE))?;
+    let rewritten = fb.binary(BinOp::BitwiseOr, cleared, one)?;
+    fb.select(planes, rewritten, bits)
+}
+
 /// The decode of `n` lanes of kind `lanes` from `source` for a word that names a format of this
 /// module where `tested`'s test holds, of its word bits (bits 0-12 of the word valid): the lanes
 /// it maps, and each lane's code space scale, bounds and, for a texel, nudge (module docs). Word
@@ -472,12 +495,12 @@ fn decode(
     let f = f32_ty(fb)?;
     let zero = scalar(fb, u, 0)?;
     let bits = fb.select(tested.named, tested.bits, zero)?;
+    let bits = planes_bits(fb, tested.planes, bits)?;
     // The field's maximum over the code's step, and a texel's nudge: 10-bit fields for
     // `BGR10_XR`, which has no alpha, and `RGB10A8_2P_XR10`'s color plane.
     let alpha_one = scalar(fb, u, u64::from(TextureWord::OUT_OF_BOUNDS_ALPHA_ONE))?;
     let alpha_one = fb.binary(BinOp::BitwiseAnd, bits, alpha_one)?;
-    let alpha_one = fb.binary(BinOp::INotEqual, alpha_one, zero)?;
-    let ten = fb.binary(BinOp::LogicalOr, alpha_one, tested.planes)?;
+    let ten = fb.binary(BinOp::INotEqual, alpha_one, zero)?;
     let m10 = scalar(fb, f, u64::from(1023.0f32.to_bits()))?;
     let m16 = scalar(fb, f, u64::from((65535.0f32 / 64.0).to_bits()))?;
     let m = fb.select(ten, m10, m16)?;
@@ -492,11 +515,6 @@ fn decode(
         }
     };
     let (mapped, alpha) = flags(fb, bits, lanes, n)?;
-    // `RGB10A8_2P_XR10`'s alpha is its second plane's, which the decode leaves as it is.
-    let planes = spread_bool(fb, tested.planes, n)?;
-    let planes_alpha = fb.binary(BinOp::LogicalAnd, alpha, planes)?;
-    let other = fb.unary(UnOp::LogicalNot, planes_alpha)?;
-    let mapped = fb.binary(BinOp::LogicalAnd, mapped, other)?;
     // Alpha's `n` clamped to `[0, 510]`, its code to `[384, 894]`; another lane's to
     // `[-OPEN, OPEN]`, past every value of the code space, so its clamp leaves it as it is.
     let lo = splat_f32(fb, n, 0.0)?;
@@ -724,5 +742,96 @@ mod tests {
                 assert_eq!((u * m + nudge).floor(), n, "code {c}, u {u}, scale {m}");
             }
         }
+    }
+
+    /// The instructions a binding's decode of a texel's four lanes emits, in order, from a word
+    /// `test` reads: the `Load` of the word left out.
+    fn emitted(
+        test: impl FnOnce(
+            &mut crate::spirv::builder::FunctionBuilder<'_>,
+            crate::spirv::ids::Value,
+        ) -> crate::spirv::error::BResult<super::Tested>,
+    ) -> Vec<String> {
+        use crate::spirv::builder::ModuleBuilder;
+        use crate::spirv::ir::{ExecMode, ExecModel, Inst, MemAccess, Type};
+        let mut b = ModuleBuilder::new();
+        let void = b.ty(Type::Void).expect("void");
+        let u = (b.ty(Type::Int {
+            width: 32,
+            signed: false,
+        }))
+        .expect("u32");
+        let mut f = b.function(void).expect("function");
+        let zero = f.u32_const(0).expect("zero");
+        let var = f.local_var(u, Some(zero)).expect("the word's variable");
+        let at = f.var_ptr(var).expect("its pointer");
+        let word = f.load(at, MemAccess::default()).expect("the word");
+        let tested = test(&mut f, word).expect("the test");
+        let lanes = (super::Lanes::Texel, super::Source::Texel);
+        super::decode(&mut f, tested, lanes, 4).expect("the decode");
+        f.ret(None).expect("return");
+        let main = f.finish().expect("finish");
+        let size = vec![ExecMode::LocalSize { x: 1, y: 1, z: 1 }];
+        b.entry(ExecModel::GLCompute, main, size).expect("entry");
+        let m = b.finalize().expect("finalize");
+        (m.blocks.iter().flat_map(|block| block.insts.iter()))
+            .filter_map(|node| match &node.inst {
+                Inst::Load { .. } => None,
+                Inst::Binary { op, .. } => Some(format!("{op:?}")),
+                Inst::Unary { op, .. } => Some(format!("{op:?}")),
+                Inst::Select { .. } => Some("Select".to_owned()),
+                Inst::CompositeConstruct { .. } => Some("CompositeConstruct".to_owned()),
+                other => Some(format!("{other:?}")),
+            })
+            .collect()
+    }
+
+    /// A binding's decode, its word's test included, adds four instructions for
+    /// `RGB10A8_2P_XR10` at a slot and five at a heap element: the range test's `IEqual` or the
+    /// handle's mark test (`BitwiseAnd`, `IEqual`), and `planes_bits`' three. The rest is the
+    /// one-image formats' decode: a test of three instructions and a decode of fifteen.
+    #[test]
+    fn a_decode_adds_four_instructions_at_a_slot_and_five_at_a_heap_element_for_its_planes() {
+        let decode = [
+            "Select",
+            // `planes_bits`.
+            "BitwiseAnd",
+            "BitwiseOr",
+            "Select",
+            // The 10-bit test, the scale and the nudge.
+            "BitwiseAnd",
+            "INotEqual",
+            "Select",
+            "CompositeConstruct",
+            "Select",
+            "CompositeConstruct",
+            // `flags`.
+            "CompositeConstruct",
+            "ShiftRightLogical",
+            "BitwiseAnd",
+            "IEqual",
+            "BitwiseAnd",
+            "IEqual",
+            // The bounds.
+            "Select",
+            "Select",
+        ];
+        let with = |test: &[&str]| -> Vec<String> {
+            (test.iter().chain(&decode))
+                .map(|s| (*s).to_owned())
+                .collect()
+        };
+        // The format's shift, the range test, and `RGB10A8_2P_XR10`'s `IEqual`.
+        let slot = with(&["ShiftRightLogical", "ISub", "ULessThanEqual", "IEqual"]);
+        assert_eq!(emitted(super::slot_test), slot, "a slot's decode");
+        // The extended mark's test, `RGB10A8_2P_XR10`'s marks' test, and the word's bits.
+        let heap = with(&[
+            "BitwiseAnd",
+            "INotEqual",
+            "BitwiseAnd",
+            "IEqual",
+            "ShiftRightLogical",
+        ]);
+        assert_eq!(emitted(super::heap_test), heap, "a heap element's decode");
     }
 }
