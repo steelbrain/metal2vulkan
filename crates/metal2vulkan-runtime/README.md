@@ -2501,6 +2501,17 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   shaders read or a pass renders is `Gap::TextureView` of `SecondPlane`, as it would take a view
   of the plane of its own; an attachment of the format whose texture holds no plane that renders
   is `Gap::RenderPass` of `SecondPlane`. Trigger: a guest's walk or kept stream that meets one.
+- A fragment function's read of a colour attachment (`[[color(n)]]`) of `BGR10_XR`, `BGRA10_XR` or
+  `RGB10A8_2P_XR10` is refused at the attachment, on every device (`NotImplemented(Format)` naming
+  `FormatCause::ExtendedRangeRead`): the attachment's image holds the codes an earlier draw of the
+  pass stored, where Metal's tile holds that draw's `half`. A recorded walk meets it: 88 of its
+  3,022 render pipelines read an `RGB10A8_2P_XR10` attachment so, and are not made.
+- Every `float` or `half` sample, gather and read under the identity domains runs the
+  extended-range decode's test for `RGB10A8_2P_XR10`: four instructions at a texture slot, once a
+  binding in the function's first block, and five at each heap element's site. On a recorded
+  stream of 1,050 frames with no `RGB10A8_2P_XR10` texture or pipeline, its GPU time against the
+  same tree without it, alternated, two runs each: +0.31% on the Radeon 780M, -0.02% on the
+  RX 7900 XTX and +1.91% on the RTX 3090, whose two runs with the test lie 1.0% apart.
 - A copy between a buffer and an `RGB10A8_2P_XR10` texture moves its 4-byte colour words, laid out
   as documented Metal lays a region's rows. Metal describes the format at 2 bytes a texel
   (`Device::pixel_format_info`, and the rows of `Device::texture_level_info`), so a layout of
