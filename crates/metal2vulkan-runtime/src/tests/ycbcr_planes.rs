@@ -667,7 +667,9 @@ mod on_device {
     /// reached answers Metal's texel exactly, and a linear sample at its centre (which filters a
     /// 4:2:0 chroma axis 3 to 1, as Metal's chroma filter does) answers it within one and a half of
     /// the format's steps, a code or `1 / 2048` (`PrecisionNote::PlaneSampleConversion`), alpha
-    /// exactly 1. Where both planes lie in place, the make and the dispatches count no copy.
+    /// exactly 1; a gather of red and of blue at a texel corner answers the four Metal texels
+    /// around it exactly, in Metal's order. Where both planes lie in place, the make and the
+    /// dispatches count no copy.
     #[test]
     fn every_device_reads_and_samples_byte_two_plane_texels_as_metal_reads_them() {
         use crate::tests::chroma_pairs::on_device::{
@@ -696,6 +698,8 @@ mod on_device {
                 (device.new_sampler_state(&d, 2)).unwrap_or_else(|error| panic!("{name}: {error}"));
             let read = state(&device, &library, "fpv_swz_read");
             let sample = state(&device, &library, "fpv_swz_sample");
+            let gathers = [(0, "fpv_swz_gather_x"), (2, "fpv_swz_gather_z")]
+                .map(|(lane, entry)| (lane, state(&device, &library, entry)));
             let surface = |size, pitch, chroma, chroma_pitch, halved| Bytes {
                 size,
                 pitch,
@@ -761,6 +765,25 @@ mod on_device {
                     2,
                     "{label}: each dispatch ran the content lowered for the texture"
                 );
+                // A gather at the corner below and right of each texel reached that has one.
+                let corners: Vec<(u32, u32)> = (at.iter().copied())
+                    .filter(|&(x, y)| x + 1 < width && y + 1 < height)
+                    .collect();
+                let at_corners: Vec<[u8; 8]> = (corners.iter())
+                    .map(|&(x, y)| point((x + 1) as f32 / w, (y + 1) as f32 / h))
+                    .collect();
+                for (lane, gather) in &gathers {
+                    let got = run(&label, &device, (gather, &texture, &linear), &at_corners);
+                    for (got, &(x, y)) in got.iter().zip(&corners) {
+                        let t = |i, j| byte_texel(pf, surface.codes(i, j))[*lane];
+                        let want = [t(x, y + 1), t(x + 1, y + 1), t(x + 1, y), t(x, y)];
+                        assert_eq!(
+                            bits(*got),
+                            bits(want),
+                            "{label}: gather of lane {lane} at the corner of ({x}, {y})"
+                        );
+                    }
+                }
                 let chroma = (texture.object().chroma()).expect("its chroma plane");
                 let forms = [texture.object(), chroma].map(|plane| {
                     match plane.copied_over().map(|(_, copy)| copy.kind.cause) {
@@ -794,12 +817,153 @@ mod on_device {
                 println!(
                     "PROBE byte-planes {label}: luma {}, chroma {}, {copied} copies counted; {} \
                      reads exact, linear samples at texel centres within {worst:.3} of a step \
-                     (1/{steps})",
+                     (1/{steps}), {} gathers exact",
                     forms[0],
                     forms[1],
-                    at.len()
+                    at.len(),
+                    2 * corners.len()
                 );
             }
+        });
+    }
+
+    /// `px_edges`' `pe_argument_gather` gathers red of an `RGBA8Unorm` texture an argument buffer
+    /// holds beside a linear sampler state, while an `RGB8_420_2P` texture held as its planes
+    /// lives, so the state runs the content lowered for textures reached through handles
+    /// (`LoweringInputs::two_plane_handles`, counted in `Metrics::two_plane_launches`): the content
+    /// is made, and each gather at a texel corner answers the four texels' red around it, exactly,
+    /// in Metal's order (`(i, j + 1)`, `(i + 1, j + 1)`, `(i + 1, j)`, `(i, j)`).
+    #[test]
+    fn every_device_gathers_an_ordinary_texture_through_a_handle_while_a_plane_texture_lives() {
+        use crate::tests::chroma_pairs::on_device::{bits, buffer_of, point};
+        use crate::{Resource, ResourceUsage, SamplerDescriptor, SamplerMinMagFilter};
+        use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
+        use metal2vulkan_devtools::engine_dir;
+        const W: u32 = 4;
+        const H: u32 = 3;
+        let library = match llvm_assemble(&engine_dir().join("px_edges.ll")) {
+            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("px_edges.ll: {error:?}"),
+        };
+        each_device("plane handle gather", |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("PROBE plane-handle-gather {name}: refused, no second-plane array");
+                return;
+            }
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            // A 64 x 16 `420f` surface, rows 64 bytes apart, its chroma plane from byte 1024,
+            // alive through the dispatch and read by nothing.
+            let surface = buffer_of(name, &device, MemoryClass::Shared, &[0x80; 1536]);
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGB84202P, 64, 16);
+            d.usage = TextureUsage::SHADER_READ;
+            let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+            let _planes =
+                (surface.new_ycbcr_texture(&d, Some(1), [(0, 64), (1024, 64)], conversion))
+                    .unwrap_or_else(|error| panic!("{name}: the plane texture: {error}"));
+            let red = |i: u32, j: u32| (10 * (j * W + i) + 5) as u8;
+            let bytes: Vec<u8> = (0..H)
+                .flat_map(|j| (0..W).flat_map(move |i| [red(i, j), 0x40, 0x80, 0xff]))
+                .collect();
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, W, H);
+            d.usage = TextureUsage::SHADER_READ;
+            let texture =
+                (device.new_texture(&d, Some(2))).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let whole = Region {
+                origin: [0; 3],
+                size: [W, H, 1],
+            };
+            (texture.replace_region(
+                whole,
+                0,
+                0,
+                crate::HostBytes::from(&bytes[..]),
+                4 * u64::from(W),
+                4 * u64::from(W * H),
+            ))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut linear = SamplerDescriptor::new();
+            linear.min_filter = SamplerMinMagFilter::Linear;
+            linear.mag_filter = SamplerMinMagFilter::Linear;
+            let sampler = (device.new_sampler_state(&linear, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let function = library.function("pe_argument_gather").expect("the kernel");
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            let state = (device.new_compute_pipeline_state(&descriptor, |samplers| {
+                assert!(samplers.is_empty(), "{name}: {samplers:?}");
+                Ok(Vec::new())
+            }))
+            .unwrap_or_else(|error| panic!("{name}: pe_argument_gather: {error}"));
+            let mut arguments = texture.gpu_resource_id().to_bits().to_le_bytes().to_vec();
+            arguments.extend(sampler.gpu_resource_id().to_bits().to_le_bytes());
+            let arguments = buffer_of(name, &device, MemoryClass::Shared, &arguments);
+            let corners: Vec<(u32, u32)> = (0..H - 1)
+                .flat_map(|j| (0..W - 1).map(move |i| (i, j)))
+                .collect();
+            let positions: Vec<u8> = (corners.iter())
+                .flat_map(|&(i, j)| point((i + 1) as f32 / W as f32, (j + 1) as f32 / H as f32))
+                .collect();
+            let n = corners.len();
+            let at = buffer_of(name, &device, MemoryClass::Shared, &positions);
+            let out = buffer_of(name, &device, MemoryClass::Shared, &vec![0xab; 16 * n]);
+            let launches = || device.counters().metrics().two_plane_launches;
+            let before = launches();
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            encoder
+                .set_compute_pipeline_state(&state)
+                .expect("the state");
+            (encoder.use_resource(Resource::Texture(&texture), ResourceUsage::READ))
+                .expect("the texture");
+            encoder.set_buffer(Some(&at), 0, 0).expect("the positions");
+            encoder.set_buffer(Some(&out), 0, 1).expect("the output");
+            encoder
+                .set_buffer(Some(&arguments), 0, 3)
+                .expect("the arguments");
+            (encoder.dispatch_threads([n as u32, 1, 1], [n as u32, 1, 1]))
+                .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            assert_eq!(
+                launches() - before,
+                1,
+                "{name}: the dispatch ran the content lowered for two-plane handles"
+            );
+            let contents = out.contents().expect("a Shared buffer");
+            // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host;
+            // the buffer holds `16 n` bytes.
+            let got = unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 4 * n) };
+            let value = |i: u32, j: u32| (f64::from(red(i, j)) / 255.0) as f32;
+            for (k, &(i, j)) in corners.iter().enumerate() {
+                let want = [
+                    value(i, j + 1),
+                    value(i + 1, j + 1),
+                    value(i + 1, j),
+                    value(i, j),
+                ];
+                let lanes = [got[4 * k], got[4 * k + 1], got[4 * k + 2], got[4 * k + 3]];
+                assert_eq!(
+                    bits(lanes),
+                    bits(want),
+                    "{name}: the gather at corner ({i}, {j})"
+                );
+            }
+            println!(
+                "PROBE plane-handle-gather {name}: {n} gathers through a handle exact, the \
+                 content lowered for two-plane handles"
+            );
         });
     }
 
