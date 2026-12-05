@@ -791,58 +791,94 @@ fn a_mesh_pipelines_fragment_reads_its_primitive_outputs_per_primitive() {
 
 /// A fragment input read at another component count than its producer writes is Metal's link
 /// error behind a producer whose module does not state `agx.allow_mismatched_component_counts`
-/// as 1, and this translator's gap behind one that does (`StageIo::mismatched_component_counts`,
-/// a vertex or mesh function's): Metal makes that pipeline. The flag on the fragment function
-/// alone, another numeric class, or a key the producer does not write stays Metal's link error.
+/// as 1 (`StageIo::mismatched_component_counts`, a vertex or mesh function's). Behind a vertex
+/// function that does, Metal makes the pipeline: a narrower input reads the output's first lanes,
+/// so it takes the output's location and component, which Vulkan matches under `maintenance4`
+/// (one form, the floor's; a description without it is the gap), and a wider one, whose lanes
+/// past the output's Metal leaves undefined, is this translator's gap, as is any mismatch behind a
+/// mesh function, whose flag is not measured. The flag on the fragment function alone, another
+/// numeric class, or a key the producer does not write stays Metal's link error.
 #[test]
-fn a_component_count_mismatch_behind_the_agx_flag_is_our_gap() {
+fn behind_the_agx_flag_a_narrower_input_takes_its_output_s_location() {
+    use crate::device::requirements::VkFeature;
     let p = profile("lavapipe");
     let [f2, f4] = [2, 4].map(|n| io_ty(IoNumeric::Float, n));
-    let u2 = io_ty(IoNumeric::Uint, 2);
+    let [u1, u2, u3] = [1, 2, 3].map(|n| io_ty(IoNumeric::Uint, n));
+    let flat = Some(Interpolation::Flat);
     let link_error: Error = Unsupported::not_representable(Feature::UnmatchedVarying).into();
     let gap: Error = Unsupported::not_implemented(Feature::UnmatchedVarying).into();
-    let producer = |stage: Stage, ty: IoType, flagged: bool| {
-        let mut io = stage_io(vec![], vec![varying("v", ty, None)]);
+    let producer = |stage: Stage, outputs: Vec<IoVariable>, flagged: bool| {
+        let mut io = stage_io(vec![], outputs);
         io.mismatched_component_counts = flagged;
         with_io(stage, io)
     };
-    let fragment = |input: IoVariable, flagged: bool| {
-        let mut io = stage_io(vec![input], vec![color(0, 0, f4)]);
+    let fragment = |inputs: Vec<IoVariable>, flagged: bool| {
+        let mut io = stage_io(inputs, vec![color(0, 0, f4)]);
         io.mismatched_component_counts = flagged;
         with_io(Stage::Fragment, io)
     };
-    // A wider and a narrower vertex output than the fragment input.
+    // Narrower: each input at its output's location, component 0, beside matched varyings.
+    let outputs = vec![
+        varying("a", f4, None),
+        varying("v", f4, None),
+        varying("n", u3, None),
+    ];
+    let vs = producer(Stage::Vertex, outputs.clone(), true);
+    for (v, n) in [(f2, u1), (io_ty(IoNumeric::Float, 1), u2)] {
+        for interpolation in [SMOOTH, flat] {
+            let fs = fragment(
+                vec![
+                    varying("n", n, flat),
+                    varying("v", v, interpolation),
+                    varying("a", f4, SMOOTH),
+                ],
+                false,
+            );
+            let l = link(&[&vs, &fs], &render(), &p).expect("a narrower input links");
+            for (k, at) in [("a", (0, 0)), ("v", (1, 0)), ("n", (2, 0))] {
+                assert_eq!(l.table.locations[&key(k)], at, "{k}");
+            }
+        }
+    }
+    // Without `maintenance4` in the description, the narrower input is the gap.
+    let fs = fragment(vec![varying("v", f2, SMOOTH)], false);
+    let p_without =
+        crate::pipeline::testing::profile_without("lavapipe", &[VkFeature::Maintenance4])
+            .expect("profile");
+    assert_eq!(
+        link(&[&vs, &fs], &render(), &p_without).err(),
+        Some(gap.clone())
+    );
+    // Wider: the gap behind the flag; Metal's link error without it.
+    let narrow_vs = |flagged| producer(Stage::Vertex, vec![varying("v", f2, None)], flagged);
+    let wide_fs = fragment(vec![varying("v", f4, SMOOTH)], false);
+    assert_eq!(
+        link(&[&narrow_vs(true), &wide_fs], &render(), &p).err(),
+        Some(gap.clone())
+    );
     for (written, read) in [(f4, f2), (f2, f4)] {
-        let fs = fragment(varying("v", read, SMOOTH), false);
-        let flagged = producer(Stage::Vertex, written, true);
-        assert_eq!(
-            link(&[&flagged, &fs], &render(), &p).err(),
-            Some(gap.clone())
-        );
-        let plain = producer(Stage::Vertex, written, false);
+        let fs = fragment(vec![varying("v", read, SMOOTH)], false);
+        let plain = producer(Stage::Vertex, vec![varying("v", written, None)], false);
         assert_eq!(
             link(&[&plain, &fs], &render(), &p).err(),
             Some(link_error.clone())
         );
-        let fs_flagged = fragment(varying("v", read, SMOOTH), true);
+        let fs_flagged = fragment(vec![varying("v", read, SMOOTH)], true);
         assert_eq!(
             link(&[&plain, &fs_flagged], &render(), &p).err(),
             Some(link_error.clone())
         );
-        let mesh = producer(Stage::Mesh, written, true);
+        // A mesh function's flag is not measured: either way the gap.
+        let mesh = producer(Stage::Mesh, vec![varying("v", written, None)], true);
         assert_eq!(
             link(&[&mesh, &fs], &LinkInputs::Mesh(Box::default()), &p).err(),
             Some(gap.clone())
         );
     }
     // Behind the flag: another numeric class, or a key the vertex function does not write.
-    let flagged = producer(Stage::Vertex, f4, true);
-    for input in [
-        varying("v", u2, Some(Interpolation::Flat)),
-        varying("w", f2, SMOOTH),
-    ] {
+    for input in [varying("v", u2, flat), varying("w", f2, SMOOTH)] {
         assert_eq!(
-            link(&[&flagged, &fragment(input, false)], &render(), &p).err(),
+            link(&[&vs, &fragment(vec![input], false)], &render(), &p).err(),
             Some(link_error.clone())
         );
     }
