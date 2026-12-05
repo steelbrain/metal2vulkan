@@ -17,6 +17,7 @@ mod border;
 mod buffer_accesses;
 mod cache;
 mod choice;
+mod chroma_pairs;
 mod coherence;
 mod coherent_texels;
 pub(crate) mod command;
