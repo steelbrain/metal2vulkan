@@ -1908,20 +1908,21 @@ fn a_stage_in_attribute_s_location_may_carry_its_user_key() {
 }
 
 /// A fragment input states its interpolation in full at every AIR version, so a sampling key
-/// without a perspective key is incomplete there and refused. `air.centroid` alone is the
-/// spelling AIR 1.6 to 2.1 write on an `air.vertex_output`
+/// without a perspective key is incomplete there and refused, except `air.center` with `air.flat`
+/// in either order, which reads flat (Apple's Metal shader converter writes it on integer
+/// varyings). `air.centroid` alone is the spelling AIR 1.6 to 2.1 write on an `air.vertex_output`
 /// (`a_vertex_output_accepts_the_interpolation_keys_older_air_states_on_it`): accepting it there
 /// must not make it readable here, where the interpolation is what the rasterizer is set from.
 #[test]
 fn interpolation_must_be_complete() {
-    let fragment_input = |keys: &[&'static str]| {
+    let fragment_arg = |head: &[&'static str], keys: &[&'static str]| {
         let mut b = ModuleBuilder::new();
         let f32t = b.float();
         let v4 = b.vector(f32t, 4);
         let void = b.void();
         let fs = entry_fn(&mut b, "fs", void, &[v4]);
-        let mut ops = vec![I(0), S("air.fragment_input"), S("user(locn0)")];
-        ops.extend(keys.iter().map(|&k| S(k)));
+        let mut ops = vec![I(0)];
+        ops.extend(head.iter().chain(keys).map(|&k| S(k)));
         let arg = node(&mut b, &ops);
         let ins = node(&mut b, &[N(arg)]);
         let outs = node(&mut b, &[]);
@@ -1930,12 +1931,32 @@ fn interpolation_must_be_complete() {
         let m = b.finish().unwrap();
         decode(&m, &PointeeTable::default(), &mut meter())
     };
+    let fragment_input =
+        |keys: &[&'static str]| fragment_arg(&["air.fragment_input", "user(locn0)"], keys);
+    // The centre-and-flat pair reads flat on a fragment input alone.
+    for head in ["air.position", "air.barycentric_coord"] {
+        expect_abi(
+            fragment_arg(&[head], &["air.center", "air.flat"]),
+            AbiError::BadValue,
+        );
+    }
     for keys in [
         &["air.center"][..],
         &["air.centroid"],
         &["air.sample"],
         &["air.perspective"],
         &["air.no_perspective"],
+        // `air.flat` with a perspective key, a second sampling key, or a sampling key other than
+        // `air.center` (`air.sample` would drop per-sample execution).
+        &["air.flat", "air.perspective"],
+        &["air.flat", "air.no_perspective"],
+        &["air.center", "air.flat", "air.perspective"],
+        &["air.center", "air.flat", "air.no_perspective"],
+        &["air.centroid", "air.flat"],
+        &["air.sample", "air.flat"],
+        &["air.center", "air.centroid", "air.flat"],
+        &["air.center", "air.sample", "air.flat"],
+        &["air.center", "air.flat", "air.interpolation_function"],
     ] {
         expect_abi(fragment_input(keys), AbiError::BadValue);
     }
@@ -1963,6 +1984,8 @@ fn interpolation_must_be_complete() {
             },
         ),
         (&["air.flat"], Interpolation::Flat),
+        (&["air.center", "air.flat"], Interpolation::Flat),
+        (&["air.flat", "air.center"], Interpolation::Flat),
     ] {
         let abi = fragment_input(keys).unwrap_or_else(|e| panic!("{keys:?}: {e:?}"));
         let ParamRole::FragmentInput(v) = &abi.entries[0].params[0].role else {
