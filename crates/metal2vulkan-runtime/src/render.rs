@@ -3105,3 +3105,7 @@ impl crate::kept::Handle for RenderPipelineState {
         Arc::as_ptr(&object.inner) as *const () as usize
     }
 }
+
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+#[path = "tests/library_links.rs"]
+mod library_links;
