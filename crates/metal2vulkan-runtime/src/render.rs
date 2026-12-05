@@ -657,21 +657,37 @@ struct Cells {
     /// The named class's `VkPipeline` at the default raster state, a main one too, where the
     /// descriptor names the line or the point class ([`RenderCompiled::named`]).
     named: Main,
-    /// The other `VkPipeline`s, each by its class's list topology and its raster state, each made
-    /// by the first draw that takes it: the line and the point class's at the default raster state
-    /// where the descriptor names neither, and those under other raster states. At most 15: the
-    /// triangle or patch class's seven other raster states, and four of each other class.
-    later: Mutex<Vec<(vk::PrimitiveTopology, Raster, vk::Pipeline)>>,
+    /// The cells of the other `VkPipeline`s, each by its class's list topology and its raster
+    /// state, each made by the first draw that takes it: the line and the point class's at the
+    /// default raster state where the descriptor names neither, and those under other raster
+    /// states. At most 15: the triangle or patch class's seven other raster states, and four of
+    /// each other class. The lock is held to find or enter a cell, never across a make
+    /// ([`Cells::later`]).
+    later: Mutex<Vec<(vk::PrimitiveTopology, Raster, Arc<Main>)>>,
 }
 
 impl Cells {
-    /// Every `VkPipeline` made: a main one no call or draw made, or whose make failed, is none.
+    /// Every `VkPipeline` made: a cell no call or draw made, or whose make failed, holds none.
     fn made(&mut self) -> Vec<vk::Pipeline> {
         let later = self.later.get_mut().unwrap_or_else(|e| e.into_inner());
         (self.primary.get().into_iter())
             .chain(self.named.get())
-            .chain(later.iter().map(|&(.., pipeline)| pipeline))
+            .chain(later.iter().filter_map(|(.., cell)| cell.get()))
             .collect()
+    }
+
+    /// The cell of `class` under `raster` in [`later`](Self::later), entered empty where there is
+    /// none. The map's lock is held only to find or enter it: a draw that makes one cell's
+    /// `VkPipeline` holds no draw that takes another's, and a draw that takes the same meets the
+    /// make in flight and waits for it ([`Main::pipeline`]).
+    fn later(&self, class: vk::PrimitiveTopology, raster: Raster) -> Arc<Main> {
+        let mut later = lock(&self.later);
+        if let Some((.., cell)) = (later.iter()).find(|&&(c, r, _)| (c, r) == (class, raster)) {
+            return Arc::clone(cell);
+        }
+        let cell = Arc::new(Main::default());
+        later.push((class, raster, Arc::clone(&cell)));
+        cell
     }
 }
 
@@ -687,9 +703,12 @@ struct RenderWords {
     handles: bool,
 }
 
-/// One of a content's main `VkPipeline`s ([`Cells::primary`], [`Cells::named`]): made by a state's [`RenderPipelineState::finish_pipeline`] call,
-/// or by the first draw that needs it, which waits for a make in flight. It is made by one thread
-/// at a time; a make that failed keeps nothing, and the next call or draw makes it again.
+/// The cell of one of a content's `VkPipeline`s: a main one ([`Cells::primary`],
+/// [`Cells::named`]), made by a state's [`RenderPipelineState::finish_pipeline`] call or by the
+/// first draw that needs it, or another ([`Cells::later`]), made by the first draw that takes it;
+/// a draw that meets a make in flight waits for it. It is made by one thread at a time; a make
+/// that failed keeps nothing, and the next call or draw, a draw that waited for it included,
+/// makes it again.
 #[derive(Default)]
 pub(crate) struct Main {
     /// The pipeline once made, which a draw reads with no lock.
@@ -748,10 +767,11 @@ impl Main {
 
     /// The pipeline: read with no lock where it is made; else waited for where another thread is
     /// making it, and made with `make` on the calling thread where none is or that make failed. A
-    /// call that did not find it made is a first-use wait ([`FirstUse::Unfinished`]).
+    /// call that did not find it made is a first-use wait at `site`.
     pub(crate) fn pipeline(
         &self,
         counters: &Counters,
+        site: FirstUse,
         make: impl FnOnce() -> Result<vk::Pipeline, Error>,
     ) -> Result<vk::Pipeline, Error> {
         if let Some(pipeline) = self.get() {
@@ -778,7 +798,7 @@ impl Main {
             Some(pipeline) => pipeline,
             None => self.make(make)?,
         };
-        counters.first_use_wait(FirstUse::Unfinished, host_time().saturating_sub(began));
+        counters.first_use_wait(site, host_time().saturating_sub(began));
         Ok(pipeline)
     }
 
@@ -2166,10 +2186,12 @@ impl RenderCompiled {
     /// The `VkPipeline` of the content for draws of `topology`'s class, a point, line or triangle
     /// one, or for a post-tessellation vertex function's content the patch one, which the encoder
     /// draws alone with it, under `raster`, whose fill mode a line or point class does not take:
-    /// one not made yet is made by its first draw, which waits for it, or for the make in flight
-    /// of a main one, a first-use wait ([`Metrics::first_use_waits`](crate::Metrics::first_use_waits)),
-    /// counted as a main pipeline's before its `finish_pipeline` made it, as the line or point
-    /// class's at the default raster state, and as a raster state's otherwise.
+    /// one not made yet is made by its first draw, which waits for it, and a draw that meets
+    /// another thread's make of it in flight waits for that make, each a first-use wait
+    /// ([`Metrics::first_use_waits`](crate::Metrics::first_use_waits)), counted as a main
+    /// pipeline's before its `finish_pipeline` made it, as the line or point class's at the
+    /// default raster state, and as a raster state's otherwise. A draw making one waits for no
+    /// make of another.
     ///
     /// Err: [`Gap::Draw`] of [`DrawKind::SamplePositions`](crate::DrawKind::SamplePositions)
     /// where `raster` sets sample positions and the fragment module interpolates at a sample;
@@ -2218,9 +2240,9 @@ impl RenderCompiled {
             || twin.handles && self.core.counters.live(Gauge::WordTextureBuffers) > 0
     }
 
-    /// The `VkPipeline` of `cells` for `class` under `raster`, made by `make` where it is not:
-    /// a main one by [`Main::pipeline`], another by the first draw that takes it, a first-use
-    /// wait, as [`RenderCompiled::pipeline`] counts them.
+    /// The `VkPipeline` of `cells` for `class` under `raster`, made by `make` where it is not, by
+    /// [`Main::pipeline`]: a main one's cell, or another's ([`Cells::later`]), made by the first
+    /// draw that takes it, a first-use wait, as [`RenderCompiled::pipeline`] counts them.
     fn found(
         &self,
         cells: &Cells,
@@ -2231,25 +2253,17 @@ impl RenderCompiled {
         let polygons = matches!(class, T::TRIANGLE_LIST | T::PATCH_LIST);
         let counters = &self.core.counters;
         if polygons && raster == Raster::default() {
-            return (cells.primary).pipeline(counters, make);
+            return (cells.primary).pipeline(counters, FirstUse::Unfinished, make);
         }
         if self.named == Some(class) && raster == Raster::default() {
-            return (cells.named).pipeline(counters, make);
+            return (cells.named).pipeline(counters, FirstUse::Unfinished, make);
         }
-        let mut later = lock(&cells.later);
-        if let Some(&(.., made)) = (later.iter()).find(|&&(c, r, _)| (c, r) == (class, raster)) {
-            return Ok(made);
-        }
-        let began = host_time();
-        let made = make()?;
-        later.push((class, raster, made));
         let site = match (class, raster == Raster::default()) {
             (T::LINE_LIST, true) => FirstUse::Lines,
             (T::POINT_LIST, true) => FirstUse::Points,
             _ => FirstUse::Raster,
         };
-        counters.first_use_wait(site, host_time().saturating_sub(began));
-        Ok(made)
+        cells.later(class, raster).pipeline(counters, site, make)
     }
 
     /// For the device tests: [`pipeline`](Self::pipeline) for a draw of `topology` at the default
@@ -2275,7 +2289,9 @@ impl RenderCompiled {
         let cells = &self.cells;
         let made = usize::from(cells.primary.get().is_some())
             + usize::from(cells.named.get().is_some())
-            + lock(&cells.later).len();
+            + (lock(&cells.later).iter())
+                .filter(|(.., cell)| cell.get().is_some())
+                .count();
         vec![self.flags; made]
     }
 
@@ -2301,13 +2317,7 @@ impl RenderCompiled {
                 cells.primary.make_ahead(make).map(drop)
             }
             (class, true) if self.named == Some(class) => cells.named.make_ahead(make).map(drop),
-            _ => {
-                let mut later = lock(&cells.later);
-                match (later.iter()).any(|&(c, r, _)| (c, r) == (class, raster)) {
-                    true => Ok(()),
-                    false => make().map(|made| later.push((class, raster, made))),
-                }
-            }
+            _ => cells.later(class, raster).make_ahead(make).map(drop),
         };
         match made {
             Ok(()) => Ok(plain),

@@ -2971,7 +2971,8 @@ pub struct Metrics {
     /// nanoseconds; a maximum since the device was made.
     pub first_use_variant_wait_max_nanos: u64,
     /// Of the [`first_use_waits`](Self::first_use_waits), those for a render content's
-    /// line-class pipeline, made by its first draw of lines.
+    /// line-class pipeline: its first draw of lines, which made it, and each draw of lines that
+    /// met that make in flight on another thread and waited for it.
     pub first_use_line_waits: u64,
     /// The nanoseconds of the [`first_use_line_waits`](Self::first_use_line_waits), in total.
     pub first_use_line_wait_nanos: u64,
@@ -2979,7 +2980,8 @@ pub struct Metrics {
     /// a maximum since the device was made.
     pub first_use_line_wait_max_nanos: u64,
     /// Of the [`first_use_waits`](Self::first_use_waits), those for a render content's
-    /// point-class pipeline, made by its first draw of points.
+    /// point-class pipeline: its first draw of points, which made it, and each draw of points that
+    /// met that make in flight on another thread and waited for it.
     pub first_use_point_waits: u64,
     /// The nanoseconds of the [`first_use_point_waits`](Self::first_use_point_waits), in total.
     pub first_use_point_wait_nanos: u64,
@@ -2987,8 +2989,9 @@ pub struct Metrics {
     /// nanoseconds; a maximum since the device was made.
     pub first_use_point_wait_max_nanos: u64,
     /// Of the [`first_use_waits`](Self::first_use_waits), those for a render content's pipeline
-    /// under the depth clip mode `Clamp` or the triangle fill mode `Lines`, made by its first draw
-    /// under them.
+    /// under the depth clip mode `Clamp` or the triangle fill mode `Lines`: its first draw under
+    /// them, which made it, and each draw under them that met that make in flight on another
+    /// thread and waited for it.
     pub first_use_raster_waits: u64,
     /// The nanoseconds of the [`first_use_raster_waits`](Self::first_use_raster_waits), in total.
     pub first_use_raster_wait_nanos: u64,
