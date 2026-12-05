@@ -4526,6 +4526,12 @@ cache is answered compile-required on both.
   rounds against the reduction it replaced: an Iris Xe (ANV) 1274.5-1317.9 us against 825.7-880.9 us
   (+54.0% between the medians), an RTX 2080 805.0-808.3 us against 660.1-665.0 us (+21.9%), and an
   RX 7900 XTX (RADV) 7525.8-7538.0 us against 7474.9-7478.9 us (+0.7%).
+- A kernel's four word stores at consecutive words of one 16-byte block are one 16-byte store where
+  the invocation's address is a multiple of 16, and stay four word stores elsewhere. Into a Shared
+  buffer on an RTX 3090 (NVIDIA 620.70.06), a kernel storing rows of 27,728 floats bound 8 bytes
+  past a multiple of 16 takes 4.7 ms at the 50th percentile, against 2.1 ms bound at a multiple of
+  16. Two 8-byte stores in place of the four word stores took 21.9 ms there, so the word stores
+  stay. A recorded guest kernel's stream puts about 37% of the bytes it stores in such rows.
 - A kernel bound below its argument's alignment (an argument of 8 or 16 bytes at a multiple of 4)
   runs a relaxed form of the kernel, whose accesses of that buffer claim 4-byte alignment. A build
   that took that form for every such argument, bound so or not, ran the harness's four `constant_*`
