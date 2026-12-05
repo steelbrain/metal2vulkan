@@ -1693,10 +1693,16 @@ fn select_one(
     // cube's sampler is never scaled.
     let cube = shape.dim == ImageDim::Cube;
     // A 4:2:2 texture's linear sample filters its decoded texels by fetches in the emulated
-    // filters' arithmetic (`chroma`): wherever such a texture may be bound, a `float` 2D colour
-    // texture, and the sampler may magnify linearly.
+    // filters' arithmetic (`chroma`): where the function decodes its texture, a `float` 2D colour
+    // texture at a slot `LoweringInputs::chroma_pairs` names or reached through a handle under
+    // `LoweringInputs::chroma_handles`, and the sampler may magnify linearly.
     let plane = shape.dim == ImageDim::D2 && !shape.array && !shape.ms && !shape.depth;
-    if plane && !integer && matches!(op, SampleOp::Sample { dref: None, .. }) {
+    let decodes = match image {
+        ImageRef::Slot(index) => (cx.families.texture.slots.get(&index))
+            .is_some_and(|s| cx.inputs.chroma_pairs.contains(&s.slot)),
+        ImageRef::Heap { .. } => cx.inputs.chroma_handles,
+    };
+    if decodes && plane && !integer && matches!(op, SampleOp::Sample { dref: None, .. }) {
         let nearest = match sampler {
             SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
                 super::state_of(words)?.mag_filter != crate::air::abi::Filter::Linear

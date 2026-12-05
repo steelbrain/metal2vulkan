@@ -2578,6 +2578,8 @@ field	metal2vulkan::pipeline::LoweringInputs.alpha_test	pub alpha_test: Option<c
 field	metal2vulkan::pipeline::LoweringInputs.amplification_draws	pub amplification_draws: Option<AmplificationDraws>
 field	metal2vulkan::pipeline::LoweringInputs.arrayed_fetches	pub arrayed_fetches: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.call_threadgroups	pub call_threadgroups: bool
+field	metal2vulkan::pipeline::LoweringInputs.chroma_handles	pub chroma_handles: bool
+field	metal2vulkan::pipeline::LoweringInputs.chroma_pairs	pub chroma_pairs: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.color_writes	pub color_writes: BTreeMap<u32, [Option<ChannelWrite>; 4]>
 field	metal2vulkan::pipeline::LoweringInputs.depth_clamp_range	pub depth_clamp_range: bool
 field	metal2vulkan::pipeline::LoweringInputs.depth_compare_clamp_mask	pub depth_compare_clamp_mask: u32
@@ -2659,6 +2661,7 @@ field	metal2vulkan::pipeline::ModuleStats.reachable_blocks	pub reachable_blocks:
 field	metal2vulkan::pipeline::OwnDrawModules.fragment	pub fragment: Vec<u32>
 field	metal2vulkan::pipeline::OwnDrawModules.vertex	pub vertex: Vec<u32>
 field	metal2vulkan::pipeline::PipelineInterface.command_writes	pub command_writes: CommandWrites
+field	metal2vulkan::pipeline::PipelineInterface.handle_float_images	pub handle_float_images: bool
 field	metal2vulkan::pipeline::PipelineInterface.numbered_samplers	pub numbered_samplers: Vec<(Stage, Vec<NumberedSampler>)>
 field	metal2vulkan::pipeline::PipelineInterface.push	pub push: Vec<PushPlacement>
 field	metal2vulkan::pipeline::PipelineInterface.reaches_command_buffers	pub reaches_command_buffers: bool
@@ -9959,6 +9962,7 @@ variant	metal2vulkan::metal::format::Footprint::Tiled	Tiled { bytes: u32, block:
 variant	metal2vulkan::metal::format::Footprint::TwoPlanes	TwoPlanes
 variant	metal2vulkan::metal::format::FormatEmulation::AlphaInRed	AlphaInRed
 variant	metal2vulkan::metal::format::FormatEmulation::Bfloat	Bfloat
+variant	metal2vulkan::metal::format::FormatEmulation::ChromaPairs	ChromaPairs
 variant	metal2vulkan::metal::format::FormatEmulation::CopiesOnly	CopiesOnly
 variant	metal2vulkan::metal::format::FormatEmulation::Decoded	Decoded
 variant	metal2vulkan::metal::format::FormatEmulation::DepthInCombined	DepthInCombined

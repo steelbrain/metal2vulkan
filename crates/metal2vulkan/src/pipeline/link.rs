@@ -1251,6 +1251,7 @@ fn pipeline_interface(ifaces: &[&StageInterface]) -> PipelineInterface {
             .push((i.stage, i.numbered_samplers.clone()));
         out.push.push(i.push.clone());
         out.stage_in.extend(i.io.stage_in.iter().map(|s| s.fetch));
+        out.handle_float_images |= i.handle_float_images;
     }
     out
 }

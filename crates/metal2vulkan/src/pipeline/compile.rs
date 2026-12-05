@@ -3398,5 +3398,6 @@ fn stage_interface(
         numbered_samplers,
         own_pixel_textures,
         private_bytes: plan.private_bytes,
+        handle_float_images: plan.families.access.heap_extended,
     }
 }

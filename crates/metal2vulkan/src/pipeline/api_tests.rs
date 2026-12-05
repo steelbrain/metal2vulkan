@@ -276,6 +276,8 @@ mod serde_round_trips {
             push_base: 24,
             word_bound_buffers: BTreeSet::from([slot(Stage::Kernel, SlotClass::Buffer, 2)]),
             arrayed_fetches: BTreeSet::from([1]),
+            chroma_pairs: BTreeSet::from([slot(Stage::Fragment, SlotClass::Texture, 2)]),
+            chroma_handles: true,
         });
     }
 
@@ -459,6 +461,7 @@ mod serde_round_trips {
                 step_rate: 2,
                 index: None,
             }],
+            handle_float_images: true,
         });
         round_trip(&RuntimeDependency {
             fact: RuntimeFact::StorageTextureNumericType {

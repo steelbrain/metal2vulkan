@@ -397,17 +397,6 @@ pub enum SpecKey {
     /// buffer held as words at a texture buffer slot the stage declares, or, where `handles`, while
     /// a texture buffer held as words may be reached through a handle.
     TexelBufferWords { stage: Stage, handles: bool },
-    /// Boolean: the stage's `float` 2D sampled images may be of a 4:2:2 format (default false),
-    /// held as its bytes (`metal::format::FormatEmulation::ChromaPairs`). Declared by a stage that
-    /// reads, samples or gathers such an image. Where it is false each such access is the
-    /// device's alone, and every arm of the decode (`lower::texture::chroma`), with the bits a
-    /// handle carries of it, is dead code at pipeline creation; where it is true each access tests
-    /// its texture's word and decodes the bytes as Metal does where the word names a 4:2:2 format.
-    /// `handles`: the stage reaches such an image through a handle (an argument buffer's texture),
-    /// which no texture slot of it names. A binder sets it true for a draw or dispatch that binds
-    /// a 4:2:2 texture at a texture slot the stage declares, or, where `handles`, while a 4:2:2
-    /// texture lives on the device.
-    ChromaPairs { stage: Stage, handles: bool },
 }
 
 impl SpecKey {

@@ -1,10 +1,10 @@
 //! Samples and gathers of a 4:2:2 texture held as its bytes (`lower::texture::chroma`, whose docs
 //! state Metal's texels and the gate), emulated by fetches of its decoded texels.
 //!
-//! A `float` 2D sampled image's sample, gather, pixel fetch and bicubic sample keep the device's
-//! own access, and where the stage's `SpecKey::ChromaPairs` holds and the texture's word names a
-//! 4:2:2 format, a branch computes Metal's answer from the decoded texels instead, which the merge
-//! selects:
+//! A `float` 2D sampled image's sample, gather, pixel fetch and bicubic sample, where the function
+//! decodes its texture (`lower::texture::chroma::held`: at a slot `LoweringInputs::chroma_pairs`
+//! names, or through a handle whose marks name a 4:2:2 format under
+//! `LoweringInputs::chroma_handles`), computes Metal's answer from the decoded texels:
 //!
 //! - **The sampler** is read as a runtime sampler's word (`metal::sampler::SamplerWord`): a runtime
 //!   or argument buffer's sampler's own, a constexpr sampler's the word of its state
@@ -34,8 +34,7 @@
 //! bicubic sample sixty-four.
 
 use crate::lower::emit::EmitCx;
-use crate::lower::texture::chroma::{self, Image};
-use crate::lower::texture::extended_unorm::Word;
+use crate::lower::texture::chroma::{self, Bound, Image};
 use crate::lower::texture::TexelClass;
 use crate::metal::bicubic::BicubicTexels;
 use crate::metal::sampler::SamplerWord;
@@ -71,20 +70,20 @@ pub(super) fn reaches(s: &Sampling, image: CombinedImage) -> bool {
         && !s.depth
 }
 
-/// The word a site of sampling `s` reads of its texture: a slot's, or a heap element's handle.
-fn texture_word(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, s: &Sampling) -> BResult<Word> {
-    Ok(match s.source {
-        Source::Combined(key) => Word::Slot(key.texture),
+/// Where the texture sampling `s` reads is bound: a slot, or a heap element's handle.
+fn bound(s: &Sampling) -> Bound {
+    match s.source {
+        Source::Combined(key) => Bound::Slot(key.texture),
         Source::Heap { handle, .. }
         | Source::HeapSampler { handle, .. }
-        | Source::HeapArray { handle, .. } => Word::Heap(cx.operand(fb, handle)?),
-    })
+        | Source::HeapArray { handle, .. } => Bound::Handle(handle),
+    }
 }
 
 /// The device's value `native` of sampling `s` (a `vec4` of `f32`, a bicubic sample's as its
-/// result holds it) of image `image`: Metal's answer from the decoded texels where the stage's
-/// `SpecKey::ChromaPairs` holds and the texture's word names a 4:2:2 format (module docs), else
-/// `native`. A sampling that cannot read such a texture ([`reaches`]) is `native`.
+/// result holds it) of image `image`: Metal's answer from the decoded texels where the function
+/// decodes its texture (module docs), else `native`. A sampling that cannot read such a texture
+/// ([`reaches`]) is `native`.
 pub(super) fn sampled(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -95,17 +94,15 @@ pub(super) fn sampled(
     if !reaches(s, image) {
         return Ok(native);
     }
-    let word = texture_word(cx, fb, s)?;
-    let (held, bgrg) = chroma::held(cx, fb, word)?;
-    let decoded: ArmFn<'_, EmitCx<'_>> = Box::new(move |fb, cx| {
-        let v = decoded(cx, fb, s, image, bgrg)?;
-        Ok(ArmEnd::FallThrough(vec![v]))
-    });
-    let device: ArmFn<'_, EmitCx<'_>> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![native])));
-    let Merged(m) = fb.if_(cx, held, decoded, Some(device))?;
-    match m[..] {
+    let Some(held) = chroma::held(cx, fb, bound(s))? else {
+        return Ok(native);
+    };
+    let v = chroma::chosen(cx, fb, held, vec![native], move |fb, cx, bgrg| {
+        Ok(vec![decoded(cx, fb, s, image, bgrg)?])
+    })?;
+    match v[..] {
         [v] => Ok(v),
-        _ => Err(cx.fail("a 4:2:2 sample without its merged texel")),
+        _ => Err(cx.fail("a 4:2:2 sample without its texel")),
     }
 }
 
@@ -361,8 +358,8 @@ fn quad(cx: &mut EmitCx<'_>, fp: &Footprint) -> BResult<[Tap; 4]> {
 
 /// The taps at image coordinates `at` (`uvec2`s) of candidate `s` of a shared bicubic emulation
 /// (`super::shared`), whose image is `img` and whose device fetches are `native`: each tap decoded
-/// where the stage's `SpecKey::ChromaPairs` holds and the candidate's word names a 4:2:2 format,
-/// else `native`. A candidate that cannot hold such a texture (a 1D or array one) is `native`.
+/// where the function decodes the candidate's slot (module docs), else `native`. A candidate that
+/// cannot hold such a texture (a 1D or array one) is `native`.
 pub(super) fn candidate_taps(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -377,21 +374,16 @@ pub(super) fn candidate_taps(
     if s.lanes != 2 || s.layer.is_some() || s.cube || s.depth {
         return Ok(native);
     }
-    let n = native.len();
-    let (held, bgrg) = chroma::held(cx, fb, Word::Slot(key.texture))?;
-    let decoded: ArmFn<'_, EmitCx<'_>> = Box::new(move |fb, _| {
+    let Some(held) = chroma::held(cx, fb, Bound::Slot(key.texture))? else {
+        return Ok(native);
+    };
+    chroma::chosen(cx, fb, held, native, move |fb, _, bgrg| {
         let im = Image::new(fb, img, bgrg)?;
         let ops = base_level(fb)?;
         let mut v = Vec::with_capacity(at.len());
         for &a in at {
             v.push(chroma::texel(fb, &im, a, &ops)?);
         }
-        Ok(ArmEnd::FallThrough(v))
-    });
-    let device: ArmFn<'_, EmitCx<'_>> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(native)));
-    let Merged(m) = fb.if_(cx, held, decoded, Some(device))?;
-    match m.len() == n {
-        true => Ok(m),
-        false => Err(cx.fail("a shared 4:2:2 candidate without its merged taps")),
-    }
+        Ok(v)
+    })
 }

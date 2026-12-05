@@ -33,6 +33,7 @@ mod engine_bit_manipulation;
 mod engine_bound_buffers;
 mod engine_buffer_table;
 mod engine_chosen_pointers;
+mod engine_chroma_pairs;
 mod engine_compute_limits;
 mod engine_convert_rounding;
 mod engine_converter_module_flags;

@@ -452,6 +452,16 @@ pub fn function_key(
         h.bytes(b"extended-unorm-colors")
             .bytes(format!("{:?}", inputs.extended_unorm_colors).as_bytes());
     }
+    // Appended only when set, as `signed_color_attachments`: a function bound to no 4:2:2
+    // texture keeps its key.
+    if !inputs.chroma_pairs.is_empty() {
+        h.bytes(b"chroma-pairs")
+            .bytes(format!("{:?}", inputs.chroma_pairs).as_bytes());
+    }
+    // Appended only when set.
+    if inputs.chroma_handles {
+        h.bytes(b"chroma-handles");
+    }
     // Appended only when present, so a stage that links nothing keeps its key: the tag's length
     // prefix keeps the encoding unambiguous.
     if !linked.is_empty() {

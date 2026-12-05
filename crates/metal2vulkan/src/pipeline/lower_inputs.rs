@@ -6,7 +6,8 @@
 //! dropped for a pass of one layer, a kernel's stage-input descriptor, the read-only slots Profile
 //! F's per-stage storage-buffer fallback keeps as storage views, a fragment function's
 //! signed-integer color attachments, and whether a kernel compiles as a device-replay variant, the
-//! texture slots bound in an sRGB format whose raw codes the function reads, and how a fragment
+//! texture slots bound in an sRGB format whose raw codes the function reads, the texture slots and
+//! handles that may hold a 4:2:2 texture, and how a fragment
 //! function's color outputs reach attachments whose formats convert them. Local size is never one.
 //! Every field is part of the `FunctionCompileKey`.
 
@@ -760,6 +761,22 @@ pub struct LoweringInputs {
     /// it does not read is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub arrayed_fetches: BTreeSet<u32>,
+    /// Texture slots bound to a texture of `GBGR422` or `BGRG422`, whose image holds the texture's
+    /// bytes as `R8G8_UNORM` (`metal::format::FormatEmulation::ChromaPairs`): each read, sample
+    /// and gather of a `float` 2D sampled image at such a slot under the identity domains takes
+    /// Metal's decoded texels instead of the image's own (`lower::texture::chroma`), the format
+    /// read from the slot's resource ID. A linear sample so records
+    /// `PrecisionNote::BicubicFilterArithmetic`. A slot of another image type or access is ignored.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub chroma_pairs: BTreeSet<SlotRef>,
+    /// The function may reach a texture of `GBGR422` or `BGRG422` through a handle (an argument
+    /// buffer's texture, a resource ID): under the identity domains each texture handle it loads
+    /// carries whether its texture is of such a format, and each read, sample and gather of a
+    /// `float` 2D sampled image through a handle takes Metal's decoded texels where it is, as
+    /// [`chroma_pairs`](Self::chroma_pairs) does at a slot. A function that reaches no such image
+    /// through a handle (`StageInterface::handle_float_images`) compiles as without it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub chroma_handles: bool,
 }
 
 /// How a fragment function writes a color attachment of `BGR10_XR` or `BGRA10_XR`

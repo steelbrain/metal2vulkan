@@ -1751,17 +1751,15 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
         true => fb.fetch(img, coord, &ops)?,
         false => fb.read(img, coord, &ops, mem)?,
     };
-    // A 4:2:2 texture's texel: its bytes decoded as Metal reads them, where the stage's
-    // `SpecKey::ChromaPairs` holds and the texture's word names such a format (`super::chroma`).
+    // A 4:2:2 texture's texel: its bytes decoded as Metal reads them, where the function decodes
+    // its texture (`super::chroma`).
     let texel = match sampled && !volume && sample.is_none() && chroma_image(&decl) {
         true => {
-            let word = match r.image {
-                ImageRef::Slot(index) => super::extended_unorm::Word::Slot(index),
-                ImageRef::Heap { handle, .. } => {
-                    super::extended_unorm::Word::Heap(cx.operand(fb, handle)?)
-                }
+            let bound = match r.image {
+                ImageRef::Slot(index) => super::chroma::Bound::Slot(index),
+                ImageRef::Heap { handle, .. } => super::chroma::Bound::Handle(handle),
             };
-            super::chroma::read(cx, fb, (word, img), coord, &ops, texel)?
+            super::chroma::read(cx, fb, (bound, img), coord, &ops, texel)?
         }
         false => texel,
     };

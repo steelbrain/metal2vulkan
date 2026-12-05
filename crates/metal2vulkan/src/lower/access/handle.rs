@@ -1314,7 +1314,7 @@ fn emit_identity_handle(
             let none = k32(fb, 0)?;
             let bit = fb.select(named, bit, none)?;
             let h = fb.binary(BinOp::BitwiseOr, h, bit)?;
-            // And, under the stage's `SpecKey::ChromaPairs`, a 4:2:2 texture's marks in place of
+            // And, under `LoweringInputs::chroma_handles`, a 4:2:2 texture's marks in place of
             // the word's low bits (`lower::texture::chroma`).
             crate::lower::texture::chroma::marked(cx, fb, word, h)?
         }

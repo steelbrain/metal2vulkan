@@ -28,19 +28,18 @@
 //! (`words::unorm_values`), so a read, a nearest sample and a gather are Metal's values exactly.
 //! A linear and a bicubic sample filter the decoded texels by fetches (`lower::sampler::chroma`).
 //!
-//! **Where a function learns the format.** Under the identity domains every `float` 2D sampled
-//! image may be bound to such a texture, so each read, sample and gather of one tests its
-//! texture's word: a slot's from its resource ID (`TextureWord::PIXEL_FORMAT`), a heap element's
-//! from the marks its handle carries ([`HANDLE_CHROMA`] and [`HANDLE_CHROMA_BGRG`], set at the
-//! handle's load in place of the word's low bits, which no access of such a texture reads). Both
-//! the test and the marks are gated by the stage's `SpecKey::ChromaPairs` ([`gate`]), false by
-//! default: there every arm of the decode is dead code at pipeline creation and each access is
-//! the device's alone, so a pipeline never used with such a texture compiles none of it. A binder
-//! runs the pipeline specialized with it true where a 4:2:2 texture is bound at a slot the stage
-//! declares, or, for a stage that reaches textures through handles, while one lives on the device.
-//! The device's own access of the view stays in place beside the decode, whose result the test
-//! selects, so a sample from the fragment's derivatives stays in uniform control flow.
+//! **Where a function decodes.** The function is lowered for its bindings
+//! (`LoweringInputs::chroma_pairs` and `LoweringInputs::chroma_handles`), and a function lowered
+//! without them holds none of this. A read, sample or gather of a `float` 2D image at a texture
+//! slot `chroma_pairs` names takes Metal's decoded answer alone, the format's order read from the
+//! slot's word (`TextureWord::PIXEL_FORMAT`). Under `chroma_handles` each heap handle the function
+//! loads carries whether its texture's word names a 4:2:2 format and which ([`HANDLE_CHROMA`] and
+//! [`HANDLE_CHROMA_BGRG`], in place of the word's low bits, which no access of such a texture
+//! reads), and each such access through a handle branches on them between the decode and the
+//! device's own access, which stays in place before the branch, so a sample from the fragment's
+//! derivatives stays in uniform control flow.
 
+use crate::air::ir::ValueId;
 use crate::lower::emit::EmitCx;
 use crate::metal::resource_word::TextureWord;
 use crate::metal::PixelFormat;
@@ -52,11 +51,10 @@ use crate::spirv::ir::{
     BinOp, ConstBits, Constant, ConvOp, GlslOp, ImageOperands, ImageQuery, Type as SType,
 };
 
-use super::extended_unorm::Word;
 use super::{HANDLE_WORD, HANDLE_WORD_SHIFT};
 
 /// The mark of an identity heap handle whose texture's word names a 4:2:2 format, set at the
-/// handle's load where the stage's `SpecKey::ChromaPairs` holds: the place of the word's
+/// handle's load under `LoweringInputs::chroma_handles`: the place of the word's
 /// `TextureWord::TEXEL_BUFFER_LAYOUT` among the bits the handle carries (`HANDLE_WORD`), which a
 /// 2D texture's word never sets.
 pub(crate) const HANDLE_CHROMA: u32 = TextureWord::TEXEL_BUFFER_LAYOUT << HANDLE_WORD_SHIFT;
@@ -74,23 +72,6 @@ const _: () = assert!(
 /// `MTLPixelFormatGBGR422`; `BGRG422` is the next value.
 const GBGR422: u32 = PixelFormat::GBGR422.as_raw();
 const _: () = assert!(PixelFormat::BGRG422.as_raw() == GBGR422 + 1);
-
-/// The estimated words a read's decode adds at its site: the word's test, the gate, the branch
-/// and its merge, the size query, the four fetches, the codes, the arithmetic and the values.
-pub(crate) const READ_WORDS: u32 = 420;
-
-/// The stage's `SpecKey::ChromaPairs`, a `bool` fixed at pipeline creation (false by default),
-/// which gates each site's decode and the marks a handle carries (module docs). `handles`: the
-/// function reaches a `float` sampled image through a handle (`AccessPlan::heap_extended`).
-pub(crate) fn gate(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
-    let ty = fb.module().ty(SType::Bool)?;
-    let key = crate::pipeline::sym::SpecKey::ChromaPairs {
-        stage: cx.plan.stage,
-        handles: cx.plan.families.access.heap_extended,
-    };
-    let c = fb.module().spec(key, ty, ConstBits(0))?;
-    fb.module().const_value(c)
-}
 
 fn u32_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
     fb.module().ty(SType::Int {
@@ -128,56 +109,111 @@ fn of_format(fb: &mut FunctionBuilder<'_>, format: SValue) -> BResult<(SValue, S
     Ok((named, bgrg))
 }
 
-/// Whether a site whose texture's word is `word` decodes 4:2:2 bytes, the stage's
-/// `SpecKey::ChromaPairs` and the word's test together (a `bool`), and whether the format is
-/// `BGRG422` (a `bool`, meaningful where the first holds).
+/// Where a site's texture is bound: texture slot `index`, or the heap element whose handle is
+/// the IR value `handle`.
+#[derive(Clone, Copy)]
+pub(crate) enum Bound {
+    Slot(u32),
+    Handle(ValueId),
+}
+
+/// How a site of a 4:2:2 texture decodes ([`held`]): where `test` (a `bool`) holds, or at every
+/// run where it is `None`, of a texture whose format is `BGRG422` where `bgrg` (a `bool`).
+#[derive(Clone, Copy)]
+pub(crate) struct Held {
+    test: Option<SValue>,
+    pub(crate) bgrg: SValue,
+}
+
+/// How a read, sample or gather of a `float` 2D image whose texture is `bound` decodes (module
+/// docs): at every run at a slot `LoweringInputs::chroma_pairs` names, where its handle's marks
+/// say so under `LoweringInputs::chroma_handles`, and nowhere (`None`, nothing emitted) else.
 pub(crate) fn held(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
-    word: Word,
-) -> BResult<(SValue, SValue)> {
-    let (named, bgrg) = match word {
-        Word::Slot(index) => {
+    bound: Bound,
+) -> BResult<Option<Held>> {
+    match bound {
+        Bound::Slot(index) => {
+            let Some(slot) = cx.plan.families.texture.slots.get(&index).map(|s| s.slot) else {
+                return Err(cx.fail(format!("texture slot {index} is not planned")));
+            };
+            if !cx.inputs.chroma_pairs.contains(&slot) {
+                return Ok(None);
+            }
             let w = super::identity_word(cx, fb, index)?;
             let shift = ku(fb, TextureWord::PIXEL_FORMAT_SHIFT)?;
             let format = fb.binary(BinOp::ShiftRightLogical, w, shift)?;
-            of_format(fb, format)?
+            let (_, bgrg) = of_format(fb, format)?;
+            Ok(Some(Held { test: None, bgrg }))
         }
-        Word::Heap(h) => {
+        Bound::Handle(handle) => {
+            if !cx.inputs.chroma_handles {
+                return Ok(None);
+            }
+            let h = cx.operand(fb, handle)?;
             let zero = ku(fb, 0)?;
             let mark = ku(fb, HANDLE_CHROMA)?;
             let mark = fb.binary(BinOp::BitwiseAnd, h, mark)?;
             let named = fb.binary(BinOp::INotEqual, mark, zero)?;
             let order = ku(fb, HANDLE_CHROMA_BGRG)?;
             let order = fb.binary(BinOp::BitwiseAnd, h, order)?;
-            (named, fb.binary(BinOp::INotEqual, order, zero)?)
+            let bgrg = fb.binary(BinOp::INotEqual, order, zero)?;
+            Ok(Some(Held {
+                test: Some(named),
+                bgrg,
+            }))
         }
-    };
-    let gate = gate(cx, fb)?;
-    Ok((fb.binary(BinOp::LogicalAnd, gate, named)?, bgrg))
+    }
 }
 
-/// Heap handle `h` (a `u32`) of a texture whose resource ID's word is `word`, with the marks
-/// [`HANDLE_CHROMA`] and [`HANDLE_CHROMA_BGRG`] in place of the word's low bits where the word
-/// names a 4:2:2 format and the stage's `SpecKey::ChromaPairs` holds, else `h` itself.
+/// A site's values: `decode`'s (in the open block, handed the format's order) where `held` decodes
+/// at every run, else the branch on its test between `decode`'s and `native`.
+pub(crate) fn chosen<'c, 'd>(
+    cx: &mut EmitCx<'c>,
+    fb: &mut FunctionBuilder<'_>,
+    held: Held,
+    native: Vec<SValue>,
+    decode: impl FnOnce(&mut FunctionBuilder<'_>, &mut EmitCx<'c>, SValue) -> BResult<Vec<SValue>> + 'd,
+) -> BResult<Vec<SValue>> {
+    let Some(test) = held.test else {
+        return decode(fb, cx, held.bgrg);
+    };
+    let n = native.len();
+    let bgrg = held.bgrg;
+    let decoded: ArmFn<'d, EmitCx<'c>> =
+        Box::new(move |fb, cx| Ok(ArmEnd::FallThrough(decode(fb, cx, bgrg)?)));
+    let device: ArmFn<'d, EmitCx<'c>> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(native)));
+    let Merged(m) = fb.if_(cx, test, decoded, Some(device))?;
+    match m.len() == n {
+        true => Ok(m),
+        false => Err(cx.fail("a 4:2:2 site without its merged values")),
+    }
+}
+
+/// Heap handle `h` (a `u32`) of a texture whose resource ID's word is `word`: under
+/// `LoweringInputs::chroma_handles`, with the marks [`HANDLE_CHROMA`] and [`HANDLE_CHROMA_BGRG`]
+/// in place of the word's low bits where the word names a 4:2:2 format; else `h` itself, nothing
+/// emitted.
 pub(crate) fn marked(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     word: SValue,
     h: SValue,
 ) -> BResult<SValue> {
+    if !cx.inputs.chroma_handles {
+        return Ok(h);
+    }
     let shift = ku(fb, TextureWord::PIXEL_FORMAT_SHIFT)?;
     let format = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
     let (named, bgrg) = of_format(fb, format)?;
-    let gate = gate(cx, fb)?;
-    let held = fb.binary(BinOp::LogicalAnd, gate, named)?;
     let kept = ku(fb, !(HANDLE_WORD << HANDLE_WORD_SHIFT))?;
     let cleared = fb.binary(BinOp::BitwiseAnd, h, kept)?;
     let both = ku(fb, HANDLE_CHROMA | HANDLE_CHROMA_BGRG)?;
     let one = ku(fb, HANDLE_CHROMA)?;
     let marks = fb.select(bgrg, both, one)?;
     let marked = fb.binary(BinOp::BitwiseOr, cleared, marks)?;
-    fb.select(held, marked, h)
+    fb.select(named, marked, h)
 }
 
 /// What a decode reads of its image: the image, whether its format is `BGRG422`, and its last
@@ -236,7 +272,7 @@ pub(crate) fn texel(
     let left = fb.binary(BinOp::ISub, floor, one)?;
     let n = fb.select(odd, right, left)?;
     // The four texels: the pair's two, then the side's two.
-    let mut lanes = [[zero; 4]; 2];
+    let (mut firsts, mut seconds) = (Vec::with_capacity(4), Vec::with_capacity(4));
     for (k, pair) in [p, p, n, n].into_iter().enumerate() {
         let twice = fb.binary(BinOp::ShiftLeftLogical, pair, one)?;
         let column = match k % 2 {
@@ -245,12 +281,12 @@ pub(crate) fn texel(
         };
         let site = fb.composite_construct(uv2, &[column, y])?;
         let t = fb.fetch(im.img, site, ops)?;
-        lanes[0][k] = fb.composite_extract(t, &[0])?;
-        lanes[1][k] = fb.composite_extract(t, &[1])?;
+        firsts.push(fb.composite_extract(t, &[0])?);
+        seconds.push(fb.composite_extract(t, &[1])?);
     }
     // Each texel's first and second bytes' codes, `floor(255 v + 1/2)`.
-    let codes = |fb: &mut FunctionBuilder<'_>, l: [SValue; 4]| -> BResult<SValue> {
-        let v = fb.composite_construct(fv4, &l)?;
+    let codes = |fb: &mut FunctionBuilder<'_>, l: &[SValue]| -> BResult<SValue> {
+        let v = fb.composite_construct(fv4, l)?;
         let k255 = kf(fb, 255.0)?;
         let k255 = fb.composite_construct(fv4, &[k255; 4])?;
         let half = kf(fb, 0.5)?;
@@ -259,8 +295,8 @@ pub(crate) fn texel(
         let nudged = fb.binary(BinOp::FAdd, scaled, half)?;
         fb.convert(ConvOp::ConvertFToU, nudged, uv4)
     };
-    let first = codes(fb, lanes[0])?;
-    let second = codes(fb, lanes[1])?;
+    let first = codes(fb, &firsts)?;
+    let second = codes(fb, &seconds)?;
     // `GBGR422`'s texels are `(Y, C)`, `BGRG422`'s `(C, Y)`.
     let b = fb.module().ty(SType::Bool)?;
     let bv4 = fb.module().ty(SType::Vector { elem: b, len: 4 })?;
@@ -292,27 +328,26 @@ pub(crate) fn texel(
 }
 
 /// A sampled read's texel `native` (the device's fetch, a `vec4` of `f32`) at `at` (a `uvec2`)
-/// with operands `ops` of image `img`, whose texture's word is `word`: Metal's decoded texel where
-/// the stage's `SpecKey::ChromaPairs` holds and the word names a 4:2:2 format, else `native`.
+/// with operands `ops` of image `img`, whose texture is `bound`: Metal's decoded texel where the
+/// function decodes there ([`held`]), else `native`.
 pub(crate) fn read(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
-    (word, img): (Word, SValue),
+    (bound, img): (Bound, SValue),
     at: SValue,
     ops: &ImageOperands,
     native: SValue,
 ) -> BResult<SValue> {
-    let (held, bgrg) = held(cx, fb, word)?;
+    let Some(held) = held(cx, fb, bound)? else {
+        return Ok(native);
+    };
     let ops = *ops;
-    let decoded: ArmFn<'_, EmitCx<'_>> = Box::new(move |fb, _| {
+    let v = chosen(cx, fb, held, vec![native], move |fb, _, bgrg| {
         let im = Image::new(fb, img, bgrg)?;
-        let v = texel(fb, &im, at, &ops)?;
-        Ok(ArmEnd::FallThrough(vec![v]))
-    });
-    let device: ArmFn<'_, EmitCx<'_>> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![native])));
-    let Merged(m) = fb.if_(cx, held, decoded, Some(device))?;
-    match m[..] {
+        Ok(vec![texel(fb, &im, at, &ops)?])
+    })?;
+    match v[..] {
         [v] => Ok(v),
-        _ => Err(cx.fail("a 4:2:2 read without its merged texel")),
+        _ => Err(cx.fail("a 4:2:2 read without its texel")),
     }
 }

@@ -855,7 +855,7 @@ codec_enum! {
         TileThreadgroupLength, TileGridWidth,
         ObjectLocalSize(f0), ObjectFlatLocalSize, ObjectMultiRegion, SamplerMinLevel(f0),
         DeepThreadgroup,
-        WorkgroupSize(f0), TexelBufferWords { stage, handles }, ChromaPairs { stage, handles },
+        WorkgroupSize(f0), TexelBufferWords { stage, handles },
     }
     PushField {
         RootTableAddress, DispatchRegion, BaseVertexInstance,
@@ -1101,7 +1101,7 @@ codec_struct! {
         stage, slots, threadgroup, push, descriptors, spec, io, tessellation, writes_memory, payload, reaches_command_buffers, command_writes, writes_textures,
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
         numbered_samplers, own_pixel_textures,
-        private_bytes,
+        private_bytes, handle_float_images,
     }
     TessellationStage { domain, control_points }
     TessellationDescriptor {
@@ -1303,7 +1303,7 @@ codec_struct! {
         slots, threadgroup, push,
         reaches_command_buffers, command_writes, texture_writing_stages,
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures, writes_memory,
-        numbered_samplers, stage_in,
+        numbered_samplers, stage_in, handle_float_images,
     }
     PipelineLayout { sets, push_constants }
     DescriptorSetLayout { set, bindings, flags }

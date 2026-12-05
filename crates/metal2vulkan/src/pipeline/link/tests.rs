@@ -142,6 +142,7 @@ pub(super) fn iface(
         numbered_samplers: Vec::new(),
         own_pixel_textures: Vec::new(),
         private_bytes: 0,
+        handle_float_images: false,
     }
 }
 

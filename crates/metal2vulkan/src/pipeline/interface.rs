@@ -70,6 +70,11 @@ pub struct PipelineInterface {
     /// (`StageInterface::io`'s `stage_in`), in attribute order.
     #[cfg_attr(feature = "serde", serde(default))]
     pub stage_in: Vec<crate::pipeline::stage_io::StageInFetch>,
+    /// Some stage's function may read, sample or gather a `float` colour image through a handle
+    /// (`StageInterface::handle_float_images`); `false` is proven of every function of the
+    /// pipeline.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub handle_float_images: bool,
 }
 
 /// What one Metal argument slot is and how the shader uses it.
@@ -389,6 +394,13 @@ pub struct StageInterface {
     /// `PrecisionNote::FunctionStorageAssumed`'s announcement names.
     #[cfg_attr(feature = "serde", serde(default))]
     pub private_bytes: u64,
+    /// The function may read, sample or gather a `float` colour image through a handle (an
+    /// argument buffer's texture, a resource ID) without a comparison; `false` only where it
+    /// provably does not. A texture of `GBGR422` or `BGRG422` reached so reads Metal's decoded
+    /// texels only in the function lowered under
+    /// [`LoweringInputs::chroma_handles`](crate::pipeline::LoweringInputs::chroma_handles).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub handle_float_images: bool,
 }
 
 /// What a tessellation evaluation module (a post-tessellation vertex function) needs of the

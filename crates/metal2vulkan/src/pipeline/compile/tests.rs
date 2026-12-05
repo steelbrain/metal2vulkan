@@ -687,7 +687,9 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", push_base: 0", "")
                 .replace(", word_bound_buffers: {}", "")
                 .replace(", arrayed_fetches: {}", "")
-                .replace(", extended_unorm_colors: {}", ""),
+                .replace(", extended_unorm_colors: {}", "")
+                .replace(", chroma_pairs: {}", "")
+                .replace(", chroma_handles: false", ""),
             "{derived}"
         );
     }

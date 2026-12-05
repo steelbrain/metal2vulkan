@@ -230,11 +230,12 @@ pub enum FormatEmulation {
     /// A 4:2:2 format (`GBGR422`, `BGRG422`), whose Vulkan formats reconstruct chroma by the
     /// implementation's rules behind a sampler Y′CbCr conversion: its bytes held in `R8G8_UNORM` at
     /// the texture's full width, a texel's two bytes (its luma and one of its pair's chroma) in
-    /// each, which copies move unchanged. A function's read, sample and gather of a `float` 2D
-    /// sampled image decode them as Metal does where the texture's word names such a format and the
-    /// stage's `SpecKey::ChromaPairs` holds (`lower::texture::chroma`), so the device's own reading
-    /// of the view is never a result. Admitted for sampling only: Metal makes no such texture to be
-    /// written or rendered into, and no view of one.
+    /// each, which copies move unchanged. A function lowered for such a texture
+    /// (`LoweringInputs::chroma_pairs` at a slot, `LoweringInputs::chroma_handles` through a
+    /// handle) decodes them in its read, sample and gather of a `float` 2D sampled image as Metal
+    /// does (`lower::texture::chroma`), so the device's own reading of the view is never a result.
+    /// Admitted for sampling only: Metal's render pipelines refuse the format as a colour
+    /// attachment and its textures refuse a view, and a function's write of one is not built.
     ChromaPairs,
     /// A format whose texture Metal makes and whose host copies and blits move its texels' bytes,
     /// but whose reads, writes and renders this crate does not model ([`copies_only`]): each

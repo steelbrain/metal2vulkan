@@ -1,0 +1,101 @@
+//! Functions lowered for a 4:2:2 texture (`lower::texture::chroma`): at a slot
+//! (`LoweringInputs::chroma_pairs`), the owned fixture `fpv_swizzled_reads`'s read, sample through
+//! a runtime sampler and gathers of texture slot 0; through a handle
+//! (`LoweringInputs::chroma_handles`), `a4_heap_sample`'s samples of an argument buffer's texture.
+//! A function lowered without them holds none of the decode.
+//!
+//! `llvm-as` assembles the fixtures; without it the tests skip visibly.
+
+use crate::lower::select::LowerInputs;
+use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
+use crate::pipeline::testing::{compile_with, link_and_validate};
+use crate::pipeline::PrecisionNote;
+use crate::spirv::testing::committed_profiles;
+
+use super::engine_mesh::fixture;
+
+/// `fpv_swizzled_reads`' texture slot.
+const SLOT: SlotRef = SlotRef {
+    stage: Stage::Kernel,
+    class: SlotClass::Texture,
+    index: 0,
+};
+
+/// `fpv_swizzled_reads`' kernels of a read, a sample and a gather of its texture.
+const KERNELS: [&str; 3] = ["fpv_swz_read", "fpv_swz_sample", "fpv_swz_gather_x"];
+
+/// Each kernel lowered with its texture slot named in `LoweringInputs::chroma_pairs` validates
+/// on every committed profile and is not the module lowered without it; the sample through a
+/// runtime sampler, which may magnify linearly, records `PrecisionNote::BicubicFilterArithmetic`,
+/// and neither the read and the gather nor any module lowered without the slot does. A slot the
+/// kernel does not declare leaves its module as it was, word for word.
+#[test]
+fn a_slot_bound_to_a_four_two_two_texture_decodes_its_bytes() {
+    let Some(bc) = fixture("fpv_swizzled_reads") else {
+        return;
+    };
+    let mut chroma = LowerInputs::new();
+    chroma.chroma_pairs.insert(SLOT);
+    let mut elsewhere = LowerInputs::new();
+    elsewhere.chroma_pairs.insert(SlotRef { index: 5, ..SLOT });
+    let note = PrecisionNote::BicubicFilterArithmetic;
+    let mut ran = 0;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for entry in KERNELS {
+            let what = format!("{entry} on {stem}");
+            let compiled = |inputs: &LowerInputs| {
+                compile_with(&bc, entry, &p, inputs).unwrap_or_else(|e| panic!("{what}: {e}"))
+            };
+            let plain = compiled(&LowerInputs::new());
+            let decoded = compiled(&chroma);
+            link_and_validate(&decoded, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_ne!(plain.module.words, decoded.module.words, "{what}");
+            assert!(!plain.precision.contains(&note), "{what}");
+            assert_eq!(
+                decoded.precision.contains(&note),
+                entry == "fpv_swz_sample",
+                "{what}: {:?}",
+                decoded.precision
+            );
+            let unbound = compiled(&elsewhere);
+            assert_eq!(plain.module.words, unbound.module.words, "{what}");
+            ran += 1;
+        }
+    }
+    assert!(ran > 0);
+}
+
+/// `a4_heap_sample`, which samples an argument buffer's `float` texture, states it
+/// (`StageInterface::handle_float_images`), and lowered under `LoweringInputs::chroma_handles`
+/// validates and is not the module lowered without it, on every committed profile that compiles
+/// it; `fpv_swz_read`, which reaches no texture through a handle, states none and lowers under
+/// it to the module it lowers to without it, word for word.
+#[test]
+fn chroma_handles_decode_only_a_function_that_reaches_textures_through_handles() {
+    let (Some(heap), Some(slots)) = (fixture("a4_heap_sample"), fixture("fpv_swizzled_reads"))
+    else {
+        return;
+    };
+    let mut handles = LowerInputs::new();
+    handles.chroma_handles = true;
+    let mut ran = 0;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        let what = format!("a4_heap_sample on {stem}");
+        if let Ok(plain) = compile_with(&heap, "a4_heap_sample", &p, &LowerInputs::new()) {
+            assert!(plain.interface.handle_float_images, "{what}");
+            let decoded = compile_with(&heap, "a4_heap_sample", &p, &handles)
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&decoded, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_ne!(plain.module.words, decoded.module.words, "{what}");
+            ran += 1;
+        }
+        let what = format!("fpv_swz_read on {stem}");
+        let plain = compile_with(&slots, "fpv_swz_read", &p, &LowerInputs::new())
+            .unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert!(!plain.interface.handle_float_images, "{what}");
+        let under = compile_with(&slots, "fpv_swz_read", &p, &handles)
+            .unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert_eq!(plain.module.words, under.module.words, "{what}");
+    }
+    assert!(ran > 0);
+}
