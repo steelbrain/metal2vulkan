@@ -2501,6 +2501,18 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   shaders read or a pass renders is `Gap::TextureView` of `SecondPlane`, as it would take a view
   of the plane of its own; an attachment of the format whose texture holds no plane that renders
   is `Gap::RenderPass` of `SecondPlane`. Trigger: a guest's walk or kept stream that meets one.
+- A dispatch or draw encoded while no texture with a second plane lives on the device
+  (`Gauges::two_plane_textures` 0) runs its functions' content lowered without the planes
+  (`LoweringInputs::two_plane_handles` off), so a texture of a two-plane YCbCr format held as its
+  planes or of `RGB10A8_2P_XR10`, made after that work was encoded and reached by it through a
+  handle (a heap's texture under `useHeap:`, its resource ID written into an argument buffer
+  before the commit), is read through its first plane alone, the image at its element of set 1,
+  as the device reads that image, where Metal reads both planes: an `RGB10A8_2P_XR10` texture's
+  alpha reads 1, its color plane's. Nothing past a set is indexed: that content's layout holds sets 0 and 1,
+  and the handle's element lies in set 1's arrays; the validation layer reports nothing
+  (`every_device_reads_a_two_plane_texture_made_after_its_dispatch_without_its_plane`). A texture
+  bound at a slot is bound when the work is encoded, so a slot meets no such edge. Trigger: a
+  guest's walk or kept stream that makes such a texture after encoding the work that reads it.
 - A texture buffer with a swizzle other than each channel's own is `Gap::TextureBufferSwizzle`:
   Metal applies it to the reads, and neither a buffer view nor a `gpuResourceID` carries one.
 - A view of a texture buffer (`newTextureViewWithPixelFormat:` and its kin) is `Gap::TextureView`

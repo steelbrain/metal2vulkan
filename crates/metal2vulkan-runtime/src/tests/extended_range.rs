@@ -42,10 +42,10 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, finished, Arena};
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
-        HostBytes, IndexClass, Library, PixelFormat, Region, Resource, ResourceUsage,
-        SamplerAddressMode, SamplerBorderColor, SamplerDescriptor, SamplerMinMagFilter,
-        SamplerState, StageSource, StorageMode, Texture, TextureDescriptor, TexturePlace,
-        TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
+        HeapRange, HostBytes, IndexClass, Library, MemoryClass, PixelFormat, Region, Resource,
+        ResourceUsage, SamplerAddressMode, SamplerBorderColor, SamplerDescriptor,
+        SamplerMinMagFilter, SamplerState, StageSource, StorageMode, Texture, TextureDescriptor,
+        TexturePlace, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble, AssembleError};
 
@@ -502,6 +502,100 @@ mod on_device {
             }
             drop((command_buffer, queue, state, nearest, h, f));
             println!("{name}: extended-range textures sampled through an argument buffer");
+        });
+    }
+
+    /// The edge of the handle route (the runtime's README, known gaps): a dispatch encoded while no
+    /// texture with a second plane lives on the device runs its kernel's content lowered without
+    /// the planes (`LoweringInputs::two_plane_handles` off), and an `RGB10A8_2P_XR10` texture made
+    /// in the heap the encoder uses after that dispatch, whose resource ID the argument buffer then
+    /// holds, is read there without its plane: `hs_sample`'s samples of it answer alpha 1, the
+    /// color plane's, at both members. Nothing past a set is indexed: the base content's layout
+    /// holds sets 0 and 1, and the handle's element lies in set 1's arrays; the validation layer
+    /// reports nothing (`each_device`'s watch), and no two-plane content is made or launched.
+    #[test]
+    fn every_device_reads_a_two_plane_texture_made_after_its_dispatch_without_its_plane() {
+        let Some(library) = library_at(&fixtures_dir().join("examples/heap_samples.ll")) else {
+            return;
+        };
+        each_device("two-plane handle edge", |name, _, device| {
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let function = library.function("hs_sample").expect("the kernel");
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            let state = (device
+                .new_compute_pipeline_state(&descriptor, |samplers| Ok(vec![2; samplers.len()])))
+            .unwrap_or_else(|error| panic!("{name}: hs_sample: {error}"));
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGB10A82PXR10, 2, 2);
+            d.usage = TextureUsage::SHADER_READ;
+            d.storage_mode = StorageMode::Private;
+            let fit = (device.heap_texture_size_and_align(&d))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let block = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len: fit.size,
+            };
+            let mut arena = Arena::new(&device);
+            let held = arena.buffer();
+            let out = arena.buffer();
+            let counters = device.counters();
+            let before = counters.metrics();
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            let step = |r: Result<(), crate::Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
+            step(encoder.set_compute_pipeline_state(&state));
+            step(encoder.set_buffer(Some(&held), 0, 0));
+            step(encoder.set_buffer(Some(&out), 0, 1));
+            step(encoder.set_sampler_state(Some(&nearest), 0));
+            step(encoder.use_heap(block.id));
+            step(encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]));
+            // The texture lives only now, after the dispatch chose its content.
+            let texture = (device.new_heap_texture(&d, Some(1), heap, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let id = texture.gpu_resource_id().to_bits().to_le_bytes();
+            let ids: Vec<u8> = id.iter().chain(&id).copied().collect();
+            let contents = held.contents().expect("a Shared buffer");
+            // SAFETY: the buffer holds 256 bytes, at least the 16 written, and its command buffer is
+            // not committed.
+            unsafe { (ids.as_ptr()).copy_to_nonoverlapping(contents.as_ptr(), ids.len()) };
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            let contents = out.contents().expect("a Shared buffer");
+            // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host;
+            // the buffer holds 256 bytes, the 16 float4s written.
+            let floats = unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 64) };
+            // Each texel's four samples: the `half` member's and the `float` member's, through the
+            // constexpr sampler and the slot's. The texels' colour is the heap's, unwritten.
+            for (i, sample) in floats.as_chunks::<4>().0.iter().enumerate() {
+                assert_eq!(
+                    sample[3], 1.0,
+                    "{name}: sample {i}'s alpha, the color plane's"
+                );
+            }
+            let after = counters.metrics();
+            assert_eq!(
+                (after.two_plane_contents, after.two_plane_launches),
+                (before.two_plane_contents, before.two_plane_launches),
+                "{name}: the base content ran"
+            );
+            drop((command_buffer, queue, state, nearest, texture));
+            println!(
+                "{name}: a two-plane texture made after its dispatch is read without its plane"
+            );
         });
     }
 
