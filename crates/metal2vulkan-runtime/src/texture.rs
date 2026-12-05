@@ -1666,8 +1666,10 @@ impl Device {
     /// the GPU; where it lies in the block, the block's mapping over the image holds the device's
     /// own layout, which Metal's texture states nothing of. A descriptor of `Memoryless`
     /// storage, which Metal's heap takes whatever the heap's own mode, is an image of its own in
-    /// a heap of either class, as that Shared heap's texture is: a memoryless texture has no
-    /// bytes in Metal's heap, so it aliases nothing there.
+    /// a heap of either class, as that Shared heap's texture is, at any `offset`, past the heap's
+    /// end too: plain Metal's takes none of its heap and is made at any offset of a placement
+    /// heap (the consumer's answers for it, its `heapOffset`, `isAliasable` and the heap's used
+    /// size, are the crate's README's).
     ///
     /// A texture buffer ([`TextureType::TextureBuffer`]) is made in place in the heap's bytes, as
     /// Metal's is: a buffer of its texels' bytes is placed at `offset` as
@@ -1687,11 +1689,12 @@ impl Device {
     /// `Device::import_dma_buf` and `Device::import_dma_bufs`; on a device without it, a texture in
     /// an imported block, a Shared one, is an image of its own as in any Shared heap), or an image
     /// the device requires an allocation of its own for or that does not take the memory type of
-    /// the block's class (the Private or the Shared type; for an image of its own, a Shared
-    /// heap's or a `Memoryless` descriptor's, which no block refuses, as
-    /// [`Device::heap_texture_size_and_align`]); [`Refusal::HeapTexturePlace`] for a heap range
+    /// the block's class (the Private or the Shared type; for a Shared heap's image of its own,
+    /// as [`Device::heap_texture_size_and_align`]); [`Refusal::HeapTexturePlace`] for a heap range
     /// that leaves its block, or a texture that does not fit in the heap at `offset` or is not
-    /// aligned there as the device requires ([`Device::heap_texture_size_and_align`]).
+    /// aligned there as the device requires ([`Device::heap_texture_size_and_align`]). A
+    /// `Memoryless` descriptor's texture, an image of its own whose place is not checked, takes
+    /// none of these but [`Error::NoSuchBlock`].
     pub fn new_heap_texture(
         &self,
         descriptor: &TextureDescriptor,
@@ -1736,10 +1739,10 @@ impl Device {
     /// The source of a texture placed at `offset` in `heap`: the heap's block, which the consumer
     /// holds and which is a Private or Shared block of the pool's memory. On a device without
     /// unified memory (rule 2's unified-memory query, [`Device::has_unified_memory`]), a Shared
-    /// heap's texture is an image of its own, and so is a `Memoryless` descriptor's in any heap,
-    /// its place in the heap checked against the size query's answers
-    /// ([`Device::heap_texture_size_and_align`]) as an image in the heap's memory is against its
-    /// own.
+    /// heap's texture is an image of its own, its place in the heap checked against the size
+    /// query's answers ([`Device::heap_texture_size_and_align`]) as an image in the heap's memory
+    /// is against its own. A `Memoryless` descriptor's is an image of its own in any heap, at any
+    /// offset, its place unchecked, as plain Metal's takes none of its heap.
     ///
     /// Err: [`Error::NoSuchBlock`]; for an image of its own, [`Device::heap_texture_size_and_align`]'s
     /// errors and [`Refusal::HeapTexturePlace`]; else [`Gap::HeapTexture`] for an exported block,
@@ -1753,8 +1756,12 @@ impl Device {
         offset: u64,
     ) -> Result<Source<'static>, Error> {
         let block = self.block(heap.block)?;
-        let apart = block.memory.class == MemoryClass::Shared && !self.core().unified_memory();
-        if apart || descriptor.storage_mode == StorageMode::Memoryless {
+        // A memoryless texture takes none of its heap: plain Metal makes one at any offset of a
+        // placement heap, past its end too (probe `memoryless_load_heap.m`).
+        if descriptor.storage_mode == StorageMode::Memoryless {
+            return Ok(Source::HeapOwn(block, heap));
+        }
+        if block.memory.class == MemoryClass::Shared && !self.core().unified_memory() {
             let fit = self.heap_texture_size_and_align(descriptor)?;
             let (base, block_len) = (block.memory.base(), block.memory.len);
             heap_place(heap, offset, fit, base, block_len)?;

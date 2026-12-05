@@ -50,7 +50,11 @@ them over this crate's items:
   the consumer's own objects, the device it made the resource on and the heap it placed it in;
   `heapOffset` is where the consumer's own placement put the resource, and `isAliasable` is what
   the consumer's own record of `makeAliasable` holds. A resource's `storageMode` is this crate's:
-  a texture's descriptor states it, and a buffer's is its block's class.
+  a texture's descriptor states it, and a buffer's is its block's class. A memoryless texture
+  takes none of its heap: plain Metal answers its `heapOffset` 0, wherever a placement heap was
+  asked to put it, past the heap's end too, its `isAliasable` NO in an automatic heap and YES in
+  a placement one, its `allocatedSize` 0, and leaves the heap's `usedSize` as it was (an Apple
+  M3 Max, macOS 27.0.1, probe `memoryless_load_heap.m` in the conformance crate).
 
 ## Instance and device
 
@@ -1953,9 +1957,10 @@ once, as it is made, with no lock, and never rewritten for layouts.
   `TextureExtentForType`, `TextureCubeNotSquare`, `TextureArrayLength`, `TextureLevelCount`,
   `TextureSampleCount`, `TextureSwizzleWithWrites`). A texture of `Memoryless` storage is made
   as a Private one is, an image in device memory of its own (Known gaps of textures), and in a
-  heap of either class it is such an image too, its place in the heap checked as any heap
-  texture's, in the heap's use and aliasing nothing there (`MTLHeap.h` lets a heap of any mode
-  make one). Metal disallows its blits (`Refusal::MemorylessBlit`: a copy into or out of it, of
+  heap of either class it is such an image too, at any offset, past the heap's end included, in
+  the heap's use and aliasing nothing there, as plain Metal makes one taking none of its heap
+  (`MTLHeap.h` lets a heap of any mode make one; probe `memoryless_load_heap.m` in the
+  conformance crate). Metal disallows its blits (`Refusal::MemorylessBlit`: a copy into or out of it, of
   any size, and mipmaps of more than one level) and makes no view of it
   (`Refusal::MemorylessView`). A texture buffer's descriptor is
   `Refusal::TextureBufferNotOverBuffer` at every make but `Buffer::new_texture` and the heap's
@@ -2399,7 +2404,8 @@ once, as it is made, with no lock, and never rewritten for layouts.
   10.7 MiB (the RX 550) to 16.9 MiB (the RTX 3090); at 3840 x 2160 about four times as much
   (test `memoryless`, `every_device_holds_a_memoryless_texture_in_a_private_texture_s_bytes`).
   A `Load` of one reads what it last held, where Metal's contents are undefined
-  (`MTLResource.h`: they do not persist). Plain Metal fails a command buffer whose draw or
+  (`MTLResource.h`: they do not persist) and an Apple M3 Max reads zeros, in a later render
+  encoder and in its first (probe `memoryless_load_heap.m`). Plain Metal fails a command buffer whose draw or
   dispatch reads one through a texture slot its function uses, or that uses one as a resource,
   with `InvalidResource` (probe `memoryless_bind.m` in the conformance crate, an Apple M3 Max,
   macOS 27.0.1); here that work runs and reads the image. It fails a command buffer that holds a
