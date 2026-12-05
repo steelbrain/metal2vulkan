@@ -831,8 +831,9 @@ mod on_device {
     /// holds beside a linear sampler state, while an `RGB8_420_2P` texture held as its planes
     /// lives, so the state runs the content lowered for textures reached through handles
     /// (`LoweringInputs::two_plane_handles`, counted in `Metrics::two_plane_launches`): the content
-    /// is made, and each gather at a texel corner answers the four texels' red around it, exactly,
-    /// in Metal's order (`(i, j + 1)`, `(i + 1, j + 1)`, `(i + 1, j)`, `(i, j)`).
+    /// is made, and each gather at a texel corner answers the four texels' red codes around it in
+    /// Metal's order (`(i, j + 1)`, `(i + 1, j + 1)`, `(i + 1, j)`, `(i, j)`), each the device's
+    /// value of its code (llvmpipe's is a bit from `k / 255` for some codes).
     #[test]
     fn every_device_gathers_an_ordinary_texture_through_a_handle_while_a_plane_texture_lives() {
         use crate::tests::chroma_pairs::on_device::{bits, buffer_of, point};
@@ -945,24 +946,24 @@ mod on_device {
             // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host;
             // the buffer holds `16 n` bytes.
             let got = unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 4 * n) };
-            let value = |i: u32, j: u32| (f64::from(red(i, j)) / 255.0) as f32;
+            // Each lane's code, its value within a hundredth of a step of `k / 255`.
+            let code = |v: f32| {
+                let k = (f64::from(v) * 255.0).round();
+                assert!((f64::from(v) * 255.0 - k).abs() < 0.01, "{name}: {v}");
+                k as u8
+            };
             for (k, &(i, j)) in corners.iter().enumerate() {
-                let want = [
-                    value(i, j + 1),
-                    value(i + 1, j + 1),
-                    value(i + 1, j),
-                    value(i, j),
-                ];
+                let want = [red(i, j + 1), red(i + 1, j + 1), red(i + 1, j), red(i, j)];
                 let lanes = [got[4 * k], got[4 * k + 1], got[4 * k + 2], got[4 * k + 3]];
                 assert_eq!(
-                    bits(lanes),
-                    bits(want),
+                    lanes.map(code),
+                    want,
                     "{name}: the gather at corner ({i}, {j})"
                 );
             }
             println!(
-                "PROBE plane-handle-gather {name}: {n} gathers through a handle exact, the \
-                 content lowered for two-plane handles"
+                "PROBE plane-handle-gather {name}: {n} gathers through a handle of the right \
+                 texels, the content lowered for two-plane handles"
             );
         });
     }
