@@ -39,7 +39,7 @@ Its limits, measured rather than asserted:
 | share of the reachable exercised | 87% |
 | of those exercised, no case reaching it loosens anything | 345 |
 | of those exercised, a case reaching it loosens some site | 221 |
-| case modules | 200 |
+| case modules | 201 |
 | committed recordings | 1378 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
@@ -507,7 +507,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 200 |
+| case modules | 201 |
 | committed recordings | 1378 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
@@ -518,7 +518,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 20 |
 | tolerances in all | 24 |
-| modules declaring a notice (loosening no value) | 50 |
+| modules declaring a notice (loosening no value) | 51 |
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute` |
 | justifications named | `Degradation`, `AcceptedDifference`, `WithoutCompression` |
 | modules forbidding a re-record | 9 |
@@ -589,6 +589,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `extended_range_blends` | 18 | 18 | every field | 128 |
 | `extended_range_gamut` | 39 | 39 | every field | 119 |
 | `extended_range_gradients` | 8 | 8 | every field | 120 |
+| `extended_range_plane_pair` | 0 | 0 | every field | 0 |
 | `extended_range_planes` | 4 | 4 | every field | 28 |
 | `extended_range_targets` | 22 | 22 | every field | 125 |
 | `extended_range_two_planes` | 2 | 2 | every field | 32 |

@@ -87,6 +87,7 @@ pub mod event_orders;
 pub mod extended_range_blends;
 pub mod extended_range_gamut;
 pub mod extended_range_gradients;
+pub mod extended_range_plane_pair;
 pub mod extended_range_planes;
 pub mod extended_range_targets;
 pub mod extended_range_two_planes;
@@ -435,6 +436,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
     }
     cases.extend(extended_range_targets::all());
     for case in extended_range_blends::all() {
+        cases.push(Box::new(case));
+    }
+    for case in extended_range_plane_pair::all() {
         cases.push(Box::new(case));
     }
     for case in extended_range_gamut::draws() {

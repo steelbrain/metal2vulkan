@@ -270,7 +270,7 @@ pub(super) fn half_bytes() -> Vec<u8> {
 }
 
 /// The notices a pipeline announces that blends `blend` into an attachment of `format`, where the
-/// attachment is `BGR10_XR` or `BGRA10_XR`, whose images blend their codes: `extended-range-blend`
+/// attachment is `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10`, whose images blend their codes: `extended-range-blend`
 /// where the blend stores more than its source as it is, and `extended-range-blend-window` beside
 /// it where its corrected source term can leave the code range. This restates the translator's
 /// classification from the blend's factors (`PrecisionNote::ExtendedRangeBlendWindow`) for the
@@ -280,7 +280,10 @@ pub(super) fn half_bytes() -> Vec<u8> {
 /// compares exactly: a difference is the gap the notes describe.
 pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<Allowance> {
     use metal2vulkan::metal::BlendFactor as F;
-    let codes = matches!(format, PixelFormat::BGR10XR | PixelFormat::BGRA10XR);
+    let codes = matches!(
+        format,
+        PixelFormat::BGR10XR | PixelFormat::BGRA10XR | PixelFormat::RGB10A82PXR10
+    );
     let Some(blend) = blend.filter(|_| codes) else {
         return Vec::new();
     };
