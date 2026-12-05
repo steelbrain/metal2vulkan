@@ -12,10 +12,11 @@ use super::ModuleTables;
 use crate::bitstream::writer::Writer;
 use crate::error::BitcodeError;
 use crate::error::{Error, Feature};
+use crate::intrinsics::LlvmIntrinsic;
 use crate::ir::print::print;
 use crate::ir::{
-    BlockId, Callee, Const, FuncId, InstId, InstKind, IntFlags, IntPredicate, Md, MdId, Type,
-    Unroll, Value,
+    Align, BlockId, Callee, Const, FuncId, InstId, InstKind, IntFlags, IntPredicate, Md, MdId,
+    Type, Unroll, Value,
 };
 
 const STRTAB: &[u8] = b"kair.x";
@@ -1304,4 +1305,207 @@ fn legacy_metadata_records_read_as_their_modern_twins() {
     refused(decode_err(legacy_module(&[(6, vec![2, 120])], 5)), 6);
     refused(decode_err(legacy_module(&[(8, vec![6, 0])], 5)), 8);
     refused(decode_err(module_with(&[(9, vec![0, 2])], &[])), 9);
+}
+
+/// How a legacy memory intrinsic's alignment operand is written in [`legacy_copy_module`].
+#[derive(Clone, Copy)]
+enum LegacyAlign {
+    /// An `i32` constant.
+    Constant(u64),
+    /// The kernel's second parameter.
+    Parameter,
+}
+
+/// `@k(ptr addrspace(1) %p [, i32 %a])` calling `llvm.memcpy.p1i8.p1i8.i64` as an LLVM before the
+/// alignment moved to the pointers' attributes declared it, `void (ptr, ptr, i64, i32, i1)`:
+/// `memcpy(%p, %p, 400, <align>, false)`. Types: 0 `i64`, 1 `i32`, 2 `i1`, 3 `void`, 4 `ptr
+/// addrspace(1)`, 5 the declaration's, 6 the kernel's. Values: `@k` 0, the declaration 1, `%p`
+/// 2, `%a` 3 where there is one, then the local constants.
+fn legacy_copy_module(align: LegacyAlign) -> Vec<u8> {
+    const NAMES: &[u8] = b"kllvm.memcpy.p1i8.p1i8.i64";
+    let parameter = matches!(align, LegacyAlign::Parameter);
+    let first_const = if parameter { 4 } else { 3 };
+    stream(2, 0, NAMES, |w| {
+        block(
+            w,
+            codes::TYPE_BLOCK,
+            &[
+                (1, vec![7]),
+                (7, vec![64]),
+                (7, vec![32]),
+                (7, vec![1]),
+                (2, vec![]),
+                (25, vec![1]),
+                (21, vec![0, 3, 4, 4, 0, 1, 2]),
+                (
+                    21,
+                    vec![0, 3, 4, 1][..if parameter { 4 } else { 3 }].to_vec(),
+                ),
+            ],
+        );
+        w.unabbrev(8, &[0, 1, 6, 0, 0, 0, 0, 0, 0]);
+        w.unabbrev(8, &[1, 25, 5, 0, 1, 0, 0, 0, 0]);
+        // Local constants: `i64 400`, then the alignment where it is one, then `i1 false`.
+        let mut consts = vec![(1, vec![0]), (4, vec![800])];
+        let mut at = first_const;
+        let align_at = match align {
+            LegacyAlign::Constant(bytes) => {
+                consts.extend([(1, vec![1]), (4, vec![bytes * 2])]);
+                at += 1;
+                at
+            }
+            LegacyAlign::Parameter => 3,
+        };
+        consts.extend([(1, vec![2]), (4, vec![0])]);
+        let (len, no) = (first_const, at + 1);
+        let next = no + 1;
+        w.enter(u64::from(codes::FUNCTION_BLOCK), 4);
+        w.unabbrev(1, &[1]);
+        block(w, codes::CONSTANTS_BLOCK, &consts);
+        w.unabbrev(
+            34,
+            &[
+                0,
+                1 << 15,
+                5,
+                rel(next, 1),
+                rel(next, 2),
+                rel(next, 2),
+                rel(next, len),
+                rel(next, align_at),
+                rel(next, no),
+            ],
+        );
+        w.unabbrev(10, &[]);
+        w.end();
+    })
+}
+
+/// A memory intrinsic declared with an alignment operand decodes to the current form: the
+/// operand is gone, and its value is the `align` of the destination and the source, as LLVM's
+/// reader upgrades it. Metal's compilers before the move wrote this form, and lowering reads
+/// the alignment from the attribute only.
+#[test]
+fn a_legacy_memory_intrinsic_states_its_alignment_on_its_pointers() {
+    let t = decode(&legacy_copy_module(LegacyAlign::Constant(16))).unwrap();
+    // The upgraded call verifies against the legacy declaration.
+    verify_module_level(&t).unwrap();
+    let body = body_of_named(&t, b"k");
+    let call = body
+        .insts
+        .values()
+        .find_map(|i| match &i.kind {
+            InstKind::Call(c) => Some(c),
+            _ => None,
+        })
+        .unwrap();
+    assert!(matches!(
+        call.callee,
+        Callee::Llvm {
+            op: LlvmIntrinsic::Memcpy {
+                volatile: false,
+                ..
+            },
+            ..
+        }
+    ));
+    assert_eq!(call.args.len(), 4);
+    let sixteen = Align::from_bytes(16);
+    let params = &call.attrs.as_ref().unwrap().params;
+    assert_eq!(
+        params.iter().map(|p| p.align).collect::<Vec<_>>(),
+        [sixteen, sixteen]
+    );
+    // An alignment of 0 states none.
+    let none = decode(&legacy_copy_module(LegacyAlign::Constant(0))).unwrap();
+    verify_module_level(&none).unwrap();
+    let call = body_of_named(&none, b"k")
+        .insts
+        .values()
+        .find_map(|i| match &i.kind {
+            InstKind::Call(c) => Some(c.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(call.args.len(), 4);
+    assert!(call.attrs.is_none());
+}
+
+/// An alignment that is not a constant power of two is refused, not dropped.
+#[test]
+fn a_legacy_memory_intrinsic_s_alignment_must_be_a_constant_power_of_two() {
+    for bad in [LegacyAlign::Parameter, LegacyAlign::Constant(24)] {
+        let e = decode(&legacy_copy_module(bad)).map(|_| ()).unwrap_err();
+        assert!(format!("{e:?}").contains("ImmediateNotConstant"), "{e:?}");
+    }
+}
+
+/// An upgraded call's attributes move as LLVM's reader moves them: the removed alignment
+/// operand's (position 3) go with it, the volatile flag's (position 4) become position 3's, and
+/// the pointers' `align` is the operand's, replacing their own; an alignment of 0 removes it.
+#[test]
+fn a_legacy_memory_intrinsic_s_attributes_move_with_its_operands() {
+    use super::enum_attrs::{EnumAttrs, SiteEnums};
+    use super::function::upgrade_legacy_attrs;
+    use crate::intrinsics::LegacyAlignment;
+    use crate::ir::{CallAttrs, ParamAttrs};
+    let param = |align: Option<u64>, deref: Option<u64>| ParamAttrs {
+        align: align.and_then(Align::from_bytes),
+        dereferenceable: deref,
+        ..ParamAttrs::default()
+    };
+    let kinds = |kind: u32| {
+        let mut e = EnumAttrs::default();
+        e.insert(kind);
+        e
+    };
+    let attrs = || {
+        Some(Box::new(CallAttrs {
+            params: vec![
+                param(Some(4), Some(400)),
+                param(Some(4), None),
+                param(None, None),
+                param(None, Some(3)),
+                param(None, Some(4)),
+            ]
+            .into_boxed_slice(),
+            ..CallAttrs::default()
+        }))
+    };
+    let enums = || SiteEnums {
+        params: vec![kinds(1), kinds(2), kinds(3), kinds(4), kinds(5)],
+        ..SiteEnums::default()
+    };
+    let mut m = super::tests::meter();
+    let legacy = |bytes: u64| LegacyAlignment {
+        align: Align::from_bytes(bytes),
+        removed: 3,
+        pointers: 2,
+    };
+    let mut e = enums();
+    let got = upgrade_legacy_attrs(attrs(), &mut e, legacy(16), &mut m)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        got.params.to_vec(),
+        [
+            param(Some(16), Some(400)),
+            param(Some(16), None),
+            param(None, None),
+            param(None, Some(4)),
+        ]
+    );
+    assert_eq!(e.params, [kinds(1), kinds(2), kinds(3), kinds(5)]);
+    // An alignment of 0 removes the pointers' own.
+    let mut e = enums();
+    let got = upgrade_legacy_attrs(attrs(), &mut e, legacy(0), &mut m)
+        .unwrap()
+        .unwrap();
+    assert_eq!(got.params[0], param(None, Some(400)));
+    assert_eq!(got.params[1], param(None, None));
+    // No attributes and no alignment: none.
+    let mut e = SiteEnums::default();
+    assert!(upgrade_legacy_attrs(None, &mut e, legacy(0), &mut m)
+        .unwrap()
+        .is_none());
 }

@@ -683,6 +683,25 @@ impl LlvmIntrinsic {
         })
     }
 
+    /// The signature of the declaration an older LLVM wrote for a memory intrinsic, which has an
+    /// `i32` alignment before the volatile flag; `None` for any other operation.
+    pub(super) fn legacy_signature(&self) -> Option<Signature> {
+        let sig = self.signature()?;
+        let (ret, params) = (sig.ret, sig.params());
+        match self {
+            LlvmIntrinsic::Memset { .. }
+            | LlvmIntrinsic::Memcpy { .. }
+            | LlvmIntrinsic::Memmove { .. } => {
+                let (head, flag) = params.split_at(params.len().checked_sub(1)?);
+                let mut legacy = head.to_vec();
+                legacy.push(Operand::Imm(ImmKind::I32));
+                legacy.extend_from_slice(flag);
+                Some(Signature::new(ret, &legacy))
+            }
+            _ => None,
+        }
+    }
+
     /// Read the call's immediates into the variant.
     pub(super) fn bind(self, imm: &Immediates<'_>) -> Result<LlvmIntrinsic, IntrinsicError> {
         Ok(match self {

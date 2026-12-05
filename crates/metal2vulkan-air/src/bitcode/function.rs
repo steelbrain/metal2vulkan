@@ -81,8 +81,8 @@ use crate::intrinsics::{self, Bound, DeclClass};
 use crate::ir::{
     AddrSpace, Align, Arena, Atomic, AtomicRmwOp, Block, BlockId, Body, Call, CallAttrs, Callee,
     CastOp, Const, ConstId, ConstTable, FastMath, FloatPredicate, FuncId, Function, Inst, InstId,
-    InstKind, IntFlags, IntPredicate, LoopHints, Md, MdId, Ordering, RangeMd, Sym, Symbols,
-    SyncScope, TailKind, Type, TypeId, TypeTable, Unroll, Value,
+    InstKind, IntFlags, IntPredicate, LoopHints, Md, MdId, Ordering, ParamAttrs, RangeMd, Sym,
+    Symbols, SyncScope, TailKind, Type, TypeId, TypeTable, Unroll, Value,
 };
 
 const B: u32 = FUNCTION_BLOCK;
@@ -1536,7 +1536,7 @@ impl FnDecoder {
             return self.drop_call(s, cx, m);
         }
         let mut enums = SiteEnums::default();
-        let attrs = match list {
+        let mut attrs = match list {
             None => None,
             Some(list) => {
                 let bc_params = cx.bc_types.params(fn_bc).unwrap_or(&[]);
@@ -1559,6 +1559,15 @@ impl FnDecoder {
                 }))
             }
         };
+        if let Target::Intrinsic(_, class) = &target {
+            // An older LLVM's memory intrinsic takes its alignment as an operand; the current
+            // form states it as the pointers' `align` attribute, which lowering reads.
+            let upgraded = intrinsics::upgrade_legacy_memory(*class, &mut args, cx.consts)
+                .map_err(|e| InputError::new(InputErrorKind::Intrinsic(e), s.location()))?;
+            if let Some(legacy) = upgraded {
+                attrs = upgrade_legacy_attrs(attrs, &mut enums, legacy, m)?;
+            }
+        }
         let callee = match target {
             Target::Callee(c) => c,
             Target::Intrinsic(f, class) => match intrinsics::bind(class, &args, cx.consts) {
@@ -1738,6 +1747,46 @@ impl FnDecoder {
             marker_consts: self.marker_consts,
         })
     }
+}
+
+/// `attrs` and `enums` of a legacy memory intrinsic's call, upgraded as LLVM's reader does: the
+/// removed alignment operand's attributes go with it, the later positions move down, and the
+/// leading pointer operands' `align` is the alignment the operand stated (replacing their own,
+/// none for an alignment of 0).
+pub(super) fn upgrade_legacy_attrs(
+    attrs: Option<Box<CallAttrs>>,
+    enums: &mut SiteEnums,
+    legacy: intrinsics::LegacyAlignment,
+    m: &mut Meter,
+) -> Result<Option<Box<CallAttrs>>, Error> {
+    if enums.params.len() > legacy.removed {
+        enums.params.remove(legacy.removed);
+    }
+    let CallAttrs { func, ret, params } = match attrs {
+        Some(a) => *a,
+        None if legacy.align.is_none() => return Ok(None),
+        None => {
+            m.charge(std::mem::size_of::<CallAttrs>())?;
+            CallAttrs::default()
+        }
+    };
+    let mut params = params.into_vec();
+    if params.len() > legacy.removed {
+        params.remove(legacy.removed);
+    }
+    if legacy.align.is_some() {
+        let missing = legacy.pointers.saturating_sub(params.len());
+        m.reserve(&mut params, missing)?;
+        params.resize(params.len().max(legacy.pointers), ParamAttrs::default());
+    }
+    for p in params.iter_mut().take(legacy.pointers) {
+        p.align = legacy.align;
+    }
+    Ok(Some(Box::new(CallAttrs {
+        func,
+        ret,
+        params: params.into_boxed_slice(),
+    })))
 }
 
 /// What a call's callee operand names, before its arguments are read.

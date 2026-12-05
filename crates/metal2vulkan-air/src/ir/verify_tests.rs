@@ -1052,3 +1052,60 @@ fn dominance_is_charged_to_the_ledger_and_returned() {
         Err(Error::LimitExceeded(crate::error::Limit::LedgerBytes))
     );
 }
+
+/// A memory intrinsic's call is one operand short of its declaration only where the declaration is
+/// the older LLVM's form, an `i32` alignment before the `i1` volatile flag (decode removed the
+/// call's alignment operand): a call one short of the current four-parameter form, or of a
+/// five-parameter declaration whose fourth parameter is not `i32`, is refused.
+#[test]
+fn a_memory_intrinsic_call_one_short_only_of_the_legacy_declaration() {
+    let call = |legacy: bool, align_ty_i32: bool, args: usize| {
+        let mut m = ModuleBuilder::new();
+        let t = tys(&mut m);
+        let i64t = m.int(64);
+        let mut params = vec![t.dev, t.dev, i64t];
+        if legacy {
+            params.push(if align_ty_i32 { t.i32 } else { i64t });
+        }
+        params.push(t.i1);
+        let decl_ty = m.fn_ty(t.void, &params);
+        let decl = m.declare("llvm.memcpy.p1i8.p1i8.i64", decl_ty);
+        let len = m.const_int(i64t, 16);
+        let no = m.const_int(t.i1, 0);
+        let fty = m.fn_ty(t.void, &[t.dev, t.i32]);
+        let mut f = m.define("k", fty);
+        let all = [f.arg(0), f.arg(0), len, no];
+        let args: Box<[Value]> = match args {
+            4 => all.into(),
+            _ => [all[0], all[1], all[3]].into(),
+        };
+        f.push(
+            t.void,
+            InstKind::Call(Box::new(Call {
+                callee: Callee::Llvm {
+                    decl,
+                    op: crate::intrinsics::LlvmIntrinsic::Memcpy {
+                        dst: AddrSpace::Device,
+                        src: AddrSpace::Device,
+                        len: crate::intrinsics::Elem::I64,
+                        volatile: false,
+                    },
+                },
+                args,
+                fmf: FastMath::NONE,
+                tail: TailKind::None,
+                attrs: None,
+                range: None,
+            })),
+        );
+        f.ret(None);
+        f.finish();
+        m.finish()
+    };
+    // Four operands of the current declaration, and of the legacy one.
+    assert!(call(false, true, 4).is_ok());
+    assert!(call(true, true, 4).is_ok());
+    // One short of the current declaration, and of a five-parameter one without the `i32`.
+    assert_eq!(verify_kind(call(false, true, 3)), VerifyError::OperandType);
+    assert_eq!(verify_kind(call(true, false, 4)), VerifyError::OperandType);
+}
