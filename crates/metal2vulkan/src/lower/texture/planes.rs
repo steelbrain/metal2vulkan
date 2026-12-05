@@ -25,12 +25,13 @@
 //! four).
 //!
 //! **Where a function converts.** The function is lowered for its bindings
-//! (`LoweringInputs::ycbcr_planes` at a slot, `LoweringInputs::ycbcr_handles` through a handle);
-//! a function lowered without them holds none of this. Under `ycbcr_handles` each heap handle the
-//! function loads carries whether its texture is held as planes and the surface's range and matrix
-//! ([`marked`]), and each float 2D read or sample through a handle selects between the converted
-//! texel and the device's own, both computed, so a sample from the fragment's derivatives stays in
-//! uniform control flow.
+//! (`LoweringInputs::two_plane_slots` at a slot, `LoweringInputs::two_plane_handles` through a
+//! handle), which name the textures of both two-plane formats; a function lowered without them
+//! holds none of this. At such a slot the slot's word's format decides, uniform over the call.
+//! Under `two_plane_handles` each heap handle the function loads carries whether its texture is
+//! `YCBCR10_420_2P` and the surface's range and matrix ([`marked`]). Each `float` 2D read, sample
+//! and pixel fetch there selects between the converted texel and the device's own, both computed,
+//! so a sample from the fragment's derivatives stays in uniform control flow.
 
 use crate::bind::ycbcr_convert::coefficients;
 use crate::lower::emit::EmitCx;
@@ -53,37 +54,38 @@ use super::chroma::{Bound, HANDLE_CHROMA};
 use super::{HANDLE_WORD, HANDLE_WORD_SHIFT};
 
 /// The mark of an identity heap handle whose texture is held as its planes, set at the handle's
-/// load under `LoweringInputs::ycbcr_handles`: [`HANDLE_CHROMA`], the second-plane marker a 4:2:2
-/// texture's handle shares, with [`HANDLE_YCBCR`].
+/// load under `LoweringInputs::two_plane_handles`: [`HANDLE_CHROMA`], the second-plane marker a 4:2:2
+/// texture's handle shares, with [`HANDLE_PLANES_YCBCR`].
 pub(crate) const HANDLE_PLANES: u32 = HANDLE_CHROMA;
 
 /// With [`HANDLE_PLANES`]: the texture is `YCBCR10_420_2P`. The place of the word's
 /// `TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`, which such a texture's word sets, and which a 4:2:2
 /// texture's marks clear.
-pub(crate) const HANDLE_YCBCR: u32 = TextureWord::OUT_OF_BOUNDS_ALPHA_ONE << HANDLE_WORD_SHIFT;
+pub(crate) const HANDLE_PLANES_YCBCR: u32 =
+    TextureWord::OUT_OF_BOUNDS_ALPHA_ONE << HANDLE_WORD_SHIFT;
 
-/// With [`HANDLE_PLANES`] and [`HANDLE_YCBCR`]: the surface's range is full. The place of the
+/// With [`HANDLE_PLANES`] and [`HANDLE_PLANES_YCBCR`]: the surface's range is full. The place of the
 /// word's lowest bit; the handle's border texels are not carried.
 pub(crate) const HANDLE_FULL_RANGE: u32 = 1 << HANDLE_WORD_SHIFT;
 
-/// With [`HANDLE_PLANES`] and [`HANDLE_YCBCR`]: the lowest of the two bits of the surface's matrix
+/// With [`HANDLE_PLANES`] and [`HANDLE_PLANES_YCBCR`]: the lowest of the two bits of the surface's matrix
 /// (`TextureWord::YCBCR_MATRIX`'s value), the places of the word's bits 1 and 2.
 pub(crate) const HANDLE_MATRIX_SHIFT: u32 = HANDLE_WORD_SHIFT + 1;
 
-/// The bits that tell a handle's texture's kind apart: [`HANDLE_PLANES`], [`HANDLE_YCBCR`] and
+/// The bits that tell a handle's texture's kind apart: [`HANDLE_PLANES`], [`HANDLE_PLANES_YCBCR`] and
 /// the extended-range mark (`extended_unorm::HANDLE_EXTENDED`), which a texture held as its planes
 /// clears.
 pub(crate) const HANDLE_KIND: u32 =
-    HANDLE_PLANES | HANDLE_YCBCR | super::extended_unorm::HANDLE_EXTENDED;
+    HANDLE_PLANES | HANDLE_PLANES_YCBCR | super::extended_unorm::HANDLE_EXTENDED;
 
 const _: () = assert!(
     HANDLE_PLANES & (HANDLE_WORD << HANDLE_WORD_SHIFT) != 0
-        && HANDLE_YCBCR & (HANDLE_WORD << HANDLE_WORD_SHIFT) != 0
+        && HANDLE_PLANES_YCBCR & (HANDLE_WORD << HANDLE_WORD_SHIFT) != 0
         && HANDLE_FULL_RANGE & (HANDLE_WORD << HANDLE_WORD_SHIFT) != 0
         && (0b11 << HANDLE_MATRIX_SHIFT) & (HANDLE_WORD << HANDLE_WORD_SHIFT)
             == 0b11 << HANDLE_MATRIX_SHIFT
         && (HANDLE_FULL_RANGE | 0b11 << HANDLE_MATRIX_SHIFT) & HANDLE_KIND == 0
-        && HANDLE_PLANES != HANDLE_YCBCR
+        && HANDLE_PLANES != HANDLE_PLANES_YCBCR
 );
 
 /// `MTLPixelFormatYCBCR10_420_2P`.
@@ -180,19 +182,19 @@ fn splat(fb: &mut FunctionBuilder<'_>, v: SValue, n: u8) -> BResult<SValue> {
     fb.composite_construct(ty, &vec![v; usize::from(n)])
 }
 
-/// How a site of a texture held as its planes converts: where `test` (a `bool`) holds, or at every
-/// run where it is `None`, by the full range where `full` (a `bool`) and matrix `matrix` (a `u32`,
-/// `TextureWord::YCBCR_MATRIX`'s value).
+/// How a site of a texture held as its planes converts: where `test` (a `bool`) holds, by the full
+/// range where `full` (a `bool`) and matrix `matrix` (a `u32`, `TextureWord::YCBCR_MATRIX`'s value).
 #[derive(Clone, Copy)]
 pub(crate) struct Held {
-    test: Option<SValue>,
+    test: SValue,
     full: SValue,
     matrix: SValue,
 }
 
-/// How a read or sample of a `float` 2D image whose texture is `bound` converts (module docs): at
-/// every run at a slot `LoweringInputs::ycbcr_planes` names, where its handle's marks say so under
-/// `LoweringInputs::ycbcr_handles`, and nowhere (`None`, nothing emitted) else.
+/// How a read or sample of a `float` 2D image whose texture is `bound` converts (module docs): at a
+/// slot `LoweringInputs::two_plane_slots` names, where its word names `YCBCR10_420_2P`; through a
+/// handle under `LoweringInputs::two_plane_handles`, where its marks say so; and nowhere (`None`,
+/// nothing emitted) else.
 pub(crate) fn held(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -202,33 +204,36 @@ pub(crate) fn held(
     let three = ku(fb, 0b11)?;
     match bound {
         Bound::Slot(index) => {
-            let Some(planes) = cx.plan.families.texture.slots.get(&index).map(|s| s.planes) else {
+            let Some(two_plane) = (cx.plan.families.texture.slots.get(&index)).map(|s| s.two_plane)
+            else {
                 return Err(cx.fail(format!("texture slot {index} is not planned")));
             };
-            if !planes {
+            if !two_plane {
                 return Ok(None);
             }
+            // The slot holds a texture of either two-plane format: its word's format decides,
+            // uniform over the call.
             let w = super::identity_word(cx, fb, index)?;
+            let shift = ku(fb, TextureWord::PIXEL_FORMAT_SHIFT)?;
+            let format = fb.binary(BinOp::ShiftRightLogical, w, shift)?;
+            let ycbcr = ku(fb, YCBCR10_420_2P)?;
+            let test = fb.binary(BinOp::IEqual, format, ycbcr)?;
             let range = ku(fb, TextureWord::YCBCR_FULL_RANGE)?;
             let range = fb.binary(BinOp::BitwiseAnd, w, range)?;
             let full = fb.binary(BinOp::INotEqual, range, zero)?;
             let shift = ku(fb, TextureWord::YCBCR_MATRIX_SHIFT)?;
             let matrix = fb.binary(BinOp::ShiftRightLogical, w, shift)?;
             let matrix = fb.binary(BinOp::BitwiseAnd, matrix, three)?;
-            Ok(Some(Held {
-                test: None,
-                full,
-                matrix,
-            }))
+            Ok(Some(Held { test, full, matrix }))
         }
         Bound::Handle(handle) => {
-            if !cx.plan.families.access.heap_planes {
+            if !cx.plan.families.access.heap_two_plane {
                 return Ok(None);
             }
             let h = cx.operand(fb, handle)?;
             let kind = ku(fb, HANDLE_KIND)?;
             let kind = fb.binary(BinOp::BitwiseAnd, h, kind)?;
-            let planes = ku(fb, HANDLE_PLANES | HANDLE_YCBCR)?;
+            let planes = ku(fb, HANDLE_PLANES | HANDLE_PLANES_YCBCR)?;
             let test = fb.binary(BinOp::IEqual, kind, planes)?;
             let range = ku(fb, HANDLE_FULL_RANGE)?;
             let range = fb.binary(BinOp::BitwiseAnd, h, range)?;
@@ -236,18 +241,14 @@ pub(crate) fn held(
             let shift = ku(fb, HANDLE_MATRIX_SHIFT)?;
             let matrix = fb.binary(BinOp::ShiftRightLogical, h, shift)?;
             let matrix = fb.binary(BinOp::BitwiseAnd, matrix, three)?;
-            Ok(Some(Held {
-                test: Some(test),
-                full,
-                matrix,
-            }))
+            Ok(Some(Held { test, full, matrix }))
         }
     }
 }
 
 /// Heap handle `h` (a `u32`) of a texture whose resource ID's word is `word`: under
-/// `LoweringInputs::ycbcr_handles`, where the word names `YCBCR10_420_2P`, its word bits replaced
-/// by [`HANDLE_PLANES`], [`HANDLE_YCBCR`], the range at [`HANDLE_FULL_RANGE`] and the matrix at
+/// `LoweringInputs::two_plane_handles`, where the word names `YCBCR10_420_2P`, its word bits replaced
+/// by [`HANDLE_PLANES`], [`HANDLE_PLANES_YCBCR`], the range at [`HANDLE_FULL_RANGE`] and the matrix at
 /// [`HANDLE_MATRIX_SHIFT`]; else `h` itself, nothing emitted.
 pub(crate) fn marked(
     cx: &mut EmitCx<'_>,
@@ -255,7 +256,7 @@ pub(crate) fn marked(
     word: SValue,
     h: SValue,
 ) -> BResult<SValue> {
-    if !cx.plan.families.access.heap_planes {
+    if !cx.plan.families.access.heap_two_plane {
         return Ok(h);
     }
     let shift = ku(fb, TextureWord::PIXEL_FORMAT_SHIFT)?;
@@ -275,7 +276,7 @@ pub(crate) fn marked(
         HANDLE_WORD_SHIFT - TextureWord::YCBCR_FULL_RANGE.trailing_zeros(),
     )?;
     let conversion = fb.binary(BinOp::ShiftLeftLogical, conversion, by)?;
-    let marks = ku(fb, HANDLE_PLANES | HANDLE_YCBCR)?;
+    let marks = ku(fb, HANDLE_PLANES | HANDLE_PLANES_YCBCR)?;
     let marked = fb.binary(BinOp::BitwiseOr, cleared, marks)?;
     let marked = fb.binary(BinOp::BitwiseOr, marked, conversion)?;
     fb.select(named, marked, h)
@@ -547,21 +548,15 @@ pub(crate) fn texel(
     converted_codes(fb, held, [y, cb, cr])
 }
 
-/// `converted` where `held` converts at every run, else `converted` where its test holds and
-/// `native` elsewhere.
+/// `converted` (a `vec4`) where `held`'s test holds, else `native`.
 pub(crate) fn chosen(
     fb: &mut FunctionBuilder<'_>,
     held: &Held,
     converted: SValue,
     native: SValue,
 ) -> BResult<SValue> {
-    match held.test {
-        None => Ok(converted),
-        Some(test) => {
-            let test = splat(fb, test, 4)?;
-            fb.select(test, converted, native)
-        }
-    }
+    let test = splat(fb, held.test, 4)?;
+    fb.select(test, converted, native)
 }
 
 /// A sampled read's texel `native` (the device's fetch, a `vec4` of `f32`) at `at` (a `uvec2`)

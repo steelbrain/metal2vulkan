@@ -843,10 +843,10 @@ pub struct AccessPlan {
     /// handle decodes where it is.
     pub heap_chroma: bool,
     /// With [`heap_extended`](Self::heap_extended), the function is lowered under
-    /// `LoweringInputs::ycbcr_handles`: each heap handle carries whether its texture is held as
-    /// its planes, with the surface's range and matrix (`lower::texture::planes::HANDLE_PLANES`),
-    /// and each such access through a handle converts where it is.
-    pub heap_planes: bool,
+    /// `LoweringInputs::two_plane_handles`: each heap handle carries whether its texture is held in
+    /// two planes (`lower::texture::planes::HANDLE_PLANES`), a `YCBCR10_420_2P` one with the
+    /// surface's range and matrix, and each such access through a handle converts where it is.
+    pub heap_two_plane: bool,
     /// The relaxed atomic loads an exit of a loop holding them depends on ([`atomic::spin`]): each
     /// acquires its memory. Planned before any instruction is selected.
     pub spins: BTreeSet<InstId>,

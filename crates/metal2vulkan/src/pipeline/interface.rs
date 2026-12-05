@@ -400,7 +400,7 @@ pub struct StageInterface {
     /// texels only in the function lowered under
     /// [`LoweringInputs::chroma_handles`](crate::pipeline::LoweringInputs::chroma_handles), and a
     /// texture held as its planes reads its converted texels only in the function lowered under
-    /// [`LoweringInputs::ycbcr_handles`](crate::pipeline::LoweringInputs::ycbcr_handles).
+    /// [`LoweringInputs::two_plane_handles`](crate::pipeline::LoweringInputs::two_plane_handles).
     #[cfg_attr(feature = "serde", serde(default))]
     pub handle_float_images: bool,
 }

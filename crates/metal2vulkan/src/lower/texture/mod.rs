@@ -905,7 +905,9 @@ pub fn declare(
     // The chroma planes of the textures held as their planes the function reads, at a slot or
     // through a handle.
     let slots = &plan.families.texture.slots;
-    if plan.families.access.heap_planes || slots.values().any(|s| s.planes && s.decl.is_some()) {
+    if plan.families.access.heap_two_plane
+        || slots.values().any(|s| s.two_plane && s.decl.is_some())
+    {
         d.planes = Some(planes::declare(mb, plan.stage)?);
     }
     // And each sampled slot's class (`sampler::IdentitySampling`), which no read declares.
@@ -1004,14 +1006,14 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
             index,
         };
         let chroma = cx.inputs.chroma_pairs.contains(&slot);
-        let planes = cx.inputs.ycbcr_planes.contains(&slot);
+        let two_plane = cx.inputs.two_plane_slots.contains(&slot);
         cx.families
             .texture
             .slots
             .entry(index)
             .or_insert_with(|| SlotPlan {
                 chroma,
-                planes,
+                two_plane,
                 ..SlotPlan::new(slot, t.access)
             });
     }
@@ -1934,7 +1936,7 @@ fn select_read(
     if image.heap() && !storage && float && !shape.depth && shape.dim != ImageDim::Buffer {
         cx.families.access.heap_extended = true;
         cx.families.access.heap_chroma = cx.inputs.chroma_handles;
-        cx.families.access.heap_planes = cx.inputs.ycbcr_handles;
+        cx.families.access.heap_two_plane = cx.inputs.two_plane_handles;
     }
     let level = if shape.ms || shape.dim == ImageDim::Buffer {
         level_zero(cx, ops)?;

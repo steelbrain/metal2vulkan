@@ -1316,7 +1316,7 @@ fn emit_identity_handle(
             let h = fb.binary(BinOp::BitwiseOr, h, bit)?;
             // And, under `LoweringInputs::chroma_handles`, a 4:2:2 texture's marks in place of
             // the word's low bits (`lower::texture::chroma`), and under
-            // `LoweringInputs::ycbcr_handles` a texture held as its planes' marks, range and
+            // `LoweringInputs::two_plane_handles` a texture held as its planes' marks, range and
             // matrix (`lower::texture::planes`).
             let h = crate::lower::texture::chroma::marked(cx, fb, word, h)?;
             crate::lower::texture::planes::marked(cx, fb, word, h)?

@@ -1,7 +1,7 @@
 //! Functions lowered for a texture held as its planes (`lower::texture::planes`,
-//! `YCBCR10_420_2P`): at a slot (`LoweringInputs::ycbcr_planes`), the owned fixture
+//! `YCBCR10_420_2P`): at a slot (`LoweringInputs::two_plane_slots`), the owned fixture
 //! `fpv_swizzled_reads`'s read and sample through a runtime sampler of texture slot 0, and its
-//! gather, which is refused; through a handle (`LoweringInputs::ycbcr_handles`),
+//! gather, which is refused; through a handle (`LoweringInputs::two_plane_handles`),
 //! `a4_heap_sample`'s samples of an argument buffer's texture. A function lowered without them
 //! holds none of the conversion.
 //!
@@ -24,7 +24,7 @@ const SLOT: SlotRef = SlotRef {
 };
 
 /// Each of `fpv_swizzled_reads`' read and sample kernels lowered with its texture slot named in
-/// `LoweringInputs::ycbcr_planes` is not the module lowered without it, and links and validates
+/// `LoweringInputs::two_plane_slots` is not the module lowered without it, and links and validates
 /// on every committed profile whose limits hold the second-plane array; the sample through a
 /// runtime sampler records `PrecisionNote::PlaneSampleConversion`, and neither the read nor any
 /// module lowered without the slot does. The gather kernel is refused as
@@ -36,9 +36,11 @@ fn a_slot_bound_to_a_texture_held_as_its_planes_converts_them() {
         return;
     };
     let mut planes = LowerInputs::new();
-    planes.ycbcr_planes.insert(SLOT);
+    planes.two_plane_slots.insert(SLOT);
     let mut elsewhere = LowerInputs::new();
-    elsewhere.ycbcr_planes.insert(SlotRef { index: 5, ..SLOT });
+    elsewhere
+        .two_plane_slots
+        .insert(SlotRef { index: 5, ..SLOT });
     let note = PrecisionNote::PlaneSampleConversion;
     let mut linked = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
@@ -70,7 +72,7 @@ fn a_slot_bound_to_a_texture_held_as_its_planes_converts_them() {
                 feature: Feature::YCbCrPlanesSampling,
                 ..
             })) => {}
-            other => panic!("{what}: {:?}", other.map(|c| c.precision)),
+            other => panic!("{what}: {:?}", other.map(|c| c.precision.clone())),
         }
     }
     assert!(
@@ -80,18 +82,18 @@ fn a_slot_bound_to_a_texture_held_as_its_planes_converts_them() {
 }
 
 /// `a4_heap_sample`, which samples an argument buffer's `float` texture, lowered under
-/// `LoweringInputs::ycbcr_handles` is not the module lowered without it, records
+/// `LoweringInputs::two_plane_handles` is not the module lowered without it, records
 /// `PrecisionNote::PlaneSampleConversion`, and links and validates on every committed profile that
 /// compiles it and holds the second-plane array; `fpv_swz_read`, which reaches no texture through
 /// a handle, lowers under it to the module it lowers to without it, word for word.
 #[test]
-fn ycbcr_handles_convert_only_in_a_function_that_reaches_textures_through_handles() {
+fn two_plane_handles_convert_only_in_a_function_that_reaches_textures_through_handles() {
     let (Some(heap), Some(slots)) = (fixture("a4_heap_sample"), fixture("fpv_swizzled_reads"))
     else {
         return;
     };
     let mut handles = LowerInputs::new();
-    handles.ycbcr_handles = true;
+    handles.two_plane_handles = true;
     let mut ran = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let what = format!("a4_heap_sample on {stem}");
