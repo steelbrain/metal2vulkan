@@ -99,7 +99,7 @@ fn slot(index: u32) -> SlotRef {
 }
 
 /// The instructions of serialized module `words`: each opcode with its words.
-fn insts(words: &[u32]) -> impl Iterator<Item = (u32, &[u32])> {
+pub(super) fn insts(words: &[u32]) -> impl Iterator<Item = (u32, &[u32])> {
     let mut at = 5;
     std::iter::from_fn(move || {
         let w = *words.get(at)?;
