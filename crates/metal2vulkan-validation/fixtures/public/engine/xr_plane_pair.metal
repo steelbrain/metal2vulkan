@@ -5,7 +5,10 @@
 // different values at every pixel and a case can compare an exact texel of each. The values come
 // from buffers rather than from an interpolated varying because a varying's last bits are the
 // rasterizer's answer. The vertex function is the fullscreen triangle (-1, -1), (3, -1), (-1, 3)
-// at depth 0.5. Written for this repository; no third-party source. Loop-free.
+// at depth 0.5. `xpp_gather` gathers red and alpha of a texture of the format at the corner each
+// thread's texel shares with the texels right of and below it, through a nearest, edge-clamped
+// constexpr sampler, so a case compares a gather of each plane. Written for this repository; no
+// third-party source. Loop-free.
 #include <metal_stdlib>
 using namespace metal;
 
@@ -29,4 +32,14 @@ fragment XppColors xpp_pair(XppPoint input [[stage_in]],
         const device half4 *twos [[buffer(2)]]) {
     uint i = uint(input.position.y) * width + uint(input.position.x);
     return XppColors { zeros[i], half4(0.25h, 0.5h, 0.75h, 1.0h), twos[i] };
+}
+
+kernel void xpp_gather(texture2d<float> t [[texture(0)]], device float4 *o [[buffer(0)]],
+        uint2 gid [[thread_position_in_grid]]) {
+    constexpr sampler s(filter::nearest, address::clamp_to_edge);
+    float2 size = float2(t.get_width(), t.get_height());
+    float2 corner = (float2(gid) + 1.0) / size;
+    uint i = gid.y * t.get_width() + gid.x;
+    o[2 * i] = t.gather(s, corner, int2(0), component::x);
+    o[2 * i + 1] = t.gather(s, corner, int2(0), component::w);
 }
