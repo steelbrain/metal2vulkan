@@ -24,13 +24,25 @@
 //! word's `floor(65535 v + 1/2) >> 6`, each within far less than half a step of `k / 255` or `k /
 //! 65535` on every device), and the conversion in integers or each code's value correctly rounded.
 //!
-//! **A sample** ([`sampled_texel`]) takes the device's sample of each plane by the program's
-//! sampler at the same coordinate, a texel offset moving the chroma plane's coordinate by as many
-//! luma texels, and converts the sampled codes in floats with nothing rounded, or takes the
-//! sampled codes' values as they are: `PrecisionNote::PlaneSampleConversion` (a linear sample
-//! filters each plane, where Metal's chroma filter and conversion are its own; a nearest sample
-//! takes one chroma texel, where Metal filters four).
+//! **A sample** ([`sampled`]) through a sampler whose filters are both nearest reads Metal's texel
+//! at the texel the coordinate selects, exactly, as a read does. Any other sample takes the
+//! device's sample of each plane by the program's sampler, a texel offset moving both planes'
+//! coordinate by as many luma texels, and converts the sampled codes in floats with nothing
+//! rounded, or takes the sampled codes' values as they are ([`sampled_texel`]):
+//! `PrecisionNote::PlaneSampleConversion` (it filters each plane, where Metal filters its own
+//! texels, each converted).
 //!
+//! **Addressing** (measured, the conformance cases `ycbcr-plane-samples-*`): a texture whose
+//! chroma plane is subsampled clamps to the edge under every address mode but a mirror one, and a
+//! 4:4:4 texture of codes clamps to the edge under a border mode; a sample of either takes each
+//! plane's coordinate within its edge texels' centres, and a nearest one the edge texel. A 4:4:4
+//! converted texture honours each mode, and its texels past a border edge are the border colour
+//! itself, alpha 1, under both border modes (which read the sampler's border colour): a nearest
+//! sample there reads that colour, and a linear one weighs its taps within the texture by their
+//! own converted values and the rest by the colour ([`converted_bordered`]). A mirror mode,
+//! unmeasured on these formats, is the mode's own. An implicit-level sample's level comes from
+//! the derivatives of the coordinate it takes.
+
 //! **Where a function converts.** The function is lowered for its bindings
 //! (`LoweringInputs::two_plane_slots` at a slot, `LoweringInputs::two_plane_handles` through a
 //! handle), which name the textures of every two-plane format; a function lowered without them
@@ -49,7 +61,7 @@ use crate::metal::format::{
     plane_formats, ycbcr_format, YCbCrFormat, YCbCrMatrix, YCbCrRange, YCbCrReads,
 };
 use crate::metal::resource_word::TextureWord;
-use crate::metal::PixelFormat;
+use crate::metal::{PixelFormat, SamplerAddressMode};
 use crate::pipeline::sym::{
     HandleClass, ImageAccess, ImageDim, ImageHandleClass, ResourceKind, ResourceSlot, SampledType,
     Stage, StorageFormatClass,
@@ -59,7 +71,7 @@ use crate::spirv::error::BResult;
 use crate::spirv::ids::{GlobalId, Value as SValue};
 use crate::spirv::ir::{
     BinOp, ConstBits, Constant, ConvOp, GlslOp, ImageOperands, ImageQuery, MemAccess, StorageClass,
-    Type as SType,
+    Type as SType, UnOp,
 };
 
 use super::chroma::{Bound, HANDLE_CHROMA};
@@ -219,12 +231,71 @@ fn splat(fb: &mut FunctionBuilder<'_>, v: SValue, n: u8) -> BResult<SValue> {
     fb.composite_construct(ty, &vec![v; usize::from(n)])
 }
 
-/// A property of the texture a site reads, among the formats held as their planes: the same for
-/// every format the site may hold, known here, or read in the function (a `bool`).
+/// A property of the texture a site reads, among the formats held as their planes, or of the
+/// sampler it samples by: known here, or read in the function (a `bool`).
 #[derive(Clone, Copy)]
-enum Flag {
+pub(crate) enum Flag {
     Known(bool),
     Read(SValue),
+}
+
+impl Flag {
+    /// Both `self` and `other`.
+    pub(crate) fn and(self, fb: &mut FunctionBuilder<'_>, other: Flag) -> BResult<Flag> {
+        Ok(match (self, other) {
+            (Flag::Known(false), _) | (_, Flag::Known(false)) => Flag::Known(false),
+            (Flag::Known(true), x) | (x, Flag::Known(true)) => x,
+            (Flag::Read(a), Flag::Read(b)) => Flag::Read(fb.binary(BinOp::LogicalAnd, a, b)?),
+        })
+    }
+
+    /// Either of `self` and `other`.
+    pub(crate) fn or(self, fb: &mut FunctionBuilder<'_>, other: Flag) -> BResult<Flag> {
+        Ok(match (self, other) {
+            (Flag::Known(true), _) | (_, Flag::Known(true)) => Flag::Known(true),
+            (Flag::Known(false), x) | (x, Flag::Known(false)) => x,
+            (Flag::Read(a), Flag::Read(b)) => Flag::Read(fb.binary(BinOp::LogicalOr, a, b)?),
+        })
+    }
+
+    /// Not `self`.
+    pub(crate) fn not(self, fb: &mut FunctionBuilder<'_>) -> BResult<Flag> {
+        Ok(match self {
+            Flag::Known(b) => Flag::Known(!b),
+            Flag::Read(a) => Flag::Read(fb.unary(UnOp::LogicalNot, a)?),
+        })
+    }
+}
+
+/// One axis of the sampler a sample of a texture held as its planes reads
+/// (`metal::sampler::SamplerWord`): its address mode (`MTLSamplerAddressMode`'s value, a `u32`),
+/// whether that is a border mode (clamp to zero, clamp to the border colour), and whether a mirror
+/// mode (mirror clamp to edge, mirrored repeat).
+#[derive(Clone, Copy)]
+pub(crate) struct Axis {
+    pub(crate) mode: SValue,
+    pub(crate) border: Flag,
+    pub(crate) mirror: Flag,
+}
+
+/// What a sample of a texture held as its planes reads of its sampler: whether both its filters
+/// are nearest, its `s` and `t` axes, and whether its border colour is opaque white (which both
+/// border modes read, `metal::sampler`'s `border_used`).
+#[derive(Clone, Copy)]
+pub(crate) struct SamplerFlags {
+    pub(crate) nearest: Flag,
+    pub(crate) axes: [Axis; 2],
+    pub(crate) white: Flag,
+}
+
+/// The images and the sampler a sample of a texture held as its planes reads: the luma plane's
+/// image (the texture's own), the chroma plane's (the second-plane array's element), and the
+/// program's sampler.
+#[derive(Clone, Copy)]
+pub(crate) struct Planes {
+    pub(crate) luma: SValue,
+    pub(crate) chroma: SValue,
+    pub(crate) sampler: SValue,
 }
 
 /// How a site of a texture held as its planes reads it: where `test` (a `bool`) holds, by the
@@ -702,11 +773,33 @@ fn converted_values(
     fb: &mut FunctionBuilder<'_>,
     held: &Held,
     eight: Flag,
+    ycbcr: [SValue; 3],
+) -> BResult<SValue> {
+    let f = f32_ty(fb)?;
+    let fv4 = fb.module().ty(SType::Vector { elem: f, len: 4 })?;
+    let v = converted_sum(fb, held, eight, ycbcr)?;
+    let half = lanes(fb, f, &[u64::from(2048.0f32.to_bits()); 3])?;
+    let lo = lanes(fb, f, &[0; 3])?;
+    let v = fb.glsl(GlslOp::FClamp, &[v, lo, half])?;
+    let step = lanes(fb, f, &[u64::from((1.0f32 / 2048.0).to_bits()); 3])?;
+    let v = fb.binary(BinOp::FMul, v, step)?;
+    let one = lanes(fb, f, &[u64::from(1.0f32.to_bits())])?;
+    let red = fb.composite_extract(v, &[0])?;
+    let green = fb.composite_extract(v, &[1])?;
+    let blue = fb.composite_extract(v, &[2])?;
+    fb.composite_construct(fv4, &[red, green, blue, one])
+}
+
+/// The conversion of [`converted_values`] before its clamp (a `vec3` of `f32`): each channel's
+/// `(T + 2048) / 4096`, on the grid's scale of 2048 to the unit, affine in `y`, `cb` and `cr`.
+fn converted_sum(
+    fb: &mut FunctionBuilder<'_>,
+    held: &Held,
+    eight: Flag,
     [y, cb, cr]: [SValue; 3],
 ) -> BResult<SValue> {
     let f = f32_ty(fb)?;
     let fv3 = fb.module().ty(SType::Vector { elem: f, len: 3 })?;
-    let fv4 = fb.module().ty(SType::Vector { elem: f, len: 4 })?;
     let kf = |fb: &mut FunctionBuilder<'_>, v: f32| lanes(fb, f, &[u64::from(v.to_bits())]);
     let code = pick_f(fb, eight, 1020.0, 65535.0 / 64.0)?;
     let y = fb.binary(BinOp::FMul, y, code)?;
@@ -739,16 +832,7 @@ fn converted_values(
     let half = lanes(fb, f, &[u64::from(2048.0f32.to_bits()); 3])?;
     let t = fb.binary(BinOp::FAdd, t, half)?;
     let unit = lanes(fb, f, &[u64::from((1.0f32 / 4096.0).to_bits()); 3])?;
-    let v = fb.binary(BinOp::FMul, t, unit)?;
-    let lo = lanes(fb, f, &[0; 3])?;
-    let v = fb.glsl(GlslOp::FClamp, &[v, lo, half])?;
-    let step = lanes(fb, f, &[u64::from((1.0f32 / 2048.0).to_bits()); 3])?;
-    let v = fb.binary(BinOp::FMul, v, step)?;
-    let one = kf(fb, 1.0)?;
-    let red = fb.composite_extract(v, &[0])?;
-    let green = fb.composite_extract(v, &[1])?;
-    let blue = fb.composite_extract(v, &[2])?;
-    fb.composite_construct(fv4, &[red, green, blue, one])
+    fb.binary(BinOp::FMul, t, unit)
 }
 
 /// The texel (a `vec4` of `f32`) of the sampled values `y`, `cb` and `cr` (`f32`s, the device's
@@ -773,6 +857,314 @@ pub(crate) fn sampled_texel(
             converted_values(fb, held, eight, ycbcr)
         },
     )
+}
+
+/// The converted texel (a `vec4` of `f32`) of a linear sample whose taps within the texture weigh
+/// `w` in all (an `f32`) and whose other taps are the border colour `k` (an `f32`, 0 or 1, the
+/// value of each plane's border texel): the device's sampled values `y`, `cb` and `cr` less the
+/// border's share `(1 - w) k`, the conversion's sum less its constant's share `(1 - w) g(0)`, which
+/// leaves the taps' own converted values' weighted sum, clamped to `[0, w]` of the unit, and the
+/// border colour's share added: Metal's border texel is the colour itself, alpha 1.
+fn converted_bordered(
+    fb: &mut FunctionBuilder<'_>,
+    held: &Held,
+    eight: Flag,
+    [y, cb, cr]: [SValue; 3],
+    (w, k): (SValue, SValue),
+) -> BResult<SValue> {
+    let f = f32_ty(fb)?;
+    let fv4 = fb.module().ty(SType::Vector { elem: f, len: 4 })?;
+    let one = lanes(fb, f, &[u64::from(1.0f32.to_bits())])?;
+    let rest = fb.binary(BinOp::FSub, one, w)?;
+    let share = fb.binary(BinOp::FMul, rest, k)?;
+    let y = fb.binary(BinOp::FSub, y, share)?;
+    let cb = fb.binary(BinOp::FSub, cb, share)?;
+    let cr = fb.binary(BinOp::FSub, cr, share)?;
+    let g = converted_sum(fb, held, eight, [y, cb, cr])?;
+    let none = lanes(fb, f, &[0])?;
+    let g0 = converted_sum(fb, held, eight, [none; 3])?;
+    let rest = splat(fb, rest, 3)?;
+    let g0 = fb.binary(BinOp::FMul, g0, rest)?;
+    let sum = fb.binary(BinOp::FSub, g, g0)?;
+    let k2048 = lanes(fb, f, &[u64::from(2048.0f32.to_bits())])?;
+    let top = fb.binary(BinOp::FMul, w, k2048)?;
+    let top = splat(fb, top, 3)?;
+    let lo = lanes(fb, f, &[0; 3])?;
+    let v = fb.glsl(GlslOp::FClamp, &[sum, lo, top])?;
+    let step = lanes(fb, f, &[u64::from((1.0f32 / 2048.0).to_bits()); 3])?;
+    let v = fb.binary(BinOp::FMul, v, step)?;
+    let share = splat(fb, share, 3)?;
+    let v = fb.binary(BinOp::FAdd, v, share)?;
+    let red = fb.composite_extract(v, &[0])?;
+    let green = fb.composite_extract(v, &[1])?;
+    let blue = fb.composite_extract(v, &[2])?;
+    fb.composite_construct(fv4, &[red, green, blue, one])
+}
+
+/// One axis of a sample of a texture held as its planes (module docs, **Addressing**): whether
+/// it clamps to the edge, the coordinate each plane is sampled at, the texel a nearest sample reads, whether that texel is
+/// past the edge where the texture's texels there are the border colour, and the weight of a
+/// linear sample's taps within the texture where they may not all be.
+struct Addressed {
+    clamp: Flag,
+    luma: SValue,
+    chroma: SValue,
+    at: SValue,
+    outside: Flag,
+    weight: Option<SValue>,
+}
+
+/// [`Addressed`] of the coordinate `u` (an `f32`, normalized, any texel offset moved into it) on
+/// an axis `axis` of `n` luma texels (a `u32`, and `nf` as an `f32`) and `nc` chroma texels (an
+/// `f32`), of a texture whose chroma plane is subsampled where `subsampled` and whose texels are
+/// its codes where `codes`.
+fn addressed(
+    fb: &mut FunctionBuilder<'_>,
+    axis: Axis,
+    (subsampled, codes): (Flag, Flag),
+    u: SValue,
+    (n, nf, nc): (SValue, SValue, SValue),
+) -> BResult<Addressed> {
+    let f = f32_ty(fb)?;
+    let kf = |fb: &mut FunctionBuilder<'_>, v: f32| lanes(fb, f, &[u64::from(v.to_bits())]);
+    // Clamped to the edge: a subsampled texture under every mode but a mirror one, a texture of
+    // codes under a border mode. A border axis that does not clamp reads the border colour.
+    let keep = axis.mirror.not(fb)?;
+    let edge = subsampled.and(fb, keep)?;
+    let codes_border = codes.and(fb, axis.border)?;
+    let clamp = edge.or(fb, codes_border)?;
+    let open = clamp.not(fb)?;
+    let lone = axis.border.and(fb, open)?;
+    let half = kf(fb, 0.5)?;
+    let one = kf(fb, 1.0)?;
+    // The coordinate of a plane of `m` texels within its edge texels' centres.
+    let within = |fb: &mut FunctionBuilder<'_>, m: SValue| -> BResult<SValue> {
+        let lo = fb.binary(BinOp::FDiv, half, m)?;
+        let hi = fb.binary(BinOp::FSub, one, lo)?;
+        fb.glsl(GlslOp::FClamp, &[u, lo, hi])
+    };
+    let luma = match clamp {
+        Flag::Known(false) => u,
+        _ => {
+            let c = within(fb, nf)?;
+            either(fb, clamp, 1, |_| Ok(c), |_| Ok(u))?
+        }
+    };
+    let chroma = match clamp {
+        Flag::Known(false) => u,
+        _ => {
+            let c = within(fb, nc)?;
+            either(fb, clamp, 1, |_| Ok(c), |_| Ok(u))?
+        }
+    };
+    // The nearest texel `i = floor(u n)` addressed by the mode, in integers: clamped to the edge
+    // (clamp to edge, a border mode, and where the axis clamps), mirrored then clamped (mirror clamp
+    // to edge), wrapped (repeat), or mirrored every other period (mirrored repeat). `i` is held
+    // within 2^24 texels of the texture, so it converts.
+    let t = fb.binary(BinOp::FMul, u, nf)?;
+    let i = fb.glsl(GlslOp::Floor, &[t])?;
+    let zero = kf(fb, 0.0)?;
+    let minus = kf(fb, -1.0)?;
+    let last = fb.binary(BinOp::FSub, nf, one)?;
+    let below = fb.binary(BinOp::FOrdLessThan, i, zero)?;
+    let far = kf(fb, 16_777_216.0)?;
+    let near = kf(fb, -16_777_216.0)?;
+    let within_far = fb.glsl(GlslOp::FClamp, &[i, near, far])?;
+    let i32_ = i32_ty(fb)?;
+    let u32_ = u32_ty(fb)?;
+    let k = fb.convert(ConvOp::ConvertFToS, within_far, i32_)?;
+    let bits = fb.convert(ConvOp::Bitcast, k, u32_)?;
+    // `-1 - k` where `k` is negative.
+    let flipped = fb.unary(UnOp::Not, bits)?;
+    let none = lanes(fb, i32_, &[0])?;
+    let negative = fb.binary(BinOp::SLessThan, k, none)?;
+    let unit = ku(fb, 1)?;
+    let top = fb.binary(BinOp::ISub, n, unit)?;
+    // `k mod m`, at least 0, of a period of `m` texels.
+    let wrap = |fb: &mut FunctionBuilder<'_>, m: SValue| -> BResult<SValue> {
+        let up = fb.binary(BinOp::UMod, bits, m)?;
+        let down = fb.binary(BinOp::UMod, flipped, m)?;
+        let end = fb.binary(BinOp::ISub, m, unit)?;
+        let down = fb.binary(BinOp::ISub, end, down)?;
+        fb.select(negative, down, up)
+    };
+    let top_i = fb.convert(ConvOp::Bitcast, top, i32_)?;
+    let edged = fb.glsl(GlslOp::SClamp, &[k, none, top_i])?;
+    let edged = fb.convert(ConvOp::Bitcast, edged, u32_)?;
+    let mirrored = fb.select(negative, flipped, bits)?;
+    let mirrored = fb.glsl(GlslOp::UMin, &[mirrored, top])?;
+    let wrapped = wrap(fb, n)?;
+    let twice = fb.binary(BinOp::IAdd, n, n)?;
+    let j = wrap(fb, twice)?;
+    let first = fb.binary(BinOp::ULessThan, j, n)?;
+    let end = fb.binary(BinOp::ISub, twice, unit)?;
+    let back = fb.binary(BinOp::ISub, end, j)?;
+    let swung = fb.select(first, j, back)?;
+    let is = |fb: &mut FunctionBuilder<'_>, mode: SamplerAddressMode| -> BResult<SValue> {
+        let m = ku(fb, mode.as_raw())?;
+        fb.binary(BinOp::IEqual, axis.mode, m)
+    };
+    let mirror_clamp = is(fb, SamplerAddressMode::MirrorClampToEdge)?;
+    let at = fb.select(mirror_clamp, mirrored, edged)?;
+    let at = match open {
+        Flag::Known(false) => at,
+        Flag::Known(true) => {
+            let repeat = is(fb, SamplerAddressMode::Repeat)?;
+            fb.select(repeat, wrapped, at)?
+        }
+        Flag::Read(o) => {
+            let repeat = is(fb, SamplerAddressMode::Repeat)?;
+            let repeat = fb.binary(BinOp::LogicalAnd, repeat, o)?;
+            fb.select(repeat, wrapped, at)?
+        }
+    };
+    let mirror_repeat = is(fb, SamplerAddressMode::MirrorRepeat)?;
+    let at = fb.select(mirror_repeat, swung, at)?;
+    let outside = match lone {
+        Flag::Known(false) => Flag::Known(false),
+        _ => {
+            let past = fb.binary(BinOp::FOrdGreaterThan, i, last)?;
+            let o = fb.binary(BinOp::LogicalOr, below, past)?;
+            lone.and(fb, Flag::Read(o))?
+        }
+    };
+    // A linear sample's two taps `floor(u n - 1/2)` and the one after, weighted `1 - f` and `f`.
+    let weight = match lone {
+        Flag::Known(false) => None,
+        _ => {
+            let t = fb.binary(BinOp::FSub, t, half)?;
+            let i0 = fb.glsl(GlslOp::Floor, &[t])?;
+            let fraction = fb.binary(BinOp::FSub, t, i0)?;
+            let rest = fb.binary(BinOp::FSub, one, fraction)?;
+            let from = fb.binary(BinOp::FOrdGreaterThanEqual, i0, zero)?;
+            let to = fb.binary(BinOp::FOrdLessThan, i0, nf)?;
+            let first = fb.binary(BinOp::LogicalAnd, from, to)?;
+            let from = fb.binary(BinOp::FOrdGreaterThanEqual, i0, minus)?;
+            let to = fb.binary(BinOp::FOrdLessThan, i0, last)?;
+            let second = fb.binary(BinOp::LogicalAnd, from, to)?;
+            let a = fb.select(first, rest, zero)?;
+            let c = fb.select(second, fraction, zero)?;
+            let w = fb.binary(BinOp::FAdd, a, c)?;
+            Some(either(fb, lone, 1, |_| Ok(w), |_| Ok(one))?)
+        }
+    };
+    Ok(Addressed {
+        clamp,
+        luma,
+        chroma,
+        at,
+        outside,
+        weight,
+    })
+}
+
+/// A sample (a `vec4` of `f32`) of the texture held as its planes `planes` at the normalized
+/// coordinate `coord` (a `vec2` of `f32`) with operands `ops`, by a sampler of `flags`, whose
+/// device sample of the luma plane there is `native` (module docs, **A sample** and
+/// **Addressing**): a nearest sample's Metal texel ([`texel`]) at the texel the coordinate selects,
+/// or the border colour past a border edge; a linear sample's planes' samples at each axis's
+/// coordinate, converted ([`sampled_texel`]), with the border's share where the taps reach past
+/// a border edge.
+pub(crate) fn sampled(
+    fb: &mut FunctionBuilder<'_>,
+    held: &Held,
+    planes: Planes,
+    (coord, ops): (SValue, ImageOperands),
+    flags: SamplerFlags,
+    native: SValue,
+) -> BResult<SValue> {
+    let f = f32_ty(fb)?;
+    let u = u32_ty(fb)?;
+    let fv2 = fb.module().ty(SType::Vector { elem: f, len: 2 })?;
+    let fv4 = fb.module().ty(SType::Vector { elem: f, len: 4 })?;
+    let uv2 = fb.module().ty(SType::Vector { elem: u, len: 2 })?;
+    let zero = ku(fb, 0)?;
+    let size = fb.query(ImageQuery::SizeLod(zero), planes.luma)?;
+    let luma_size = fb.convert(ConvOp::ConvertUToF, size, fv2)?;
+    let chroma_size = fb.query(ImageQuery::SizeLod(zero), planes.chroma)?;
+    let chroma_size = fb.convert(ConvOp::ConvertUToF, chroma_size, fv2)?;
+    // A texel offset is the luma plane's texels, `offset / size` of the normalized coordinate.
+    let offset = ops.const_offset.or(ops.offset);
+    let moved = match offset {
+        None => coord,
+        Some(offset) => {
+            let offset = fb.convert(ConvOp::ConvertSToF, offset, fv2)?;
+            let moved = fb.binary(BinOp::FDiv, offset, luma_size)?;
+            fb.binary(BinOp::FAdd, coord, moved)?
+        }
+    };
+    let ops = ImageOperands {
+        const_offset: None,
+        offset: None,
+        ..ops
+    };
+    let subsampled = held.flag(fb, |f| f.subsampling.halved() != [false, false], |_| true)?;
+    let codes_read = held.flag(fb, reads_codes, |_| true)?;
+    let [s_axis, t_axis] = flags.axes;
+    let along = |fb: &mut FunctionBuilder<'_>, axis: Axis, lane: u32| -> BResult<Addressed> {
+        let c = fb.composite_extract(moved, &[lane])?;
+        let n = fb.composite_extract(size, &[lane])?;
+        let nf = fb.composite_extract(luma_size, &[lane])?;
+        let nc = fb.composite_extract(chroma_size, &[lane])?;
+        addressed(fb, axis, (subsampled, codes_read), c, (n, nf, nc))
+    };
+    let s = along(fb, s_axis, 0)?;
+    let t = along(fb, t_axis, 1)?;
+    let k = pick_f(fb, flags.white, 1.0, 0.0)?;
+    let nearest = |fb: &mut FunctionBuilder<'_>| -> BResult<SValue> {
+        let at = fb.composite_construct(uv2, &[s.at, t.at])?;
+        let level = ImageOperands {
+            lod: Some(zero),
+            ..ImageOperands::default()
+        };
+        let luma = fb.fetch(planes.luma, at, &level)?;
+        let exact = texel(fb, held, (luma, planes.chroma), at)?;
+        let outside = s.outside.or(fb, t.outside)?;
+        match outside {
+            Flag::Known(false) => Ok(exact),
+            _ => {
+                let one = lanes(fb, f, &[u64::from(1.0f32.to_bits())])?;
+                let colour = fb.composite_construct(fv4, &[k, k, k, one])?;
+                either(fb, outside, 4, |_| Ok(colour), |_| Ok(exact))
+            }
+        }
+    };
+    let linear = |fb: &mut FunctionBuilder<'_>| -> BResult<SValue> {
+        // Where neither axis clamps, the luma plane's sample is the device's own.
+        let y = match (s.clamp, t.clamp) {
+            (Flag::Known(false), Flag::Known(false)) => fb.composite_extract(native, &[0])?,
+            _ => {
+                let at = fb.composite_construct(fv2, &[s.luma, t.luma])?;
+                let si = fb.sampled_image(planes.luma, planes.sampler)?;
+                let x = fb.sample(si, at, None, false, &ops)?;
+                fb.composite_extract(x, &[0])?
+            }
+        };
+        let at = fb.composite_construct(fv2, &[s.chroma, t.chroma])?;
+        let si = fb.sampled_image(planes.chroma, planes.sampler)?;
+        let c = fb.sample(si, at, None, false, &ops)?;
+        let cb = fb.composite_extract(c, &[0])?;
+        let cr = fb.composite_extract(c, &[1])?;
+        let w = match (s.weight, t.weight) {
+            (None, None) => return sampled_texel(fb, held, [y, cb, cr]),
+            (Some(w), None) | (None, Some(w)) => w,
+            (Some(a), Some(b)) => fb.binary(BinOp::FMul, a, b)?,
+        };
+        either(
+            fb,
+            codes_read,
+            4,
+            |fb| {
+                let eight = held.eight(fb, reads_codes)?;
+                codes_values(fb, eight, [y, cb, cr])
+            },
+            |fb| {
+                let eight = held.eight(fb, |f| !reads_codes(f))?;
+                converted_bordered(fb, held, eight, [y, cb, cr], (w, k))
+            },
+        )
+    };
+    either(fb, flags.nearest, 4, nearest, linear)
 }
 
 /// The codes (`u32`s, or a `uvecN` of `n` lanes) of the device's values `v` (`f32`s or a `vecN`):

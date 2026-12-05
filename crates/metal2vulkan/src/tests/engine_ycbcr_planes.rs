@@ -81,10 +81,11 @@ fn a_slot_bound_to_a_texture_held_as_its_planes_converts_them() {
     );
 }
 
-/// `a4_heap_sample`, which samples an argument buffer's `float` texture, lowered under
-/// `LoweringInputs::two_plane_handles` is not the module lowered without it, records
-/// `PrecisionNote::PlaneSampleConversion`, and links and validates on every committed profile that
-/// compiles it and holds the second-plane array; `fpv_swz_read`, which reaches no texture through
+/// `a4_heap_sample`, which samples an argument buffer's `float` texture through constexpr
+/// samplers whose filters are nearest, lowered under `LoweringInputs::two_plane_handles` is not the
+/// module lowered without it, records no `PrecisionNote::PlaneSampleConversion` (a nearest sample
+/// reads Metal's texel, exactly), and links and validates on every committed profile that compiles
+/// it and holds the second-plane array; `fpv_swz_read`, which reaches no texture through
 /// a handle, lowers under it to the module it lowers to without it, word for word.
 #[test]
 fn two_plane_handles_convert_only_in_a_function_that_reaches_textures_through_handles() {
@@ -102,7 +103,7 @@ fn two_plane_handles_convert_only_in_a_function_that_reaches_textures_through_ha
                 .unwrap_or_else(|e| panic!("{what}: {e}"));
             assert_ne!(plain.module.words, converted.module.words, "{what}");
             let note = PrecisionNote::PlaneSampleConversion;
-            assert!(converted.precision.contains(&note), "{what}");
+            assert!(!converted.precision.contains(&note), "{what}");
             if p.second_planes() {
                 link_and_validate(&converted, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
                 ran += 1;

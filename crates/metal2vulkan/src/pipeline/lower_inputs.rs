@@ -784,8 +784,8 @@ pub struct LoweringInputs {
     /// At such a slot under the identity domains, where the slot's resource ID's word names a
     /// format held as its planes, each read, sample and pixel fetch of a `float` 2D sampled image
     /// takes Metal's texel from both planes, converted by the surface's range and matrix, which the
-    /// word holds, or the codes themselves (`lower::texture::planes`); a sample records
-    /// `PrecisionNote::PlaneSampleConversion`. A gather of a `float` 2D colour texture at such a
+    /// word holds, or the codes themselves (`lower::texture::planes`); a sample through a sampler
+    /// that may filter linearly records `PrecisionNote::PlaneSampleConversion`. A gather of a `float` 2D colour texture at such a
     /// slot is refused (`Feature::TwoPlaneGather`), and so is a bicubic sample
     /// (`Feature::TwoPlaneBicubic`). A slot of another image type or access is ignored.
     #[cfg_attr(feature = "serde", serde(default))]

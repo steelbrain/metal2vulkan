@@ -1717,8 +1717,9 @@ fn select_one(
     }
     // A texture of a format Metal holds in two planes, where the function reads its texture so: a
     // `float` 2D colour texture at a slot `LoweringInputs::two_plane_slots` names or reached
-    // through a handle under `LoweringInputs::two_plane_handles`. A sample takes each plane's own
-    // sample (`planes`); a gather's and a bicubic sample's footprint over the planes is not built.
+    // through a handle under `LoweringInputs::two_plane_handles`. A nearest sample reads Metal's
+    // texel, exactly; a sample that may filter linearly takes each plane's own sample (`planes`); a
+    // gather's and a bicubic sample's footprint over the planes is not built.
     let two_plane = match image {
         ImageRef::Slot(index) => (cx.families.texture.slots.get(&index))
             .is_some_and(|s| cx.inputs.two_plane_slots.contains(&s.slot)),
@@ -1727,7 +1728,17 @@ fn select_one(
     if two_plane && plane && !integer {
         match op {
             SampleOp::Sample { dref: None, .. } => {
-                cx.precision.insert(PrecisionNote::PlaneSampleConversion);
+                let nearest = match sampler {
+                    SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
+                        let state = super::state_of(words)?;
+                        let linear = crate::air::abi::Filter::Linear;
+                        state.min_filter != linear && state.mag_filter != linear
+                    }
+                    SamplerArg::Static(SamplerRef::Slot(_), _) | SamplerArg::Heap(_) => false,
+                };
+                if !nearest {
+                    cx.precision.insert(PrecisionNote::PlaneSampleConversion);
+                }
             }
             SampleOp::Gather { dref: None, .. } => {
                 return Err(Unsupported::not_implemented(Feature::TwoPlaneGather).into());
