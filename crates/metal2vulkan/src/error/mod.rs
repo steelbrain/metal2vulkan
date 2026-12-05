@@ -751,7 +751,9 @@ pub enum Feature {
     /// vertex or mesh function whose module states `agx.allow_mismatched_component_counts` as 1
     /// (`StageIo::mismatched_component_counts`), Metal links (measured for a vertex function).
     /// Link places a narrower one behind a vertex function at its output, where the description
-    /// states `maintenance4`; a wider one, one behind a mesh function, and a narrower one on a
+    /// states `maintenance4`, and a render pipeline's compile declares a vertex output a wider
+    /// one reads at its count (`LoweringInputs::widened_varyings`); a wider one behind a vertex
+    /// function compiled without that, one behind a mesh function, and a narrower one on a
     /// description without `maintenance4` are not implemented (`NotImplemented`).
     UnmatchedVarying,
     /// A vertex buffer layout stepped per instance at a rate above 1, on a profile that fetches

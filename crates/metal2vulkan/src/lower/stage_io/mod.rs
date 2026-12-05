@@ -397,6 +397,10 @@ pub struct StageIoPlan {
     /// The color outputs a fragment function compiled under `LoweringInputs::zeroed_colors`
     /// stores zero to at every return, one per such color.
     pub zeroed: Vec<Link>,
+    /// The varying objects a vertex function compiled under `LoweringInputs::widened_varyings`
+    /// declares wider than it writes them: [`store`] writes the value's lanes and 0 in every lane
+    /// past them.
+    pub widened: BTreeSet<usize>,
     /// The shape of the returned value.
     pub returned: Returned,
     /// The `PointSize` object a vertex function without a point-size output writes 1.0 to.
@@ -2640,6 +2644,36 @@ fn store(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, link: &Link, x: SVal
         fb.convert(ConvOp::Bitcast, x, ty)?
     } else {
         x
+    };
+    // A varying declared wider than the value (`LoweringInputs::widened_varyings`): its lanes
+    // first, 0 in every lane past them.
+    let sp = &cx.plan.families.stage_io;
+    let widened = match sp.objects.get(link.object) {
+        Some(&IoObject::User {
+            numeric,
+            components,
+            ..
+        }) if sp.widened.contains(&link.object) => Some((numeric, components)),
+        _ => None,
+    };
+    let x = match widened {
+        Some((numeric, components)) if components > link.form.lanes => {
+            let elem = io_elem(fb.module(), numeric)?;
+            let zero = fb.module().constant(Constant::Scalar {
+                ty: elem,
+                bits: ConstBits(0),
+            })?;
+            let zero = fb.module().const_value(zero)?;
+            let ty = fb.module().ty(SType::Vector {
+                elem,
+                len: components,
+            })?;
+            let mut parts = vec![x];
+            parts.resize(usize::from(components - link.form.lanes) + 1, zero);
+            fb.composite_construct(ty, &parts)?
+        }
+        Some(_) => return Err(cx.fail("a varying widened to no more lanes than it holds")),
+        None => x,
     };
     match link.place {
         Place::Weights { .. } => Err(cx.fail("an output stored through the barycentric weights")),

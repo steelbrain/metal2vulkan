@@ -20,7 +20,7 @@ use crate::pipeline::artifact::StrategyUse;
 use crate::pipeline::compile::api::CompileReport;
 use crate::pipeline::compile::{
     census, compile_one, guarded, lower_inputs, ordered_entry, plan_one, specialize_one, EntryRef,
-    InputsFrom, LinkedSource, Request,
+    InputsFrom, LinkedSource, Request, NO_WIDENED_VARYINGS,
 };
 use crate::pipeline::descriptor::VertexDescriptor;
 use crate::pipeline::layout::PipelineLayout;
@@ -158,7 +158,14 @@ impl DeviceProfile {
         let mut m = Meter::new(budget);
         let variant = VariantKey::new();
         guarded(|| {
-            let r = d.request(InputsFrom::Vertex(vertex, &variant, 1, false, false));
+            let r = d.request(InputsFrom::Vertex(
+                vertex,
+                &variant,
+                1,
+                false,
+                false,
+                &NO_WIDENED_VARYINGS,
+            ));
             let spec = specialize_one(&r, &mut m)?.spec;
             lower_inputs(&spec, r.inputs, self, &mut m)
         })

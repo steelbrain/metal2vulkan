@@ -41,7 +41,8 @@ use crate::pipeline::compile::key::{function_key, pipeline_key, queried_render_d
 use crate::pipeline::compile::{
     compile_stage, compile_stage_from, dynamic_order, guarded, kernel_observes_partition,
     linked_keys, primitive_id_varying_on, reads_primitive_id_varying, stage_inputs,
-    vertex_push_end, FragmentPass, InputsFrom, RawIndices, StageEntries, NO_PRIMITIVE_VARYINGS,
+    vertex_push_end, widened_varyings, FragmentPass, InputsFrom, RawIndices, StageEntries,
+    NO_PRIMITIVE_VARYINGS, NO_WIDENED_VARYINGS,
 };
 use crate::pipeline::descriptor::{
     ComputePipelineDescriptor, FunctionDescriptor, MeshPipelineDescriptor,
@@ -360,6 +361,9 @@ impl Device {
                 )?,
                 false => false,
             };
+            // The varyings the vertex function writes narrower than the fragment function reads
+            // them, which it declares wider (`render_pipeline`).
+            let widened = widened_for(d, entries, &mut Meter::new(b))?;
             let from = || {
                 InputsFrom::Vertex(
                     d.vertex_descriptor.as_ref(),
@@ -367,6 +371,7 @@ impl Device {
                     d.max_vertex_call_stack_depth,
                     primitive_id,
                     d.support_indirect_command_buffers,
+                    &widened,
                 )
             };
             let (vertex, vertex_inputs, written, varyings, uniform, push_end) = match &d.vertex {
@@ -805,7 +810,7 @@ impl Device {
             )?,
             None => false,
         };
-        let vertex = self.stage(
+        let mut vertex = self.stage(
             &d.vertex,
             InputsFrom::Vertex(
                 d.vertex_descriptor.as_ref(),
@@ -813,9 +818,36 @@ impl Device {
                 d.max_vertex_call_stack_depth,
                 primitive_id,
                 d.support_indirect_command_buffers,
+                &NO_WIDENED_VARYINGS,
             ),
             m,
         )?;
+        // Behind a vertex function whose module states `agx.allow_mismatched_component_counts`
+        // as 1, the varyings it writes narrower than the fragment function reads them, which it
+        // compiles again declaring wider (`LoweringInputs::widened_varyings`), decided from the
+        // two entries alone.
+        if vertex.artifact().interface.io.mismatched_component_counts {
+            let own;
+            let e = match &entries {
+                Some(e) => e,
+                None => {
+                    own = StageEntries::new();
+                    &own
+                }
+            };
+            let widened = widened_for(d, e, m)?;
+            if !widened.is_empty() {
+                let inputs = InputsFrom::Vertex(
+                    d.vertex_descriptor.as_ref(),
+                    v,
+                    d.max_vertex_call_stack_depth,
+                    primitive_id,
+                    d.support_indirect_command_buffers,
+                    &widened,
+                );
+                vertex = self.stage(&d.vertex, inputs, m)?;
+            }
+        }
         check_call_stack(vertex.artifact(), d.max_vertex_call_stack_depth)?;
         // On the floor the fragment function's push fields follow the vertex function's.
         let base = vertex.fragment_push_base();
@@ -1614,6 +1646,28 @@ fn stage_module(c: &CompiledFunction, linked: &Linked, i: usize) -> Result<Stage
         // counts are the stage's.
         stats: a.stats,
     })
+}
+
+/// The `LoweringInputs::widened_varyings` of render pipeline `d`'s vertex stage: from its
+/// `Function` vertex and fragment stages' specialized entries, which `entries` holds or makes now
+/// ([`widened_varyings`]); none behind a `Compiled` stage on either side, whose entry is not at
+/// hand, so link answers such a pair `Unsupported{UnmatchedVarying, NotImplemented}`.
+fn widened_for(
+    d: &RenderPipelineDescriptor,
+    entries: &StageEntries,
+    m: &mut Meter,
+) -> Result<std::collections::BTreeMap<VaryingKey, u8>, Error> {
+    let (StageSource::Function(vertex), Some(StageSource::Function(fragment))) =
+        (&d.vertex, &d.fragment)
+    else {
+        return Ok(std::collections::BTreeMap::new());
+    };
+    let vertex = entries.specialized(vertex, d.max_vertex_call_stack_depth, false, m)?;
+    if !vertex.spec.ep.mismatched_component_counts {
+        return Ok(std::collections::BTreeMap::new());
+    }
+    let fragment = entries.specialized(fragment, d.max_fragment_call_stack_depth, false, m)?;
+    Ok(widened_varyings(&vertex.spec, &fragment.spec))
 }
 
 /// The user varyings `a` writes when it is a vertex function, or a mesh function's per-vertex

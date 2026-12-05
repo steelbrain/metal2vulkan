@@ -2789,6 +2789,11 @@ named states the rule in full.
   27.0.1) refuses it outside the private OpenGL mode with "depthAttachmentPixelFormat is not valid
   and shader writes to depth" (the probe `metal2vulkan-conformance/probes/opengl_mode.m`), a
   refusal no Metal document states (`MTLRenderPipeline.h`, `depthAttachmentPixelFormat`).
+- **A fragment input wider than its vertex output reads 0 in the lanes past the output's**, behind
+  a vertex function whose module states `agx.allow_mismatched_component_counts` as 1
+  (`LoweringInputs::widened_varyings`). Metal makes that pipeline and leaves those lanes
+  undefined: measured on an Apple M3 Max (macOS 27.0.1, job m3-max-87586), 150 such lanes read
+  147 distinct values, none of them written by the function.
 
 **Resource IDs and identifiers**
 

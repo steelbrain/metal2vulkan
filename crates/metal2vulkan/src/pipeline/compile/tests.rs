@@ -678,6 +678,7 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", rotated_blends: {}", "")
                 .replace(", texture_write_rounding: TowardZero", "")
                 .replace(", uniform_varyings: {}", "")
+                .replace(", widened_varyings: {}", "")
                 .replace(", instanced_attributes: {}", "")
                 .replace(", object_payload: None", "")
                 .replace(", tessellation: None", "")

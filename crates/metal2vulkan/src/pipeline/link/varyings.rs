@@ -13,8 +13,12 @@
 //!   components reads the output's first lanes, as Metal's does (measured), and takes the
 //!   output's location and component: Vulkan matches it there under `maintenance4`, which the
 //!   runtime's floor enables, and a description without it is this translator's gap
-//!   (`UnmatchedVarying`, `NotImplemented`). An input of more components, or any behind a mesh
-//!   function, is that gap too. Unmatched vertex outputs stay (legal in both APIs). A fragment function alone numbers its inputs densely in declaration order.
+//!   (`UnmatchedVarying`, `NotImplemented`). An input of more components never reaches link from
+//!   a render pipeline's compile, whose vertex function declares such an output at the input's
+//!   count, 0 in the lanes past its own (`LoweringInputs::widened_varyings`); behind a vertex
+//!   function compiled without that, and any behind a mesh function, it is that gap too.
+//!   Unmatched vertex outputs stay (legal in both APIs). A fragment function alone numbers its
+//!   inputs densely in declaration order.
 //!   The raw viewport index (`IoRole::ViewportIndex`) is such a varying, of its own key, which the
 //!   fragment stage reads flat: one more flat input component under the limits below. A fragment
 //!   function reads it exactly when compiled for a vertex function that writes
@@ -87,7 +91,7 @@ fn invariant(detail: &str) -> Error {
 /// The refusal of fragment input `input` of type `read` whose producer `producer` writes its key
 /// as `written` (`None`: not at all): Metal's link error, but for a type that differs in
 /// component count alone behind a producer of [`StageIo::mismatched_component_counts`], which
-/// Metal links and this translator does not yet (see the module docs).
+/// Metal links and this translator does not here (see the module docs).
 fn unmatched(producer: &StageIo, written: Option<IoType>, read: IoType) -> Error {
     if written.is_some_and(|w| counts_alone(w, read)) && producer.mismatched_component_counts {
         Unsupported::not_implemented(Feature::UnmatchedVarying).into()

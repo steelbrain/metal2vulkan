@@ -2708,12 +2708,25 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
         OutputRole::VertexOutput(k) if vertex => {
             let f = varying_form(cx, ty)?;
             let key = VaryingKey::user(&k.0);
+            // Widened to the count the pipeline's fragment function reads
+            // (`LoweringInputs::widened_varyings`): `store` writes 0 past the value's lanes.
+            let declared = match cx.inputs.widened_varyings.get(&key) {
+                Some(&n) if n > f.lanes && n <= 4 => IoType {
+                    components: n,
+                    ..io_type(f)
+                },
+                Some(_) => return Err(cx.invariant("a varying widened to no more lanes")),
+                None => io_type(f),
+            };
             let sp = &mut cx.families.stage_io;
             let deco = IoDecor {
                 packed: true,
                 ..IoDecor::default()
             };
-            let object = user(sp, key.clone(), IoDir::Output, io_type(f), deco)?;
+            let object = user(sp, key.clone(), IoDir::Output, declared, deco)?;
+            if declared.components > f.lanes {
+                sp.widened.insert(object);
+            }
             push_var(
                 &mut sp.interface.outputs,
                 IoVariable {
@@ -2722,7 +2735,7 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
                         user: AirUserKey(k.0.clone()),
                         interpolation: None,
                     },
-                    ty: io_type(f),
+                    ty: declared,
                 },
             );
             Link {

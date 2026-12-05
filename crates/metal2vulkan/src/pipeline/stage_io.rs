@@ -347,10 +347,12 @@ pub struct StageIo {
     /// makes a render pipeline whose fragment function reads one of the function's user
     /// varyings at another component count than the function writes (measured for a vertex
     /// function). Behind a vertex function link places a narrower input at its output, which
-    /// Vulkan matches under `maintenance4` (`pipeline::link`'s varyings), and answers a wider one,
-    /// or either behind a mesh function, `Unsupported{UnmatchedVarying, NotImplemented}`; the same
-    /// mismatch behind a function without it is Metal's link error, `NotRepresentable`. False for
-    /// every other function.
+    /// Vulkan matches under `maintenance4` (`pipeline::link`'s varyings); a render pipeline's
+    /// compile declares the output a wider input reads at the input's count
+    /// (`LoweringInputs::widened_varyings`), and link answers a wider one behind a vertex
+    /// function compiled without that, or either behind a mesh function,
+    /// `Unsupported{UnmatchedVarying, NotImplemented}`; the same mismatch behind a function
+    /// without it is Metal's link error, `NotRepresentable`. False for every other function.
     #[cfg_attr(feature = "serde", serde(default))]
     pub mismatched_component_counts: bool,
 }

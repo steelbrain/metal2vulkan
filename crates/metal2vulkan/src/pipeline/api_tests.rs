@@ -268,6 +268,7 @@ mod serde_round_trips {
             rotated_blends: BTreeSet::from([4, 6]),
             texture_write_rounding: metal::TextureWriteRoundingMode::NearestEven,
             uniform_varyings: BTreeSet::from([VaryingKey::user(b"user(tint)")]),
+            widened_varyings: BTreeMap::from([(VaryingKey::user(b"user(tint)"), 4)]),
             instanced_attributes: BTreeSet::from([1]),
             object_payload: Some(64),
             region_viewports: true,

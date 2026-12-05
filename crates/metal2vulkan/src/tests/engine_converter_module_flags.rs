@@ -221,9 +221,10 @@ fn location(a: &FunctionArtifact, words: &[u32], key: &VaryingKey) -> u32 {
 /// A vertex function whose module states the agx flag as 1 carries it to its stage interface
 /// (`StageIo::mismatched_component_counts`); one stating 0 or nothing, and a fragment function,
 /// do not. Without it, a fragment function reading the varying at another component count, wider
-/// or narrower, is Metal's link error (`NotRepresentable`); behind it a wider one is this
-/// translator's gap (`Unsupported{UnmatchedVarying, NotImplemented}`), whose lanes past the
-/// output's Metal leaves undefined. At the same count it links, flag or not.
+/// or narrower, is Metal's link error (`NotRepresentable`); behind it a wider one, linked from
+/// stages compiled alone, is this translator's gap (`Unsupported{UnmatchedVarying,
+/// NotImplemented}`): only a render pipeline's compile declares the output at the input's count.
+/// At the same count it links, flag or not.
 #[test]
 fn the_agx_flag_reaches_link_and_a_wider_input_is_our_gap() {
     let p = profile("lavapipe").expect("profile");

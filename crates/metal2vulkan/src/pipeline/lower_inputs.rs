@@ -641,6 +641,21 @@ pub struct LoweringInputs {
     /// any other function.
     #[cfg_attr(feature = "serde", serde(default))]
     pub uniform_varyings: BTreeSet<VaryingKey>,
+    /// The user varyings a vertex function whose module states
+    /// `agx.allow_mismatched_component_counts` as 1 (`StageIo::mismatched_component_counts`)
+    /// writes at fewer components than its render pipeline's fragment function reads them, each
+    /// with the count the fragment function reads, of the same scalar type: the function declares
+    /// each such output at that count, its own lanes first and 0 in every lane past them, and
+    /// lists it so among its `StageIo::outputs`, so the two match. Metal makes that pipeline, and
+    /// its input reads values past the output's lanes that are no constant (measured on an Apple
+    /// M3 Max, job m3-max-87586): Metal defines none, so the 0 there emulates nothing
+    /// (docs/API.md, Accepted differences). `Device::compile_render_pipeline` and
+    /// `Device::render_variant_key` set it for a `Function` vertex stage behind a `Function`
+    /// fragment stage, from the two specialized entries' types; behind a vertex function compiled
+    /// without it, link answers such a pipeline `Unsupported{UnmatchedVarying, NotImplemented}`.
+    /// Empty for any other function.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub widened_varyings: BTreeMap<VaryingKey, u8>,
     /// The attributes, by Metal attribute index, that the vertex function fetches in fixed
     /// function from layouts its vertex descriptor steps per instance, which every vertex of one
     /// instance (so of one primitive) reads alike; set only where one of them makes a varying the
