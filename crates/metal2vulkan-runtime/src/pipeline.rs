@@ -1327,7 +1327,7 @@ impl Compiled {
                 // which this state can lower again as storage buffers for a dispatch that needs
                 // it (`LoweringInputs::uniform_constant_buffers`); the slots no uniform range
                 // holds, in the high half (`LoweringInputs::storage_constant_buffers`).
-                inputs.uniform_constant_buffers = translator.profile().binds_constant_buffers();
+                inputs.uniform_constant_buffers = core.constant_views;
                 inputs.storage_constant_buffers = (0..BUFFER_SLOTS)
                     .filter(|&index| words >> (32 + index) & 1 == 1)
                     .map(|index| SlotRef {
@@ -2254,8 +2254,8 @@ fn kernel_views(sets: &[DescriptorSetLayout]) -> Option<Vec<(u32, bool)>> {
 /// their buffer arguments as storage buffers of set 0 (`DeviceProfile::binds_kernel_buffers`),
 /// robust buffer access 2 for storage buffers, which contains each binding at its buffer's bytes
 /// (`crate::bound`: a read past them reads zero, and a write there is dropped), and for uniform
-/// buffers too on a device that binds constant-space arguments so
-/// (`DeviceProfile::binds_constant_buffers`), and the device's own behaviour for the rest; None
+/// buffers too on a device whose kernels read constant-space arguments through them
+/// ([`Core::constant_views`]), and the device's own behaviour for the rest; None
 /// elsewhere. A kernel that reads no storage buffer is made with it too, which changes nothing it
 /// reaches.
 pub(crate) fn kernel_robustness(
@@ -2265,7 +2265,7 @@ pub(crate) fn kernel_robustness(
     let robust = vk::PipelineRobustnessBufferBehaviorEXT::ROBUST_BUFFER_ACCESS_2;
     (profile.binds_kernel_buffers()).then(|| {
         let info = vk::PipelineRobustnessCreateInfoEXT::default().storage_buffers(robust);
-        match profile.binds_constant_buffers() {
+        match core.constant_views {
             true => info.uniform_buffers(robust),
             false => info,
         }

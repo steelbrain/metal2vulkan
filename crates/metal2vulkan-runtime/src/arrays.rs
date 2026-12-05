@@ -1297,8 +1297,8 @@ impl Made {
 /// for each buffer argument it reaches through its storage view, in slot order (the translator's
 /// dense set 0); a draw's stages read none.
 ///
-/// On a device that binds a kernel's constant-space arguments as uniform buffers
-/// (`DeviceProfile::binds_constant_buffers`) `count` is twice that, bindings `31..62` one uniform
+/// On a device whose kernels read constant-space arguments through uniform buffers
+/// (`Core::constant_views`) `count` is twice that, bindings `31..62` one uniform
 /// buffer each, binding `31 + k` for a kernel whose `k`-th bound slot is such an argument.
 pub(crate) fn buffer_bindings(count: u32) -> Vec<vk::DescriptorSetLayoutBinding<'static>> {
     (0..count)

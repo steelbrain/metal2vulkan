@@ -1727,7 +1727,6 @@ field	metal2vulkan-runtime::Metrics.restoring_make_wait_submissions	pub restorin
 field	metal2vulkan-runtime::Metrics.restoring_makes	pub restoring_makes: u64
 field	metal2vulkan-runtime::Metrics.restoring_makes_shared	pub restoring_makes_shared: u64
 field	metal2vulkan-runtime::Metrics.ring_block_allocations	pub ring_block_allocations: SiteAllocations
-field	metal2vulkan-runtime::Metrics.ring_bytes	pub ring_bytes: u64
 field	metal2vulkan-runtime::Metrics.ring_writes	pub ring_writes: u64
 field	metal2vulkan-runtime::Metrics.runtime_command_buffer_gpu_nanos	pub runtime_command_buffer_gpu_nanos: u64
 field	metal2vulkan-runtime::Metrics.runtime_command_buffers	pub runtime_command_buffers: u64
@@ -2017,6 +2016,7 @@ field	metal2vulkan-runtime::VisibleFunctionTableDescriptor.function_count	pub fu
 field	metal2vulkan-runtime::floor::BelowFloor.missing	pub missing: Vec<Missing>
 field	metal2vulkan-runtime::floor::Capabilities.attachment_reads	pub attachment_reads: bool
 field	metal2vulkan-runtime::floor::Capabilities.buffer_int64_atomics	pub buffer_int64_atomics: bool
+field	metal2vulkan-runtime::floor::Capabilities.constant_views	pub constant_views: bool
 field	metal2vulkan-runtime::floor::Capabilities.extensions	pub extensions: Vec<&'static CStr>
 field	metal2vulkan-runtime::floor::Capabilities.features	pub features: Features
 field	metal2vulkan-runtime::floor::Capabilities.feedback_loop	pub feedback_loop: bool

@@ -3649,7 +3649,6 @@ impl Backend for NewRuntime {
             ("render_records_read", metrics.render_records_read),
             ("render_records_stale", metrics.render_records_stale),
             ("ring_writes", metrics.ring_writes),
-            ("ring_bytes", metrics.ring_bytes),
             ("upload_waits", metrics.upload_waits),
             ("staging_sleeps", metrics.staging_sleeps),
             ("synchronizations", metrics.synchronizations),

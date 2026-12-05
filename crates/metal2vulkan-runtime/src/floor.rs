@@ -1204,6 +1204,12 @@ pub struct Capabilities {
     /// What an indirect command buffer's execution may take, where device creation enables
     /// [`INDIRECT_COMMANDS`]; `None` on a device without them.
     pub indirect_commands: Option<IndirectCommandLimits>,
+    /// `maxPerStageUpdateAfterBindResources` holds set 1's arrays with set 0's storage buffers and
+    /// as many uniform buffers past them: where it does and the translator's profile binds
+    /// constant-space arguments as uniform buffers (`DeviceProfile::binds_constant_buffers`), a
+    /// kernel the runtime lowers reads each such argument through a uniform buffer of set 0, and
+    /// through its storage buffer elsewhere.
+    pub constant_views: bool,
 }
 
 impl std::fmt::Debug for Capabilities {
@@ -1228,6 +1234,7 @@ impl std::fmt::Debug for Capabilities {
             .field("extensions", &self.extensions)
             .field("queue_family", &self.queue_family)
             .field("indirect_commands", &self.indirect_commands)
+            .field("constant_views", &self.constant_views)
             .finish_non_exhaustive()
     }
 }
@@ -1587,7 +1594,9 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
             *(feature.field)(&mut features) = *(feature.field)(&mut reported);
         }
     }
-    if listed(ash::ext::pipeline_robustness::NAME) && kernel_buffers_fit(device) {
+    if listed(ash::ext::pipeline_robustness::NAME)
+        && kernel_buffers_fit(device, KERNEL_BUFFER_BINDINGS)
+    {
         for feature in PIPELINE_ROBUSTNESS {
             *(feature.field)(&mut features) = *(feature.field)(&mut reported);
         }
@@ -1643,6 +1652,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
         queue_family,
         memory: device.memory,
         indirect_commands,
+        constant_views: kernel_buffers_fit(device, 2 * KERNEL_BUFFER_BINDINGS),
     })
 }
 
@@ -1793,14 +1803,13 @@ pub(crate) fn flag_names(flags: vk::MemoryPropertyFlags) -> String {
 /// Whether `maxPerStageUpdateAfterBindResources` holds the compute stage's descriptors with set 0's
 /// kernel storage buffers (`crate::arrays::buffer_bindings`): set 1's arrays (a uniform texel
 /// buffer counting as a sampled image, a storage one as a storage image), and
-/// [`KERNEL_BUFFER_BINDINGS`]. It is the one limit of that layout the
-/// translator's query (`DeviceProfile::binds_kernel_buffers`) cannot count, as set 1 is the
-/// runtime's: [`PIPELINE_ROBUSTNESS`] is enabled only where it holds. It counts the uniform
-/// buffers set 0 holds past them too (`DeviceProfile::binds_constant_buffers`), on every device.
-fn kernel_buffers_fit(device: &Queried) -> bool {
+/// `bindings` of set 0. It is the one limit of that layout the translator's queries
+/// (`DeviceProfile::binds_kernel_buffers`, `DeviceProfile::binds_constant_buffers`) cannot count,
+/// as set 1 is the runtime's: [`PIPELINE_ROBUSTNESS`] is enabled only where it holds for
+/// [`KERNEL_BUFFER_BINDINGS`], and [`Capabilities::constant_views`] answers it for twice that.
+fn kernel_buffers_fit(device: &Queried, bindings: u32) -> bool {
     let storage = 2 * TEXTURES + LEVEL_ELEMENTS;
-    device.vulkan12.max_per_stage_update_after_bind_resources
-        >= SAMPLED_IMAGES + storage + 2 * KERNEL_BUFFER_BINDINGS
+    device.vulkan12.max_per_stage_update_after_bind_resources >= SAMPLED_IMAGES + storage + bindings
 }
 
 /// Each limit the floor sets: its Vulkan name, the device's value, and the least value the runtime

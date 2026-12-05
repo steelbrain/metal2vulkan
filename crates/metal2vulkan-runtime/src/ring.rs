@@ -622,8 +622,8 @@ impl Writes {
     }
 
     /// Copies `bytes`, a `set_bytes` copy of a compute encoder, into the ring as [`write`]
-    /// does, and on a device that binds constant-space arguments as uniform buffers
-    /// (`DeviceProfile::binds_constant_buffers`) at a multiple of
+    /// does, and on a device whose kernels read constant-space arguments through uniform buffers
+    /// ([`Core::constant_views`]) at a multiple of
     /// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`, with its tail zeroed up to the next
     /// multiple of the device's `robustUniformBufferAccessSizeAlignment`, within its chunk: a
     /// uniform view of it, whose range robust buffer access 2 checks rounded up to that
@@ -631,10 +631,10 @@ impl Writes {
     ///
     /// [`write`]: Self::write
     pub(crate) fn write_constant(&mut self, core: &Core, bytes: &[u8]) -> Result<Placed, Error> {
-        let profile = core.translator.profile();
-        if !profile.binds_constant_buffers() {
+        if !core.constant_views {
             return self.write(core, bytes);
         }
+        let profile = core.translator.profile();
         let len = bytes.len() as u64;
         let granule = (profile.limits().robust_uniform_buffer_access_size_alignment).max(1);
         let tail = (len.next_multiple_of(granule) - len).min(CHUNK - len);
@@ -655,21 +655,18 @@ impl Writes {
         let len = bytes.len() as u64;
         debug_assert!(len + tail <= CHUNK);
         let start = self.used.next_multiple_of(align);
-        let (chunk, offset, took) = match self.chunks.last() {
+        let (chunk, offset) = match self.chunks.last() {
             Some(chunk) if start + len + tail <= CHUNK => {
-                let took = start + len + tail - self.used;
                 self.used = start + len + tail;
-                (*chunk, start, took)
+                (*chunk, start)
             }
             _ => {
                 let chunk = core.ring.take(core)?;
                 self.chunks.push(chunk);
                 self.used = len + tail;
-                (chunk, 0, len + tail)
+                (chunk, 0)
             }
         };
-        // LAB ONLY: the ring bytes each write takes, its alignment's padding included.
-        core.counters.ring_bytes(took);
         // SAFETY: `offset..offset + len + tail` lies in the chunk, which this command buffer
         // alone writes until it retires, and which no pending work reads: its last command
         // buffer retired.

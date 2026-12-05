@@ -85,8 +85,8 @@ pub(crate) const fn null(uniform: bool) -> Descriptor {
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     /// Set 0: a kernel's storage buffers ([`KERNEL_BUFFER_BINDINGS`]), and as many uniform
-    /// buffers where the device binds constant buffers (`DeviceProfile::binds_constant_buffers`),
-    /// counted in [`Gauge::BufferSetPools`].
+    /// buffers where its kernels read constant-space arguments through them
+    /// ([`Core::constant_views`]), counted in [`Gauge::BufferSetPools`].
     Buffers,
     /// Set 3: a pass's input attachments ([`IN_PLACE_COLORS`]), counted in
     /// [`Gauge::InputSetPools`].
@@ -98,7 +98,7 @@ impl Kind {
     fn of(self, core: &Core) -> (&'static [vk::DescriptorType], u32, vk::DescriptorSetLayout) {
         match self {
             Kind::Buffers => (
-                match core.translator.profile().binds_constant_buffers() {
+                match core.constant_views {
                     true => &[
                         vk::DescriptorType::STORAGE_BUFFER,
                         vk::DescriptorType::UNIFORM_BUFFER,
