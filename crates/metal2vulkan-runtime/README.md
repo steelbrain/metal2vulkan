@@ -2811,8 +2811,10 @@ once, as it is made, with no lock, and never rewritten for layouts.
   footprint row share six, so a linear sample or a gather reads twelve texels where the device's
   own access reads four, and a bicubic sample sixty-four. A sample through a constexpr sampler
   holds its filter's decode alone; through any other sampler it holds the linear and the nearest
-  decode behind a branch on the sampler's filter, sixteen fetches. Every tap is clamped to the
-  edge, whatever the sampler's address modes: Metal's `MTLPixelFormat.h` says of both formats
+  decode behind a branch on the sampler's filter, sixteen fetches. A linear sample through such a
+  sampler at each texel of a 1920 by 1080 frame took about 91 µs of an RTX 3090's time, 1.12 times
+  the 81 µs of the same kernel over an `RGBA8Unorm` texture of that size. Every tap is clamped to
+  the edge, whatever the sampler's address modes: Metal's `MTLPixelFormat.h` says of both formats
   "When sampling, ClampToEdge is the only usable wrap mode". In a content lowered for handles,
   each read, sample and gather through a handle tests whether its texture is such a texture; a
   state whose functions reach textures through handles makes that content at its first draw or
