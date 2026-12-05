@@ -10,6 +10,7 @@ use crate::counters::{Counters, Gauge, Site};
 use crate::error::{Error, Refusal};
 use crate::export::Exports;
 use crate::extension::{self, ConsumerFeature, DeviceExtension};
+use crate::fault::RecentCommandBuffer;
 use crate::fill::Filler;
 use crate::floor;
 use crate::hazard::{HeapIds, Ids};
@@ -1217,6 +1218,20 @@ impl Device {
     /// command buffer ends `DeviceLost`, and a later loss never changes it.
     pub fn loss(&self) -> Option<DeviceLoss> {
         self.shared.core.work.lock().loss()
+    }
+
+    /// No Metal counterpart: each live queue's last 8 command buffers committed, in commit
+    /// order, each with its tag, its commit time, whether it retired and the pipeline states its
+    /// encoders set ([`RecentCommandBuffer`]), read now under the device's work lock. It is the
+    /// record a fault report names ([`DeviceFault::recent`](crate::DeviceFault::recent)), read
+    /// on any device: one whose driver gives no fault report (no `VK_EXT_device_fault`) and one
+    /// not lost included. A commit after a loss is not recorded, so after a loss this names what
+    /// ran up to it. Metal's nearest is a failed command buffer's own encoders' status
+    /// (`MTLCommandBufferEncoderInfoErrorKey`, under
+    /// `MTLCommandBufferErrorOptionEncoderExecutionStatus`), which names no other command
+    /// buffer. A read changes nothing.
+    pub fn recent_command_buffers(&self) -> Vec<RecentCommandBuffer> {
+        crate::fault::recent(&self.shared.core)
     }
 
     /// No Metal counterpart: the consumer reports a loss that its own Vulkan call on this device

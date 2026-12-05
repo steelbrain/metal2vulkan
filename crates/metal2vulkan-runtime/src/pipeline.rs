@@ -2275,6 +2275,13 @@ impl ComputePipelineState {
         self.inner.tag.store(tag, Relaxed);
     }
 
+    /// No Metal counterpart: the tag [`ComputePipelineState::set_tag`] last gave the state, or any
+    /// of its clones, 0 until given. Metal's nearest is reading the state's `label`. A read
+    /// changes nothing.
+    pub fn tag(&self) -> u64 {
+        self.inner.tag.load(Relaxed)
+    }
+
     /// No Metal counterpart: makes the state's main `VkPipeline` on the calling thread, through
     /// the device's pipeline cache, once the state's creation has answered. Metal compiles a
     /// compute state whole when the state is made. Here the creation does everything up to the

@@ -966,6 +966,13 @@ impl CommandBuffer {
         self.inner.tag.store(tag, Relaxed);
     }
 
+    /// No Metal counterpart: the tag [`CommandBuffer::set_tag`] last gave the command buffer, or
+    /// any of its clones, 0 until given. Metal's nearest is reading `label`. A read changes
+    /// nothing.
+    pub fn tag(&self) -> u64 {
+        self.inner.tag.load(Relaxed)
+    }
+
     /// Its open encoder set the pipeline state tagged `tag`, a render one where `render`
     /// (`crate::fault::Binds`).
     pub(crate) fn bound(&self, tag: u64, render: bool) {

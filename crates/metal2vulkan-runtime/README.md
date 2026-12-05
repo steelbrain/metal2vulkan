@@ -3222,8 +3222,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   and, at the runtime's own `ERROR_DEVICE_LOST` on a device that lists `VK_EXT_device_fault`, the
   driver's fault report as given (`DeviceLoss::fault`), each address placed among the runtime's own
   ranges (`DeviceFault::places`, under Fault reports), with each queue's last command buffers and
-  the pipeline states they set (`DeviceFault::recent`), and the consumer places the addresses among
-  its own blocks and buffers.
+  the pipeline states they set (`DeviceFault::recent`; on any device,
+  `Device::recent_command_buffers`), and the consumer places the addresses among its own blocks and
+  buffers.
 - Command buffers committed while an earlier one of their queue runs are reported complete
   together, at the last one's end, where Metal reports each at its own. Measured with the harness
   row `long_4cb` (four command buffers committed together, two runs in flight): on an RTX 2080,
@@ -7206,25 +7207,28 @@ waited for), and the nearest range below and above. Each range is noted as it is
 is freed; nothing else runs before the loss. Images, which Vulkan gives no device address, and the
 zero source and staging memory, which only copies reach, are not placed.
 
-The report also names each live queue's last 8 command buffers committed (`DeviceFault::recent`,
-one line each by `RecentCommandBuffer`'s `Display`), in commit order. Each is named by the tag the
+The report also names each live queue's last 8 command buffers committed (`DeviceFault::recent`, one
+line each by `RecentCommandBuffer`'s `Display`), in commit order. Each is named by the tag the
 consumer gave it (`CommandBuffer::set_tag`, 0 where none), with its commit's host time, whether it
 had retired, how many pipeline states its encoders set, and the first 4 states and the last 4 after
 them, each by its kind and the tag the consumer gave the state (`ComputePipelineState::set_tag`,
-`RenderPipelineState::set_tag`). A tag changes no behaviour; it is only reported. Setting the state
-an encoder already has is not counted. The record is fixed memory: an encoder's state set writes a
-word and a count into its command buffer, with no lock; a commit writes its command buffer into one
-of its queue's 8 slots under the work lock it already holds; a retirement marks the slot. The report
-reads them under the same lock, and nothing reads them before the loss. Not recorded: a command
-buffer committed after the loss, which ends at once; one ended before it ran; and a queue dropped
-before the loss. Its cost, measured on a Radeon 780M (RADV, Mesa 26.2.6) with the harness against
-the runtime without it, two runs of each: about 130 more user-space instructions a command buffer
-in `burst_2000` (2,000 command buffers of one dispatch, 0.5% of its count), and none a draw or a
-dispatch past the noise of the two runs (`draw_2000`, `bind_2000`, `dispatch_chain`); the lock
-budget's three counts did not change.
+`RenderPipelineState::set_tag`). A tag changes no behaviour; it is only reported, and read back by
+each type's `tag()`. Setting the state an encoder already has is not counted. The record is fixed
+memory: an encoder's state set writes a word and a count into its command buffer, with no lock; a
+commit writes its command buffer into one of its queue's 8 slots under the work lock it already
+holds; a retirement marks the slot. The report reads them under the same lock, and so does
+`Device::recent_command_buffers`, which the consumer may call at any time; nothing else reads them.
+Not recorded: a command buffer committed after the loss, which ends at once; one ended before it
+ran; and a queue dropped before the loss. Its cost, measured on a Radeon 780M (RADV, Mesa 26.2.6)
+with the harness against the runtime without it, two runs of each: about 130 more user-space
+instructions a command buffer in `burst_2000` (2,000 command buffers of one dispatch, 0.5% of its
+count), and none a draw or a dispatch past the noise of the two runs (`draw_2000`, `bind_2000`,
+`dispatch_chain`); the lock budget's three counts did not change.
 
-A device that does not list `VK_EXT_device_fault` gives no fault report, so its loss names no
-command buffers either (`DeviceLoss::fault` is None). Lavapipe (Mesa 26.2.4) lists none.
+A device that does not list `VK_EXT_device_fault` gives no fault report (`DeviceLoss::fault` is
+None). Its record of recent command buffers is kept all the same, and
+`Device::recent_command_buffers` reads it; after a loss, it names the command buffers committed up
+to the loss. Lavapipe (Mesa 26.2.4) lists none.
 
 | Fault-report feature | Structure | Used for |
 |---|---|---|

@@ -54,11 +54,15 @@ pub struct DeviceFault {
     /// Each queue's last 8 command buffers committed as the report was read, of the queues then
     /// live, in commit order: which ran before the loss, whether each retired, and the pipeline
     /// states each set. Empty in a fault the consumer reports.
+    /// [`Device::recent_command_buffers`](crate::Device::recent_command_buffers) reads the same
+    /// record on any device, at any time.
     pub recent: Vec<RecentCommandBuffer>,
 }
 
 /// One of a queue's last 8 command buffers committed, as a lost device's fault report names it
-/// ([`DeviceFault::recent`]), by the tags the consumer gave it and the states it set
+/// ([`DeviceFault::recent`]) and
+/// [`Device::recent_command_buffers`](crate::Device::recent_command_buffers) reads it, by the tags
+/// the consumer gave it and the states it set
 /// ([`CommandBuffer::set_tag`](crate::CommandBuffer::set_tag),
 /// [`ComputePipelineState::set_tag`](crate::ComputePipelineState::set_tag),
 /// [`RenderPipelineState::set_tag`](crate::RenderPipelineState::set_tag)). A command buffer
@@ -282,7 +286,8 @@ impl Recent {
 }
 
 /// Each live queue's last [`RECENT`] command buffers committed, in commit order, read under the
-/// device's work lock: what a lost device's fault report names ([`DeviceFault::recent`]).
+/// device's work lock: what a lost device's fault report names ([`DeviceFault::recent`]) and
+/// [`Device::recent_command_buffers`](crate::Device::recent_command_buffers) answers.
 pub(crate) fn recent(core: &Core) -> Vec<RecentCommandBuffer> {
     let work = core.work.lock();
     let at = crate::host_time();

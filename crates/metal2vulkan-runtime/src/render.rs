@@ -2884,6 +2884,13 @@ impl RenderPipelineState {
         self.inner.tag.store(tag, Relaxed);
     }
 
+    /// No Metal counterpart: the tag [`RenderPipelineState::set_tag`] last gave the state, or any
+    /// of its clones, 0 until given. Metal's nearest is reading the state's `label`. A read
+    /// changes nothing.
+    pub fn tag(&self) -> u64 {
+        self.inner.tag.load(Relaxed)
+    }
+
     /// No Metal counterpart: the translator's notes of where this pipeline's answers may differ
     /// from Metal's, of its modules ([`PrecisionNote`]), and
     /// [`PrecisionNote::SwizzledOpaqueBlackBorder`] where a function samples through a constexpr
