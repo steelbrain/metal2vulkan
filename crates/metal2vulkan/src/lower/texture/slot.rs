@@ -166,6 +166,9 @@ pub struct SlotPlan {
     /// The declaration, set by [`finish`] for a slot that is read, written, or queried, or
     /// whose faces are fetched.
     pub decl: Option<ImageDecl>,
+    /// The slot is bound to a 4:2:2 texture (`LoweringInputs::chroma_pairs`), whose `float` 2D
+    /// sampled reads, samples and gathers decode its bytes (`super::chroma`).
+    pub chroma: bool,
 }
 
 impl SlotPlan {
@@ -181,6 +184,7 @@ impl SlotPlan {
             volatile: false,
             offset_base: false,
             decl: None,
+            chroma: false,
         }
     }
 

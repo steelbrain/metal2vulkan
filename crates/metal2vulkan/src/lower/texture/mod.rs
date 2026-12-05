@@ -993,11 +993,15 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
             class: SlotClass::Texture,
             index,
         };
+        let chroma = cx.inputs.chroma_pairs.contains(&slot);
         cx.families
             .texture
             .slots
             .entry(index)
-            .or_insert_with(|| SlotPlan::new(slot, t.access));
+            .or_insert_with(|| SlotPlan {
+                chroma,
+                ..SlotPlan::new(slot, t.access)
+            });
     }
     Ok(())
 }
@@ -1917,6 +1921,7 @@ fn select_read(
     let float = matches!(texel.conv, TexelConv::F16 | TexelConv::F32);
     if image.heap() && !storage && float && !shape.depth && shape.dim != ImageDim::Buffer {
         cx.families.access.heap_extended = true;
+        cx.families.access.heap_chroma = cx.inputs.chroma_handles;
     }
     let level = if shape.ms || shape.dim == ImageDim::Buffer {
         level_zero(cx, ops)?;

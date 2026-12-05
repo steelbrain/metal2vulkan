@@ -1367,6 +1367,7 @@ fn select_extended(
 fn heap_extended(cx: &mut SelectCx<'_>, integer: bool, compare: bool, depth: bool) {
     if !integer && !compare && !depth {
         cx.families.access.heap_extended = true;
+        cx.families.access.heap_chroma = cx.inputs.chroma_handles;
     }
 }
 

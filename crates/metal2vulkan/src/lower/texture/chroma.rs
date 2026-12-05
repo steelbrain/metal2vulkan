@@ -135,10 +135,10 @@ pub(crate) fn held(
 ) -> BResult<Option<Held>> {
     match bound {
         Bound::Slot(index) => {
-            let Some(slot) = cx.plan.families.texture.slots.get(&index).map(|s| s.slot) else {
+            let Some(chroma) = cx.plan.families.texture.slots.get(&index).map(|s| s.chroma) else {
                 return Err(cx.fail(format!("texture slot {index} is not planned")));
             };
-            if !cx.inputs.chroma_pairs.contains(&slot) {
+            if !chroma {
                 return Ok(None);
             }
             let w = super::identity_word(cx, fb, index)?;
@@ -148,7 +148,7 @@ pub(crate) fn held(
             Ok(Some(Held { test: None, bgrg }))
         }
         Bound::Handle(handle) => {
-            if !cx.inputs.chroma_handles {
+            if !cx.plan.families.access.heap_chroma {
                 return Ok(None);
             }
             let h = cx.operand(fb, handle)?;
@@ -201,7 +201,7 @@ pub(crate) fn marked(
     word: SValue,
     h: SValue,
 ) -> BResult<SValue> {
-    if !cx.inputs.chroma_handles {
+    if !cx.plan.families.access.heap_chroma {
         return Ok(h);
     }
     let shift = ku(fb, TextureWord::PIXEL_FORMAT_SHIFT)?;

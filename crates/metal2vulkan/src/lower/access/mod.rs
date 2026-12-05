@@ -837,6 +837,11 @@ pub struct AccessPlan {
     /// (`lower::texture::HANDLE_WORD`) and, where the word names such a format,
     /// `extended_unorm::HANDLE_EXTENDED`.
     pub heap_extended: bool,
+    /// With [`heap_extended`](Self::heap_extended), the function is lowered under
+    /// `LoweringInputs::chroma_handles`: each heap handle carries whether its texture is of a
+    /// 4:2:2 format (`lower::texture::chroma::HANDLE_CHROMA`), and each such access through a
+    /// handle decodes where it is.
+    pub heap_chroma: bool,
     /// The relaxed atomic loads an exit of a loop holding them depends on ([`atomic::spin`]): each
     /// acquires its memory. Planned before any instruction is selected.
     pub spins: BTreeSet<InstId>,
