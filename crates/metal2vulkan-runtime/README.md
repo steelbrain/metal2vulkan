@@ -1799,7 +1799,8 @@ for the host): on an RX 7900 XTX and a Radeon 780M (RADV, Mesa 26.2.6), 2,097,15
 a descriptor) and no host growth; on an RX 550 (RADV, Mesa 26.2.6), 4,194,304 device bytes (64 a
 descriptor) and no host growth; on an RTX 3090 (NVIDIA 620.70.06), neither device bytes the budget
 counts nor host growth; on an Iris Xe (RPL-P, ANV, Mesa 26.2.6), no device bytes and 8,323,072
-host bytes; on llvmpipe (Mesa 26.2.6, LLVM 23.1.4), no device bytes and 4,194,304 host bytes. A device
+host bytes; on llvmpipe (Mesa 26.2.6, LLVM 23.1.4), whose device memory is the host's and whose
+budget's heap usage is the whole system's, 4,194,304 host bytes. A device
 below those limits, or one that does not support set 2's layout, has no set 2 and makes no
 texture of a format held in two planes. A pipeline that reads set 2 is made with the device's
 second pipeline layout, sets 0, 1 and 2 under the one layout's push range, and a command buffer
