@@ -4131,18 +4131,15 @@ unsafe fn make(
 /// shaders read is one whose plane the functions the runtime lowers read: they read it at a
 /// `float` 2D image's sites, into the texel's alpha lane (`LoweringInputs::two_plane_slots`).
 ///
-/// Err: [`Gap::TwoPlaneUse`] of [`TwoPlaneGap::TextureType`] for a type other than 2D, and of
-/// [`TwoPlaneGap::Swizzle`] for a swizzle other than each channel from itself.
+/// Err: [`Gap::TwoPlaneUse`] of [`TwoPlaneGap::Swizzle`] for a swizzle other than each channel
+/// from itself. A type other than 2D is refused before, where the plan is made (`planned`).
 fn plane_read(d: &TextureDescriptor, plan: &Plan) -> Result<(), Error> {
     if plan.second_of(d).is_none() || !plan.read {
         return Ok(());
     }
-    let unread = |cause| Err(Error::Unsupported(Gap::TwoPlaneUse { cause }));
-    if d.texture_type != TextureType::Type2D {
-        return unread(TwoPlaneGap::TextureType);
-    }
     if d.swizzle != TextureSwizzleChannels::DEFAULT {
-        return unread(TwoPlaneGap::Swizzle);
+        let cause = TwoPlaneGap::Swizzle;
+        return Err(Error::Unsupported(Gap::TwoPlaneUse { cause }));
     }
     Ok(())
 }

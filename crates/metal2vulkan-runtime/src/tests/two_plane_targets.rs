@@ -127,10 +127,12 @@ mod on_device {
             unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 4 * texels) };
         (0..texels)
             .map(|i| {
+                // A device converts an 8-bit UNORM texel within Vulkan's float precision of the
+                // byte over 255, far within half of one byte's step.
                 let a = floats[4 * i + 3];
                 let byte = (a * 255.0).round();
                 assert!(
-                    (0.0..=255.0).contains(&byte) && byte / 255.0 == a,
+                    (0.0..=255.0).contains(&byte) && (byte / 255.0 - a).abs() <= 1e-6,
                     "{name}: texel {i}'s alpha {a} is no byte's"
                 );
                 byte as u8
@@ -289,36 +291,33 @@ mod on_device {
         });
     }
 
-    /// A texture of the format that shaders read is 2D and unswizzled, at its make and in the
-    /// heap's answer: a functions' read takes its alpha from the plane at a 2D image's sites into
-    /// the alpha lane. One that shaders do not read takes either.
+    /// A texture of the format is 2D, and one that shaders read is unswizzled, at its make and in
+    /// the heap's answer: a function's read takes its alpha from the plane at a 2D image's sites
+    /// into the alpha lane. A 2D array is the format's gap; a swizzled one that shaders read is
+    /// `TwoPlaneGap::Swizzle`, and one that shaders do not read takes the swizzle.
     #[test]
     fn every_device_refuses_a_read_two_plane_texture_of_another_type_or_swizzle() {
         use crate::{Gap, TextureSwizzle, TextureSwizzleChannels, TwoPlaneGap};
         each_device("two-plane refusals", |name, _, device| {
-            let refused = |d: &TextureDescriptor, cause| {
-                let gap = |r: &Result<(), crate::Error>| {
-                    matches!(
-                        r,
-                        Err(crate::Error::Unsupported(Gap::TwoPlaneUse { cause: c })) if *c == cause
-                    )
-                };
+            let refused = |d: &TextureDescriptor, want: Gap| {
+                let gap = |r: &Result<(), crate::Error>| matches!(r, Err(crate::Error::Unsupported(g)) if *g == want);
                 let made = device.new_texture_for_views(d).map(|_| ());
                 let fit = device.heap_texture_size_and_align(d).map(|_| ());
-                assert!(gap(&made), "{name}: {cause:?}: made {made:?}");
-                assert!(gap(&fit), "{name}: {cause:?}: the heap's answer {fit:?}");
+                assert!(gap(&made), "{name}: {want:?}: made {made:?}");
+                assert!(gap(&fit), "{name}: {want:?}: the heap's answer {fit:?}");
             };
             let mut d = TextureDescriptor::new(TextureType::Type2DArray, TWO, SIDE, SIDE);
             d.array_length = 2;
             d.usage = TextureUsage::SHADER_READ;
-            refused(&d, TwoPlaneGap::TextureType);
+            refused(&d, Gap::TextureFormat { pixel_format: TWO });
             let mut d = TextureDescriptor::new(TextureType::Type2D, TWO, SIDE, SIDE);
             d.usage = TextureUsage::SHADER_READ;
             d.swizzle = TextureSwizzleChannels {
                 alpha: TextureSwizzle::Red,
                 ..TextureSwizzleChannels::DEFAULT
             };
-            refused(&d, TwoPlaneGap::Swizzle);
+            let cause = TwoPlaneGap::Swizzle;
+            refused(&d, Gap::TwoPlaneUse { cause });
             // Rendered alone, a swizzle reaches no read.
             d.usage = TextureUsage::RENDER_TARGET;
             (device.new_texture_for_views(&d)).unwrap_or_else(|e| panic!("{name}: {e}"));

@@ -1985,8 +1985,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   2 (below): a function the runtime lowers for the texture (`LoweringInputs::two_plane_slots`,
   `two_plane_handles`) reads, samples and fetches its alpha from the plane, with the site's own
   coordinate and operands, its byte over 255, and its red, green and blue as `BGR10_XR`'s; a
-  texture of the format that shaders read is 2D and unswizzled, else `Gap::TwoPlaneUse` of
-  `TwoPlaneGap::TextureType` or `TwoPlaneGap::Swizzle`. On a device whose format query
+  texture of the format is 2D, else `Gap::TextureFormat`, and one that shaders read is
+  unswizzled, else `Gap::TwoPlaneUse` of `TwoPlaneGap::Swizzle`. On a device whose format query
   lacks that format for the usage the texture is `Gap::TextureFormat`, and one made for shader writes has no storage element (below). Elsewhere it is `Gap::TextureFormat`: the shaders of the
   identity domains read a texture through its view alone, so another format whose texels the
   shader converts (the
