@@ -7,14 +7,16 @@
 //! images, and each blend reads its own target's destination alpha byte. The single-target blends
 //! of [`super::extended_range_blends`] ask the blend itself at attachment 0.
 //!
-//! One case: two 128 x 64 targets, each cleared to [`CLEAR`] in a first pass and then given random
+//! One case: two 128 x 64 targets, each cleared to `CLEAR` in a first pass and then given random
 //! color words through `replaceRegion:` (which moves a two-plane texture's color words alone, so
 //! the alpha plane keeps the clear's byte), and one full-screen draw of the owned fixture
 //! `xr_plane_pair`'s `xpp_pair` in a second pass that loads them: colour 0 from the probe's 8,192
 //! `half4` outputs of [`super::extended_range_targets`], colour 2 from the same outputs in reverse
 //! order, colour 1 a constant. Each target's color words are blitted out, and its whole texels are
 //! recorded as the `float4` Metal's own `xr_two_planes`'s `xr2p_read_float` reads back, the alpha
-//! plane's byte among them.
+//! plane's byte among them, and as the gathers of red and of alpha `xr_plane_pair`'s `xpp_gather`
+//! takes at the corner each texel shares with the texels right of and below it (two `float4`s a
+//! texel), a gather of each plane.
 //!
 //! Nothing here can fault a GPU: single-sampled targets of the case's own extent, one full-screen
 //! triangle a pass, no loop, and every fetch inside its buffer.
@@ -41,6 +43,9 @@ const PAIR: &str = "xr_plane_pair";
 /// Its vertex function, the full-screen triangle, and its fragment function.
 const VERTEX: &str = "xpp_vertex";
 const FRAGMENT: &str = "xpp_pair";
+
+/// Its kernel that gathers red and alpha.
+const GATHER: &str = "xpp_gather";
 
 /// The format of the two targets.
 const TWO: PixelFormat = PixelFormat::RGB10A82PXR10;
@@ -81,7 +86,14 @@ fn words(n: u64) -> Vec<u8> {
 /// The `half4` outputs colour 2 takes: colour 0's, texel by texel in reverse order.
 fn reversed_half_bytes() -> Vec<u8> {
     let forward = half_bytes();
-    forward.chunks_exact(8).rev().flatten().copied().collect()
+    forward
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .rev()
+        .flatten()
+        .copied()
+        .collect()
 }
 
 /// The case.
@@ -142,7 +154,7 @@ impl Case for PlanePair {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = shader_refs(PAIR, &[VERTEX, FRAGMENT])?;
+        let mut shaders = shader_refs(PAIR, &[VERTEX, FRAGMENT, GATHER])?;
         shaders.extend(shader_refs(PLANES, &[READ_FLOAT])?);
         Ok(shaders)
     }
@@ -191,6 +203,11 @@ impl Case for PlanePair {
             sites,
             "pipeline/read",
             side.compute_pipeline(planes, READ_FLOAT),
+        )?;
+        let gather = made(
+            sites,
+            "pipeline/gather",
+            side.compute_pipeline(library, GATHER),
         )?;
         let zeros = made(sites, "buffer/zeros", side.buffer(&half_bytes()))?;
         let twos = made(sites, "buffer/twos", side.buffer(&reversed_half_bytes()))?;
@@ -276,7 +293,19 @@ impl Case for PlanePair {
                 grid: [WIDTH, HEIGHT, 1],
                 threads: [32, 32, 1],
             }));
-            outs.push((at, texels, reads));
+            let gathers = made(
+                sites,
+                &format!("buffer/gathers{at}"),
+                side.zeroed_buffer(2 * read_bytes),
+            )?;
+            work.push(RenderWork::Dispatch(Dispatch {
+                pipeline: gather,
+                buffers: vec![(gathers, 0)],
+                textures: vec![*target],
+                grid: [WIDTH, HEIGHT, 1],
+                threads: [32, 32, 1],
+            }));
+            outs.push((at, texels, reads, gathers));
         }
         let outcome = call(sites, "render", side.render(&work), |_| Value::Absent)?;
         program(sites, "program", &outcome, &work);
@@ -285,7 +314,7 @@ impl Case for PlanePair {
             .iter()
             .find(|f| f.format == TWO)
             .expect("the format's row");
-        for (at, texels, reads) in outs {
+        for (at, texels, reads, gathers) in outs {
             let stored = call(
                 sites,
                 &format!("read-back/texels{at}"),
@@ -293,7 +322,7 @@ impl Case for PlanePair {
                 |_| Value::Absent,
             )?;
             sites.push(Node::leaf(
-                &format!("texels{at}"),
+                format!("texels{at}"),
                 Observed::bytes(stored, texel_layout(format, [WIDTH, HEIGHT])),
             ));
             let got = call(
@@ -303,8 +332,19 @@ impl Case for PlanePair {
                 |_| Value::Absent,
             )?;
             sites.push(Node::leaf(
-                &format!("reads{at}"),
+                format!("reads{at}"),
                 Observed::bytes(got, read_layout(WIDTH, HEIGHT)),
+            ));
+            let got = call(
+                sites,
+                &format!("read-back/gathers{at}"),
+                side.read_buffer(gathers, 0, 2 * read_bytes),
+                |_| Value::Absent,
+            )?;
+            // Two `float4`s a texel, red's gather then alpha's.
+            sites.push(Node::leaf(
+                format!("gathers{at}"),
+                Observed::bytes(got, read_layout(2 * WIDTH, HEIGHT)),
             ));
         }
         Ok(())
@@ -342,6 +382,10 @@ mod tests {
         assert_eq!(
             read_layout(WIDTH, HEIGHT).extent(),
             (WIDTH * HEIGHT * READ_BYTES) as usize
+        );
+        assert_eq!(
+            read_layout(2 * WIDTH, HEIGHT).extent(),
+            (2 * WIDTH * HEIGHT * READ_BYTES) as usize
         );
         let format = FORMATS.iter().find(|f| f.format == TWO).expect("the row");
         assert_eq!(texel_layout(format, [WIDTH, HEIGHT]).extent(), COUNT * 4);
