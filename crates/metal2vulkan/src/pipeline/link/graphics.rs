@@ -173,7 +173,8 @@ use std::collections::BTreeSet;
 use crate::device::requirements::{FormatUsage, VkFeature, VkLimit, VkProperty};
 use crate::device::DeviceProfile;
 use crate::error::{
-    Attachment, Capability, DescriptorError, Error, Feature, MetalAnswer, RuntimeInput, Unsupported,
+    Attachment, Capability, DescriptorError, Error, Feature, FormatCause, MetalAnswer,
+    RuntimeInput, Unsupported,
 };
 use crate::metal;
 use crate::metal::format::{
@@ -219,11 +220,13 @@ fn textured_fetches(r: &RenderLinkInputs, fs: Option<&StageInterface>) -> Result
         let attachment =
             (r.color_attachments.get(color as usize).copied().flatten()).ok_or_else(invalid)?;
         let pf = attachment.pixel_format;
+        if ExtendedRange::of(pf).is_some() || metal::format::extended_unorm(pf) {
+            let refused = Unsupported::format_use(FormatCause::ExtendedRangeRead);
+            return Err(refused.at_attachment(Attachment::Color(color)).into());
+        }
         if metal::format::rotated_channels(pf)
             || metal::format::ycbcr_renders(pf)
             || metal::format::ycbcr_pass_refused(pf)
-            || ExtendedRange::of(pf).is_some()
-            || metal::format::extended_unorm(pf)
         {
             let refused = Unsupported::not_implemented(Feature::Format);
             return Err(refused.at_attachment(Attachment::Color(color)).into());
@@ -889,7 +892,9 @@ pub(crate) fn coverage_notes(g: &GraphicsState) -> Vec<PrecisionNote> {
 
 /// Whether the pipeline's alpha to coverage stays enabled (see the module docs): only over a
 /// fragment output whose alpha it reads, a four-component float first output at attachment 0.
-/// Without one, Metal's coverage is the rasterizer's, as with alpha to coverage off. A
+/// Without one, Metal's coverage is the rasterizer's, as with alpha to coverage off. Over an
+/// attachment 0 of an extended-range form it is refused on every device (`Feature::Format`, its
+/// cause `FormatCause::ExtendedRangeCoverage`, at the attachment). A
 /// descriptor that enables it over an integer attachment 0 is Metal's pipeline error, whose
 /// descriptor validation asserts and ends the process with rasterization on and off (an Apple M3
 /// Max under macOS 27.0.1, `color_attachment_answers.m`).
@@ -917,7 +922,7 @@ fn reads_alpha_to_coverage(
     if r.color_attachments[0].is_some_and(|a| {
         ExtendedRange::of(a.pixel_format).is_some() || metal::format::extended_unorm(a.pixel_format)
     }) {
-        let refused = Unsupported::not_implemented(Feature::Format);
+        let refused = Unsupported::format_use(FormatCause::ExtendedRangeCoverage);
         return Err(refused.at_attachment(Attachment::Color(0)).into());
     }
     let reads = fs.into_iter().flat_map(|f| &f.io.outputs).any(|o| {

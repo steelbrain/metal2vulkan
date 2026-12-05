@@ -462,6 +462,15 @@ impl Unsupported {
             ..Unsupported::not_implemented(Feature::PartialThreadgroups)
         }
     }
+
+    /// The refusal of the use `cause` names of an extended-range colour attachment
+    /// (`Feature::Format`, not implemented); the caller names the attachment.
+    pub(crate) fn format_use(cause: FormatCause) -> Unsupported {
+        Unsupported {
+            cause: Some(Cause::Format(cause)),
+            ..Unsupported::not_implemented(Feature::Format)
+        }
+    }
 }
 
 impl fmt::Display for Unsupported {
@@ -657,7 +666,8 @@ pub enum Feature {
     Float64Arithmetic,
 
     // ---- Textures and samplers (lowering B2, B3) ----
-    /// A pixel or vertex format not supported for the required use.
+    /// A pixel or vertex format not supported for the required use; a read of an extended-range
+    /// colour attachment and alpha to coverage over one name their cause (`FormatCause`).
     Format,
     /// Divergent implicit-LOD sampling or LOD query through a multi-candidate handle.
     DivergentImplicitLod,
@@ -1044,6 +1054,9 @@ pub enum Cause {
     Identity(IdentityCause),
     /// A kernel's partial-threadgroups variant's refusal (`Feature::PartialThreadgroups`).
     PartialThreadgroups(PartialThreadgroupsCause),
+    /// A colour attachment's format refused for a use the format alone does not name
+    /// (`Feature::Format`, [`Needs::NotImplemented`], at the attachment).
+    Format(FormatCause),
 }
 
 impl fmt::Display for Cause {
@@ -1054,6 +1067,7 @@ impl fmt::Display for Cause {
             Cause::Imageblocks(cause) => write!(f, "{cause:?}"),
             Cause::Identity(cause) => write!(f, "{cause:?}"),
             Cause::PartialThreadgroups(cause) => write!(f, "{cause:?}"),
+            Cause::Format(cause) => write!(f, "{cause:?}"),
         }
     }
 }
@@ -1332,6 +1346,22 @@ pub enum ImageblockCause {
     /// A kernel with more than one explicit imageblock, or more than one implicit one:
     /// `air.imageblock_data` names none of them.
     TwoImageblocks,
+}
+
+/// The use of a colour attachment of one of the extended-range forms (`metal::format::ExtendedRange`
+/// and `BGR10_XR`, `BGRA10_XR`) that is refused `Feature::Format` ([`Needs::NotImplemented`]) at
+/// the attachment, on every device, where the format serves the pipeline's other uses of it.
+/// Refusals that meet the same use name the same cause, wherever the translator meets it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FormatCause {
+    /// A fragment function reads the attachment (`[[color(n)]]`): the image holds the codes or
+    /// raw texels an earlier draw stored, where Metal's tile holds that draw's `half` through the
+    /// pass, or, for a bfloat form, what the read sees is unmeasured.
+    ExtendedRangeRead,
+    /// Alpha to coverage over such an attachment 0: the function writes raw texels or codes there,
+    /// whose alpha the device's coverage cannot read, and Metal's coverage there is unmeasured.
+    ExtendedRangeCoverage,
 }
 
 /// The structure a kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`)

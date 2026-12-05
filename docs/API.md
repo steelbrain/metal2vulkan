@@ -1031,10 +1031,15 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   (`InvalidDescriptor` at the color attachment), or one of a rotated, Y'CbCr or extended-range
   format (`Unsupported{Format}`). A read of one of Apple's extended-range formats (`BGR10_XR`,
   `BGRA10_XR`, `RGB10A8_2P_XR10` and their `_sRGB` twins), and a blend into one but `BGR10_XR` and
-  `BGRA10_XR`, are refused on every device (`Unsupported{Format}` at the color attachment):
+  `BGRA10_XR`, are refused on every device (`Unsupported{Format}` at the color attachment, a read
+  naming its cause `FormatCause::ExtendedRangeRead`):
   Metal's tile holds such an attachment as `half` through the render pass and rounds it to the
   codes only at the store, so a read or a blend after an earlier draw's write sees that draw's
   `half`, which the stored codes do not keep. An unblended write, under any write mask, is built.
+  Alpha to coverage over an extended-range attachment 0 is refused on every device
+  (`Unsupported{Format}` at color attachment 0, naming its cause
+  `FormatCause::ExtendedRangeCoverage`): the function writes raw texels or codes there, whose alpha
+  the device's coverage cannot read.
   A `BGR10_XR` or `BGRA10_XR` attachment is the UNORM image of its bits: the function writes each
   channel as the code Metal stores (its `float` output rounded to `half`, nearest even, then a
   kernel write's code) as its field's value a little up over the field's maximum (a quarter of a

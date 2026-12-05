@@ -434,8 +434,9 @@ pub(super) fn holds_srgb_table(words: &[u32]) -> bool {
 /// attachment as `half` through the pass, which the codes it holds do not keep, so the fetch is
 /// refused `NotImplemented(Format)` at color 0 on every committed profile, in whichever form the
 /// device fetches, for each of Apple's extended-range forms at color 0 (`exf_fetch_blend`'s `float4`)
-/// and for the `_sRGB` twin among two such attachments (`exf_fetch_three`'s `float4` and `half4`).
-/// The whole pipeline is refused so on `moltenvk-m3`.
+/// and for the `_sRGB` twin among two such attachments (`exf_fetch_three`'s `float4` and `half4`),
+/// each naming its cause, `FormatCause::ExtendedRangeRead`. The whole pipeline is refused so on
+/// `moltenvk-m3`.
 #[test]
 fn a_fetched_extended_range_attachment_is_refused() {
     use crate::metal::ColorWriteMask;
@@ -466,11 +467,13 @@ fn a_fetched_extended_range_attachment_is_refused() {
         inputs.extended_unorm_colors = crate::pipeline::color_writes::extended_unorm_colors(colors);
         inputs
     };
+    let read = crate::error::Cause::Format(crate::error::FormatCause::ExtendedRangeRead);
     let refused = |r: Result<std::sync::Arc<crate::library::FunctionArtifact>, Error>,
                    what: &str| match r {
         Err(Error::Unsupported(u)) => {
             assert_eq!(u.feature, Feature::Format, "{what}: {u:?}");
             assert_eq!(u.needs, Needs::NotImplemented, "{what}: {u:?}");
+            assert_eq!(u.cause, Some(read), "{what}: {u:?}");
             let at = u.location.as_ref().and_then(|l| l.attachment());
             assert_eq!(
                 at,
@@ -534,6 +537,7 @@ fn a_fetched_extended_range_attachment_is_refused() {
         Err(Error::Unsupported(u)) => {
             assert_eq!(u.feature, Feature::Format, "{stem}: {u:?}");
             assert_eq!(u.needs, Needs::NotImplemented, "{stem}: {u:?}");
+            assert_eq!(u.cause, Some(read), "{stem}: {u:?}");
         }
         other => panic!("{stem}: the guest's pipeline: {:?}", other.map(|_| ())),
     }

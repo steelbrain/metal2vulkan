@@ -27,8 +27,8 @@
 //!
 //! **An extended-range attachment** (`metal::format::ExtendedRange`) holds Metal's raw texels in
 //! its raw unsigned format, which the element's view of the attachment's own texels does not
-//! decode: a read of one is not implemented, on every device (`Feature::Format`, at the
-//! attachment).
+//! decode: a read of one is not implemented, on every device (`Feature::Format`, its cause
+//! `FormatCause::ExtendedRangeRead`, at the attachment).
 //!
 //! **An 8-bit sRGB attachment** (`RGBA8Unorm_sRGB`, `BGRA8Unorm_sRGB` and the rest) reads through
 //! its element the device's decode of its bytes, Vulkan's sRGB EOTF within the device's
@@ -53,7 +53,9 @@
 use crate::air::abi::{AbiInt, ParamBinding, ParamRole};
 
 use crate::air::ir::{ArgIdx, TypeId as AirTypeId, Value};
-use crate::error::{Attachment, DescriptorError, Error, Feature, MetalAnswer, Unsupported};
+use crate::error::{
+    Attachment, DescriptorError, Error, Feature, FormatCause, MetalAnswer, Unsupported,
+};
 use crate::lower::arith::legal::{form_on, refuse_int64_interface};
 use crate::lower::arith::{narrow, ops, Form, Held};
 use crate::lower::emit::EmitCx;
@@ -134,13 +136,13 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
     // tile holds the draws' `half`s: not implemented (link refuses a fetch of one the function
     // does not write, `link::graphics`).
     if cx.inputs.extended_unorm_colors.contains_key(&color) {
-        let refused = Unsupported::not_implemented(Feature::Format);
+        let refused = Unsupported::format_use(FormatCause::ExtendedRangeRead);
         return Err(refused.at_attachment(Attachment::Color(color)).into());
     }
     // A fetch of a bfloat attachment is unmeasured (its draws are built; what a fetch reads of the
     // `half`s Metal's tile holds is not).
     if extended.is_some_and(|e| e.form.bfloat()) {
-        return Err(Unsupported::not_implemented(Feature::Format).into());
+        return Err(Unsupported::format_use(FormatCause::ExtendedRangeRead).into());
     }
     // A fetch of one of Apple's extended-range forms reads the codes an earlier draw of the pass
     // stored, where Metal's tile holds that draw's `half` (`fetch::codes_round_the_tile`): not
@@ -152,7 +154,7 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
                 metal: MetalAnswer::NilWithError,
             }));
         }
-        let refused = Unsupported::not_implemented(Feature::Format);
+        let refused = Unsupported::format_use(FormatCause::ExtendedRangeRead);
         return Err(refused.at_attachment(Attachment::Color(color)).into());
     }
     let input = ColorInput {
@@ -169,7 +171,7 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
     // decode there, and an alpha held in red reads as Metal's alpha through the view's
     // components.
     if extended.is_some() {
-        let refused = Unsupported::not_implemented(Feature::Format);
+        let refused = Unsupported::format_use(FormatCause::ExtendedRangeRead);
         return Err(refused.at_attachment(Attachment::Color(color)).into());
     }
     // The element of an image holding Metal's channels rotated (`ARGB8Unorm` in

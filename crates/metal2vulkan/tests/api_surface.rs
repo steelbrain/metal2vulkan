@@ -199,6 +199,7 @@ surface! {
         enum ImageblockCause N;
         enum PartialThreadgroupsCause N;
         enum IdentityCause N;
+        enum FormatCause N;
         enum PrivateRenderField N;
         enum RuntimeInput N;
         enum DescriptorError N;
