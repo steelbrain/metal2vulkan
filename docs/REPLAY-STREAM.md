@@ -859,6 +859,19 @@ contract (below) where the surface is made, and each check matches where the sta
   - render pipeline states the runtime answers with a typed gap or the translator refuses
     (`skipped_render_states`), and compute pipeline states the same way
     (`skipped_compute_states`), whose dispatches are skipped (`skipped_dispatches`);
+  - texture makes the runtime answers with a typed gap, on a device, in a heap, over a buffer and
+    of a view (`skipped_textures`): each makes a skipped object, whose users are skipped as any
+    skipped object's are, and a `skipped textures KIND N, the first at frame F, call C` line counts
+    each gap (`KIND` the runtime's gap as Rust prints it for debugging). A make the recording's
+    run refused (its result 0: the program got nil, and no later call names it) is played as
+    well, and skips nothing: a typed gap is counted as refused there too
+    (`textures_refused_as_recorded`, a `textures refused as the recording's run refused them KIND
+    N, the first at frame F, call C` line), and a texture the runtime makes is dropped at once,
+    its index free again (`textures_dropped_where_recorded_refused`, a `textures made where the
+    recording's run refused them, dropped FORMAT N, the first at frame F, call C` line, `FORMAT`
+    its pixel format). A `textures made M, skipped S, refused as the recording's run refused R,
+    made where it refused them and dropped D` line adds them up. Any other error of the runtime's
+    on a texture make ends the play;
   - parallel render encoders, and render encoders of a pass the runtime does not build
     (`skipped_encoders`): a pass whose setter records leave in it what the runtime's render pass
     descriptor does not hold (store action options, tile or imageblock sizes, or a skipped
@@ -930,7 +943,9 @@ contract (below) where the surface is made, and each check matches where the sta
   gives them. Where the runtime cannot make a texture the program made, the backend makes an
   ordinary texture of the same descriptor in its place, so that the IDs and addresses the program
   wrote name a live texture, and counts it: a texture over a buffer or a view the runtime answers
-  with a typed gap (`substituted_gap_textures`), and the report's
+  with a typed gap (`substituted_gap_textures`), but one the recording's run refused, which has
+  no substitute; where the runtime answers the ordinary texture's make with a typed gap too, the
+  texture is a skipped one (`skipped_textures`). The report's
   `substituted textures KIND N, the first #ID` line counts each kind (`KIND` the runtime's gap as
   Rust prints it for debugging, such as `TextureView { kind: TextureType }`; `ID` the first one's
   object). A substitute is the recording's artefact, never the

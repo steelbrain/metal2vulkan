@@ -36,6 +36,10 @@
 //!   dispatch plays, nothing refused or skipped.
 //! - A compute pipeline state the runtime answers with a typed gap is skipped and counted by the
 //!   gap, and a dispatch of it is skipped, and the play goes on.
+//! - A texture make the runtime answers with a typed gap (a Memoryless texture) makes a skipped
+//!   object, counted by the gap, and a draw while it is bound is skipped; a make the recording's
+//!   run refused (result 0) is counted as refused there too where the runtime answers a gap, and
+//!   is dropped and counted by its pixel format where the runtime makes it. The play goes on.
 //! - A compute pipeline state made in OpenCL mode (`openClMode`) plays as the runtime makes one:
 //!   its kernel, in the shape Apple's OpenCL compiler writes, reads the dispatch's global offset
 //!   from the first hidden buffer, its arguments passed by value 3 past their indices, and writes
@@ -2167,6 +2171,70 @@ fn a_skipped_texture_bound_to_the_vertex_stage_through_a_range_skips_draws_while
         "{executed:?}"
     );
     assert_eq!(executed["skipped_draws"], 1, "{executed:?}");
+}
+
+/// A texture make the runtime answers with a typed gap, a Memoryless texture
+/// (`Gap::MemorylessTexture`), makes a skipped object (#15), counted by the gap with its frame and
+/// call, and the play goes on: the draw while #15 is bound to fragment slot 0 is skipped, and the
+/// one after a nil takes it off covers the target green. The same make where the recording's run
+/// refused it too (result 0: the program got nil) skips nothing and is counted as refused there
+/// too; an ordinary texture's make the recording's run refused, which the runtime makes, is
+/// dropped at once and counted by its pixel format.
+#[test]
+fn a_texture_make_the_runtime_answers_with_a_gap_is_a_skipped_object_and_the_play_goes_on() {
+    let dir = ScratchDir::new("rt-replay-texture-gap").unwrap();
+    let green = [0u8, 255, 0, 255].repeat(16);
+    let texture = |storage| {
+        uints(&[
+            ("textureType", 2),
+            ("pixelFormat", 70),
+            ("width", 4),
+            ("height", 4),
+            ("usage", 4),
+            ("storageMode", storage),
+        ])
+    };
+    let make = |w: &mut StreamWriter<File>| {
+        // MTLStorageModeMemoryless; MTLStorageModePrivate.
+        let (memoryless, private) = (texture(3), texture(2));
+        let made = "newTextureWithDescriptor:";
+        w.call(made, 1, 15, std::slice::from_ref(&memoryless), &[])?;
+        w.call(made, 1, 0, &[memoryless], &[])?;
+        w.call(made, 1, 0, &[private], &[])
+    };
+    let path = range_draw(&dir, "colored_fragment", &green, make, |w| {
+        vertices(w)?;
+        let bind = "setFragmentTexture:atIndex:";
+        w.call(bind, 13, 0, &[Value::Object(15), Value::Uint(0)], &[])?;
+        w.call(DRAW, 13, 0, &TRIANGLE, &[])?;
+        w.call(bind, 13, 0, &[Value::Nil, Value::Uint(0)], &[])?;
+        w.call(DRAW, 13, 0, &TRIANGLE, &[])
+    });
+    let (report, lines) = play("texture-gap", &path);
+    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    let executed = &report.total.executed;
+    for (counted, expected) in [
+        ("skipped_textures", 1),
+        ("textures_refused_as_recorded", 1),
+        ("textures_dropped_where_recorded_refused", 1),
+        ("skipped_draws", 1),
+    ] {
+        assert_eq!(executed[counted], expected, "{counted}: {executed:?}");
+    }
+    let skipped = "skipped textures MemorylessTexture 1, the first at frame 0, call ";
+    let refused = "textures refused as the recording's run refused them MemorylessTexture 1, \
+                   the first at frame 0, call ";
+    let dropped = "textures made where the recording's run refused them, dropped RGBA8Unorm 1, \
+                   the first at frame 0, call ";
+    for line in [skipped, refused, dropped] {
+        assert!(
+            lines.iter().any(|l| l.starts_with(line)),
+            "{line}: {lines:?}"
+        );
+    }
+    let sum = "textures made 1, skipped 1, refused as the recording's run refused 1, made where \
+               it refused them and dropped 1";
+    assert!(lines.iter().any(|l| l == sum), "{lines:?}");
 }
 
 /// `setFragmentTextures:withRange:` binds from the range's location: of a red texel's texture

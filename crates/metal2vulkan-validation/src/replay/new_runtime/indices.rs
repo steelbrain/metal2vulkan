@@ -103,6 +103,17 @@ impl Indices {
         }
     }
 
+    /// The index `object` held, free again and owed to no commit: an object no ID reached and no
+    /// command named, which the runtime frees at once (a texture made where the recording's run
+    /// refused it).
+    pub(in crate::replay) fn forget(&mut self, object: u64) {
+        if let Some((slot, index)) = self.objects.remove(&object) {
+            if self.held[slot].get(&index) == Some(&Some(object)) {
+                self.held[slot].remove(&index);
+            }
+        }
+    }
+
     /// An encoder of `command_buffer`, not yet committed, named `named`: the index each of them
     /// holds now is owed to its commit, once it is.
     pub(in crate::replay) fn named(&mut self, command_buffer: u64, named: &[u64]) {

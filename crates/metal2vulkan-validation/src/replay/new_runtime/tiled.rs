@@ -18,7 +18,7 @@
 //! level, which writes the bytes and asks the next use for another take, is refused.
 
 use super::super::args::{index, refuse, uint};
-use super::{failed, objects_named, unaddressed, NewRuntime, Object};
+use super::{failed, objects_named, NewRuntime, Object};
 use crate::replay::player::{Made, PlayError};
 use crate::replay::stream::Call;
 use crate::replay::value::Value;
@@ -135,7 +135,11 @@ impl NewRuntime {
             ));
         }
         let (offset, bytes_per_row) = (uint(call, 1)?, uint(call, 2)?);
-        let texture = self.new_texture(call, descriptor, None, false)?;
+        let made = self.new_texture(call, descriptor, None, false)?;
+        let made = self.made_texture(call, descriptor, made)?;
+        let Some((Object::Texture(texture), _)) = &made else {
+            return Ok(made);
+        };
         let take = Take {
             texture: texture.clone(),
             buffer: buffer.clone(),
@@ -145,7 +149,7 @@ impl NewRuntime {
         self.tiled.of.insert(call.result, call.result);
         self.tiled.textures.insert(call.result, (take, true));
         self.tiled.counts.textures += 1;
-        unaddressed(Object::Texture(texture))
+        Ok(made)
     }
 
     /// Before `call` plays: a view of a tiled texture is noted as one; the first use of a tiled
