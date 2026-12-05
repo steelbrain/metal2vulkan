@@ -18,8 +18,8 @@
 //! - **A pointer no other root shares.** Neither the parameter nor an address step from it (a
 //!   `getelementptr`, a bitcast or address-space cast, a `freeze`) is an operand of a phi, a
 //!   `select`, or a vector or aggregate insert, the value of a store, or the function's result.
-//!   Such a pointer may meet one loaded from memory, and lowering then reaches the reference
-//!   through a device address it checks nowhere; its loads stay.
+//!   Such a pointer may meet one loaded from memory, which lowering then reaches by the address it
+//!   holds (a wide pointer); its loads stay.
 //! - **No write before it.** No instruction on any path from the function's start to the load may
 //!   write device memory or order another thread's writes before it: a store or memory intrinsic
 //!   whose destination is not thread or threadgroup memory, an atomic or atomic load of any space,
