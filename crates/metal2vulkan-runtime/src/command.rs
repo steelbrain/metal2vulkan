@@ -161,6 +161,8 @@ pub(crate) struct CbInner {
     pub(crate) queue: Arc<QueueInner>,
     /// Its tag ([`CommandBuffer::set_tag`]), read at its commit.
     tag: AtomicU64,
+    /// The pipeline states its encoders set, for the fault report (`crate::fault::Recent`).
+    binds: Binds,
     state: Mutex<CbState>,
     /// Signalled at each status change and once the handlers have run.
     changed: Condvar,
@@ -289,8 +291,6 @@ pub(crate) struct Building {
     /// What its commands did to the heap placements with links they touched (`crate::alias`),
     /// from the first such touch.
     marks: Option<Box<Marks>>,
-    /// The pipeline states its encoders set, for the fault report (`crate::fault::Recent`).
-    pub(crate) binds: Binds,
 }
 
 /// The push constant bytes a command buffer holds, from offset 0, as its pushes left them.
@@ -498,6 +498,7 @@ impl CommandBuffer {
             inner: Arc::new(CbInner {
                 queue,
                 tag: AtomicU64::new(0),
+                binds: Binds::default(),
                 state: Mutex::new(CbState {
                     status: CommandBufferStatus::NotEnqueued,
                     error: None,
@@ -542,7 +543,6 @@ impl CommandBuffer {
                         tally: Tally::default(),
                         presents: Vec::new(),
                         marks: None,
-                        binds: Binds::default(),
                     }),
                     ended: None,
                     times: Times::default(),
@@ -816,7 +816,6 @@ impl CommandBuffer {
             handlers,
             stamps,
             presents,
-            binds,
             ..
         } = building;
         state.times.kernel_start = times::host_time();
@@ -846,7 +845,7 @@ impl CommandBuffer {
         if !work.lost() && ended.is_none() {
             let tag = self.inner.tag.load(Relaxed);
             let at = state.times.kernel_start;
-            state.recent = self.inner.queue.recent.committed(tag, at, &binds);
+            state.recent = (self.inner.queue.recent).committed(tag, at, &self.inner.binds);
         }
         drop(state);
         // Where it is the last handle, the device ends below, once no lock is held.
@@ -965,6 +964,12 @@ impl CommandBuffer {
     /// to tools. A tag changes no behaviour: it is only reported. Clones share it.
     pub fn set_tag(&self, tag: u64) {
         self.inner.tag.store(tag, Relaxed);
+    }
+
+    /// Its open encoder set the pipeline state tagged `tag`, a render one where `render`
+    /// (`crate::fault::Binds`).
+    pub(crate) fn bound(&self, tag: u64, render: bool) {
+        self.inner.binds.set(tag, render);
     }
 
     /// Whether the command buffer is `queue`'s.

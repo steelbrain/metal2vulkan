@@ -186,7 +186,7 @@ fn a_queue_keeps_its_last_commits_with_their_first_and_last_states() {
     let commits = RECENT as u64 + 3;
     let mut marks = Vec::new();
     for n in 0..commits {
-        let mut binds = Binds::default();
+        let binds = Binds::default();
         for tag in 0..n {
             binds.set(tag, tag % 3 == 0);
         }

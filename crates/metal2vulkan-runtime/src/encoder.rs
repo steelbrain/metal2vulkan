@@ -579,8 +579,7 @@ impl ComputeCommandEncoder {
         if self.pipeline.as_ref().is_some_and(|set| set.is(state)) {
             return Ok(());
         }
-        let tag = state.inner.tag.load(Relaxed);
-        self.building().binds.set(tag, false);
+        (self.command_buffer).bound(state.inner.tag.load(Relaxed), false);
         // SAFETY: the encoder holds the borrow, and it ends before its command buffer commits.
         self.pipeline = Some(unsafe { self.building().lend_pipeline(state) });
         self.last = None;

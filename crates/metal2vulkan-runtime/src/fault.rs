@@ -144,33 +144,43 @@ impl fmt::Display for RecentCommandBuffer {
     }
 }
 
-/// The pipeline states a command buffer's encoders set, as it records (`Building`): how many, the
-/// first [`BINDS_KEPT`], and the last [`BINDS_KEPT`] after them, each by its tag and whether it is
-/// a render state. Fixed: a set writes two words and a count, with no lock and no allocation.
-#[derive(Clone, Copy, Default)]
+/// The pipeline states a command buffer's encoders set, kept in the command buffer itself (not
+/// in what its encoders move as they open and close, whose every move would copy it): how many,
+/// the first [`BINDS_KEPT`], and the last [`BINDS_KEPT`] after them, each by its tag and whether it
+/// is a render state. Written only by the encoder that holds the command buffer's recording, one
+/// at a time, and read at its commit, after its last encoder ended: plain loads and stores, with
+/// no lock and no allocation.
+#[derive(Default)]
 pub(crate) struct Binds {
-    count: u64,
-    first: [u64; BINDS_KEPT],
+    /// How many were set, shifted left by `2 * BINDS_KEPT`; below it, bit `i` set: `first[i]` is
+    /// a render state, and bit `BINDS_KEPT + i`: `last[i]` is.
+    head: AtomicU64,
+    first: [AtomicU64; BINDS_KEPT],
     /// The states set past the first [`BINDS_KEPT`], the `n`-th of them at `n % BINDS_KEPT`.
-    last: [u64; BINDS_KEPT],
-    /// Bit `i` set: `first[i]` is a render state; bit `BINDS_KEPT + i`: `last[i]` is.
-    render: u8,
+    last: [AtomicU64; BINDS_KEPT],
 }
+
+/// The bits of [`Binds::head`] below its count.
+const KINDS: u32 = 2 * BINDS_KEPT as u32;
 
 impl Binds {
     /// An encoder set the state tagged `tag`, a render one where `render`.
-    pub(crate) fn set(&mut self, tag: u64, render: bool) {
-        let kept = BINDS_KEPT as u64;
-        let (word, bit) = match self.count < kept {
-            true => (&mut self.first[self.count as usize], self.count as usize),
+    pub(crate) fn set(&self, tag: u64, render: bool) {
+        let head = self.head.load(Relaxed);
+        let (count, kept) = (head >> KINDS, BINDS_KEPT as u64);
+        let (word, bit) = match count < kept {
+            true => (&self.first[count as usize], count),
             false => {
-                let at = ((self.count - kept) % kept) as usize;
-                (&mut self.last[at], BINDS_KEPT + at)
+                let at = (count - kept) % kept;
+                (&self.last[at as usize], kept + at)
             }
         };
-        *word = tag;
-        self.render = (self.render & !(1 << bit)) | (u8::from(render) << bit);
-        self.count += 1;
+        word.store(tag, Relaxed);
+        let kinds = (head & !(1 << bit)) | (u64::from(render) << bit);
+        self.head.store(
+            (kinds & ((1 << KINDS) - 1)) | ((count + 1) << KINDS),
+            Relaxed,
+        );
     }
 }
 
@@ -212,12 +222,13 @@ impl Recent {
         slot.mark.store(mark, Relaxed);
         slot.tag.store(tag, Relaxed);
         slot.committed.store(at, Relaxed);
-        slot.count.store(binds.count, Relaxed);
-        slot.render.store(u64::from(binds.render), Relaxed);
-        for (word, tag) in
-            (slot.first.iter().zip(binds.first)).chain(slot.last.iter().zip(binds.last))
+        let head = binds.head.load(Relaxed);
+        slot.count.store(head >> KINDS, Relaxed);
+        slot.render.store(head & ((1 << KINDS) - 1), Relaxed);
+        for (word, from) in
+            (slot.first.iter().zip(&binds.first)).chain(slot.last.iter().zip(&binds.last))
         {
-            word.store(tag, Relaxed);
+            word.store(from.load(Relaxed), Relaxed);
         }
         mark
     }
