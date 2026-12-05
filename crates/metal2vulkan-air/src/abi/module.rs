@@ -616,6 +616,7 @@ fn entry(cx: &mut Cx<'_, '_>, stage: Named, id: MdId) -> Result<EntryPoint, Erro
         outputs,
         name,
         user_annotation,
+        mismatched_component_counts: false,
     })
 }
 

@@ -144,6 +144,7 @@ fn caller(dead: bool) -> (Module, AirAbi) {
         outputs: Vec::new(),
         name: DiagName::new("k"),
         user_annotation: None,
+        mismatched_component_counts: false,
     }];
     abi.visible_function_refs = vec![reference(stub, "f")];
     (module, abi)

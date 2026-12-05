@@ -1127,6 +1127,7 @@ codec_struct! {
         texture_write_rounding, uniform_outputs, uniform_inputs, instanced_attributes,
         half_blend_colors, half_fast_colors, float_blend_colors, zero_indices,
         word_colors, alpha_in_red_colors, alpha_test, depth_compares,
+        mismatched_component_counts,
     }
     DepthCompares { samplers, clamped }
     WordField { shift, bits }

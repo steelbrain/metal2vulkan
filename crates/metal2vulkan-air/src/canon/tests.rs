@@ -98,6 +98,7 @@ fn kernel(func: FuncId, params: Vec<ParamBinding>) -> EntryPoint {
         outputs: Vec::new(),
         name: DiagName::new("k"),
         user_annotation: None,
+        mismatched_component_counts: false,
     }
 }
 

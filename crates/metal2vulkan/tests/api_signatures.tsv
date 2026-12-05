@@ -887,6 +887,7 @@ field	metal2vulkan-air::abi::CoreImageParam.param	pub param: u32
 field	metal2vulkan-air::abi::CoreImageParam.role	pub role: CoreImageRole
 field	metal2vulkan-air::abi::CoreImageParam.type_name	pub type_name: Option<DiagName>
 field	metal2vulkan-air::abi::EntryPoint.func	pub func: FuncId
+field	metal2vulkan-air::abi::EntryPoint.mismatched_component_counts	pub mismatched_component_counts: bool
 field	metal2vulkan-air::abi::EntryPoint.name	pub name: DiagName
 field	metal2vulkan-air::abi::EntryPoint.outputs	pub outputs: Vec<OutputBinding>
 field	metal2vulkan-air::abi::EntryPoint.params	pub params: Vec<ParamBinding>

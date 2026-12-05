@@ -789,6 +789,65 @@ fn a_mesh_pipelines_fragment_reads_its_primitive_outputs_per_primitive() {
     }
 }
 
+/// A fragment input read at another component count than its producer writes is Metal's link
+/// error behind a producer whose module does not state `agx.allow_mismatched_component_counts`
+/// as 1, and this translator's gap behind one that does (`StageIo::mismatched_component_counts`,
+/// a vertex or mesh function's): Metal makes that pipeline. The flag on the fragment function
+/// alone, another numeric class, or a key the producer does not write stays Metal's link error.
+#[test]
+fn a_component_count_mismatch_behind_the_agx_flag_is_our_gap() {
+    let p = profile("lavapipe");
+    let [f2, f4] = [2, 4].map(|n| io_ty(IoNumeric::Float, n));
+    let u2 = io_ty(IoNumeric::Uint, 2);
+    let link_error: Error = Unsupported::not_representable(Feature::UnmatchedVarying).into();
+    let gap: Error = Unsupported::not_implemented(Feature::UnmatchedVarying).into();
+    let producer = |stage: Stage, ty: IoType, flagged: bool| {
+        let mut io = stage_io(vec![], vec![varying("v", ty, None)]);
+        io.mismatched_component_counts = flagged;
+        with_io(stage, io)
+    };
+    let fragment = |input: IoVariable, flagged: bool| {
+        let mut io = stage_io(vec![input], vec![color(0, 0, f4)]);
+        io.mismatched_component_counts = flagged;
+        with_io(Stage::Fragment, io)
+    };
+    // A wider and a narrower vertex output than the fragment input.
+    for (written, read) in [(f4, f2), (f2, f4)] {
+        let fs = fragment(varying("v", read, SMOOTH), false);
+        let flagged = producer(Stage::Vertex, written, true);
+        assert_eq!(
+            link(&[&flagged, &fs], &render(), &p).err(),
+            Some(gap.clone())
+        );
+        let plain = producer(Stage::Vertex, written, false);
+        assert_eq!(
+            link(&[&plain, &fs], &render(), &p).err(),
+            Some(link_error.clone())
+        );
+        let fs_flagged = fragment(varying("v", read, SMOOTH), true);
+        assert_eq!(
+            link(&[&plain, &fs_flagged], &render(), &p).err(),
+            Some(link_error.clone())
+        );
+        let mesh = producer(Stage::Mesh, written, true);
+        assert_eq!(
+            link(&[&mesh, &fs], &LinkInputs::Mesh(Box::default()), &p).err(),
+            Some(gap.clone())
+        );
+    }
+    // Behind the flag: another numeric class, or a key the vertex function does not write.
+    let flagged = producer(Stage::Vertex, f4, true);
+    for input in [
+        varying("v", u2, Some(Interpolation::Flat)),
+        varying("w", f2, SMOOTH),
+    ] {
+        assert_eq!(
+            link(&[&flagged, &fragment(input, false)], &render(), &p).err(),
+            Some(link_error.clone())
+        );
+    }
+}
+
 /// An acceleration structure binding is an `ACCELERATION_STRUCTURE_KHR` descriptor fed by its
 /// buffer slot and level, counted against `maxDescriptorSetAccelerationStructures` only.
 #[test]

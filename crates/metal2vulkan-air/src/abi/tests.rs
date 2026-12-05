@@ -3476,6 +3476,54 @@ fn converter_module_flags_are_checked_and_dropped() {
     expect_abi(flags(&[(7, "agx.something_else", 1)]), AbiError::UnknownKey);
 }
 
+/// `agx.allow_mismatched_component_counts` stated as 1 is the module's, kept on each vertex and
+/// mesh function it defines (`EntryPoint::mismatched_component_counts`); its fragment, kernel and
+/// object functions never carry it, and a module stating 0 or nothing keeps it off everywhere.
+#[test]
+fn the_agx_flag_is_kept_on_the_module_s_producing_functions() {
+    let lists: [(&str, &[&str]); 5] = [
+        ("air.vertex", &["v", "v2"]),
+        ("air.fragment", &["f"]),
+        ("air.kernel", &["k"]),
+        ("air.object", &["o"]),
+        ("air.mesh", &["m"]),
+    ];
+    let decoded = |flag: Option<u64>| {
+        module_with(move |b| {
+            if let Some(v) = flag {
+                let n = node(b, &[I(7), S("agx.allow_mismatched_component_counts"), I(v)]);
+                b.named_md("llvm.module.flags", &[n]);
+            }
+            let void = b.void();
+            for (list, names) in lists {
+                let entries: Vec<MdId> = (names.iter())
+                    .map(|name| {
+                        let f = entry_fn(b, name, void, &[]);
+                        let (outputs, inputs) = (node(b, &[]), node(b, &[]));
+                        node(b, &[F(f), N(outputs), N(inputs)])
+                    })
+                    .collect();
+                b.named_md(list, &entries);
+            }
+        })
+        .unwrap()
+    };
+    let flagged = |abi: &AirAbi| {
+        let mut on: Vec<String> = (abi.entries.iter())
+            .filter(|e| e.mismatched_component_counts)
+            .map(|e| e.name.to_string())
+            .collect();
+        on.sort_unstable();
+        on
+    };
+    let abi = decoded(Some(1));
+    assert_eq!(abi.entries.len(), 6);
+    assert_eq!(flagged(&abi), ["m", "v", "v2"]);
+    for off in [Some(0), None] {
+        assert!(flagged(&decoded(off)).is_empty(), "{off:?}");
+    }
+}
+
 #[test]
 fn visible_function_references_and_signatures() {
     let abi = module_with(|b| {
@@ -5380,6 +5428,7 @@ fn reach_entry(roles: Vec<ParamRole>) -> EntryPoint {
         outputs: Vec::new(),
         name: DiagName::new("k"),
         user_annotation: None,
+        mismatched_component_counts: false,
     }
 }
 

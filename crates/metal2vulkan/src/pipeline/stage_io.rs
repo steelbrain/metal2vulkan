@@ -342,6 +342,15 @@ pub struct StageIo {
     /// Empty for every other function.
     #[cfg_attr(feature = "serde", serde(default))]
     pub zero_indices: Vec<StageBuiltin>,
+    /// The vertex or mesh function's module states `agx.allow_mismatched_component_counts` as 1
+    /// (`EntryPoint::mismatched_component_counts` of the AIR crate's `abi`), under which Metal
+    /// makes a render pipeline whose fragment function reads one of the function's user
+    /// varyings at another component count than the function writes (measured for a vertex
+    /// function). Link refuses such a pipeline as this translator's gap,
+    /// `Unsupported{UnmatchedVarying, NotImplemented}`, and the same mismatch behind a function
+    /// without it as Metal's link error, `NotRepresentable`. False for every other function.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub mismatched_component_counts: bool,
 }
 
 /// The samplers a fragment function makes depth comparisons through ([`StageIo::depth_compares`]),

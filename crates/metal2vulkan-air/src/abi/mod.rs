@@ -292,6 +292,19 @@ pub struct EntryPoint {
     /// as the function's `MTLFunctionReflection.userAnnotation`; it changes nothing the function
     /// computes.
     pub user_annotation: Option<DiagName>,
+    /// A vertex function (post-tessellation ones included) or a mesh function, the stages that
+    /// write varyings, of a module whose `llvm.module.flags` states
+    /// `agx.allow_mismatched_component_counts` as 1; false for every other function. The flag
+    /// is the module's, so it holds for each producing function the module defines. What it
+    /// changes is measured, not read from its name (Apple M3 Max, macOS 27.0.1, job
+    /// m3-max-87508): Metal makes a render pipeline whose fragment function reads a user varying
+    /// at another component count than its vertex function writes (a `float4` written and a
+    /// `float2` read, or a `float2` written and a `float4` read) when the vertex function's module
+    /// states the flag as 1, and refuses the same pipeline when it states 0, states nothing, or
+    /// only the fragment function's module states 1 ("Fragment input(s) `user(locn0)`
+    /// mismatching vertex shader output type(s) or not written by vertex shader");
+    /// `irc.version_*` changed nothing there. A mesh function's has not been measured.
+    pub mismatched_component_counts: bool,
 }
 
 impl EntryPoint {
