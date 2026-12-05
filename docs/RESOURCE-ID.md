@@ -154,13 +154,42 @@ red, green or blue reads 0 and a missing alpha reads 1; `A8Unorm`'s alpha is the
 format held rotated (`ARGB8Unorm`) reads red from the color's green, green from its blue, blue from
 its alpha and alpha from its red; a depth or stencil format reads as red, green and blue, alpha 1.
 Bits 13-15 are 0 for every format but a two-plane YCbCr one held as its planes
-(`metal::format::plane_formats`: `YCBCR10_420_2P`), whose format code scopes them:
+(`metal::format::plane_formats`: `YCBCR10_420_2P`, `RGB8_420_2P`), whose format code scopes them:
 `TextureWord::of_ycbcr(pixelFormat, swizzle, range, matrix)` takes the surface's range and matrix
 beside the descriptor, as Metal makes such a texture only over a surface, and
 `TextureWord::ycbcr_conversion` reads them back, refusing the reserved matrix value 3
-(`ReservedYCbCrMatrix`). Every pixel format's raw value is above 0, so a texture's word is never 0. The placeholders
-(`Invalid`, `Unspecialized`) and the formats the translator holds no texture of or only copies have
-no word.
+(`ReservedYCbCrMatrix`). An `RGB*_2P` texture's word carries them too, though its texels, the
+codes themselves, do not read them. Every pixel format's raw value is above 0, so a texture's word
+is never 0. The placeholders (`Invalid`, `Unspecialized`) and the formats the translator holds no
+texture of or only copies have no word.
+
+## A heap handle's marks
+
+A function that reads an argument buffer's texture holds, from the load of its ID, a 32-bit
+handle: the element index in bits 0-15 and, in bits 16-29, the word's bits 0-13, and, where the
+function's lookup is flagged, the word's out-of-bounds alpha in bit 31. Where the function is
+lowered for the textures that need it, the load replaces the word's bits with marks its readers
+test. The marks are the translator's own, formed in the shader from the word; no ID carries them.
+
+| Texture | Bits 28-30 | Bits 16-22 |
+|---|---|---|
+| 4:2:2 (`LoweringInputs::chroma_handles`) | 29 | 16: `BGRG422`; the rest 0 |
+| `RGB10A8_2P_XR10` | 29 and 30 | the word's bits 0-12 in bits 16-28 |
+| two-plane, held as its planes (`LoweringInputs::two_plane_handles`) | 28 and 29 | 16: full range; 17-18: the matrix as the word's bits 14-15; 19-22: the shape |
+
+The shape bits of a two-plane format: 19, its codes are bytes (else the high 10 bits of 16-bit
+words); 20, its chroma plane holds a pair for each luma row (4:2:2, 4:4:4); 21, for each luma
+column (4:4:4); 22, its texels read the codes themselves (`RGB*_2P`), not converted. A 4:2:2 or
+two-plane reader tests bits 28-30 together, never bit 28 alone, which an `RGB10A8_2P_XR10` handle
+may carry; a two-plane reader tests its format's shape bits with them (mask `0x7078_0000`), and an
+`RGB10A8_2P_XR10` reader bits 29 and 30. The handle of element 5 over a full-range BT.601 surface:
+
+| Format | Handle |
+|---|---|
+| `YCBCR10_420_2P` (505) | `0x3001_0005` |
+| `RGB8_420_2P` (540) | `0x3049_0005` |
+| `RGB8_444_2P` (542) | `0x3079_0005` |
+| `YCBCR8_444_2P` (503) | `0x3039_0005` |
 
 ## The texture buffer word
 

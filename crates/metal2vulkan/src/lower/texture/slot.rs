@@ -170,8 +170,8 @@ pub struct SlotPlan {
     /// sampled reads, samples and gathers decode its bytes (`super::chroma`).
     pub chroma: bool,
     /// The slot is bound to a texture held in two planes (`LoweringInputs::two_plane_slots`): where
-    /// its word names `YCBCR10_420_2P`, its `float` 2D sampled reads and samples convert both
-    /// planes (`super::planes`).
+    /// its word names a format held as its planes, its `float` 2D sampled reads and samples read
+    /// Metal's texels from both planes (`super::planes`).
     pub two_plane: bool,
 }
 

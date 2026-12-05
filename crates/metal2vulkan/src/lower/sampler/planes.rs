@@ -4,8 +4,8 @@
 //! A `float` 2D sampled image's sample without a comparison, where the function converts its
 //! texture, samples the chroma plane by the same sampler with the same operands at the same
 //! coordinate, a texel offset moving that coordinate by as many luma texels instead (the chroma
-//! plane is half the texture's size), and converts the two samples' codes
-//! (`planes::converted_values`): `PrecisionNote::PlaneSampleConversion`. A pixel fetch reads Metal's
+//! plane may be half the texture's size), and converts the two samples' codes or takes their values
+//! as they are (`planes::sampled_texel`): `PrecisionNote::PlaneSampleConversion`. A pixel fetch reads Metal's
 //! texel at the texel it fetches (`planes::texel`), exactly. A gather or a bicubic sample of such a
 //! texture is refused at selection (`Feature::YCbCrPlanesSampling`).
 
@@ -66,7 +66,7 @@ pub(super) fn sampled(
     let y = fb.composite_extract(native, &[0])?;
     let cb = fb.composite_extract(c, &[0])?;
     let cr = fb.composite_extract(c, &[1])?;
-    let v = planes::converted_values(fb, &held, [y, cb, cr])?;
+    let v = planes::sampled_texel(fb, &held, [y, cb, cr])?;
     planes::chosen(fb, &held, v, native)
 }
 

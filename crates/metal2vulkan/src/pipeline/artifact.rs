@@ -2025,14 +2025,15 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.
     ExtendedRangeBlendWindow,
-    /// A sample of a texture held as its planes (`YCBCR10_420_2P`, `LoweringInputs::two_plane_slots`
-    /// and `LoweringInputs::two_plane_handles`) is the device's sample of each plane by the program's
-    /// sampler at the coordinate, the chroma plane's moved by a texel offset's luma texels, its
-    /// sampled codes converted by the surface's range and matrix in `f32` with nothing rounded
+    /// A sample of a texture held as its planes (`YCBCR10_420_2P`, `RGB8_420_2P`;
+    /// `LoweringInputs::two_plane_slots` and `LoweringInputs::two_plane_handles`) is the device's
+    /// sample of each plane by the program's sampler at the coordinate, the chroma plane's moved by
+    /// a texel offset's luma texels, its sampled codes converted by the surface's range and matrix
+    /// in `f32` with nothing rounded, or for `RGB8_420_2P` taken as they are
     /// (`lower::texture::planes`). Metal reads a texel's chroma as the `9 / 3 / 3 / 1` filter of
-    /// the four nearest chroma texels and converts in integers onto the grid of `1 / 2048`
-    /// (`bind::ycbcr_convert`): a nearest sample's chroma here is the one chroma texel the device
-    /// picks, a linear sample filters each plane's codes before the conversion, and the device's
+    /// the four nearest chroma texels and converts in integers onto the grid of `1 / 2048`, or
+    /// reads that filter's codes (`bind::ycbcr_convert`): a nearest sample's chroma here is the one
+    /// chroma texel the device picks, a linear sample filters each plane's codes, and the device's
     /// filter is its own. Metal's sample of such a texture is not measured: the bound is
     /// unmeasured. A read and a pixel fetch are Metal's texel exactly and record nothing.
     ///

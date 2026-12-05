@@ -1,5 +1,5 @@
-//! Functions lowered for a texture held as its planes (`lower::texture::planes`,
-//! `YCBCR10_420_2P`): at a slot (`LoweringInputs::two_plane_slots`), the owned fixture
+//! Functions lowered for a texture held as its planes (`lower::texture::planes`, any format held
+//! so): at a slot (`LoweringInputs::two_plane_slots`), the owned fixture
 //! `fpv_swizzled_reads`'s read and sample through a runtime sampler of texture slot 0, and its
 //! gather, which is refused; through a handle (`LoweringInputs::two_plane_handles`),
 //! `a4_heap_sample`'s samples of an argument buffer's texture. A function lowered without them

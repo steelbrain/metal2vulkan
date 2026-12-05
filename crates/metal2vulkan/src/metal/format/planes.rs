@@ -3,10 +3,10 @@
 //!
 //! Metal makes a texture of a two-plane YCbCr format only over an IOSurface
 //! (`newTextureWithDescriptor:iosurface:plane:`), and its texels read both of the surface's
-//! planes, converted by the surface's range and matrix ([`ycbcr_format`]). Held as its planes, the
-//! texture is two images in the surface's own bytes, one a plane: [`plane_formats`] names their
-//! formats, each code a texel of the plane's format, and a function lowered for the texture
-//! converts what it reads of them as Metal does.
+//! planes, converted by the surface's range and matrix or, for the `RGB*_2P` formats, as the codes
+//! themselves ([`ycbcr_format`]). Held as its planes, the texture is two images in the surface's
+//! own bytes, one a plane: [`plane_formats`] names their formats, each code a texel of the plane's
+//! format, and a function lowered for the texture reads its texels from them as Metal does.
 
 use super::{ycbcr_format, ChromaSubsampling, YCbCrReads};
 use crate::metal::PixelFormat;
@@ -39,15 +39,18 @@ pub enum YCbCrMatrix {
 }
 
 /// The formats of the images a texture of `pf` is held in, its luma plane's and then its chroma
-/// plane's, each code a texel: `R16Unorm` and `RG16Unorm` for `YCBCR10_420_2P`, whose codes are
-/// the high 10 bits of 16-bit words, a Cb and then a Cr code a chroma texel, one chroma texel for
-/// each 2 x 2 luma texels. `None` for every other format: the other two-plane formats are not held
-/// so.
+/// plane's, each code a texel, a Cb and then a Cr code a chroma texel, one chroma texel for each
+/// 2 x 2 luma texels: `R16Unorm` and `RG16Unorm` for `YCBCR10_420_2P`, whose codes are the high
+/// 10 bits of 16-bit words, and `R8Unorm` and `RG8Unorm` for `RGB8_420_2P`, a byte a code. `None`
+/// for every other format: the other two-plane formats are not held so.
 pub fn plane_formats(pf: PixelFormat) -> Option<[PixelFormat; 2]> {
     let f = ycbcr_format(pf)?;
     match (f.bits, f.packed, f.subsampling, f.reads) {
         (10, false, ChromaSubsampling::Chroma420, YCbCrReads::Converted) => {
             Some([PixelFormat::R16Unorm, PixelFormat::RG16Unorm])
+        }
+        (8, false, ChromaSubsampling::Chroma420, YCbCrReads::Codes) => {
+            Some([PixelFormat::R8Unorm, PixelFormat::RG8Unorm])
         }
         _ => None,
     }
