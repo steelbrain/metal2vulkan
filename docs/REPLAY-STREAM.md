@@ -532,7 +532,8 @@ and the (name id, value) answer pairs.
 [--until-frame F] [--past-range yes|no] [--states-only yes|no] [--state-log FILE]
 [--state-threads N] [--state-keys KEY,...] [--state-digests yes|no] [--gpu-wait-timeout SECONDS]
 [--video-handle dma-buf|opaque-fd|opaque-win32] [--check-presents F,...] [--read-device-copies yes|no]
-[--prepass-width N] [--dump-command-buffers LIST --dump-dir DIR]` plays a stream (its first
+[--prepass-width N] [--live-texture FORMAT] [--dump-command-buffers LIST --dump-dir DIR]` plays a
+stream (its first
 segment) on one device through the runtime, and writes `DIR/report.txt`, whose first line names
 the play's mode: `mode full: every call`, or with `--states-only yes`, `mode states-only: the
 device, library, function and pipeline state records and the presents alone (--states-only
@@ -558,7 +559,11 @@ where they translate the state alike. `--prepass-width N` sets the threads of th
 that stand in for a consumer's pre-pass, each preparing a compute dispatch ahead of its encoding
 (`ComputePipelineState::prepare_dispatch`) once its command buffer and its state are made, while
 the play goes on: 4 where it is not given, 0 for none; the report's `prepass width` line says how
-many ran. `--video-handle`
+many ran. `--live-texture FORMAT` (an `MTLPixelFormat` name) holds one 2 by 2 2D texture of that
+format, shader-read usage and no index of its own, live from the device's start to its end; no
+recorded call reaches it, but contents the runtime chooses by what lives on the device run as they
+would beside it (a 4:2:2 texture's handles content, counted in the `chroma_contents` and
+`chroma_launches` metrics), so two plays with and without it measure that choice. `--video-handle`
 names the consumer's decoder route, the handle its video surfaces are made
 with (a dma-buf where it is not given; below), and the handle and multiples its exported surfaces
 are made with in place of the recorded ones (where it is not given, the recorded ones). Each wait on the device's work is bounded by `--gpu-wait-timeout` (10 seconds

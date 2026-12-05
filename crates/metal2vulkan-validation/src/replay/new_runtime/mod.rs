@@ -633,6 +633,9 @@ pub struct NewRuntime {
     /// The host's display library (`with_display_library`), which a library from source of no
     /// arguments is made of.
     display: Option<Vec<u8>>,
+    /// The texture the play holds live from its start to its end (`with_live_texture`), outside
+    /// the stream's objects.
+    live: Option<rt::Texture>,
     /// The Managed buffers made.
     managed_buffers: u64,
     /// The no-copy Managed buffers of a two-copy stream whose first use has not been committed,
@@ -1115,6 +1118,7 @@ impl NewRuntime {
             owners: HashMap::new(),
             managed: None,
             display: None,
+            live: None,
             managed_buffers: 0,
             fresh: HashMap::new(),
             from_first_use: HashSet::new(),
@@ -1224,6 +1228,18 @@ impl NewRuntime {
     pub fn with_display_library(mut self, metallib: Vec<u8>) -> Self {
         self.display = Some(metallib);
         self
+    }
+
+    /// The backend holding one texture of `format` live through the play: a 2 by 2 2D texture of
+    /// shader-read usage with no index of its own (`rt::Device::new_texture_for_views`), which no
+    /// recorded call reaches. A measurement's arm: the runtime chooses contents by what lives on
+    /// the device (a 4:2:2 texture's handles content, `rt::Metrics::chroma_contents`), so a play
+    /// holding one runs every state that reaches a float image through a handle on that content.
+    pub fn with_live_texture(mut self, format: rt::PixelFormat) -> Result<Self, rt::Error> {
+        let mut d = rt::TextureDescriptor::new(rt::TextureType::Type2D, format, 2, 2);
+        d.usage = rt::TextureUsage::SHADER_READ;
+        self.live = Some(self.device.new_texture_for_views(&d)?);
+        Ok(self)
     }
 
     /// Ends the play's device before the process exits, as the runtime's contract asks of a
@@ -3383,6 +3399,8 @@ impl Backend for NewRuntime {
             ("made_ahead_variants", metrics.made_ahead_variants),
             ("made_ahead_variant_nanos", metrics.made_ahead_variant_nanos),
             ("translations_at_encode", metrics.translations_at_encode),
+            ("chroma_contents", metrics.chroma_contents),
+            ("chroma_launches", metrics.chroma_launches),
             (
                 "first_use_unfinished_waits",
                 metrics.first_use_unfinished_waits,
