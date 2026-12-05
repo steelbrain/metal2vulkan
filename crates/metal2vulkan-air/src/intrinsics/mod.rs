@@ -578,19 +578,29 @@ pub(crate) struct LegacyAlignment {
     pub pointers: usize,
 }
 
+/// Why a legacy memory intrinsic's call is not upgraded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum LegacyAlignmentError {
+    /// The alignment is not a constant ([`IntrinsicError::ImmediateNotConstant`]).
+    Intrinsic(IntrinsicError),
+    /// The alignment is a constant that is not a power of two, or is above 2^32: a malformed
+    /// record, as an `align` attribute of that value is.
+    Malformed,
+}
+
 /// Upgrade a call of a memory intrinsic declared with an `i32` alignment before the volatile flag
 /// (`llvm.memcpy.p0i8.p0i8.i64(i8*, i8*, i64, i32, i1)`) to the current form, as LLVM's reader
 /// upgrades it (`UpgradeIntrinsicCall`): the alignment operand is removed from `args` and returned,
 /// and the caller removes that position's attributes and sets the pointer operands' `align` to it
 /// (`setDestAlignment`, `setSourceAlignment`: replacing any the call states, and removing it for
 /// an alignment of 0). `Ok(None)` for any other call. An alignment that is not a constant is
-/// [`IntrinsicError::ImmediateNotConstant`], and so is a malformed one (not a power of two, or
-/// above 2^32), which LLVM's verifier refuses: the error names an immediate the call cannot have.
+/// [`IntrinsicError::ImmediateNotConstant`], and a malformed one (not a power of two, or above
+/// 2^32), which LLVM's verifier refuses, is [`LegacyAlignmentError::Malformed`].
 pub(crate) fn upgrade_legacy_memory(
     class: DeclClass,
     args: &mut Vec<Value>,
     consts: &ConstTable,
-) -> Result<Option<LegacyAlignment>, IntrinsicError> {
+) -> Result<Option<LegacyAlignment>, LegacyAlignmentError> {
     let DeclClass::Llvm(op) = class else {
         return Ok(None);
     };
@@ -601,11 +611,12 @@ pub(crate) fn upgrade_legacy_memory(
         return Ok(None);
     };
     let removed = args.len().saturating_sub(2);
-    let align = match Immediates::new(legacy, args, consts).get(removed)? {
+    let bytes = Immediates::new(legacy, args, consts)
+        .get(removed)
+        .map_err(LegacyAlignmentError::Intrinsic)?;
+    let align = match bytes {
         0 => None,
-        bytes => {
-            Some(crate::ir::Align::from_bytes(bytes).ok_or(IntrinsicError::ImmediateNotConstant)?)
-        }
+        bytes => Some(crate::ir::Align::from_bytes(bytes).ok_or(LegacyAlignmentError::Malformed)?),
     };
     args.remove(removed);
     let pointers = match op {

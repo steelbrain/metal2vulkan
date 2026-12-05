@@ -77,7 +77,7 @@ use super::ModuleValue;
 use crate::budget::Meter;
 use crate::error::{BitcodeError, DiagName, InputError, InputErrorKind, IntrinsicError, Location};
 use crate::error::{Error, Feature, Limit};
-use crate::intrinsics::{self, Bound, DeclClass};
+use crate::intrinsics::{self, Bound, DeclClass, LegacyAlignmentError};
 use crate::ir::{
     AddrSpace, Align, Arena, Atomic, AtomicRmwOp, Block, BlockId, Body, Call, CallAttrs, Callee,
     CastOp, Const, ConstId, ConstTable, FastMath, FloatPredicate, FuncId, Function, Inst, InstId,
@@ -1561,9 +1561,16 @@ impl FnDecoder {
         };
         if let Target::Intrinsic(_, class) = &target {
             // An older LLVM's memory intrinsic takes its alignment as an operand; the current
-            // form states it as the pointers' `align` attribute, which lowering reads.
+            // form states it as the pointers' `align` attribute, which lowering reads. A constant
+            // alignment that is not a power of two is a malformed record, as an `align`
+            // attribute of that value is.
             let upgraded = intrinsics::upgrade_legacy_memory(*class, &mut args, cx.consts)
-                .map_err(|e| InputError::new(InputErrorKind::Intrinsic(e), s.location()))?;
+                .map_err(|e| match e {
+                    LegacyAlignmentError::Intrinsic(e) => {
+                        Error::from(InputError::new(InputErrorKind::Intrinsic(e), s.location()))
+                    }
+                    LegacyAlignmentError::Malformed => bad(),
+                })?;
             if let Some(legacy) = upgraded {
                 attrs = upgrade_legacy_attrs(attrs, &mut enums, legacy, m)?;
             }
