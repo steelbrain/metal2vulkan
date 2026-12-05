@@ -1031,8 +1031,8 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   cannot take: none attached, or one of another numeric class than the read's
   (`InvalidDescriptor` at the color attachment), or one of a rotated, Y'CbCr or extended-range
   format (`Unsupported{Format}`). A read of one of Apple's extended-range formats (`BGR10_XR`,
-  `BGRA10_XR`, `RGB10A8_2P_XR10` and their `_sRGB` twins), and a blend into one but `BGR10_XR` and
-  `BGRA10_XR`, are refused on every device (`Unsupported{Format}` at the color attachment, a read
+  `BGRA10_XR`, `RGB10A8_2P_XR10` and their `_sRGB` twins), and a blend into one but `BGR10_XR`,
+  `BGRA10_XR` and `RGB10A8_2P_XR10`, are refused on every device (`Unsupported{Format}` at the color attachment, a read
   naming its cause `FormatCause::ExtendedRangeRead`):
   Metal's tile holds such an attachment as `half` through the render pass and rounds it to the
   codes only at the store, so a read or a blend after an earlier draw's write sees that draw's
@@ -1060,7 +1060,25 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   `PrecisionNote::ExtendedRangeBlend`, and with `PrecisionNote::ExtendedRangeBlendWindow` where
   `X` can leave `[0, 1]` for a source in Metal's range. A blend whose factors read the destination's colour,
   `BGRA10_XR`'s destination alpha, the blend colour or a second output of the function's own, or a
-  reverse subtraction, is refused (`Unsupported{Format}` at the color attachment). A write the
+  reverse subtraction, is refused (`Unsupported{Format}` at the color attachment).
+  An `RGB10A8_2P_XR10` attachment is two Vulkan color attachments. Its color plane, at the
+  attachment's own index, is `BGR10_XR`'s image, written and blended as `BGR10_XR`'s but for its two
+  top bits, which it stores as zeros, as Metal does. Its alpha plane is an `R8_UNORM` image at a
+  color attachment past the pipeline's last (`metal::format::second_plane_attachments`: the `k`-th
+  such attachment's plane at `n + k`, `n` one past the last attachment, as a render pass of the
+  same formats places it), which the function writes, under the mask's alpha bit, with the alpha's
+  byte over 255 (the output through `half`, clamped to `[0, 1]`, a NaN 0, `RoundHalfEven(a * 255)`);
+  a clear stores the clear alpha's byte. A blend of the color plane reads the source's alpha from
+  the first output's alpha lane (`SRC_ALPHA`: Vulkan takes no dual-source factor past color
+  attachment 0) and blends the two top bits to zeros, with the notes above; the alpha plane blends
+  Metal's alpha equation natively in red, a factor of the source's or the destination's colour
+  reading its alpha and the blend colour's its alpha (`CONSTANT_ALPHA`), its byte rounded at every
+  draw (`PrecisionNote::ExtendedRangeBlend`). Refused at the attachment: a blend whose color terms
+  read the destination alpha (a factor of it, or the saturated source alpha), the source's colour
+  as a destination factor, the destination or blend colour, a second output, or a reverse
+  subtraction (`Unsupported{Format}` naming `FormatCause::TwoPlaneBlend`); a pipeline of more than
+  one raster sample (`FormatCause::TwoPlaneSamples`); and a plane past the device's
+  `maxColorAttachments` (`Unsupported{InterfaceComponents}` naming the limit). A write the
   function would compute over its own read of the attachment, where no Vulkan blend or write mask
   gives Metal's, is not built (`Unsupported{FramebufferFetch}`, not implemented, on every device):
   a padded extended-range attachment's blend, a write of some of the codes one word of an
@@ -2343,11 +2361,13 @@ category, and says what makes an operation carry the note and what may differ. E
   the image's alpha and Metal's alpha into its red, so a channel may store one code apart from
   Metal's.
 - `metal2vulkan-degrade-extended-range-blend` (precision). `PrecisionNote::ExtendedRangeBlend`: A
-  fragment function writes a `BGR10_XR` or `BGRA10_XR` color attachment the pipeline blends by more
-  than storing its source as it is (`LoweringInputs::extended_unorm_colors`). The device blends the
-  image's UNORM codes, with a source term the function corrects so the blend is Metal's blend of
-  the values, in its own precision, and rounds the result to the field at every draw, where Metal
-  blends `half` values and its tile keeps them through the pass. Where the source term lies in the
+  fragment function writes a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` color attachment the
+  pipeline blends by more than storing its source as it is (`LoweringInputs::extended_unorm_colors`).
+  The device blends the image's UNORM codes, with a source term the function corrects so the blend
+  is Metal's blend of the values, in its own precision, and rounds the result to the field at every
+  draw, where Metal blends `half` values and its tile keeps them through the pass;
+  `RGB10A8_2P_XR10`'s alpha plane blends its byte so, uncorrected, rounded to the byte at every
+  draw. Where the source term lies in the
   code range, a channel stores Metal's code or one beside it a draw: of 40,000 random single draws
   a blend, on `BGR10_XR`, straight alpha-over stored a code one from Metal's on 2,169 channels,
   destination-in on 1,296 and destination-out on 1,595; a `BGRA10_XR` field's six low bits, which
@@ -2355,8 +2375,9 @@ category, and says what makes an operation carry the note and what may differ. E
   channels. A destination code Metal's blend reads clamped (a color code 1023, an alpha code
   outside 384 to 894) is read as it is.
 - `metal2vulkan-degrade-extended-range-blend-window` (precision).
-  `PrecisionNote::ExtendedRangeBlendWindow`: A `BGR10_XR` or `BGRA10_XR` color attachment's blend
-  whose corrected source term can leave `[0, 1]` for a source in Metal's range, or whose
+  `PrecisionNote::ExtendedRangeBlendWindow`: A `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` color
+  attachment's blend (`RGB10A8_2P_XR10`'s color plane's) whose corrected source term can leave
+  `[0, 1]` for a source in Metal's range, or whose
   destination factor Vulkan reads from a second output where Metal's value of it can leave
   `[0, 1]`, decided from the blend's factors and operations at the corners of the source's range.
   Vulkan clamps both to `[0, 1]`, so a source outside the window stores a code up to 386 from

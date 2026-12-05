@@ -318,7 +318,8 @@ pub(crate) fn window_holds(pf: PixelFormat, b: &ExtendedUnormBlend) -> bool {
 /// `ExtendedRangeBlend` elsewhere, and `ExtendedRangeBlendWindow` beside it where
 /// [`window_holds`] does not.
 pub(crate) fn notes(pf: PixelFormat, b: &ExtendedUnormBlend) -> Vec<PrecisionNote> {
-    if b.stores_source(pf) {
+    // `RGB10A8_2P_XR10`'s alpha plane blends too, its byte rounded at every draw.
+    if b.stores_source(pf) && (!planes(pf) || b.stores_alpha()) {
         return Vec::new();
     }
     let mut notes = vec![PrecisionNote::ExtendedRangeBlend];

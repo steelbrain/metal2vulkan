@@ -10,6 +10,8 @@
 //!   Metal's blend of the clamped output over the clear (`PrecisionNote::ExtendedRangeBlend`), its
 //!   two top bits zeros, and in each alpha plane, within one step, Metal's blend of the alpha byte,
 //!   the source read from attachment 1, which holds the varying as the function wrote it;
+//! - a view of a target that renders is refused, `Gap::TextureView` of `SecondPlane`: it would
+//!   take a view of the plane of its own;
 //! - in a heap of a Private block, a target placed at the range's start and an `RGBA8Unorm` texture
 //!   placed at the target's size and alignment answer
 //!   ([`Device::heap_texture_size_and_align`](crate::Device::heap_texture_size_and_align)) are
@@ -277,6 +279,18 @@ mod on_device {
                     );
                 }
             }
+            // A view that renders would take a view of the plane of its own.
+            let view = targets[0].new_texture_view(TWO, TextureType::Type2D, 0..1, 0..1, None);
+            assert!(
+                matches!(
+                    view,
+                    Err(crate::Error::Unsupported(crate::Gap::TextureView {
+                        kind: crate::TextureViewKind::SecondPlane
+                    }))
+                ),
+                "{name}: a view of a two-plane target: {:?}",
+                view.map(|_| ())
+            );
             // A draw over the clear.
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder = (command_buffer.render_command_encoder(&pass(&colors, None)))

@@ -1422,7 +1422,8 @@ fn target(
 /// integer channel's value truncated toward zero and saturated to its range, NaN 0; any other
 /// channel's as a `float`, in the image's channels: a rotated format's, and `A8Unorm`'s held in
 /// `R8_UNORM`, rotated (`to_rotated_image`), so its alpha lands in red; `BGR10_XR`'s and
-/// `BGRA10_XR`'s as the UNORM codes Metal's clear stores (`metal::format::extended_unorm_clear`).
+/// `BGRA10_XR`'s and `RGB10A8_2P_XR10`'s color plane's as the UNORM codes Metal's clear stores
+/// (`metal::format::extended_unorm_clear`; the alpha plane's is [`planes`]').
 /// `None` where only a shader clears the format: another extended-range, bfloat or YCbCr format.
 pub(crate) fn clear_color(
     pf: PixelFormat,

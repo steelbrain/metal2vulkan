@@ -1992,12 +1992,14 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.
     RoundedSampleDepthCopy,
-    /// A fragment function writes a `BGR10_XR` or `BGRA10_XR` color attachment the pipeline blends
-    /// by more than storing its source as it is (`LoweringInputs::extended_unorm_colors`): the
-    /// device blends the image's UNORM codes, with a source term the function corrects so the
-    /// blend is Metal's blend of the values (`pipeline::extended_blend`), in its own precision,
-    /// and rounds the result to the field at every draw, where Metal blends `half` values and its
-    /// tile keeps them through the pass. Where the source term lies in the code range, a channel
+    /// A fragment function writes a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` color attachment
+    /// the pipeline blends by more than storing its source as it is
+    /// (`LoweringInputs::extended_unorm_colors`): the device blends the image's UNORM codes, with a
+    /// source term the function corrects so the blend is Metal's blend of the values
+    /// (`pipeline::extended_blend`), in its own precision, and rounds the result to the field at
+    /// every draw, where Metal blends `half` values and its tile keeps them through the pass;
+    /// `RGB10A8_2P_XR10`'s alpha plane blends its byte so, uncorrected, rounded to the byte at
+    /// every draw. Where the source term lies in the code range, a channel
     /// stores Metal's code or one beside it a draw: of 40,000 random single draws a blend, on
     /// `BGR10_XR`, straight alpha-over stored a code one from Metal's on 2,169 channels,
     /// destination-in on 1,296 and destination-out on 1,595; a `BGRA10_XR` field's six low bits,
@@ -2009,7 +2011,8 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.
     ExtendedRangeBlend,
-    /// A `BGR10_XR` or `BGRA10_XR` color attachment's blend (`ExtendedRangeBlend`) whose corrected
+    /// A `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` color attachment's blend
+    /// (`ExtendedRangeBlend`; `RGB10A8_2P_XR10`'s color plane's) whose corrected
     /// source term can leave `[0, 1]` for a source in Metal's range, or whose destination factor
     /// Vulkan reads from a second output Metal's value of which can leave `[0, 1]`
     /// (`pipeline::extended_blend::window_holds`, from the blend's factors and operations): Vulkan

@@ -1972,12 +1972,19 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   shader reads, whose codes every identity function's `float` sample, gather and read maps to
   Metal's values where the texture's word names them, and for rendering: a fragment function
   writes the codes Metal stores, a pass clears to them and resolves them, and a blend whose source
-  the function can correct is Vulkan's blend of the codes (docs/API.md). On a device whose format
-  query lacks that format for the usage the texture is `Gap::TextureFormat`, and one made for
-  shader writes has no storage element (below). Elsewhere it is `Gap::TextureFormat`: the shaders of the
+  the function can correct is Vulkan's blend of the codes (docs/API.md). `RGB10A8_2P_XR10` is
+  rendered as `BGR10_XR`'s image, its two top bits zeros as Metal stores them, beside an `R8_UNORM`
+  alpha plane of its own, made for a 2D texture that shaders read or a pass renders, in memory of
+  the runtime's own or, in a heap, past the texture's image in the range the size and alignment
+  answer holds (`Device::heap_texture_size_and_align`), zeroed where the texture's image is. A pass
+  renders the plane as a colour attachment of its own past its last
+  (`metal::format::second_plane_attachments`, as the pipeline places it), loaded, stored and
+  cleared as its attachment is, the clear the alpha's byte, and a blend's alpha equation blends
+  there natively; a pass without such an attachment has none. On a device whose format query
+  lacks that format for the usage the texture is `Gap::TextureFormat`, and one made for shader writes has no storage element (below). Elsewhere it is `Gap::TextureFormat`: the shaders of the
   identity domains read a texture through its view alone, so another format whose texels the
   shader converts (the
-  extended-range `_sRGB` and two-plane formats, the padded 10-bit ones, bfloat, YCbCr, decoded,
+  extended-range `_sRGB` formats, the two-plane one's among them, the padded 10-bit ones, bfloat, YCbCr, decoded,
   copies-only, 24-bit depth held as 32-bit float) is not made. Past the query's extent, layers or
   sample counts it is `Limit::TextureSize` or `Limit::TextureSamples`.
 - Refused as Metal refuses each descriptor (`Refusal::TextureZeroExtent`,
@@ -2474,6 +2481,20 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   or a second output of the function's own, or a reverse subtraction, is refused
   (`NotImplemented(Format)`); a blend whose destination factor reads the source's colour or alpha
   reads it from a second output, which needs dual-source blending at attachment 0.
+- An `RGB10A8_2P_XR10` attachment's colour plane blends as `BGR10_XR`'s, reading the source's
+  alpha from the first output (Vulkan takes no dual-source factor past colour attachment 0), and
+  its alpha plane blends its byte in the device's precision, rounded at every draw
+  (`PrecisionNote::ExtendedRangeBlend`). Refused, at the attachment, on every device: a blend
+  whose colour terms read the destination alpha, which the other plane holds (a factor of it, or
+  the saturated source alpha), the source's colour as a destination factor, the destination or
+  blend colour, a second output, or a reverse subtraction (`NotImplemented(Format)` naming
+  `FormatCause::TwoPlaneBlend`); a pipeline of more than one raster sample
+  (`FormatCause::TwoPlaneSamples`: the alpha plane is an image of one sample, and Metal's
+  multisampled two-plane target is unmeasured); and one whose planes pass the device's
+  `maxColorAttachments` (`InterfaceComponents`, naming the limit). A view of such a texture that
+  shaders read or a pass renders is `Gap::TextureView` of `SecondPlane`, as it would take a view
+  of the plane of its own; an attachment of the format whose texture holds no plane that renders
+  is `Gap::RenderPass` of `SecondPlane`. Trigger: a guest's walk or kept stream that meets one.
 - A texture buffer with a swizzle other than each channel's own is `Gap::TextureBufferSwizzle`:
   Metal applies it to the reads, and neither a buffer view nor a `gpuResourceID` carries one.
 - A view of a texture buffer (`newTextureViewWithPixelFormat:` and its kin) is `Gap::TextureView`
@@ -6012,8 +6033,8 @@ cache is answered compile-required on both.
   (`PushField::FetchedColor`), if a guest meets it:
   - a padded extended-range attachment's blend (`R10Unorm_X6`, `RG10Unorm_X12`, their `_sRGB`
     twins and `RGB10A2Unorm_sRGB`), refused naming `FramebufferFetch`, not implemented;
-  - a write of some of the codes one word of an extended-range attachment holds (the two-plane
-    forms' colour word and the `_sRGB` twins', under a mask of some of those codes), refused
+  - a write of some of the codes one word of an extended-range attachment holds (the `_sRGB`
+    twins', the two-plane one's colour word among them, under a mask of some of those codes), refused
     naming `FramebufferFetch`, not implemented;
   - a blend no Vulkan state gives on an attachment whose image holds its channels rotated
     (`ARGB8Unorm` reading destination alpha), refused naming `FramebufferFetch`, not implemented;
@@ -6216,7 +6237,7 @@ cache is answered compile-required on both.
   `resolveDepthPlane` (`TextureType`; a resolve texture of another type is resolved into as at
   plane 0, as Metal with its validation layer off does, probe `resolve_depth_planes.m`), the
   `CustomSampleDepthStore` store action, a clear of a format only a shader clears (extended
-  range but `BGR10_XR` and `BGRA10_XR`, bfloat, YCbCr), a `renderTargetArrayLength` past the device's `maxFramebufferLayers`
+  range but `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10`, bfloat, YCbCr), a `renderTargetArrayLength` past the device's `maxFramebufferLayers`
   (`ArrayLength`: Vulkan renders at most that many layers,
   `VUID-VkRenderingInfo-layerCount-07817`, and requires 256 of it, where Metal's arrays hold 2048
   slices), and a pass with no attachment past the device's `maxFramebufferWidth` or
