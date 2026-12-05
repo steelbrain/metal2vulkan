@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1380 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8684 |
+| ledger rows (a case whose gap is recorded) | 8965 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -6046,8 +6046,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-draw-bgr10xr-srgb-half` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
 | `xr-draw-bgra10xr-srgb-float` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
 | `xr-draw-bgra10xr-srgb-half` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `xr-draw-planes-float` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `xr-draw-planes-half` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
+| `xr-draw-planes-float` | The device's own answer (rule 1): the alpha plane's `R8_UNORM` byte read as `float`: the device converts an 8-bit code by the reciprocal product, so a code's va… |
+| `xr-draw-planes-half` | The device's own answer (rule 1): the alpha plane's `R8_UNORM` byte read as `float`: the device converts an 8-bit code by the reciprocal product, so a code's va… |
 | `xr-draw-planes-srgb-float` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
 | `xr-draw-planes-srgb-half` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
 | `xr-masked-bgra10xr-srgb-alpha` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
@@ -9494,7 +9494,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-fills-43` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-53` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-55` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-550` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `texture-fills-550` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-551` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
 | `texture-fills-60` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-65` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
@@ -9506,9 +9506,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-fills-92` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-93` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-94` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `texture-fills-heap-run-550-b5` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `texture-fills-heap-run-550-b5` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-heap-run-551-b5` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `texture-fills-own-two-plane-550` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `texture-fills-own-two-plane-550` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-own-two-plane-551` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
 | `texture-pairs-plain-contents` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
 | `texture-pairs-plain-contents` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
@@ -9632,10 +9632,285 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `tile-simd-blur-columns` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
 | `tile-simd-blur-rows` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
 | `tile-state-thread-limits` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
-| `two-plane-announced-row-blits` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `two-plane-heap-blits` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `two-plane-pad-fills` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `two-plane-pad-fills` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-announced-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
 | `two-plane-row-blits` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
 | `visibility-boolean-accumulate` | Not built: Accumulate's documented sum. Metal on the M3 Max adds a Counting result into the word's low 32 bits and ORs a Boolean one; the runtime writes each re… |
 | `visibility-boolean-accumulate` | Not built: Accumulate's documented sum. Metal on the M3 Max adds a Counting result into the word's low 32 bits and ORs a Boolean one; the runtime writes each re… |
 | `visibility-boolean-revisit-after-covering` | Metal's own refusal (Refusal::VisibilityResultOffsetTaken): Apple's page for setVisibilityResultMode(_:offset:) says "You can set a specific offset value only o… |
@@ -9700,6 +9975,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgra10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-planes-add` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
 | `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9707,7 +9983,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-planes-one-zero` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
 | `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9715,8 +9991,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-planes-premul` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
 | `xr-blend-planes-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9750,7 +10025,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-planes-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-clears-bgr10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `xr-clears-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
-| `xr-clears-planes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `xr-clears-planes` | The device's own answer (rule 1): the alpha plane's `R8_UNORM` byte read as `float`: the device converts an 8-bit code by the reciprocal product, so a code's va… |
 | `xr-clears-planes-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
 | `xr-gamut-bgra10xr-srgb-over-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9846,14 +10121,14 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-planes-bgr10xr-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
 | `xr-planes-bgr10xr-srgb-bgra10xr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `xr-planes-bgr10xr-srgb-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
-| `xr-two-plane-samples-p2-lc-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2-lc-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2-lr-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
 | `xr-two-plane-samples-p2-lr-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2-nc-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2-nc-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-two-plane-samples-p2-nr-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `xr-two-plane-samples-p2-lr-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
 | `xr-two-plane-samples-p2-nr-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `xr-two-plane-samples-p2-nr-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `xr-two-plane-samples-p2-lc-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `xr-two-plane-samples-p2-lc-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `xr-two-plane-samples-p2-nc-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
+| `xr-two-plane-samples-p2-nc-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
 | `xr-two-plane-samples-p2s-lc-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
 | `xr-two-plane-samples-p2s-lc-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
 | `xr-two-plane-samples-p2s-lr-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
@@ -10802,4 +11077,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `surface-textures-x420-chroma-rg16-nvidia` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
 | `surface-textures-x420-luma-r16-nvidia` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
 | `texture-round-trip-41` | KosmicKrisp makes no texture of the format for the usage (the device's format query), so this venue refuses it where Metal makes it. Waiting on the driver's for… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as `xr-blend-bgr10xr-premul`'s… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as `xr-blend-bgr10xr-premul`'s… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as `xr-blend-bgr10xr-premul`'s… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as `xr-blend-bgr10xr-premul`'s… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as `xr-blend-bgr10xr-premul`'s… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as `xr-blend-bgr10xr-premul`'s… |
 
