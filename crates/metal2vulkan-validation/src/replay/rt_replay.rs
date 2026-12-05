@@ -18,6 +18,8 @@
 //!   buffers, a texture and a heap, with read, read and sample, and read and write usage, a draw
 //!   plays, nothing refused or skipped. A skipped texture they name is a skipped call, alone or in
 //!   a list, and binds nothing: the draw after them plays.
+//! - A texture over a surface's planes that reads across them, whose make the recording's run
+//!   refused (its result 0), makes nothing and skips nothing: the draw after it plays.
 //! - `setLineWidth:` plays: at width 1 a draw of lines after it plays; at width 2 a draw of
 //!   triangles plays and one of lines is the runtime's gap, skipped and counted, and the report
 //!   says the play is no verdict past it: its gap, frame and call.
@@ -2069,6 +2071,11 @@ fn fragment_buffers_bound_through_a_range_fill_the_slots_from_its_location() {
 /// A texture the play skips (#16): RGB10A8_2P_XR10 over a surface of two planes (buffer #15's),
 /// which reads across them.
 fn across_planes(w: &mut StreamWriter<File>) -> std::io::Result<()> {
+    across_planes_as(w, 16)
+}
+
+/// [`across_planes`]'s make, its result `result` (0: the recording's run refused it).
+fn across_planes_as(w: &mut StreamWriter<File>, result: u64) -> std::io::Result<()> {
     let pages = [Value::Uint(4096), Value::Uint(0)];
     w.call("newBufferWithLength:options:", 1, 15, &pages, &[])?;
     let texture = uints(&[
@@ -2099,7 +2106,29 @@ fn across_planes(w: &mut StreamWriter<File>) -> std::io::Result<()> {
         ("facts".into(), facts),
     ]);
     let surface = "newTextureWithDescriptor:iosurface:plane:";
-    w.call(surface, 15, 16, &[texture, plane], &[])
+    w.call(surface, 15, result, &[texture, plane], &[])
+}
+
+/// A texture over a surface's planes that reads across them, whose make the recording's run
+/// refused (its result 0: the program got nil), makes nothing and skips nothing: the play goes
+/// on past it, and the draw after it plays.
+#[test]
+fn a_refused_texture_across_a_surface_s_planes_makes_nothing() {
+    let dir = ScratchDir::new("rt-replay-across-planes-refused").unwrap();
+    let green = [0u8, 255, 0, 255].repeat(16);
+    let refused = |w: &mut StreamWriter<File>| across_planes_as(w, 0);
+    let path = range_draw(&dir, "colored_fragment", &green, refused, |w| {
+        vertices(w)?;
+        w.call(DRAW, 13, 0, &TRIANGLE, &[])
+    });
+    let (report, _) = play("across-planes-refused", &path);
+    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    let executed = &report.total.executed;
+    assert_eq!(
+        executed["skipped_surfaces_across_planes"], 0,
+        "{executed:?}"
+    );
+    assert_eq!(executed["skipped_draws"], 0, "{executed:?}");
 }
 
 /// A render encoder's residency declarations of a skipped object count it as a skipped call, as

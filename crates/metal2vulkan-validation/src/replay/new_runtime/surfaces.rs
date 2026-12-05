@@ -601,7 +601,12 @@ impl NewRuntime {
             if (planes == 0 && plane != 0) || (planes != 0 && plane >= planes) {
                 return Err(refuse(call, format!("plane {plane} of {planes}")));
             }
+            // A make the recording's run refused (its result 0: the program got nil, and no
+            // later call names it) makes nothing, and skips nothing.
             if planes >= 2 && across_planes(d.pixel_format) {
+                if call.result == 0 {
+                    return Ok(None);
+                }
                 self.surfaces.counts.across_planes += 1;
                 return Ok(Some((Object::Skipped, Made::default())));
             }
