@@ -84,8 +84,8 @@
 //!    through the call's map pointer and Apple's arithmetic. **AIR 2.7 simdgroup-matrix block loads and
 //!    stores** take their AIR 2.8 form, their extent, stride and origin built from the elements per
 //!    row, the origin and the constant transpose flag (`legacy_matrix`). **Aggregate accesses**: a
-//!    load or store of a whole array or struct in buffer, threadgroup or stack memory becomes its scalar
-//!    and vector members' accesses, joined by `insertvalue` or split by `extractvalue`
+//!    load or store of a whole array or struct in buffer, threadgroup or stack memory becomes its
+//!    scalar and vector members' accesses, joined by `insertvalue` or split by `extractvalue`
 //!    (`aggregates`). **Constant references**: in a kernel, each plain load of a scalar or vector
 //!    from a `constant T&` parameter's object, at an offset fixed at translation time, is made in
 //!    the entry block where nothing on any path before it may write device memory and no other
@@ -764,7 +764,8 @@ pub fn specialize_dynamic(
     // in plain AIR, each OpenCL C `mad` call its multiply and addition, and each `mul24` and
     // `mad24` call the 32-bit product of its operands' low 24 bits (and the addition).
     let body = routine::expand(body, &mut parts, m)?;
-    // Aggregate loads and stores of buffer, threadgroup and stack memory as their members' accesses.
+    // Aggregate loads and stores of buffer, threadgroup and stack memory as their members'
+    // accesses.
     let body = aggregates::expand(body, &mut parts, func, m)?;
     // A kernel's plain loads of its constant references, made in its entry block where nothing
     // before them may write device memory.

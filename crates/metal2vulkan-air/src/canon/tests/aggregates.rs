@@ -1,5 +1,5 @@
-//! Aggregate loads and stores of buffer, threadgroup and stack memory, split into their members' accesses
-//! (`canon::aggregates`).
+//! Aggregate loads and stores of buffer, threadgroup and stack memory, split into their members'
+//! accesses (`canon::aggregates`).
 
 use super::*;
 

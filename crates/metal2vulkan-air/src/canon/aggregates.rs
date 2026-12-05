@@ -3,22 +3,22 @@
 //! An LLVM `load` or `store` may move a whole array or struct (`load [4 x <4 x float>], ptr
 //! addrspace(2) %p`): Metal's own linker emits one where it passes a field of a buffer's struct to
 //! a function by value, and a converter-built vertex function's return value is one stored to and
-//! loaded from a stack allocation. Lowering reads and writes buffer, threadgroup and stack memory
-//! a scalar or vector at a time. After SCCP, [`expand`] replaces each such access, in its place, by its members' (the
-//! scalars and vectors the type holds, in layout order): a `getelementptr i8` at the member's
-//! constant byte distance from the access's pointer (none at distance 0), and a load chained into
-//! the aggregate by `insertvalue`, starting from `undef`; a store's members are each an
-//! `extractvalue` and a store. A member's alignment is the access's, lowered to the largest power
-//! of two dividing its distance; an access that states none leaves its members' unstated (each
-//! member's ABI alignment, which its offset in the layout honours).
+//! loaded from a stack allocation. Lowering reads and writes buffer, threadgroup and stack memory a
+//! scalar or vector at a time. After SCCP, [`expand`] replaces each such access, in its place, by
+//! its members' (the scalars and vectors the type holds, in layout order): a `getelementptr i8` at
+//! the member's constant byte distance from the access's pointer (none at distance 0), and a load
+//! chained into the aggregate by `insertvalue`, starting from `undef`; a store's members are each
+//! an `extractvalue` and a store. A member's alignment is the access's, lowered to the largest
+//! power of two dividing its distance; an access that states none leaves its members' unstated
+//! (each member's ABI alignment, which its offset in the layout honours).
 //!
 //! What is split: a non-volatile, non-atomic access in `device`, `constant`, `threadgroup` or
 //! `thread` memory of an array or struct that holds no pointer, with at least one and at most
 //! [`MAX_MEMBERS`] members, nested at most [`MAX_DEPTH`] deep. The rest stays whole: a pointer
 //! member (a handle or a resource) is lowering's to follow, and lowering holds no larger
-//! aggregate, so it refuses the access. A stack allocation's whole-aggregate access is split like
-//! the rest because lowering holds only scalars and vectors there too: left whole, it was refused
-//! as `Lowering(Access)` `AccessType`.
+//! aggregate, so it refuses the access (`Lowering(Access)` `AccessType`). A stack allocation's
+//! whole-aggregate access is split like the rest because lowering holds only scalars and vectors
+//! there too.
 
 use crate::budget::Meter;
 use crate::error::Error;

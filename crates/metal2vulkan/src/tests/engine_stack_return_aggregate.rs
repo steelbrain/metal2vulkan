@@ -1,9 +1,11 @@
-//! A vertex function that builds its return value in a stack slot compiles.
+//! A vertex function that builds its return value in a stack slot compiles on one profile.
 //!
 //! The owned fixture `vertex_stack_return_aggregate` stores a zeroinitializer struct to an
 //! alloca, writes its members, and loads the whole struct back, the shape seen in modules Apple's
-//! Metal shader converter wrote. `llvm-as` assembles the fixture; a missing tool skips
-//! visibly.
+//! Metal shader converter wrote. This test compiles, links and validates it on
+//! `nvidia-rtx50-linux` alone; its row in `tests/public_fixture_expectations_engine.tsv` holds it to
+//! `ok` on every committed profile (`public_fixtures_engine`). `llvm-as` assembles the fixture; a
+//! missing tool skips visibly.
 
 use crate::pipeline::testing::{
     compile, fixtures_dir, link_and_validate, llvm_assemble, profile, AssembleError,
