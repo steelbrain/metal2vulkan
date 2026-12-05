@@ -15,7 +15,11 @@
 //! 510` ([`super::extended_range_targets`]), which the runtime renders as the UNORM image of their
 //! bits (`RGB10A8_2P_XR10`'s alpha in a plane of its own). The `xr-fetch` cases ask what a read of
 //! one sees after a load, a clear and an earlier draw of the pass: each stored code's value, or the
-//! `half` the clear or the draw left in Metal's tile.
+//! `half` the clear or the draw left in Metal's tile. The `xr-fetch-planes-rgb` cases read
+//! `RGB10A8_2P_XR10`'s red, green and blue alone, through the owned fixture `xrf_fetch`, whose
+//! reads write an alpha of `0.25`: the runtime's read reaches the color plane alone and refuses one
+//! that may use the alpha lane (`FormatCause::TwoPlaneAlphaRead`), as the whole-input
+//! `xr-fetch-planes` cases do.
 //!
 //! Each case is a 128 x 64 target, color 0 of the format, beside an `RGBA32Float` color 1;
 //! the owned fixture `pfx_fetch`'s `pfx_fetch_read` (a `float4` input) or `pfx_fetch_read_half`
@@ -42,7 +46,9 @@
 //! Nothing here can fault a GPU: single-sampled targets of the case's own extent, one or two
 //! full-screen triangles a pass, no loop, and every fetch inside its buffer.
 
+use crate::allowance::Allowance;
 use crate::case::{call, made, Abort, Case, Input, MetalSource, Side};
+use crate::degradation::Degradation;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
@@ -62,6 +68,13 @@ const VERTEX: &str = "pfx_fetch_vertex";
 const FILL: &str = "pfx_fetch_fill";
 const READ_FLOAT: &str = "pfx_fetch_read";
 const READ_HALF: &str = "pfx_fetch_read_half";
+
+/// The owned fixture whose reads take color 0's red, green and blue alone.
+const RGB_FETCH: &str = "xrf_fetch";
+const RGB_VERTEX: &str = "xrf_fetch_vertex";
+const RGB_FILL: &str = "xrf_fetch_fill";
+const RGB_READ_FLOAT: &str = "xrf_fetch_read_rgb";
+const RGB_READ_HALF: &str = "xrf_fetch_read_rgb_half";
 
 /// The texels one draw covers.
 const COUNT: usize = (WIDTH * HEIGHT) as usize;
@@ -112,6 +125,9 @@ pub struct ExtendedRangeFetch {
     leg: Leg,
     /// Whether the read is the `half4` input rather than the `float4` one.
     half: bool,
+    /// Whether the read takes red, green and blue alone (`xrf_fetch`) rather than the whole input
+    /// (`pfx_fetch`).
+    rgb: bool,
 }
 
 /// Every case of the family.
@@ -133,6 +149,7 @@ pub fn all() -> Vec<ExtendedRangeFetch> {
             format: *format,
             leg: Leg::Load,
             half: false,
+            rgb: false,
         })
         .collect();
     let rest: [(usize, Leg, bool, &str); 6] = [
@@ -155,27 +172,86 @@ pub fn all() -> Vec<ExtendedRangeFetch> {
                 format: PADDED[index],
                 leg,
                 half,
+                rgb: false,
             }),
     );
     let [bgr, bgra, planes] = extended();
-    let xr: [(Format, Leg, bool, &str); 9] = [
-        (bgr, Leg::Load, false, "xr-fetch-bgr10xr-load-float"),
-        (bgra, Leg::Load, false, "xr-fetch-bgra10xr-load-float"),
-        (bgr, Leg::Clear, false, "xr-fetch-bgr10xr-clear-float"),
-        (bgra, Leg::Clear, false, "xr-fetch-bgra10xr-clear-float"),
-        (planes, Leg::Clear, false, "xr-fetch-planes-clear-float"),
-        (bgr, Leg::Draw, false, "xr-fetch-bgr10xr-draw-float"),
-        (bgra, Leg::Draw, false, "xr-fetch-bgra10xr-draw-float"),
-        (planes, Leg::Draw, false, "xr-fetch-planes-draw-float"),
-        (planes, Leg::Draw, true, "xr-fetch-planes-draw-half"),
+    let xr: [(Format, Leg, bool, bool, &str); 12] = [
+        (bgr, Leg::Load, false, false, "xr-fetch-bgr10xr-load-float"),
+        (
+            bgra,
+            Leg::Load,
+            false,
+            false,
+            "xr-fetch-bgra10xr-load-float",
+        ),
+        (
+            bgr,
+            Leg::Clear,
+            false,
+            false,
+            "xr-fetch-bgr10xr-clear-float",
+        ),
+        (
+            bgra,
+            Leg::Clear,
+            false,
+            false,
+            "xr-fetch-bgra10xr-clear-float",
+        ),
+        (
+            planes,
+            Leg::Clear,
+            false,
+            false,
+            "xr-fetch-planes-clear-float",
+        ),
+        (bgr, Leg::Draw, false, false, "xr-fetch-bgr10xr-draw-float"),
+        (
+            bgra,
+            Leg::Draw,
+            false,
+            false,
+            "xr-fetch-bgra10xr-draw-float",
+        ),
+        (
+            planes,
+            Leg::Draw,
+            false,
+            false,
+            "xr-fetch-planes-draw-float",
+        ),
+        (planes, Leg::Draw, true, false, "xr-fetch-planes-draw-half"),
+        (
+            planes,
+            Leg::Clear,
+            false,
+            true,
+            "xr-fetch-planes-rgb-clear-float",
+        ),
+        (
+            planes,
+            Leg::Draw,
+            false,
+            true,
+            "xr-fetch-planes-rgb-draw-float",
+        ),
+        (
+            planes,
+            Leg::Draw,
+            true,
+            true,
+            "xr-fetch-planes-rgb-draw-half",
+        ),
     ];
     cases.extend(
         xr.into_iter()
-            .map(|(format, leg, half, name)| ExtendedRangeFetch {
+            .map(|(format, leg, half, rgb, name)| ExtendedRangeFetch {
                 name,
                 format,
                 leg,
                 half,
+                rgb,
             }),
     );
     cases
@@ -269,12 +345,21 @@ impl ExtendedRangeFetch {
         TargetSpec::read(PixelFormat::RGBA32Float, [WIDTH, HEIGHT])
     }
 
+    /// The fixture, its vertex function and its fill.
+    fn fixture(&self) -> (&'static str, &'static str, &'static str) {
+        match self.rgb {
+            true => (RGB_FETCH, RGB_VERTEX, RGB_FILL),
+            false => (FETCH, VERTEX, FILL),
+        }
+    }
+
     /// The read function.
     fn read(&self) -> &'static str {
-        if self.half {
-            READ_HALF
-        } else {
-            READ_FLOAT
+        match (self.rgb, self.half) {
+            (false, false) => READ_FLOAT,
+            (false, true) => READ_HALF,
+            (true, false) => RGB_READ_FLOAT,
+            (true, true) => RGB_READ_HALF,
         }
     }
 
@@ -292,6 +377,13 @@ impl ExtendedRangeFetch {
             Some(ColorState::new(self.format.format)),
             Some(ColorState::new(PixelFormat::RGBA32Float).masked(ColorWriteMask::NONE)),
         ]
+    }
+
+    /// Whether the runtime builds the read: a `BGR10_XR` or `BGRA10_XR` one, and an
+    /// `RGB10A8_2P_XR10` one of red, green and blue alone. A padded format's read, and a
+    /// whole-input read of `RGB10A8_2P_XR10`'s, are refused.
+    fn decoded(&self) -> bool {
+        is_extended(&self.format) && (self.rgb || self.format.format != PixelFormat::RGB10A82PXR10)
     }
 
     /// Whether the pass loads color 0's words: a load, and a padded format's draw.
@@ -313,22 +405,42 @@ impl Case for ExtendedRangeFetch {
         MetalSource::Run
     }
 
-    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut entries = vec![VERTEX, self.read()];
-        if self.leg == Leg::Draw {
-            entries.push(FILL);
+    fn allowances(&self) -> Vec<Allowance> {
+        // The notice set alone: a read the runtime builds is ordered between draws alone
+        // (`unordered-fetch-within-draw`; each draw is one fullscreen triangle, which overlaps
+        // itself nowhere), and decodes the code the image holds where Metal's tile holds the
+        // `half` a clear or a draw left (`extended-range-fetch`). The values a clear or a draw
+        // leaves differ, which the ledger records per venue; a loaded code reads exactly.
+        if !self.decoded() {
+            return Vec::new();
         }
-        super::extended_range_targets::shader_refs(FETCH, &entries)
+        [
+            Degradation::UnorderedFetchWithinDraw,
+            Degradation::ExtendedRangeFetch,
+        ]
+        .into_iter()
+        .map(|kind| crate::replay::notice_allowance(kind.code()))
+        .collect()
+    }
+
+    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        let (name, vertex, fill) = self.fixture();
+        let mut entries = vec![vertex, self.read()];
+        if self.leg == Leg::Draw {
+            entries.push(fill);
+        }
+        super::extended_range_targets::shader_refs(name, &entries)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
-        let mut inputs = fixture_inputs("program", FETCH)?;
+        let (name, vertex, fill) = self.fixture();
+        let mut inputs = fixture_inputs("program", name)?;
         let read = self.read_colors();
         inputs.extend([
             Input::bytes("format", &self.format.format.as_raw().to_le_bytes()),
             Input::bytes(
                 "pipeline:read",
-                &RenderPipelineSpec::new(VERTEX, self.read(), &read).words(),
+                &RenderPipelineSpec::new(vertex, self.read(), &read).words(),
             ),
             Input::bytes("target", &self.target().words()),
             Input::bytes("target:reads", &Self::reads().words()),
@@ -340,11 +452,11 @@ impl Case for ExtendedRangeFetch {
             inputs.push(Input::bytes("clear", &clear));
         }
         if self.leg == Leg::Draw {
-            let fill = self.fill_colors();
+            let colors = self.fill_colors();
             inputs.extend([
                 Input::bytes(
                     "pipeline:fill",
-                    &RenderPipelineSpec::new(VERTEX, FILL, &fill).words(),
+                    &RenderPipelineSpec::new(vertex, fill, &colors).words(),
                 ),
                 Input::bytes("buffer:values", &float_bytes()),
                 Input::bytes("buffer:shape", &shape(WIDTH, 1)),
@@ -354,7 +466,8 @@ impl Case for ExtendedRangeFetch {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = fixture(FETCH, VERTEX)
+        let (name, vertex, fill) = self.fixture();
+        let loaded = fixture(name, vertex)
             .loaded()
             .map_err(|why| not_read("library", why))?;
         let library = made(sites, "library", side.library(&loaded.source()))?;
@@ -364,7 +477,7 @@ impl Case for ExtendedRangeFetch {
             "pipeline/read",
             side.render_pipeline(
                 library,
-                &RenderPipelineSpec::new(VERTEX, self.read(), &read_colors),
+                &RenderPipelineSpec::new(vertex, self.read(), &read_colors),
             ),
         )?;
         let mut steps = Vec::new();
@@ -375,7 +488,7 @@ impl Case for ExtendedRangeFetch {
                 "pipeline/fill",
                 side.render_pipeline(
                     library,
-                    &RenderPipelineSpec::new(VERTEX, FILL, &fill_colors),
+                    &RenderPipelineSpec::new(vertex, fill, &fill_colors),
                 ),
             )?;
             let values = made(sites, "buffer/values", side.buffer(&float_bytes()))?;
@@ -456,13 +569,14 @@ mod tests {
         let cases = all();
         let named: BTreeSet<&str> = cases.iter().map(|case| case.name).collect();
         assert_eq!(named.len(), cases.len());
-        let asked: BTreeSet<(u32, String, bool)> = cases
+        let asked: BTreeSet<(u32, String, bool, bool)> = cases
             .iter()
             .map(|case| {
                 (
                     case.format.format.as_raw(),
                     format!("{:?}", case.leg),
                     case.half,
+                    case.rgb,
                 )
             })
             .collect();
