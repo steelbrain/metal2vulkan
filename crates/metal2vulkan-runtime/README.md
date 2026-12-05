@@ -1951,8 +1951,13 @@ once, as it is made, with no lock, and never rewritten for layouts.
   sample counts it is `Limit::TextureSize` or `Limit::TextureSamples`.
 - Refused as Metal refuses each descriptor (`Refusal::TextureZeroExtent`,
   `TextureExtentForType`, `TextureCubeNotSquare`, `TextureArrayLength`, `TextureLevelCount`,
-  `TextureSampleCount`, `TextureSwizzleWithWrites`). Memoryless storage
-  (`Gap::MemorylessTexture`) is not built. A texture buffer's descriptor is
+  `TextureSampleCount`, `TextureSwizzleWithWrites`). A texture of `Memoryless` storage is made
+  as a Private one is, an image in device memory of its own (Known gaps of textures), and in a
+  heap of either class it is such an image too, its place in the heap checked as any heap
+  texture's, in the heap's use and aliasing nothing there (`MTLHeap.h` lets a heap of any mode
+  make one). Metal disallows its blits (`Refusal::MemorylessBlit`: a copy into or out of it, of
+  any size, and mipmaps of more than one level) and makes no view of it
+  (`Refusal::MemorylessView`). A texture buffer's descriptor is
   `Refusal::TextureBufferNotOverBuffer` at every make but `Buffer::new_texture` and the heap's
   (`Device::new_heap_texture`, `Device::new_heap_texture_for_views`), which make texture buffers
   (below). A cube array texture's image
@@ -2311,7 +2316,9 @@ once, as it is made, with no lock, and never rewritten for layouts.
   stops them: an empty range of levels or slices, or one past the parent's
   (`Refusal::TextureViewRange`), a slice count the view's type does not take
   (`Refusal::TextureViewSlices`), and another pixel format of a texture made without
-  `PixelFormatView` usage (`Refusal::TextureViewFormat`). A view of another format of a texture
+  `PixelFormatView` usage (`Refusal::TextureViewFormat`). Every view of a texture of `Memoryless`
+  storage is `Refusal::MemorylessView`, as plain Metal answers nil for each (probe
+  `memoryless_uses.m`). A view of another format of a texture
   without `PixelFormatView` usage that the image's own Vulkan format holds, its component mapping
   alone another (an `A8Unorm` view of an `R8Unorm` texture, both `R8_UNORM`), which Metal's
   validation stops, is made, as plain Metal makes it; one that needs another Vulkan format stays
@@ -2380,6 +2387,24 @@ once, as it is made, with no lock, and never rewritten for layouts.
 
 ### Known gaps of textures
 
+- A texture of `Memoryless` storage holds device memory, a Private texture's image, where
+  Metal's on an Apple GPU holds none: Metal keeps its contents in tile memory for its render
+  pass. No device the tests run on offers a lazily allocated memory type (lavapipe, the RX 550,
+  the RX 7900 XTX, the Radeon 780M, the Iris Xe and the RTX 3090), and the runtime ends and
+  begins a rendering again inside a render encoder, so the attachment is stored at every end of a
+  rendering, as every attachment is, and its contents last the whole encoder, as Metal's do. Each
+  memoryless texture alive holds its image's bytes. At 1920 x 1080, one sample and `RenderTarget`
+  usage, `RG16Float` and `BGRA8Unorm` take 7.9 MiB (lavapipe) to 8.5 MiB (the RX 7900 XTX),
+  `RGBA16Float` 15.8 MiB (lavapipe) to 16.9 MiB (the RTX 3090), and `Depth32Float_Stencil8`
+  10.7 MiB (the RX 550) to 16.9 MiB (the RTX 3090); at 3840 x 2160 about four times as much
+  (test `memoryless`, `every_device_holds_a_memoryless_texture_in_a_private_texture_s_bytes`).
+  A `Load` of one reads what it last held, where Metal's contents are undefined
+  (`MTLResource.h`: they do not persist). Plain Metal fails a command buffer whose draw or
+  dispatch reads one through a texture slot its function uses, or that uses one as a resource,
+  with `InvalidResource` (probe `memoryless_bind.m` in the conformance crate, an Apple M3 Max,
+  macOS 27.0.1); here that work runs and reads the image. It fails a command buffer that holds a
+  blit of one the same way; here the blit's call is `Refusal::MemorylessBlit`, records nothing,
+  and the rest of the command buffer runs.
 - Every `float` or `half` sample, gather and read of a sampled colour image maps its lanes as
   `BGR10_XR` and `BGRA10_XR` codes and selects the mapped lanes where its texture's word names one
   of them (docs/API.md), with no branch: on a texture of any other format the read pays the map's
@@ -3620,8 +3645,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   asks a barrier between two aliases' uses to reach every byte they share). A copy so needs no
   hazard tracking and leaves none: a command buffer of one copy has three barriers, the segment's
   end among them. The encoder owes nothing at its end.
-- Refused: textures of two pixel formats or two sample counts, which Apple's page for the copy
-  rules out and whose copy the Macs answer apart (`Refusal::TextureCopyMismatch`, whose doc has
+- Refused: a texture of `Memoryless` storage on either side of any blit, of any size, and its
+  mipmaps of more than one level (`Refusal::MemorylessBlit`; `MTLResource.h`: "Blit operations
+  are disallowed"; plain Metal fails the command buffer, Known gaps of textures); textures of two
+  pixel formats or two sample counts, which Apple's page for the copy rules out and whose copy the Macs answer apart (`Refusal::TextureCopyMismatch`, whose doc has
   the measured rows), and what Metal's validation refuses, a region outside either texture or off
   its block grid (`Refusal::TextureRegion`), a size past the block the level's edge rounds up to
   among them (8 x 4 at a level of 4 x 2, which the validation layer stops and plain Metal answers
