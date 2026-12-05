@@ -446,6 +446,8 @@ mod on_device {
     #[test]
     fn every_device_refuses_what_metal_refuses_of_four_two_two_textures() {
         each_device("4:2:2 refusals", |name, _, device| {
+            let _textures = (device.grant_indices(IndexClass::Texture, 2, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
             for (format, _) in FORMATS {
                 let plain = || {
                     let mut d = TextureDescriptor::new(TextureType::Type2D, format, 64, 8);
