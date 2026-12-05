@@ -5297,9 +5297,9 @@ cache is answered compile-required on both.
   heavy state's took 1,166 to 1,198 ms and each of the other three under 10 ms. None is made once
   the driver's cache holds it. A driver without the restriction serves it from its cache (0.1 ms
   on ANV). Making each content as graphics pipeline libraries, each `VkPipeline` a fast link of
-  them, avoids it, but costs GPU time: on that 780M (Mesa 26.2.6) a recorded stream drawn so
-  waited 86 ms in all at first uses instead of 389 ms, and its frames took 4.25% more GPU time.
-  Every device makes whole pipelines.
+  them, avoids it but costs GPU time: on that 780M (RADV, Mesa 26.2.6), the first 551 frames of a
+  recorded guest graphics benchmark drawn so wait 86 ms in all at first uses instead of 389 ms,
+  and take 4.25% more GPU time on that stream. Every device makes whole pipelines.
 - Each render content is one whole `VkPipeline`, compiled with no shared library parts, so a cold
   make pays the content's whole compile. A recorded session's heaviest content, a fragment
   function of about 30,800 SPIR-V instructions, takes 1,408 ms of driver time cold on an RTX 3090
