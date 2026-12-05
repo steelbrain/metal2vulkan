@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1380 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8965 |
+| ledger rows (a case whose gap is recorded) | 9018 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -9881,36 +9881,92 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
 | `two-plane-row-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
 | `two-plane-heap-blits` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
-| `two-plane-heap-blits` | Metal's copies and `replaceRegion:` of a Shared `RGB10A8_2P_XR10` texture, alone or in a heap, at a width that is no multiple of 4 move other words than the reg… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes: a heap's buffer and texture over the same bytes alias them in the device's layout, not Apple's (docs/API.md, accepted d… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences), and on a device without unified memory a Shared… |
+| `two-plane-heap-blits` | The device's own heap texture size and alignment (docs/API.md section 10): the case places the texture at Metal's offset, which this device's alignment of the `… |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
+| `two-plane-heap-blits` | The device's layout of the heap's bytes, as the case's llvmpipe rows record (docs/API.md, accepted differences); the runs and digests are this device's. |
 | `visibility-boolean-accumulate` | Not built: Accumulate's documented sum. Metal on the M3 Max adds a Counting result into the word's low 32 bits and ORs a Boolean one; the runtime writes each re… |
 | `visibility-boolean-accumulate` | Not built: Accumulate's documented sum. Metal on the M3 Max adds a Counting result into the word's low 32 bits and ORs a Boolean one; the runtime writes each re… |
 | `visibility-boolean-revisit-after-covering` | Metal's own refusal (Refusal::VisibilityResultOffsetTaken): Apple's page for setVisibilityResultMode(_:offset:) says "You can set a specific offset value only o… |
@@ -9976,29 +10032,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgra10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-add` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-one-zero` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-premul` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `xr-blend-planes-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-planes-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -11083,4 +11118,22 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as `xr-blend-bgr10xr-premul`'s… |
 | `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as `xr-blend-bgr10xr-premul`'s… |
 | `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as `xr-blend-bgr10xr-premul`'s… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 
