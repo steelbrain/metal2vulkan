@@ -10,7 +10,7 @@ use crate::counters::{Metric, Stage, Tally};
 use crate::device::{lock, Core, Device};
 use crate::error::{Error, Refusal};
 use crate::event::{Event, EventInner};
-use crate::fault::DeviceFault;
+use crate::fault::{Binds, DeviceFault};
 use crate::fence::Fences;
 use crate::handed::Handed;
 use crate::hazard::{Access, Hazards};
@@ -28,8 +28,8 @@ use crate::times::{self, Pair, Times};
 use crate::visibility::{Queries, Query};
 use ash::vk;
 use std::ops::Range;
-use std::sync::atomic::Ordering;
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 /// `MTLCommandBuffer`.
@@ -159,6 +159,8 @@ pub(crate) type Handler = Box<dyn FnOnce(&CommandBuffer) + Send>;
 /// The command buffer itself: what its handles, its queue's FIFO and the completion thread hold.
 pub(crate) struct CbInner {
     pub(crate) queue: Arc<QueueInner>,
+    /// Its tag ([`CommandBuffer::set_tag`]), read at its commit.
+    tag: AtomicU64,
     state: Mutex<CbState>,
     /// Signalled at each status change and once the handlers have run.
     changed: Condvar,
@@ -185,6 +187,9 @@ struct CbState {
     /// The threads waiting on `changed` ([`CommandBuffer::wait`]): its enqueue and commit wake
     /// them only where one waits, each wake a system call whether or not one does.
     waiters: usize,
+    /// Its mark in its queue's record for the fault report (`crate::fault::Recent`), from its
+    /// commit; 0 for one not written there.
+    recent: u64,
 }
 
 impl CbState {
@@ -284,6 +289,8 @@ pub(crate) struct Building {
     /// What its commands did to the heap placements with links they touched (`crate::alias`),
     /// from the first such touch.
     marks: Option<Box<Marks>>,
+    /// The pipeline states its encoders set, for the fault report (`crate::fault::Recent`).
+    pub(crate) binds: Binds,
 }
 
 /// The push constant bytes a command buffer holds, from offset 0, as its pushes left them.
@@ -490,6 +497,7 @@ impl CommandBuffer {
         CommandBuffer {
             inner: Arc::new(CbInner {
                 queue,
+                tag: AtomicU64::new(0),
                 state: Mutex::new(CbState {
                     status: CommandBufferStatus::NotEnqueued,
                     error: None,
@@ -534,12 +542,14 @@ impl CommandBuffer {
                         tally: Tally::default(),
                         presents: Vec::new(),
                         marks: None,
+                        binds: Binds::default(),
                     }),
                     ended: None,
                     times: Times::default(),
                     encoding: false,
                     stamps: None,
                     waiters: 0,
+                    recent: 0,
                 }),
                 changed: Condvar::new(),
             }),
@@ -806,6 +816,7 @@ impl CommandBuffer {
             handlers,
             stamps,
             presents,
+            binds,
             ..
         } = building;
         state.times.kernel_start = times::host_time();
@@ -830,6 +841,13 @@ impl CommandBuffer {
             self.inner.changed.notify_all();
         }
         let ended = state.ended;
+        // One that runs: written into its queue's record for the fault report, under the work
+        // lock the report reads under.
+        if !work.lost() && ended.is_none() {
+            let tag = self.inner.tag.load(Relaxed);
+            let at = state.times.kernel_start;
+            state.recent = self.inner.queue.recent.committed(tag, at, &binds);
+        }
         drop(state);
         // Where it is the last handle, the device ends below, once no lock is held.
         let last = device.release();
@@ -939,6 +957,14 @@ impl CommandBuffer {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn queue(&self) -> &Arc<QueueInner> {
         &self.inner.queue
+    }
+
+    /// No Metal counterpart: the consumer's tag for the command buffer, which a lost device's fault
+    /// report names it by ([`DeviceFault::recent`](crate::DeviceFault::recent)), read at its
+    /// commit; 0 until given. Metal's nearest is `label`, a string that names a command buffer
+    /// to tools. A tag changes no behaviour: it is only reported. Clones share it.
+    pub fn set_tag(&self, tag: u64) {
+        self.inner.tag.store(tag, Relaxed);
     }
 
     /// Whether the command buffer is `queue`'s.
@@ -2135,6 +2161,7 @@ pub(crate) fn retire(
             None => CommandBufferStatus::Completed,
         };
         state.error = error;
+        inner.queue.recent.retired(state.recent);
         inner.changed.notify_all();
         (state.stamps.take(), stages)
     };

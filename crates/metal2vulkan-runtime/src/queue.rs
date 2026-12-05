@@ -4,6 +4,7 @@ use crate::command::CommandBuffer;
 use crate::counters::{Counters, Gauge};
 use crate::device::{lock, Core, Device};
 use crate::error::{Error, Refusal};
+use crate::fault::Recent;
 use crate::kept::Objects;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
@@ -42,6 +43,10 @@ pub(crate) struct QueueInner {
     /// The device, without keeping it: a command buffer handle that outlives the device's
     /// handles holds its queue, and neither keeps the device from its teardown.
     core: Weak<Core>,
+    /// Its number on the device: the device's queues are numbered from 1 in the order made.
+    pub(crate) number: u64,
+    /// Its last command buffers committed, for a lost device's fault report.
+    pub(crate) recent: Recent,
 }
 
 /// A queue's live command buffers: those made and not yet retired, and the kept-object lists
@@ -58,7 +63,9 @@ impl Device {
     ///
     /// The queue makes no Vulkan object: its command buffers take their pairs of timestamp
     /// queries from the device's pools
-    /// ([`Gauges::timestamp_pools`](crate::Gauges::timestamp_pools)).
+    /// ([`Gauges::timestamp_pools`](crate::Gauges::timestamp_pools)). It keeps its last 8 command
+    /// buffers committed for a lost device's fault report
+    /// ([`DeviceFault::recent`](crate::DeviceFault::recent)), in fixed memory of its own.
     ///
     /// Err: [`Refusal::NoCommandBuffers`] for a count of 0.
     pub fn new_command_queue(&self, max_command_buffer_count: u32) -> Result<CommandQueue, Error> {
@@ -66,8 +73,8 @@ impl Device {
             return Err(Error::Refused(Refusal::NoCommandBuffers));
         }
         let core = self.core();
-        Ok(CommandQueue {
-            inner: Arc::new(QueueInner {
+        let inner = core.work.lock().queue_made(|number| {
+            Arc::new(QueueInner {
                 max: max_command_buffer_count,
                 live: Mutex::new(Live {
                     count: 0,
@@ -80,7 +87,12 @@ impl Device {
                 retired: AtomicU64::new(0),
                 counters: core.counters.clone(),
                 core: Arc::downgrade(core),
-            }),
+                number,
+                recent: Recent::default(),
+            })
+        });
+        Ok(CommandQueue {
+            inner,
             device: self.clone(),
         })
     }

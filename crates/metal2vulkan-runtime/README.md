@@ -3221,8 +3221,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   result, out-of-memory included, ends the device; `Device::loss()` names the call and result,
   and, at the runtime's own `ERROR_DEVICE_LOST` on a device that lists `VK_EXT_device_fault`, the
   driver's fault report as given (`DeviceLoss::fault`), each address placed among the runtime's own
-  ranges (`DeviceFault::places`, under Fault reports), and the consumer places them among its own
-  blocks and buffers.
+  ranges (`DeviceFault::places`, under Fault reports), with each queue's last command buffers and
+  the pipeline states they set (`DeviceFault::recent`), and the consumer places the addresses among
+  its own blocks and buffers.
 - Command buffers committed while an earlier one of their queue runs are reported complete
   together, at the last one's end, where Metal reports each at its own. Measured with the harness
   row `long_4cb` (four command buffers committed together, two runs in flight): on an RTX 2080,
@@ -6724,7 +6725,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_EXT_queue_family_foreign` | device, where listed | the foreign queue family that a dma-buf export's ownership transfers name |
 | `VK_EXT_image_drm_format_modifier` | device, where listed | a dma-buf surface's planes in place, as `DRM_FORMAT_MOD_LINEAR` images (`Device::new_exported_surface`) |
 | `VK_NV_linear_color_attachment` | device, where listed | an opaque handle's surface planes in place whose `LINEAR` tiling renders as a linear colour attachment alone, through the linear-attachment feature below |
-| `VK_EXT_device_fault` | device, where listed | a lost device's fault report, read once at its first loss (`DeviceLoss::fault`), through the fault-report feature below |
+| `VK_EXT_device_fault` | device, where listed | a lost device's fault report, read once at its first loss (`DeviceLoss::fault`), with each queue's last command buffers (`DeviceFault::recent`), through the fault-report feature below |
 | `VK_EXT_pipeline_robustness` | device, where listed | a kernel's buffers bound as storage buffers of set 0, contained by its pipeline's robust buffer access 2, through the pipeline-robustness feature below (Bound kernel buffers) |
 | `VK_KHR_maintenance8` | device, where listed | a sample at a texel offset the shader computes, with the offset as the sample's own `Offset` operand, through the optional feature `maintenance8` below |
 | `VK_EXT_extended_dynamic_state` | device, where listed | no state and no form of the runtime's: every render pipeline's dynamic state is Vulkan 1.3's. Enabled, with the extended-dynamic-state feature below, for a driver that keys work of its own on it (Extended dynamic state, below) |
@@ -7200,6 +7201,22 @@ several dma-bufs, and indirect command buffers' preprocess regions. It names the
 waited for), and the nearest range below and above. Each range is noted as it is made and as it
 is freed; nothing else runs before the loss. Images, which Vulkan gives no device address, and the
 zero source and staging memory, which only copies reach, are not placed.
+
+The report also names each live queue's last 8 command buffers committed (`DeviceFault::recent`,
+one line each by `RecentCommandBuffer`'s `Display`), in commit order. Each is named by the tag the
+consumer gave it (`CommandBuffer::set_tag`, 0 where none), with its commit's host time, whether it
+had retired, how many pipeline states its encoders set, and the first 4 states and the last 4 after
+them, each by its kind and the tag the consumer gave the state (`ComputePipelineState::set_tag`,
+`RenderPipelineState::set_tag`). A tag changes no behaviour; it is only reported. Setting the state
+an encoder already has is not counted. The record is fixed memory: an encoder's state set writes a
+word and a count into its command buffer, with no lock; a commit writes its command buffer into one
+of its queue's 8 slots under the work lock it already holds; a retirement marks the slot. The report
+reads them under the same lock, and nothing reads them before the loss. Not recorded: a command
+buffer committed after the loss, which ends at once; one ended before it ran; and a queue dropped
+before the loss.
+
+A device that does not list `VK_EXT_device_fault` gives no fault report, so its loss names no
+command buffers either (`DeviceLoss::fault` is None).
 
 | Fault-report feature | Structure | Used for |
 |---|---|---|

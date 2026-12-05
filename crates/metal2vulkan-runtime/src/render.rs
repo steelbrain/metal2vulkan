@@ -119,6 +119,7 @@ use metal2vulkan::pipeline::{
 };
 use metal2vulkan::Budget;
 use std::ffi::CString;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 
 /// `MTLRenderPipelineState`.
@@ -168,6 +169,8 @@ impl RenderPipelineState {
 pub(crate) struct RenderInner {
     /// What the state's content compiles to, shared with every state of that content.
     pub(crate) compiled: Arc<RenderCompiled>,
+    /// Its tag ([`RenderPipelineState::set_tag`]), read as an encoder sets the state.
+    pub(crate) tag: AtomicU64,
     /// The samplers the state numbers and the indices the consumer gave them.
     pub(crate) numbered: Numbered,
     /// The descriptor the state was made of (`newRenderPipelineStateWithDescriptor:error:`'s),
@@ -1052,6 +1055,7 @@ impl crate::Device {
         Ok(RenderPipelineState {
             inner: Arc::new(RenderInner {
                 compiled,
+                tag: AtomicU64::new(0),
                 numbered,
                 descriptor: None,
                 folded: OnceLock::new(),
@@ -1139,6 +1143,7 @@ impl crate::Device {
         Ok(RenderPipelineState {
             inner: Arc::new(RenderInner {
                 compiled,
+                tag: AtomicU64::new(0),
                 numbered,
                 descriptor: Some(descriptor.clone()),
                 folded: OnceLock::new(),
@@ -2747,6 +2752,7 @@ impl RenderPipelineState {
         let state = RenderPipelineState {
             inner: Arc::new(RenderInner {
                 compiled: twin,
+                tag: AtomicU64::new(0),
                 numbered,
                 descriptor: Some(descriptor.clone()),
                 folded: OnceLock::new(),
@@ -2867,6 +2873,15 @@ impl RenderPipelineState {
     /// that draw answers the driver's error where that make fails too.
     pub fn finish_pipeline(&self) -> Result<(), Error> {
         self.inner.compiled.finish()
+    }
+
+    /// No Metal counterpart: the consumer's tag for the state, which a lost device's fault report
+    /// names it by among the states a command buffer set
+    /// ([`RecentCommandBuffer`](crate::RecentCommandBuffer)), read as an encoder sets the state;
+    /// 0 until given. Metal's nearest is the state's `label`, a string its descriptor gives, which
+    /// names it to tools. A tag changes no behaviour: it is only reported. Clones share it.
+    pub fn set_tag(&self, tag: u64) {
+        self.inner.tag.store(tag, Relaxed);
     }
 
     /// No Metal counterpart: the translator's notes of where this pipeline's answers may differ

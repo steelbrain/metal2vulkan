@@ -190,6 +190,8 @@ static CONTENTS: AtomicU64 = AtomicU64::new(0);
 pub(crate) struct PipelineInner {
     /// What the state's content compiles to, shared with every state of that content.
     pub(crate) compiled: Arc<Compiled>,
+    /// Its tag ([`ComputePipelineState::set_tag`]), read as an encoder sets the state.
+    pub(crate) tag: AtomicU64,
     /// The samplers the state numbers and the indices the consumer gave them.
     pub(crate) numbered: Numbered,
     /// The descriptor of a state whose kernel is a function, and its content's key: what its
@@ -1237,6 +1239,7 @@ impl crate::Device {
         Ok(ComputePipelineState {
             inner: Arc::new(PipelineInner {
                 compiled,
+                tag: AtomicU64::new(0),
                 numbered,
                 source,
             }),
@@ -2263,6 +2266,15 @@ pub(crate) fn access(used: AccessSet) -> Access {
 }
 
 impl ComputePipelineState {
+    /// No Metal counterpart: the consumer's tag for the state, which a lost device's fault report
+    /// names it by among the states a command buffer set
+    /// ([`RecentCommandBuffer`](crate::RecentCommandBuffer)), read as an encoder sets the state;
+    /// 0 until given. Metal's nearest is the state's `label`, a string its descriptor gives, which
+    /// names it to tools. A tag changes no behaviour: it is only reported. Clones share it.
+    pub fn set_tag(&self, tag: u64) {
+        self.inner.tag.store(tag, Relaxed);
+    }
+
     /// No Metal counterpart: makes the state's main `VkPipeline` on the calling thread, through
     /// the device's pipeline cache, once the state's creation has answered. Metal compiles a
     /// compute state whole when the state is made. Here the creation does everything up to the
@@ -2584,6 +2596,7 @@ impl ComputePipelineState {
         Ok(ComputePipelineState {
             inner: Arc::new(PipelineInner {
                 compiled: Arc::new(compiled),
+                tag: AtomicU64::new(0),
                 numbered: Numbered::default(),
                 source: None,
             }),

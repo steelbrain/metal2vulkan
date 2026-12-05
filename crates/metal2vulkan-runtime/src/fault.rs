@@ -1,7 +1,10 @@
 //! A lost device's fault report (`VK_EXT_device_fault`): read once, at the device's first loss of
 //! the runtime's own, where device creation enabled the extension, each of its addresses placed
 //! among the runtime's own ranges a shader reaches by device address ([`Spans`]): the live ones
-//! and the last [`FREED`] freed, noted as each is made and freed. Nothing is read beside the work.
+//! and the last [`FREED`] freed, noted as each is made and freed. With it, each queue's last
+//! [`RECENT`] command buffers committed ([`Recent`]), each with the pipeline states its encoders
+//! set ([`Binds`]): written as each state is set and as each command buffer commits and retires.
+//! Nothing is read beside the work.
 
 use crate::command::DeviceLoss;
 use crate::device::{lock, Core};
@@ -9,10 +12,20 @@ use crate::memory::{AllocationId, BlockId, MemoryClass};
 use ash::vk;
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Mutex;
 
 /// The freed ranges a device keeps for its fault report ([`Spans`]), the oldest dropped first.
 pub(crate) const FREED: usize = 1024;
+
+/// The command buffers each queue keeps for its device's fault report ([`Recent`]): its last
+/// committed.
+pub(crate) const RECENT: usize = 8;
+
+/// The pipeline states a command buffer keeps of those its encoders set ([`Binds`]): this many
+/// first, and this many last after them.
+pub(crate) const BINDS_KEPT: usize = 4;
 
 /// What the driver reported of a lost device's fault ([`DeviceLoss::fault`]), as it gave it:
 /// `vkGetDeviceFaultInfoEXT`'s description, addresses and vendor records, with each address placed
@@ -38,6 +51,238 @@ pub struct DeviceFault {
     /// [`instructions`](Self::instructions), in their order, placed among the runtime's own ranges
     /// as the report was read. Empty in a fault the consumer reports.
     pub places: Vec<FaultPlace>,
+    /// Each queue's last 8 command buffers committed as the report was read, of the queues then
+    /// live, in commit order: which ran before the loss, whether each retired, and the pipeline
+    /// states each set. Empty in a fault the consumer reports.
+    pub recent: Vec<RecentCommandBuffer>,
+}
+
+/// One of a queue's last 8 command buffers committed, as a lost device's fault report names it
+/// ([`DeviceFault::recent`]), by the tags the consumer gave it and the states it set
+/// ([`CommandBuffer::set_tag`](crate::CommandBuffer::set_tag),
+/// [`ComputePipelineState::set_tag`](crate::ComputePipelineState::set_tag),
+/// [`RenderPipelineState::set_tag`](crate::RenderPipelineState::set_tag)). A command buffer
+/// committed after the loss, which ends at once, or ended before it ran, is not among them. Its
+/// `Display` is one line.
+///
+/// No Metal counterpart: Metal's `MTLCommandBufferErrorPageFault` names no command buffer but
+/// the one that reports it.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecentCommandBuffer {
+    /// Its queue's number: the device's queues are numbered from 1 in the order made.
+    pub queue: u64,
+    /// Its tag ([`CommandBuffer::set_tag`](crate::CommandBuffer::set_tag)), 0 where none was
+    /// given.
+    pub tag: u64,
+    /// The host time of its commit ([`host_time`](crate::host_time)).
+    pub committed: u64,
+    /// Whether it had retired as the report was read: it completed, or ended with an error,
+    /// and its handlers were to run.
+    pub retired: bool,
+    /// How many pipeline states its encoders set: each call that set a state other than the one
+    /// its encoder had, a compute or a render one; the same state set again is none.
+    pub binds: u64,
+    /// The first states set, at most 4, in their order.
+    pub first: Vec<BoundState>,
+    /// The last states set after those, at most 4, in their order: as many as were set past the
+    /// first 4, up to 4.
+    pub last: Vec<BoundState>,
+    /// The host time the report was read ([`host_time`](crate::host_time)), which its `Display`
+    /// counts the commit's age back from.
+    pub at: u64,
+}
+
+/// A pipeline state a command buffer's encoder set ([`RecentCommandBuffer`]), by its tag
+/// ([`ComputePipelineState::set_tag`](crate::ComputePipelineState::set_tag),
+/// [`RenderPipelineState::set_tag`](crate::RenderPipelineState::set_tag)), 0 where none was
+/// given.
+///
+/// No Metal counterpart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoundState {
+    /// A compute pipeline state (`setComputePipelineState:`).
+    Compute(u64),
+    /// A render pipeline state, a mesh one among them (`setRenderPipelineState:`).
+    Render(u64),
+}
+
+impl fmt::Display for BoundState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BoundState::Compute(tag) => write!(f, "compute {tag:#x}"),
+            BoundState::Render(tag) => write!(f, "render {tag:#x}"),
+        }
+    }
+}
+
+impl fmt::Display for RecentCommandBuffer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ago = self.at.saturating_sub(self.committed) as f64 / 1e9;
+        write!(
+            f,
+            "command buffer {:#x} of queue {}, committed {ago:.3} s before, {}; {} pipeline \
+             states set",
+            self.tag,
+            self.queue,
+            if self.retired {
+                "retired"
+            } else {
+                "not retired"
+            },
+            self.binds
+        )?;
+        for (name, states) in [("first", &self.first), ("last", &self.last)] {
+            for (n, state) in states.iter().enumerate() {
+                match n {
+                    0 => write!(f, "; {name} {state}")?,
+                    _ => write!(f, ", {state}")?,
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The pipeline states a command buffer's encoders set, as it records (`Building`): how many, the
+/// first [`BINDS_KEPT`], and the last [`BINDS_KEPT`] after them, each by its tag and whether it is
+/// a render state. Fixed: a set writes two words and a count, with no lock and no allocation.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Binds {
+    count: u64,
+    first: [u64; BINDS_KEPT],
+    /// The states set past the first [`BINDS_KEPT`], the `n`-th of them at `n % BINDS_KEPT`.
+    last: [u64; BINDS_KEPT],
+    /// Bit `i` set: `first[i]` is a render state; bit `BINDS_KEPT + i`: `last[i]` is.
+    render: u8,
+}
+
+impl Binds {
+    /// An encoder set the state tagged `tag`, a render one where `render`.
+    pub(crate) fn set(&mut self, tag: u64, render: bool) {
+        let kept = BINDS_KEPT as u64;
+        let (word, bit) = match self.count < kept {
+            true => (&mut self.first[self.count as usize], self.count as usize),
+            false => {
+                let at = ((self.count - kept) % kept) as usize;
+                (&mut self.last[at], BINDS_KEPT + at)
+            }
+        };
+        *word = tag;
+        self.render = (self.render & !(1 << bit)) | (u8::from(render) << bit);
+        self.count += 1;
+    }
+}
+
+/// A queue's last [`RECENT`] command buffers committed, each as its commit wrote it into a slot,
+/// the `n`-th commit into slot `n % RECENT`, with its retirement marked there. Commits write under
+/// the device's work lock, and a lost device's fault report reads under it ([`recent`]), so no
+/// slot it reads is half written; a retirement marks its slot from the completion thread.
+#[derive(Default)]
+pub(crate) struct Recent {
+    /// The commits written so far.
+    written: AtomicU64,
+    slots: [Slot; RECENT],
+}
+
+/// One command buffer's record in a queue's [`Recent`]: [`Binds`] and the rest it was committed
+/// with, as words.
+#[derive(Default)]
+struct Slot {
+    /// Its mark: its commit's place among the queue's commits written, from 1; 0 while empty.
+    mark: AtomicU64,
+    tag: AtomicU64,
+    committed: AtomicU64,
+    count: AtomicU64,
+    render: AtomicU64,
+    first: [AtomicU64; BINDS_KEPT],
+    last: [AtomicU64; BINDS_KEPT],
+    /// The mark of the last command buffer of this slot that retired: this one's, once it has.
+    /// A queue's command buffers retire in its order, so an earlier one's never comes after.
+    retired: AtomicU64,
+}
+
+impl Recent {
+    /// Under the device's work lock: a command buffer tagged `tag` that set `binds` committed at
+    /// host time `at`. Answers its mark, for its retirement ([`retired`](Self::retired)).
+    pub(crate) fn committed(&self, tag: u64, at: u64, binds: &Binds) -> u64 {
+        let mark = self.written.load(Relaxed) + 1;
+        self.written.store(mark, Relaxed);
+        let slot = &self.slots[(mark % RECENT as u64) as usize];
+        slot.mark.store(mark, Relaxed);
+        slot.tag.store(tag, Relaxed);
+        slot.committed.store(at, Relaxed);
+        slot.count.store(binds.count, Relaxed);
+        slot.render.store(u64::from(binds.render), Relaxed);
+        for (word, tag) in
+            (slot.first.iter().zip(binds.first)).chain(slot.last.iter().zip(binds.last))
+        {
+            word.store(tag, Relaxed);
+        }
+        mark
+    }
+
+    /// The command buffer of `mark` retired; 0, the mark of one never written, marks nothing.
+    pub(crate) fn retired(&self, mark: u64) {
+        if mark != 0 {
+            (self.slots[(mark % RECENT as u64) as usize].retired).store(mark, Relaxed);
+        }
+    }
+
+    /// Under the device's work lock: its command buffers, of queue `queue`, as at host time `at`,
+    /// each with its mark.
+    pub(crate) fn read(&self, queue: u64, at: u64, into: &mut Vec<(u64, RecentCommandBuffer)>) {
+        for slot in &self.slots {
+            let mark = slot.mark.load(Relaxed);
+            if mark == 0 {
+                continue;
+            }
+            let binds = slot.count.load(Relaxed);
+            let render = slot.render.load(Relaxed);
+            let state = |words: &[AtomicU64; BINDS_KEPT], bit: usize, n: usize| {
+                let tag = words[n].load(Relaxed);
+                match (render >> (bit + n)) & 1 {
+                    1 => BoundState::Render(tag),
+                    _ => BoundState::Compute(tag),
+                }
+            };
+            let kept = BINDS_KEPT as u64;
+            let first = (0..binds.min(kept) as usize)
+                .map(|n| state(&slot.first, 0, n))
+                .collect();
+            // The states past the first, oldest first: the `n`-th of them in `last[n % kept]`.
+            let past = binds.saturating_sub(kept);
+            let last = (past.saturating_sub(kept)..past)
+                .map(|n| state(&slot.last, BINDS_KEPT, (n % kept) as usize))
+                .collect();
+            let cb = RecentCommandBuffer {
+                queue,
+                tag: slot.tag.load(Relaxed),
+                committed: slot.committed.load(Relaxed),
+                retired: slot.retired.load(Relaxed) == mark,
+                binds,
+                first,
+                last,
+                at,
+            };
+            into.push((mark, cb));
+        }
+    }
+}
+
+/// Each live queue's last [`RECENT`] command buffers committed, in commit order, read under the
+/// device's work lock: what a lost device's fault report names ([`DeviceFault::recent`]).
+pub(crate) fn recent(core: &Core) -> Vec<RecentCommandBuffer> {
+    let work = core.work.lock();
+    let at = crate::host_time();
+    let mut recent = Vec::new();
+    for queue in work.queues() {
+        queue.recent.read(queue.number, at, &mut recent);
+    }
+    drop(work);
+    // A queue's own by their marks where two commits read one host time.
+    recent.sort_by_key(|(mark, cb)| (cb.committed, cb.queue, *mark));
+    recent.into_iter().map(|(_, cb)| cb).collect()
 }
 
 /// Where one of the driver's addresses lies among the runtime's own ranges a shader reaches by
@@ -373,6 +618,7 @@ fn read(core: &Core) -> Option<DeviceFault> {
     let places = (accesses.iter().chain(&instructions))
         .map(|address| core.spans.place(address, at))
         .collect();
+    let recent = recent(core);
     Some(DeviceFault {
         description: text(&info.description),
         accesses,
@@ -387,6 +633,7 @@ fn read(core: &Core) -> Option<DeviceFault> {
             })
             .collect(),
         places,
+        recent,
     })
 }
 

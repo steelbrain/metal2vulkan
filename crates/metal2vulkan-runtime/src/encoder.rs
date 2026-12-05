@@ -35,6 +35,7 @@ use metal2vulkan::pipeline::{
     grid_tile, nonuniform_region_bytes, region_bytes, Stage, DEEP_THREADGROUP, GRID_TILE_THREADS,
 };
 use std::ops::BitOr;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 
 /// Metal's count of buffer argument table entries per stage.
@@ -578,6 +579,8 @@ impl ComputeCommandEncoder {
         if self.pipeline.as_ref().is_some_and(|set| set.is(state)) {
             return Ok(());
         }
+        let tag = state.inner.tag.load(Relaxed);
+        self.building().binds.set(tag, false);
         // SAFETY: the encoder holds the borrow, and it ends before its command buffer commits.
         self.pipeline = Some(unsafe { self.building().lend_pipeline(state) });
         self.last = None;

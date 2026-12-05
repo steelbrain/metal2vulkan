@@ -1,9 +1,13 @@
 //! A lost device's fault report keeps the driver's addresses as reported, the instruction pointers
-//! apart from the accesses, each list in the driver's order. Under a device cfg, it names each
-//! queue's last command buffers and the pipeline states they set.
+//! apart from the accesses, each list in the driver's order, and places them among the runtime's
+//! ranges. A queue's record keeps its last commits, each with the first and last states it set.
+//! Under a device cfg, the report names each queue's last command buffers and the pipeline states
+//! they set.
 
-use crate::fault::{split, FaultAddress, RangeKind, Spans, FREED};
-use crate::BlockId;
+use crate::fault::{
+    split, Binds, FaultAddress, RangeKind, Recent, Spans, BINDS_KEPT, FREED, RECENT,
+};
+use crate::{BlockId, BoundState};
 use ash::vk::{self, DeviceFaultAddressInfoEXT, DeviceFaultAddressTypeEXT as Kind, Handle};
 
 #[test]
@@ -169,6 +173,76 @@ fn an_address_is_placed_among_the_live_and_the_last_freed_ranges() {
         (outside.to_string())
             .starts_with("0x100: in none of the runtime's ranges; nearest above: import"),
         "{outside}"
+    );
+}
+
+/// A queue's record keeps its last [`RECENT`] commits, oldest dropped first, each with how many
+/// states it set, the first [`BINDS_KEPT`] and the last [`BINDS_KEPT`] after them, each by its
+/// kind. A retirement marks its own commit only: a slot an earlier commit retired in reads as not
+/// retired once a later commit takes it.
+#[test]
+fn a_queue_keeps_its_last_commits_with_their_first_and_last_states() {
+    let recent = Recent::default();
+    let commits = RECENT as u64 + 3;
+    let mut marks = Vec::new();
+    for n in 0..commits {
+        let mut binds = Binds::default();
+        for tag in 0..n {
+            binds.set(tag, tag % 3 == 0);
+        }
+        marks.push(recent.committed(0x100 + n, 1_000 + n, &binds));
+    }
+    // In the queue's order, all but the last two.
+    for &mark in &marks[..marks.len() - 2] {
+        recent.retired(mark);
+    }
+    recent.retired(0);
+    let mut read = Vec::new();
+    recent.read(7, 2_000, &mut read);
+    read.sort_by_key(|(mark, _)| *mark);
+    let state = |tag: u64| match tag % 3 {
+        0 => BoundState::Render(tag),
+        _ => BoundState::Compute(tag),
+    };
+    let kept = BINDS_KEPT as u64;
+    let want: Vec<_> = (commits - RECENT as u64..commits)
+        .map(|n| {
+            let first: Vec<_> = (0..n.min(kept)).map(state).collect();
+            let last: Vec<_> = (kept.max(n.saturating_sub(kept))..n).map(state).collect();
+            (
+                7,
+                0x100 + n,
+                1_000 + n,
+                n < commits - 2,
+                n,
+                first,
+                last,
+                2_000,
+            )
+        })
+        .collect();
+    let got: Vec<_> = (read.iter())
+        .map(|(_, cb)| {
+            let c = cb.clone();
+            (
+                c.queue,
+                c.tag,
+                c.committed,
+                c.retired,
+                c.binds,
+                c.first,
+                c.last,
+                c.at,
+            )
+        })
+        .collect();
+    assert_eq!(got, want);
+    let last = read.last().expect("the last commit").1.to_string();
+    assert_eq!(
+        last,
+        "command buffer 0x10a of queue 7, committed 0.000 s before, not retired; 10 pipeline \
+         states set; first render 0x0, compute 0x1, compute 0x2, render 0x3; last render 0x6, \
+         compute 0x7, compute 0x8, render 0x9"
     );
 }
 

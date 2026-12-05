@@ -132,6 +132,7 @@ use metal2vulkan::metal::{
     TriangleFillMode, Winding,
 };
 use metal2vulkan::pipeline::{PrecisionNote, Stage};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 
 /// `MTLViewport`: an origin and size in pixels, and a depth range.
@@ -1227,6 +1228,8 @@ impl RenderCommandEncoder {
         if self.base.as_ref().is_some_and(|set| set.is(state)) {
             return Ok(());
         }
+        let tag = state.inner.tag.load(Relaxed);
+        self.building().binds.set(tag, true);
         let compiled = &state.inner.compiled;
         self.renders_into = compiled.renders_into(&self.pass);
         let lacked = match self.renders_into {

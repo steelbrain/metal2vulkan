@@ -237,6 +237,11 @@ pub(crate) struct Work {
 pub(crate) struct WorkState {
     /// The queues with command buffers enqueued, committed, held or in flight.
     fifos: Vec<Fifo>,
+    /// The device's queues made, those dropped since the last was made left out: whose last
+    /// command buffers a lost device's fault report names (`crate::fault::recent`).
+    queues: Vec<Weak<QueueInner>>,
+    /// The queues made so far, which numbers the next.
+    queues_made: u64,
     /// The next command buffer's place in the commit order.
     next_seq: u64,
     /// The next FIFO entry's place in its queue's order.
@@ -810,6 +815,8 @@ impl Work {
         Work {
             state: Mutex::new(WorkState {
                 fifos: Vec::new(),
+                queues: Vec::new(),
+                queues_made: 0,
                 next_seq: 0,
                 next_place: 0,
                 progress: 0,
@@ -1754,6 +1761,24 @@ impl WorkState {
     /// The device's first loss, None while it is not lost.
     pub(crate) fn loss(&self) -> Option<DeviceLoss> {
         self.loss.clone()
+    }
+
+    /// A queue is made, of the number `make` takes, the next from 1: kept for the fault report,
+    /// and the queues dropped since the last was made let go.
+    pub(crate) fn queue_made(
+        &mut self,
+        make: impl FnOnce(u64) -> Arc<QueueInner>,
+    ) -> Arc<QueueInner> {
+        self.queues_made += 1;
+        let queue = make(self.queues_made);
+        self.queues.retain(|queue| queue.strong_count() > 0);
+        self.queues.push(Arc::downgrade(&queue));
+        queue
+    }
+
+    /// The device's live queues, in the order made.
+    pub(crate) fn queues(&self) -> impl Iterator<Item = Arc<QueueInner>> + '_ {
+        self.queues.iter().filter_map(Weak::upgrade)
     }
 
     /// The next place in the commit order.

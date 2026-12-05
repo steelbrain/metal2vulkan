@@ -97,7 +97,10 @@ pub use error::{
 pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};
 pub use extension::{ConsumerFeature, DeviceExtension};
-pub use fault::{DeviceFault, FaultAddress, FaultPlace, FaultRange, RangeFreed, RangeKind};
+pub use fault::{
+    BoundState, DeviceFault, FaultAddress, FaultPlace, FaultRange, RangeFreed, RangeKind,
+    RecentCommandBuffer,
+};
 pub use fence::Fence;
 pub use function_table::{VisibleFunctionTable, VisibleFunctionTableDescriptor};
 pub use host_bytes::HostBytes;
