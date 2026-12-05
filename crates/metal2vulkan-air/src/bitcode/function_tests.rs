@@ -1431,13 +1431,26 @@ fn a_legacy_memory_intrinsic_states_its_alignment_on_its_pointers() {
     assert!(call.attrs.is_none());
 }
 
-/// An alignment that is not a constant power of two is refused, not dropped.
+/// An alignment that is not a constant power of two is refused, not dropped: one that is not a
+/// constant as `ImmediateNotConstant`, and a constant that is not a power of two as a malformed
+/// record, as an `align` attribute of that value is.
 #[test]
 fn a_legacy_memory_intrinsic_s_alignment_must_be_a_constant_power_of_two() {
-    for bad in [LegacyAlign::Parameter, LegacyAlign::Constant(24)] {
-        let e = decode(&legacy_copy_module(bad)).map(|_| ()).unwrap_err();
-        assert!(format!("{e:?}").contains("ImmediateNotConstant"), "{e:?}");
-    }
+    let e = decode(&legacy_copy_module(LegacyAlign::Parameter))
+        .map(|_| ())
+        .unwrap_err();
+    assert!(format!("{e:?}").contains("ImmediateNotConstant"), "{e:?}");
+    let e = decode(&legacy_copy_module(LegacyAlign::Constant(24)))
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(
+        bitcode_kind(&e),
+        Some(&BitcodeError::MalformedRecord {
+            block: codes::FUNCTION_BLOCK,
+            code: codes::FUNC_CALL,
+        }),
+        "{e}"
+    );
 }
 
 /// An upgraded call's attributes move as LLVM's reader moves them: the removed alignment
