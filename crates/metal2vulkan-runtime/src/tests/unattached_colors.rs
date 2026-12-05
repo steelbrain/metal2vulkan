@@ -5,10 +5,13 @@
 //!   `rt6_pair`: colour 0 from fragment buffer 0 at the fragment's texel, colour 1 from buffer 2)
 //!   draws in a pass of colour 0 alone, as plain Metal draws it (the conformance case
 //!   `pass-pipeline-color-unattached`): through the state of its descriptor without colour 1,
-//!   whose content the first such set makes and whose `VkPipeline` the first draw makes, a
-//!   first-use wait. Colour 0 holds the fragment's codes in the scissor's rows and the clear in the
-//!   others. A second encoder's set takes the content the device holds: no translation and no
-//!   pipeline. Draws of the state in a pass of both colours, before it, make no such state at all.
+//!   whose content the first such set makes, a make at encode whose time the device's total of
+//!   them (`Metrics::translation_at_encode_nanos`) holds, at least its longest one's, and whose
+//!   `VkPipeline` the first draw makes, a first-use wait. Colour 0 holds the fragment's codes in
+//!   the scissor's rows and the clear in the others. A second encoder's set takes the content the
+//!   device holds: no translation, no time at encode and no pipeline. Draws of the state in a pass
+//!   of both colours, before it, make no such state at all, and the device's total time of makes
+//!   at encode is 0.
 //! - A state of three colours over `cg_five` (engine `color_groups`) in a pass of colours 0 and 2
 //!   is refused, `DrawKind::AttachmentFormats`: there plain Metal writes colour 1's value into
 //!   colour 2's attachment (`pass-pipeline-color-unattached-between`).
@@ -154,6 +157,10 @@ mod on_device {
                 "{name}: matching draws: states without colours asked for, translations, \
                  pipelines made, makes at encode"
             );
+            assert_eq!(
+                after.0.translation_at_encode_nanos, 0,
+                "{name}: no make at encode yet: no time of them"
+            );
 
             // The pass of colour 0 alone, twice, each in an encoder of its own.
             let targets = [
@@ -182,13 +189,23 @@ mod on_device {
                     after.0.pipelines_created - before.0.pipelines_created,
                     after.0.first_use_unfinished_waits - before.0.first_use_unfinished_waits,
                     after.0.translations_at_encode - before.0.translations_at_encode,
+                    after.0.translation_at_encode_nanos > before.0.translation_at_encode_nanos,
                 ));
             }
             assert_eq!(
                 each,
-                vec![(1, true, 1, 1, 1), (1, false, 0, 0, 0)],
+                vec![(1, true, 1, 1, 1, true), (1, false, 0, 0, 0, false)],
                 "{name}: each lacking pass: states without colours asked for, whether it lowered a \
-                 function, pipelines made, first-use waits, makes at encode"
+                 function, pipelines made, first-use waits, makes at encode, whether they took time"
+            );
+            let metrics = counters.metrics();
+            let (total, longest) = (
+                metrics.translation_at_encode_nanos,
+                metrics.translation_at_encode_max_nanos,
+            );
+            assert!(
+                longest > 0 && total >= longest,
+                "{name}: the makes at encode took {total} ns in total, the longest {longest} ns"
             );
             let want: Vec<u8> = (0..SIDE * SIDE)
                 .flat_map(|at| {

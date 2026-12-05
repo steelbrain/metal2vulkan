@@ -886,6 +886,7 @@ struct Atomics {
     partial_variant_whole_grids: AtomicU64,
     partial_variant_ragged_grids: AtomicU64,
     translations_at_encode: AtomicU64,
+    translation_at_encode_nanos: AtomicU64,
     translation_at_encode_max_nanos: AtomicU64,
     extended_view_dispatches: AtomicU64,
     level_field_commands: AtomicU64,
@@ -2315,6 +2316,7 @@ impl Counters {
             partial_variant_whole_grids: a.partial_variant_whole_grids.load(Relaxed),
             partial_variant_ragged_grids: a.partial_variant_ragged_grids.load(Relaxed),
             translations_at_encode: a.translations_at_encode.load(Relaxed),
+            translation_at_encode_nanos: a.translation_at_encode_nanos.load(Relaxed),
             translation_at_encode_max_nanos: a.translation_at_encode_max_nanos.load(Relaxed),
             extended_view_dispatches: a.extended_view_dispatches.load(Relaxed),
             level_field_commands: a.level_field_commands.load(Relaxed),
@@ -3135,8 +3137,16 @@ pub struct Metrics {
     /// prepares every dispatch reads none of the first kind; the other three have no pre-pass.
     /// No Metal counterpart: Metal compiles a state whole when it is made.
     pub translations_at_encode: u64,
-    /// The longest of those makes, in nanoseconds of [`host_time`](crate::host_time); a maximum
-    /// since the device was made, so the difference of two reads does not apply to it.
+    /// The nanoseconds of [`host_time`](crate::host_time) the
+    /// [`translations_at_encode`](Self::translations_at_encode) took, in total, each from its
+    /// start to its end on the encoding thread that made it, made or refused. A sum, so unlike
+    /// [`translation_at_encode_max_nanos`](Self::translation_at_encode_max_nanos) the difference
+    /// of two reads is the time of the makes between them. No Metal counterpart: Metal compiles a
+    /// state whole when it is made.
+    pub translation_at_encode_nanos: u64,
+    /// The longest of the [`translations_at_encode`](Self::translations_at_encode), in nanoseconds
+    /// of [`host_time`](crate::host_time); a maximum since the device was made, so the difference
+    /// of two reads does not apply to it.
     pub translation_at_encode_max_nanos: u64,
     /// `vkAllocateMemory` and `vkFreeMemory` calls made ahead of need, off the consumer's calls:
     /// the block-maker thread's (the runtime's fixed-size internals, the pool's units, and the
