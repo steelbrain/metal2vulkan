@@ -36,8 +36,9 @@
 //! draw, each recorded, committed and waited for, and each into a 16 by 16 viewport, so the GPU's
 //! share of it is small; then, once the GPU has drawn for 300 ms, the median of three readings of
 //! the GPU time of one triangle draw over the whole frame, read in bands of rows, a command buffer
-//! each, and of one line draw. The pipelines the runtime made during the draws are printed too:
-//! none, where the draws took the arm's own.
+//! each, and of one line strip, read from a line draw of as many instances, up to 20, as take
+//! about 150 ms. The pipelines the runtime made during the draws are printed too: none, where the
+//! draws took the arm's own.
 
 use super::{
     lines_by_device_rule, lock, stage_infos, subgroup_sizes, Gauge, Raster, RenderCompiled, DYNAMIC,
@@ -690,8 +691,24 @@ fn draws_of(
         times.sort_unstable();
         times[RUNS / 2] as f64 / 1e6
     };
-    let gpu = [read(&frame), read(&|| scene.gpu_nanos(label, drawn, LINES))];
-    eprintln!("gplprobe-band {label} {band} rows a band, {probe} ns for {PROBE_ROWS} rows");
+    // A line draw of as many instances, up to `LINE_INSTANCES`, as take about `BAND`, from a draw
+    // of one; its time read a strip's.
+    let one = Draws {
+        instances: 1,
+        ..LINES
+    };
+    let strip = scene.gpu_nanos(label, drawn, one).max(1);
+    let instances =
+        (BAND.as_nanos() / u128::from(strip)).clamp(1, u128::from(LINE_INSTANCES)) as u32;
+    let lines = Draws { instances, ..LINES };
+    let gpu = [
+        read(&frame),
+        read(&|| scene.gpu_nanos(label, drawn, lines)) / f64::from(instances),
+    ];
+    eprintln!(
+        "gplprobe-band {label} {band} rows a band ({probe} ns for {PROBE_ROWS} rows); \
+         {instances} line strips a draw ({strip} ns for one)"
+    );
     (first, gpu, made() - before)
 }
 
@@ -800,7 +817,7 @@ fn library_links_print_per_card() {
                     eprintln!(
                         "gplprobe-row {label} triangle {triangle:?} = {:.2} ms; lines {lines:?} = \
                          {:.2} ms; first draws: triangle {:.2} ms, lines {:.2} ms, second \
-                         triangle {:.2} ms; GPU a draw: triangle {:.3} ms, lines {:.3} ms; \
+                         triangle {:.2} ms; GPU: a triangle draw {:.3} ms, a line strip {:.3} ms; \
                          pipelines the runtime made during the draws {made}",
                         Row::total(&triangle),
                         Row::total(&lines),
@@ -837,7 +854,7 @@ fn library_links_print_per_card() {
                 eprintln!(
                     "gplprobe-median {name}: {case}: {arm:?}: creates: triangle {:.2} ms, lines \
                      {:.2} ms; first draws: triangle {:.2} ms, lines {:.2} ms, second triangle \
-                     {:.2} ms; GPU a draw: triangle {:.3} ms, lines {:.3} ms",
+                     {:.2} ms; GPU: a triangle draw {:.3} ms, a line strip {:.3} ms",
                     of(arm, &|row| Row::total(&row.triangle)),
                     of(arm, &|row| Row::total(&row.lines)),
                     of(arm, &|row| row.first[0]),
