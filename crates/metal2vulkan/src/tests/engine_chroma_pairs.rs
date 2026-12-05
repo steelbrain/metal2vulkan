@@ -99,3 +99,67 @@ fn chroma_handles_decode_only_a_function_that_reaches_textures_through_handles()
     }
     assert!(ran > 0);
 }
+
+/// A module's instructions, and of them its texel fetches (`OpImageFetch`).
+fn sizes(words: &[u32]) -> (usize, usize) {
+    let (mut at, mut instructions, mut fetches) = (5, 0, 0);
+    while at < words.len() {
+        let count = (words[at] >> 16) as usize;
+        if words[at] & 0xffff == 95 {
+            fetches += 1;
+        }
+        instructions += 1;
+        at += count.max(1);
+    }
+    (instructions, fetches)
+}
+
+/// The size of each module a 4:2:2 decode lowers, beside the module lowered without it: a
+/// kernel's read, sample through a runtime sampler and gather of slot 0 (`fpv_swizzled_reads`),
+/// a fragment function's sample through a runtime sampler (`device_level`'s `dl_runtime`), and
+/// `a4_heap_sample`'s samples through a handle.
+#[test]
+fn four_two_two_module_sizes() {
+    let (Some(slots), Some(levels), Some(heap)) = (
+        fixture("fpv_swizzled_reads"),
+        fixture("device_level"),
+        fixture("a4_heap_sample"),
+    ) else {
+        return;
+    };
+    let fragment = SlotRef {
+        stage: Stage::Fragment,
+        ..SLOT
+    };
+    let mut kernel_inputs = LowerInputs::new();
+    kernel_inputs.chroma_pairs.insert(SLOT);
+    let mut fragment_inputs = LowerInputs::new();
+    fragment_inputs.chroma_pairs.insert(fragment);
+    let mut handle_inputs = LowerInputs::new();
+    handle_inputs.chroma_handles = true;
+    let rows: [(&[u8], &str, &LowerInputs); 5] = [
+        (&slots, "fpv_swz_read", &kernel_inputs),
+        (&slots, "fpv_swz_sample", &kernel_inputs),
+        (&slots, "fpv_swz_gather_x", &kernel_inputs),
+        (&levels, "dl_runtime", &fragment_inputs),
+        (&heap, "a4_heap_sample", &handle_inputs),
+    ];
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for (bc, entry, inputs) in rows {
+            let (Ok(plain), Ok(decoded)) = (
+                compile_with(bc, entry, &p, &LowerInputs::new()),
+                compile_with(bc, entry, &p, inputs),
+            ) else {
+                continue;
+            };
+            let (pi, pf) = sizes(&plain.module.words);
+            let (di, df) = sizes(&decoded.module.words);
+            println!(
+                "{stem}: {entry}: plain {pi} instructions, {pf} fetches, {} words; decoded {di} \
+                 instructions, {df} fetches, {} words",
+                plain.module.words.len(),
+                decoded.module.words.len()
+            );
+        }
+    }
+}
