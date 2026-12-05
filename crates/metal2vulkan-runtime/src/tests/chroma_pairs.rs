@@ -51,7 +51,7 @@ pub(crate) mod on_device {
     pub(crate) const GROUP: u32 = 64;
 
     /// The fixture's library, or None where `llvm-as` is missing.
-    fn library() -> Option<Library> {
+    pub(crate) fn library() -> Option<Library> {
         let path = engine_dir().join("fpv_swizzled_reads.ll");
         match llvm_assemble(&path) {
             Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
@@ -64,7 +64,7 @@ pub(crate) mod on_device {
     }
 
     /// The kernel `name`'s state.
-    fn state(device: &Device, library: &Library, name: &str) -> ComputePipelineState {
+    pub(crate) fn state(device: &Device, library: &Library, name: &str) -> ComputePipelineState {
         let function = library.function(name).expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
@@ -160,7 +160,7 @@ pub(crate) mod on_device {
 
     /// One thread of `kernel` at each of `positions` (8 bytes each) over `texture` through
     /// `sampler`: each thread's `float4`.
-    fn run(
+    pub(crate) fn run(
         name: &str,
         device: &Device,
         (state, texture, sampler): (&ComputePipelineState, &Texture, &SamplerState),
@@ -202,7 +202,7 @@ pub(crate) mod on_device {
     }
 
     /// A texel coordinate's position.
-    fn texel_at(x: u32, y: u32) -> [u8; 8] {
+    pub(crate) fn texel_at(x: u32, y: u32) -> [u8; 8] {
         let mut p = [0u8; 8];
         p[..4].copy_from_slice(&x.to_le_bytes());
         p[4..].copy_from_slice(&y.to_le_bytes());
@@ -210,14 +210,14 @@ pub(crate) mod on_device {
     }
 
     /// A normalized coordinate's position.
-    fn point(u: f32, v: f32) -> [u8; 8] {
+    pub(crate) fn point(u: f32, v: f32) -> [u8; 8] {
         let mut p = [0u8; 8];
         p[..4].copy_from_slice(&u.to_le_bytes());
         p[4..].copy_from_slice(&v.to_le_bytes());
         p
     }
 
-    fn bits(x: [f32; 4]) -> [u32; 4] {
+    pub(crate) fn bits(x: [f32; 4]) -> [u32; 4] {
         x.map(f32::to_bits)
     }
 
