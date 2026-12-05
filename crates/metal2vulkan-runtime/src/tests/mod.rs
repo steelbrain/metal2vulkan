@@ -203,6 +203,7 @@ mod visibility;
 mod wg_lattice;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod whole_copy_in;
+mod ycbcr_planes;
 
 /// This crate's directory: the test process's `CARGO_MANIFEST_DIR` where it holds the crate's
 /// sources (cargo and nextest set it for each test, and an archive run elsewhere remaps it to the

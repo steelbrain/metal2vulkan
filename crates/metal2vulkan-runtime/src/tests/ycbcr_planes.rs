@@ -1,0 +1,348 @@
+//! The two planes a `YCBCR10_420_2P` texture reads, under a device cfg, on every device of the
+//! cfg's kind: its luma plane as an `R16Unorm` texture and its chroma plane as an `RG16Unorm`
+//! one, both over one Shared buffer, each the device's linear image in the buffer's bytes where
+//! the device takes it in place.
+//!
+//! The probe, at two layouts: a 4K `x420` surface's (3840 x 2160 luma codes, rows 7680 bytes
+//! apart, and 1920 x 1080 chroma pairs at the same pitch directly below them), and a small one at
+//! the device's pitch for each plane, the chroma plane at its linear image's memory alignment.
+//! Each code is a 10-bit code in the high bits of its 16-bit word, as `x420` holds it. Each plane
+//! is asked whether it lies in place (`Buffer::texture_copy_cause`), made in place alone where it
+//! does (no copy counted, then or at its sampling) and otherwise in the form `Buffer::new_texture`
+//! makes (its counted copy, of the cause it answered), and sampled through a linear filter
+//! clamping to the edge by the harness's `sample_up`: the 4K planes at the centres of 8 x 8
+//! texels, between four codes each, the small ones at twice their size, a quarter of a texel off
+//! each code's centre. Each lane is compared with the bilinear filter of the codes' values, and the
+//! lanes the plane lacks with 0 and 1. A `PROBE` line prints each plane's form and its largest
+//! difference, in 10-bit codes.
+//!
+//! `llvm-as` assembles the kernel; without it the test skips visibly.
+
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod on_device {
+    use crate::tests::command::on_device::{each_device, finished};
+    use crate::texture::TextureObject;
+    use crate::{
+        Buffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState, Device,
+        DispatchType, FunctionDescriptor, IndexClass, Library, MemoryClass, NumberedSampler,
+        PixelFormat, Region, StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
+    };
+    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
+
+    /// The index `sample_up`'s constexpr sampler takes.
+    const CONSTEXPR: u32 = 2;
+
+    /// The buffers' offset in their blocks: a multiple of every linear image's memory alignment.
+    const AT: u64 = 65_536;
+
+    /// The harness's library, or None where `llvm-as` is missing.
+    fn library() -> Option<Library> {
+        match llvm_assemble(&fixtures_dir().join("harness/workloads.ll")) {
+            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                None
+            }
+            Err(error) => panic!("workloads.ll: {error:?}"),
+        }
+    }
+
+    /// The state of the harness's `sample_up`: its constexpr sampler at [`CONSTEXPR`], its
+    /// texture write's sampler at 0.
+    fn up_state(name: &str, device: &Device, library: &Library) -> ComputePipelineState {
+        let function = library.function("sample_up").expect("the kernel");
+        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+            FunctionDescriptor::new(function),
+        ));
+        let state = device
+            .new_compute_pipeline_state(&descriptor, |samplers| {
+                let up = matches!(
+                    samplers,
+                    [NumberedSampler::Constexpr(_), NumberedSampler::Write]
+                );
+                assert!(up, "{name}: {samplers:?}");
+                Ok(vec![CONSTEXPR, 0])
+            })
+            .unwrap_or_else(|error| panic!("{name}: sample_up: {error}"));
+        (state.finish_pipeline()).unwrap_or_else(|error| panic!("{name}: sample_up: {error}"));
+        state
+    }
+
+    /// One plane of a surface: its format, its texels across and down, and where its rows lie in
+    /// the surface's buffer.
+    struct Plane {
+        what: &'static str,
+        format: PixelFormat,
+        size: (u32, u32),
+        offset: u64,
+        bytes_per_row: u64,
+    }
+
+    impl Plane {
+        /// The codes a texel holds: one luma code, or a Cb and a Cr code.
+        fn channels(&self) -> u32 {
+            match self.format {
+                PixelFormat::R16Unorm => 1,
+                _ => 2,
+            }
+        }
+
+        /// The byte past its last texel.
+        fn end(&self) -> u64 {
+            let (width, height) = self.size;
+            self.offset
+                + u64::from(height - 1) * self.bytes_per_row
+                + u64::from(width * 2 * self.channels())
+        }
+
+        fn descriptor(&self) -> TextureDescriptor {
+            let (width, height) = self.size;
+            let mut d = TextureDescriptor::new(TextureType::Type2D, self.format, width, height);
+            d.usage = TextureUsage::SHADER_READ;
+            d
+        }
+
+        /// Channel `c`'s 10-bit code at texel `(x, y)`: a hash of them and the plane's format.
+        fn code(&self, x: u32, y: u32, c: u32) -> u16 {
+            let plane = self.channels() * 2 + c;
+            let mut h = x.wrapping_mul(0x9e37_79b1)
+                ^ y.wrapping_mul(0x85eb_ca77)
+                ^ plane.wrapping_mul(0xc2b2_ae3d);
+            h ^= h >> 15;
+            h = h.wrapping_mul(0x2c1b_3c6d);
+            h ^= h >> 12;
+            (h & 1023) as u16
+        }
+
+        /// The value a device reads of channel `c` at texel `(x, y)`: its code in the high bits of
+        /// a 16-bit unorm word.
+        fn value(&self, x: u32, y: u32, c: u32) -> f64 {
+            f64::from(self.code(x, y, c) << 6) / 65535.0
+        }
+
+        /// Writes every code into `buffer`'s bytes.
+        fn fill(&self, buffer: &Buffer) {
+            let base = buffer.contents().expect("a Shared buffer").as_ptr();
+            let (width, height) = self.size;
+            let channels = self.channels();
+            for y in 0..height {
+                let row: Vec<u8> = (0..width)
+                    .flat_map(|x| (0..channels).map(move |c| (x, c)))
+                    .flat_map(|(x, c)| (self.code(x, y, c) << 6).to_le_bytes())
+                    .collect();
+                let at = self.offset + u64::from(y) * self.bytes_per_row;
+                // SAFETY: the buffer is Shared and mapped, at least `self.end()` bytes long, and
+                // no command reaches it yet.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(row.as_ptr(), base.add(at as usize), row.len());
+                }
+            }
+        }
+
+        /// The bilinear filter of channel `c` at the normalized point `(u, v)`, clamping to the
+        /// edge.
+        fn filtered(&self, u: f64, v: f64, c: u32) -> f64 {
+            let (width, height) = self.size;
+            let taps = |t: f64, n: u32| {
+                let s = t * f64::from(n) - 0.5;
+                let i = s.floor();
+                let clamp = |k: f64| k.clamp(0.0, f64::from(n - 1)) as u32;
+                (clamp(i), clamp(i + 1.0), s - i)
+            };
+            let ((x0, x1, fx), (y0, y1, fy)) = (taps(u, width), taps(v, height));
+            let row = |y| self.value(x0, y, c) * (1.0 - fx) + self.value(x1, y, c) * fx;
+            row(y0) * (1.0 - fy) + row(y1) * fy
+        }
+    }
+
+    /// An `RGBA32Float` texture `sample_up` writes, at `index`.
+    fn output(name: &str, device: &Device, (width, height): (u32, u32), index: u32) -> Texture {
+        let mut d =
+            TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA32Float, width, height);
+        d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+        (device.new_texture(&d, Some(index))).unwrap_or_else(|error| panic!("{name}: {error}"))
+    }
+
+    /// `sample_up` of `plane` into `out`, `size` texels, in a command buffer of its own: `out`'s
+    /// texels, four `f32`s each.
+    fn sampled(
+        name: &str,
+        (queue, up): (&CommandQueue, &ComputePipelineState),
+        plane: &Texture,
+        out: &Texture,
+        (width, height): (u32, u32),
+    ) -> Vec<f32> {
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder =
+            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+        encoder.set_compute_pipeline_state(up).expect("up");
+        encoder.set_texture(Some(plane), 0).expect("the plane");
+        encoder.set_texture(Some(out), 1).expect("the output");
+        (encoder.dispatch_threads([width, height, 1], [4, 4, 1]))
+            .unwrap_or_else(|error| panic!("{name}: sample_up: {error}"));
+        encoder.end_encoding();
+        command_buffer.commit().expect("a commit");
+        finished(name, &command_buffer);
+        assert!(command_buffer.error().is_none(), "{name}");
+        let mut bytes = vec![0u8; (width * height * 16) as usize];
+        let whole = Region {
+            origin: [0; 3],
+            size: [width, height, 1],
+        };
+        let rows = (u64::from(width * 16), u64::from(width * height * 16));
+        (out.get_bytes(&mut bytes, rows.0, rows.1, whole, 0, 0)).expect("the texels");
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&b| f32::from_le_bytes(b))
+            .collect()
+    }
+
+    /// Makes `plane` over `buffer` in the form the device answers, samples it into `size` texels
+    /// and compares each lane: the form (`None` in place, else the copy's cause) and the largest
+    /// difference in 10-bit codes.
+    fn probe(
+        name: &str,
+        (device, queue, up): (&Device, &CommandQueue, &ComputePipelineState),
+        (buffer, plane): (&Buffer, &Plane),
+        size: (u32, u32),
+        index: u32,
+    ) -> (Option<crate::counters::OverCause>, f64) {
+        let label = format!("{name}: {}", plane.what);
+        let d = plane.descriptor();
+        let answer = (buffer.texture_copy_cause(&d, plane.offset, plane.bytes_per_row))
+            .unwrap_or_else(|error| panic!("{label}: the answer: {error}"));
+        let copies = || device.counters().metrics().over_copies;
+        let before = copies();
+        let texture = match answer {
+            None => buffer.new_texture_in_place(&d, Some(index), plane.offset, plane.bytes_per_row),
+            Some(_) => buffer.new_texture(&d, Some(index), plane.offset, plane.bytes_per_row),
+        }
+        .unwrap_or_else(|error| panic!("{label}: the texture: {error}"));
+        let made = texture.copied_over().map(|(_, copy)| copy.kind.cause);
+        assert_eq!(made, answer, "{label}: the form made against the answer");
+        let out = output(&label, device, size, index + 1);
+        let got = sampled(&label, (queue, up), &texture, &out, size);
+        if answer.is_none() {
+            assert_eq!(copies(), before, "{label}: in place, nothing is copied");
+        }
+        let (width, height) = size;
+        let mut worst = 0.0f64;
+        for y in 0..height {
+            for x in 0..width {
+                let u = (f64::from(x) + 0.5) / f64::from(width);
+                let v = (f64::from(y) + 0.5) / f64::from(height);
+                let lanes = &got[(4 * (y * width + x)) as usize..][..4];
+                for c in 0..4 {
+                    let want = match c {
+                        c if c < plane.channels() => plane.filtered(u, v, c),
+                        3 => 1.0,
+                        _ => 0.0,
+                    };
+                    let off = (f64::from(lanes[c as usize]) - want).abs();
+                    assert!(
+                        off <= 1.0 / 256.0,
+                        "{label}: texel ({x}, {y}) lane {c}: {} against {want}",
+                        lanes[c as usize]
+                    );
+                    worst = worst.max(off);
+                }
+            }
+        }
+        // A 10-bit code's step is 64 / 65535 of the unorm word.
+        (answer, worst * 65535.0 / 64.0)
+    }
+
+    /// A Shared buffer of `len` bytes at [`AT`] in a block of its own.
+    fn buffer(name: &str, device: &Device, len: u64) -> Buffer {
+        let block = (device.take_block(MemoryClass::Shared, AT + len))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        (device.new_buffer(block.id, AT, len, None))
+            .unwrap_or_else(|error| panic!("{name}: {error}"))
+    }
+
+    #[test]
+    fn every_device_samples_a_two_plane_surface_s_planes_through_a_linear_filter() {
+        let Some(library) = library() else {
+            return;
+        };
+        each_device("ycbcr planes probe", |name, _, device| {
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 16)).expect("a grant");
+            let _sampler =
+                (device.grant_indices(IndexClass::Sampler, CONSTEXPR, 1)).expect("a grant");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let up = up_state(name, &device, &library);
+            let run = (&device, &queue, &up);
+            let align = |format| {
+                (device.minimum_linear_texture_alignment(format))
+                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"))
+            };
+
+            // A 4K `x420` surface: both planes at 7680 bytes a row, the chroma rows directly
+            // below the luma's.
+            let luma = Plane {
+                what: "4K x420 luma",
+                format: PixelFormat::R16Unorm,
+                size: (3840, 2160),
+                offset: 0,
+                bytes_per_row: 7680,
+            };
+            let chroma = Plane {
+                what: "4K x420 chroma",
+                format: PixelFormat::RG16Unorm,
+                size: (1920, 1080),
+                offset: luma.end(),
+                bytes_per_row: 7680,
+            };
+            // A small surface at the device's pitch for each plane, the chroma plane at its
+            // linear image's memory alignment.
+            let small_luma = Plane {
+                what: "small luma",
+                format: PixelFormat::R16Unorm,
+                size: (16, 8),
+                offset: 0,
+                bytes_per_row: 32u64.next_multiple_of(align(PixelFormat::R16Unorm)),
+            };
+            let mut small_chroma = Plane {
+                what: "small chroma",
+                format: PixelFormat::RG16Unorm,
+                size: (8, 4),
+                offset: 0,
+                bytes_per_row: 32u64.next_multiple_of(align(PixelFormat::RG16Unorm)),
+            };
+            let memory = (device.linear_memory_alignment(&small_chroma.descriptor()))
+                .expect("a linear image");
+            small_chroma.offset = small_luma.end().next_multiple_of(memory);
+
+            let mut index = first;
+            for (luma, chroma, out) in [
+                (&luma, &chroma, [(8, 8), (8, 8)]),
+                (&small_luma, &small_chroma, [(32, 16), (16, 8)]),
+            ] {
+                let surface = buffer(name, &device, chroma.end());
+                luma.fill(&surface);
+                chroma.fill(&surface);
+                for (plane, size) in [(luma, out[0]), (chroma, out[1])] {
+                    let (form, worst) = probe(name, run, (&surface, plane), size, index);
+                    index += 2;
+                    println!(
+                        "PROBE ycbcr-planes {name}: {} {:?} {}x{} at {}, rows {} apart: {}, \
+                         linear samples within {worst:.4} of a 10-bit code",
+                        plane.what,
+                        plane.format,
+                        plane.size.0,
+                        plane.size.1,
+                        plane.offset,
+                        plane.bytes_per_row,
+                        match form {
+                            None => "in place".to_string(),
+                            Some(cause) => format!("copied for {cause:?}"),
+                        }
+                    );
+                }
+            }
+        });
+    }
+}
