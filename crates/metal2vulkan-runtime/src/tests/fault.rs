@@ -1,5 +1,6 @@
 //! A lost device's fault report keeps the driver's addresses as reported, the instruction pointers
-//! apart from the accesses, each list in the driver's order.
+//! apart from the accesses, each list in the driver's order. Under a device cfg, it names each
+//! queue's last command buffers and the pipeline states they set.
 
 use crate::fault::{split, FaultAddress, RangeKind, Spans, FREED};
 use crate::BlockId;
@@ -169,4 +170,182 @@ fn an_address_is_placed_among_the_live_and_the_last_freed_ranges() {
             .starts_with("0x100: in none of the runtime's ranges; nearest above: import"),
         "{outside}"
     );
+}
+
+/// Under a device cfg, on every device of the cfg's kind: the fault report's record of each
+/// queue's last command buffers, read as the report reads it.
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod on_device {
+    use crate::fault::{recent, BINDS_KEPT, RECENT};
+    use crate::tests::command::on_device::{each_device, finished, shared_event, Arena};
+    use crate::tests::compute::on_device::step;
+    use crate::tests::draw::on_device::{descriptor, examples, pass, run, state, target};
+    use crate::{BoundState, CommandBufferError, DeviceLoss, DispatchType, PixelFormat};
+    use crate::{RecentCommandBuffer, TextureUsage};
+    use ash::vk;
+
+    /// The binds the record keeps of `set`, the states set in order: the first [`BINDS_KEPT`],
+    /// then the last [`BINDS_KEPT`] of those after them.
+    fn kept(set: &[BoundState]) -> (Vec<BoundState>, Vec<BoundState>) {
+        let first = set.len().min(BINDS_KEPT);
+        let last = first.max(set.len().saturating_sub(BINDS_KEPT));
+        (set[..first].to_vec(), set[last..].to_vec())
+    }
+
+    /// What a test compares of one command buffer the record names.
+    fn seen(cb: &RecentCommandBuffer) -> (u64, u64, Vec<BoundState>, Vec<BoundState>, bool) {
+        (
+            cb.tag,
+            cb.binds,
+            cb.first.clone(),
+            cb.last.clone(),
+            cb.retired,
+        )
+    }
+
+    /// Each queue keeps its last [`RECENT`] command buffers committed, each by its tag, its commit
+    /// time and whether it retired, with the pipeline states its encoders set (by kind and tag;
+    /// the same state set again is no bind): how many, the first [`BINDS_KEPT`] and the last
+    /// [`BINDS_KEPT`] after them. A command buffer held at an event wait is not retired until the
+    /// wait is met. A commit after a loss, which ends at once, is not recorded.
+    #[test]
+    fn each_queue_names_its_last_command_buffers_and_the_states_they_set() {
+        each_device("fault_recent", |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let x = arena.buffer();
+            let states = [step(&device), step(&device), step(&device)];
+            for (at, state) in states.iter().enumerate() {
+                state.set_tag(0xa + at as u64);
+            }
+            let queue = device.new_command_queue(16).expect("a queue");
+            let other = device.new_command_queue(4).expect("a queue");
+            // Two past the ring, the i-th setting i + 2 states, each another than the one before.
+            let mut expected = Vec::new();
+            for i in 0..RECENT as u64 + 2 {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                command_buffer.set_tag(0x100 + i);
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                encoder.set_buffer(Some(&x), 0, 0).expect("a buffer");
+                let mut set = Vec::new();
+                for j in 0..i as usize + 2 {
+                    let at = j % states.len();
+                    for _ in 0..2 {
+                        (encoder.set_compute_pipeline_state(&states[at])).expect("a state");
+                    }
+                    (encoder.dispatch_threadgroups([1, 1, 1], [16, 1, 1])).expect("a dispatch");
+                    set.push(BoundState::Compute(0xa + at as u64));
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                expected.push((0x100 + i, set));
+            }
+            // A render state and a compute state on the other queue, where `llvm-as` assembles
+            // the render fixture.
+            let mut want = Vec::new();
+            let drawn = examples().map(|library| {
+                let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+                let drawn = state(name, &device, &d);
+                drawn.set_tag(0xd);
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA8Unorm,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let command_buffer = other.command_buffer().expect("a command buffer");
+                command_buffer.set_tag(0x200);
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                (encoder.set_render_pipeline_state(&drawn)).expect("a state");
+                encoder.end_encoding();
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                (encoder.set_compute_pipeline_state(&states[0])).expect("a state");
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let first = vec![BoundState::Render(0xd), BoundState::Compute(0xa)];
+                want.push((0x200, 2, first, Vec::new(), true));
+                (drawn, color)
+            });
+            // Held at a wait for a value not yet set.
+            let event = shared_event(&device);
+            let held = other.command_buffer().expect("a command buffer");
+            held.set_tag(0x201);
+            held.encode_wait_for_event(event.as_event(), 1)
+                .expect("a wait");
+            let mut encoder =
+                (held.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            encoder.set_buffer(Some(&x), 0, 0).expect("a buffer");
+            (encoder.set_compute_pipeline_state(&states[1])).expect("a state");
+            (encoder.dispatch_threadgroups([1, 1, 1], [16, 1, 1])).expect("a dispatch");
+            encoder.end_encoding();
+            held.commit().expect("a commit");
+            want.push((0x201, 1, vec![BoundState::Compute(0xb)], Vec::new(), false));
+
+            let report = recent(device.core());
+            let of = |high: u64| -> Vec<&RecentCommandBuffer> {
+                (report.iter()).filter(|cb| cb.tag >> 8 == high).collect()
+            };
+            let (first, second) = (of(1), of(2));
+            assert_eq!(
+                report.len(),
+                first.len() + second.len(),
+                "{name}: {report:?}"
+            );
+            assert_eq!(first.len(), RECENT, "{name}: the queue's last {RECENT}");
+            let named: Vec<_> = first.iter().map(|cb| seen(cb)).collect();
+            let want_first: Vec<_> = (expected[2..].iter())
+                .map(|(tag, set)| {
+                    let (head, tail) = kept(set);
+                    (*tag, set.len() as u64, head, tail, true)
+                })
+                .collect();
+            assert_eq!(named, want_first, "{name}: the first queue");
+            let named: Vec<_> = second.iter().map(|cb| seen(cb)).collect();
+            assert_eq!(named, want, "{name}: the other queue");
+            assert!(
+                first.iter().all(|cb| cb.queue == first[0].queue)
+                    && second.iter().all(|cb| cb.queue == second[0].queue)
+                    && first[0].queue != second[0].queue,
+                "{name}: each queue's own number: {report:?}"
+            );
+            assert!(
+                (report.windows(2)).all(|pair| pair[0].committed <= pair[1].committed),
+                "{name}: in commit order: {report:?}"
+            );
+            let line = report.last().expect("the held one").to_string();
+            assert!(
+                line.starts_with("command buffer 0x201 of queue ") && line.contains("not retired"),
+                "{name}: {line}"
+            );
+
+            event.set_signaled_value(1);
+            finished(name, &held);
+            assert!(
+                recent(device.core()).iter().all(|cb| cb.retired),
+                "{name}: each retired"
+            );
+            device.report_loss(DeviceLoss {
+                call: "vkQueuePresentKHR",
+                result: vk::Result::ERROR_DEVICE_LOST,
+                fault: None,
+            });
+            let late = queue.command_buffer().expect("a command buffer");
+            late.set_tag(0x300);
+            late.commit().expect("a commit");
+            finished(name, &late);
+            assert_eq!(
+                late.error(),
+                Some(CommandBufferError::DeviceLost { in_flight: false }),
+                "{name}"
+            );
+            assert!(
+                recent(device.core()).iter().all(|cb| cb.tag != 0x300),
+                "{name}: a commit after the loss is not recorded"
+            );
+            drop((
+                drawn, states, x, arena, event, held, late, queue, other, device,
+            ));
+        });
+    }
 }
