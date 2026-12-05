@@ -6109,9 +6109,10 @@ cache is answered compile-required on both.
   neither a 2D nor a 2D array texture at its first level and slice (a cube, a 3D texture, a view
   whose first slice is not the one the pass renders, a slice past an array's first), a 2D array
   texture of a pass that renders more than one layer (the fragment's own layer would be read), a
-  texture of an image another attachment of the pass shares (two planes of one surface), a surface
-  plane the pass renders in its stand-in (below), and every attachment on a device without the
-  attachment reads.
+  texture of an image another attachment of the pass shares (two planes of one surface; an
+  `RGB10A8_2P_XR10` attachment's own alpha plane, which the read does not reach, is not one), a
+  surface plane the pass renders in its stand-in (below), and every attachment on a device without
+  the attachment reads.
 - A pass that mixes a surface plane that renders as a linear colour attachment alone (Exported
   surfaces: an opaque handle's plane in place through
   `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`, every plane format measured on the RTX 3090
