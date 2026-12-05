@@ -31,12 +31,13 @@
 //! Then each arm draws through the runtime's render encoder into a 1920 by 1080 frame, a library
 //! arm's linked pipelines put in the content's cells, where a draw finds them as it finds the ones
 //! the runtime makes: after a command buffer that binds everything and draws nothing, the wall
-//! time of a command buffer of the first triangle draw (a strip over the whole frame), then of
-//! the first line draw (a strip of the frame's corners, 1000 instances), then of a second
-//! triangle draw, each recorded, committed and waited for; then, once the GPU has drawn for
-//! 300 ms, the median GPU time of nine command buffers of four triangle draws each, and of four
-//! line draws each, a draw's share printed. The pipelines the runtime made during the draws are
-//! printed too: none, where the draws took the arm's own.
+//! time of a command buffer of the first triangle draw (a strip of the frame's corners), then of
+//! the first line draw (a strip of the same corners, 20 instances), then of a second triangle
+//! draw, each recorded, committed and waited for, and each into a 16 by 16 viewport, so the GPU's
+//! share of it is small; then, once the GPU has drawn for 300 ms, the median GPU time of five
+//! command buffers of one triangle draw over the whole frame each, and of one line draw each. The
+//! pipelines the runtime made during the draws are printed too: none, where the draws took the
+//! arm's own.
 
 use super::{
     lines_by_device_rule, lock, stage_infos, subgroup_sizes, Gauge, Raster, RenderCompiled, DYNAMIC,
@@ -51,6 +52,7 @@ use crate::{
     MemoryClass, PixelFormat, PrimitiveType, RenderCommandEncoder, RenderPassDescriptor,
     RenderPipelineDescriptor, RenderPipelineState, SamplerDescriptor, SamplerMinMagFilter,
     SamplerState, StageSource, StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
+    Viewport,
 };
 use ash::vk;
 use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues};
@@ -67,10 +69,19 @@ const HEIGHT: u32 = 1080;
 /// The side of each sampled texture.
 const SIDE: u32 = 512;
 /// The command buffers of a GPU time's median, and the draws in each.
-const RUNS: usize = 9;
-const DRAWS: usize = 4;
+const RUNS: usize = 5;
+const DRAWS: usize = 1;
 /// The instances of a line draw.
-const LINE_INSTANCES: u32 = 1000;
+const LINE_INSTANCES: u32 = 20;
+/// The viewport of the first draws.
+const SMALL: Viewport = Viewport {
+    origin_x: 0.0,
+    origin_y: 0.0,
+    width: 16.0,
+    height: 16.0,
+    znear: 0.0,
+    zfar: 1.0,
+};
 /// How long the GPU draws before its times are read.
 const WARM: Duration = Duration::from_millis(300);
 
@@ -535,9 +546,12 @@ impl Scene {
         &self,
         encoder: &mut RenderCommandEncoder,
         (case, base): (Case, &RenderPipelineState),
-        (primitive, instances, draws): (PrimitiveType, u32, usize),
+        (primitive, instances, draws, small): (PrimitiveType, u32, usize, bool),
     ) -> Result<(), Error> {
         encoder.set_render_pipeline_state(base)?;
+        if small {
+            encoder.set_viewport(SMALL)?;
+        }
         match case {
             Case::Attributes => {
                 encoder.set_vertex_buffer(Some(&self.vertices[0]), 0, 0)?;
@@ -569,7 +583,7 @@ impl Scene {
         &self,
         name: &str,
         drawn: (Case, &RenderPipelineState),
-        draws: (PrimitiveType, u32, usize),
+        draws: (PrimitiveType, u32, usize, bool),
     ) -> CommandBuffer {
         let command_buffer = self.queue.command_buffer().expect("a command buffer");
         let mut encoder = (command_buffer.render_command_encoder(&self.pass(drawn.0)))
@@ -578,12 +592,14 @@ impl Scene {
         encoder.end_encoding();
         command_buffer.commit().expect("a commit");
         (command_buffer.wait_until_completed()).expect("a wait outside a scheduled handler");
-        assert_eq!(command_buffer.error(), None, "{name}");
+        if let Some(error) = command_buffer.error() {
+            panic!("{name}: the command buffer's error {error:?}");
+        }
         command_buffer
     }
 }
 
-/// A strip over the whole frame, once; a strip of its corners, `LINE_INSTANCES` times.
+/// A strip of the frame's corners, once; a strip of the same corners, `LINE_INSTANCES` times.
 const TRIANGLES: (PrimitiveType, u32) = (PrimitiveType::TriangleStrip, 1);
 const LINES: (PrimitiveType, u32) = (PrimitiveType::LineStrip, LINE_INSTANCES);
 
@@ -598,21 +614,21 @@ fn draws_of(
 ) -> ([f64; 3], [f64; 2], u64) {
     let made = || device.counters().metrics().pipelines_created;
     let before = made();
-    scene.run(label, drawn, (TRIANGLES.0, TRIANGLES.1, 0));
+    scene.run(label, drawn, (TRIANGLES.0, TRIANGLES.1, 0, true));
     let wall = |(primitive, instances): (PrimitiveType, u32)| {
         let began = Instant::now();
-        scene.run(label, drawn, (primitive, instances, 1));
+        scene.run(label, drawn, (primitive, instances, 1, true));
         began.elapsed().as_secs_f64() * 1e3
     };
     let first = [wall(TRIANGLES), wall(LINES), wall(TRIANGLES)];
     let warming = Instant::now();
     while warming.elapsed() < WARM {
-        scene.run(label, drawn, (TRIANGLES.0, TRIANGLES.1, DRAWS));
+        scene.run(label, drawn, (TRIANGLES.0, TRIANGLES.1, DRAWS, false));
     }
     let gpu = |(primitive, instances): (PrimitiveType, u32)| {
         let mut times: Vec<u64> = (0..RUNS)
             .map(|_| {
-                let done = scene.run(label, drawn, (primitive, instances, DRAWS));
+                let done = scene.run(label, drawn, (primitive, instances, DRAWS, false));
                 (done.gpu_end_time()).saturating_sub(done.gpu_start_time())
             })
             .collect();
