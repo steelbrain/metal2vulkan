@@ -577,11 +577,13 @@ impl Case for PlaneHandleGather {
 
     fn allowances(&self) -> Vec<Allowance> {
         // The two-plane texture's note, which the rt side announces for the texture it keeps, and
-        // a sample's pixel-sampler scaling through a sampler it learns at run time: declarations at
-        // the notices site alone.
+        // `argument-pixel-sampler-scaling`, which a function announces for a sampler it reads from
+        // an argument buffer, whose state it does not know where it is made (measured on the RX
+        // 7900 XTX, RADV): declarations at the notices site alone, every gathered value still
+        // compared exactly.
         vec![
             crate::replay::notice_allowance(Degradation::PlaneSampleConversion.code()),
-            crate::replay::pixel_sampler_scaling_notice(),
+            crate::replay::notice_allowance(Degradation::ArgumentPixelSamplerScaling.code()),
         ]
     }
 
