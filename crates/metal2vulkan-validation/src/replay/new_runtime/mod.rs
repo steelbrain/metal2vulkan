@@ -142,6 +142,10 @@ struct Skips {
     textures_dropped: BTreeMap<String, (u64, u64, u64)>,
     /// The textures made of the makes `textures` counts the gaps of.
     textures_made: u64,
+    /// Other objects the runtime makes where the recording's run refused them (their result 0,
+    /// the program given nil, and no later call names them), each dropped at once, by the
+    /// selector that made it: how many, and the frame and call of the first.
+    made_dropped: BTreeMap<String, (u64, u64, u64)>,
     /// Dispatches that bind a skipped object, a skipped compute pipeline state among them.
     dispatches: u64,
     /// Draws whose pipeline state, or a buffer or texture bound to either stage, is a skipped
@@ -334,6 +338,7 @@ impl Skips {
             textures_refused: _,
             textures_dropped: _,
             textures_made: _,
+            made_dropped: _,
             dispatches,
             draws,
             render_commands: _,
@@ -3100,11 +3105,14 @@ impl Backend for NewRuntime {
         let Some((object, made)) = made else {
             return Ok(Made::default());
         };
+        // A make the recording's run refused (its result 0: the program got nil, and no later
+        // call names it) that the play made: dropped at once, its index free again, and counted.
         if call.result == 0 {
-            return Err(PlayError::Invalid(format!(
-                "{} makes no object",
-                call.selector
-            )));
+            drop(object);
+            self.indices.forget(0);
+            let selector = call.selector.to_string();
+            Skips::note(&mut self.skips.made_dropped, selector, self.at);
+            return Ok(Made::default());
         }
         self.surface_made(call, &object);
         self.exported.made(call);
@@ -3831,6 +3839,12 @@ impl Backend for NewRuntime {
         }
         lines.extend(self.skips.not_attempted_lines());
         lines.extend(self.skips.texture_lines());
+        for (selector, (count, frame, at)) in &self.skips.made_dropped {
+            lines.push(format!(
+                "made where the recording's run refused them, dropped {selector} {count}, the \
+                 first at frame {frame}, call {at}"
+            ));
+        }
         for (gap, (count, frame, at)) in &self.skips.render_commands {
             lines.push(format!(
                 "skipped render commands {gap} {count}, the first at frame {frame}, call {at}"

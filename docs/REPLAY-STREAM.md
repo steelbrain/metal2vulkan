@@ -871,7 +871,11 @@ contract (below) where the surface is made, and each check matches where the sta
     recording's run refused them, dropped FORMAT N, the first at frame F, call C` line, `FORMAT`
     its pixel format). A `textures made M, skipped S, refused as the recording's run refused R,
     made where it refused them and dropped D` line adds them up. Any other error of the runtime's
-    on a texture make ends the play;
+    on a texture make ends the play. Any other object the runtime makes where the recording's run
+    refused it (its result 0) is dropped the same way, its index free again, and a `made where
+    the recording's run refused them, dropped SELECTOR N, the first at frame F, call C` line
+    counts each selector; a texture over a surface's planes that reads across them, whose make
+    the recording's run refused, makes nothing and skips nothing;
   - parallel render encoders, and render encoders of a pass the runtime does not build
     (`skipped_encoders`): a pass whose setter records leave in it what the runtime's render pass
     descriptor does not hold (store action options, tile or imageblock sizes, or a skipped

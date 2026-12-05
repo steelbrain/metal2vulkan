@@ -20,6 +20,8 @@
 //!   a list, and binds nothing: the draw after them plays.
 //! - A texture over a surface's planes that reads across them, whose make the recording's run
 //!   refused (its result 0), makes nothing and skips nothing: the draw after it plays.
+//! - A pipeline state the recording's run refused (its result 0) that the runtime makes is
+//!   dropped and counted by its selector: the draw after it plays.
 //! - `setLineWidth:` plays: at width 1 a draw of lines after it plays; at width 2 a draw of
 //!   triangles plays and one of lines is the runtime's gap, skipped and counted, and the report
 //!   says the play is no verdict past it: its gap, frame and call.
@@ -2129,6 +2131,39 @@ fn a_refused_texture_across_a_surface_s_planes_makes_nothing() {
         "{executed:?}"
     );
     assert_eq!(executed["skipped_draws"], 0, "{executed:?}");
+}
+
+/// A pipeline state the recording's run refused (its result 0: the program got nil) that the
+/// runtime makes is dropped at once and counted by its selector: the play goes on, and the draw
+/// after it, of the state the recording made, plays.
+#[test]
+fn a_state_the_recording_refused_is_made_dropped_and_counted() {
+    let dir = ScratchDir::new("rt-replay-refused-state").unwrap();
+    let green = [0u8, 255, 0, 255].repeat(16);
+    let refused = |w: &mut StreamWriter<File>| {
+        let pipeline = Value::Map(vec![
+            ("vertex".into(), Value::Object(4)),
+            ("fragment".into(), Value::Object(5)),
+            ("color0PixelFormat".into(), Value::Uint(70)),
+        ]);
+        w.call(
+            "newRenderPipelineStateWithDescriptor:error:",
+            1,
+            0,
+            &[pipeline],
+            &[],
+        )
+    };
+    let path = range_draw(&dir, "colored_fragment", &green, refused, |w| {
+        vertices(w)?;
+        w.call(DRAW, 13, 0, &TRIANGLE, &[])
+    });
+    let (report, lines) = play("refused-state", &path);
+    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    let line = "made where the recording's run refused them, dropped \
+                newRenderPipelineStateWithDescriptor:error: 1, the first at frame 0, call ";
+    assert!(lines.iter().any(|l| l.starts_with(line)), "{lines:?}");
+    assert_eq!(report.total.executed["skipped_draws"], 0);
 }
 
 /// A render encoder's residency declarations of a skipped object count it as a skipped call, as
