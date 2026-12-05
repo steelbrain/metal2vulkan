@@ -731,6 +731,10 @@ mod on_device {
                 let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
                 let texture = (buffer.new_ycbcr_texture(&d, Some(1), planes, conversion))
                     .unwrap_or_else(|error| panic!("{label}: the texture: {error}"));
+                let live = device.counters().gauges().two_plane_textures;
+                assert_eq!(live, 1, "{label}: the texture counted live");
+                let launches = || device.counters().metrics().two_plane_launches;
+                let before = launches();
                 // Every texel of the small one; the first 64 x 8 of a larger one, and its last
                 // row's last 64.
                 let mut at: Vec<(u32, u32)> = (0..height.min(8))
@@ -750,6 +754,11 @@ mod on_device {
                     .collect();
                 let got = run(&label, &device, (&read, &texture, &nearest), &reads);
                 let sampled = run(&label, &device, (&sample, &texture, &linear), &centres);
+                assert_eq!(
+                    launches() - before,
+                    2,
+                    "{label}: each dispatch ran the content lowered for the texture"
+                );
                 let steps = match pf {
                     PixelFormat::YCBCR84442P => 2048.0,
                     _ => 255.0,

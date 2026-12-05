@@ -2886,6 +2886,26 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   lie closer together than the region's rows are long, which Metal takes, is `Gap::ChromaPairsUse`
   of `CloseRows`: one Vulkan copy region takes no row stride below its width, and one region a
   row, each at its row's own buffer offset, would build it with no extra copy.
+- A texture of a two-plane YCbCr format held as its planes (`Buffer::new_ycbcr_texture`:
+  `YCBCR10_420_2P`, `RGB8_420_2P`, `RGB8_444_2P` and `YCBCR8_444_2P`) is two images over its
+  surface's bytes, its luma plane at its index's element of set 1 and its chroma plane at the same
+  element of set 2, each the image `Buffer::new_texture` makes of the plane's own format
+  (`R16Unorm` and `RG16Unorm`, or `R8Unorm` and `RG8Unorm`) at the plane's start and pitch: in
+  place where the device's linear image lies there, and otherwise that plane's counted copy
+  (`Metrics::over_copies`, of its cause). Only a function lowered for the texture reads its texels
+  as Metal's (`LoweringInputs::two_plane_slots`, `two_plane_handles`, made as the set 2 paragraph
+  above says): a read and a pixel fetch are Metal's texel exactly; a sample is the device's sample
+  of each plane converted or taken as it is, under `PrecisionNote::PlaneSampleConversion`; a gather
+  and a bicubic sample are refused (`Feature::TwoPlaneGather`, `Feature::TwoPlaneBicubic`), as is,
+  by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, shader-write and render-target usage,
+  a swizzle, a view and a copy of its bytes.
+- A two-plane surface whose rows are not at the device's linear pitch is copied: the 3840 x 2160
+  `444f` surface of `YCBCR8_444_2P` a consumer's walk met, rows 4,096 and 8,192 bytes apart, is
+  copied for `Pitch` on every device measured (llvmpipe, RX 7900 XTX, Radeon 780M, RX 550,
+  RTX 3090, RTX 2080, Iris Xe, RTX 5080), whose linear images of those widths take rows of 3,840
+  and 7,680 bytes; the walk met one such texture. The 1024 x 1024 `420f` surfaces of `RGB8_420_2P`
+  (216 textures) and the 512 x 512 `444f` ones of `RGB8_444_2P` (39) it met lie in place on each of
+  those devices.
 - A clear of a depth attachment converts the clear depth to a fixed-point code by the device's
   rounding, which Vulkan lets be either of the two codes nearest it ("Conversion From Floating-Point
   to Normalized Fixed-Point"): KosmicKrisp (Mesa 26.3.1, on an Apple M3 Max) clears a `Depth16Unorm`
