@@ -292,6 +292,7 @@ impl Sink<'_> {
             volatile: false,
             atomic: None,
             range: None,
+            speculative: false,
         };
         self.push(ty, load, m)
     }

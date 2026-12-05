@@ -464,7 +464,11 @@ fn store_pointer(
                 return Err(refuse(AccessCause::ConstantAddress));
             }
             Source::Static(super::access_with_leaf(
-                cx, ptr, None, leaf, targets, null, false,
+                cx,
+                (ptr, None),
+                leaf,
+                targets,
+                (null, false, false),
             )?)
         }
         _ => dynamic::store_destination(cx, ptr, leaf)?,

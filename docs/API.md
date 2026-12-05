@@ -125,9 +125,12 @@ the runtime's, the command line's, the compile worker's and every validation too
   translation-time constant is checked against the slot's buffer (`PushField::SlotBounds`), from
   the buffer's start to its end, as Metal's domain is the buffer: an offset before the bind
   offset reads and writes the buffer's bytes there. Outside the buffer, a load reads zero and a
-  store or atomic does nothing (section 5). An access at a constant offset is not checked. A
-  pointer loaded from memory or made from an integer, null included, is used as given: no binding
-  bounds its accesses. A slot
+  store or atomic does nothing (section 5). An access at a constant offset is not checked, but for
+  a load the translator makes where the program did not run it, which is checked at any offset: a
+  kernel's load of a `constant T&` parameter's object made in its entry block ahead of the branch
+  it stood behind, and a load of a branch's arm that Metal's backend speculates. A pointer loaded
+  from memory or made from an integer, null included, is used as given: no binding bounds its
+  accesses. A slot
   whose argument states an alignment of at least 4 (`air.arg_type_align_size`) is reached from
   that address as it is: each access is at the pushed word plus its 32-bit byte offset plus 2^31,
   modulo 2^32, zero-extended, which is the address plus the offset read as signed, exact as the
@@ -1297,12 +1300,13 @@ for dependency in &pipeline.dependencies {
   alone is a new push word.
 - Under the identity domains, a buffer slot that an access may reach at a byte offset that is not a
   translation-time constant (an index the memory plan does not prove one value, a looping `memcpy`
-  or `memset`, a pulled fetch) also reads `PushField::SlotBounds`: a `uvec2`, the bound buffer's
-  bytes before the bind offset (the bind offset), then the buffer's length; 0 and the length of its
-  `setBytes` copy; 0 and 0 where nothing is bound. Each such access whose offset the module does not
-  hold as a constant is checked against the buffer: for an `n`-byte access at its 32-bit byte offset
-  `m` from the bind offset, read as signed, the normative check `(len >= n) && (m + before <= len -
-  n)` in `u32`. The domain is the bound buffer, as Metal's is and as a storage view of a whole
+  or `memset`, a pulled fetch), or that a load reaches where the program did not run it (section
+  1, "The forms"), also reads `PushField::SlotBounds`: a `uvec2`, the bound buffer's bytes before
+  the bind offset (the bind offset), then the buffer's length; 0 and the length of its `setBytes`
+  copy; 0 and 0 where nothing is bound. Each such access whose offset the module does not hold as
+  a constant, and each such load, is checked against the buffer: for an `n`-byte access at its
+  32-bit byte offset `m` from the bind offset, read as signed, the normative check `(len >= n) &&
+  (m + before <= len - n)` in `u32`. The domain is the bound buffer, as Metal's is and as a storage view of a whole
   window's is (from the buffer's start): an offset before the bind offset is inside where the buffer
   holds it, and one before the buffer's start wraps to at least 2^31, outside. The module computes
   it as `m + before < limit`, the slot's limit for `n`-byte accesses `len - min(len, n - 1)` (0 for

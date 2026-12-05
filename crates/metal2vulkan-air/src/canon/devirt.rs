@@ -2246,6 +2246,7 @@ fn emit(
                 volatile: false,
                 atomic: None,
                 range: None,
+                speculative: false,
             };
             for &decl in a.escapes.markers.get(&i).into_iter().flatten() {
                 let marker = Call {
@@ -2322,6 +2323,7 @@ fn emit(
                         volatile: false,
                         atomic: None,
                         range: None,
+                        speculative: false,
                     };
                     e.push(e.words.i64t, kind, m)?;
                 }
@@ -2343,6 +2345,7 @@ fn emit(
                         volatile: false,
                         atomic: None,
                         range: None,
+                        speculative: false,
                     };
                     let wide = e.push(e.words.i64t, kind, m)?;
                     let cast = InstKind::Cast {

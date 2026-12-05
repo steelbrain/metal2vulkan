@@ -1180,6 +1180,7 @@ impl FnDecoder {
                     volatile,
                     atomic,
                     range: None,
+                    speculative: false,
                 };
                 self.push(s, cx, code, (ty, tid), kind, m)
             }

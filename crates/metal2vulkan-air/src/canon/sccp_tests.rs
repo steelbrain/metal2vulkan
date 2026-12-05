@@ -298,6 +298,7 @@ fn load(ty: TypeId, ptr: Value) -> Inst {
             volatile: false,
             atomic: None,
             range: None,
+            speculative: false,
         },
     }
 }

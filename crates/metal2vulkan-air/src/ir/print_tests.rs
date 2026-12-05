@@ -232,6 +232,7 @@ fn every_opcode_prints() {
         volatile: true,
         atomic,
         range,
+        speculative: false,
     };
     let x = k.push(i32t, load);
     k.push_void(InstKind::Store {

@@ -21,6 +21,9 @@ enum Shape {
     Pointer,
     /// `p.bias` read at byte 8, past `p`'s 8 bytes.
     PastObject,
+    /// `scale`'s pointer also chosen by a `select` against a pointer loaded from `out`, and read
+    /// through it: another root shares it.
+    Shared,
 }
 
 /// `kernel k(device float* out [[buffer(0)]], constant uint& n [[buffer(1)]], constant float&
@@ -140,6 +143,30 @@ fn kernel_of(shape: Shape) -> Entry {
         ),
     };
     let bias = load(&mut f, f32t, bias_ptr);
+    let shared = match shape {
+        Shape::Shared => {
+            let loaded = load(&mut f, cst, arg(0));
+            let first = f.push(
+                i1,
+                InstKind::ICmp {
+                    pred: IntPredicate::Eq,
+                    a: arg(4),
+                    b: zero,
+                },
+            );
+            let either = f.push(
+                cst,
+                InstKind::Select {
+                    c: first,
+                    t: arg(2),
+                    f: loaded,
+                    fmf: FastMath::NONE,
+                },
+            );
+            Some(load(&mut f, f32t, either))
+        }
+        _ => None,
+    };
     let g = f.push(
         f32t,
         InstKind::Cast {
@@ -149,6 +176,10 @@ fn kernel_of(shape: Shape) -> Entry {
     );
     let x = f.bin(BinOp::FMul, g, scale);
     let y = f.bin(BinOp::FAdd, x, bias);
+    let y = match shared {
+        Some(v) => f.bin(BinOp::FAdd, y, v),
+        None => y,
+    };
     store(&mut f, y, o);
     f.br(exit);
     f.switch_to(exit);
@@ -205,12 +236,33 @@ fn placed(e: &Entry) -> (usize, usize, bool) {
     (entry, elsewhere, stored)
 }
 
+/// The speculative loads of the specialized kernel, each in its entry block: the loads the hoist
+/// made there, where the program ran them behind the branch.
+fn speculative(e: &Entry) -> usize {
+    let body = e.module.func(e.func).unwrap().body.as_ref().unwrap();
+    let mut n = 0;
+    for (b, _) in body.blocks.iter() {
+        for (_, i) in body.block_insts(b) {
+            if let InstKind::Load {
+                speculative: true, ..
+            } = i.kind
+            {
+                assert_eq!(b.index(), 0, "a speculative load outside the entry block");
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
 /// Behind the bounds branch alone, the loads of `scale` and of `p.bias` (with its address) are made
 /// in the entry block beside `n`'s; the store stays behind the branch.
 #[test]
 fn a_constant_reference_read_behind_the_bounds_branch_is_read_in_the_entry_block() {
     let e = kernel_of(Shape::Bounds);
     assert_eq!(placed(&e), (3, 0, false), "{}", body_text(&e));
+    // `scale`'s and `p.bias`'s, which the program read behind the branch; `n`'s it read there.
+    assert_eq!(speculative(&e), 2, "{}", body_text(&e));
 }
 
 /// A store to device memory before the loads keeps them behind the branch: `out` may cover the
@@ -219,6 +271,7 @@ fn a_constant_reference_read_behind_the_bounds_branch_is_read_in_the_entry_block
 fn a_store_before_the_load_keeps_it_where_it_is() {
     let e = kernel_of(Shape::StoreBefore);
     assert_eq!(placed(&e), (1, 2, false), "{}", body_text(&e));
+    assert_eq!(speculative(&e), 0, "{}", body_text(&e));
 }
 
 /// An atomic before the loads keeps them behind the branch.
@@ -226,6 +279,7 @@ fn a_store_before_the_load_keeps_it_where_it_is() {
 fn an_atomic_before_the_load_keeps_it_where_it_is() {
     let e = kernel_of(Shape::AtomicBefore);
     assert_eq!(placed(&e), (1, 2, false), "{}", body_text(&e));
+    assert_eq!(speculative(&e), 0, "{}", body_text(&e));
 }
 
 /// A load in a callee that writes `out` first keeps it, and the load after the call, behind the
@@ -234,6 +288,7 @@ fn an_atomic_before_the_load_keeps_it_where_it_is() {
 fn a_load_in_a_callee_that_writes_keeps_it_where_it_is() {
     let e = kernel_of(Shape::CalleeWrites);
     assert_eq!(placed(&e), (1, 2, false), "{}", body_text(&e));
+    assert_eq!(speculative(&e), 0, "{}", body_text(&e));
 }
 
 /// A load whose address the branch's block computes stays; `scale`'s, at the parameter itself, is
@@ -242,6 +297,7 @@ fn a_load_in_a_callee_that_writes_keeps_it_where_it_is() {
 fn a_pointer_computed_behind_the_branch_keeps_its_load_where_it_is() {
     let e = kernel_of(Shape::PointerBehind);
     assert_eq!(placed(&e), (2, 1, false), "{}", body_text(&e));
+    assert_eq!(speculative(&e), 1, "{}", body_text(&e));
 }
 
 /// A load through a `constant float*`, which states no object size, stays; `p.bias`'s is made in
@@ -250,6 +306,7 @@ fn a_pointer_computed_behind_the_branch_keeps_its_load_where_it_is() {
 fn a_constant_pointer_without_an_object_size_keeps_its_load_where_it_is() {
     let e = kernel_of(Shape::Pointer);
     assert_eq!(placed(&e), (2, 1, false), "{}", body_text(&e));
+    assert_eq!(speculative(&e), 1, "{}", body_text(&e));
 }
 
 /// A load past the referenced object's bytes stays; `scale`'s is made in the entry block.
@@ -257,4 +314,17 @@ fn a_constant_pointer_without_an_object_size_keeps_its_load_where_it_is() {
 fn a_load_past_the_object_keeps_it_where_it_is() {
     let e = kernel_of(Shape::PastObject);
     assert_eq!(placed(&e), (2, 1, false), "{}", body_text(&e));
+    assert_eq!(speculative(&e), 1, "{}", body_text(&e));
+}
+
+/// A reference whose pointer a `select` shares with a pointer loaded from memory keeps its loads
+/// where they are: lowering may reach it through a device address no check bounds. `p.bias`'s is
+/// made in the entry block.
+#[test]
+fn a_reference_another_root_shares_keeps_its_loads_where_they_are() {
+    let e = kernel_of(Shape::Shared);
+    // `n`'s and `p.bias`'s in the entry block; `scale`'s, the loaded pointer's and the selected
+    // load behind the branch.
+    assert_eq!(placed(&e), (2, 3, false), "{}", body_text(&e));
+    assert_eq!(speculative(&e), 1, "{}", body_text(&e));
 }

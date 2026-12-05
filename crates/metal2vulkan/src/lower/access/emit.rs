@@ -319,11 +319,13 @@ pub(super) struct Prepared {
 }
 
 /// Prepare `t` for an access of `n` bytes at Metal offset `m`, a load or a copy's read where
-/// `read`.
+/// `read`, a speculative load where `speculative`.
 ///
 /// Under the identity domains a slot an access may reach at an offset that is not a
-/// translation-time constant (`AccessPlan::variable`) is checked where `m` is not a constant,
-/// against its buffer (`psb::in_buffer`): `m`, read as signed, plus the bytes before the bind
+/// translation-time constant (`AccessPlan::variable`) is checked where `m` is not a constant, or
+/// for a speculative load (`Access::speculative`, a load the program did not run there, which a
+/// binding shorter than the object or none at all may not hold) at any `m`, against its buffer
+/// (`psb::in_buffer`): `m`, read as signed, plus the bytes before the bind
 /// offset, under the slot's limit for `n` bytes (`psb::limit`), both from the slot's `SlotBounds`
 /// and made once per function (`EmitCx::slot_limit`), the normative check (`contain::in_bounds`)
 /// in `u32`. So an offset before the bind offset is inside where the
@@ -342,8 +344,9 @@ pub(super) fn prepare(
     t: &Target,
     m: SValue,
     (n, read): (u32, bool),
+    speculative: bool,
 ) -> BResult<Prepared> {
-    prepare_access(cx, fb, t, m, (n, read), false)
+    prepare_access(cx, fb, t, m, (n, read), (false, speculative))
 }
 
 /// [`prepare`] for an atomic of `n` bytes: a storage view's atomic is checked against its bound
@@ -357,7 +360,7 @@ pub(super) fn prepare_atomic(
     m: SValue,
     n: u32,
 ) -> BResult<Prepared> {
-    prepare_access(cx, fb, t, m, (n, false), true)
+    prepare_access(cx, fb, t, m, (n, false), (true, false))
 }
 
 /// [`prepare`], a robust storage view checked where `atomic`.
@@ -367,7 +370,7 @@ fn prepare_access(
     t: &Target,
     m: SValue,
     (n, read): (u32, bool),
-    atomic: bool,
+    (atomic, speculative): (bool, bool),
 ) -> BResult<Prepared> {
     let Some(choice) = cx.plan.slots.get(t.slot).copied().flatten() else {
         return Err(cx.fail("an access names an unplanned slot"));
@@ -393,7 +396,7 @@ fn prepare_access(
         let read_only = cx.plan.families.access.unwritten.contains(&t.slot);
         let mut mem = a.mem.with(ops).with_units(units).read_only(read_only);
         let checked = cx.plan.families.access.variable.contains(&choice.slot)
-            && leaf::known(fb, m)?.is_none();
+            && (speculative || leaf::known(fb, m)?.is_none());
         if checked {
             let limit = cx.slot_limit(fb, choice.slot, n)?;
             let inb = psb::in_buffer(fb, m, limit)?;
@@ -546,7 +549,14 @@ pub(super) fn access_at(
     };
     let mut prepared = Vec::with_capacity(a.targets.len());
     for t in &a.targets {
-        let mut p = prepare(cx, fb, t, m, (a.leaf.bytes, stored.is_none()))?;
+        let mut p = prepare(
+            cx,
+            fb,
+            t,
+            m,
+            (a.leaf.bytes, stored.is_none()),
+            a.speculative,
+        )?;
         p.mem = p.mem.with(ops);
         prepared.push((t.root, t.slot, p));
     }

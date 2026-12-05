@@ -59,6 +59,8 @@ struct Split {
     ptr_ty: TypeId,
     align: Option<Align>,
     members: (usize, usize),
+    /// A speculative load's (`InstKind::Load`'s `speculative`): each member's load is too.
+    speculative: bool,
 }
 
 impl Split {
@@ -184,14 +186,15 @@ fn split_of(
     members: &mut Vec<Member>,
     m: &mut Meter,
 ) -> Result<Option<Split>, Error> {
-    let (ptr, val, ty, align) = match &inst.kind {
+    let (ptr, val, ty, align, speculative) = match &inst.kind {
         InstKind::Load {
             ptr,
             align,
             volatile: false,
             atomic: None,
+            speculative,
             ..
-        } => (*ptr, None, inst.ty, *align),
+        } => (*ptr, None, inst.ty, *align, *speculative),
         InstKind::Store {
             val,
             ptr,
@@ -199,7 +202,7 @@ fn split_of(
             volatile: false,
             atomic: None,
         } => match ty_of(*val) {
-            Some(ty) => (*ptr, Some(*val), ty, *align),
+            Some(ty) => (*ptr, Some(*val), ty, *align, false),
             None => return Ok(None),
         },
         _ => return Ok(None),
@@ -223,6 +226,7 @@ fn split_of(
         ptr_ty,
         align,
         members,
+        speculative,
     }))
 }
 
@@ -331,6 +335,7 @@ fn emit(
                             volatile: false,
                             atomic: None,
                             range: None,
+                            speculative: s.speculative,
                         },
                     },
                     m,

@@ -56,6 +56,7 @@ fn load(f: &mut FunctionBuilder<'_>, ty: TypeId, ptr: Value) -> Value {
             volatile: false,
             atomic: None,
             range: None,
+            speculative: false,
         },
     )
 }
@@ -505,6 +506,7 @@ fn instruction_typing_is_enforced() {
                             scope: SyncScope::System,
                         }),
                         range: None,
+                        speculative: false,
                     },
                 );
             },

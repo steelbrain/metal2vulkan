@@ -3350,8 +3350,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   that names no live buffer undefined; here it reads or writes whatever the device holds at that
   address, or faults, and a fault ends as the device ends it, up to a device loss that every guest
   process shares (above). What is bounded is a buffer argument's access at a byte offset that is
-  not a translation-time constant: outside its buffer a load reads zero and a store does nothing
-  (below). An access at a constant offset is not checked.
+  not a translation-time constant, and a load the translator makes where the program did not run
+  it: outside its buffer a load reads zero and a store does nothing (below). Any other access at a
+  constant offset is not checked.
 - No guest word indexes a set 1 array past its length. A slot's texture or sampler, and a
   constexpr sampler, are read at the runtime's own placement (texture indices 1 to 65,535, sampler
   indices 1 to 3,999; a placement outside them is refused). An argument buffer's texture is read at
@@ -3369,7 +3370,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   device keeps from its first such dispatch or draw, its address the argument's pushed value, as
   Metal's nil buffer reads zeros. Its pushed buffer is 0 bytes long, so every checked access of
   it (below) is outside. Reads past the 64 KiB and writes through a nil argument at a constant
-  offset aren't covered.
+  offset aren't covered, but for a load the translator makes where the program did not run it
+  (below), which is checked.
 - A buffer argument's access at a byte offset that is not a translation-time constant is checked
   against its buffer, from the buffer's start to its end, as Metal's domain is the buffer: a
   dispatch or draw pushes, beside the argument's address, the bind offset and the buffer's length
@@ -3377,7 +3379,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   writes the buffer's bytes there. Outside the buffer, a load reads zero, from 16 bytes of zeros
   the device keeps in a ring chunk of their own, taken at the first dispatch or draw that checks a
   load, which nothing is bound to and nothing writes; a store or an atomic does nothing, and an
-  atomic answers 0. This holds on every device. An access at a constant offset is not checked,
+  atomic answers 0. This holds on every device. So is a load the translator makes where the
+  program did not run it, at any offset: a kernel's load of a `constant T&` argument's object
+  made in its entry block, ahead of the branch it stood behind, and a load of a branch's arm that
+  Metal's backend speculates, each of which a thread may run where the guest bound the argument
+  short or not at all. Any other access at a constant offset is not checked,
   before the bind offset or past it: a draw or dispatch that binds a buffer shorter than the
   function's constant-offset accesses to it meets the device's own out-of-bounds behaviour, and
   where nothing maps there that is a fault, which loses the device on NVIDIA's driver and on RADV
@@ -6391,7 +6397,8 @@ pass's end orders its writes before every later command.
      first command (4 bytes each), then any other leading word (4 bytes each);
   4. its buffer slots' words, in slot order (8 bytes each);
   5. its other fields, including, for each slot it reads at an offset that is not a
-     translation-time constant, that slot's bounds and the zero range's address (8 bytes each);
+     translation-time constant or by a load made where the program did not run it, that slot's
+     bounds and the zero range's address (8 bytes each);
   6. 24 bytes of gap and a 4-byte tail word, or its last bounds field as the tail.
   From the first field that does not fit, its fields sit in its parameter block. So a vertex
   function with no other leading address pushes 25 slot words ((248 - 16 - 28) / 8, rounded down)

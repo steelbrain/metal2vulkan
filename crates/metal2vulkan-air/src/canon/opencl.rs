@@ -334,6 +334,7 @@ impl Sink<'_> {
                 volatile: false,
                 atomic: None,
                 range: None,
+                speculative: false,
             },
             m,
         )?;

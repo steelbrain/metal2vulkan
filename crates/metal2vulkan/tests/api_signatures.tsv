@@ -8385,7 +8385,7 @@ variant	metal2vulkan-air::ir::InstKind::Gep	Gep { src_ty: TypeId, base: Value, i
 variant	metal2vulkan-air::ir::InstKind::ICmp	ICmp { pred: IntPredicate, a: Value, b: Value }
 variant	metal2vulkan-air::ir::InstKind::InsertElement	InsertElement { vec: Value, elt: Value, idx: Value }
 variant	metal2vulkan-air::ir::InstKind::InsertValue	InsertValue { agg: Value, val: Value, indices: Box<[u32]> }
-variant	metal2vulkan-air::ir::InstKind::Load	Load { ptr: Value, align: Option<Align>, volatile: bool, atomic: Option<Atomic>, range: Option<RangeMd> }
+variant	metal2vulkan-air::ir::InstKind::Load	Load { ptr: Value, align: Option<Align>, volatile: bool, atomic: Option<Atomic>, range: Option<RangeMd>, speculative: bool }
 variant	metal2vulkan-air::ir::InstKind::Phi	Phi { incoming: Box<[(Value, BlockId)]>, fmf: FastMath }
 variant	metal2vulkan-air::ir::InstKind::Ret	Ret(Option<Value>)
 variant	metal2vulkan-air::ir::InstKind::Select	Select { c: Value, t: Value, f: Value, fmf: FastMath }

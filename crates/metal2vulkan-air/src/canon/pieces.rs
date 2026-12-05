@@ -195,6 +195,7 @@ fn emit(
                 volatile: false,
                 atomic: None,
                 range: None,
+                speculative: false,
             },
         },
         m,

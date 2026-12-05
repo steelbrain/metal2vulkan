@@ -1140,7 +1140,11 @@ fn lookup(
                 return Err(refuse(AccessCause::ConstantAddress));
             }
             IdLoad::Static(super::access_with_leaf(
-                cx, ptr, None, leaf, targets, null, false,
+                cx,
+                (ptr, None),
+                leaf,
+                targets,
+                (null, false, false),
             )?)
         }
     };

@@ -12,12 +12,14 @@
 //!   parameter the ABI binds as a buffer of the constant address space with a stated
 //!   `air.buffer_size` (a `constant T&`; no function constant gates it), or that parameter plus
 //!   `getelementptr`s at constant, non-negative indices and bitcasts, which move with the load. The
-//!   bytes read lie inside the referenced object, `[0, air.buffer_size)`. The address is then one
-//!   address for every thread of the dispatch, and each form of the access contains it at the
-//!   entry as it did where it stood: the same slot, a bound storage view under its robust buffer
-//!   access, or a device address read at a constant offset inside the object, which no check
-//!   clamps in either place. A pointer parameter (`constant T*`, no size), an offset outside the
+//!   bytes read lie inside the referenced object, `[0, air.buffer_size)`, one address for every
+//!   thread of the dispatch. A pointer parameter (`constant T*`, no size), an offset outside the
 //!   object, and an offset the run computes stay.
+//! - **A pointer no other root shares.** Neither the parameter nor an address step from it (a
+//!   `getelementptr`, a bitcast or address-space cast, a `freeze`) is an operand of a phi, a
+//!   `select`, or a vector or aggregate insert, the value of a store, or the function's result.
+//!   Such a pointer may meet one loaded from memory, and lowering then reaches the reference
+//!   through a device address it checks nowhere; its loads stay.
 //! - **No write before it.** No instruction on any path from the function's start to the load may
 //!   write device memory or order another thread's writes before it: a store or memory intrinsic
 //!   whose destination is not thread or threadgroup memory, an atomic or atomic load of any space,
@@ -25,10 +27,17 @@
 //!   operations, built-in reads and texture reads and queries. A device buffer may cover the
 //!   constant buffer's bytes, so such a write could change what the load reads.
 //!
-//! Anything else stays where it is. The moved load reads the bytes it read where it stood: a
-//! thread that skipped its block reads them too and uses nothing of them.
+//! Anything else stays where it is. The moved load reads the bytes it read where it stood, and a
+//! thread that skipped its block reads them too and uses nothing of them. That thread runs a load
+//! the program did not run, so the moved load is marked speculative
+//! ([`InstKind::Load`]'s `speculative`): Metal requires the reference's binding only where the
+//! program reads it, and an app may leave it unbound, or bound shorter than the object, where the
+//! branch is not taken. Lowering contains a speculative load whatever its offset: a bound storage
+//! view's robust buffer access reads zero outside its range, and a slot reached by its device
+//! address checks the load against its bounds and reads zero outside, as it checks an access at
+//! an offset the run computes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::abi::{ParamBinding, ParamRole};
 use crate::budget::Meter;
@@ -44,7 +53,8 @@ use super::rewrite::{apply, filled, invariant, scoped, BodyEdit};
 const STEPS: usize = 64;
 
 /// Make in the entry block each load of `func`'s body that reads a constant reference the
-/// entry's `bindings` bind, where nothing before it may write device memory (the module docs).
+/// entry's `bindings` bind, where nothing before it may write device memory, each marked
+/// speculative (the module docs).
 pub(super) fn expand(
     body: Body,
     parts: &ModuleParts,
@@ -74,11 +84,37 @@ pub(super) fn expand(
             tys,
             objects: &objects,
         };
+        let shared = cx.shared(m, held)?;
+        let own: BTreeMap<u32, u64> = (objects.iter())
+            .filter(|(p, _)| !shared.contains(p))
+            .map(|(&p, &size)| (p, size))
+            .collect();
+        let bytes = own.len() * std::mem::size_of::<(u32, u64)>() * 2;
+        m.charge(bytes)?;
+        *held = held.saturating_add(bytes);
+        let cx = Cx {
+            objects: &own,
+            ..cx
+        };
         let moved = cx.moves(m, held)?;
         if moved.is_empty() {
             return Ok(None);
         }
         let mut edit = BodyEdit::keep_all(&body, m, held)?;
+        // Each moved load runs where the program did not run it.
+        for &id in moved.keys() {
+            let Some(inst) = body.insts.get(id) else {
+                continue;
+            };
+            let mut kind = inst.kind.clone();
+            if let InstKind::Load { speculative, .. } = &mut kind {
+                *speculative = true;
+                let bytes = std::mem::size_of::<(InstId, InstKind)>() * 2;
+                m.charge(bytes)?;
+                *held = held.saturating_add(bytes);
+                edit.rewrite.insert(id, kind);
+            }
+        }
         edit.moved = moved;
         apply(&body, &edit, &|c| c, m).map(Some)
     });
@@ -123,6 +159,72 @@ struct Cx<'a> {
 }
 
 impl Cx<'_> {
+    /// The constant references whose pointer another root may share: the parameter, or an address
+    /// step from it (a `getelementptr`, a bitcast or address-space cast, a `freeze`), is an
+    /// operand of a phi, a `select`, or a vector or aggregate insert, the value of a store, or the
+    /// function's result (the module docs). Its table is charged to `held`.
+    fn shared(&self, m: &mut Meter, held: &mut usize) -> Result<BTreeSet<u32>, Error> {
+        let n = self.body.insts.len();
+        // The reference each instruction's pointer steps from.
+        let mut from: Vec<Option<u32>> = filled(m, held, n, None)?;
+        let of = |from: &[Option<u32>], v: Value| match v {
+            Value::Arg(a) => u32::try_from(a.index())
+                .ok()
+                .filter(|p| self.objects.contains_key(p)),
+            Value::Inst(i) => from.get(i.index()).copied().flatten(),
+            Value::Const(_) => None,
+        };
+        // To a fixed point: a step may lie before its base in the layout. Each pass that changes
+        // anything adds a step, so at most `n` passes run.
+        for _ in 0..=n {
+            let mut changed = false;
+            for (id, inst) in self.body.insts.iter() {
+                m.tick(1)?;
+                let base = match &inst.kind {
+                    InstKind::Gep { base, .. } => *base,
+                    InstKind::Cast {
+                        op: CastOp::Bitcast | CastOp::AddrSpaceCast,
+                        v,
+                    }
+                    | InstKind::Freeze(v) => *v,
+                    _ => continue,
+                };
+                let Some(p) = of(&from, base) else {
+                    continue;
+                };
+                if let Some(slot) = from.get_mut(id.index()).filter(|s| s.is_none()) {
+                    *slot = Some(p);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        let mut shared = BTreeSet::new();
+        for (_, inst) in self.body.insts.iter() {
+            m.tick(1)?;
+            let mut share = |v: Value| {
+                if let Some(p) = of(&from, v) {
+                    shared.insert(p);
+                }
+            };
+            match &inst.kind {
+                InstKind::Store { val, .. } => share(*val),
+                InstKind::Select { t, f, .. } => {
+                    share(*t);
+                    share(*f);
+                }
+                InstKind::Phi { .. }
+                | InstKind::InsertElement { .. }
+                | InstKind::InsertValue { .. }
+                | InstKind::Ret(_) => inst.kind.for_each_value(share),
+                _ => {}
+            }
+        }
+        Ok(shared)
+    }
+
     /// The loads to make in the entry block, each with the address steps it moves with, mapped to
     /// the entry block. Its tables are charged to `held`.
     fn moves(&self, m: &mut Meter, held: &mut usize) -> Result<BTreeMap<InstId, BlockId>, Error> {

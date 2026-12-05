@@ -39,7 +39,11 @@
 //! [`expand`] speculates each outermost branch Metal speculates whose arms hold a group operation
 //! that answers differently there (the operations above): the branch becomes a jump into its arm
 //! (a diamond's arms run one after the other), each value the arms join with becomes a `select`
-//! on the condition, and a sunk store stores the chosen value where the arms join. A branch whose
+//! on the condition, and a sunk store stores the chosen value where the arms join. Each load of
+//! the arms, a `constant` reference's, then runs in lanes the program did not run it in, and is
+//! marked speculative ([`InstKind::Load`]'s `speculative`): lowering contains it where the
+//! reference is unbound or bound shorter than the load, as the constant-reference hoist's loads
+//! (`const_hoist`). A branch whose
 //! arms hold no such operation is left as it is, as is one whose arms hold an instruction no
 //! measurement covers (a vector or aggregate operation, an address computation, a math function
 //! other than `sqrt`, a call outside the families above, a load other than a `constant`
@@ -681,6 +685,21 @@ fn flatten(
     let Some(head_term) = term(fold.head) else {
         return;
     };
+    // Each load of the arms runs in every lane of the branch's block.
+    for a in &fold.arms {
+        for &b in &a.blocks {
+            for (id, i) in body.block_insts(b) {
+                if !matches!(i.kind, InstKind::Load { .. }) {
+                    continue;
+                }
+                let mut kind = i.kind.clone();
+                if let InstKind::Load { speculative, .. } = &mut kind {
+                    *speculative = true;
+                }
+                edit.rewrite.insert(id, kind);
+            }
+        }
+    }
     match &fold.arms[..] {
         [a] => {
             edit.rewrite.insert(

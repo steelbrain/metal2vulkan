@@ -948,6 +948,7 @@ impl Rewrite<'_> {
             volatile: false,
             atomic: None,
             range: None,
+            speculative: false,
         }
     }
 

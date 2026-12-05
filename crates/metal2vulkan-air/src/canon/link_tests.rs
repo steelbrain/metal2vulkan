@@ -216,6 +216,7 @@ fn callee(name: &str, calls: &[&str]) -> LinkedModule {
             volatile: false,
             atomic: None,
             range: None,
+            speculative: false,
         },
     );
     let mut v = f.bin(BinOp::Add, x3, word);
@@ -549,6 +550,7 @@ fn constant_callee() -> LinkedCode {
                 volatile: false,
                 atomic: None,
                 range: None,
+                speculative: false,
             },
         )
     };
@@ -1310,6 +1312,7 @@ fn a_difference_no_adapter_passes_is_not_implemented() {
                             volatile: false,
                             atomic: None,
                             range: None,
+                            speculative: false,
                         },
                     ))
                 },

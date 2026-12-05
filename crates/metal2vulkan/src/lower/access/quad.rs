@@ -759,7 +759,7 @@ pub(super) fn emit<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, q: &Qu
     }
     let p = cx.operand(fb, first.ptr)?;
     let m = fat_part(fb, p, 1)?;
-    let mut at = prepare(cx, fb, t, m, (16, false))?;
+    let mut at = prepare(cx, fb, t, m, (16, false), false)?;
     at.mem = at
         .mem
         .with(WordOps::of(crate::lower::sync::memory_model::coherence(

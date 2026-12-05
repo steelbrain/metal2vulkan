@@ -319,6 +319,7 @@ impl Printer<'_> {
                 volatile,
                 atomic,
                 range,
+                speculative,
             } => {
                 self.out.push_str("load");
                 self.atomic_prefix(*atomic, *volatile);
@@ -329,6 +330,9 @@ impl Printer<'_> {
                 }
                 if let Some(r) = range {
                     w!(self, ", !range {:?}", r.ranges);
+                }
+                if *speculative {
+                    self.out.push_str(", speculative");
                 }
             }
             InstKind::Store {

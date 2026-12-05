@@ -157,6 +157,7 @@ fn a_side_effect_nothing_uses_stays() {
                 volatile: true,
                 atomic: None,
                 range: None,
+                speculative: false,
             },
         );
         air_call(f, "air.wg.barrier", void, &[i32t, i32t], &[two, one]);

@@ -171,6 +171,7 @@ fn load(fb: &mut FunctionBuilder<'_>, ty: TypeId, ptr: Value) -> Value {
             volatile: false,
             atomic: None,
             range: None,
+            speculative: false,
         },
     )
 }
@@ -1382,6 +1383,7 @@ fn an_argument_buffer_texture_member_seeds_a_dynamic_handle() {
                 volatile: false,
                 atomic: None,
                 range: None,
+                speculative: false,
             },
         );
         let _ = fb.push(ptr, InstKind::Freeze(t));
@@ -1728,6 +1730,7 @@ fn a_texture_array_parameter_is_a_pointer_to_its_handles() {
                 volatile: false,
                 atomic: None,
                 range: None,
+                speculative: false,
             },
         );
         let _ = fb.push(tex, InstKind::Freeze(t));
@@ -1793,6 +1796,7 @@ fn a_handle_array_load_laid_out_before_its_gep_is_not_dynamic() {
                 volatile: false,
                 atomic: None,
                 range: None,
+                speculative: false,
             },
         );
         let _ = fb.push(tex, InstKind::Freeze(t));
@@ -2023,6 +2027,7 @@ fn heap_chain_kernel(n: usize) -> (Entry, Value) {
                     volatile: false,
                     atomic: None,
                     range: None,
+                    speculative: false,
                 },
             )
         };

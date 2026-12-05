@@ -686,8 +686,10 @@ pub enum PushField {
     /// Under the identity domains, a buffer slot's buffer (`uvec2`): the bytes of the buffer before
     /// the slot's bind offset (the bind offset), then the buffer's length; for a `set*Bytes` copy 0
     /// and its length, for nil 0 and 0. A load, store or atomic of the slot at a byte offset `m`
-    /// from the bind offset, read as signed, that is not a translation-time constant is checked
-    /// against the buffer, `(len >= n) && (m + before <= len - n)` in `u32`, as `m + before <
+    /// from the bind offset, read as signed, that is not a translation-time constant, and a load
+    /// the translator makes where the program did not run it (a kernel's constant-reference load
+    /// made in its entry block, a load of a branch's arm Metal's backend speculates) at any `m`, is
+    /// checked against the buffer, `(len >= n) && (m + before <= len - n)` in `u32`, as `m + before <
     /// len - min(len, n - 1)` with the limit made once per slot and size: outside, a load reads
     /// zero at `ZeroAddress` and a store or atomic runs nothing (`docs/API.md`, section 5). A
     /// buffer is at most 2 GiB, so the length is never `u32::MAX`: a floor stage whose tail it is

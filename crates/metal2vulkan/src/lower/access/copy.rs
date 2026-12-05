@@ -424,6 +424,7 @@ pub fn endpoint(
         coherence: None,
         volatile: false,
         blob,
+        speculative: false,
     }))
 }
 

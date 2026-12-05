@@ -298,6 +298,11 @@ pub struct Access {
     /// The pointer may point into the constant blob (a load only): the blob, read under
     /// [`BLOB_ROOT`] in the switch-at-use, checked in the shader.
     pub blob: bool,
+    /// A speculative load (`InstKind::Load`'s `speculative`), which runs where the program did
+    /// not run it: under the identity domains with containment on, a slot it reaches by its
+    /// device address is checked against its buffer whatever the load's offset
+    /// ([`note_variable`], `emit::prepare`).
+    pub speculative: bool,
 }
 
 impl Access {
@@ -699,9 +704,10 @@ pub struct AccessPlan {
     /// the profile): a sub-word store there is one narrow store instead of two word atomics.
     pub psb_units: Units,
     /// Under the identity domains with containment on ([`identity_contained`]), the buffer slots
-    /// an access may reach at a byte offset that is not a translation-time constant
-    /// ([`note_variable`]): each reads its `PushField::SlotBounds`, and each of those accesses
-    /// whose emitted offset is not a constant is checked against its buffer (`emit::prepare`).
+    /// an access may reach at a byte offset that is not a translation-time constant, or a
+    /// speculative load reaches ([`Access::speculative`], [`note_variable`]): each reads its
+    /// `PushField::SlotBounds`, and each of those accesses whose emitted offset is not a constant,
+    /// and each speculative load, is checked against its buffer (`emit::prepare`).
     pub variable: BTreeSet<SlotRef>,
     /// Under the identity domains with containment on ([`identity_contained`]), the buffer slots
     /// a load, a copy's read or a pulled fetch may reach, at any offset ([`note_variable`]): a
@@ -1022,7 +1028,8 @@ pub(crate) fn identity_contained(cx: &SelectCx<'_>) -> bool {
 /// ([`identity_contained`]), a slot an access may reach at another offset is checked
 /// ([`AccessPlan::variable`]) and reads its `PushField::SlotBounds`, and a read is noted at any
 /// offset ([`AccessPlan::read`]): which reads take `PushField::ZeroAddress` is known once the
-/// slots' forms are ([`place_zero_address`]). An access at a constant offset of a slot no other
+/// slots' forms are ([`place_zero_address`]). A speculative load ([`Access::speculative`]) is
+/// noted as at another offset, whatever its own. An access at a constant offset of a slot no other
 /// access reaches at another stays unchecked.
 pub(crate) fn note_variable(cx: &mut SelectCx<'_>, slot: SlotRef, fixed: bool, read: bool) {
     if !identity_contained(cx) {
@@ -1827,19 +1834,20 @@ fn gep_offset_indexed(
     Ok((konst, terms))
 }
 
+/// The leaf access of a value of type `ty` at `ptr`, a store of `value` where it has one, aligned
+/// as `align` states; a speculative load where `speculative` ([`access_with_leaf`]).
 fn select_access(
     cx: &mut SelectCx<'_>,
-    ptr: Value,
-    value: Option<Value>,
-    ty: crate::air::ir::TypeId,
-    align: Option<crate::air::ir::Align>,
+    (ptr, value): (Value, Option<Value>),
+    (ty, align): (crate::air::ir::TypeId, Option<crate::air::ir::Align>),
+    speculative: bool,
     m: &mut Meter,
 ) -> Result<Access, Error> {
     let (targets, null, blob) = blob_roots(cx, ptr, value.is_some(), m)?;
     let align = align.map_or(1, |a| a.bytes());
     let proven = cx.memory.proven_align(cx.entry, ptr);
     let leaf = leaf::leaf_of(cx.entry, cx.profile, &cx.memory.layouts, ty, align, proven)?;
-    access_with_leaf(cx, ptr, value, leaf, targets, null, blob)
+    access_with_leaf(cx, (ptr, value), leaf, targets, (null, blob, speculative))
 }
 
 /// The candidate targets of static-root pointer `ptr` ([`buffer_roots`]), accessed as a write
@@ -1931,17 +1939,16 @@ fn note_units(
 }
 
 /// The leaf access `leaf` through static-root pointer `ptr` with candidate `targets` (from
-/// [`buffer_roots`]), placed by [`place_targets`].
+/// [`buffer_roots`]), placed by [`place_targets`]: a speculative load's as at an offset that is
+/// not a translation-time constant, so each slot it reaches is checked for it.
 fn access_with_leaf(
     cx: &mut SelectCx<'_>,
-    ptr: Value,
-    value: Option<Value>,
+    (ptr, value): (Value, Option<Value>),
     leaf: Leaf,
     targets: Vec<Target>,
-    null: bool,
-    blob: bool,
+    (null, blob, speculative): (bool, bool, bool),
 ) -> Result<Access, Error> {
-    let fixed = fixed_offset(cx, ptr);
+    let fixed = fixed_offset(cx, ptr) && !speculative;
     place_targets(
         cx,
         &targets,
@@ -1978,6 +1985,7 @@ fn access_with_leaf(
         coherence: None,
         volatile: false,
         blob,
+        speculative,
     })
 }
 
@@ -2021,7 +2029,7 @@ fn select_coherent(
         .layouts
         .abi_align(ty)
         .and_then(crate::air::ir::Align::from_bytes);
-    let mut a = select_access(cx, ptr, value, ty, align, m)?;
+    let mut a = select_access(cx, (ptr, value), (ty, align), false, m)?;
     a.coherence = Some(crate::lower::sync::memory_model::coherent_access(cx));
     a.volatile = c.volatile;
     Ok(match c.kind {
@@ -2111,9 +2119,14 @@ pub fn select(
             align,
             volatile: false,
             atomic: None,
+            speculative,
             ..
         } if !is_ptr_ty(cx, inst.ty) => Ok(AccessStrategy::Load(select_access(
-            cx, *ptr, None, inst.ty, *align, m,
+            cx,
+            (*ptr, None),
+            (inst.ty, *align),
+            *speculative,
+            m,
         )?)),
         InstKind::Store {
             val,
@@ -2130,10 +2143,9 @@ pub fn select(
             }
             Ok(AccessStrategy::Store(select_access(
                 cx,
-                *ptr,
-                Some(*val),
-                ty,
-                *align,
+                (*ptr, Some(*val)),
+                (ty, *align),
+                false,
                 m,
             )?))
         }

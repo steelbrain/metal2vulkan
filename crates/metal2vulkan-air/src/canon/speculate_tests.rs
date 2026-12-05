@@ -22,8 +22,8 @@ struct Types {
     i32t: TypeId,
 }
 
-/// A body of `fn(i32 t, ptr addrspace(1) out)` that `build` writes, with its type table and
-/// parameter types.
+/// A body of `fn(i32 t, ptr addrspace(1) out, ptr addrspace(2) k)` that `build` writes, `k` a
+/// `constant` reference of 4 bytes, with its type table and parameter types.
 struct Built {
     body: Body,
     types: TypeTable,
@@ -32,9 +32,18 @@ struct Built {
 }
 
 impl Built {
+    /// The parameters' attributes: `k` dereferenceable for its 4 bytes.
+    fn params(&self) -> Vec<Param> {
+        let mut params = vec![Param::default(); self.param_tys.len()];
+        if let Some(k) = params.get_mut(2) {
+            k.attrs.dereferenceable = Some(4);
+        }
+        params
+    }
+
     fn decisions(&self) -> Vec<Decision> {
         let mut m = meter();
-        let params = vec![Param::default(); self.param_tys.len()];
+        let params = self.params();
         decisions(
             &self.body,
             (&self.types, &self.consts),
@@ -54,7 +63,7 @@ impl Built {
     /// measurement decides.
     fn expanded_noting(self) -> (Body, bool) {
         let mut m = meter();
-        let params = vec![Param::default(); self.param_tys.len()];
+        let params = self.params();
         expand(
             self.body,
             (&self.types, &self.consts),
@@ -73,7 +82,8 @@ fn built(build: impl FnOnce(&mut FunctionBuilder<'_>, &Types)) -> Built {
         i32t: m.int(32),
     };
     let dev = m.ptr(AddrSpace::Device);
-    let fty = m.fn_ty(types.void, &[types.i32t, dev]);
+    let cst = m.ptr(AddrSpace::Constant);
+    let fty = m.fn_ty(types.void, &[types.i32t, dev, cst]);
     let mut f = m.define("f", fty);
     build(&mut f, &types);
     let id = f.finish();
@@ -341,6 +351,57 @@ fn a_quad_reduction_keeps_its_arm() {
     assert_eq!(phis_and_selects(&body), (1, 0));
 }
 
+/// The load of `k`, a `constant` reference, then `+ t`.
+fn read_k(f: &mut FunctionBuilder<'_>, t: &Types) -> Value {
+    let x = f.push(
+        t.i32t,
+        InstKind::Load {
+            ptr: f.arg(2),
+            align: None,
+            volatile: false,
+            atomic: None,
+            range: None,
+            speculative: false,
+        },
+    );
+    f.bin(BinOp::Add, x, f.arg(0))
+}
+
+/// Whether each load of `body` is speculative, in layout order.
+fn speculative_loads(body: &Body) -> Vec<bool> {
+    body.insts
+        .iter()
+        .filter_map(|(_, i)| match i.kind {
+            InstKind::Load { speculative, .. } => Some(speculative),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A `constant` reference's load in a speculated arm runs in every lane of the branch's block,
+/// where the program ran it in the arm's lanes alone: it is marked speculative, so lowering
+/// contains it where the reference is bound shorter than the load or not at all. An arm that keeps
+/// its lanes keeps its load as it is.
+#[test]
+fn a_constant_reference_load_of_a_speculated_arm_is_speculative() {
+    let b = triangle(|f, t| {
+        let x = read_k(f, t);
+        first(f, t, x)
+    });
+    assert_eq!(b.decisions(), [Decision::Speculated]);
+    let body = b.expanded();
+    assert_eq!(conditional_branches(&body), 0);
+    assert_eq!(speculative_loads(&body), [true]);
+    let b = triangle(|f, t| {
+        let x = read_k(f, t);
+        let y = first(f, t, x);
+        let s = quad_sum(f, t, x);
+        f.bin(BinOp::Add, y, s)
+    });
+    assert_eq!(b.decisions(), [Decision::Kept]);
+    assert_eq!(speculative_loads(&b.expanded()), [false]);
+}
+
 /// A device read keeps its arm.
 #[test]
 fn a_device_read_keeps_its_arm() {
@@ -354,6 +415,7 @@ fn a_device_read_keeps_its_arm() {
                 volatile: false,
                 atomic: None,
                 range: None,
+                speculative: false,
             },
         );
         first(f, t, x)

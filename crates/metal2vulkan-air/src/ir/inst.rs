@@ -163,6 +163,12 @@ pub enum InstKind {
         atomic: Option<Atomic>,
         /// A `!range` attachment on the loaded value.
         range: Option<RangeMd>,
+        /// The load runs where the program does not run it: canonicalization made it out of the
+        /// branch's arm it stood in (a constant reference's load made in a kernel's entry block,
+        /// or a load of a branch's arm that Metal's backend speculates). A thread may then read
+        /// bytes the program never read, which its binding need not hold, so lowering contains
+        /// the access whatever its offset. A decoded load is never speculative.
+        speculative: bool,
     },
     /// `store` of `val` to `ptr`.
     Store {

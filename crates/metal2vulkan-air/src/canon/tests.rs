@@ -166,6 +166,7 @@ fn load(f: &mut FunctionBuilder<'_>, ty: TypeId, ptr: Value) -> Value {
             volatile: false,
             atomic: None,
             range: None,
+            speculative: false,
         },
     )
 }
@@ -2052,6 +2053,7 @@ fn a_deeply_nested_written_global_is_rebuilt_on_a_small_stack() {
                 volatile: true,
                 atomic: None,
                 range: None,
+                speculative: false,
             },
         );
         store(&mut f, v, arg(0));

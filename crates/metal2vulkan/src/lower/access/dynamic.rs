@@ -448,16 +448,17 @@ fn pointer_leaf(
 }
 
 /// A static-root load (or, `write`, store) of `leaf` through `ptr` (the access family's
-/// `Access`).
+/// `Access`), a speculative load where `speculative`: checked as at an offset that is not a
+/// translation-time constant.
 fn static_access(
     cx: &mut SelectCx<'_>,
     ptr: Value,
     leaf: Leaf,
-    write: bool,
+    (write, speculative): (bool, bool),
     m: &mut Meter,
 ) -> Result<Access, Error> {
     let (targets, null) = static_roots(cx, ptr, m)?;
-    let fixed = super::fixed_offset(cx, ptr);
+    let fixed = super::fixed_offset(cx, ptr) && !speculative;
     for t in &targets {
         let plan = cx
             .memory
@@ -477,6 +478,7 @@ fn static_access(
         coherence: None,
         volatile: false,
         blob: false,
+        speculative,
     })
 }
 
@@ -572,12 +574,13 @@ pub fn select(
             align,
             volatile: false,
             atomic: None,
+            speculative,
             ..
         } if result_wide => {
             let leaf = pointer_leaf(cx, inst.ty, *align)?;
             let source = match cx.memory.repr(*ptr) {
                 Some(Repr::BufPtr { wide: false, .. }) => {
-                    Source::Static(static_access(cx, *ptr, leaf, false, m)?)
+                    Source::Static(static_access(cx, *ptr, leaf, (false, *speculative), m)?)
                 }
                 Some(Repr::BufPtr { wide: true, .. }) => Source::Wide(WideAccess {
                     ptr: plan_deref(cx, *ptr)?,
@@ -605,7 +608,7 @@ pub fn select(
             let leaf = pointer_leaf(cx, ty, *align)?;
             let to = match cx.memory.repr(*ptr) {
                 Some(Repr::BufPtr { wide: false, .. }) => {
-                    Source::Static(static_access(cx, *ptr, leaf, true, m)?)
+                    Source::Static(static_access(cx, *ptr, leaf, (true, false), m)?)
                 }
                 _ => store_destination(cx, *ptr, leaf)?,
             };
@@ -1274,7 +1277,7 @@ pub(super) fn plan_word(
     let leaf = pointer_leaf(cx, ty, align)?;
     Ok(match cx.memory.repr(ptr) {
         Some(Repr::BufPtr { wide: false, .. }) => {
-            Source::Static(static_access(cx, ptr, leaf, false, m)?)
+            Source::Static(static_access(cx, ptr, leaf, (false, false), m)?)
         }
         Some(Repr::BufPtr { wide: true, .. }) => Source::Wide(WideAccess {
             ptr: plan_deref(cx, ptr)?,

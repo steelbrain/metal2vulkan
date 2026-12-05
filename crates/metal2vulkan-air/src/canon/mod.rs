@@ -88,7 +88,8 @@
 //!    and vector members' accesses, joined by `insertvalue` or split by `extractvalue`
 //!    (`aggregates`). **Constant references**: in a kernel, each plain load of a scalar or vector
 //!    from a `constant T&` parameter's object, at an offset fixed at translation time, is made in
-//!    the entry block where nothing on any path before it may write device memory
+//!    the entry block where nothing on any path before it may write device memory and no other
+//!    root shares the parameter's pointer, marked speculative, as a speculated arm's load is
 //!    (`const_hoist`). **Program-scope buffer bindings**: each load of the pointer a bound buffer's
 //!    global holds becomes a read of the entry's parameter of that buffer, its own or one appended
 //!    (`global_binding`). **Global built-in

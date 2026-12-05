@@ -92,6 +92,7 @@ fn moved(how: Move) -> Entry {
                 volatile,
                 atomic: None,
                 range: None,
+                speculative: false,
             },
         )
     };

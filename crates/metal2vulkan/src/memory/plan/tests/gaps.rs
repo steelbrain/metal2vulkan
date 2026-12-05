@@ -30,6 +30,7 @@ fn element(fb: &mut FunctionBuilder<'_>, t: Value, k: Value) -> Value {
             volatile: false,
             atomic: None,
             range: None,
+            speculative: false,
         },
     )
 }
@@ -299,6 +300,7 @@ fn an_argument_buffer_table_element_seeds_its_members() {
                 volatile: false,
                 atomic: None,
                 range: None,
+                speculative: false,
             },
         );
         t = fb.push(
@@ -309,6 +311,7 @@ fn an_argument_buffer_table_element_seeds_its_members() {
                 volatile: false,
                 atomic: None,
                 range: None,
+                speculative: false,
             },
         );
         let _ = fb.push(dptr, InstKind::Freeze(t));

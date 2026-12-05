@@ -258,6 +258,7 @@ impl<'p> Out<'p> {
             volatile: false,
             atomic: None,
             range: None,
+            speculative: false,
         };
         self.push(ty, kind, m)
     }

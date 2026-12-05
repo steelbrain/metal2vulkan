@@ -678,12 +678,15 @@ impl Printer<'_, '_> {
                     w!(out, ", addrspace({space})");
                 }
             }
+            // A speculative load is the same load in AIR: the mark only asks lowering to contain
+            // it.
             InstKind::Load {
                 ptr,
                 align: a,
                 volatile,
                 atomic,
                 range,
+                speculative: _,
             } => {
                 let ty = res_ty(self)?;
                 let ptr = self.typed(*ptr, ops, 0, names)?;

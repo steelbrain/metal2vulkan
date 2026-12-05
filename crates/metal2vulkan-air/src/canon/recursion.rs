@@ -3153,6 +3153,7 @@ fn load(ptr: Value) -> InstKind {
         volatile: false,
         atomic: None,
         range: None,
+        speculative: false,
     }
 }
 

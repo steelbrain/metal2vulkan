@@ -152,6 +152,7 @@ fn compute(f: &mut FunctionBuilder<'_>, names: &mut Names, x: Value, d: &Def<'_>
                 volatile: false,
                 atomic: None,
                 range: None,
+                speculative: false,
             },
         );
         v = f.bin(BinOp::Add, v, word);
