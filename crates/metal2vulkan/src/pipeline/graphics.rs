@@ -27,7 +27,7 @@ pub struct GraphicsState {
     pub topology: vk::PrimitiveTopology,
     /// Color attachments by Metal index; `None` for an absent attachment. Past the last, the
     /// alpha plane of each `RGB10A8_2P_XR10` attachment, in index order
-    /// ([`metal::format::second_plane_attachments`](crate::metal::format::second_plane_attachments)),
+    /// ([`metal::format::second_plane_attachments`]),
     /// which a pass renders at the same places. Build
     /// `VkPipelineColorBlendStateCreateInfo::pAttachments` from
     /// [`color_blend_attachments`](GraphicsState::color_blend_attachments), which also states
