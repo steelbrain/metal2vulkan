@@ -667,7 +667,7 @@ mod on_device {
     /// reached answers Metal's texel exactly, and a linear sample at its centre (which filters a
     /// 4:2:0 chroma axis 3 to 1, as Metal's chroma filter does) answers it within one and a half of
     /// the format's steps, a code or `1 / 2048` (`PrecisionNote::PlaneSampleConversion`), alpha
-    /// exactly 1.
+    /// exactly 1. Where both planes lie in place, the make and the dispatches count no copy.
     #[test]
     fn every_device_reads_and_samples_byte_two_plane_texels_as_metal_reads_them() {
         use crate::tests::chroma_pairs::on_device::{
@@ -729,6 +729,8 @@ mod on_device {
                 d.usage = TextureUsage::SHADER_READ;
                 let planes = [(0, surface.pitch), (surface.chroma, surface.chroma_pitch)];
                 let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+                let copies = || device.counters().metrics().over_copies;
+                let copies_before = copies();
                 let texture = (buffer.new_ycbcr_texture(&d, Some(1), planes, conversion))
                     .unwrap_or_else(|error| panic!("{label}: the texture: {error}"));
                 let live = device.counters().gauges().two_plane_textures;
@@ -759,6 +761,17 @@ mod on_device {
                     2,
                     "{label}: each dispatch ran the content lowered for the texture"
                 );
+                let chroma = (texture.object().chroma()).expect("its chroma plane");
+                let forms = [texture.object(), chroma].map(|plane| {
+                    match plane.copied_over().map(|(_, copy)| copy.kind.cause) {
+                        None => "in place".to_string(),
+                        Some(cause) => format!("copied for {cause:?}"),
+                    }
+                });
+                let copied = copies() - copies_before;
+                if forms.iter().all(|form| form == "in place") {
+                    assert_eq!(copied, 0, "{label}: in place, nothing is copied");
+                }
                 let steps = match pf {
                     PixelFormat::YCBCR84442P => 2048.0,
                     _ => 255.0,
@@ -779,8 +792,11 @@ mod on_device {
                     }
                 }
                 println!(
-                    "PROBE byte-planes {label}: {} reads exact, linear samples at texel centres \
-                     within {worst:.3} of a step (1/{steps})",
+                    "PROBE byte-planes {label}: luma {}, chroma {}, {copied} copies counted; {} \
+                     reads exact, linear samples at texel centres within {worst:.3} of a step \
+                     (1/{steps})",
+                    forms[0],
+                    forms[1],
                     at.len()
                 );
             }
