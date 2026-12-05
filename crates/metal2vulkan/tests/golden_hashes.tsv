@@ -4,7 +4,7 @@
 # A cell is the first 64 bits of SHA-256 over the final SPIR-V of its subject, or its
 # refusal class. A cell that changes under an unchanged fixture source and profile
 # fingerprint needs cache::SEMANTICS_VERSION above the semantics line, its bless's.
-semantics	2408
+semantics	2409
 profile	amd-780m-hawkpoint-radv	a3f0498d40af60ca
 profile	amd-780m-radv	a3f0498d40af60ca
 profile	amd-rdna2-apu-radv	dcee8040563c1946
@@ -3711,5 +3711,6 @@ vertex_escaping_pointer_integers.ll	3f54415396203fbe	escaping_pointer_integers	f
 vertex_fetch_buffer_without_address_space.ll	663665f1a412163a	fetch_from_constant	b63bb899ad365c2f	b63bb899ad365c2f	b63bb899ad365c2f	b63bb899ad365c2f	b63bb899ad365c2f	b63bb899ad365c2f	b63bb899ad365c2f	b63bb899ad365c2f	b63bb899ad365c2f	b63bb899ad365c2f	b63bb899ad365c2f	b63bb899ad365c2f	b63bb899ad365c2f	b63bb899ad365c2f	9dca993ea2d6a69f
 vertex_fetch_buffer_without_address_space.ll	663665f1a412163a	fetch_from_device	ba09bd3d51959a8f	ba09bd3d51959a8f	ba09bd3d51959a8f	ba09bd3d51959a8f	ba09bd3d51959a8f	ba09bd3d51959a8f	ba09bd3d51959a8f	ba09bd3d51959a8f	ba09bd3d51959a8f	ba09bd3d51959a8f	ba09bd3d51959a8f	ba09bd3d51959a8f	ba09bd3d51959a8f	ba09bd3d51959a8f	49265bcf1ad26904
 vertex_narrow_attributes.ll	4ac2b4b56b02e11d	vertex_narrow_attributes	ac4024b22b8559bb	ac4024b22b8559bb	ac4024b22b8559bb	ac4024b22b8559bb	ac4024b22b8559bb	ac4024b22b8559bb	ac4024b22b8559bb	ac4024b22b8559bb	ac4024b22b8559bb	ac4024b22b8559bb	ac4024b22b8559bb	ac4024b22b8559bb	ac4024b22b8559bb	ac4024b22b8559bb	ac4024b22b8559bb
+vertex_patch_input_user_key.ll	beb985166a8d1ffa	patch_input_user_key	NeedsInput{VertexDescriptor { attribute: 2 }}	NeedsInput{VertexDescriptor { attribute: 2 }}	NeedsInput{VertexDescriptor { attribute: 2 }}	NeedsInput{VertexDescriptor { attribute: 2 }}	NeedsInput{VertexDescriptor { attribute: 2 }}	NeedsInput{VertexDescriptor { attribute: 2 }}	NeedsInput{VertexDescriptor { attribute: 2 }}	NeedsInput{VertexDescriptor { attribute: 2 }}	NeedsInput{VertexDescriptor { attribute: 2 }}	NeedsInput{VertexDescriptor { attribute: 2 }}	NeedsInput{VertexDescriptor { attribute: 2 }}	NeedsInput{VertexDescriptor { attribute: 2 }}	NeedsInput{VertexDescriptor { attribute: 2 }}	NeedsInput{VertexDescriptor { attribute: 2 }}	NeedsInput{VertexDescriptor { attribute: 2 }}
 vertex_stack_return_aggregate.ll	e98505441c76f3ab	stack_return_vertex	8edcd6d8b0df30b5	8edcd6d8b0df30b5	8edcd6d8b0df30b5	8edcd6d8b0df30b5	8edcd6d8b0df30b5	8edcd6d8b0df30b5	8edcd6d8b0df30b5	8edcd6d8b0df30b5	8edcd6d8b0df30b5	8edcd6d8b0df30b5	8edcd6d8b0df30b5	8edcd6d8b0df30b5	8edcd6d8b0df30b5	8edcd6d8b0df30b5	8edcd6d8b0df30b5
 vertex_varying_triangle.ll	75962aa5be877e4a	vertex_varying_triangle	b1b77b15ef7ebdfa	b1b77b15ef7ebdfa	b1b77b15ef7ebdfa	b1b77b15ef7ebdfa	b1b77b15ef7ebdfa	b1b77b15ef7ebdfa	b1b77b15ef7ebdfa	b1b77b15ef7ebdfa	b1b77b15ef7ebdfa	b1b77b15ef7ebdfa	b1b77b15ef7ebdfa	b1b77b15ef7ebdfa	b1b77b15ef7ebdfa	b1b77b15ef7ebdfa	b1b77b15ef7ebdfa
