@@ -385,6 +385,22 @@ the runtime's, the command line's, the compile worker's and every validation too
   alignment (`LoweringInputs::word_bound_buffers`), as a view's `uvec4` and `uvec2` units take
   the bind offset to be a multiple of that alignment. Every render stage keeps addresses. Of the
   committed profiles, lavapipe's (a `maxStorageBufferRange` of 128 MiB) answers no.
+- **A kernel's constant views** (`DeviceProfile::binds_constant_buffers`). On a device that binds
+  a kernel's buffers, where the lowering inputs ask for it (`LoweringInputs::uniform_constant_buffers`,
+  false by default; a runtime that can lower a kernel again per dispatch sets it), a kernel reads
+  each constant-space buffer argument it only reads, in units of 32 bits or wider, with no
+  ordered or atomic access, that is not a visible-function table, through a uniform buffer of set
+  0 at binding `31 + place` (std430, `u32[]` of `maxUniformBufferRange` words up to 2^31 + 64
+  bytes), and the pipeline takes robust buffer access 2 for uniform buffers too. The descriptor
+  starts at the buffer's first byte rounded down to `DeviceProfile::uniform_base_alignment`
+  (`max(minUniformBufferOffsetAlignment, robustUniformBufferAccessSizeAlignment, 16)`). A slot in
+  `LoweringInputs::storage_constant_buffers` keeps its storage buffer: the binder's choice for a
+  binding no uniform range holds. The query is Vulkan's alone: `binds_kernel_buffers`; the
+  uniform-buffer limits of set 0 (`maxPerStageDescriptorUniformBuffers`,
+  `maxDescriptorSetUniformBuffers` and their update-after-bind twins) each at least 31;
+  `maxPerStageResources` at least 62; and `minUniformBufferOffsetAlignment` and
+  `robustUniformBufferAccessSizeAlignment` each at most `CONSTANT_COPY_ALIGNMENT` (64), where a
+  runtime places each `setBytes` copy with its tail zeroed to the latter.
 
 Loops run as written: no execution bound is translated in.
 
@@ -3033,6 +3049,15 @@ named states the rule in full.
 
 **Heaps and memory**
 
+- **A kernel's read up to 63 bytes past the end of a short-bound constant buffer argument may
+  return that memory's own bytes instead of zero.** On a device that binds constant-space
+  arguments as uniform buffers (`DeviceProfile::binds_constant_buffers`), robust buffer access 2
+  checks a uniform view's range rounded up to the device's
+  `robustUniformBufferAccessSizeAlignment` (at most 64 bytes there), so a read past the binding's
+  end within that rounding returns the bytes that lie there in the same block or heap, another
+  buffer's or texture's the program placed beside it, where the storage form reads at most 3 such
+  bytes. Never another device's: a view in memory whose length is not a multiple of 64 bytes
+  reads through a storage buffer. Metal leaves the read undefined.
 - **The runtime answers as a Mac that keeps no texture compressed**, as a Mac with an Intel or
   AMD GPU keeps none, where an Apple silicon Mac's GPU keeps textures losslessly compressed: a new
   texture reads zero until written (the runtime's README, Textures), where an Apple silicon Mac's

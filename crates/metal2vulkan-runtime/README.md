@@ -1669,6 +1669,12 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   `Metrics::allocations_freed` counts the frees, `Metrics::submissions_during_frees` the submit
   calls that met one of the block-maker thread's frees, and
   `Metrics::submit_call_nanos_during_frees` their time.
+- On an RTX 3090 under NVIDIA's Linux driver 620.70.06, in one guest boot of a consumer that made
+  and freed 223 to 231 host-pointer imports (`Device::import_host_memory`), a free took a median
+  0.65 to 0.77 ms and up to about 22 ms (a median 1.9 to 2.9 ms for imports of 4 MiB or more), and
+  a submit on another thread overlapped a free on the block-maker thread in under 1% of the boot's
+  submissions (68 to 102 of about 13,600). `Metrics::submissions_during_frees` counts the submits
+  that met one of the block-maker thread's frees.
 - On the NVIDIA cards measured (an RTX 3090 under NVIDIA's Linux driver 620.70.06, and an RTX 2080),
   the driver holds a submit made while another thread is inside `vkAllocateMemory` or `vkFreeMemory`
   until that call returns, device-local memory included, and calls made back to back hold it through
@@ -4796,6 +4802,12 @@ cache is answered compile-required on both.
 
 ### Known gaps of pipeline states
 
+- On an AMD Radeon RX 7900 XTX (RADV), one guest compute kernel whose two small constant-space
+  arguments are read through uniform buffers (Constant views) runs 3.7% slower in GPU time than
+  through storage buffers (148.3 against 142.9 µs a run); its compiled code is the same in both
+  forms but for two scalar instructions fewer in the uniform form, so the cause is outside the
+  kernel's code and not identified. The variant a dispatch lowers where no uniform range holds a
+  binding (Constant views) is a compile at that dispatch.
 - A state of a kernel whose function was specialized with a required function constant left
   without a value is refused (`Error::Translation`) where the translator's reading of that
   constant leaves a structure it cannot lower, and Metal makes and runs the state: a kernel whose
@@ -7582,6 +7594,42 @@ UHD 630's Windows driver 101.2145 (no `VK_EXT_pipeline_robustness`) keep address
 | Pipeline-robustness feature | Structure | Used for |
 |---|---|---|
 | `pipelineRobustness` | `VkPhysicalDevicePipelineRobustnessFeaturesEXT` | a compute pipeline's robust buffer access 2 for its storage buffers, whatever the device enables |
+
+### Constant views
+
+Where a device binds kernel buffers, a kernel the runtime lowers reads its constant-space buffer
+arguments through uniform buffers of set 0 (`Core::constant_views`) where the translator's profile
+answers `DeviceProfile::binds_constant_buffers` (docs/API.md section 1: the uniform-buffer limits
+of set 0 at 31 or more, `maxPerStageResources` at 62 or more, and
+`minUniformBufferOffsetAlignment` and `robustUniformBufferAccessSizeAlignment` each at most 64
+bytes) and `maxPerStageUpdateAfterBindResources` holds set 1's arrays with set 0's 31 storage
+buffers and 31 uniform buffers past them (`Capabilities::constant_views`). There:
+
+- set 0 has 62 bindings, the 31 storage buffers and a uniform buffer at `31 + place` for each;
+  a kernel reads through a uniform buffer each constant-space argument it only reads, in units
+  of 32 bits or wider, with no ordered or atomic access, that is not a visible-function table
+  (`LoweringInputs::uniform_constant_buffers`), and its pipeline takes robust buffer access 2
+  for uniform buffers too;
+- a uniform descriptor starts at the buffer's first byte rounded down to the larger of
+  `minUniformBufferOffsetAlignment`, `robustUniformBufferAccessSizeAlignment` and 16, and a
+  `set_bytes` copy lies in the ring at a multiple of 64 bytes, its tail zeroed up to the next
+  multiple of `robustUniformBufferAccessSizeAlignment`;
+- a dispatch that binds such an argument to a buffer whose range passes
+  `maxUniformBufferRange`, to a copy whose rounded length passes it or a ring chunk, or to a
+  buffer in memory whose length is not a multiple of 64 bytes, runs a variant of the kernel that
+  reads that argument through its storage buffer, lowered at that dispatch and counted in
+  `Metrics::translations_at_encode`;
+- a kernel the consumer compiled (`StageSource::Compiled`) under the descriptor's lowering inputs
+  reads every argument through a storage buffer, and one compiled with
+  `LoweringInputs::uniform_constant_buffers` is refused at its state's make
+  (`KernelInputKind::UniformConstantBuffer`), since no storage variant can be lowered without its
+  function.
+
+A read past a short binding's end reads zero but within its range rounded up to
+`robustUniformBufferAccessSizeAlignment`, up to 63 bytes past it, where it reads the bytes there:
+the binding's own block's, never past it, since a view in memory of a length off 64 bytes takes the
+storage variant (docs/API.md section 10). A device where `Core::constant_views` is false reads
+every buffer argument as the section above does.
 
 ### Border swizzle
 
