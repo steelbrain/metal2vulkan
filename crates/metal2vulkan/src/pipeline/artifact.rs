@@ -2057,17 +2057,19 @@ pub enum PrecisionNote {
     /// explains.
     PlaneSampleConversion,
     /// A fragment function reads a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` color attachment
-    /// (`[[color(n)]]`; `RGB10A8_2P_XR10`'s red, green and blue, `lower::fragment::color`): the
-    /// read decodes the code the attachment's image holds and rounds its value to `half`, where
-    /// Metal's tile holds, through the render pass, the `half` each draw or clear wrote, its
-    /// color clamped to the halves of codes 0 and 1022 and its alpha to `[0, 1]`, and rounds it to
-    /// a code only at the store. So a function that reads and rewrites the attachment many times
-    /// in one pass rounds to a code at each draw, where Metal rounds once at the store. Measured on
-    /// an Apple M3 Max (macOS 27.0.1, the conformance suite's `xr-fetch-*`): after a load the read
-    /// is Metal's for every code; after a draw or a clear of the same pass a channel reads within
-    /// half a code (`1 / 1020`) of Metal's, a value outside the codes' range reads Metal's clamp,
-    /// a NaN color channel reads 0 where Metal reads code 0's value, and a negative zero reads
-    /// `+0`.
+    /// (`[[color(n)]]`, `lower::fragment::color`): the read decodes the code the attachment's
+    /// image holds and rounds its value to `half`, and an `RGB10A8_2P_XR10` read's alpha is its
+    /// alpha plane's byte over 255, rounded to `half`, where Metal's tile holds, through the
+    /// render pass, the `half` each draw or clear wrote, its color clamped to the halves of codes
+    /// 0 and 1022 and its alpha to `[0, 1]`, and rounds it to a code (and a byte) only at the
+    /// store. So a function that reads and rewrites the attachment many times in one pass rounds
+    /// to a code at each draw, where Metal rounds once at the store. Measured on an Apple M3 Max
+    /// (macOS 27.0.1, the conformance suite's `xr-fetch-*`): after a load the read is Metal's for
+    /// every code; after a draw or a clear of the same pass a channel reads within half a code
+    /// (`1 / 1020`) of Metal's, and an `RGB10A8_2P_XR10` alpha within `1 / 510 + 2^-11` (half a
+    /// byte step and the roundings to `half`), a value outside the codes' range reads Metal's
+    /// clamp, a NaN color channel reads 0 where Metal reads code 0's value, and a negative zero
+    /// reads `+0`.
     ///
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.

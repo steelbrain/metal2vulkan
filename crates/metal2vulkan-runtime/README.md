@@ -2509,8 +2509,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   Metal's, a NaN colour channel reads 0 where Metal reads `-0.7529`, and a negative zero reads
   `+0`; a loaded code reads Metal's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md). A
   read of an `RGB10A8_2P_XR10` attachment whose function may use the input's alpha lane reads it
-  from the attachment's alpha plane, within half a byte step and the roundings to `half` of
-  Metal's (`1 / 510 + 2^-11` at most), under the same note. On a device with the attachment
+  from the attachment's alpha plane, within `1 / 510 + 2^-11` of Metal's (half a byte step and
+  the roundings to `half`), under the same note. On a device with the attachment
   feedback loop, every `RGB10A8_2P_XR10` render target's alpha plane is at home in the feedback
   layout, read or not, and its pass renders it there; RADV keeps an image in that layout
   uncompressed (no DCC), so a pass that renders such a plane may cost more there than one in the

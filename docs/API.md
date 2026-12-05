@@ -2422,16 +2422,16 @@ category, and says what makes an operation carry the note and what may differ. E
   fragment function reads (`[[color(n)]]`) a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` color
   attachment. The read decodes the code the attachment's image holds and rounds its value to
   `half`; an `RGB10A8_2P_XR10` read's alpha is its alpha plane's byte over 255, rounded to `half`.
-  Metal's tile holds, through the render pass, the
-  `half` each draw or clear wrote, its color clamped to the halves of codes 0 and 1022 and its
-  alpha to `[0, 1]`, and rounds it to a code only at the store. So a function that reads and
-  rewrites the attachment many times in one pass rounds to a code at each draw, where Metal rounds
-  once at the store. Measured on an Apple M3 Max (macOS 27.0.1; the conformance suite's
-  `xr-fetch-*`, 32,768 lanes a case): after a load the read is Metal's for every code; after one
-  draw or clear of the same pass a channel reads within half a code (`1 / 1020`) of Metal's, and
-  an `RGB10A8_2P_XR10` alpha within half a byte step and the roundings to `half` (`1 / 510 +
-  2^-11` at most, 0.00244 the largest of the `xr-fetch-planes` draws' 8,192 alphas; a clear's
-  alpha reads Metal's), a value outside the codes' range reads Metal's clamp, a NaN color channel reads 0 where Metal reads code 0's value
+  Metal's tile holds, through the render pass, the `half` each draw or clear wrote, its color
+  clamped to the halves of codes 0 and 1022 and its alpha to `[0, 1]`, and rounds it to a code
+  (and a byte) only at the store. So a function that reads and rewrites the attachment many times
+  in one pass rounds to a code at each draw, where Metal rounds once at the store. Measured on an
+  Apple M3 Max (macOS 27.0.1; the conformance suite's `xr-fetch-*`, 32,768 lanes a case): after a
+  load the read is Metal's for every code; after one draw or clear of the same pass a channel
+  reads within half a code (`1 / 1020`) of Metal's, and an `RGB10A8_2P_XR10` alpha within `1 /
+  510 + 2^-11` (half a byte step and the roundings to `half`; 0.00244 the largest of the
+  `xr-fetch-planes` draws' 8,192 alphas, and a clear's alpha reads Metal's), a value outside the
+  codes' range reads Metal's clamp, a NaN color channel reads 0 where Metal reads code 0's value
   (`-0.7529`), and a negative zero reads `+0`. The conformance ledger's rows hold each venue's
   count of differing elements.
 - `metal2vulkan-degrade-plane-sample-conversion` (precision).
