@@ -326,10 +326,6 @@
                         "images": 1,
                         "gaps": "ignored"
                       }
-                    },
-                    "digest": {
-                      "kind": "sha256",
-                      "hex": "6d844cc95780de0fb70e66c8691e9f856feb7d9335d1400effc71a1cc26fbf77"
                     }
                   }
                 },
@@ -422,10 +418,6 @@
                         "images": 1,
                         "gaps": "ignored"
                       }
-                    },
-                    "digest": {
-                      "kind": "sha256",
-                      "hex": "f2ab483efe65f67e8049dca2246e3b04768038c20021aa1f55421c82de8c3712"
                     }
                   }
                 },
@@ -518,10 +510,6 @@
                         "images": 1,
                         "gaps": "ignored"
                       }
-                    },
-                    "digest": {
-                      "kind": "sha256",
-                      "hex": "32f39772caf8617edcfb432db60c20dc7aae617c901eaa969fb5903b3711440e"
                     }
                   }
                 },
