@@ -5289,10 +5289,11 @@ cache is answered compile-required on both.
   does, is not drawn.
 - On a driver that keeps the topology class in a pipeline (dynamicPrimitiveTopologyUnrestricted
   false; RADV), a render pipeline state's first draw in a second topology class compiles a second
-  pipeline in full when the driver's cache is cold: 225 ms for the heaviest pipeline measured on a
-  780M, 0.9 to 1.5 ms for the others, nothing once the driver's cache holds it. A driver without
-  the restriction serves it from its cache (0.1 ms on ANV). Linking from pipeline libraries would
-  avoid it; the floor does not have them.
+  pipeline in full when the driver's cache is cold, and that draw waits for it. On a 780M, a guest
+  session's start made 4 such pipelines, all of the line class, in 1,171 to 1,205 ms in all: one
+  heavy state's took 1,166 to 1,198 ms and each of the other three under 10 ms. None is made once
+  the driver's cache holds it. A driver without the restriction serves it from its cache (0.1 ms
+  on ANV). Linking from pipeline libraries would avoid it; the floor does not have them.
 - Each render content is one whole `VkPipeline`, compiled with no shared library parts, so a cold
   make pays the content's whole compile. A recorded session's heaviest content, a fragment
   function of about 30,800 SPIR-V instructions, takes 1,408 ms of driver time cold on an RTX 3090
