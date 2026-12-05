@@ -44,10 +44,11 @@
 //!   dispatch plays, nothing refused or skipped.
 //! - A compute pipeline state the runtime answers with a typed gap is skipped and counted by the
 //!   gap, and a dispatch of it is skipped, and the play goes on.
-//! - A texture make the runtime answers with a typed gap (a Memoryless texture) makes a skipped
-//!   object, counted by the gap, and a draw while it is bound is skipped; a make the recording's
-//!   run refused (result 0) is counted as refused there too where the runtime answers a gap, and
-//!   is dropped and counted by its pixel format where the runtime makes it. The play goes on.
+//! - A texture make the runtime answers with a typed gap (an `Unspecialized` texture) makes a
+//!   skipped object, counted by the gap, and a draw while it is bound is skipped; a make the
+//!   recording's run refused (result 0) is counted as refused there too where the runtime answers
+//!   a gap, and is dropped and counted by its pixel format where the runtime makes it. The play
+//!   goes on.
 //! - A compute pipeline state made in OpenCL mode (`openClMode`) plays as the runtime makes one:
 //!   its kernel, in the shape Apple's OpenCL compiler writes, reads the dispatch's global offset
 //!   from the first hidden buffer, its arguments passed by value 3 past their indices, and writes
@@ -2300,8 +2301,8 @@ fn a_skipped_texture_bound_to_the_vertex_stage_through_a_range_skips_draws_while
 
 /// A texture make the runtime answers with a typed gap on every device, a texture of
 /// `MTLPixelFormatUnspecialized` (`Gap::TextureFormat`), makes a skipped object (#15), counted by
-/// the gap with its frame and call, and the play goes on: the draw while #15 is bound to fragment slot 0 is skipped, and the
-/// one after a nil takes it off covers the target green. The same make where the recording's run
+/// the gap with its frame and call, and the play goes on: the draw while #15 is bound to fragment
+/// slot 0 is skipped, and the one after a nil takes it off covers the target green. The same make where the recording's run
 /// refused it too (result 0: the program got nil) skips nothing and is counted as refused there
 /// too; an ordinary texture's make the recording's run refused, which the runtime makes, is
 /// dropped at once and counted by its pixel format.
