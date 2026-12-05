@@ -742,8 +742,24 @@ fn dynamic_offset(
     lanes: u8,
     gather: bool,
 ) -> Result<Offset, Error> {
+    let (lo, hi) = super::METAL_TEXEL_OFFSET;
+    in_device_range(cx, &[lo, hi], gather)?;
+    let value = id(cx, v)?;
+    if offset_features_missing(cx, gather).is_empty() {
+        return Ok(Offset::Dynamic(value, None));
+    }
+    let arms = super::OffsetArms {
+        lanes: offset_lanes(cx, v, lanes),
+    };
+    count_arms(cx, &arms, gather)?;
+    Ok(Offset::Dynamic(value, Some(arms)))
+}
+
+/// The features a dynamic offset's `Offset` operand needs that the profile lacks: on a gather
+/// `shaderImageGatherExtended`, on a sample also `maintenance8`.
+fn offset_features_missing(cx: &SelectCx<'_>, gather: bool) -> Vec<Capability> {
     let images = &cx.profile.fields().images;
-    let missing: Vec<Capability> = [
+    [
         (
             gather || images.dynamic_sample_offset,
             VkFeature::Maintenance8,
@@ -753,16 +769,12 @@ fn dynamic_offset(
     .into_iter()
     .filter(|(enabled, _)| !enabled)
     .map(|(_, f)| Capability::Feature(f))
-    .collect();
-    let (lo, hi) = super::METAL_TEXEL_OFFSET;
-    in_device_range(cx, &[lo, hi], gather)?;
-    let value = id(cx, v)?;
-    if missing.is_empty() {
-        return Ok(Offset::Dynamic(value, None));
-    }
-    let arms = super::OffsetArms {
-        lanes: offset_lanes(cx, v, lanes),
-    };
+    .collect()
+}
+
+/// Counts armed offset `arms` among the function's ([`super::OFFSET_ARMS_PER_FUNCTION`]): past
+/// the bound the access is refused as without the features the arms stand in for.
+fn count_arms(cx: &mut SelectCx<'_>, arms: &super::OffsetArms, gather: bool) -> Result<(), Error> {
     let total = cx.families.sampler.offset_arms.saturating_add(arms.arms());
     if total > super::OFFSET_ARMS_PER_FUNCTION {
         let feature = if gather {
@@ -770,10 +782,11 @@ fn dynamic_offset(
         } else {
             Feature::TexelOffset
         };
+        let missing = offset_features_missing(cx, gather);
         return Err(Unsupported::needs_any_of(feature, vec![missing]).into());
     }
     cx.families.sampler.offset_arms = total;
-    Ok(Offset::Dynamic(value, Some(arms)))
+    Ok(())
 }
 
 /// How many instructions [`offset_lane`] reads back from one lane of an offset: a chain that sets
@@ -1727,6 +1740,23 @@ fn select_one(
         ImageRef::Heap { .. } => cx.inputs.two_plane_handles,
     };
     if two_plane && plane && !integer {
+        // An `RGB10A8_2P_XR10` texture's alpha plane takes the site's sample or gather again
+        // with its operands (`planes::with_alpha`, `planes::alpha_gathered`): an armed offset's
+        // switch again, whose arms count among the function's.
+        match &op {
+            SampleOp::Sample {
+                dref: None,
+                offset: Some(Offset::Dynamic(_, Some(arms))),
+                ..
+            } => count_arms(cx, arms, false)?,
+            SampleOp::Gather {
+                dref: None,
+                component: 3,
+                offset: Some(Offset::Dynamic(_, Some(arms))),
+                ..
+            } => count_arms(cx, arms, true)?,
+            _ => {}
+        }
         match op {
             SampleOp::Sample { dref: None, .. } => {
                 let nearest = match sampler {

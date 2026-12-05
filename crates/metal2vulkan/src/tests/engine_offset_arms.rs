@@ -25,9 +25,12 @@ use crate::device::requirements::VkFeature;
 use crate::device::Device;
 use crate::error::{Error, Feature};
 use crate::lower::sampler::OFFSET_ARMS_PER_FUNCTION;
+use crate::lower::select::LowerInputs;
 use crate::pipeline::artifact::PrecisionNote;
+use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, description, engine_dir, link_and_validate, llvm_assemble, profile, AssembleError,
+    compile, compile_with, description, engine_dir, link_and_validate, llvm_assemble, profile,
+    AssembleError,
 };
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
@@ -449,6 +452,44 @@ fn a_function_past_the_arms_bound_is_refused() {
             }
             other => panic!("{shape:?} past: {:?}", other.map(|_| ())),
         }
+    }
+}
+
+/// A function lowered for a texture held as its planes at its slot
+/// (`LoweringInputs::two_plane_slots`) samples an `RGB10A8_2P_XR10` texture's alpha plane again
+/// with the site's operands: an armed offset's switch again, whose arms count among the
+/// function's. One sample of two dynamic lanes translates with twice the switches it takes
+/// without the slot; two, which translate without it, are refused with it as without the arms.
+#[test]
+fn a_two_plane_site_counts_its_alpha_plane_s_arms() {
+    let p = without_offset_operand("amd-780m-radv");
+    let mut planes = LowerInputs::new();
+    planes.two_plane_slots.insert(SlotRef {
+        stage: Stage::Kernel,
+        class: SlotClass::Texture,
+        index: 0,
+    });
+    let Some(one) = assemble("one", &samples_kernel(1, OffsetShape::Loaded)) else {
+        return;
+    };
+    let switches = |inputs: &LowerInputs| {
+        let a = compile_with(&one, "k", &p, inputs).unwrap_or_else(|e| panic!("one: {e}"));
+        let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("one: {e}"));
+        insts(&words)
+            .iter()
+            .filter(|(o, _)| *o == OP_SWITCH)
+            .count()
+    };
+    let plain = switches(&LowerInputs::new());
+    assert!(plain >= 1);
+    assert_eq!(switches(&planes), 2 * plain);
+    let Some(two) = assemble("two", &samples_kernel(2, OffsetShape::Loaded)) else {
+        return;
+    };
+    compile(&two, "k", &p).unwrap_or_else(|e| panic!("two without the slot: {e}"));
+    match compile_with(&two, "k", &p, &planes) {
+        Err(Error::Unsupported(u)) => assert_eq!(u.feature, Feature::TexelOffset, "{u:?}"),
+        other => panic!("two with the slot: {:?}", other.map(|_| ())),
     }
 }
 

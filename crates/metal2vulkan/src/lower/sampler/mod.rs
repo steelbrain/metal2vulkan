@@ -100,7 +100,9 @@
 //! values Metal reads on its dynamic lanes, each arm the access with its value as `ConstOffset`,
 //! which reads what the `Offset` operand of that value reads; a fragment's implicit-level sample
 //! takes its derivatives before the switch (`PrecisionNote::GradFromBias`), and a function past
-//! [`OFFSET_ARMS_PER_FUNCTION`] arms is refused as without them.
+//! [`OFFSET_ARMS_PER_FUNCTION`] arms is refused as without them. A sample or an alpha gather of a
+//! function lowered for a texture held as its planes counts its arms twice: an `RGB10A8_2P_XR10`
+//! texture's alpha plane takes the access again with its operands, a switch of its own.
 //! Both operands are signed `int` vectors, as Metal's are (the builder admits no other: SPIRV-Cross
 //! would pass an unsigned one to MSL, which rejects it). A cube takes no offset in Metal or SPIR-V:
 //! a nonzero one there is `NotRepresentable(TexelOffset)`.
