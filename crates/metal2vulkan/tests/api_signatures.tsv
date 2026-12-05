@@ -8786,6 +8786,7 @@ variant	metal2vulkan-runtime::PrecisionNote::DeviceTranscendentals	DeviceTransce
 variant	metal2vulkan-runtime::PrecisionNote::DeviceVertexConversion	DeviceVertexConversion
 variant	metal2vulkan-runtime::PrecisionNote::ExtendedRangeBlend	ExtendedRangeBlend
 variant	metal2vulkan-runtime::PrecisionNote::ExtendedRangeBlendWindow	ExtendedRangeBlendWindow
+variant	metal2vulkan-runtime::PrecisionNote::ExtendedRangeFetch	ExtendedRangeFetch
 variant	metal2vulkan-runtime::PrecisionNote::ExtrapolatedInterpolation	ExtrapolatedInterpolation
 variant	metal2vulkan-runtime::PrecisionNote::F16FmaDoubleRounding	F16FmaDoubleRounding
 variant	metal2vulkan-runtime::PrecisionNote::FastMathRewrites	FastMathRewrites
@@ -9874,6 +9875,7 @@ variant	metal2vulkan::error::Feature::WideSwitchLiteral	WideSwitchLiteral
 variant	metal2vulkan::error::Feature::ZeroedThreadgroupMemory	ZeroedThreadgroupMemory
 variant	metal2vulkan::error::FormatCause::ExtendedRangeCoverage	ExtendedRangeCoverage
 variant	metal2vulkan::error::FormatCause::ExtendedRangeRead	ExtendedRangeRead
+variant	metal2vulkan::error::FormatCause::TwoPlaneAlphaRead	TwoPlaneAlphaRead
 variant	metal2vulkan::error::FormatCause::TwoPlaneBlend	TwoPlaneBlend
 variant	metal2vulkan::error::FormatCause::TwoPlaneSamples	TwoPlaneSamples
 variant	metal2vulkan::error::GenericPointer::Aggregate	Aggregate
@@ -10214,6 +10216,7 @@ variant	metal2vulkan::pipeline::PrecisionNote::DeviceTranscendentals	DeviceTrans
 variant	metal2vulkan::pipeline::PrecisionNote::DeviceVertexConversion	DeviceVertexConversion
 variant	metal2vulkan::pipeline::PrecisionNote::ExtendedRangeBlend	ExtendedRangeBlend
 variant	metal2vulkan::pipeline::PrecisionNote::ExtendedRangeBlendWindow	ExtendedRangeBlendWindow
+variant	metal2vulkan::pipeline::PrecisionNote::ExtendedRangeFetch	ExtendedRangeFetch
 variant	metal2vulkan::pipeline::PrecisionNote::ExtrapolatedInterpolation	ExtrapolatedInterpolation
 variant	metal2vulkan::pipeline::PrecisionNote::F16FmaDoubleRounding	F16FmaDoubleRounding
 variant	metal2vulkan::pipeline::PrecisionNote::FastMathRewrites	FastMathRewrites

@@ -1029,14 +1029,23 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   pixel, with the same note: the consumer reads the attachment's texture there and orders each
   fetching draw after the earlier draws of its pass. Linking refuses an attachment the read
   cannot take: none attached, or one of another numeric class than the read's
-  (`InvalidDescriptor` at the color attachment), or one of a rotated, Y'CbCr or extended-range
-  format (`Unsupported{Format}`). A read of one of Apple's extended-range formats (`BGR10_XR`,
-  `BGRA10_XR`, `RGB10A8_2P_XR10` and their `_sRGB` twins), and a blend into one but `BGR10_XR`,
-  `BGRA10_XR` and `RGB10A8_2P_XR10`, are refused on every device (`Unsupported{Format}` at the color attachment, a read
-  naming its cause `FormatCause::ExtendedRangeRead`):
-  Metal's tile holds such an attachment as `half` through the render pass and rounds it to the
-  codes only at the store, so a read or a blend after an earlier draw's write sees that draw's
-  `half`, which the stored codes do not keep. An unblended write, under any write mask, is built.
+  (`InvalidDescriptor` at the color attachment), or one of a rotated or Y'CbCr format, or an
+  extended-range one held raw (`Unsupported{Format}`). Metal's tile holds an attachment of
+  Apple's extended-range formats (`BGR10_XR`, `BGRA10_XR`, `RGB10A8_2P_XR10` and their `_sRGB`
+  twins) as `half` through the render pass and rounds it to the codes only at the store, so a
+  read or a blend after an earlier draw's write sees that draw's `half`, which the stored codes do
+  not keep. A read of a `BGR10_XR` or `BGRA10_XR` attachment, and of an `RGB10A8_2P_XR10`
+  attachment's red, green and blue, decodes the code the image holds (below) and records
+  `PrecisionNote::ExtendedRangeFetch`. A read of an `_sRGB` twin, and a blend into one, are
+  refused on every device (`Unsupported{Format}` at the color attachment, a read naming its cause
+  `FormatCause::ExtendedRangeRead`). A read of an `RGB10A8_2P_XR10` attachment whose function may
+  use the input's alpha lane, which the attachment's alpha plane holds, is refused on every device
+  (naming `FormatCause::TwoPlaneAlphaRead`): the read reaches the color plane alone. The
+  function's structure decides it: any use of the input but an extract of lane 0, 1 or 2, a
+  shuffle that takes none of lane 3, or an insert over lane 3, of the input or of a value that
+  carries it whole (a `phi`, `select` or `freeze` of it, or an insert over lane 0, 1 or 2 of it),
+  uses the lane. An integer read of one is Metal's pipeline error (`InvalidDescriptor`). An
+  unblended write, under any write mask, is built.
   Alpha to coverage over an extended-range attachment 0 is refused on every device
   (`Unsupported{Format}` at color attachment 0, naming its cause
   `FormatCause::ExtendedRangeCoverage`): the function writes raw texels or codes there, whose alpha
@@ -1049,6 +1058,13 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   top bits ones), Metal's mask applies to the image's channels, a clear stores the code of the
   clear color through `half` (Metal clears a plain private target of 16 by 16 in a pass with no
   draw from the `float`, another code at a tie and at a NaN), and a resolve averages the codes.
+  A read of one fetches the image's texel and decodes each lane: its code taken whole, clamped to
+  codes 0 and 1022 (alpha to the codes of `[0, 1]`, `BGR10_XR`'s alpha kept at 1), times the
+  `f32` nearest `1/510`, rounded to `half` by the device's narrowing, six instructions on the
+  texel (seven where the narrowing is a conversion and its widening). That is Metal's read of a
+  loaded code (code 1023 reads code 1022's `half`; measured on an Apple M3 Max, every code), and
+  within half a code of what Metal's tile holds after a draw or a clear
+  (`PrecisionNote::ExtendedRangeFetch`).
   Where the pipeline blends there, the function first clamps the output as Metal's blend clamps its
   source (measured: each color channel to the values of codes 0 and 1022, a NaN to code 0's, alpha
   to `[0, 1]`); a blend of one and zero, added, then stores the clamped output's codes, as Metal's
@@ -2397,6 +2413,19 @@ category, and says what makes an operation carry the note and what may differ. E
   lavapipe's replay's to within 11 of 32,768; the conformance ledger's rows). Straight alpha-over, a
   source factor of zero, a minimum and a maximum hold by construction, and premultiplied
   source-over of a premultiplied extended-range source stays inside the window.
+- `metal2vulkan-degrade-extended-range-fetch` (precision). `PrecisionNote::ExtendedRangeFetch`: A
+  fragment function reads (`[[color(n)]]`) a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` color
+  attachment (`RGB10A8_2P_XR10`'s red, green and blue). The read decodes the code the attachment's
+  image holds and rounds its value to `half`. Metal's tile holds, through the render pass, the
+  `half` each draw or clear wrote, its color clamped to the halves of codes 0 and 1022 and its
+  alpha to `[0, 1]`, and rounds it to a code only at the store. So a function that reads and
+  rewrites the attachment many times in one pass rounds to a code at each draw, where Metal rounds
+  once at the store. Measured on an Apple M3 Max (macOS 27.0.1; the conformance suite's
+  `xr-fetch-*`, 32,768 lanes a case): after a load the read is Metal's for every code; after one
+  draw or clear of the same pass a channel reads within half a code (`1 / 1020`) of Metal's, a
+  value outside the codes' range reads Metal's clamp, a NaN color channel reads 0 where Metal
+  reads code 0's value (`-0.7529`), and a negative zero reads `+0`. The conformance ledger's rows
+  hold each venue's count of differing elements.
 - `metal2vulkan-degrade-plane-sample-conversion` (precision).
   `PrecisionNote::PlaneSampleConversion`: A sample of a texture held as its planes
   (`YCBCR10_420_2P`, `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`; the runtime's

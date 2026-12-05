@@ -2501,11 +2501,26 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   shaders read or a pass renders is `Gap::TextureView` of `SecondPlane`, as it would take a view
   of the plane of its own; an attachment of the format whose texture holds no plane that renders
   is `Gap::RenderPass` of `SecondPlane`. Trigger: a guest's walk or kept stream that meets one.
-- A fragment function's read of a colour attachment (`[[color(n)]]`) of `BGR10_XR`, `BGRA10_XR` or
-  `RGB10A8_2P_XR10` is refused at the attachment, on every device (`NotImplemented(Format)` naming
-  `FormatCause::ExtendedRangeRead`): the attachment's image holds the codes an earlier draw of the
-  pass stored, where Metal's tile holds that draw's `half`. A recorded walk meets it: 88 of its
-  3,022 render pipelines read an `RGB10A8_2P_XR10` attachment so, and are not made.
+- A fragment function's read (`[[color(n)]]`) of a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10`
+  attachment decodes the code the image holds, where Metal's tile holds the `half` each draw or
+  clear of the pass wrote and rounds it to a code only at the store: a function that reads and
+  rewrites the attachment many times in one pass rounds to a code at each draw, where Metal rounds
+  once at the store. After one draw or clear a channel reads within half a code (`1 / 1020`) of
+  Metal's, a NaN colour channel reads 0 where Metal reads `-0.7529`, and a negative zero reads
+  `+0`; a loaded code reads Metal's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md). A
+  read of an `RGB10A8_2P_XR10` attachment reaches its colour plane alone, so one whose function
+  may use the input's alpha lane, which the alpha plane holds, is refused at creation on every
+  device (`NotImplemented(Format)` naming `FormatCause::TwoPlaneAlphaRead`). Trigger: a guest's
+  walk or kept stream that meets that refusal; the alpha read then goes back to the planner with
+  set 2's descriptor memory measured and KosmicKrisp's limit read.
+- The runtime makes no texture of a padded 10-bit format (`R10Unorm_X6`, `RG10Unorm_X12`, their
+  `_sRGB` twins, `RGB10A2Unorm_sRGB`), a bfloat format or an extended-range `_sRGB` twin
+  (`BGR10_XR_sRGB`, `BGRA10_XR_sRGB`, `RGB10A8_2P_XR10_sRGB`) (`Gap::TextureFormat`, above), and
+  the translator refuses a fragment function's read (`[[color(n)]]`) of an attachment of one on
+  every device (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeRead`). Metal's read of
+  the padded formats is measured (the conformance ledger's eleven `padded-fetch-*` rows), with no
+  lane until a guest meets it; Metal's read of the bfloat formats and the `_sRGB` twins is
+  unmeasured.
 - Every `float` or `half` sample, gather and read under the identity domains runs the
   extended-range decode's test for `RGB10A8_2P_XR10`: four instructions at a texture slot, once a
   binding in the function's first block, and five at each heap element's site. On a recorded
