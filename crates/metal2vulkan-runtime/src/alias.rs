@@ -63,18 +63,28 @@ use std::hash::{BuildHasherDefault, DefaultHasher};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-/// A heap texture's image, which its move from undefined names.
+/// A heap texture's image, which its move from undefined names, and its second plane's
+/// (`metal::format::second_plane`), which lies in the texture's heap range past it, of the same
+/// home layout and aspects, where it has one.
 #[derive(Clone, Copy)]
 pub(crate) struct Moved {
     pub(crate) image: vk::Image,
     pub(crate) home: vk::ImageLayout,
     pub(crate) aspects: vk::ImageAspectFlags,
+    pub(crate) plane: Option<vk::Image>,
 }
 
 impl Moved {
-    /// The move of the whole image from undefined to its home layout, after every earlier
+    /// The moves of each of its images ([`barrier`](Self::barrier)).
+    fn barriers(self) -> impl Iterator<Item = vk::ImageMemoryBarrier2<'static>> {
+        std::iter::once(self.image)
+            .chain(self.plane)
+            .map(move |image| self.barrier(image))
+    }
+
+    /// The move of the whole of `image` from undefined to its home layout, after every earlier
     /// command's writes and before every later command's reads and writes.
-    fn barrier(self) -> vk::ImageMemoryBarrier2<'static> {
+    fn barrier(self, image: vk::Image) -> vk::ImageMemoryBarrier2<'static> {
         vk::ImageMemoryBarrier2::default()
             .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
             .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
@@ -84,7 +94,7 @@ impl Moved {
             .new_layout(self.home)
             .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .image(self.image)
+            .image(image)
             .subresource_range(vk::ImageSubresourceRange {
                 aspect_mask: self.aspects,
                 base_mip_level: 0,
@@ -445,7 +455,7 @@ impl Marks {
             let writes = access.writes();
             if writes && self.state(place) == State::Stale {
                 if !moves.iter().any(|m| m.image == moved.image) {
-                    moves.push(moved.barrier());
+                    moves.extend(moved.barriers());
                 }
             } else if self.checks(place, writes) {
                 part.check(place, writes);
@@ -527,7 +537,8 @@ pub(crate) fn stage(
         .map(|(place, _)| place)
         .collect();
     let moves: Vec<vk::ImageMemoryBarrier2<'static>> = (owed.iter())
-        .filter_map(|place| place.moved.map(Moved::barrier))
+        .filter_map(|place| place.moved)
+        .flat_map(Moved::barriers)
         .collect();
     for place in owed {
         place.left_undefined();
@@ -588,7 +599,7 @@ pub(crate) unsafe fn host_write(core: &Core, command: vk::CommandBuffer, place: 
             record(
                 &core.device,
                 command,
-                &[moved.barrier()],
+                &moved.barriers().collect::<Vec<_>>(),
                 Metric::UploadBarriers,
                 &mut |m| counters.count(m),
             )
@@ -617,7 +628,7 @@ pub(crate) unsafe fn host_read(core: &Core, command: vk::CommandBuffer, place: &
         record(
             &core.device,
             command,
-            &[moved.barrier()],
+            &moved.barriers().collect::<Vec<_>>(),
             Metric::UploadBarriers,
             &mut |m| counters.count(m),
         )

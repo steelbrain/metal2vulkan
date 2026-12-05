@@ -17,7 +17,7 @@ use crate::lower::arith::legal::{form_on, refuse_bfloat_color, refuse_int64_inte
 use crate::lower::arith::{Form, Held};
 use crate::lower::select::SelectCx;
 use crate::lower::stage_io::{
-    fetch, not_lowered, AmplifiedOutput, DepthClamp, IoObject, MergedRead, MergedValue,
+    fetch, not_lowered, AlphaPlane, AmplifiedOutput, DepthClamp, IoObject, MergedRead, MergedValue,
     PlannedOutput, PlannedParam, Returned, RotatedSecond, Source, StageIoPlan,
 };
 use crate::pipeline::artifact::PrecisionNote;
@@ -1406,6 +1406,62 @@ fn rotated_second(
     })
 }
 
+/// The output a fragment function writes beside its first output, the returned field `field` of
+/// form `form`, to the alpha plane of the `RGB10A8_2P_XR10` attachment `e`
+/// (`ExtendedUnormColor::plane`): an output variable of four `float`s at the plane's Vulkan color
+/// attachment, which the interface lists as a color output there.
+fn alpha_plane(
+    cx: &mut SelectCx<'_>,
+    (field, form): (u32, Form),
+    e: crate::pipeline::lower_inputs::ExtendedUnormColor,
+) -> Result<AlphaPlane, Error> {
+    let Some(place) = e.plane else {
+        return Err(cx.invariant("an alpha plane without its place"));
+    };
+    let limits = cx.profile.fields().limits;
+    if place >= limits.max_fragment_output_attachments {
+        return Err(limit(
+            Feature::InterfaceComponents,
+            VkLimit::MaxFragmentOutputAttachments,
+            u64::from(place) + 1,
+            limits.max_fragment_output_attachments,
+        ));
+    }
+    let io = IoType {
+        numeric: IoNumeric::Float,
+        components: 4,
+        source_bits: 32,
+    };
+    let key = VaryingKey::color(place, 0);
+    let sp = &mut cx.families.stage_io;
+    let object = user(sp, key.clone(), IoDir::Output, io, IoDecor::default())?;
+    push_var(
+        &mut sp.interface.outputs,
+        IoVariable {
+            key,
+            role: IoRole::Color {
+                attachment: place,
+                index: 0,
+            },
+            ty: io,
+        },
+    );
+    cx.descriptors.color_attachments = cx.descriptors.color_attachments.saturating_add(1);
+    Ok(AlphaPlane {
+        field,
+        form,
+        link: Link {
+            object,
+            place: Place::Whole,
+            form: Form {
+                held: Held::Float(crate::lower::arith::FloatFmt::F32),
+                lanes: 4,
+            },
+        },
+        e,
+    })
+}
+
 fn push_var(list: &mut Vec<IoVariable>, v: IoVariable) {
     if !list.contains(&v) {
         list.push(v);
@@ -2058,6 +2114,9 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     // The first outputs to rotated attachments whose blend reads a second output the rotation
     // needs: the attachment, the returned field and its form.
     let mut seconds = Vec::new();
+    // The first outputs to `RGB10A8_2P_XR10` attachments, whose alpha planes take outputs of
+    // their own: the attachment, the returned field and its form.
+    let mut planes = Vec::new();
     for (o, ty) in outputs.iter().zip(tys) {
         if matches!(o.role, OutputRole::PointSize) {
             point_size = true;
@@ -2353,6 +2412,11 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 if let Some(&lanes) = cx.inputs.rotated_factors.get(&attachment) {
                     seconds.push((attachment, o.field, link.form, lanes));
                 }
+                if let Some(&e) =
+                    (cx.inputs.extended_unorm_colors.get(&attachment)).filter(|e| e.plane.is_some())
+                {
+                    planes.push((attachment, o.field, link.form, e));
+                }
             }
         }
         let added = raw.and_then(|(_, _, field)| offset(field));
@@ -2389,6 +2453,11 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         let second = rotated_second(cx, attachment, (field, form), lanes)
             .map_err(|e| e.at_attachment(Attachment::Color(attachment)))?;
         cx.families.stage_io.rotated_seconds.push(second);
+    }
+    for (attachment, field, form, e) in planes {
+        let plane = alpha_plane(cx, (field, form), e)
+            .map_err(|e| e.at_attachment(Attachment::Color(attachment)))?;
+        cx.families.stage_io.alpha_planes.push(plane);
     }
     // A stencil output drawn by bits runs the function once more for each bit, so a color it
     // writes is written again: kept to one write only with blending and the logic operation off

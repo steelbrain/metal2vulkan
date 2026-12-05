@@ -1,8 +1,18 @@
-//! A fragment function's color outputs to `BGR10_XR` and `BGRA10_XR` attachments
-//! (`LoweringInputs::extended_unorm_colors`), whose images hold the UNORM codes of the formats'
-//! bits (`metal::format::FormatEmulation::ExtendedRangeUnorm`): `A2R10G10B10_UNORM_PACK32`, whose
-//! red, green and blue are Metal's, and `R16G16B16A16_UNORM`, whose red and blue are Metal's blue
-//! and red and whose fields hold each code in their top ten bits.
+//! A fragment function's color outputs to `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10`
+//! attachments (`LoweringInputs::extended_unorm_colors`), whose images hold the UNORM codes of the
+//! formats' bits (`metal::format::FormatEmulation::ExtendedRangeUnorm`): `A2R10G10B10_UNORM_PACK32`,
+//! whose red, green and blue are Metal's (`BGR10_XR`'s, and `RGB10A8_2P_XR10`'s color plane), and
+//! `R16G16B16A16_UNORM`, whose red and blue are Metal's blue and red and whose fields hold each
+//! code in their top ten bits.
+//!
+//! `RGB10A8_2P_XR10`'s color plane is written as `BGR10_XR`'s, but for its two alpha bits, zeros
+//! as Metal writes them, and its alpha lane, which holds the clamped source alpha where Vulkan
+//! blends there, read by the blend's `SRC_ALPHA` factors (`pipeline::extended_blend`) with the
+//! bits blended to zeros. Its alpha plane, a color attachment of its own
+//! (`ExtendedUnormColor::plane`), takes an output of its own beside it ([`plane_value`]): the
+//! alpha's byte (the output rounded to `half`, clamped to `[0, 1]`, a NaN 0, `RoundHalfEven(a *
+//! 255)`) over 255, or under a blend of the alpha other than one and zero, added, the clamped
+//! alpha, which Vulkan blends natively, in every lane.
 //!
 //! The function writes each such output through a `float` variable of four components ([`plan`],
 //! [`encode`]). Unblended, each channel is the code Metal stores for the output (a `float` output
@@ -22,7 +32,7 @@
 //! under an addition, `Fs v r + (1 + Fd) c` under a subtraction, and `v r + c` under a minimum or a
 //! maximum, `Fs` and `Fd` Metal's factors' values from the clamped output; `BGR10_XR`'s alpha is 1.
 
-use crate::error::{Error, Feature, Unsupported};
+use crate::error::{Error, Feature, FormatCause, Unsupported};
 use crate::lower::arith::extended_range::{per_lane_f, write_codes};
 use crate::lower::arith::{FloatFmt, Form};
 use crate::lower::select::SelectCx;
@@ -67,7 +77,11 @@ pub(super) fn plan(
     }
     if let Some(b) = e.blend {
         if !covered(e.pixel_format, &b) {
-            return Err(Unsupported::not_implemented(Feature::Format).into());
+            return Err(match e.plane {
+                Some(_) => Unsupported::format_use(FormatCause::TwoPlaneBlend),
+                None => Unsupported::not_implemented(Feature::Format),
+            }
+            .into());
         }
         cx.precision.extend(notes(e.pixel_format, &b));
     }
@@ -98,8 +112,9 @@ pub(super) fn encode(
         Some(_) => clamped(fb, v)?,
         None => v,
     };
+    let blended = e.blend.is_some_and(|b| !b.stores_source(e.pixel_format));
     let fractions = match e.blend {
-        Some(b) if !b.stores_source(e.pixel_format) => {
+        Some(b) if blended => {
             let color = corrected(
                 fb,
                 b.source_rgb,
@@ -135,8 +150,44 @@ pub(super) fn encode(
     if four {
         return fb.vector_shuffle(fractions, fractions, &[2, 1, 0, 3]);
     }
+    // `RGB10A8_2P_XR10`'s color plane: its alpha bits zeros, or under Vulkan's blend the clamped
+    // source alpha, which the blend's factors read and its alpha factors of zero store as zeros.
+    if e.plane.is_some() {
+        return match blended {
+            true => fb.vector_shuffle(fractions, v, &[0, 1, 2, 7]),
+            false => {
+                let zero = per_lane_f(fb, [0.0; 4])?;
+                fb.vector_shuffle(fractions, zero, &[0, 1, 2, 7])
+            }
+        };
+    }
     let one = per_lane_f(fb, [1.0; 4])?;
     fb.vector_shuffle(fractions, one, &[0, 1, 2, 7])
+}
+
+/// The four `float`s the function stores for output `x` (form `f`, `float` or `half` lanes) to the
+/// alpha plane of the `RGB10A8_2P_XR10` attachment `e` (the module docs): the alpha's byte over
+/// 255 in every lane, or under a blend of the alpha other than one and zero, added, the alpha
+/// clamped as Metal's blend clamps its source.
+pub(super) fn plane_value(
+    fb: &mut FunctionBuilder<'_>,
+    e: ExtendedUnormColor,
+    f: Form,
+    x: Value,
+) -> BResult<Value> {
+    let v = super::extended_color::held(fb, CODES, f, x)?;
+    let a = fb.vector_shuffle(v, v, &[3, 3, 3, 3])?;
+    let zero = per_lane_f(fb, [0.0; 4])?;
+    let one = per_lane_f(fb, [1.0; 4])?;
+    let a = fb.glsl(GlslOp::NClamp, &[a, zero, one])?;
+    if e.blend.is_some_and(|b| !b.stores_alpha()) {
+        return Ok(a);
+    }
+    let bytes = per_lane_f(fb, [255.0; 4])?;
+    let a = fb.binary(BinOp::FMul, a, bytes)?;
+    let a = fb.glsl(GlslOp::RoundEven, &[a])?;
+    let k = per_lane_f(fb, [1.0 / 255.0; 4])?;
+    fb.binary(BinOp::FMul, a, k)
 }
 
 /// `v` (a `vec4` of `f32`, red first) clamped as Metal's blend clamps its source (the module

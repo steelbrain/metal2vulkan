@@ -2385,6 +2385,11 @@ pub enum RenderPassKind {
     /// (VUID-VkRenderingInfo-pNext-07815 and -07816). Every venue dumped reports 16384 or more,
     /// Metal's largest side.
     NoAttachment,
+    /// An attachment of a format Metal holds in two planes (`RGB10A8_2P_XR10`) whose texture holds
+    /// no second plane: a texture of another format, viewed as one. Its alpha plane renders as a
+    /// color attachment of its own beside it (`metal::format::second_plane_attachments`), which a
+    /// 2D texture of the format made with `RenderTarget` usage holds.
+    SecondPlane,
     /// A `renderTargetArrayLength` past the device's `maxFramebufferLayers`: Vulkan's rendering
     /// renders at most that many layers (VUID-VkRenderingInfo-layerCount-07817), and requires 256
     /// of it, where Metal's arrays hold 2048 slices.
@@ -2419,6 +2424,11 @@ pub enum TextureViewKind {
     /// A view of a texture buffer: its texels are its buffer's bytes, read through a buffer view
     /// that takes no other format, type or swizzle.
     TextureBuffer,
+    /// A view shaders read or a pass renders, of a format Metal holds in two planes
+    /// (`RGB10A8_2P_XR10`, whose alpha Metal holds in its second plane) or of a texture of one:
+    /// the runtime holds the second plane of a texture's own (`Device::new_texture`) alone, for
+    /// the texture's own levels.
+    SecondPlane,
 }
 
 /// Which of Metal's rules for a `GBGR422` or `BGRG422` texture a descriptor or a view breaks
@@ -3676,6 +3686,11 @@ impl fmt::Display for Gap {
                 kind: TextureViewKind::CubeOfArray,
             } => f.write_str(
                 "a cube view of a 2D array whose image is not cube-compatible is not built: Vulkan views an image as a cube only where the image was made cube-compatible, which a non-square array's, or one whose format the device does not make so, is not",
+            ),
+            Gap::TextureView {
+                kind: TextureViewKind::SecondPlane,
+            } => f.write_str(
+                "a texture view shaders read or a pass renders, of a format Metal holds in two planes (RGB10A8_2P_XR10) or of a texture of one, is not built: the runtime holds the second plane of a texture's own alone",
             ),
             Gap::TextureView { kind } => write!(f, "a texture view that changes {kind:?} is not built"),
             Gap::RenderPass { kind } => write!(f, "a render pass with {kind:?} is not built"),

@@ -25,7 +25,10 @@ pub struct GraphicsState {
     /// within the class and the primitive restart Metal applies to it, both from
     /// [`metal::state::input_assembly`].
     pub topology: vk::PrimitiveTopology,
-    /// Color attachments by Metal index; `None` for an absent attachment. Build
+    /// Color attachments by Metal index; `None` for an absent attachment. Past the last, the
+    /// alpha plane of each `RGB10A8_2P_XR10` attachment, in index order
+    /// ([`metal::format::second_plane_attachments`](crate::metal::format::second_plane_attachments)),
+    /// which a pass renders at the same places. Build
     /// `VkPipelineColorBlendStateCreateInfo::pAttachments` from
     /// [`color_blend_attachments`](GraphicsState::color_blend_attachments), which also states
     /// the elements of absent attachments.

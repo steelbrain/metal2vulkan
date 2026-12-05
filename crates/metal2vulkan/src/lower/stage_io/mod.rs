@@ -457,6 +457,9 @@ pub struct StageIoPlan {
     /// The second outputs a fragment function writes for attachments held with their channels
     /// rotated (`LoweringInputs::rotated_factors`), each beside its first output there.
     pub rotated_seconds: Vec<RotatedSecond>,
+    /// The alpha planes a fragment function writes for its `RGB10A8_2P_XR10` attachments
+    /// (`ExtendedUnormColor::plane`), each beside its first output there.
+    pub alpha_planes: Vec<AlphaPlane>,
     /// A fragment function reads an interpolant at an offset moved by 7/16, because its device's
     /// `InterpolateAtOffset` reads Metal's offset plus 7/16
     /// (`VkProperty::InterpolateAtOffsetFromSevenSixteenths`): the module is marked so
@@ -571,6 +574,18 @@ pub struct RotatedSecond {
     pub field: u32,
     pub link: Link,
     pub lanes: [crate::pipeline::lower_inputs::FactorLane; 4],
+}
+
+/// The output a fragment function writes to an `RGB10A8_2P_XR10` attachment's alpha plane, a color
+/// attachment of its own at Vulkan's place `e.plane` (`ExtendedUnormColor::plane`): beside its
+/// first output there, the returned value's field `field` (0 for a returned value itself), whose
+/// alpha `extended_unorm_color::plane_value` stores in every lane of the object of `link`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct AlphaPlane {
+    pub field: u32,
+    pub form: crate::lower::arith::Form,
+    pub link: Link,
+    pub e: crate::pipeline::lower_inputs::ExtendedUnormColor,
 }
 
 /// How a fragment function's returns store its depth output as Metal does (`clamp_depth`): its
@@ -1833,6 +1848,7 @@ pub fn emit_return(
     let plan = &cx.plan.families.stage_io;
     let (outputs, returned, point) = (plan.outputs.clone(), plan.returned, plan.point_size_default);
     let seconds = plan.rotated_seconds.clone();
+    let planes = plan.alpha_planes.clone();
     let depth_clamp = plan.depth_clamp;
     let depth_fold = plan.depth_fold;
     let stencil_bits = plan.stencil_bits;
@@ -1901,6 +1917,14 @@ pub fn emit_return(
                 };
                 let second = rotated_second(fb, s, first)?;
                 store(cx, fb, &s.link, second)?;
+            }
+            for plane in &planes {
+                let first = match returned {
+                    Returned::Struct => fb.composite_extract(x, &[plane.field])?,
+                    Returned::Value | Returned::Void => x,
+                };
+                let alpha = extended_unorm_color::plane_value(fb, plane.e, plane.form, first)?;
+                store(cx, fb, &plane.link, alpha)?;
             }
         }
     }

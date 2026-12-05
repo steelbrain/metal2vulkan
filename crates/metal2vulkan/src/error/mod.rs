@@ -1367,6 +1367,17 @@ pub enum FormatCause {
     /// Alpha to coverage over such an attachment 0: the function writes raw texels or codes there,
     /// whose alpha the device's coverage cannot read, and Metal's coverage there is unmeasured.
     ExtendedRangeCoverage,
+    /// A blend of an `RGB10A8_2P_XR10` attachment whose color terms read what its color plane's
+    /// Vulkan blend cannot: the destination alpha, which its alpha plane holds (a source or
+    /// destination factor of it, or the saturated source alpha); the source color as a destination
+    /// factor, or a factor of Metal's second output, which needs a second output Vulkan takes at
+    /// color attachment 0 alone, with no attachment past it; the destination color, or the blend
+    /// color; or a reverse subtraction of the color.
+    TwoPlaneBlend,
+    /// An `RGB10A8_2P_XR10` attachment of a pipeline that rasterizes more than one sample: its
+    /// alpha plane is an image of one sample, and Metal's multisampled two-plane target is
+    /// unmeasured.
+    TwoPlaneSamples,
 }
 
 /// The structure a kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`)

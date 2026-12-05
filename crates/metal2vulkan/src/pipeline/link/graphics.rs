@@ -558,6 +558,7 @@ pub fn graphics_state(
             }
         });
     }
+    second_planes(r, used, &written, &mut color_attachments, p)?;
     if let Some(fs) = fs {
         check_outputs(r, fs, &color_attachments, p)?;
     }
@@ -1094,6 +1095,72 @@ fn extended_write_mask(
         2 => C::R | C::G,
         _ => channels,
     })
+}
+
+/// Appends to `states`, the color attachments' states of the `used` attachments of `r`, the
+/// alpha plane of each `RGB10A8_2P_XR10` attachment (`metal::format::second_plane`), a color
+/// attachment of its own at the place `metal::format::second_plane_attachments` gives it: an
+/// `R8_UNORM` image whose red is Metal's alpha, which the fragment function writes beside the color
+/// plane where it writes the attachment (`written`), under the mask's alpha bit, blended by
+/// Metal's alpha equation (`pipeline::extended_blend::plane_blend`).
+///
+/// Err, at the attachment: `Unsupported{InterfaceComponents}` naming `maxColorAttachments` at the
+/// count of the attachments and the planes, where it passes the device's; `NotImplemented(Format)`
+/// naming `FormatCause::TwoPlaneSamples` under more than one raster sample; the blend's errors.
+fn second_planes(
+    r: &RenderLinkInputs,
+    used: u64,
+    written: &BTreeSet<u32>,
+    states: &mut Vec<Option<ColorAttachmentState>>,
+    p: &DeviceProfile,
+) -> Result<(), Error> {
+    let formats: Vec<Option<metal::PixelFormat>> = (r.color_attachments.iter())
+        .take(used as usize)
+        .map(|a| a.map(|a| a.pixel_format))
+        .collect();
+    let max = p.fields().limits.max_color_attachments;
+    for (index, place) in metal::format::second_plane_attachments(&formats) {
+        let at = |e: Error| e.at_attachment(Attachment::Color(index));
+        let Some(a) = r.color_attachments.get(index as usize).copied().flatten() else {
+            continue;
+        };
+        if u64::from(place) >= u64::from(max) {
+            return Err(at(Unsupported::needs(
+                Feature::InterfaceComponents,
+                Capability::Limit {
+                    limit: VkLimit::MaxColorAttachments,
+                    required: u64::from(place) + 1,
+                    available: u64::from(max),
+                },
+            )
+            .into()));
+        }
+        if r.raster_sample_count > 1 {
+            return Err(at(
+                Unsupported::format_use(FormatCause::TwoPlaneSamples).into()
+            ));
+        }
+        let Some((format, _)) = metal::format::second_plane(a.pixel_format) else {
+            continue;
+        };
+        let mask = color_write_mask(a.write_mask).map_err(at)?;
+        let write_mask = match written.contains(&index) && mask.contains(vk::ColorComponentFlags::A)
+        {
+            true => vk::ColorComponentFlags::R,
+            false => vk::ColorComponentFlags::empty(),
+        };
+        let blend = match write_mask.is_empty() {
+            true => None,
+            false => crate::pipeline::extended_blend::plane_blend(&a, p).map_err(at)?,
+        };
+        debug_assert_eq!(states.len(), place as usize);
+        states.push(Some(ColorAttachmentState {
+            format,
+            write_mask,
+            blend,
+        }));
+    }
+    Ok(())
 }
 
 fn check_outputs(

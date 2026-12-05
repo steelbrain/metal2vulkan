@@ -756,6 +756,12 @@ pub(crate) const REACH: u32 = 32;
 pub(crate) struct Pass {
     /// Up to the last color attachment with a texture.
     pub(crate) colors: Vec<Option<Target>>,
+    /// The second plane of each color attachment of a format Metal holds in two planes
+    /// (`RGB10A8_2P_XR10`'s alpha plane), in index order: a color attachment of its own, past the
+    /// last of `colors`, at the place `metal::format::second_plane_attachments` gives it, as a
+    /// render pipeline of the pass's formats places it. Its load, store and clear are its
+    /// attachment's, its clear the alpha's byte (`metal::format::second_plane_clear`).
+    pub(crate) planes: Vec<Target>,
     /// The depth attachment and the stencil attachment: one view of one image where both are set
     /// (`Pass::check`), each with its own load, store and clear.
     pub(crate) depth: Option<Target>,
@@ -799,6 +805,7 @@ impl Pass {
         TARGET_WALKS.with(|walks| walks.set(walks.get() + 1));
         let stencil = self.stencil.as_ref().filter(|_| self.depth.is_none());
         (self.colors.iter().flatten())
+            .chain(&self.planes)
             .chain(&self.depth)
             .chain(stencil)
     }
@@ -856,6 +863,7 @@ impl Pass {
                 c.as_ref()
                     .map_or_else(Default::default, |t| t.info(resumed))
             })
+            .chain(self.planes.iter().map(|t| t.info(resumed)))
             .collect();
         let depth = self.depth.as_ref().map(|t| t.info(resumed));
         let stencil = self.stencil.as_ref().map(|t| t.info(resumed));
@@ -1110,8 +1118,10 @@ impl Pass {
                 _ => {}
             }
         }
+        let planes = planes(&colors, d)?;
         let mut pass = Pass {
             colors,
+            planes,
             depth,
             stencil,
             area: [u32::MAX; 2],
@@ -1328,6 +1338,55 @@ fn resolve(
         copy,
         stand_in: None,
     })
+}
+
+/// The second planes of `colors`, the color attachments of `d` ([`Pass::planes`]).
+///
+/// Err: [`Gap::RenderPass`] of [`RenderPassKind::SecondPlane`] for an attachment of a format with
+/// a second plane whose texture holds none; [`Error::Vulkan`] where a plane's view cannot be made;
+/// as [`ops`].
+fn planes(colors: &[Option<Target>], d: &RenderPassDescriptor) -> Result<Vec<Target>, Error> {
+    let formats: Vec<Option<PixelFormat>> = (colors.iter())
+        .map(|t| t.as_ref().map(|t| t.texture.descriptor().pixel_format))
+        .collect();
+    let mut planes = Vec::new();
+    for (index, _) in formats::second_plane_attachments(&formats) {
+        let (Some(t), Some(c)) = (
+            colors.get(index as usize).and_then(Option::as_ref),
+            d.color_attachments.get(index as usize),
+        ) else {
+            continue;
+        };
+        let Some(attachment) = t.texture.plane_attachment(&t.attachment)? else {
+            return Err(Error::Unsupported(Gap::RenderPass {
+                kind: RenderPassKind::SecondPlane,
+            }));
+        };
+        let pf = t.texture.descriptor().pixel_format;
+        let rgba = [
+            c.clear_color.red,
+            c.clear_color.green,
+            c.clear_color.blue,
+            c.clear_color.alpha,
+        ];
+        let clear = match c.load_action {
+            LoadAction::Clear => vk::ClearValue {
+                color: vk::ClearColorValue {
+                    float32: formats::second_plane_clear(pf, rgba).unwrap_or_default(),
+                },
+            },
+            LoadAction::Load | LoadAction::DontCare => vk::ClearValue::default(),
+        };
+        planes.push(target(
+            &t.texture,
+            attachment,
+            c.load_action,
+            c.store_action,
+            clear,
+            None,
+        )?);
+    }
+    Ok(planes)
 }
 
 /// One attachment of `texture`, viewed as `attachment`, with its load and store actions, its

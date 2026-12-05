@@ -901,8 +901,12 @@ struct Fixed {
     /// (`logicOp`, which the floor requires); `None` with the operation off, or copy or no-op,
     /// which the attachments' states already draw.
     logic_op: Option<vk::LogicOp>,
-    /// Each colour attachment's format by Metal index, `UNDEFINED` for an absent one.
+    /// Each colour attachment's format by Metal index, `UNDEFINED` for an absent one, and past
+    /// them the second plane of each attachment of a format Metal holds in two planes
+    /// (`metal::format::second_plane_attachments`).
     colors: Vec<vk::Format>,
+    /// How many of `colors`' last entries are second planes.
+    planes: usize,
     /// A patch list's control points per patch (`patchControlPoints`), 0 but for a
     /// post-tessellation vertex function's content.
     patch_control_points: u32,
@@ -1738,6 +1742,7 @@ impl Fixed {
             blends,
             logic_op: (g.logic_op).map(|op| vk::LogicOp::from_raw(op.as_raw())),
             colors,
+            planes: 0,
             depth: format(g.depth_format),
             stencil: format(g.stencil_format),
             fold: (pipeline.dependencies.iter())
@@ -2078,7 +2083,11 @@ impl RenderCompiled {
         Ok(RenderCompiled {
             core: Arc::clone(core),
             stages,
-            fixed: Fixed::of(pipeline),
+            fixed: Fixed {
+                planes: metal2vulkan::metal::format::second_plane_attachments(&content.colors)
+                    .len(),
+                ..Fixed::of(pipeline)
+            },
             flags: match core.feedback_loop && draws.reads_textures() {
                 true => vk::PipelineCreateFlags::COLOR_ATTACHMENT_FEEDBACK_LOOP_EXT,
                 false => vk::PipelineCreateFlags::empty(),
@@ -2358,16 +2367,18 @@ impl RenderCompiled {
     }
 
     /// Whether the content's `VkPipeline`s render into `pass`'s attachments: its colour formats are
-    /// the pass's colour attachments', by index, an absent one where the pass has none, its
-    /// depth and stencil formats the pass's depth and stencil attachments', or none without one,
-    /// and its raster sample count the attachments'.
+    /// the pass's colour attachments', by index, an absent one where the pass has none, and its
+    /// second planes' the pass's (`Pass::planes`), its depth and stencil formats the pass's depth
+    /// and stencil attachments', or none without one, and its raster sample count the
+    /// attachments'.
     pub(crate) fn renders_into(&self, pass: &Pass) -> bool {
         let fixed = &self.fixed;
         let format = |t: Option<&crate::pass::Target>| {
             t.map_or(vk::Format::UNDEFINED, |t| t.attachment.format)
         };
-        fixed.colors.len() == pass.colors.len()
-            && (fixed.colors.iter().zip(&pass.colors)).all(|(&f, t)| f == format(t.as_ref()))
+        let formats = (pass.colors.iter().map(|t| format(t.as_ref())))
+            .chain(pass.planes.iter().map(|t| t.attachment.format));
+        fixed.colors.iter().copied().eq(formats)
             && fixed.depth == format(pass.depth.as_ref())
             && fixed.stencil == format(pass.stencil.as_ref())
             && fixed.samples == pass.samples
@@ -2388,7 +2399,11 @@ impl RenderCompiled {
         let format = |t: Option<&crate::pass::Target>| {
             t.map_or(vk::Format::UNDEFINED, |t| t.attachment.format)
         };
-        let (within, past) = fixed.colors.split_at_checked(pass.colors.len())?;
+        // Its second planes lie past its colours, as the pass's do: the content of the lacked
+        // colours unset places its own (`RenderPipelineState::for_pass`), which `renders_into`
+        // checks.
+        let colors = &fixed.colors[..fixed.colors.len() - fixed.planes];
+        let (within, past) = colors.split_at_checked(pass.colors.len())?;
         let renders = (within.iter().zip(&pass.colors)).all(|(&f, t)| f == format(t.as_ref()))
             && fixed.depth == format(pass.depth.as_ref())
             && fixed.stencil == format(pass.stencil.as_ref())

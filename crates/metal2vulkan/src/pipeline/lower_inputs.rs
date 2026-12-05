@@ -816,11 +816,17 @@ pub struct LoweringInputs {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ExtendedUnormColor {
-    /// The attachment's format: `BGR10_XR` or `BGRA10_XR`.
+    /// The attachment's format: `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10`.
     pub pixel_format: metal::PixelFormat,
     /// Metal's blend at the attachment, its placeholders resolved; `None` where the pipeline
     /// does not blend there.
     pub blend: Option<ExtendedUnormBlend>,
+    /// The Vulkan color attachment of an `RGB10A8_2P_XR10` attachment's alpha plane
+    /// (`metal::format::second_plane_attachments`), where the function writes Metal's alpha
+    /// through an output variable of its own beside the color plane's
+    /// (`lower::stage_io::extended_unorm_color`): `None` for every other format.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub plane: Option<u32>,
 }
 
 impl ExtendedUnormColor {
@@ -829,6 +835,16 @@ impl ExtendedUnormColor {
         ExtendedUnormColor {
             pixel_format,
             blend: None,
+            plane: None,
+        }
+    }
+
+    /// This write with its alpha plane at Vulkan's color attachment `plane`
+    /// ([`ExtendedUnormColor::plane`]).
+    pub fn with_plane(self, plane: u32) -> ExtendedUnormColor {
+        ExtendedUnormColor {
+            plane: Some(plane),
+            ..self
         }
     }
 
@@ -878,17 +894,23 @@ impl ExtendedUnormBlend {
     }
 
     /// Whether this blend stores its source as it is at an attachment of `pf`: one and zero,
-    /// added, for the color, and for the alpha of `BGRA10_XR` (`BGR10_XR` stores no alpha).
+    /// added, for the color, and for the alpha of `BGRA10_XR` (`BGR10_XR` stores no alpha, and
+    /// `RGB10A8_2P_XR10` its alpha in its alpha plane, [`stores_alpha`](Self::stores_alpha)).
     pub(crate) fn stores_source(&self, pf: metal::PixelFormat) -> bool {
         use metal::{BlendFactor as F, BlendOperation as O};
         let identity = |src, dst, op| (src, dst, op) == (F::One, F::Zero, O::Add);
         identity(self.source_rgb, self.destination_rgb, self.rgb_operation)
-            && (pf != metal::PixelFormat::BGRA10XR
-                || identity(
-                    self.source_alpha,
-                    self.destination_alpha,
-                    self.alpha_operation,
-                ))
+            && (pf != metal::PixelFormat::BGRA10XR || self.stores_alpha())
+    }
+
+    /// Whether this blend's alpha stores its source as it is: one and zero, added.
+    pub(crate) fn stores_alpha(&self) -> bool {
+        use metal::{BlendFactor as F, BlendOperation as O};
+        (
+            self.source_alpha,
+            self.destination_alpha,
+            self.alpha_operation,
+        ) == (F::One, F::Zero, O::Add)
     }
 }
 

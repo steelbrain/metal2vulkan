@@ -328,19 +328,25 @@ pub(crate) fn extended_range_colors(
         .collect()
 }
 
-/// Whether Vulkan blends attachment `c`, of `BGR10_XR` or `BGRA10_XR`: the pipeline blends there
-/// by more than storing its source as it is (`ExtendedUnormBlend::stores_source`), placeholders
-/// resolved.
+/// Whether Vulkan blends attachment `c`, of `BGR10_XR` or `BGRA10_XR`, or `RGB10A8_2P_XR10`'s
+/// color plane: the pipeline blends there by more than storing its source as it is
+/// (`ExtendedUnormBlend::stores_source`), placeholders resolved.
 pub(crate) fn extended_unorm_blended(c: &ColorAttachmentDescriptor) -> bool {
     c.blending_enabled && !ExtendedUnormBlend::of(c).stores_source(c.pixel_format)
 }
 
-/// The color attachments of `BGR10_XR` and `BGRA10_XR` of a render pipeline whose color
-/// attachments are `colors`, by color index (`LoweringInputs::extended_unorm_colors`): each with
-/// Metal's blend where the pipeline blends there.
+/// The color attachments of `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` of a render pipeline
+/// whose color attachments are `colors`, by color index (`LoweringInputs::extended_unorm_colors`):
+/// each with Metal's blend where the pipeline blends there, and an `RGB10A8_2P_XR10` attachment
+/// with its alpha plane's Vulkan color attachment (`metal::format::second_plane_attachments`).
 pub(crate) fn extended_unorm_colors(
     colors: &[Option<ColorAttachmentDescriptor>],
 ) -> BTreeMap<u32, ExtendedUnormColor> {
+    let formats: Vec<Option<metal::PixelFormat>> =
+        colors.iter().map(|c| c.map(|c| c.pixel_format)).collect();
+    let planes: BTreeMap<u32, u32> = metal::format::second_plane_attachments(&formats)
+        .into_iter()
+        .collect();
     colors
         .iter()
         .enumerate()
@@ -354,14 +360,18 @@ pub(crate) fn extended_unorm_colors(
                 true => write.with_blend(ExtendedUnormBlend::of(c)),
                 false => write,
             };
+            let write = match planes.get(&(i as u32)) {
+                Some(&plane) => write.with_plane(plane),
+                None => write,
+            };
             Some((i as u32, write))
         })
         .collect()
 }
 
-/// The `BGR10_XR` and `BGRA10_XR` writes the fragment stage `fragment` compiles under in a render
-/// pipeline whose color attachments are `colors`: [`extended_unorm_colors`]'s, for the
-/// attachments it writes through output variables of dual-source index 0.
+/// The `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` writes the fragment stage `fragment` compiles
+/// under in a render pipeline whose color attachments are `colors`: [`extended_unorm_colors`]'s,
+/// for the attachments it writes through output variables of dual-source index 0.
 pub(crate) fn wanted_extended_unorm(
     fragment: &FunctionArtifact,
     colors: &[Option<ColorAttachmentDescriptor>],

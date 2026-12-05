@@ -427,13 +427,12 @@ pub enum ExtendedRange {
 
 impl ExtendedRange {
     /// The extended-range format `pf` is, if it is one held raw in one image: `None` for
-    /// `BGR10_XR` and `BGRA10_XR`, held as the UNORM codes of their bits
+    /// `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10`, held as the UNORM codes of their bits
     /// ([`FormatEmulation::ExtendedRangeUnorm`]).
     pub fn of(pf: PixelFormat) -> Option<ExtendedRange> {
         match pf {
             PixelFormat::BGR10XRSRGB => Some(ExtendedRange::Bgr10 { srgb: true }),
             PixelFormat::BGRA10XRSRGB => Some(ExtendedRange::Bgra10 { srgb: true }),
-            PixelFormat::RGB10A82PXR10 => Some(ExtendedRange::Planes { srgb: false }),
             PixelFormat::RGB10A82PXR10SRGB => Some(ExtendedRange::Planes { srgb: true }),
             PixelFormat::R10UnormX6 => Some(ExtendedRange::R10X6),
             PixelFormat::RG10UnormX12 => Some(ExtendedRange::Rg10X12),
@@ -1408,11 +1407,20 @@ fn make_repr(pf: PixelFormat) -> Repr {
         }]),
         P::BGR10XRSRGB => color(vec![combined(F::R32_UINT, E::ExtendedRange)]),
         P::BGRA10XRSRGB => color(vec![combined(F::R16G16B16A16_UINT, E::ExtendedRange)]),
-        // Two planes, the extended-range color word and an alpha byte, held side by side in one
-        // image.
-        P::RGB10A82PXR10 | P::RGB10A82PXR10SRGB => {
-            color(vec![combined(F::R32G32_UINT, E::ExtendedRange)])
-        }
+        // `RGB10A8_2P_XR10`'s color plane in the UNORM format of its words, `BGR10_XR`'s, and its
+        // alpha plane in an image of its own ([`second_plane`]); its `_sRGB` twin's two planes
+        // side by side in one image, raw.
+        P::RGB10A82PXR10 => color(vec![Candidate {
+            format: F::A2R10G10B10_UNORM_PACK32,
+            components: vk::ComponentMapping {
+                r: S::IDENTITY,
+                g: S::IDENTITY,
+                b: S::IDENTITY,
+                a: S::ONE,
+            },
+            emulation: E::ExtendedRangeUnorm,
+        }]),
+        P::RGB10A82PXR10SRGB => color(vec![combined(F::R32G32_UINT, E::ExtendedRange)]),
         // The padded 10-bit formats: each code in a 16-bit word's top bits, held raw in the
         // integer format of the words ([`ExtendedRange::R10X6`]).
         P::R10UnormX6 | P::R10UnormX6SRGB => color(vec![combined(F::R16_UINT, E::ExtendedRange)]),
@@ -1631,12 +1639,20 @@ pub fn vk_format(
         ));
     }
     let mut alternatives = Vec::new();
-    for c in candidates
-        .iter()
-        .filter(|c| usages.iter().all(|&u| c.emulation.admits(u)))
-    {
+    for c in candidates.iter().filter(|c| {
+        usages
+            .iter()
+            .all(|&u| c.emulation.admits(u) && planes_admit(pf, u))
+    }) {
+        // A format with a second plane that shaders sample, where the device's limits hold no
+        // second-plane array.
+        let sampled = usages.contains(&FormatUsage::SampledImage);
         let missing: Vec<Capability> = exposure_gap(c.format, profile)
             .into_iter()
+            .chain(
+                second_plane(pf)
+                    .and_then(|_| sampled.then(|| profile.second_plane_limit()).flatten()),
+            )
             .chain(
                 usages
                     .iter()
@@ -1663,6 +1679,14 @@ pub fn vk_format(
         return Err(Unsupported::not_implemented(Feature::Format).into());
     }
     Err(Unsupported::needs_any_of(Feature::Format, alternatives).into())
+}
+
+/// Whether a texture of `pf` serves `usage` as far as its second plane goes ([`second_plane`]): a
+/// format with one is sampled, rendered (its second plane a color attachment of its own,
+/// [`second_plane_attachments`]) and copied; a storage image's write of its second plane is not
+/// built, so that usage is not admitted. Every other format's usages are its candidates'.
+fn planes_admit(pf: PixelFormat, usage: FormatUsage) -> bool {
+    second_plane(pf).is_none() || usage != FormatUsage::StorageImage
 }
 
 /// What `profile` lacks to make an image view whose component mapping is `components`:
@@ -1920,15 +1944,41 @@ pub fn ycbcr(pf: PixelFormat) -> bool {
 }
 
 /// Whether `pf` is held as the UNORM codes of its bits
-/// ([`FormatEmulation::ExtendedRangeUnorm`]): `BGR10_XR` and `BGRA10_XR`, Apple's extended-range
-/// formats that [`ExtendedRange::of`] does not name, whose storage elements and reads in another
-/// numeric class are refused as a raw-held form's are.
+/// ([`FormatEmulation::ExtendedRangeUnorm`]): `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10`'s
+/// color plane, Apple's extended-range formats that [`ExtendedRange::of`] does not name, whose
+/// storage elements and reads in another numeric class are refused as a raw-held form's are.
 pub(crate) fn extended_unorm(pf: PixelFormat) -> bool {
     matches!(
         repr(pf),
         Repr::Candidates(_, c)
             if c.first().is_some_and(|c| c.emulation == FormatEmulation::ExtendedRangeUnorm)
     )
+}
+
+/// The second image a texture of `pf` holds, its second plane, and the component mapping of its
+/// views: for `RGB10A8_2P_XR10`, whose texels Metal holds in two planes, a color word as
+/// `BGR10_XR`'s (the texture's own image, [`FormatEmulation::ExtendedRangeUnorm`]) and an alpha
+/// byte read as `byte / 255`, an `R8_UNORM` image read with its byte in every lane. A function
+/// lowered for the texture reads the second plane through set 2's array
+/// (`pipeline::SECOND_PLANE_SET`), at the texture's index, where the device's limits hold it
+/// ([`DeviceProfile::second_planes`](crate::device::DeviceProfile::second_planes)); a pass
+/// renders it as a color attachment of its own ([`second_plane_attachments`]); a copy, a blit,
+/// `getBytes:` and `replaceRegion:` move the color words alone, as Metal's do. `None` for every
+/// other format.
+pub fn second_plane(pf: PixelFormat) -> Option<(vk::Format, vk::ComponentMapping)> {
+    use vk::ComponentSwizzle as S;
+    match pf {
+        PixelFormat::RGB10A82PXR10 => Some((
+            vk::Format::R8_UNORM,
+            vk::ComponentMapping {
+                r: S::R,
+                g: S::R,
+                b: S::R,
+                a: S::R,
+            },
+        )),
+        _ => None,
+    }
 }
 
 /// How a channel of the image of `BGRA10_XR` (`sixteen`, its 16-bit fields) or `BGR10_XR`
@@ -1948,19 +1998,19 @@ pub(crate) fn extended_unorm_field(sixteen: bool) -> (f32, f32, f32) {
     }
 }
 
-/// The clear value, in the image's channels, of a color attachment of `pf`, `BGR10_XR` or
-/// `BGRA10_XR` (held as the UNORM codes of its bits), that Metal clears to the color `rgba` (red
-/// first): each channel's value rounded to `float`, then to `half` (nearest even), stored as the
-/// code a write of it stores ([`ExtendedRange::write_code`]; a NaN is code 384), as its field's
-/// value (a little above the code, over the field's maximum); `BGRA10_XR`'s red and blue
-/// exchanged, `BGR10_XR`'s alpha 1. Metal clears a plain private target of 16 by 16 in a pass with
+/// The clear value, in the image's channels, of a color attachment of `pf`, `BGR10_XR`,
+/// `BGRA10_XR` or `RGB10A8_2P_XR10`'s color plane (held as the UNORM codes of its bits), that Metal
+/// clears to the color `rgba` (red first): each channel's value rounded to `float`, then to `half`
+/// (nearest even), stored as the code a write of it stores ([`ExtendedRange::write_code`]; a NaN
+/// is code 384), as its field's value (a little above the code, over the field's maximum);
+/// `BGRA10_XR`'s red and blue exchanged, `BGR10_XR`'s alpha 1, `RGB10A8_2P_XR10`'s 0. Metal clears a plain private target of 16 by 16 in a pass with
 /// no draw from the `float` instead, which stores another code at a tie between codes and at a NaN
 /// (an Apple M3 Max, macOS 27.0.1): this is the route its smaller, `ShaderWrite` and drawn targets
 /// take. `None` for another format.
 pub fn extended_unorm_clear(pf: PixelFormat, rgba: [f64; 4]) -> Option<[f32; 4]> {
     let sixteen = match pf {
         PixelFormat::BGRA10XR => true,
-        PixelFormat::BGR10XR => false,
+        PixelFormat::BGR10XR | PixelFormat::RGB10A82PXR10 => false,
         _ => return None,
     };
     let (scale, max, offset) = extended_unorm_field(sixteen);
@@ -1970,10 +2020,46 @@ pub fn extended_unorm_clear(pf: PixelFormat, rgba: [f64; 4]) -> Option<[f32; 4]>
         let code = codes.write_code(half, c == 3).unwrap_or(384);
         (code as f32 * scale + offset) * (1.0 / max)
     };
-    Some(match sixteen {
-        true => [fraction(2), fraction(1), fraction(0), fraction(3)],
-        false => [fraction(0), fraction(1), fraction(2), 1.0],
+    Some(match (sixteen, pf) {
+        (true, _) => [fraction(2), fraction(1), fraction(0), fraction(3)],
+        // The color plane's two top bits are zeros, as Metal writes them
+        // (`lower::arith::extended_range::pack`); its alpha is the second plane's
+        // ([`second_plane_clear`]).
+        (false, PixelFormat::RGB10A82PXR10) => [fraction(0), fraction(1), fraction(2), 0.0],
+        (false, _) => [fraction(0), fraction(1), fraction(2), 1.0],
     })
+}
+
+/// The clear value of the second plane ([`second_plane`]) of a color attachment of `pf` that
+/// Metal clears to the color `rgba` (red first): `RGB10A8_2P_XR10`'s alpha byte, the alpha rounded
+/// to `float`, then to `half` (nearest even), stored as the byte a write of it stores
+/// ([`ExtendedRange::write_code`]: clamped to `[0, 1]`, a NaN 0, `RoundHalfEven(a * 255)`), over
+/// 255, in every channel of its `R8_UNORM` image. `None` for a format without a second plane.
+pub fn second_plane_clear(pf: PixelFormat, rgba: [f64; 4]) -> Option<[f32; 4]> {
+    second_plane(pf)?;
+    let half = crate::float16::f16_bits_to_f32(crate::float16::f32_to_f16_bits(rgba[3] as f32));
+    let byte = (ExtendedRange::Planes { srgb: false })
+        .write_code(half, true)
+        .unwrap_or(0);
+    Some([byte as f32 / 255.0; 4])
+}
+
+/// Where the second planes ([`second_plane`]) of the color attachments of `formats` (by Metal
+/// index, `None` for an absent one) render: each such attachment's index and its second plane's
+/// Vulkan color attachment, in index order, the first past the last attachment of `formats`
+/// and each next one after it. A render pipeline's attachments (link's `GraphicsState`) and a
+/// render pass's take them alike from their formats alone, so that a pass renders through a
+/// pipeline whose formats are its own.
+pub fn second_plane_attachments(formats: &[Option<PixelFormat>]) -> Vec<(u32, u32)> {
+    let used = formats
+        .iter()
+        .rposition(Option::is_some)
+        .map_or(0, |i| i + 1) as u32;
+    (formats.iter().enumerate())
+        .filter(|(_, pf)| pf.is_some_and(|pf| second_plane(pf).is_some()))
+        .enumerate()
+        .map(|(k, (index, _))| (index as u32, used + k as u32))
+        .collect()
 }
 
 /// Whether Metal completes a function's writes to a texture of `pf` and stores nothing: the

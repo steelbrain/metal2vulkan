@@ -378,6 +378,8 @@ pub(crate) struct AttachmentView {
     /// Its first layer: a slice, or a 3D image's depth plane.
     layer: u32,
     layers: u32,
+    /// A view of the image's second plane ([`TextureObject::plane_attachment`]).
+    plane: bool,
     view: vk::ImageView,
 }
 
@@ -411,12 +413,18 @@ struct AttachmentViews {
 /// other first slices and layer counts take the place of the least recently used.
 fn attachment_bound(d: &TextureDescriptor) -> usize {
     let levels = d.mipmap_level_count as usize;
-    match d.texture_type {
-        TextureType::Type3D => (0..d.mipmap_level_count)
-            .map(|level| (d.depth >> level).max(1) as usize)
-            .sum(),
-        _ => levels * (slices(d) as usize + 1),
-    }
+    // A 2D texture with a second plane renders each level of it too.
+    let planes = match formats::second_plane(d.pixel_format) {
+        Some(_) => levels,
+        None => 0,
+    };
+    planes
+        + match d.texture_type {
+            TextureType::Type3D => (0..d.mipmap_level_count)
+                .map(|level| (d.depth >> level).max(1) as usize)
+                .sum(),
+            _ => levels * (slices(d) as usize + 1),
+        }
 }
 
 /// Evicts the least recently taken views of `views` that no command buffer holds, to the reaper,
@@ -642,6 +650,16 @@ pub(crate) struct Image {
     /// A drawable's image ([`Device::new_drawable_texture`]): whose turn it is between the
     /// consumer's acquires and presents. `None` for every other image.
     drawable: Option<Drawable>,
+    /// The second plane of a texture of a format Metal holds in two planes
+    /// (`metal::format::second_plane`, `RGB10A8_2P_XR10`'s alpha plane), where shaders read the
+    /// texture or a pass renders it: an image of its own, of the texture's extent, levels and
+    /// layers ([`Plan::second_plane`]), in memory of the runtime's own, zeroed in its move home
+    /// as the texture's own image is, or a heap's texture's in its heap range past its own image
+    /// ([`plane_offset`]), moved from undefined where the texture's own image is (`crate::alias`).
+    /// Its sampled view is the texture's element of set 2 (`crate::arrays`), and a pass renders it
+    /// as a color attachment of its own ([`TextureObject::plane_attachment`]). `None` for every
+    /// other image.
+    plane: Option<Arc<Image>>,
     /// What holds the memory the image lies in, where it is not the image's own, while anything
     /// holds the image.
     _under: Option<Under>,
@@ -1274,6 +1292,7 @@ impl Image {
             zero: None,
             imported: None,
             drawable: None,
+            plane: None,
             _under: None,
         });
         core.work.home(core, &made)?;
@@ -1560,18 +1579,20 @@ impl Device {
         descriptor: &TextureDescriptor,
     ) -> Result<(vk::MemoryRequirements, bool), Error> {
         let (shape, plan, _) = self.prepare(descriptor)?;
-        let mut list = plan.format_list();
-        let info = image_info(descriptor, &shape, &plan, &mut list);
-        let mut dedicated = vk::MemoryDedicatedRequirements::default();
-        let mut needs = vk::MemoryRequirements2::default().push_next(&mut dedicated);
-        let query = vk::DeviceImageMemoryRequirements::default().create_info(&info);
-        // SAFETY: the device is live, and `plan` was checked against its image format query.
-        unsafe { (self.core().device).get_device_image_memory_requirements(&query, &mut needs) };
-        let requirements = needs.memory_requirements;
-        Ok((
-            requirements,
-            dedicated.requires_dedicated_allocation != vk::FALSE,
-        ))
+        let core = self.core();
+        let (own, dedicated) = image_requirements(core, descriptor, &shape, &plan);
+        // A texture with a second plane lies in the heap with it, after its own image
+        // ([`plane_offset`]).
+        let Some(second) = plan.second_of(descriptor) else {
+            return Ok((own, dedicated));
+        };
+        let (plane, apart) = image_requirements(core, descriptor, &shape, &second);
+        let both = vk::MemoryRequirements {
+            size: plane_offset(&own, &plane) + plane.size,
+            alignment: own.alignment.max(plane.alignment),
+            memory_type_bits: own.memory_type_bits & plane.memory_type_bits,
+        };
+        Ok((both, dedicated || apart))
     }
 
     /// For the device tests: whether the device's image of `d` takes the memory type of `class`
@@ -1966,6 +1987,7 @@ impl Device {
                 turn: Mutex::new(Turn::New),
                 from_present: AtomicBool::new(false),
             }),
+            plane: None,
             _under: None,
         });
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
@@ -2093,6 +2115,41 @@ impl Device {
             Reach::Views => None,
         };
         let core = self.core();
+        // A texture of a format with a second plane that shaders read or a pass renders holds the
+        // plane in an image of its own ([`Image`]'s `plane`), made first, so that it frees itself
+        // where the texture's own image fails: none lies over a buffer's bytes. In a heap it lies
+        // past the texture's own image in its range ([`plane_offset`]), which reaches to its end
+        // (`planed_end`, from the range's first byte).
+        let mut planed_end = None;
+        let plane = match plan.second_of(&d) {
+            Some(_) if matches!(source, Source::Over(..)) => {
+                return Err(Error::Unsupported(Gap::TextureOverBuffer {
+                    pixel_format: d.pixel_format,
+                }));
+            }
+            Some(second) => {
+                let bind = match &source {
+                    Source::Heap(block, heap, offset) => {
+                        let (own, _) = image_requirements(core, &d, &shape, &plan);
+                        let (planed, _) = image_requirements(core, &d, &shape, &second);
+                        let at = plane_offset(&own, &planed);
+                        planed_end = Some(at.saturating_add(planed.size));
+                        Bind::Heap {
+                            memory: block.memory.device_memory(),
+                            class: block.memory.class,
+                            base: block.memory.base(),
+                            block_len: block.memory.len,
+                            heap: *heap,
+                            offset: offset.saturating_add(at),
+                        }
+                    }
+                    _ => Bind::Pooled,
+                };
+                let zeroed = matches!(source, Source::Plain | Source::Managed(..));
+                Some(second_plane(core, &d, &shape, &second, bind, zeroed)?)
+            }
+            None => None,
+        };
         // A heap's texture takes the heap's id in the hazard sets, and its image's first byte in
         // the heap's block is its placement's.
         let (heap_id, heap_at) = match &source {
@@ -2309,15 +2366,21 @@ impl Device {
         // bytes meet its (`crate::alias`). Placed over another's bytes, it is unmoved: its first
         // use in the command stream moves it from undefined, after every command before it, and
         // no upload does.
+        // A second plane lies past it in the range, and moves with it.
         let place = (heap_id.as_ref().zip(heap_at)).map(|(heap, at)| {
             let moved = Moved {
                 image,
                 home,
                 aspects: plan.aspects,
+                plane: plane.as_ref().map(|plane| plane.image),
             };
-            Placement::new(heap, at, at.saturating_add(bytes), Some(moved))
+            let end = planed_end.unwrap_or(bytes).max(bytes);
+            Placement::new(heap, at, at.saturating_add(end), Some(moved))
         });
         let unmoved = place.as_ref().is_some_and(|place| place.unmoved());
+        if let Some(plane) = plane.as_ref().filter(|_| unmoved) {
+            plane.homed.store(true, Ordering::Relaxed);
+        }
         let image = Arc::new(Image {
             core: Arc::clone(core),
             image,
@@ -2349,6 +2412,7 @@ impl Device {
             released: Mutex::new(None),
             zero,
             drawable: None,
+            plane,
             _under: block,
         });
         // In place over host memory's import, the block its move home saves the bytes under it
@@ -2365,12 +2429,18 @@ impl Device {
         }
         let shadow = ShadowView::of(&image, &plan, index, shape.view_type, whole);
         // The texture's second plane, its element of set 2, where its format is one Metal holds
-        // in two planes: a two-plane YCbCr texture's chroma plane, its view in its image's home
-        // layout.
-        let plane: Option<crate::arrays::Sampled> = answered.as_ref().and_then(|answered| {
-            let chroma = answered.planes.chroma.inner.imaged();
-            chroma.sampled.map(|view| (view, chroma.home))
-        });
+        // in two planes: a two-plane YCbCr texture's chroma plane, or the second image of a
+        // texture whose own image holds the first plane ([`Image`]'s `plane`), its view in its
+        // image's home layout.
+        let plane: Option<crate::arrays::Sampled> = (answered.as_ref())
+            .and_then(|answered| {
+                let chroma = answered.planes.chroma.inner.imaged();
+                chroma.sampled.map(|view| (view, chroma.home))
+            })
+            .or_else(|| {
+                (image.plane.as_ref())
+                    .and_then(|plane| plane.sampled.map(|view| (view, plane.home)))
+            });
         let two_plane = index.is_some() && plane.is_some();
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
         // image as `image` drops.
@@ -2378,10 +2448,11 @@ impl Device {
             Some(index) => {
                 let element = sampled.filter(|_| plan.read).map(|view| (view, home));
                 let looped = sampled.filter(|_| image.looped());
-                // SAFETY: the texture's views are live; its image, and a chroma plane's, are in
-                // their home layouts whenever work uses them, the upload of the next commit going
-                // first; a chroma plane is given only where the set holds the second-plane array
-                // (`Buffer::new_ycbcr_texture`).
+                // SAFETY: the texture's views are live; its image, and a chroma plane's or its
+                // second plane's, are in their home layouts whenever work uses them, the upload
+                // of the next commit going first; a chroma plane is given only where the set
+                // holds the second-plane array (`Buffer::new_ycbcr_texture`), and a second plane
+                // is made only there (its format's mapping refuses it elsewhere).
                 let owner = unsafe {
                     (core.arrays).place_texture(
                         &core.device,
@@ -2485,6 +2556,9 @@ impl Device {
         };
         if !unmoved {
             core.work.home(core, texture.inner.imaged())?;
+            if let Some(plane) = &texture.inner.imaged().plane {
+                core.work.home(core, plane)?;
+            }
         }
         if texture.inner.imaged().imported.is_some() {
             core.counters.count(Metric::TexturesInPlaceOverImports);
@@ -2699,6 +2773,58 @@ impl Plan {
             linear_loop: false,
             ..self.unextended()
         }
+    }
+
+    /// The plan of the second plane, of `format` read through `components`, of a texture of the
+    /// plan ([`Image`]'s `plane`): its samples; where shaders read the texture, sampled through a
+    /// view of that mapping (an `RGB10A8_2P_XR10` alpha plane's byte in every lane, of which the
+    /// texture's sites take those its swizzle reads alpha into, the translator's
+    /// `lower::texture::extended_unorm`), shader-read-only at home; where a pass renders it, of
+    /// the color attachment usage, at home in the attachment layout where shaders do not read
+    /// it; cleared in its move home, and no other view or use.
+    fn second_plane(&self, format: vk::Format, components: vk::ComponentMapping) -> Plan {
+        let render = self.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
+        let mut usage = vk::ImageUsageFlags::TRANSFER_DST;
+        if self.read {
+            usage |= vk::ImageUsageFlags::SAMPLED;
+        }
+        if render {
+            usage |= vk::ImageUsageFlags::COLOR_ATTACHMENT;
+        }
+        Plan {
+            format,
+            usage,
+            sampled: (self.read).then_some((components, vk::ImageAspectFlags::COLOR)),
+            read: self.read,
+            storage: false,
+            twin: None,
+            storage_reads: false,
+            home: match self.read {
+                true => vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                false => vk::ImageLayout::ATTACHMENT_OPTIMAL,
+            },
+            extended: false,
+            attachment_reads: false,
+            aspects: vk::ImageAspectFlags::COLOR,
+            unit: None,
+            emulation: FormatEmulation::Direct,
+            supported: usage,
+            view_formats: Vec::new(),
+            cube: false,
+            resolves: false,
+            linear_resolves: false,
+            linear_loop: false,
+            ..*self
+        }
+    }
+
+    /// The plan of the second plane of a texture of `d` and the plan ([`Plan::second_plane`]),
+    /// where its format has one ([`formats::second_plane`]) and shaders read it or a pass renders
+    /// it; `None` else.
+    fn second_of(&self, d: &TextureDescriptor) -> Option<Plan> {
+        let (format, components) = formats::second_plane(d.pixel_format)?;
+        let render = self.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
+        (self.read || render).then(|| self.second_plane(format.into(), components.into()))
     }
 
     /// The plan without the storage usage for its views of another format (`extended`).
@@ -3415,6 +3541,16 @@ fn planned(
     let mut plan = form(core, d, usage)?;
     let pf = d.pixel_format;
     let gap = || Error::Unsupported(Gap::TextureFormat { pixel_format: pf });
+    // A texture of a format with a second plane that shaders read or a pass renders holds the
+    // plane in an image of its own ([`Image`]'s `plane`): one of a type but 2D, or that shaders
+    // read on a device that holds no set 2 layout (`crate::arrays`), whose element the plane's
+    // sampled view is, a 2D image's, is not made.
+    if plan.second_of(d).is_some()
+        && ((plan.read && core.arrays.planes_layout().is_none())
+            || d.texture_type != TextureType::Type2D)
+    {
+        return Err(gap());
+    }
     let profile = core.translator.profile();
     let (view_formats, stored) = view_formats(profile, pf, usage, &plan);
     plan.view_formats = view_formats;
@@ -3988,6 +4124,72 @@ unsafe fn make(
     objects
 }
 
+/// Makes the second plane of a texture of `d` and `shape`, of `plan` ([`Plan::second_plane`],
+/// [`Image`]'s `plane`): an optimal image bound as `bind` says, in memory of the runtime's own or,
+/// for a heap's texture, in the texture's heap range past its own image ([`plane_offset`]),
+/// zeroed in its move home where `zeroed`, as the texture's own image is. The caller has its move
+/// home recorded as the texture's own image's is. The textures gauge counts it beside the
+/// texture's own image.
+///
+/// Err: [`Gap::TextureFormat`] of the texture's pixel format where the device's image format
+/// query does not make the plane at the texture's extent and layers; [`Gap::HeapTexture`] and
+/// [`Refusal::HeapTexturePlace`] as for the texture's own image in a heap; [`Error::Vulkan`] where
+/// it cannot be made or bound; [`Error::Quiesced`].
+fn second_plane(
+    core: &Arc<Core>,
+    d: &TextureDescriptor,
+    shape: &Shape,
+    plan: &Plan,
+    bind: Bind,
+    zeroed: bool,
+) -> Result<Arc<Image>, Error> {
+    let format = plan.format;
+    let info = vk::PhysicalDeviceImageFormatInfo2::default()
+        .format(format)
+        .ty(shape.image_type)
+        .tiling(vk::ImageTiling::OPTIMAL)
+        .usage(plan.usage)
+        .flags(plan.flags(shape));
+    let properties =
+        (core.image_format_properties(&info)).ok_or(Error::Unsupported(Gap::TextureFormat {
+            pixel_format: d.pixel_format,
+        }))?;
+    size_within(shape.extent, shape.layers, &properties)?;
+    // SAFETY: the device is live, and its image format query makes the plan's image over the
+    // shape.
+    let (image, backing, bytes, sampled, _) =
+        unsafe { make(core, d, shape, plan, bind) }.map_err(|unmade| unmade.error(d))?;
+    core.counters.rise(Gauge::Textures);
+    let plane = Arc::new(Image {
+        core: Arc::clone(core),
+        image,
+        backing,
+        bytes,
+        sampled,
+        storage: None,
+        home: plan.home,
+        attachment_reads: false,
+        shadowing: None,
+        shadow: false,
+        resolving: None,
+        aspects: plan.aspects,
+        format,
+        usage: plan.usage,
+        view_formats: Vec::new(),
+        cube: false,
+        stand_ins: None,
+        first: vk::ImageLayout::UNDEFINED,
+        homed: AtomicBool::new(false),
+        released: Mutex::new(None),
+        zero: zeroed.then(|| Zero::of(plan, d.mipmap_level_count, shape)),
+        imported: None,
+        drawable: None,
+        plane: None,
+        _under: None,
+    });
+    Ok(plane)
+}
+
 /// Makes `attempt` of `plan`, and where its linear image in place does not lie as the texture's
 /// bytes do with the feedback usage (`Plan::linear_loop`), of the plan without it, as a draw then
 /// reads the texture through its shadow.
@@ -4299,6 +4501,35 @@ fn heap_fit(
         size: requirements.size.next_multiple_of(granularity),
         align: requirements.alignment.max(granularity),
     })
+}
+
+/// The memory requirements of the device's image of `d`, `shape` and `plan`, and whether the device
+/// requires an allocation of its own for it.
+fn image_requirements(
+    core: &Core,
+    d: &TextureDescriptor,
+    shape: &Shape,
+    plan: &Plan,
+) -> (vk::MemoryRequirements, bool) {
+    let mut list = plan.format_list();
+    let info = image_info(d, shape, plan, &mut list);
+    let mut dedicated = vk::MemoryDedicatedRequirements::default();
+    let mut needs = vk::MemoryRequirements2::default().push_next(&mut dedicated);
+    let query = vk::DeviceImageMemoryRequirements::default().create_info(&info);
+    // SAFETY: the device is live, and `plan` was checked against its image format query.
+    unsafe { (core.device).get_device_image_memory_requirements(&query, &mut needs) };
+    let requirements = needs.memory_requirements;
+    (
+        requirements,
+        dedicated.requires_dedicated_allocation != vk::FALSE,
+    )
+}
+
+/// Where a heap texture's second plane ([`Image`]'s `plane`) lies past the texture's own first
+/// byte, the two in one heap range: the own image's bytes `own` rounded up to the plane's
+/// alignment. The heap's answers ([`Device::heap_texture_size_and_align`]) are both images'.
+fn plane_offset(own: &vk::MemoryRequirements, plane: &vk::MemoryRequirements) -> u64 {
+    own.size.next_multiple_of(plane.alignment.max(1))
 }
 
 /// The byte in its block's memory where a heap texture of `fit` at `offset` in `heap` lies: its
@@ -5458,6 +5689,15 @@ impl Texture {
         // makes of a texture's own descriptor alone.
         let (shape, usage) = checked(&d)?;
         let mut plan = form(&inner.core, &d, usage)?;
+        // A view of a format with a second plane, or of a texture holding one, that shaders read
+        // or a pass renders would take a view of the plane's of its own levels and slices, which
+        // the runtime does not make.
+        let reached = plan.read || plan.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
+        let planed =
+            formats::second_plane(pixel_format).is_some() || inner.imaged().plane.is_some();
+        if planed && reached {
+            return gap(TextureViewKind::SecondPlane);
+        }
         let image = inner.imaged();
         if own_format_only && plan.format != image.format {
             return refused();
@@ -6632,8 +6872,9 @@ pub(crate) trait TextureObject {
         let mut kept = lock(&self.object().attachments);
         let take = kept.takes;
         kept.takes += 1;
-        let found = (kept.views.iter_mut())
-            .find(|(a, _)| a.level == level_in_image && a.layer == first && a.layers == layers);
+        let found = (kept.views.iter_mut()).find(|(a, _)| {
+            a.level == level_in_image && a.layer == first && a.layers == layers && !a.plane
+        });
         let held = match found {
             Some((held, taken)) => {
                 *taken = take;
@@ -6674,6 +6915,7 @@ pub(crate) trait TextureObject {
                     level: level_in_image,
                     layer: first,
                     layers,
+                    plane: false,
                     view,
                 });
                 kept.views.push((Arc::clone(&held), take));
@@ -6696,6 +6938,87 @@ pub(crate) trait TextureObject {
             samples: vk::SampleCountFlags::from_raw(d.sample_count),
             linear: image.stand_ins.is_some(),
         })
+    }
+
+    /// The second plane ([`Image`]'s `plane`) of `attachment`, this texture's attachment
+    /// ([`attachment`](TextureObject::attachment)), as a render pass attachment of its own: the
+    /// image view of the plane's level, of its format, kept with the texture as `attachment`'s
+    /// is, within the same bound. `None` for a texture whose image holds no plane, or one whose
+    /// plane a pass does not render (no `RenderTarget` usage, which `attachment` refuses).
+    ///
+    /// Err: [`Error::Vulkan`] where the view cannot be made.
+    fn plane_attachment(&self, attachment: &Attachment) -> Result<Option<Attachment>, Error> {
+        let object = self.object();
+        let image = object.imaged();
+        let Some(plane) = image.plane.as_ref() else {
+            return Ok(None);
+        };
+        if !plane.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) {
+            return Ok(None);
+        }
+        let d = &object.descriptor;
+        let (level, layer, layers) = (attachment.level, attachment.layer, attachment.layers);
+        let mut kept = lock(&object.attachments);
+        let take = kept.takes;
+        kept.takes += 1;
+        let found = (kept.views.iter_mut())
+            .find(|(a, _)| a.level == level && a.layer == layer && a.layers == layers && a.plane);
+        let held = match found {
+            Some((held, taken)) => {
+                *taken = take;
+                Arc::clone(held)
+            }
+            None => {
+                let core = &object.core;
+                evict_idle(core, &mut kept.views, attachment_bound(d).saturating_sub(1));
+                let range = vk::ImageSubresourceRange {
+                    aspect_mask: plane.aspects,
+                    base_mip_level: level,
+                    level_count: 1,
+                    base_array_layer: layer,
+                    layer_count: layers,
+                };
+                let kind = match layers {
+                    1 => vk::ImageViewType::TYPE_2D,
+                    _ => vk::ImageViewType::TYPE_2D_ARRAY,
+                };
+                // SAFETY: the plane is bound, of its format, holds the texture's levels and layers,
+                // `attachment`'s among them, and has the attachment usage.
+                let view = unsafe {
+                    image_view(
+                        core,
+                        plane.image,
+                        kind,
+                        plane.format,
+                        vk::ComponentMapping::default(),
+                        range,
+                        None,
+                    )
+                }?;
+                core.counters.rise(Gauge::AttachmentViews);
+                let held = Arc::new(AttachmentView {
+                    level,
+                    layer,
+                    layers,
+                    plane: true,
+                    view,
+                });
+                kept.views.push((Arc::clone(&held), take));
+                held
+            }
+        };
+        drop(kept);
+        Ok(Some(Attachment {
+            view: held.view,
+            held: Some(held),
+            image: plane.image,
+            aspects: plane.aspects,
+            home: plane.home,
+            format: plane.format,
+            linear: false,
+            volume: false,
+            ..*attachment
+        }))
     }
 
     /// The unit its copies move; `None` where no copy is built, a two-plane YCbCr texture's
@@ -8355,6 +8678,7 @@ impl Device {
             imported: None,
             zero: None,
             drawable: None,
+            plane: None,
             _under: Some(Under::Surface {
                 _block: made.block,
                 d3d11: general,

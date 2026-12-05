@@ -1,5 +1,6 @@
-//! Blending into a color attachment of `BGR10_XR` or `BGRA10_XR`, whose image holds the UNORM
-//! codes of the format's bits (`metal::format::FormatEmulation::ExtendedRangeUnorm`).
+//! Blending into a color attachment of `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10`, whose image
+//! (`RGB10A8_2P_XR10`'s color plane) holds the UNORM codes of the format's bits
+//! (`metal::format::FormatEmulation::ExtendedRangeUnorm`).
 //!
 //! A code `c` is the value `v = (c - 384) / 510`; the image holds `u = c / m` (`m` 1023 in
 //! `BGR10_XR`'s `A2R10G10B10_UNORM_PACK32`, 65535 over 64 in `BGRA10_XR`'s
@@ -26,6 +27,20 @@
 //!   against the image's alpha bits, and any factor of Metal's own second output, whose value
 //!   the correction would read beside the first output's), and a reverse subtraction.
 //!
+//! `RGB10A8_2P_XR10` blends as `BGR10_XR` does in its color plane, but for its alpha, which its
+//! alpha plane holds, a color attachment of its own (`metal::format::second_plane_attachments`).
+//! Vulkan takes no `SRC1` factor once an output lies past color attachment 0, so the color plane's
+//! destination factors that read the source's alpha read the first output's alpha lane, where the
+//! function writes Metal's clamped source alpha (`SRC_ALPHA`), and its alpha bits blend to zeros
+//! (factors zero), as Metal writes them. A destination alpha (the alpha plane's, a source or
+//! destination factor, or the saturated source alpha) and the source's color as a destination
+//! factor are refused there too, naming `FormatCause::TwoPlaneBlend`. The alpha plane blends
+//! Metal's alpha equation natively ([`plane_blend`]): an `R8_UNORM` image whose red is Metal's
+//! alpha, the function writing the source's alpha in every lane, so Vulkan's color factors read
+//! Metal's alpha factors (the destination alpha as `DST_COLOR`, the blend color's alpha as
+//! `CONSTANT_ALPHA`). It is a blend of 8-bit UNORM codes, as any `RGBA8Unorm` attachment's, so it
+//! carries no note of its own.
+//!
 //! Metal's blend (measured on an Apple M3 Max under macOS 27.0.1) clamps its source and
 //! destination, each color channel to the values of codes 0 and 1022 and alpha to `[0, 1]`, blends
 //! in `half` with a fused multiply-add, clamps the result to codes 0 to 1023, and rounds it to
@@ -47,7 +62,7 @@
 
 use crate::device::requirements::VkFeature;
 use crate::device::DeviceProfile;
-use crate::error::{Capability, Error, Feature, Unsupported};
+use crate::error::{Capability, Error, Feature, FormatCause, Unsupported};
 use crate::metal::state::blend_factors;
 use crate::metal::{BlendFactor, BlendOperation, PixelFormat};
 use crate::pipeline::artifact::PrecisionNote;
@@ -75,11 +90,20 @@ enum Read {
     /// The second output the blend needs: a color (false) or alpha (true) factor of it, one minus
     /// it where the second is true.
     Synthesized(bool, bool),
+    /// The first output's alpha lane, Metal's clamped source alpha (`RGB10A8_2P_XR10`'s color
+    /// plane): one minus it where true.
+    Alpha(bool),
 }
 
 /// Whether `pf` is `BGRA10_XR`, whose image exchanges red and blue and holds an alpha code.
 fn four(pf: PixelFormat) -> bool {
     pf == PixelFormat::BGRA10XR
+}
+
+/// Whether `pf` holds its alpha in a second plane (`RGB10A8_2P_XR10`), which its color plane's
+/// blend cannot read.
+fn planes(pf: PixelFormat) -> bool {
+    crate::metal::format::second_plane(pf).is_some()
 }
 
 /// The value of Metal's factor `f` in a term of the color (`alpha` false) or the alpha at an
@@ -103,9 +127,9 @@ pub(crate) fn factor_value(
         F::OneMinusSourceAlpha => 1.0 - a,
         // `BGR10_XR`'s destination alpha is 1, and its saturated source alpha
         // `min(a, 1 - 1)` in a color term, 1 in an alpha one.
-        F::DestinationAlpha if !four(pf) => 1.0,
-        F::OneMinusDestinationAlpha if !four(pf) => 0.0,
-        F::SourceAlphaSaturated if !four(pf) => match alpha {
+        F::DestinationAlpha if !four(pf) && !planes(pf) => 1.0,
+        F::OneMinusDestinationAlpha if !four(pf) && !planes(pf) => 0.0,
+        F::SourceAlphaSaturated if !four(pf) && !planes(pf) => match alpha {
             true => 1.0,
             false => a.min(0.0),
         },
@@ -137,6 +161,17 @@ pub(crate) fn folds(pf: PixelFormat, f: BlendFactor) -> bool {
 fn read(pf: PixelFormat, f: BlendFactor, alpha: bool) -> Option<Read> {
     use vk::BlendFactor as V;
     use BlendFactor as F;
+    // The color plane reads the source's alpha from the first output's alpha lane, and no
+    // second output.
+    if planes(pf) {
+        return match f {
+            F::Zero => Some(Read::Constant(V::ZERO)),
+            F::One => Some(Read::Constant(V::ONE)),
+            F::SourceAlpha => Some(Read::Alpha(false)),
+            F::OneMinusSourceAlpha => Some(Read::Alpha(true)),
+            _ => None,
+        };
+    }
     Some(match f {
         F::Zero => Read::Constant(V::ZERO),
         F::One => Read::Constant(V::ONE),
@@ -293,8 +328,9 @@ pub(crate) fn notes(pf: PixelFormat, b: &ExtendedUnormBlend) -> Vec<PrecisionNot
     notes
 }
 
-/// Vulkan's blend of attachment `a`, of `BGR10_XR` or `BGRA10_XR`, on `p` (the module docs):
-/// `None` without blending, `NotImplemented(Format)` where none is Metal's,
+/// Vulkan's blend of attachment `a`, of `BGR10_XR` or `BGRA10_XR`, or of `RGB10A8_2P_XR10`'s color
+/// plane, on `p` (the module docs): `None` without blending, `NotImplemented(Format)` where none
+/// is Metal's (naming `FormatCause::TwoPlaneBlend` for `RGB10A8_2P_XR10`),
 /// `Unsupported{DualSourceBlending, Feature(DualSrcBlend)}` where a second output gives it and
 /// the device has no dual-source blending, and the descriptor's own errors.
 pub(crate) fn extended_blend(
@@ -308,12 +344,15 @@ pub(crate) fn extended_blend(
     let Some(plain) = blend_factors(a, p)? else {
         return Ok(None);
     };
-    let refused = || Error::from(Unsupported::not_implemented(Feature::Format));
+    let pf = a.pixel_format;
+    let refused = || match planes(pf) {
+        true => Error::from(Unsupported::format_use(FormatCause::TwoPlaneBlend)),
+        false => Error::from(Unsupported::not_implemented(Feature::Format)),
+    };
     // A factor of Metal's own second output, folded or read, is not covered.
     if plain.reads_second_output() {
         return Err(refused());
     }
-    let pf = a.pixel_format;
     let b = ExtendedUnormBlend::of(a);
     let (reads, [rgb_op, alpha_op]) = reads(pf, &b).ok_or_else(refused)?;
     let synthesized = reads.iter().any(|r| matches!(r, Read::Synthesized(..)));
@@ -323,12 +362,20 @@ pub(crate) fn extended_blend(
         Read::Synthesized(false, true) => V::ONE_MINUS_SRC1_COLOR,
         Read::Synthesized(true, false) => V::SRC1_ALPHA,
         Read::Synthesized(true, true) => V::ONE_MINUS_SRC1_ALPHA,
+        Read::Alpha(false) => V::SRC_ALPHA,
+        Read::Alpha(true) => V::ONE_MINUS_SRC_ALPHA,
+    };
+    // The color plane's two alpha bits blend to zeros, as Metal writes them, whatever the first
+    // output's alpha lane holds.
+    let src_alpha = match planes(pf) {
+        true => V::ZERO,
+        false => V::ONE,
     };
     let state = BlendState {
         src_color: V::ONE,
         dst_color: factor(reads[0]),
         color_op: rgb_op,
-        src_alpha: V::ONE,
+        src_alpha,
         dst_alpha: match four(pf) {
             true => factor(reads[1]),
             false => V::ZERO,
@@ -348,6 +395,65 @@ pub(crate) fn extended_blend(
         false => [0, 1, 2, 3].map(FactorLane::Output),
     });
     Ok(Some(ExtendedBlend { state, lanes }))
+}
+
+/// Vulkan's blend of the alpha plane of attachment `a`, of `RGB10A8_2P_XR10`
+/// (`metal::format::second_plane`), on `p` (the module docs): Metal's alpha equation, whose
+/// factors Vulkan reads in the plane's red, where the function writes the source's alpha in every
+/// lane. `None` without blending or where the alpha's blend stores the source as it is (one and
+/// zero, added); `NotImplemented(Format)` naming `FormatCause::TwoPlaneBlend` for a factor of
+/// Metal's second output; the descriptor's own errors.
+pub(crate) fn plane_blend(
+    a: &ColorAttachmentDescriptor,
+    p: &DeviceProfile,
+) -> Result<Option<BlendState>, Error> {
+    use vk::BlendFactor as V;
+    use BlendFactor as F;
+    let a = &a.specialized();
+    if blend_factors(a, p)?.is_none() {
+        return Ok(None);
+    }
+    let b = ExtendedUnormBlend::of(a);
+    if b.stores_alpha() {
+        return Ok(None);
+    }
+    let refused = || Error::from(Unsupported::format_use(FormatCause::TwoPlaneBlend));
+    // An alpha term's factors, in the plane's red: a color factor of the source or the
+    // destination is its alpha there.
+    let factor = |f: BlendFactor| -> Result<V, Error> {
+        Ok(match f {
+            F::Zero => V::ZERO,
+            F::One | F::SourceAlphaSaturated => V::ONE,
+            F::SourceColor | F::SourceAlpha => V::SRC_COLOR,
+            F::OneMinusSourceColor | F::OneMinusSourceAlpha => V::ONE_MINUS_SRC_COLOR,
+            F::DestinationColor | F::DestinationAlpha => V::DST_COLOR,
+            F::OneMinusDestinationColor | F::OneMinusDestinationAlpha => V::ONE_MINUS_DST_COLOR,
+            F::BlendColor | F::BlendAlpha => V::CONSTANT_ALPHA,
+            F::OneMinusBlendColor | F::OneMinusBlendAlpha => V::ONE_MINUS_CONSTANT_ALPHA,
+            F::Source1Color
+            | F::OneMinusSource1Color
+            | F::Source1Alpha
+            | F::OneMinusSource1Alpha
+            | F::Unspecialized => return Err(refused()),
+        })
+    };
+    let op = match b.alpha_operation {
+        BlendOperation::Add => vk::BlendOp::ADD,
+        BlendOperation::Subtract => vk::BlendOp::SUBTRACT,
+        BlendOperation::ReverseSubtract => vk::BlendOp::REVERSE_SUBTRACT,
+        BlendOperation::Min => vk::BlendOp::MIN,
+        BlendOperation::Max => vk::BlendOp::MAX,
+        BlendOperation::Unspecialized => return Err(refused()),
+    };
+    let (src, dst) = (factor(b.source_alpha)?, factor(b.destination_alpha)?);
+    Ok(Some(BlendState {
+        src_color: src,
+        dst_color: dst,
+        color_op: op,
+        src_alpha: src,
+        dst_alpha: dst,
+        alpha_op: op,
+    }))
 }
 
 #[cfg(test)]
