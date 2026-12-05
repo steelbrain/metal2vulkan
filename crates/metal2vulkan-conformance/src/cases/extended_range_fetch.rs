@@ -1,5 +1,5 @@
-//! What a fragment function reads of a padded 10-bit colour attachment through programmable
-//! blending (`[[color(0)]]`).
+//! What a fragment function reads of a padded 10-bit or an extended-range colour attachment through
+//! programmable blending (`[[color(0)]]`).
 //!
 //! `R10Unorm_X6`, `RG10Unorm_X12`, their `_sRGB` twins and `RGB10A2Unorm_sRGB` hold 10-bit
 //! normalized codes ([`super::padded_blends`]). No Vulkan format holds them, so the runtime renders
@@ -11,22 +11,33 @@
 //! same pass, Metal's tile holds the clear's `half`, or the draw's output rounded to `half` toward
 //! zero, unclamped, which the stored codes do not keep; those cases record the difference.
 //!
-//! Each case is a 128 x 64 target, color 0 of the padded format, beside an `RGBA32Float` color 1;
+//! `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` hold Apple's extended-range codes, `(c - 384) /
+//! 510` ([`super::extended_range_targets`]), which the runtime renders as the UNORM image of their
+//! bits (`RGB10A8_2P_XR10`'s alpha in a plane of its own). The `xr-fetch` cases ask what a read of
+//! one sees after a load, a clear and an earlier draw of the pass: each stored code's value, or the
+//! `half` the clear or the draw left in Metal's tile.
+//!
+//! Each case is a 128 x 64 target, color 0 of the format, beside an `RGBA32Float` color 1;
 //! the owned fixture `pfx_fetch`'s `pfx_fetch_read` (a `float4` input) or `pfx_fetch_read_half`
 //! (a `half4` one) reads color 0, whose write mask is none, and stores what it read into color 1,
 //! the texels the case compares:
 //!
 //! - `load-float` and `load-half`: color 0 loaded with every 10-bit code in each channel (the
 //!   channels disagreeing, `RGB10A2Unorm_sRGB`'s alpha cycling its four codes), its padding bits
-//!   zero;
-//! - `clear-float`: color 0 cleared to `(0.33371, -0.25, 1.25, 0.2)`, channels that are no code's
-//!   value and past both ends of `[0, 1]`;
-//! - `draw-float`: color 0 loaded as for `load`, then `pfx_fetch_fill` writes it unblended from
-//!   [`super::extended_range_targets`]' 8,192 `float4` outputs (values across and past `[0, 1]`,
-//!   code boundaries, NaN, the infinities and both zeros) before the read.
+//!   zero (`BGR10_XR`'s two top bits ones, as Metal writes them);
+//! - `clear-float`: color 0 cleared to `(0.33371, -0.25, 1.25, 0.2)` for a padded format and
+//!   `(0.33371, -0.3, 1.5, 0.6)` for an extended-range one, channels that are no code's value and
+//!   past both ends of `[0, 1]` (`1.5` past the extended range's top code too);
+//! - `draw-float` and `draw-half`: color 0 loaded as for `load` (a padded format) or cleared as for
+//!   `clear` (an extended-range one, whose two-plane form the host does not load), then
+//!   `pfx_fetch_fill` writes it unblended from [`super::extended_range_targets`]' 8,192 `float4`
+//!   outputs (values across and past `[0, 1]` and the extended range, between codes and at their
+//!   boundaries, NaN, the infinities and both zeros) before the read.
 //!
-//! Every format takes `load-float`; `R10Unorm_X6` and `RGB10A2Unorm_sRGB`, one linear and one
-//! sRGB with an alpha, take the rest. Color 0's words are not compared: the question is the read.
+//! Every padded format takes `load-float`; `R10Unorm_X6` and `RGB10A2Unorm_sRGB`, one linear and
+//! one sRGB with an alpha, take the rest. Each extended-range format takes `clear-float` and
+//! `draw-float`; the two single-plane ones `load-float`, and `RGB10A8_2P_XR10` `draw-half`. Color
+//! 0's words are not compared: the question is the read.
 //!
 //! Nothing here can fault a GPU: single-sampled targets of the case's own extent, one or two
 //! full-screen triangles a pass, no loop, and every fetch inside its buffer.
@@ -41,7 +52,7 @@ use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Regio
 use metal2vulkan::metal::{ColorWriteMask, PixelFormat};
 
 use super::extended_range_targets::{
-    fixture, fixture_inputs, float_bytes, not_read, program, shape, Format, HEIGHT, WIDTH,
+    fixture, fixture_inputs, float_bytes, not_read, program, shape, Format, FORMATS, HEIGHT, WIDTH,
 };
 use super::padded_blends::PADDED;
 
@@ -58,22 +69,44 @@ const COUNT: usize = (WIDTH * HEIGHT) as usize;
 /// Color 1's bytes a texel: an `RGBA32Float`.
 const READ_BYTES: u32 = 16;
 
-/// The `clear-float` cases' clear of color 0: no code's value, and past both ends of `[0, 1]`.
+/// The padded `clear-float` cases' clear of color 0: no code's value, and past both ends of
+/// `[0, 1]`.
 const CLEAR: [f64; 4] = [0.33371, -0.25, 1.25, 0.2];
+
+/// The extended-range `clear-float` cases' clear of color 0: each channel's `half` between two
+/// codes, one below 0, one past the top code's value (`1.252941`), and an alpha inside `[0, 1]`.
+const XR_CLEAR: [f64; 4] = [0.33371, -0.3, 1.5, 0.6];
+
+/// The extended-range formats a fetch case reads: `BGR10_XR`, `BGRA10_XR` and
+/// `RGB10A8_2P_XR10`, the formats held as the UNORM codes of their bits.
+fn extended() -> [Format; 3] {
+    let named = |format: PixelFormat| {
+        FORMATS
+            .into_iter()
+            .find(|f| f.format == format)
+            .expect("an extended-range target format")
+    };
+    [
+        named(PixelFormat::BGR10XR),
+        named(PixelFormat::BGRA10XR),
+        named(PixelFormat::RGB10A82PXR10),
+    ]
+}
 
 /// What the pass leaves in color 0 before the read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Leg {
     /// Loaded with every code ([`codes`]).
     Load,
-    /// Cleared to [`CLEAR`].
+    /// Cleared to [`CLEAR`] or [`XR_CLEAR`].
     Clear,
-    /// Loaded with every code, then written unblended by `pfx_fetch_fill`.
+    /// Loaded with every code (a padded format) or cleared (an extended-range one), then written
+    /// unblended by `pfx_fetch_fill`.
     Draw,
 }
 
-/// A case: one padded format, what color 0 holds, and the read's input type.
-pub struct PaddedFetch {
+/// A case: one padded or extended-range format, what color 0 holds, and the read's input type.
+pub struct ExtendedRangeFetch {
     name: &'static str,
     format: Format,
     leg: Leg,
@@ -82,7 +115,7 @@ pub struct PaddedFetch {
 }
 
 /// Every case of the family.
-pub fn all() -> Vec<PaddedFetch> {
+pub fn all() -> Vec<ExtendedRangeFetch> {
     // The names are written out rather than built, so a case's recording file is named by something
     // a reader can grep for.
     const LOADS: [&str; 5] = [
@@ -92,10 +125,10 @@ pub fn all() -> Vec<PaddedFetch> {
         "padded-fetch-rg10x12-srgb-load-float",
         "padded-fetch-rgb10a2-srgb-load-float",
     ];
-    let mut cases: Vec<PaddedFetch> = PADDED
+    let mut cases: Vec<ExtendedRangeFetch> = PADDED
         .iter()
         .zip(LOADS)
-        .map(|(format, name)| PaddedFetch {
+        .map(|(format, name)| ExtendedRangeFetch {
             name,
             format: *format,
             leg: Leg::Load,
@@ -117,9 +150,30 @@ pub fn all() -> Vec<PaddedFetch> {
     ];
     cases.extend(
         rest.into_iter()
-            .map(|(index, leg, half, name)| PaddedFetch {
+            .map(|(index, leg, half, name)| ExtendedRangeFetch {
                 name,
                 format: PADDED[index],
+                leg,
+                half,
+            }),
+    );
+    let [bgr, bgra, planes] = extended();
+    let xr: [(Format, Leg, bool, &str); 9] = [
+        (bgr, Leg::Load, false, "xr-fetch-bgr10xr-load-float"),
+        (bgra, Leg::Load, false, "xr-fetch-bgra10xr-load-float"),
+        (bgr, Leg::Clear, false, "xr-fetch-bgr10xr-clear-float"),
+        (bgra, Leg::Clear, false, "xr-fetch-bgra10xr-clear-float"),
+        (planes, Leg::Clear, false, "xr-fetch-planes-clear-float"),
+        (bgr, Leg::Draw, false, "xr-fetch-bgr10xr-draw-float"),
+        (bgra, Leg::Draw, false, "xr-fetch-bgra10xr-draw-float"),
+        (planes, Leg::Draw, false, "xr-fetch-planes-draw-float"),
+        (planes, Leg::Draw, true, "xr-fetch-planes-draw-half"),
+    ];
+    cases.extend(
+        xr.into_iter()
+            .map(|(format, leg, half, name)| ExtendedRangeFetch {
+                name,
+                format,
                 leg,
                 half,
             }),
@@ -127,14 +181,29 @@ pub fn all() -> Vec<PaddedFetch> {
     cases
 }
 
-/// Color 0's words for texel `i`: every 10-bit code in each channel across a row's 1,024 texels,
-/// the channels disagreeing (`i`, `7i + 3` and `13i + 500`, each mod 1024), `RGB10A2Unorm_sRGB`'s
-/// alpha `i` mod 4; a padded word's six low bits zero.
+/// Whether `format` is one of Apple's extended-range formats ([`extended`]) rather than a padded
+/// one.
+fn is_extended(format: &Format) -> bool {
+    extended().contains(format)
+}
+
+/// Color 0's words for texel `i`: every 10-bit code in each channel across 1,024 texels, the
+/// channels disagreeing (`i`, `7i + 3` and `13i + 500`, each mod 1024), `RGB10A2Unorm_sRGB`'s
+/// alpha `i` mod 4 and `BGRA10_XR`'s `11i + 100` mod 1024; a 16-bit field's six low bits zero,
+/// `BGR10_XR`'s two top bits ones (Metal's own writes of each).
 fn texel(format: &Format, i: u32) -> Vec<u8> {
-    let codes = [i % 1024, (i * 7 + 3) % 1024, (i * 13 + 500) % 1024, i % 4];
+    let alpha = match is_extended(format) {
+        true => (i * 11 + 100) % 1024,
+        false => i % 4,
+    };
+    let codes = [i % 1024, (i * 7 + 3) % 1024, (i * 13 + 500) % 1024, alpha];
     match format.word {
         Element::U32 => {
-            let word = codes[0] | codes[1] << 10 | codes[2] << 20 | codes[3] << 30;
+            let top = match is_extended(format) {
+                true => 3,
+                false => codes[3],
+            };
+            let word = codes[0] | codes[1] << 10 | codes[2] << 20 | top << 30;
             word.to_le_bytes().to_vec()
         }
         _ => codes[..format.words as usize]
@@ -173,13 +242,26 @@ fn read_layout() -> ByteLayout {
     }
 }
 
-impl PaddedFetch {
-    /// Color 0: shared, its words going in through `replaceRegion:`, and of shader-write usage,
-    /// which keeps Metal from its optimized layout ([`super::padded_blends`]).
+impl ExtendedRangeFetch {
+    /// Color 0. A padded format's: shared, its words going in through `replaceRegion:`, and of
+    /// shader-write usage, which keeps Metal from its optimized layout
+    /// ([`super::padded_blends`]). An extended-range format's: a render target a shader reads, as
+    /// the other extended-range families make theirs, shared where the pass loads its words.
     fn target(&self) -> TargetSpec {
-        TargetSpec::read(self.format.format, [WIDTH, HEIGHT])
-            .written()
-            .shared()
+        let target = TargetSpec::read(self.format.format, [WIDTH, HEIGHT]);
+        match (is_extended(&self.format), self.leg) {
+            (false, _) => target.written().shared(),
+            (true, Leg::Load) => target.shared(),
+            (true, _) => target,
+        }
+    }
+
+    /// Color 0's clear, where the pass clears it.
+    fn clear(&self) -> [f64; 4] {
+        match is_extended(&self.format) {
+            true => XR_CLEAR,
+            false => CLEAR,
+        }
     }
 
     /// Color 1, which the read writes.
@@ -212,13 +294,17 @@ impl PaddedFetch {
         ]
     }
 
-    /// Whether the pass loads color 0's words.
+    /// Whether the pass loads color 0's words: a load, and a padded format's draw.
     fn loads(&self) -> bool {
-        self.leg != Leg::Clear
+        match self.leg {
+            Leg::Load => true,
+            Leg::Clear => false,
+            Leg::Draw => !is_extended(&self.format),
+        }
     }
 }
 
-impl Case for PaddedFetch {
+impl Case for ExtendedRangeFetch {
     fn name(&self) -> &'static str {
         self.name
     }
@@ -250,7 +336,7 @@ impl Case for PaddedFetch {
         if self.loads() {
             inputs.push(Input::bytes("texture:codes", &codes(&self.format)));
         } else {
-            let clear: Vec<u8> = CLEAR.iter().flat_map(|c| c.to_le_bytes()).collect();
+            let clear: Vec<u8> = self.clear().iter().flat_map(|c| c.to_le_bytes()).collect();
             inputs.push(Input::bytes("clear", &clear));
         }
         if self.leg == Leg::Draw {
@@ -327,7 +413,7 @@ impl Case for PaddedFetch {
                 )?;
                 PassColor::loaded(target)
             }
-            false => PassColor::cleared(target, CLEAR),
+            false => PassColor::cleared(target, self.clear()),
         };
         let read_bytes = (WIDTH * HEIGHT * READ_BYTES) as usize;
         let reads = made(sites, "buffer/reads", side.zeroed_buffer(read_bytes))?;
@@ -386,11 +472,12 @@ mod tests {
         }
     }
 
-    /// Color 0's words hold every 10-bit code in each channel, the six low bits of a padded word
-    /// zero, and cover the target.
+    /// Color 0's words hold every 10-bit code in each channel, the six low bits of a 16-bit field
+    /// zero and `BGR10_XR`'s two top bits ones, and cover the target.
     #[test]
     fn the_codes_cover_every_code_and_the_target() {
-        for format in &PADDED {
+        let [bgr, bgra, _] = extended();
+        for format in PADDED.iter().chain([&bgr, &bgra]) {
             let bytes = codes(format);
             assert_eq!(
                 bytes.len(),
@@ -398,12 +485,15 @@ mod tests {
                 "{}",
                 format.slug
             );
-            let mut seen = [BTreeSet::new(), BTreeSet::new(), BTreeSet::new()];
+            let mut seen: [BTreeSet<u32>; 4] = std::array::from_fn(|_| BTreeSet::new());
             for chunk in bytes.chunks(format.texel as usize) {
                 match format.word {
                     Element::U32 => {
                         let w = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-                        for (k, set) in seen.iter_mut().enumerate() {
+                        if *format == bgr {
+                            assert_eq!(w >> 30, 3, "{}", format.slug);
+                        }
+                        for (k, set) in seen.iter_mut().take(3).enumerate() {
                             set.insert((w >> (10 * k)) & 0x3ff);
                         }
                     }

@@ -85,6 +85,7 @@ pub mod empty_command_buffers;
 pub mod etc_textures;
 pub mod event_orders;
 pub mod extended_range_blends;
+pub mod extended_range_fetch;
 pub mod extended_range_gamut;
 pub mod extended_range_gradients;
 pub mod extended_range_plane_pair;
@@ -135,7 +136,6 @@ pub mod nearest_positions;
 pub mod norm_storage_writes;
 pub mod one_level_filters;
 pub mod padded_blends;
-pub mod padded_fetch;
 pub mod pass_attachment_pairs;
 pub mod pass_bound_pairs;
 pub mod pass_bytes;
@@ -456,7 +456,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     for case in padded_blends::all() {
         cases.push(Box::new(case));
     }
-    for case in padded_fetch::all() {
+    for case in extended_range_fetch::all() {
         cases.push(Box::new(case));
     }
     cases.push(Box::new(texture_buffer_fills::streams()));
