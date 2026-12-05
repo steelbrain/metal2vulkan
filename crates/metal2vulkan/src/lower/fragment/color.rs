@@ -272,45 +272,66 @@ fn reads_alpha_lane(cx: &SelectCx<'_>, param: u32) -> bool {
     while let Some(&v) = carriers.get(next) {
         next += 1;
         for (id, inst) in cx.body.insts.iter() {
-            let carried = match &inst.kind {
+            let taken = match &inst.kind {
                 InstKind::ExtractElement { vec, idx } if *vec == v => {
-                    if !lane(*idx).is_some_and(|l| l < 3) {
-                        return true;
+                    match lane(*idx).is_some_and(|l| l < 3) {
+                        true => Taken::Not,
+                        false => Taken::Alpha,
                     }
-                    false
                 }
                 InstKind::ShuffleVector { a, b, mask } if *a == v || *b == v => {
                     let of_v = |l: u32| match l < 4 {
                         true => *a == v,
                         false => *b == v,
                     };
-                    if mask.iter().flatten().any(|&l| l % 4 == 3 && of_v(l)) {
-                        return true;
+                    match mask.iter().flatten().any(|&l| l % 4 == 3 && of_v(l)) {
+                        true => Taken::Alpha,
+                        false => Taken::Not,
                     }
-                    false
                 }
                 InstKind::InsertElement { vec, elt, idx } if *vec == v && *elt != v => {
-                    lane(*idx) != Some(3)
+                    match lane(*idx) {
+                        Some(3) => Taken::Not,
+                        _ => Taken::Carried,
+                    }
                 }
-                InstKind::Phi { incoming, .. } => incoming.iter().any(|&(x, _)| x == v),
-                InstKind::Select { c, t, f, .. } if *c != v => *t == v || *f == v,
-                InstKind::Freeze(x) => *x == v,
+                InstKind::Phi { incoming, .. } if incoming.iter().any(|&(x, _)| x == v) => {
+                    Taken::Carried
+                }
+                InstKind::Select { c, t, f, .. } if *c != v && (*t == v || *f == v) => {
+                    Taken::Carried
+                }
+                InstKind::Freeze(x) if *x == v => Taken::Carried,
                 kind => {
                     let mut used = false;
                     kind.for_each_value(|x| used |= x == v);
-                    if used {
-                        return true;
+                    match used {
+                        true => Taken::Alpha,
+                        false => Taken::Not,
                     }
-                    false
                 }
             };
-            let result = Value::Inst(id);
-            if carried && !carriers.contains(&result) {
-                carriers.push(result);
+            match taken {
+                Taken::Alpha => return true,
+                Taken::Carried if !carriers.contains(&Value::Inst(id)) => {
+                    carriers.push(Value::Inst(id));
+                }
+                Taken::Carried | Taken::Not => {}
             }
         }
     }
     false
+}
+
+/// What one instruction does with a value that carries a color input parameter's lanes
+/// ([`reads_alpha_lane`]).
+enum Taken {
+    /// It reads lane 3, or uses the value in a way the walk does not follow.
+    Alpha,
+    /// Its result carries the value's lanes, lane 3 among them.
+    Carried,
+    /// It reads none of lane 3, and its result holds none of it.
+    Not,
 }
 
 /// The set-1 class of the element a color input of `form` reads attachment `color` through
