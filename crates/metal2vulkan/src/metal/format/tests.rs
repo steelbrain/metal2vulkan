@@ -72,7 +72,7 @@ fn refused_formats_are_exactly_the_documented_set() {
     }
     let count = |class: &str| refused.get(class).map_or(0, Vec::len);
     assert_eq!(refused["placeholder"], [P::Invalid, P::Unspecialized]);
-    // The two-plane extended-range pair is held raw, the 4:2:2 pair through its decoded twin.
+    // The two-plane extended-range pair is held raw, the 4:2:2 pair as its bytes.
     // The 68 two-plane YCbCr formats but `YCBCR8_420_2P`, and the 3 others Metal makes no
     // texture of from a descriptor alone.
     // - `YCBCR10_420_2P`, `RGB10_420_2P` and the `_sRGB` twins of the 4:2:0 converted pair, made
@@ -123,17 +123,12 @@ fn direct_formats_round_trip() {
             assert_eq!(byte_format(pf), Some(candidates[0].format), "{pf:?}");
             continue;
         }
-        // A PVRTC RGB, 4:2:2 or ASTC 4x2 or 8x4 format, held through its decoded twin's view
-        // alone, has no direct format: no Vulkan format holds its blocks as Metal reads them.
+        // A PVRTC RGB or ASTC 4x2 or 8x4 format, held through its decoded twin's view alone,
+        // has no direct format: no Vulkan format holds its blocks as Metal reads them.
         if candidates[0].emulation == FormatEmulation::Decoded {
             assert_eq!(direct_format(pf), None, "{pf:?}");
             let pvrtc = crate::bind::PvrtcDecode::of(pf).is_some();
-            assert!(
-                pvrtc
-                    || matches!(pf, PixelFormat::GBGR422 | PixelFormat::BGRG422)
-                    || crate::bind::AstcDecode::of(pf).is_some(),
-                "{pf:?}"
-            );
+            assert!(pvrtc || crate::bind::AstcDecode::of(pf).is_some(), "{pf:?}");
             continue;
         }
         assert_eq!(direct_format(pf), Some(candidates[0].format));
@@ -175,6 +170,14 @@ fn direct_formats_round_trip() {
                     ExtendedRange::of(pf).is_some_and(ExtendedRange::bfloat),
                     "{pf:?}"
                 )
+            }
+            // A 4:2:2 format's bytes in `R8G8_UNORM`, which `RG8Unorm` holds directly.
+            FormatEmulation::ChromaPairs => {
+                assert!(
+                    matches!(pf, PixelFormat::GBGR422 | PixelFormat::BGRG422),
+                    "{pf:?}"
+                );
+                assert_eq!(candidates.len(), 1, "{pf:?}");
             }
             other => panic!("{pf:?}: a first candidate of {other:?}"),
         }

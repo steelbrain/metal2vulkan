@@ -124,6 +124,7 @@
 //! [`bicubic`] refuses.
 
 pub mod bicubic;
+mod chroma;
 mod constexpr;
 mod emit;
 pub mod extended;

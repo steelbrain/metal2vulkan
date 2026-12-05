@@ -1692,6 +1692,21 @@ fn select_one(
     // coordinate as a direction through a pixel sampler too, as through a normalized one, so a
     // cube's sampler is never scaled.
     let cube = shape.dim == ImageDim::Cube;
+    // A 4:2:2 texture's linear sample filters its decoded texels by fetches in the emulated
+    // filters' arithmetic (`chroma`): wherever such a texture may be bound, a `float` 2D colour
+    // texture, and the sampler may magnify linearly.
+    let plane = shape.dim == ImageDim::D2 && !shape.array && !shape.ms && !shape.depth;
+    if plane && !integer && matches!(op, SampleOp::Sample { dref: None, .. }) {
+        let nearest = match sampler {
+            SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
+                super::state_of(words)?.mag_filter != crate::air::abi::Filter::Linear
+            }
+            SamplerArg::Static(SamplerRef::Slot(_), _) | SamplerArg::Heap(_) => false,
+        };
+        if !nearest {
+            cx.precision.insert(PrecisionNote::BicubicFilterArithmetic);
+        }
+    }
     // A cube's level of detail from the fragment's derivatives (an implicit-level sample, a
     // hoisted one, or an LOD query) is the device's, taken of the direction with its ties broken
     // as Metal breaks them: a near-equivalent, as an explicit gradient's is.

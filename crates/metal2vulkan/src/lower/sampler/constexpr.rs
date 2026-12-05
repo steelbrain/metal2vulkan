@@ -171,6 +171,15 @@ pub fn address_modes(words: [u64; 2]) -> Option<[SamplerAddressMode; 3]> {
     ])
 }
 
+/// The runtime sampler word (`metal::sampler::SamplerWord`) of constexpr sampler words `words`:
+/// the word Metal's runtime descriptor of the same state would carry, which a 4:2:2 texture's
+/// decode reads as it reads a runtime sampler's (`super::chroma`).
+pub(super) fn word(words: [u64; 2]) -> Result<crate::metal::sampler::SamplerWord, Error> {
+    Ok(crate::metal::sampler::SamplerWord::of(&descriptor(
+        &state_of(words)?,
+    )?))
+}
+
 /// The `MTLSamplerDescriptor` a constexpr sampler state states (the fields Metal's runtime
 /// descriptor shares with it).
 fn descriptor(s: &SamplerState) -> Result<SamplerDescriptor, Error> {

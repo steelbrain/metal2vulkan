@@ -774,12 +774,15 @@ pub(super) fn sampled_value(
     }
     if let SampleOp::PixelFetch { offset } = &s.op {
         let x = pixel_fetch(cx, fb, s, si, image, offset.as_ref())?;
+        // A 4:2:2 texture's decoded texel where the stage decodes one (`super::chroma`).
+        let x = super::chroma::sampled(cx, fb, s, image, x)?;
         let x = live_or_zero(fb, live, x)?;
         return texel_value(cx, fb, s, image, x);
     }
     if let SampleOp::Bicubic(b) = &s.op {
         // The routines return the held texel, a `half` result already rounded; the word is 0.
         let x = super::bicubic::emit(cx, fb, s, si, image, b)?;
+        let x = super::chroma::sampled(cx, fb, s, image, x)?;
         let x = live_or_zero(fb, live, x)?;
         return with_word(cx, fb, &s.result, x, None);
     }
@@ -879,6 +882,9 @@ pub(super) fn sampled_value(
             return Err(cx.fail("a fetching sample or level query past its own path"))
         }
     };
+    // A 4:2:2 texture's sample or gather from its decoded texels, where the stage decodes one
+    // (`super::chroma`).
+    let texel = super::chroma::sampled(cx, fb, s, image, texel)?;
     let texel = live_or_zero(fb, live, texel)?;
     texel_value(cx, fb, s, image, texel)
 }
@@ -1483,7 +1489,7 @@ fn past_limit(
 /// so as the `Offset` operand it lies in the device's range, which selection checked contains
 /// Metal's (VUID-RuntimeSpirv-OpImageSample-06435/06436, OpImage-06376/06377); a pixel fetch adds
 /// it to the texel coordinate.
-fn metal_offset(
+pub(super) fn metal_offset(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     v: ValueId,

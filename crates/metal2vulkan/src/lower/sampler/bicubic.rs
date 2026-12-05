@@ -847,12 +847,14 @@ impl Footprint {
 
 /// Where an emulation reads its taps: the image of its own binding, or, in the shared emulation of
 /// a switch-at-use, each candidate's image in its own arm, or an extended-range
-/// texture's raw texels, each decoded (`super::extended`).
+/// texture's raw texels, each decoded (`super::extended`), or a 4:2:2 texture's bytes, each tap
+/// decoded (`super::chroma`).
 #[derive(Clone, Copy)]
 pub(super) enum Texels<'a> {
     Own(SValue),
     Candidates(&'a super::Candidates<'a>),
     Extended(&'a super::extended::Texture),
+    Chroma(&'a crate::lower::texture::chroma::Image),
 }
 
 impl Texels<'_> {
@@ -883,18 +885,26 @@ impl Texels<'_> {
                     out.push(post(cx, fb, v)?);
                 }
             }
+            Texels::Chroma(im) => {
+                for site in sites {
+                    let v = super::chroma::tap(fb, fp, im, site.as_ref())?;
+                    out.push(post(cx, fb, v)?);
+                }
+            }
             Texels::Candidates(c) => {
                 let mut at = Vec::with_capacity(sites.len());
                 for site in sites {
                     at.push(fp.site(fb, site.as_ref())?);
                 }
+                let coords: Vec<SValue> = at.iter().map(|&(a, _)| a).collect();
                 let read = |cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, s: &Sampling| {
                     let img = c.image(cx, fb, s)?;
                     let mut v = Vec::with_capacity(at.len());
                     for (a, _) in &at {
                         v.push(fp.read(fb, img, *a)?);
                     }
-                    Ok(v)
+                    // A 4:2:2 candidate's taps decoded, where the stage decodes one.
+                    super::chroma::candidate_taps(cx, fb, s, img, &coords, v)
                 };
                 let vec4 = t.vec4;
                 let n = at.len();
@@ -1205,7 +1215,7 @@ pub(super) fn emit_shared(
 }
 
 /// Whether the bicubic sample `s` has a `half` result.
-fn half_result(cx: &mut EmitCx<'_>, s: &Sampling) -> BResult<bool> {
+pub(super) fn half_result(cx: &mut EmitCx<'_>, s: &Sampling) -> BResult<bool> {
     match s.texel.map(|f| f.conv) {
         Some(TexelConv::F32) => Ok(false),
         Some(TexelConv::F16) => Ok(true),

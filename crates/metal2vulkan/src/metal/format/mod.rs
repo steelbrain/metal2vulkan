@@ -211,14 +211,13 @@ pub enum FormatEmulation {
     /// and a blend are not admitted.
     Bfloat,
     /// A compressed format the device has no format for, today an ASTC (LDR, `_sRGB` or `_HDR`),
-    /// a PVRTC, an ETC2 or an EAC one (or its `_sRGB` form), or a 4:2:2 one (`GBGR422`, `BGRG422`,
-    /// whose Vulkan formats reconstruct chroma by the implementation's rules): the texture's blocks
+    /// a PVRTC, an ETC2 or an EAC one (or its `_sRGB` form): the texture's blocks
     /// are held for copies alone, and its sampled views present a decoded twin, an image of Metal's
     /// decode of them ([`AstcDecode`](crate::bind::AstcDecode),
     /// [`PvrtcDecode`](crate::bind::PvrtcDecode), [`EtcDecode`](crate::bind::EtcDecode)), which
     /// the consumer decodes after each write. The candidate's format is the twin's view of compact
     /// texels, `R8G8B8A8_UNORM` (an `_sRGB` form's `R8G8B8A8_SRGB`), whose texels are 8-bit codes
-    /// of Metal's values (a PVRTC, ETC2, EAC or 4:2:2 format's own codes, an sRGB one's decoded by
+    /// of Metal's values (a PVRTC, ETC2 or EAC format's own codes, an sRGB one's decoded by
     /// the device through that view, `texel_format::srgb_coded`), an ASTC HDR format's
     /// half-precision values, Metal's exactly (`R16G16B16A16_SFLOAT`), or an EAC 11-bit
     /// format's 16-bit normalized codes nearest Metal's values (`R16_UNORM`, `R16_SNORM` and their
@@ -228,6 +227,15 @@ pub enum FormatEmulation {
     /// Admitted for sampling only: Metal's functions do not write a compressed texture, and no
     /// pass renders into one.
     Decoded,
+    /// A 4:2:2 format (`GBGR422`, `BGRG422`), whose Vulkan formats reconstruct chroma by the
+    /// implementation's rules behind a sampler Y′CbCr conversion: its bytes held in `R8G8_UNORM` at
+    /// the texture's full width, a texel's two bytes (its luma and one of its pair's chroma) in
+    /// each, which copies move unchanged. A function's read, sample and gather of a `float` 2D
+    /// sampled image decode them as Metal does where the texture's word names such a format and the
+    /// stage's `SpecKey::ChromaPairs` holds (`lower::texture::chroma`), so the device's own reading
+    /// of the view is never a result. Admitted for sampling only: Metal makes no such texture to be
+    /// written or rendered into, and no view of one.
+    ChromaPairs,
     /// A format whose texture Metal makes and whose host copies and blits move its texels' bytes,
     /// but whose reads, writes and renders this crate does not model ([`copies_only`]): each
     /// texel's bytes held in the unsigned integer format of their size (`R16_UINT` or
@@ -302,6 +310,9 @@ impl FormatEmulation {
                 usage,
                 U::SampledImage | U::SampledImageFilterLinear | U::SampledImageFilterMinmax
             ),
+            FormatEmulation::ChromaPairs => {
+                matches!(usage, U::SampledImage | U::SampledImageFilterLinear)
+            }
             FormatEmulation::CopiesOnly => false,
             FormatEmulation::StencilInCombined
             | FormatEmulation::DepthInCombined
@@ -1526,10 +1537,10 @@ fn make_repr(pf: PixelFormat) -> Repr {
         P::ASTC12x12HDR => decoded(F::ASTC_12X12_SFLOAT_BLOCK, F::R16G16B16A16_SFLOAT),
         // 4:2:2: `G8B8G8R8_422_UNORM`/`B8G8R8G8_422_UNORM` exist (core 1.1), but a view of them
         // needs a sampler Y′CbCr conversion (VUID-VkImageViewCreateInfo-format-06415), whose
-        // chroma reconstruction is the implementation's. The decoded twin's view
-        // (`FormatEmulation::Decoded`) holds Metal's texels instead.
+        // chroma reconstruction is the implementation's. The bytes are held as `R8G8_UNORM`
+        // texels, which a function decodes as Metal does (`FormatEmulation::ChromaPairs`).
         P::GBGR422 | P::BGRG422 => {
-            color(vec![combined(F::R8G8B8A8_UNORM, FormatEmulation::Decoded)])
+            color(vec![combined(F::R8G8_UNORM, FormatEmulation::ChromaPairs)])
         }
         two_plane_ycbcr!() => ycbcr_repr(pf),
         // Formats Metal makes no texture of from a descriptor alone; one over

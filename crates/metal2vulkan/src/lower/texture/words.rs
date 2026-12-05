@@ -1422,7 +1422,11 @@ pub(super) fn leftover(n: u32) -> u32 {
 /// below ([`leftover`]), hold every bit the rounding to 24 reads, and a sticky 1 stands for the
 /// nonzero rest. `ConvertUToF` rounds them once, and `2^-(32 + z)` scales exactly; a code of 0 is
 /// 0. The test `tests::unorm_mirror` checks every code of every width against the exact quotient.
-fn unorm_values(fb: &mut FunctionBuilder<'_>, c: SValue, n: [u32; 4]) -> BResult<SValue> {
+pub(super) fn unorm_values(
+    fb: &mut FunctionBuilder<'_>,
+    c: SValue,
+    n: [u32; 4],
+) -> BResult<SValue> {
     let msb = fb.glsl(GlslOp::FindUMsb, &[c])?;
     let top = ku4(fb, n.map(|n| n - 1))?;
     // A code of 0 takes `z = n` (its `FindUMsb` is -1) and is selected as 0 below.

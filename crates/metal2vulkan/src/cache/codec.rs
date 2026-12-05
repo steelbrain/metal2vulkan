@@ -855,7 +855,7 @@ codec_enum! {
         TileThreadgroupLength, TileGridWidth,
         ObjectLocalSize(f0), ObjectFlatLocalSize, ObjectMultiRegion, SamplerMinLevel(f0),
         DeepThreadgroup,
-        WorkgroupSize(f0), TexelBufferWords { stage, handles },
+        WorkgroupSize(f0), TexelBufferWords { stage, handles }, ChromaPairs { stage, handles },
     }
     PushField {
         RootTableAddress, DispatchRegion, BaseVertexInstance,

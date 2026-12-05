@@ -153,6 +153,7 @@
 
 mod alpha;
 mod atomic;
+pub(crate) mod chroma;
 mod cooperative;
 mod emit;
 pub(crate) mod extended_unorm;

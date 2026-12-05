@@ -977,7 +977,7 @@ pub(super) fn filtered(
 }
 
 /// The fraction `k / 256` of `k` (a `u32`, below 256) in every lane of a `vec4`, exact.
-fn fraction(fb: &mut FunctionBuilder<'_>, t: &Tys, k: SValue) -> BResult<SValue> {
+pub(super) fn fraction(fb: &mut FunctionBuilder<'_>, t: &Tys, k: SValue) -> BResult<SValue> {
     let x = fb.convert(ConvOp::ConvertUToF, k, t.f32_)?;
     let step = scalar(fb, t.f32_, u64::from((1f32 / 256.0).to_bits()))?;
     let step = value(fb, step)?;
@@ -987,7 +987,7 @@ fn fraction(fb: &mut FunctionBuilder<'_>, t: &Tys, k: SValue) -> BResult<SValue>
 
 /// The device's bilinear filter of taps `(i, j)`, `(i + 1, j)`, `(i, j + 1)`, `(i + 1, j + 1)` by
 /// the fractions `fx` and `fy` (`vec4`s): `FMix` along the `s` axis, then the `t` axis.
-fn bilinear(
+pub(super) fn bilinear(
     fb: &mut FunctionBuilder<'_>,
     [t00, t01, t10, t11]: [SValue; 4],
     (fx, fy): (SValue, SValue),

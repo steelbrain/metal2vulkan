@@ -1576,6 +1576,18 @@ fn extended_texel(
     )
 }
 
+/// Whether an image of `decl` may hold a 4:2:2 texture's bytes (`super::chroma`): a `float` 2D
+/// sampled colour image, not an array, multisampled, or a slot's raw extended-range variant.
+fn chroma_image(decl: &ImageDecl) -> bool {
+    decl.usage == ImageUsage::Sampled
+        && decl.texel == TexelClass::Float
+        && decl.dim == Dim::D2
+        && !decl.arrayed
+        && !decl.multisampled
+        && !decl.depth
+        && decl.extended.is_none()
+}
+
 /// Whether a sampled read the device's robustness bounds is inside image `img`: its level below
 /// the level count (where it has one), its coordinate `coord` (`n` lanes) below the size at that
 /// level, and its sample below the sample count.
@@ -1738,6 +1750,20 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
     let texel = match sampled {
         true => fb.fetch(img, coord, &ops)?,
         false => fb.read(img, coord, &ops, mem)?,
+    };
+    // A 4:2:2 texture's texel: its bytes decoded as Metal reads them, where the stage's
+    // `SpecKey::ChromaPairs` holds and the texture's word names such a format (`super::chroma`).
+    let texel = match sampled && !volume && sample.is_none() && chroma_image(&decl) {
+        true => {
+            let word = match r.image {
+                ImageRef::Slot(index) => super::extended_unorm::Word::Slot(index),
+                ImageRef::Heap { handle, .. } => {
+                    super::extended_unorm::Word::Heap(cx.operand(fb, handle)?)
+                }
+            };
+            super::chroma::read(cx, fb, (word, img), coord, &ops, texel)?
+        }
+        false => texel,
     };
     // An extended-range texel's value: a texture held as UNORM codes mapped where its word names
     // one, a slot's raw code decoded, before Metal's out-of-bounds texel is selected. A read the
