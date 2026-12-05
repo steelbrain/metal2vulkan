@@ -42,10 +42,10 @@
 //! recording answers rather than assumes. Comparison is exact and each case's allowances are on the
 //! notices site alone. Every texel compares bit for bit.
 //!
-//! [`ChromaTexels`] also takes two accesses over a texture of [`hashed`] bytes, whose neighbouring
+//! [`ChromaTexels`] also takes two accesses over a texture of `hashed` bytes, whose neighbouring
 //! pairs' chroma differ by amounts that are not multiples of 4, so a decode's rounding shows (the
 //! pattern above steps every byte by 1, so `3c + n` is a multiple of 4 at every texel): `sample()`
-//! through a linear clamp-to-edge sampler at [`linear_positions`] (a quarter of the way between
+//! through a linear clamp-to-edge sampler at `linear_positions` (a quarter of the way between
 //! each texel and its right neighbour, the corner of each 2 by 2 footprint, the texel centres of
 //! two rows, and the edges and past them), and `gather()` of each component through the nearest
 //! sampler at the corner of each 2 by 2 footprint. Clamp to edge is the one address mode Metal's
@@ -178,11 +178,11 @@ enum Access {
     /// `t.sample(s, uv)` at every texel's centre, through a nearest clamp-to-edge sampler of
     /// normalized coordinates.
     NearestSample,
-    /// `t.sample(s, uv)` at [`linear_positions`], through a linear clamp-to-edge sampler of
-    /// normalized coordinates, over a texture of [`hashed`] bytes.
+    /// `t.sample(s, uv)` at `linear_positions`, through a linear clamp-to-edge sampler of
+    /// normalized coordinates, over a texture of `hashed` bytes.
     LinearSample,
-    /// `t.gather(s, uv, int2(0), c)` of each component `c` at [`gather_positions`], through a
-    /// nearest clamp-to-edge sampler, over a texture of [`hashed`] bytes.
+    /// `t.gather(s, uv, int2(0), c)` of each component `c` at `gather_positions`, through a
+    /// nearest clamp-to-edge sampler, over a texture of `hashed` bytes.
     Gather,
 }
 
