@@ -21,8 +21,9 @@
 //!   into a thread cell whose bytes are read at an offset only the run knows, an open cell
 //!   (`sp_open_cell`): each passes L3 and stores Metal's address on the CPU interpreter.
 //! - A null pointer loaded from memory, and its members up to 64 KiB past it, reach no byte near
-//!   address 0: `ab_address` at a `gpuAddress` of 8 reads zeros at the zero range, and
-//!   `sp_through_loaded` through a loaded pointer of 0 writes nothing.
+//!   address 0: `ab_address` at a `gpuAddress` of 8 reads zeros at the zero range,
+//!   `sp_through_loaded` through a loaded pointer of 0 writes nothing, and `at_through_loaded`'s
+//!   atomic through it runs nothing and answers 0.
 //! - A thread's array of slot pointers read and written at run-time indices
 //!   (`engine/kernel_buffer_pointer_arrays`) is a closed cell, its address carried by value in an
 //!   `array_ref` or the array zero-filled beside those accesses: each element is its slot
@@ -458,8 +459,9 @@ fn with_zero_mapped(plan: &Plan, mut push: Vec<u8>) -> Vec<u8> {
 /// A null pointer loaded from memory, and its members up to 64 KiB past it
 /// (`lower::access::dynamic::NULL_FLOOR`), reach no byte near address 0: `ab_address` reads the
 /// words at a `gpuAddress` of 8, a member of a null pointer, as zeros, which it reads at the zero
-/// range, and `sp_through_loaded` stores through a loaded pointer of 0 and writes nothing. No
-/// buffer lies below 64 KiB, so a load or a store there traps the interpreter.
+/// range, `sp_through_loaded` stores through a loaded pointer of 0 and writes nothing, and
+/// `at_through_loaded`'s atomic add through a loaded pointer of 0 runs nothing and answers 0. No
+/// buffer lies below 64 KiB, so a load, a store or an atomic there traps the interpreter.
 #[test]
 fn a_loaded_null_pointer_and_its_members_read_zeros_and_write_nothing() {
     let Some(bc) = assemble("ab_pointers") else {
@@ -473,6 +475,8 @@ fn a_loaded_null_pointer_and_its_members_read_zeros_and_write_nothing() {
         }
         Err(e) => panic!("stored slot pointers: {e:?}"),
     };
+    let atomic = llvm_assemble_text(ATOMIC_THROUGH_LOADED)
+        .unwrap_or_else(|e| panic!("atomic through a loaded pointer: {e:?}"));
     let zeros = [0u8; 16];
     let held = addresses(&[8]);
     // One spare word past the output's end, which the kernel must not write.
@@ -512,8 +516,52 @@ fn a_loaded_null_pointer_and_its_members_read_zeros_and_write_nothing() {
             (&holder, &buf, &zeros[..]),
             "{stem}: sp_through_loaded writes nothing"
         );
+        let (plan, module) = compiled(&atomic, ("at_through_loaded", true), &stem, &p);
+        let slots = [(SLOT0, 0, holder.len()), (SLOT1, 0, out.len())];
+        let res = Resources {
+            push: with_zero_mapped(&plan, push(&plan, &stem, &slots)),
+            buffers: buffers(&[(SLOT0, &holder), (SLOT1, &out), (ZERO_MAPPED, &zeros)]),
+            spec: spec(),
+        };
+        let got = (run(&module, &config(), res))
+            .unwrap_or_else(|e| panic!("{stem}: at_through_loaded: {e}"));
+        assert_eq!(got.buffers[1], want, "{stem}: at_through_loaded: out");
+        assert_eq!(
+            got.buffers[2], zeros,
+            "{stem}: at_through_loaded: the zero range"
+        );
     }
 }
+
+/// A kernel whose thread `i` adds 1 to the `i`th word past the pointer its first slot holds and
+/// stores the word's old value at `out[i]` (`at_through_loaded`).
+const ATOMIC_THROUGH_LOADED: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+
+declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
+
+define void @at_through_loaded(ptr addrspace(1) noundef %holder, ptr addrspace(1) noundef %out, i32 noundef %i) {
+  %words = load ptr addrspace(1), ptr addrspace(1) %holder, align 8
+  %z = zext i32 %i to i64
+  %p = getelementptr inbounds i32, ptr addrspace(1) %words, i64 %z
+  %old = call i32 @air.atomic.global.add.u.i32(ptr addrspace(1) %p, i32 1, i32 0, i32 2, i1 true)
+  %o = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %z
+  store i32 %old, ptr addrspace(1) %o, align 4
+  ret void
+}
+
+!air.kernel = !{!0}
+!air.version = !{!6}
+!air.language_version = !{!7}
+!0 = !{ptr @at_through_loaded, !1, !2}
+!1 = !{}
+!2 = !{!3, !4, !5}
+!3 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"uint**", !"air.arg_name", !"holder"}
+!4 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
+!5 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
+!6 = !{i32 2, i32 8, i32 0}
+!7 = !{!"Metal", i32 4, i32 0, i32 0}
+"#;
 
 /// Where the interpreter holds the five slots of a `kernel_buffer_pointer_arrays` kernel.
 const ARRAY_SLOTS: [u64; 5] = [
