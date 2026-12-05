@@ -496,24 +496,25 @@ fn weights(fb: &mut FunctionBuilder<'_>, held: &Held, float: bool) -> BResult<[S
     let is709 = splat(fb, is709, 3)?;
     let is2020 = splat(fb, is2020, 3)?;
     let full = splat(fb, held.full, 3)?;
-    let mut out = Vec::with_capacity(2);
-    for k in 0..2 {
-        let mut by_range = Vec::with_capacity(2);
-        for range in [YCbCrRange::Video, YCbCrRange::Full] {
+    // The weight of Cb (`blue`) or of Cr, of the range and matrix the texture's flags select.
+    let mut weight = |blue: bool| -> BResult<SValue> {
+        let mut of_range = |range| -> BResult<SValue> {
             let mut of = |matrix| -> BResult<SValue> {
                 let c = coefficients(range, matrix);
-                let v = c.map(|(kb, kr)| bits([kb, kr][k]));
+                let v = c.map(|(kb, kr)| bits(if blue { kb } else { kr }));
                 lanes(fb, elem, &v)
             };
             let bt601 = of(YCbCrMatrix::Bt601)?;
             let bt709 = of(YCbCrMatrix::Bt709)?;
             let bt2020 = of(YCbCrMatrix::Bt2020)?;
             let v = fb.select(is2020, bt2020, bt601)?;
-            by_range.push(fb.select(is709, bt709, v)?);
-        }
-        out.push(fb.select(full, by_range[1], by_range[0])?);
-    }
-    Ok([out[0], out[1]])
+            fb.select(is709, bt709, v)
+        };
+        let video = of_range(YCbCrRange::Video)?;
+        let full_range = of_range(YCbCrRange::Full)?;
+        fb.select(full, full_range, video)
+    };
+    Ok([weight(true)?, weight(false)?])
 }
 
 /// `yes` where `flag` holds, else `no`, each a value of `n` lanes (a scalar for 1): only the one a
@@ -627,10 +628,10 @@ fn converted_codes(
     let step = lanes(fb, f, &[u64::from((1.0f32 / 2048.0).to_bits()); 3])?;
     let v = fb.binary(BinOp::FMul, v, step)?;
     let one = lanes(fb, f, &[u64::from(1.0f32.to_bits())])?;
-    let rgb: Vec<SValue> = (0..3)
-        .map(|c| fb.composite_extract(v, &[c]))
-        .collect::<BResult<_>>()?;
-    fb.composite_construct(fv4, &[rgb[0], rgb[1], rgb[2], one])
+    let red = fb.composite_extract(v, &[0])?;
+    let green = fb.composite_extract(v, &[1])?;
+    let blue = fb.composite_extract(v, &[2])?;
+    fb.composite_construct(fv4, &[red, green, blue, one])
 }
 
 /// Metal's texel (a `vec4` of `f32`) of a format that reads its codes (`RGB*_2P`), of luma code
@@ -743,10 +744,10 @@ fn converted_values(
     let step = lanes(fb, f, &[u64::from((1.0f32 / 2048.0).to_bits()); 3])?;
     let v = fb.binary(BinOp::FMul, v, step)?;
     let one = kf(fb, 1.0)?;
-    let rgb: Vec<SValue> = (0..3)
-        .map(|c| fb.composite_extract(v, &[c]))
-        .collect::<BResult<_>>()?;
-    fb.composite_construct(fv4, &[rgb[0], rgb[1], rgb[2], one])
+    let red = fb.composite_extract(v, &[0])?;
+    let green = fb.composite_extract(v, &[1])?;
+    let blue = fb.composite_extract(v, &[2])?;
+    fb.composite_construct(fv4, &[red, green, blue, one])
 }
 
 /// The texel (a `vec4` of `f32`) of the sampled values `y`, `cb` and `cr` (`f32`s, the device's
@@ -863,8 +864,16 @@ pub(crate) fn texel(
     let row = fb.composite_extract(at, &[1])?;
     let w = fb.composite_extract(size, &[0])?;
     let h = fb.composite_extract(size, &[1])?;
-    let columns = held.flag(fb, |f| f.subsampling.halved()[0], |_| true)?;
-    let rows = held.flag(fb, |f| f.subsampling.halved()[1], |_| true)?;
+    let columns = held.flag(
+        fb,
+        |f| matches!(f.subsampling.halved(), [true, _]),
+        |_| true,
+    )?;
+    let rows = held.flag(
+        fb,
+        |f| matches!(f.subsampling.halved(), [_, true]),
+        |_| true,
+    )?;
     let [x0, x1] = chroma_axis(fb, x, w, columns)?;
     let [y0, y1] = chroma_axis(fb, row, h, rows)?;
     // The nearer texel weighted 9, the two beside it 3, the farther 1; the sum from 8, which
