@@ -223,9 +223,9 @@ mod tests {
             ),
             (112, 120, 128)
         );
-        assert_eq!(layout.command(0), 24);
-        assert_eq!(layout.command(3), 24 + 3 * 160);
-        assert_eq!(layout.bytes(2), 24 + 2 * 160);
+        assert_eq!(layout.command(0), 32);
+        assert_eq!(layout.command(3), 32 + 3 * 160);
+        assert_eq!(layout.bytes(2), 32 + 2 * 160);
         let widest =
             IndirectDrawLayout::new(IndirectDrawLayout::MAX_SLOTS, IndirectDrawLayout::MAX_SLOTS)
                 .expect("a layout");
