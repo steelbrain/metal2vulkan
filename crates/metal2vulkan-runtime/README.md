@@ -3463,14 +3463,18 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   stores through a pointer to an address nothing maps, and took a store 64 TiB past a buffer without
   a fault. A bad address that faults ends the GPU's work for every guest process on NVIDIA and RADV:
   the consequence of one device and direct addresses, which the owner accepted.
-- A pointer the guest supplies, loaded from memory or made from an integer, null included, is a
-  device address used as given: no binding bounds its accesses. Metal leaves an access through one
-  that names no live buffer undefined; here it reads or writes whatever the device holds at that
-  address, or faults, and a fault ends as the device ends it, up to a device loss that every guest
-  process shares (above). What is bounded is a buffer argument's access at a byte offset that is
-  not a translation-time constant, and a load the translator makes where the program did not run
-  it: outside its buffer a load reads zero and a store does nothing (below). Any other access at a
-  constant offset is not checked.
+- A pointer the guest supplies, loaded from memory or made from an integer, is a device address
+  used as given: no binding bounds its accesses. A null pointer, and a member of one up to 64 KiB
+  past it, is the exception on every device (docs/API.md, section 5): a load there reads zeros
+  and a store or an atomic does nothing (an atomic answers 0). Its measured cost, frame GPU time
+  of two card replays alternated with the form before it, is -0.33% to +0.88% a stream (+1.80%
+  the worst run, an Iris Xe) on an RTX 3090, an Iris Xe, a Radeon 780M and an RX 7900 XTX. Metal
+  leaves an access through one that names no live buffer undefined; past 64 KiB here it reads or
+  writes whatever the device holds at that address, or faults, and a fault ends as the device
+  ends it, up to a device loss that every guest process shares (above). What is bounded is a
+  buffer argument's access at a byte offset that is not a translation-time constant, and a load
+  the translator makes where the program did not run it: outside its buffer a load reads zero and
+  a store does nothing (below). Any other access at a constant offset is not checked.
 - No guest word indexes a set 1 array past its length. A slot's texture or sampler, and a
   constexpr sampler, are read at the runtime's own placement (texture indices 1 to 65,535, sampler
   indices 1 to 3,999; a placement outside them is refused). An argument buffer's texture is read at
@@ -3506,7 +3510,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   function's constant-offset accesses to it meets the device's own out-of-bounds behaviour, and
   where nothing maps there that is a fault, which loses the device on NVIDIA's driver and on RADV
   (above). An access through a pointer loaded from memory or made from an integer is not checked
-  either: no binding bounds it. The check's measured cost, in GPU time and in cold pipeline
+  against a binding either: no binding bounds it, and only the null floor (above) holds it. The check's measured cost, in GPU time and in cold pipeline
   makes, is in docs/API.md, section 5 (`PushField::SlotBounds`). A kernel on a device that binds
   its buffers (Bound kernel buffers) carries no such check on its views, which its pipeline's
   robust buffer access 2 contains; the check stays, by structure and not by device, on four kinds
