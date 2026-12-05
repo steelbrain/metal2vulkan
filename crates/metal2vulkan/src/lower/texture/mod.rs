@@ -902,11 +902,12 @@ pub fn declare(
         }
         d.images.insert(*index, (g, decl.declare(mb)?));
     }
-    // The chroma planes of the textures held as their planes the function reads, at a slot or
-    // through a handle.
+    // The chroma planes of the textures held as their planes the function reads or samples, at a
+    // slot or through a handle.
     let slots = &plan.families.texture.slots;
+    let sampled = |index: u32| (plan.families.sampler.identity.keys()).any(|k| k.texture == index);
     if plan.families.access.heap_two_plane
-        || slots.values().any(|s| s.two_plane && s.decl.is_some())
+        || (slots.iter()).any(|(&i, s)| s.two_plane && (s.decl.is_some() || sampled(i)))
     {
         d.planes = Some(planes::declare(mb, plan.stage)?);
     }
