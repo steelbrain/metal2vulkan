@@ -365,3 +365,104 @@ fn scheduled_once_the_submit_thread_is_free() -> Vec<Allowance> {
         ),
     ]
 }
+
+/// [`WAIT_BEHIND_A_RUNNING_SIGNAL`] replayed on `metal2vulkan-runtime` while the device's one submit
+/// thread is busy as each row commits and reads: the signalling command buffer is then still
+/// `Committed` when the waiting one is read, as on a device whose submit thread had earlier work
+/// when the signaller was committed, and the case's allowances hold it.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+mod held_submit_thread {
+    use super::WAIT_BEHIND_A_RUNNING_SIGNAL;
+    use crate::case::Case;
+    use crate::device::Venues;
+    use crate::replay::replay;
+    use crate::rt_side::{RtDevice, RtSide};
+    use crate::transcript::Value;
+    use crate::verdict::Verdict;
+    use crate::watch::{Watcher, Watching};
+    use metal2vulkan_runtime as rt;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    const VENUE: Venues = if cfg!(m2v_gpu) {
+        Venues::Gpu
+    } else {
+        Venues::Cpu
+    };
+
+    /// How long the hold keeps the submit thread: a hundred times a row's two commits and the
+    /// [`RUNNING_WINDOW`](crate::event_orders::RUNNING_WINDOW) its reading comes after, and far
+    /// inside the [`COMPLETION`](crate::event_orders::COMPLETION) bound its waits for the end are
+    /// given. The test asserts that each row's reading came inside it.
+    const HOLD: Duration = Duration::from_secs(2);
+
+    /// The longest the hold's scheduled handler is waited for.
+    const ARRIVAL: Duration = Duration::from_secs(30);
+
+    /// Holds the device's one submit thread as each row's probe begins: a command buffer of a
+    /// queue of its own, with nothing for the GPU, whose scheduled handler, which runs on that
+    /// thread, blocks for [`HOLD`]. The probe begins once the handler has entered, so the thread
+    /// stages none of the probe's command buffers until the hold ends.
+    struct Hold {
+        queue: rt::CommandQueue,
+    }
+
+    impl Watcher for Hold {
+        type Span = ();
+
+        fn enter(&self, call: &'static str) -> Self::Span {
+            if call != "event_wait_behind_a_running_signal" {
+                return;
+            }
+            let command_buffer = (self.queue.command_buffer()).expect("the hold's command buffer");
+            let (entered, entering) = mpsc::channel();
+            (command_buffer.add_scheduled_handler(move |_: &rt::CommandBuffer| {
+                let _ = entered.send(());
+                std::thread::sleep(HOLD);
+            }))
+            .expect("the hold's scheduled handler");
+            command_buffer.commit().expect("the hold's commit");
+            (entering.recv_timeout(ARRIVAL)).expect("the hold's scheduled handler ran");
+        }
+    }
+
+    #[test]
+    fn a_signaller_its_submit_thread_has_not_reached_may_read_committed() {
+        let device = RtDevice::open(VENUE).unwrap();
+        let queue = device.device().new_command_queue(2).unwrap();
+        let case = (super::all().into_iter())
+            .find(|case| case.name() == WAIT_BEHIND_A_RUNNING_SIGNAL)
+            .unwrap();
+        let mut side = Watching::with(RtSide::new(&device), Hold { queue });
+        let replayed = replay(&case, &mut side).unwrap();
+        // The hold covered each row's reading: the signal had not landed, and the signalling
+        // command buffer was not yet scheduled.
+        let signaller = "signalling/status-when-the-waiting-one-was-read";
+        for kind in ["event", "shared-event"] {
+            let row = (replayed.ours.root.child(&format!("order/{kind}")))
+                .unwrap_or_else(|| panic!("no row {kind}: {:?}", replayed.ours.root));
+            let read = |site: &str| row.child(site).map(|node| node.observed.value.clone());
+            assert_eq!(
+                read("signalling/signal-landed-before-the-reading"),
+                Some(Value::Bool(false)),
+                "{kind}"
+            );
+            assert_eq!(
+                read(signaller),
+                Some(Value::unit_variant("Committed")),
+                "{kind}: the reading came after the hold"
+            );
+        }
+        // Both rows' signaller sites are inside the case's allowances.
+        let Verdict::Announced { fields } = &replayed.verdict else {
+            panic!("{:?}", replayed.verdict);
+        };
+        for kind in ["event", "shared-event"] {
+            let path = format!("case/order/{kind}/{signaller} ");
+            assert!(
+                fields.iter().any(|field| field.starts_with(&path)),
+                "{path}not announced: {fields:?}"
+            );
+        }
+    }
+}
