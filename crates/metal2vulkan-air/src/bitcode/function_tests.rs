@@ -12,7 +12,7 @@ use super::ModuleTables;
 use crate::bitstream::writer::Writer;
 use crate::error::BitcodeError;
 use crate::error::{Error, Feature};
-use crate::intrinsics::LlvmIntrinsic;
+use crate::intrinsics::{LlvmIntrinsic, Template};
 use crate::ir::print::print;
 use crate::ir::{
     Align, BlockId, Callee, Const, FuncId, InstId, InstKind, IntFlags, IntPredicate, Md, MdId,
@@ -1307,24 +1307,33 @@ fn legacy_metadata_records_read_as_their_modern_twins() {
     refused(decode_err(module_with(&[(9, vec![0, 2])], &[])), 9);
 }
 
-/// How a legacy memory intrinsic's alignment operand is written in [`legacy_copy_module`].
+/// How a legacy memory intrinsic's alignment operand is written in [`legacy_copy_module`], and
+/// its volatile flag where that is not `false`.
 #[derive(Clone, Copy)]
 enum LegacyAlign {
     /// An `i32` constant.
     Constant(u64),
     /// The kernel's second parameter.
     Parameter,
+    /// An `i32` constant, the volatile flag being the kernel's second parameter.
+    VolatileParameter(u64),
 }
 
-/// `@k(ptr addrspace(1) %p [, i32 %a])` calling `llvm.memcpy.p1i8.p1i8.i64` as an LLVM before the
-/// alignment moved to the pointers' attributes declared it, `void (ptr, ptr, i64, i32, i1)`:
-/// `memcpy(%p, %p, 400, <align>, false)`. Types: 0 `i64`, 1 `i32`, 2 `i1`, 3 `void`, 4 `ptr
-/// addrspace(1)`, 5 the declaration's, 6 the kernel's. Values: `@k` 0, the declaration 1, `%p`
-/// 2, `%a` 3 where there is one, then the local constants.
+/// `@k(ptr addrspace(1) %p [, i32 %a | i1 %v])` calling `llvm.memcpy.p1i8.p1i8.i64` as an LLVM
+/// before the alignment moved to the pointers' attributes declared it, `void (ptr, ptr, i64, i32,
+/// i1)`: `memcpy(%p, %p, 400, <align>, <volatile>)`, the volatile flag `false` where it is not
+/// `%v`. Types: 0 `i64`, 1 `i32`, 2 `i1`, 3 `void`, 4 `ptr addrspace(1)`, 5 the declaration's, 6
+/// the kernel's. Values: `@k` 0, the declaration 1, `%p` 2, `%a` or `%v` 3 where there is one,
+/// then the local constants.
 fn legacy_copy_module(align: LegacyAlign) -> Vec<u8> {
     const NAMES: &[u8] = b"kllvm.memcpy.p1i8.p1i8.i64";
-    let parameter = matches!(align, LegacyAlign::Parameter);
-    let first_const = if parameter { 4 } else { 3 };
+    // The kernel's second parameter's type, where it has one: `i32` for `%a`, `i1` for `%v`.
+    let parameter = match align {
+        LegacyAlign::Constant(_) => None,
+        LegacyAlign::Parameter => Some(1),
+        LegacyAlign::VolatileParameter(_) => Some(2),
+    };
+    let first_const = if parameter.is_some() { 4 } else { 3 };
     stream(2, 0, NAMES, |w| {
         block(
             w,
@@ -1339,26 +1348,36 @@ fn legacy_copy_module(align: LegacyAlign) -> Vec<u8> {
                 (21, vec![0, 3, 4, 4, 0, 1, 2]),
                 (
                     21,
-                    vec![0, 3, 4, 1][..if parameter { 4 } else { 3 }].to_vec(),
+                    match parameter {
+                        Some(ty) => vec![0, 3, 4, ty],
+                        None => vec![0, 3, 4],
+                    },
                 ),
             ],
         );
         w.unabbrev(8, &[0, 1, 6, 0, 0, 0, 0, 0, 0]);
         w.unabbrev(8, &[1, 25, 5, 0, 1, 0, 0, 0, 0]);
-        // Local constants: `i64 400`, then the alignment where it is one, then `i1 false`.
+        // Local constants: `i64 400`, then the alignment where it is one, then `i1 false` where
+        // the volatile flag is.
         let mut consts = vec![(1, vec![0]), (4, vec![800])];
         let mut at = first_const;
         let align_at = match align {
-            LegacyAlign::Constant(bytes) => {
+            LegacyAlign::Constant(bytes) | LegacyAlign::VolatileParameter(bytes) => {
                 consts.extend([(1, vec![1]), (4, vec![bytes * 2])]);
                 at += 1;
                 at
             }
             LegacyAlign::Parameter => 3,
         };
-        consts.extend([(1, vec![2]), (4, vec![0])]);
-        let (len, no) = (first_const, at + 1);
-        let next = no + 1;
+        let volatile = match align {
+            LegacyAlign::VolatileParameter(_) => 3,
+            LegacyAlign::Constant(_) | LegacyAlign::Parameter => {
+                consts.extend([(1, vec![2]), (4, vec![0])]);
+                at += 1;
+                at
+            }
+        };
+        let (len, next) = (first_const, at + 1);
         w.enter(u64::from(codes::FUNCTION_BLOCK), 4);
         w.unabbrev(1, &[1]);
         block(w, codes::CONSTANTS_BLOCK, &consts);
@@ -1373,7 +1392,7 @@ fn legacy_copy_module(align: LegacyAlign) -> Vec<u8> {
                 rel(next, 2),
                 rel(next, len),
                 rel(next, align_at),
-                rel(next, no),
+                rel(next, volatile),
             ],
         );
         w.unabbrev(10, &[]);
@@ -1451,6 +1470,38 @@ fn a_legacy_memory_intrinsic_s_alignment_must_be_a_constant_power_of_two() {
         }),
         "{e}"
     );
+}
+
+/// A legacy call whose volatile flag is not a constant where it is made is upgraded as any
+/// other, and keeps its template (`Callee::Unbound`) as a current-form call does, for
+/// specialization to bind where inlining makes the flag a constant. The verifier takes it one
+/// operand short of the legacy declaration, as it takes the bound call.
+#[test]
+fn a_legacy_memory_intrinsic_with_an_unbound_volatile_flag_verifies() {
+    let t = decode(&legacy_copy_module(LegacyAlign::VolatileParameter(16))).unwrap();
+    let call = body_of_named(&t, b"k")
+        .insts
+        .values()
+        .find_map(|i| match &i.kind {
+            InstKind::Call(c) => Some(c),
+            _ => None,
+        })
+        .unwrap();
+    assert!(matches!(
+        call.callee,
+        Callee::Unbound {
+            template: Template::Llvm(LlvmIntrinsic::Memcpy { .. }),
+            ..
+        }
+    ));
+    assert_eq!(call.args.len(), 4);
+    let sixteen = Align::from_bytes(16);
+    let params = &call.attrs.as_ref().unwrap().params;
+    assert_eq!(
+        params.iter().map(|p| p.align).collect::<Vec<_>>(),
+        [sixteen, sixteen]
+    );
+    verify_module_level(&t).unwrap();
 }
 
 /// An upgraded call's attributes move as LLVM's reader moves them: the removed alignment
