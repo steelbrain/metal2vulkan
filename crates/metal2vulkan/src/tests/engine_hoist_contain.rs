@@ -22,6 +22,12 @@
 //!   bounds of 0 and 0), no access traps and `out` keeps its words; with the flag on and `extra`
 //!   whole, each thread stores the word.
 //!
+//! A second kernel (`spec`, generated) reads `k`, a `constant` reference of 4 bytes, in a short arm
+//! beside a `quad_broadcast_first`, which Metal's backend speculates (`air::canon`'s arm
+//! speculation), behind a store to `out` that keeps the hoist away: the arm's load then runs in
+//! every lane of the branch's block, and in the address form `k`'s slot reads its `SlotBounds` and
+//! the load reads through a selected address.
+//!
 //! `llvm-as` assembles the kernel; without it the tests skip visibly.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -84,12 +90,52 @@ done:\n\
         .to_owned()
 }
 
-/// The kernel assembled in a scratch directory of its own, removed once `llvm-as` is done.
+/// `kernel spec(device uint* out, constant uint& k, uint t)`: `out[t] = 0; uint r = 7777; if (t %
+/// 3 != 0) r = quad_broadcast_first(k + t); out[t] = r;`.
+fn spec_kernel() -> String {
+    "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\n\
+target triple = \"air64_v28-apple-macosx26.0.0\"\n\n\
+declare i32 @air.quad_broadcast_first.u.i32(i32)\n\n\
+define void @spec(ptr addrspace(1) noundef \"air-buffer-no-alias\" %0, ptr addrspace(2) noundef align 4 dereferenceable(4) %1, <3 x i32> noundef %2) {\n\
+entry:\n\
+  %t = extractelement <3 x i32> %2, i64 0\n\
+  %te = zext i32 %t to i64\n\
+  %q = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %te\n\
+  store i32 0, ptr addrspace(1) %q, align 4\n\
+  %r = urem i32 %t, 3\n\
+  %c = icmp eq i32 %r, 0\n\
+  br i1 %c, label %join, label %arm\n\
+arm:\n\
+  %x = load i32, ptr addrspace(2) %1, align 4\n\
+  %y = add i32 %x, %t\n\
+  %z = call i32 @air.quad_broadcast_first.u.i32(i32 %y)\n\
+  br label %join\n\
+join:\n\
+  %v = phi i32 [ %z, %arm ], [ 7777, %entry ]\n\
+  store i32 %v, ptr addrspace(1) %q, align 4\n\
+  ret void\n\
+}\n\n\
+!air.kernel = !{!9}\n!air.version = !{!17}\n!air.language_version = !{!18}\n\
+!9 = !{ptr @spec, !10, !11}\n!10 = !{}\n!11 = !{!12, !13, !15}\n\
+!12 = !{i32 0, !\"air.buffer\", !\"air.location_index\", i32 0, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"out\"}\n\
+!13 = !{i32 1, !\"air.buffer\", !\"air.buffer_size\", i32 4, !\"air.location_index\", i32 1, i32 1, !\"air.read\", !\"air.address_space\", i32 2, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"k\"}\n\
+!15 = !{i32 2, !\"air.thread_position_in_grid\", !\"air.arg_type_name\", !\"uint3\", !\"air.arg_name\", !\"tid\"}\n\
+!17 = !{i32 2, i32 8, i32 0}\n!18 = !{!\"Metal\", i32 4, i32 0, i32 0}\n"
+        .to_owned()
+}
+
+/// The hoist kernel assembled in a scratch directory of its own, removed once `llvm-as` is done.
 fn assemble() -> Option<Vec<u8>> {
-    let dir = std::env::temp_dir().join(format!("m2v-hoist-contain-{}", std::process::id()));
+    assemble_text("hoist", &hoist_kernel())
+}
+
+/// Kernel `text` (`name`) assembled in a scratch directory of its own, removed once `llvm-as` is
+/// done.
+fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
+    let dir = std::env::temp_dir().join(format!("m2v-{name}-contain-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("scratch");
     let ll = dir.join("k.ll");
-    std::fs::write(&ll, hoist_kernel()).expect("write");
+    std::fs::write(&ll, text).expect("write");
     let r = llvm_assemble(&ll);
     let _ = std::fs::remove_dir_all(&dir);
     match r {
@@ -98,7 +144,7 @@ fn assemble() -> Option<Vec<u8>> {
             eprintln!("SKIPPED: {why}");
             None
         }
-        Err(e) => panic!("hoist: {e:?}"),
+        Err(e) => panic!("{name}: {e:?}"),
     }
 }
 
@@ -298,4 +344,30 @@ fn a_hoisted_load_reads_nothing_outside_a_short_or_unbound_binding() {
         )
         .collect();
     assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// In the address form a speculated arm's load of a `constant` reference, which runs in every lane
+/// of the branch's block, is checked against its slot's bounds on every committed profile under the
+/// identity domains; the hoist leaves it where it is, behind the store to `out`.
+#[test]
+fn a_speculated_arms_constant_reference_load_is_checked_in_the_address_form() {
+    let Some(bc) = assemble_text("spec", &spec_kernel()) else {
+        return;
+    };
+    let profiles = identity_profiles();
+    assert!(!profiles.is_empty());
+    for (stem, p) in &profiles {
+        let (a, plan, _) = compile_kept(&bc, "spec", p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        let fields: BTreeSet<PushField> = plan.push.fields.iter().map(|f| f.field).collect();
+        for f in [PushField::SlotBounds(slot(1)), PushField::ZeroAddress] {
+            assert!(fields.contains(&f), "{stem}: no {f:?}");
+        }
+        // `k`'s load, the only one, reads through a selected address.
+        assert_eq!(
+            accesses(&a.module.words).0,
+            [1, 0],
+            "{stem}: device-address loads"
+        );
+    }
 }
