@@ -346,9 +346,11 @@ pub struct StageIo {
     /// (`EntryPoint::mismatched_component_counts` of the AIR crate's `abi`), under which Metal
     /// makes a render pipeline whose fragment function reads one of the function's user
     /// varyings at another component count than the function writes (measured for a vertex
-    /// function). Link refuses such a pipeline as this translator's gap,
-    /// `Unsupported{UnmatchedVarying, NotImplemented}`, and the same mismatch behind a function
-    /// without it as Metal's link error, `NotRepresentable`. False for every other function.
+    /// function). Behind a vertex function link places a narrower input at its output, which
+    /// Vulkan matches under `maintenance4` (`pipeline::link`'s varyings), and answers a wider one,
+    /// or either behind a mesh function, `Unsupported{UnmatchedVarying, NotImplemented}`; the same
+    /// mismatch behind a function without it is Metal's link error, `NotRepresentable`. False for
+    /// every other function.
     #[cfg_attr(feature = "serde", serde(default))]
     pub mismatched_component_counts: bool,
 }

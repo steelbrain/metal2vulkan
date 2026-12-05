@@ -7,10 +7,14 @@
 //! - **Varyings** match across the stages by user key, never by ordinal. The vertex function's
 //!   outputs are numbered densely in output order, one location each at component 0, and each
 //!   fragment input takes the number of its key; a fragment input without a vertex output of its
-//!   key and type is a Metal link error (`UnmatchedVarying`, `NotRepresentable`), but for one that
-//!   differs from its output in component count alone behind a vertex or mesh function of
-//!   `StageIo::mismatched_component_counts`, which Metal links and this translator does not yet
-//!   (`UnmatchedVarying`, `NotImplemented`). Unmatched vertex outputs stay (legal in both APIs). A fragment function alone numbers its inputs densely in declaration order.
+//!   key and type is a Metal link error (`UnmatchedVarying`, `NotRepresentable`). Behind a vertex
+//!   or mesh function of `StageIo::mismatched_component_counts`, Metal links an input that differs
+//!   from its output in component count alone. Behind a vertex function, an input of fewer
+//!   components reads the output's first lanes, as Metal's does (measured), and takes the
+//!   output's location and component: Vulkan matches it there under `maintenance4`, which the
+//!   runtime's floor enables, and a description without it is this translator's gap
+//!   (`UnmatchedVarying`, `NotImplemented`). An input of more components, or any behind a mesh
+//!   function, is that gap too. Unmatched vertex outputs stay (legal in both APIs). A fragment function alone numbers its inputs densely in declaration order.
 //!   The raw viewport index (`IoRole::ViewportIndex`) is such a varying, of its own key, which the
 //!   fragment stage reads flat: one more flat input component under the limits below. A fragment
 //!   function reads it exactly when compiled for a vertex function that writes
@@ -61,7 +65,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::device::requirements::VkLimit;
+use crate::device::requirements::{VkFeature, VkLimit};
 use crate::device::DeviceProfile;
 use crate::error::{
     Capability, Error, Feature, InternalError, InternalKind, RuntimeInput, Unsupported,
@@ -85,16 +89,30 @@ fn invariant(detail: &str) -> Error {
 /// component count alone behind a producer of [`StageIo::mismatched_component_counts`], which
 /// Metal links and this translator does not yet (see the module docs).
 fn unmatched(producer: &StageIo, written: Option<IoType>, read: IoType) -> Error {
-    let counts_alone = written.is_some_and(|w| {
-        w.numeric == read.numeric
-            && w.source_bits == read.source_bits
-            && w.components != read.components
-    });
-    if counts_alone && producer.mismatched_component_counts {
+    if written.is_some_and(|w| counts_alone(w, read)) && producer.mismatched_component_counts {
         Unsupported::not_implemented(Feature::UnmatchedVarying).into()
     } else {
         Unsupported::not_representable(Feature::UnmatchedVarying).into()
     }
+}
+
+/// Types `written` and `read` differ in component count alone.
+fn counts_alone(written: IoType, read: IoType) -> bool {
+    written.numeric == read.numeric
+        && written.source_bits == read.source_bits
+        && written.components != read.components
+}
+
+/// Fragment input type `read` reads the first lanes of vertex output type `written` (see the
+/// module docs): `read` has fewer components of the same class, the vertex function `v` is of
+/// [`StageIo::mismatched_component_counts`], and the description states `maintenance4`, under
+/// which Vulkan matches an input of fewer components than its output at the output's location
+/// and component.
+fn reads_first_lanes(v: &StageIo, written: IoType, read: IoType, p: &DeviceProfile) -> bool {
+    counts_alone(written, read)
+        && read.components < written.components
+        && v.mismatched_component_counts
+        && (p.fields().enabled.features).contains(&VkFeature::Maintenance4)
 }
 
 fn limit_error(limit: VkLimit, locations: u64, max_components: u32) -> Error {
@@ -418,7 +436,7 @@ pub fn assign(stages: &[&FunctionArtifact], p: &DeviceProfile) -> Result<Locatio
             }
         }
     }
-    let varyings = varyings(vertex, fragment)?;
+    let varyings = varyings(vertex, fragment, p)?;
     let output = output_limit(stages, p);
     let dense: Vec<(u32, u32)> = (0..varyings.len()).map(|i| (i as u32, 0)).collect();
     let placed = match check_limits(&varyings, &dense, output, p) {
@@ -451,6 +469,7 @@ pub fn assign(stages: &[&FunctionArtifact], p: &DeviceProfile) -> Result<Locatio
 fn varyings<'a>(
     vertex: Option<&'a StageIo>,
     fragment: Option<&'a StageIo>,
+    p: &DeviceProfile,
 ) -> Result<Vec<Varying<'a>>, Error> {
     let interpolation = |x: &crate::pipeline::stage_io::IoVariable| match &x.role {
         IoRole::Varying { interpolation, .. } => *interpolation,
@@ -488,7 +507,7 @@ fn varyings<'a>(
     let mut matched = BTreeSet::new();
     for x in &v.outputs {
         let read = match reads.get(&x.key) {
-            Some((ty, interp)) if *ty == x.ty => {
+            Some((ty, interp)) if *ty == x.ty || reads_first_lanes(v, x.ty, *ty, p) => {
                 matched.insert(&x.key);
                 *interp
             }
