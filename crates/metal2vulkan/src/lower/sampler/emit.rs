@@ -591,10 +591,29 @@ pub(super) fn sampled_image(
     fb: &mut FunctionBuilder<'_>,
     source: Source,
 ) -> BResult<(SValue, CombinedImage, Option<SValue>)> {
+    let (parts, image, live) = sampled_parts(cx, fb, source)?;
+    Ok((fb.sampled_image(parts.img, parts.sampler)?, image, live))
+}
+
+/// The image and the sampler a sampling of a source reads ([`sampled_parts`]).
+#[derive(Clone, Copy)]
+pub(super) struct Parts {
+    pub(super) img: SValue,
+    pub(super) sampler: SValue,
+}
+
+/// [`sampled_image`]'s image and sampler, before `OpSampledImage` joins them, its image facts and
+/// whether a heap element's handle is live.
+pub(super) fn sampled_parts(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    source: Source,
+) -> BResult<(Parts, CombinedImage, Option<SValue>)> {
     match source {
         Source::Combined(key) => {
-            let (si, image) = identity_sampled_image(cx, fb, key)?;
-            Ok((si, image, None))
+            let (img, i) = identity_image(cx, fb, key)?;
+            let sampler = identity_sampler(cx, fb, key.sampler, i.use_)?;
+            Ok((Parts { img, sampler }, i.combined(), None))
         }
         // The heap element through the slot's or constexpr sampler's element of the set-1 sampler
         // array of the use, as a texture slot's sampling reads it.
@@ -604,13 +623,16 @@ pub(super) fn sampled_image(
             };
             let element = heap_element(cx, fb, key.group, handle)?;
             let sampler = identity_sampler(cx, fb, key.sampler, use_)?;
-            let si = fb.sampled_image(element.img, sampler)?;
             let image = CombinedImage {
                 plane: super::plane_of(element.decl.dim),
                 arrayed: element.decl.arrayed,
                 texel: element.decl.texel,
             };
-            Ok((si, image, element.live))
+            let parts = Parts {
+                img: element.img,
+                sampler,
+            };
+            Ok((parts, image, element.live))
         }
         Source::HeapSampler {
             handle,
@@ -627,13 +649,16 @@ pub(super) fn sampled_image(
             let base = fb.module().global_value(g)?;
             let p = fb.access_chain_non_uniform(base, index)?;
             let sampler = fb.load(p, MemAccess::default())?;
-            let si = fb.sampled_image(element.img, sampler)?;
             let image = CombinedImage {
                 plane: super::plane_of(element.decl.dim),
                 arrayed: element.decl.arrayed,
                 texel: element.decl.texel,
             };
-            Ok((si, image, element.live))
+            let parts = Parts {
+                img: element.img,
+                sampler,
+            };
+            Ok((parts, image, element.live))
         }
         // The heap element through the set-1 sampler array's element at the pushed index of the
         // candidate the handle names.
@@ -659,13 +684,16 @@ pub(super) fn sampled_image(
             let base = fb.module().global_value(g)?;
             let p = fb.access_chain_non_uniform(base, index)?;
             let sampler = fb.load(p, MemAccess::default())?;
-            let si = fb.sampled_image(element.img, sampler)?;
             let image = CombinedImage {
                 plane: super::plane_of(element.decl.dim),
                 arrayed: element.decl.arrayed,
                 texel: element.decl.texel,
             };
-            Ok((si, image, element.live))
+            let parts = Parts {
+                img: element.img,
+                sampler,
+            };
+            Ok((parts, image, element.live))
         }
     }
 }
@@ -767,15 +795,18 @@ pub(super) fn sampled_value(
     s: &Sampling,
     grads: Option<(SValue, SValue)>,
 ) -> BResult<SValue> {
-    let (si, image, live) = sampled_image(cx, fb, s.source)?;
+    let (parts, image, live) = sampled_parts(cx, fb, s.source)?;
+    let si = fb.sampled_image(parts.img, parts.sampler)?;
     if let SampleOp::QueryLevel { min } = &s.op {
         let x = query_level(cx, fb, si, *min)?;
         return live_or_zero(fb, live, x);
     }
     if let SampleOp::PixelFetch { offset } = &s.op {
-        let x = pixel_fetch(cx, fb, s, si, image, offset.as_ref())?;
+        let (x, at) = pixel_fetch(cx, fb, s, si, image, offset.as_ref())?;
         // A 4:2:2 texture's decoded texel where the stage decodes one (`super::chroma`).
         let x = super::chroma::sampled(cx, fb, s, image, x)?;
+        // A texture held as its planes: the texel converted from both (`super::planes`).
+        let x = super::planes::fetched(cx, fb, s, image, at, x)?;
         let x = live_or_zero(fb, live, x)?;
         return texel_value(cx, fb, s, image, x);
     }
@@ -809,6 +840,9 @@ pub(super) fn sampled_value(
     // bias past the device's limit scales.
     let plane = coord;
     let (coord, _) = layered(cx, fb, s, coord)?;
+    // A sample's coordinate and operands, which a texture held as its planes samples its chroma
+    // plane with (`super::planes`).
+    let mut sampled = None;
     let texel = match &s.op {
         SampleOp::Sample {
             lod,
@@ -823,6 +857,7 @@ pub(super) fn sampled_value(
                 (plane, grad, true),
                 (lod, *min_lod, offset, *dref),
             )?;
+            sampled = Some((coord, ops));
             let x = fb.sample(si, coord, dref, false, &ops)?;
             // Past the device's limit the sample with the scaled derivatives replaces the
             // implicit one; the implicit sample stays where it was, unconditional.
@@ -885,6 +920,11 @@ pub(super) fn sampled_value(
     // A 4:2:2 texture's sample or gather from its decoded texels, where the stage decodes one
     // (`super::chroma`).
     let texel = super::chroma::sampled(cx, fb, s, image, texel)?;
+    // A texture held as its planes: each plane's sample, converted (`super::planes`).
+    let texel = match sampled {
+        Some(sampled) => super::planes::sampled(cx, fb, s, (image, parts), sampled, texel)?,
+        None => texel,
+    };
     let texel = live_or_zero(fb, live, texel)?;
     texel_value(cx, fb, s, image, texel)
 }
@@ -1018,19 +1058,6 @@ pub(super) fn identity_image(
     let p = fb.access_chain(base, &[element])?;
     let img = fb.load(p, MemAccess::default())?;
     Ok((img, i))
-}
-
-/// Under the identity domains, the sampled image of combined binding `key`: its image
-/// ([`identity_image`]) and its sampler ([`identity_sampler`]), joined by `OpSampledImage`.
-fn identity_sampled_image(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    key: super::BindingKey,
-) -> BResult<(SValue, CombinedImage)> {
-    let (img, i) = identity_image(cx, fb, key)?;
-    let sampler = identity_sampler(cx, fb, key.sampler, i.use_)?;
-    let si = fb.sampled_image(img, sampler)?;
-    Ok((si, i.combined()))
 }
 
 /// Under the identity domains, sampler `sampler` in use `use_`: the element of the set-1 sampler
@@ -1645,7 +1672,7 @@ pub(super) fn word_pixel(s: &Sampling) -> Option<Pixel> {
 
 /// The texel a nearest, clamp-to-edge pixel sampler returns, exactly: `OpImageFetch` of the base
 /// level at `clamp(floor(coord) + offset, 0, size - 1)`, the layer clamped into the array as
-/// sampling clamps it. A depth texel is its first component.
+/// sampling clamps it. A depth texel is its first component. With the coordinate it fetched at.
 fn pixel_fetch(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -1653,7 +1680,7 @@ fn pixel_fetch(
     si: SValue,
     image: super::CombinedImage,
     offset: Option<&Offset>,
-) -> BResult<SValue> {
+) -> BResult<(SValue, SValue)> {
     let img = fb.image(si)?;
     let zero = fb.u32_const(0)?;
     let zero = fb.module().const_value(zero)?;
@@ -1740,11 +1767,11 @@ fn pixel_fetch(
         ..ImageOperands::default()
     };
     let x = fb.fetch(img, at, &ops)?;
-    if s.depth {
-        fb.composite_extract(x, &[0])
-    } else {
-        Ok(x)
-    }
+    let x = match s.depth {
+        true => fb.composite_extract(x, &[0])?,
+        false => x,
+    };
+    Ok((x, at))
 }
 
 /// The sampling result of image texel `texel`: the held texel ([`held_value`]), as `{T, i8}`

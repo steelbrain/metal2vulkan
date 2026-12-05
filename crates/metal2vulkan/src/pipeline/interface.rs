@@ -398,7 +398,9 @@ pub struct StageInterface {
     /// argument buffer's texture, a resource ID) without a comparison; `false` only where it
     /// provably does not. A texture of `GBGR422` or `BGRG422` reached so reads Metal's decoded
     /// texels only in the function lowered under
-    /// [`LoweringInputs::chroma_handles`](crate::pipeline::LoweringInputs::chroma_handles).
+    /// [`LoweringInputs::chroma_handles`](crate::pipeline::LoweringInputs::chroma_handles), and a
+    /// texture held as its planes reads its converted texels only in the function lowered under
+    /// [`LoweringInputs::ycbcr_handles`](crate::pipeline::LoweringInputs::ycbcr_handles).
     #[cfg_attr(feature = "serde", serde(default))]
     pub handle_float_images: bool,
 }

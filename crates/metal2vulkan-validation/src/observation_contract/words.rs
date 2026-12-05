@@ -283,7 +283,8 @@ pub fn reach(note: PrecisionNote) -> Reach {
         | N::DeviceSampleLevel
         | N::CappedLodBias
         | N::CompressedTexelDecode
-        | N::SwizzledOpaqueBlackBorder => families(&[F::Texture]),
+        | N::SwizzledOpaqueBlackBorder
+        | N::PlaneSampleConversion => families(&[F::Texture]),
         N::ReductionOrder
         | N::QuadsCountedBeforeDiscard
         | N::QuadsSplitByClipping

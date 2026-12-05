@@ -202,6 +202,9 @@ impl UlpTable {
 ///   and by the weights' distance times the taps, which cancellation makes any multiple of the
 ///   result's ulp. The comparator cannot see a lane's footprint, so it cannot check the
 ///   near-tie conditions; it hands back the narrowest bound it can check.
+/// - `PlaneSampleConversion`: unbounded: a sample of a texture held as its planes filters each plane
+///   and converts in floats, where Metal filters its chroma `9 / 3 / 3 / 1` and converts in
+///   integers; Metal's sample is not measured.
 /// - `RestrictedDepthRange`: unbounded: without `VK_EXT_depth_range_unrestricted` a depth image
 ///   takes no texel outside `[0, 1]`, so a comparison of one Metal holds there can answer
 ///   otherwise.
@@ -364,6 +367,7 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::Fp8Value
         | N::MultisamplePosition
         | N::BicubicFilterArithmetic
+        | N::PlaneSampleConversion
         | N::RestrictedDepthRange
         | N::CubeGradientFootprint
         | N::SrgbTexelDecode

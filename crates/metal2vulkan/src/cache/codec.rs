@@ -1416,6 +1416,7 @@ codec_enum! {
         RoundedSampleDepthCopy,
         ExtendedRangeBlend,
         ExtendedRangeBlendWindow,
+        PlaneSampleConversion,
     }
     BindingSource {
         Buffer(f0), Synthetic { stage, binding }, IdentityArray,

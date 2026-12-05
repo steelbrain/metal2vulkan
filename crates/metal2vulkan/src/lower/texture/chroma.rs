@@ -157,9 +157,21 @@ pub(crate) fn held(
             }
             let h = cx.operand(fb, handle)?;
             let zero = ku(fb, 0)?;
-            let mark = ku(fb, HANDLE_CHROMA)?;
-            let mark = fb.binary(BinOp::BitwiseAnd, h, mark)?;
-            let named = fb.binary(BinOp::INotEqual, mark, zero)?;
+            // Under `LoweringInputs::ycbcr_handles` a texture held as its planes shares the mark,
+            // with `planes::HANDLE_YCBCR`, which a 4:2:2 texture's handle clears.
+            let named = match cx.plan.families.access.heap_planes {
+                false => {
+                    let mark = ku(fb, HANDLE_CHROMA)?;
+                    let mark = fb.binary(BinOp::BitwiseAnd, h, mark)?;
+                    fb.binary(BinOp::INotEqual, mark, zero)?
+                }
+                true => {
+                    let marks = ku(fb, HANDLE_CHROMA | super::planes::HANDLE_YCBCR)?;
+                    let marks = fb.binary(BinOp::BitwiseAnd, h, marks)?;
+                    let chroma = ku(fb, HANDLE_CHROMA)?;
+                    fb.binary(BinOp::IEqual, marks, chroma)?
+                }
+            };
             let order = ku(fb, HANDLE_CHROMA_BGRG)?;
             let order = fb.binary(BinOp::BitwiseAnd, h, order)?;
             let bgrg = fb.binary(BinOp::INotEqual, order, zero)?;

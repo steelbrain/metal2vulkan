@@ -157,6 +157,7 @@ pub(crate) mod chroma;
 mod cooperative;
 mod emit;
 pub(crate) mod extended_unorm;
+pub(crate) mod planes;
 mod slice;
 mod slot;
 mod status;
@@ -863,6 +864,9 @@ pub struct Declared {
     pub images: BTreeMap<u32, (GlobalId, TypeId)>,
     /// The set-1 heap array of each declared heap class.
     pub heap: BTreeMap<ImageHandleClass, GlobalId>,
+    /// The second-plane array, where the function reads a texture held as its planes
+    /// (`planes::declare`).
+    pub planes: Option<GlobalId>,
     /// The arrays and routines of the texture buffers held as words (`words`).
     pub words: words::WordsDecl,
 }
@@ -897,6 +901,12 @@ pub fn declare(
             mb.volatile(g)?;
         }
         d.images.insert(*index, (g, decl.declare(mb)?));
+    }
+    // The chroma planes of the textures held as their planes the function reads, at a slot or
+    // through a handle.
+    let slots = &plan.families.texture.slots;
+    if plan.families.access.heap_planes || slots.values().any(|s| s.planes && s.decl.is_some()) {
+        d.planes = Some(planes::declare(mb, plan.stage)?);
     }
     // And each sampled slot's class (`sampler::IdentitySampling`), which no read declares.
     for i in plan.families.sampler.identity.values() {
@@ -994,12 +1004,14 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
             index,
         };
         let chroma = cx.inputs.chroma_pairs.contains(&slot);
+        let planes = cx.inputs.ycbcr_planes.contains(&slot);
         cx.families
             .texture
             .slots
             .entry(index)
             .or_insert_with(|| SlotPlan {
                 chroma,
+                planes,
                 ..SlotPlan::new(slot, t.access)
             });
     }
@@ -1922,6 +1934,7 @@ fn select_read(
     if image.heap() && !storage && float && !shape.depth && shape.dim != ImageDim::Buffer {
         cx.families.access.heap_extended = true;
         cx.families.access.heap_chroma = cx.inputs.chroma_handles;
+        cx.families.access.heap_planes = cx.inputs.ycbcr_handles;
     }
     let level = if shape.ms || shape.dim == ImageDim::Buffer {
         level_zero(cx, ops)?;

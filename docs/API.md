@@ -2362,6 +2362,17 @@ category, and says what makes an operation carry the note and what may differ. E
   lavapipe's replay's to within 11 of 32,768; the conformance ledger's rows). Straight alpha-over, a
   source factor of zero, a minimum and a maximum hold by construction, and premultiplied
   source-over of a premultiplied extended-range source stays inside the window.
+- `metal2vulkan-degrade-plane-sample-conversion` (precision).
+  `PrecisionNote::PlaneSampleConversion`: A sample of a texture held as its planes
+  (`YCBCR10_420_2P`, the runtime's `Buffer::new_ycbcr_texture`) is the device's sample of its luma
+  plane and of its chroma plane by the program's sampler at the same coordinate (a texel offset
+  moves the chroma plane's coordinate by as many luma texels), the sampled codes converted by the
+  surface's range and matrix in `f32` with nothing rounded. Metal reads a texel's chroma as the
+  `9 / 3 / 3 / 1` filter of the four nearest chroma texels and converts in integers onto the grid
+  of `1 / 2048`, so a nearest sample's chroma here is the one chroma texel the device picks, and a
+  linear sample filters each plane's codes before the conversion by the device's own filter.
+  Metal's sample of such a texture is not measured: the bound is unmeasured. A read and a pixel
+  fetch are Metal's texel exactly and record nothing.
 - `metal2vulkan-degrade-linked-sampler-numbering` (precision).
   `PrecisionNote::LinkedSamplerNumbering`: The sampler resource IDs a pipeline state takes for the
   constexpr samplers of the visible functions its stage links may be other than Metal's: two or more

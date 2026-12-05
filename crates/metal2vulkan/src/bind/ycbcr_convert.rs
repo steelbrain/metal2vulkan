@@ -60,7 +60,6 @@
 
 use crate::metal::format::ChromaSubsampling;
 
-#[cfg(test)]
 pub(crate) use crate::metal::format::{YCbCrMatrix, YCbCrRange};
 
 /// What a YCbCr texture's texels read of its codes (the module docs).
@@ -144,8 +143,8 @@ impl YCbCrCodes {
 }
 
 /// The `(kb, kr)` of red, green and blue for `range` and `matrix`, in the units of the module
-/// docs' conversion (measured, the module docs).
-#[cfg(test)]
+/// docs' conversion (measured, the module docs): what a function lowered for a texture held as its
+/// planes converts by (`lower::texture::planes`).
 pub(crate) fn coefficients(range: YCbCrRange, matrix: YCbCrMatrix) -> [(i32, i32); 3] {
     match (range, matrix) {
         (YCbCrRange::Video, YCbCrMatrix::Bt601) => [(-9, 13123), (-3218, -6686), (16591, 9)],

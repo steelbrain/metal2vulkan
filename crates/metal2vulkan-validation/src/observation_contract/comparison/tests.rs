@@ -48,6 +48,7 @@ fn every_precision_note_has_its_table_row() {
         (N::Fp8Value, Allowance::Unbounded),
         (N::MultisamplePosition, Allowance::Unbounded),
         (N::BicubicFilterArithmetic, Allowance::Unbounded),
+        (N::PlaneSampleConversion, Allowance::Unbounded),
         (N::DeviceNanEncoding, Allowance::Recorded),
         (N::RestrictedDepthRange, Allowance::Unbounded),
         (N::CubeGradientFootprint, Allowance::Unbounded),
@@ -124,6 +125,7 @@ fn only_the_environment_notes_are_told_value_by_value() {
         N::Fp8Value,
         N::MultisamplePosition,
         N::BicubicFilterArithmetic,
+        N::PlaneSampleConversion,
         N::ViewBaseTexelOffset,
         N::DeviceColorConversion,
     ] {

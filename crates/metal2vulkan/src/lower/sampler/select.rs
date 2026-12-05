@@ -1368,6 +1368,7 @@ fn heap_extended(cx: &mut SelectCx<'_>, integer: bool, compare: bool, depth: boo
     if !integer && !compare && !depth {
         cx.families.access.heap_extended = true;
         cx.families.access.heap_chroma = cx.inputs.chroma_handles;
+        cx.families.access.heap_planes = cx.inputs.ycbcr_handles;
     }
 }
 
@@ -1714,17 +1715,28 @@ fn select_one(
             cx.precision.insert(PrecisionNote::BicubicFilterArithmetic);
         }
     }
-    // A texture of a format Metal holds in two planes: a bicubic sample's filter over the
-    // converted texels is not built, where the function reads its texture so: a `float` 2D colour
-    // texture at a slot `LoweringInputs::two_plane_slots` names or reached through a handle under
-    // `LoweringInputs::two_plane_handles`.
+    // A texture of a format Metal holds in two planes, where the function reads its texture so: a
+    // `float` 2D colour texture at a slot `LoweringInputs::two_plane_slots` names or reached
+    // through a handle under `LoweringInputs::two_plane_handles`. A sample takes each plane's own
+    // sample (`planes`); a gather's and a bicubic sample's footprint over the planes is not built.
     let two_plane = match image {
         ImageRef::Slot(index) => (cx.families.texture.slots.get(&index))
             .is_some_and(|s| cx.inputs.two_plane_slots.contains(&s.slot)),
         ImageRef::Heap { .. } => cx.inputs.two_plane_handles,
     };
-    if two_plane && plane && !integer && matches!(op, SampleOp::Bicubic(_)) {
-        return Err(Unsupported::not_implemented(Feature::TwoPlaneBicubic).into());
+    if two_plane && plane && !integer {
+        match op {
+            SampleOp::Sample { dref: None, .. } => {
+                cx.precision.insert(PrecisionNote::PlaneSampleConversion);
+            }
+            SampleOp::Gather { dref: None, .. } => {
+                return Err(Unsupported::not_implemented(Feature::TwoPlaneGather).into());
+            }
+            SampleOp::Bicubic(_) => {
+                return Err(Unsupported::not_implemented(Feature::TwoPlaneBicubic).into());
+            }
+            _ => {}
+        }
     }
     // A cube's level of detail from the fragment's derivatives (an implicit-level sample, a
     // hoisted one, or an LOD query) is the device's, taken of the direction with its ties broken

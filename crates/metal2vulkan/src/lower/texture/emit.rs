@@ -554,7 +554,11 @@ pub(crate) struct HeapElement {
 /// carries its word's low bits (`words::HANDLE_WORD`: always where the function reads a heap
 /// texture's border texels, `AccessPlan::heap_border`, else where the stage's
 /// `SpecKey::TexelBufferWords` holds), else the handle itself.
-fn heap_element_index(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>, h: SValue) -> BResult<SValue> {
+pub(crate) fn heap_element_index(
+    cx: &EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    h: SValue,
+) -> BResult<SValue> {
     let access = &cx.plan.families.access;
     // Every handle carries its word's low bits where the function reads a heap texture's border
     // texels (`AccessPlan::heap_border`) or maps an extended-range texture's codes
@@ -1759,7 +1763,10 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
                 ImageRef::Slot(index) => super::chroma::Bound::Slot(index),
                 ImageRef::Heap { handle, .. } => super::chroma::Bound::Handle(handle),
             };
-            super::chroma::read(cx, fb, (bound, img), coord, &ops, texel)?
+            let texel = super::chroma::read(cx, fb, (bound, img), coord, &ops, texel)?;
+            // A texture held as its planes: the texel converted from both, where the function
+            // converts its texture (`super::planes`).
+            super::planes::read(cx, fb, bound, coord, texel)?
         }
         false => texel,
     };

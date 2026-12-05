@@ -74,7 +74,7 @@ pub(super) fn reaches(s: &Sampling, image: CombinedImage) -> bool {
 }
 
 /// Where the texture sampling `s` reads is bound: a slot, or a heap element's handle.
-fn bound(s: &Sampling) -> Bound {
+pub(super) fn bound(s: &Sampling) -> Bound {
     match s.source {
         Source::Combined(key) => Bound::Slot(key.texture),
         Source::Heap { handle, .. }
