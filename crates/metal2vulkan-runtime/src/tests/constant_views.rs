@@ -247,7 +247,17 @@ mod on_device {
                         println!("SKIPPED: {name}: imports no dma-buf");
                         return;
                     }
-                    Err(error) => panic!("{name}: {error}"),
+                    // A length below the buffer's memory requirements: no import of it, so no
+                    // memory of that length a view could reach on this device.
+                    Err(Error::Limit(crate::Limit::ImportAlignment { alignment, .. }))
+                        if made == 1 =>
+                    {
+                        println!(
+                            "{name}: an import of {len} bytes refused (requirements {alignment})"
+                        );
+                        continue;
+                    }
+                    Err(error) => panic!("{name}: {len} bytes: {error}"),
                 };
                 let table = (device.new_buffer(block.id, 0, len, None))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -263,7 +273,7 @@ mod on_device {
                     "{name}: {len} bytes: the storage variants made at the dispatch"
                 );
             }
-            println!("{name}: an import off 64 bytes read through a storage view");
+            println!("{name}: imports off 64 bytes read through a storage view, where made");
         });
     }
 }
