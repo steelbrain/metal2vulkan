@@ -24,6 +24,11 @@
 //! - [`GRADIENT`] samples as the linear edge case does, over surfaces whose codes ramp a few codes
 //!   a texel along each axis, as a picture's do: the typical difference beside the noise codes'
 //!   worst.
+//! - The gather cases gather one component through `fpv_swz_gather_*` at the same positions: each
+//!   of `x` to `w` clamped to the edge, and `x` under clamp to zero, the opaque-white border and
+//!   repeat. Metal's gather is the four texels of the footprint, each Metal's texel.
+//! - [`HANDLE_GATHER`] gathers an ordinary texture through an argument buffer while a two-plane
+//!   texture lives ([`PlaneHandleGather`]).
 //!
 //! # Why it cannot fault a GPU
 //!
@@ -32,7 +37,8 @@
 
 use crate::allowance::Allowance;
 use crate::case::{
-    made, Abort, Bindings, Case, Failure, Input, MetalSource, PlaneTexture, SamplerSpec, Side,
+    made, Abort, ArgumentSlot, Bindings, Case, Failure, Input, MetalSource, PlaneTexture,
+    SamplerSpec, Side, TextureRole, TextureSpec,
 };
 use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
@@ -53,6 +59,13 @@ pub const GRADIENT: &str = "ycbcr-plane-samples-gradient";
 const FIXTURE: &str = "fpv_swizzled_reads";
 const READ_ENTRY: &str = "fpv_swz_read";
 const SAMPLE_ENTRY: &str = "fpv_swz_sample";
+/// The gathering kernels, of components `x` to `w`.
+const GATHER_ENTRIES: [&str; 4] = [
+    "fpv_swz_gather_x",
+    "fpv_swz_gather_y",
+    "fpv_swz_gather_z",
+    "fpv_swz_gather_w",
+];
 
 /// The texture's extent in texels: even, so a 4:2:0 chroma plane's rows hold whole pairs.
 const W: u64 = 12;
@@ -97,11 +110,13 @@ enum Content {
     Gradient,
 }
 
-/// One case: the reads, or the samples through one sampler state, over surfaces of one content.
+/// One case: the reads, or the samples or a component's gathers (`gather`, its index from `x`)
+/// through one sampler state, over surfaces of one content.
 pub struct YCbCrPlaneSamples {
     name: &'static str,
     sampler: Option<SamplerSpec>,
     content: Content,
+    gather: Option<usize>,
 }
 
 /// Every case of the family.
@@ -144,6 +159,36 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Some(linear.addressed(SamplerAddressMode::ClampToEdge)),
         Content::Gradient,
     );
+    let edge = linear.addressed(SamplerAddressMode::ClampToEdge);
+    let gathers = [
+        ("ycbcr-plane-gathers-x", edge, 0),
+        ("ycbcr-plane-gathers-y", edge, 1),
+        ("ycbcr-plane-gathers-z", edge, 2),
+        ("ycbcr-plane-gathers-w", edge, 3),
+        (
+            "ycbcr-plane-gathers-x-zero",
+            linear.addressed(SamplerAddressMode::ClampToZero),
+            0,
+        ),
+        (
+            "ycbcr-plane-gathers-x-white",
+            border.bordered(SamplerBorderColor::OpaqueWhite),
+            0,
+        ),
+        (
+            "ycbcr-plane-gathers-x-repeat",
+            linear.addressed(SamplerAddressMode::Repeat),
+            0,
+        ),
+    ]
+    .map(|(name, sampler, component)| {
+        Box::new(YCbCrPlaneSamples {
+            name,
+            sampler: Some(sampler),
+            content: Content::Noise,
+            gather: Some(component),
+        }) as Box<dyn Case>
+    });
     noise
         .into_iter()
         .chain([gradient])
@@ -152,8 +197,11 @@ pub fn all() -> Vec<Box<dyn Case>> {
                 name,
                 sampler,
                 content,
+                gather: None,
             }) as Box<dyn Case>
         })
+        .chain(gathers)
+        .chain([Box::new(PlaneHandleGather) as Box<dyn Case>])
         .collect()
 }
 
@@ -292,9 +340,11 @@ fn layout(columns: u64, rows: u64) -> ByteLayout {
 impl YCbCrPlaneSamples {
     /// The kernel the case runs, and the threads, columns and rows of its dispatch's results.
     fn dispatch(&self) -> (&'static str, u64, u64) {
-        match self.sampler {
-            None => (READ_ENTRY, W, H),
-            Some(_) => (SAMPLE_ENTRY, COLUMNS, ROWS),
+        let gather = self.gather.and_then(|c| GATHER_ENTRIES.get(c));
+        match (self.sampler, gather) {
+            (None, _) => (READ_ENTRY, W, H),
+            (Some(_), None) => (SAMPLE_ENTRY, COLUMNS, ROWS),
+            (Some(_), Some(&entry)) => (entry, COLUMNS, ROWS),
         }
     }
 }
@@ -382,6 +432,9 @@ impl Case for YCbCrPlaneSamples {
                 inputs.push(Input::bytes("sampler", &sampler.words()));
                 inputs.push(Input::bytes("positions", &positions()));
             }
+        }
+        if let Some(component) = self.gather {
+            inputs.push(Input::bytes("gather", &[component as u8]));
         }
         inputs.push(Input::bytes("buffer:blank", &[BLANK]));
         Ok(inputs)
@@ -474,17 +527,206 @@ impl Case for YCbCrPlaneSamples {
     }
 }
 
+/// The handle case's name.
+pub const HANDLE_GATHER: &str = "ycbcr-plane-handle-gather";
+
+/// The fixture whose kernel gathers the texture an argument buffer holds, and its entry.
+const HANDLE_FIXTURE: &str = "px_edges";
+const HANDLE_ENTRY: &str = "pe_argument_gather";
+
+/// The seed of the `RGBA8Unorm` texture's bytes.
+const RGBA_SEED: u64 = 9;
+
+/// [`HANDLE_GATHER`]: a kernel gathers red of an `RGBA8Unorm` texture of 12 by 6 texels of noise
+/// bytes that an argument buffer holds beside a sampler state (linear, clamped to the edge), at the
+/// sample cases' positions, while an `RGB8_420_2P` texture over a `420f` surface lives. Nothing
+/// reads the two-plane texture; a runtime that reaches textures through handles while one lives
+/// lowers the kernel for it, and the gather of the ordinary texture is Metal's either way.
+pub struct PlaneHandleGather;
+
+impl PlaneHandleGather {
+    /// The `RGBA8Unorm` texture's bytes, row by row.
+    fn rgba() -> Vec<u8> {
+        let mut random = Random(RGBA_SEED);
+        (0..W * H * 4).map(|_| random.next()).collect()
+    }
+
+    /// The sampler state the argument buffer holds.
+    fn sampler() -> SamplerSpec {
+        SamplerSpec::filtered(SamplerMinMagFilter::Linear)
+            .addressed(SamplerAddressMode::ClampToEdge)
+            .for_argument_buffer()
+    }
+
+    fn fixture() -> Fixture {
+        Fixture {
+            name: HANDLE_FIXTURE,
+            entry: HANDLE_ENTRY,
+        }
+    }
+}
+
+impl Case for PlaneHandleGather {
+    fn name(&self) -> &'static str {
+        HANDLE_GATHER
+    }
+
+    fn metal_source(&self) -> MetalSource {
+        MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        // The two-plane texture's note, which the rt side announces for the texture it keeps, and
+        // a sample's pixel-sampler scaling through a sampler it learns at run time: declarations at
+        // the notices site alone.
+        vec![
+            crate::replay::notice_allowance(Degradation::PlaneSampleConversion.code()),
+            crate::replay::pixel_sampler_scaling_notice(),
+        ]
+    }
+
+    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        let fixture = Self::fixture();
+        let mut shaders = Vec::new();
+        for extension in [RUNTIME_TEXT, METAL_TEXT] {
+            shaders.push(ShaderRef {
+                fixture: format!("{HANDLE_FIXTURE}{extension}"),
+                entry: HANDLE_ENTRY.to_owned(),
+                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
+            });
+        }
+        Ok(shaders)
+    }
+
+    fn inputs(&self) -> Result<Vec<Input>, String> {
+        let fixture = Self::fixture();
+        let (ostype, format, seed) = SURFACES[0];
+        let name = format!("{format:?}");
+        Ok(vec![
+            Input {
+                name: "air:kernel".to_owned(),
+                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
+            },
+            Input {
+                name: "air-typed:kernel".to_owned(),
+                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
+            },
+            Input::bytes("conversion", &conversion_words()),
+            Input::bytes(format!("ostype:{name}"), &ostype),
+            Input::bytes(format!("format:{name}"), &format.as_raw().to_le_bytes()),
+            Input::bytes(
+                format!("surface:{name}"),
+                &surface_bytes(format, seed, Content::Noise),
+            ),
+            Input::bytes("rgba", &Self::rgba()),
+            Input::bytes("sampler", &Self::sampler().words()),
+            Input::bytes("positions", &positions()),
+            Input::bytes("buffer:blank", &[BLANK]),
+        ])
+    }
+
+    fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        let source = Self::fixture().loaded().map_err(|why| Abort {
+            at: "library".to_owned(),
+            failure: Failure::named("FixtureNotRead", why),
+        })?;
+        let library = made(sites, "library", side.library(&source.source()))?;
+        let pipeline = made(
+            sites,
+            "pipeline",
+            side.compute_pipeline(library, HANDLE_ENTRY),
+        )?;
+        let (ostype, format, seed) = SURFACES[0];
+        let name = format!("{format:?}");
+        let surface = made(
+            sites,
+            &format!("surface/{name}"),
+            side.buffer(&surface_bytes(format, seed, Content::Noise)),
+        )?;
+        // Kept alive through the dispatch, and read by nothing.
+        made(
+            sites,
+            &format!("texture/{name}"),
+            side.plane_texture(
+                surface,
+                &PlaneTexture {
+                    ostype: Some(ostype),
+                    format: format.as_raw(),
+                    size: [W as u32, H as u32],
+                    plane: 0,
+                    planes: [(0, ROW), (CHROMA_AT, ROW)],
+                    conversion: Some(CONVERSION),
+                },
+            ),
+        )?;
+        let texture = made(
+            sites,
+            "texture/RGBA8Unorm",
+            side.texture_2d_in_role(
+                &TextureSpec::new(
+                    PixelFormat::RGBA8Unorm,
+                    [W as u32, H as u32],
+                    4 * W as u32,
+                    TextureRole::Read,
+                ),
+                &Self::rgba(),
+            ),
+        )?;
+        let sampler = made(sites, "sampler", side.sampler(&Self::sampler()))?;
+        let arguments = made(
+            sites,
+            "argument-buffer",
+            side.argument_buffer(&[
+                ArgumentSlot::Texture(texture),
+                ArgumentSlot::Sampler(sampler),
+            ]),
+        )?;
+        let at = made(sites, "positions", side.buffer(&positions()))?;
+        let length = POSITIONS as usize * 16;
+        let output = made(sites, "output", side.buffer(&vec![BLANK; length]))?;
+        // The kernel takes the positions at 0, its output at 1 and the argument buffer at 3; the
+        // positions stand at 2, which it does not read.
+        let buffers = [at, output, at, arguments];
+        let command_buffer = made(
+            sites,
+            "dispatch",
+            side.dispatch_threads(
+                pipeline,
+                &Bindings::new(&[], &buffers),
+                &[],
+                [POSITIONS as u32, 1, 1],
+                [GROUP, 1, 1],
+            ),
+        )?;
+        let status = made(sites, "status", side.wait(command_buffer))?;
+        if status != Value::unit_variant("Completed") {
+            return Err(Abort {
+                at: "status".to_owned(),
+                failure: Failure::named("CommandBufferStatus", crate::diff::print(&status)),
+            });
+        }
+        let bytes = made(sites, "read-back", side.read_buffer(output, 0, length))?;
+        sites.push(Node::leaf(
+            "texels/RGBA8Unorm",
+            Observed::bytes(bytes, layout(COLUMNS, ROWS)),
+        ));
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The family is the reads, six sampler states over noise codes, each a distinct input, and the
-    /// linear edge state over a gradient, over surfaces of the three formats the runtime holds as
-    /// byte planes, whose rows hold their codes.
+    /// The family is the reads, six sampler states' samples over noise codes, the linear edge
+    /// state's over a gradient, gathers of each component under the edge state and of `x` under
+    /// clamp to zero, the white border and repeat, and the gather through a handle, each a distinct
+    /// input, over surfaces of the three formats the runtime holds as byte planes, whose rows hold
+    /// their codes.
     #[test]
     fn the_cases_ask_six_states_over_three_byte_surfaces() {
         let cases = all();
-        assert_eq!(cases.len(), 8);
+        assert_eq!(cases.len(), 16);
         let mut samplers = std::collections::BTreeSet::new();
         let mut inputs = std::collections::BTreeSet::new();
         for case in &cases {
@@ -494,7 +736,7 @@ mod tests {
                 samplers.insert(format!("{:?}", sampler.digest));
             }
         }
-        assert_eq!(samplers.len(), 6);
+        assert_eq!(samplers.len(), 7);
         for (_, format, seed) in SURFACES {
             let planes = metal2vulkan::metal::format::plane_formats(format);
             assert_eq!(
