@@ -445,7 +445,12 @@ fn headers(fb: &mut FunctionBuilder<'_>, records: SValue, reset: bool) -> BResul
 pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> BResult<()> {
     let records = cx.operand(fb, c.records)?;
     let words = headers(fb, records, c.write == Write::Reset)?;
-    let (capacity, vertex_slots, fragment_slots, stride) = (words[0], words[1], words[2], words[3]);
+    let [capacity, vertex_slots, fragment_slots, stride, reset @ ..] = words.as_slice() else {
+        return Err(cx.fail("an indirect command buffer's header without its words"));
+    };
+    let (capacity, vertex_slots, fragment_slots, stride) =
+        (*capacity, *vertex_slots, *fragment_slots, *stride);
+    let reset = reset.first().copied();
     let index = cx.operand(fb, c.index)?;
     let mut valid = fb.binary(BinOp::ULessThan, index, capacity)?;
     // The command's first byte: the records past the header, `index` strides on.
@@ -566,7 +571,10 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             }
         }
         Write::Reset => {
-            stores.push((token, words[4], 8));
+            let Some(reset) = reset else {
+                return Err(cx.fail("a reset without its header's reset index address"));
+            };
+            stores.push((token, reset, 8));
             let ty = k32(fb, Records::INDEX_UINT32)?;
             let zero = k32(fb, 0)?;
             let words = [(8, zero), (12, ty)]
