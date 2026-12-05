@@ -2792,8 +2792,8 @@ named states the rule in full.
 - **A fragment input wider than its vertex output reads 0 in the lanes past the output's**, behind
   a vertex function whose module states `agx.allow_mismatched_component_counts` as 1
   (`LoweringInputs::widened_varyings`). Metal makes that pipeline and leaves those lanes
-  undefined: measured on an Apple M3 Max (macOS 27.0.1, job m3-max-87586), 150 such lanes read
-  147 distinct values, none of them written by the function.
+  undefined: measured on an Apple M3 Max under macOS 27.0.1 (26A434), 150 such lanes
+  read 147 distinct values, none of them written by the function.
 
 **Resource IDs and identifiers**
 
