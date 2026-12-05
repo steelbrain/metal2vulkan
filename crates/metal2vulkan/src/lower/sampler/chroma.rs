@@ -164,7 +164,7 @@ fn sampler_word(
 
 /// The format bits a footprint's border texel reads: `RGBX8Unorm`'s treatment, which a 4:2:2
 /// format shares (`metal::bicubic::texels`), with its border texels unswizzled.
-fn border_bits(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<Bits> {
+fn border_bits(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<Bits> {
     let Some(b) = crate::metal::bicubic::texels(PixelFormat::GBGR422) else {
         return Err(cx.fail("a 4:2:2 format without its texel treatment"));
     };
@@ -314,7 +314,8 @@ fn decoded(
                 Ok(ArmEnd::FallThrough(vec![v]))
             });
             let nearest: ArmFn<'_, EmitCx<'_>> = Box::new(move |fb, cx| {
-                let v = nearest(cx, fb, &footprint(fb, &[0], TapBase::Floor)?, &im)?;
+                let fp = footprint(fb, &[0], TapBase::Floor)?;
+                let v = nearest(cx, fb, &fp, &im)?;
                 Ok(ArmEnd::FallThrough(vec![v]))
             });
             let Merged(m) = fb.if_(cx, linear, filtered, Some(nearest))?;
