@@ -3,9 +3,10 @@
 //! a texture, its texels read from its two planes as Metal reads them. And `RGB10A8_2P_XR10`, whose
 //! own image is its color plane and whose second plane (`metal::format::second_plane`, an
 //! `R8Unorm` image read with its byte in every lane) its alpha: at the same sites a texel's alpha
-//! is that plane's read, sample, gather or fetch with the site's own operands ([`with_alpha`],
-//! [`alpha_gathered`]), its red, green and blue the color plane's, which `extended_unorm` decodes
-//! as `BGR10_XR`'s.
+//! is that plane's read, sample, gather or fetch with the site's own operands, beside the device's
+//! access at a sample of the fragment's implicit level ([`with_alpha`]) and elsewhere in a branch
+//! taken only for that format ([`alpha_branched`]), its red, green and blue the color plane's,
+//! which `extended_unorm` decodes as `BGR10_XR`'s.
 //!
 //! **Held.** The texture is two images over its surface's bytes: its luma plane at the texture's
 //! size, the element of the sampled-image array at its index, and its chroma plane (a Cb and then
@@ -67,7 +68,9 @@
 //! takes no implicit derivative (a read, a pixel fetch, a gather, a sample at an explicit level or
 //! by gradients, as every sample outside a fragment function is), computes Metal's value only in a
 //! branch taken where the texture is held as its planes ([`branched`]): a texture not held so runs
-//! the device's access alone.
+//! the device's access alone. An `RGB10A8_2P_XR10` texture's alpha plane is read the same way:
+//! beside the device's sample at the fragment's implicit level ([`with_alpha`]), and at every other
+//! access in a branch taken only for that format ([`alpha_branched`]).
 
 use crate::bind::ycbcr_convert::coefficients;
 use crate::lower::emit::EmitCx;

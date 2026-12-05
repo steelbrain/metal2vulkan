@@ -1741,7 +1741,7 @@ fn select_one(
     };
     if two_plane && plane && !integer {
         // An `RGB10A8_2P_XR10` texture's alpha plane takes the site's sample or gather again
-        // with its operands (`planes::with_alpha`, `planes::alpha_gathered`): an armed offset's
+        // with its operands (`planes::with_alpha`, `planes::alpha_branched`): an armed offset's
         // switch again, whose arms count among the function's.
         match &op {
             SampleOp::Sample {
