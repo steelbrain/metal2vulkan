@@ -680,6 +680,9 @@ enum	metal2vulkan-runtime::VariantStart	#[derive(Clone, Copy, Debug, PartialEq, 
 enum	metal2vulkan-runtime::VisibilityResultMode	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum VisibilityResultMode
 enum	metal2vulkan-runtime::VisibilityResultType	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum VisibilityResultType
 enum	metal2vulkan-runtime::WorkGroupLimit	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum WorkGroupLimit
+enum	metal2vulkan-runtime::YCbCrMatrix	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum YCbCrMatrix
+enum	metal2vulkan-runtime::YCbCrPlanesGap	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum YCbCrPlanesGap
+enum	metal2vulkan-runtime::YCbCrRange	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum YCbCrRange
 enum	metal2vulkan-runtime::floor::Missing	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum Missing
 enum	metal2vulkan::bind::ArgumentLayoutError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum ArgumentLayoutError
 enum	metal2vulkan::bind::ArgumentType	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ArgumentType
@@ -6073,6 +6076,7 @@ method	metal2vulkan-runtime::Buffer::new_texture	pub fn new_texture(&self, descr
 method	metal2vulkan-runtime::Buffer::new_texture_fenced	pub fn new_texture_fenced(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64, fence: &mut dyn RestoreFence) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::new_texture_in_place	pub fn new_texture_in_place(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::new_texture_in_place_fenced	pub fn new_texture_in_place_fenced(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64, fence: &mut dyn RestoreFence) -> Result<Texture, Error>
+method	metal2vulkan-runtime::Buffer::new_ycbcr_texture	pub fn new_ycbcr_texture(&self, descriptor: &TextureDescriptor, index: Option<u32>, planes: [(u64, u64); 2], (range, matrix): (YCbCrRange, YCbCrMatrix)) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::offset	pub fn offset(&self) -> u64
 method	metal2vulkan-runtime::Buffer::texture_copy_cause	pub fn texture_copy_cause(&self, descriptor: &TextureDescriptor, offset: u64, bytes_per_row: u64) -> Result<Option<OverCause>, Error>
 method	metal2vulkan-runtime::ClearColor::new	pub fn new(red: f64, green: f64, blue: f64, alpha: f64) -> ClearColor
@@ -8655,6 +8659,7 @@ variant	metal2vulkan-runtime::Gap::TextureFormat	TextureFormat { pixel_format: P
 variant	metal2vulkan-runtime::Gap::TextureOverBuffer	TextureOverBuffer { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Gap::TextureView	TextureView { kind: TextureViewKind }
 variant	metal2vulkan-runtime::Gap::TwoPlaneUse	TwoPlaneUse { cause: TwoPlaneGap }
+variant	metal2vulkan-runtime::Gap::YCbCrPlanes	YCbCrPlanes { pixel_format: PixelFormat, cause: YCbCrPlanesGap }
 variant	metal2vulkan-runtime::ImportHandle::D3d11Texture	D3d11Texture
 variant	metal2vulkan-runtime::ImportHandle::DmaBuf	DmaBuf
 variant	metal2vulkan-runtime::ImportHandle::DmaBufs	DmaBufs
@@ -8800,6 +8805,7 @@ variant	metal2vulkan-runtime::PrecisionNote::NativeMix	NativeMix
 variant	metal2vulkan-runtime::PrecisionNote::NativeNanEncoding	NativeNanEncoding
 variant	metal2vulkan-runtime::PrecisionNote::NativeTranscendentals	NativeTranscendentals
 variant	metal2vulkan-runtime::PrecisionNote::PixelSamplerScaling	PixelSamplerScaling
+variant	metal2vulkan-runtime::PrecisionNote::PlaneSampleConversion	PlaneSampleConversion
 variant	metal2vulkan-runtime::PrecisionNote::QuadsCountedBeforeDiscard	QuadsCountedBeforeDiscard
 variant	metal2vulkan-runtime::PrecisionNote::QuadsSplitByClipping	QuadsSplitByClipping
 variant	metal2vulkan-runtime::PrecisionNote::ReductionOrder	ReductionOrder
@@ -9022,6 +9028,7 @@ variant	metal2vulkan-runtime::TextureBytesCause::MultisampleUnread	MultisampleUn
 variant	metal2vulkan-runtime::TextureBytesCause::MultisampleUnrendered	MultisampleUnrendered
 variant	metal2vulkan-runtime::TextureBytesCause::NoSuchAspect	NoSuchAspect
 variant	metal2vulkan-runtime::TextureBytesCause::PackedDepth	PackedDepth
+variant	metal2vulkan-runtime::TextureBytesCause::YCbCrPlanes	YCbCrPlanes
 variant	metal2vulkan-runtime::TextureViewKind::CubeOfArray	CubeOfArray
 variant	metal2vulkan-runtime::TextureViewKind::PixelFormat	PixelFormat
 variant	metal2vulkan-runtime::TextureViewKind::Slices	Slices
@@ -9040,6 +9047,16 @@ variant	metal2vulkan-runtime::VisibilityResultType::Accumulate	Accumulate
 variant	metal2vulkan-runtime::VisibilityResultType::Reset	Reset
 variant	metal2vulkan-runtime::WorkGroupLimit::Invocations	Invocations
 variant	metal2vulkan-runtime::WorkGroupLimit::Width	Width
+variant	metal2vulkan-runtime::YCbCrMatrix::Bt2020	Bt2020
+variant	metal2vulkan-runtime::YCbCrMatrix::Bt601	Bt601
+variant	metal2vulkan-runtime::YCbCrMatrix::Bt709	Bt709
+variant	metal2vulkan-runtime::YCbCrPlanesGap::RenderTarget	RenderTarget
+variant	metal2vulkan-runtime::YCbCrPlanesGap::SecondPlaneArray	SecondPlaneArray
+variant	metal2vulkan-runtime::YCbCrPlanesGap::ShaderWrite	ShaderWrite
+variant	metal2vulkan-runtime::YCbCrPlanesGap::Swizzle	Swizzle
+variant	metal2vulkan-runtime::YCbCrPlanesGap::View	View
+variant	metal2vulkan-runtime::YCbCrRange::Full	Full
+variant	metal2vulkan-runtime::YCbCrRange::Video	Video
 variant	metal2vulkan-runtime::floor::Missing::Extension	Extension(&'static CStr)
 variant	metal2vulkan-runtime::floor::Missing::Feature	Feature { structure: &'static str, member: String }
 variant	metal2vulkan-runtime::floor::Missing::Limit	Limit { name: &'static str, device: u32, needed: u32 }
@@ -10211,6 +10228,7 @@ variant	metal2vulkan::pipeline::PrecisionNote::NativeMix	NativeMix
 variant	metal2vulkan::pipeline::PrecisionNote::NativeNanEncoding	NativeNanEncoding
 variant	metal2vulkan::pipeline::PrecisionNote::NativeTranscendentals	NativeTranscendentals
 variant	metal2vulkan::pipeline::PrecisionNote::PixelSamplerScaling	PixelSamplerScaling
+variant	metal2vulkan::pipeline::PrecisionNote::PlaneSampleConversion	PlaneSampleConversion
 variant	metal2vulkan::pipeline::PrecisionNote::QuadsCountedBeforeDiscard	QuadsCountedBeforeDiscard
 variant	metal2vulkan::pipeline::PrecisionNote::QuadsSplitByClipping	QuadsSplitByClipping
 variant	metal2vulkan::pipeline::PrecisionNote::ReductionOrder	ReductionOrder
