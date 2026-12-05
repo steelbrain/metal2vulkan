@@ -112,21 +112,21 @@ pub(super) fn sampled(
 /// The word of a 4:2:2 decode's sampler (`metal::sampler::SamplerWord`): a constexpr sampler's,
 /// known here, or one read in the function (a `u32`).
 #[derive(Clone, Copy)]
-enum Word {
+pub(super) enum Word {
     Known(u32),
     Read(SValue),
 }
 
 /// A flag of a sampler's word: known here, or read in the function (a `bool`).
 #[derive(Clone, Copy)]
-enum Flag {
+pub(super) enum Flag {
     Known(bool),
     Read(SValue),
 }
 
 impl Word {
     /// Whether the word sets `bit`.
-    fn flag(self, fb: &mut FunctionBuilder<'_>, t: &Tys, bit: u32) -> BResult<Flag> {
+    pub(super) fn flag(self, fb: &mut FunctionBuilder<'_>, t: &Tys, bit: u32) -> BResult<Flag> {
         Ok(match self {
             Word::Known(w) => Flag::Known(w & bit != 0),
             Word::Read(word) => {
@@ -144,7 +144,11 @@ impl Word {
 /// The word of the sampler sampling `s` reads (`metal::sampler::SamplerWord`): a runtime or
 /// argument buffer's sampler's, a constexpr sampler array's its element's, read in the function; a
 /// constexpr sampler's of its state, known here.
-fn sampler_word(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, s: &Sampling) -> BResult<Word> {
+pub(super) fn sampler_word(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    s: &Sampling,
+) -> BResult<Word> {
     let known = |cx: &mut EmitCx<'_>, words: [u64; 2]| {
         super::constexpr::word(words)
             .map(|w| w.0)
@@ -223,7 +227,7 @@ pub(super) fn tap(
 
 /// The texel offset of sampling `s` as the footprint places it: a constant's lanes for its taps,
 /// or a dynamic offset's value as Metal reads it (`emit::metal_offset`) with its lanes.
-fn offsets<'a>(
+pub(super) fn offsets<'a>(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     offset: Option<&'a Offset>,
@@ -242,24 +246,25 @@ fn offsets<'a>(
 /// One plane axis of a 4:2:2 footprint: Metal's texel-space position (an `f32`), the base level's
 /// size (a `u32`), and the texel offset added to its base texel (an `int`), where one is.
 #[derive(Clone, Copy)]
-struct Axis {
+pub(super) struct Axis {
     x: SValue,
     n: SValue,
     offset: Option<SValue>,
 }
 
-/// The plane axes (`s`, then `t`) of sampling `s` at coordinate `coord` (a `vec2`) over image
-/// `im`, its coordinates in pixels where `pixel` (module docs), its offset `(constant, dynamic)`.
-fn axes(
+/// The plane axes (`s`, then `t`) of sampling `s` at coordinate `coord` (a `vec2`) over an image
+/// whose base level's size is `size` (a `uvec2`), its coordinates in pixels where `pixel` (module
+/// docs), its offset `(constant, dynamic)`.
+pub(super) fn axes(
     fb: &mut FunctionBuilder<'_>,
     t: &Tys,
     (coord, pixel): (SValue, Flag),
-    im: &Image,
+    size: SValue,
     (constant, dynamic): (Option<&[i32]>, Option<(SValue, u8)>),
 ) -> BResult<[Axis; 2]> {
     let axis = |fb: &mut FunctionBuilder<'_>, a: u32| -> BResult<Axis> {
         let c = fb.composite_extract(coord, &[a])?;
-        let n = fb.composite_extract(im.size, &[a])?;
+        let n = fb.composite_extract(size, &[a])?;
         let x = match pixel {
             Flag::Known(true) => c,
             Flag::Known(false) => super::position::position(fb, c, n, TapAddress::Edge)?.0,
@@ -291,7 +296,7 @@ fn clamped(fb: &mut FunctionBuilder<'_>, t: &Tys, i: SValue, n: SValue) -> BResu
 
 /// A linear footprint's taps on axis `a`, `i` and `i + 1` clamped into the level (`u32`s), and
 /// its fraction's 1/256 steps (a `u32`), 0 where both taps are one texel (`linear::merged`).
-fn linear_axis(
+pub(super) fn linear_axis(
     fb: &mut FunctionBuilder<'_>,
     t: &Tys,
     a: Axis,
@@ -392,7 +397,7 @@ fn decoded(
         None => Flag::Known(true),
     };
     let offset = offsets(cx, fb, offset, s.lanes)?;
-    let axes = axes(fb, &t, (coord, pixel), &im, offset)?;
+    let axes = axes(fb, &t, (coord, pixel), im.size, offset)?;
     match (&s.op, word) {
         (SampleOp::Gather { component, .. }, _) => {
             let ([t00, t01, t10, t11], _) = quad(fb, &t, axes, &im)?;
