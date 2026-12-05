@@ -836,7 +836,7 @@ mod on_device {
     /// value of its code (llvmpipe's is a bit from `k / 255` for some codes).
     #[test]
     fn every_device_gathers_an_ordinary_texture_through_a_handle_while_a_plane_texture_lives() {
-        use crate::tests::chroma_pairs::on_device::{bits, buffer_of, point};
+        use crate::tests::chroma_pairs::on_device::{buffer_of, point};
         use crate::{Resource, ResourceUsage, SamplerDescriptor, SamplerMinMagFilter};
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
         use metal2vulkan_devtools::engine_dir;
