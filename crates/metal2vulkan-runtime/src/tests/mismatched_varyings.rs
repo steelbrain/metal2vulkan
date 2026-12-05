@@ -264,13 +264,10 @@ define <4 x {t}> @fs({ty} %v) {{
                 encoder.end_encoding();
                 run(name, &command_buffer);
                 let bytes = read(&color, 16);
-                let texels: Vec<[u32; 4]> = (bytes.chunks_exact(16))
-                    .map(|t| {
-                        std::array::from_fn(|i| {
-                            u32::from_le_bytes(t[4 * i..4 * i + 4].try_into().expect("a word"))
-                        })
-                    })
+                let words: Vec<u32> = (bytes.as_chunks::<4>().0.iter())
+                    .map(|w| u32::from_le_bytes(*w))
                     .collect();
+                let texels = words.as_chunks::<4>().0;
                 // A float lane of 0 may hold either zero.
                 let same = |got: &[u32; 4]| match c {
                     Class::Float => (got.iter().zip(want))
