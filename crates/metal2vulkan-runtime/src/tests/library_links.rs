@@ -41,7 +41,7 @@
 //! draws took the arm's own.
 
 use super::{
-    lines_by_device_rule, lock, stage_infos, subgroup_sizes, Gauge, Raster, RenderCompiled, DYNAMIC,
+    lines_by_device_rule, stage_infos, subgroup_sizes, Gauge, Main, Raster, RenderCompiled, DYNAMIC,
 };
 use crate::kernel_map::Chroma;
 use crate::tests::command::on_device::{each_device_with, within};
@@ -347,7 +347,7 @@ fn link(
 /// its step. A library arm's linked pipelines go into the content's cells, where its draws find
 /// them as they find the ones the runtime makes, counted as the runtime counts its own; and the
 /// content frees them with its own, in order: the linked ones first, then the libraries, which it
-/// holds under keys no draw takes (the point class at raster states the probe never sets), so each
+/// holds in later cells no draw takes (the point class at raster states the probe never sets), so each
 /// library outlives the pipelines linked from it.
 fn arm_of(label: &str, arm: Arm, content: &RenderPipelineState) -> [Steps; 2] {
     use vk::GraphicsPipelineLibraryFlagsEXT as L;
@@ -406,23 +406,25 @@ fn arm_of(label: &str, arm: Arm, content: &RenderPipelineState) -> [Steps; 2] {
     let (linked_lines, ms) = link(&format!("{label} lines link"), compiled, &shared, flags);
     let lines = vec![step, ("link", ms)];
     let cells = &compiled.cells;
-    assert!(
-        cells.primary.made.set(linked_triangle).is_ok(),
-        "{label}: the triangle class's pipeline was made before the link"
+    let place = |cell: &Main, pipeline| {
+        assert!(
+            cell.made.set(pipeline).is_ok(),
+            "{label}: a cell's pipeline was made before the link"
+        );
+        counters.rise(Gauge::Pipelines);
+    };
+    place(&cells.primary, linked_triangle);
+    place(
+        &cells.later_cell(T::LINE_LIST, Raster::default()),
+        linked_lines,
     );
-    let mut later = lock(&cells.later);
-    later.push((T::LINE_LIST, Raster::default(), linked_lines));
     for (at, library) in libraries.into_iter().chain([lines_input]).enumerate() {
         let raster = Raster {
             clamp: at & 1 != 0,
             lines: at & 2 != 0,
             positions: at & 4 != 0,
         };
-        later.push((T::POINT_LIST, raster, library));
-    }
-    // The triangle class's, then each in `later`.
-    for _ in 0..1 + later.len() {
-        counters.rise(Gauge::Pipelines);
+        place(&cells.later_cell(T::POINT_LIST, raster), library);
     }
     [triangle, lines]
 }
