@@ -3855,9 +3855,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-fetch-bgr10xr-draw-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
 | `xr-fetch-bgra10xr-clear-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
 | `xr-fetch-bgra10xr-draw-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
-| `xr-fetch-planes-clear-float` | The runtime's read of an `RGB10A8_2P_XR10` attachment reaches its colour plane alone, and `pfx_fetch_read` returns the whole input, so the function uses the alp… |
-| `xr-fetch-planes-draw-float` | The runtime's read of an `RGB10A8_2P_XR10` attachment reaches its colour plane alone, and `pfx_fetch_read` returns the whole input, so the function uses the alp… |
-| `xr-fetch-planes-draw-half` | The runtime's read of an `RGB10A8_2P_XR10` attachment reaches its colour plane alone, and `pfx_fetch_read_half` returns the whole input, so the function uses th… |
+| `xr-fetch-planes-clear-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, and takes its alpha from the byte the alp… |
+| `xr-fetch-planes-draw-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, and takes its alpha from the byte the alp… |
+| `xr-fetch-planes-draw-half` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, and takes its alpha from the byte the alp… |
 | `xr-fetch-planes-rgb-clear-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
 | `xr-fetch-planes-rgb-draw-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
 | `xr-fetch-planes-rgb-draw-half` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, where Metal's tile holds, through the pas… |
