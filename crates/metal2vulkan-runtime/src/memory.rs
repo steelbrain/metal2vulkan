@@ -64,8 +64,7 @@ const BASE_ALIGN: u64 = 2 << 20;
 /// block-maker thread frees an allocation idle this long, after the consumer's unmap of it, one at
 /// a time and between the allocations it makes, so a free never runs beside its own
 /// `vkAllocateMemory`; a class's reserve ([`State::whole`]) is not freed. A driver may hold a
-/// submission made during a free for the rest of it (on the NVIDIA cards measured in
-/// Thunderbolt enclosures, freeing host-visible memory takes about 1.1 ms per MiB):
+/// submission made during a free for the rest of it:
 /// [`Metrics::submissions_during_frees`](crate::Metrics::submissions_during_frees) counts them.
 pub(crate) const IDLE_AGE_NANOS: u64 = 250_000_000;
 

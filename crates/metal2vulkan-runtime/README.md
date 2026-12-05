@@ -1641,15 +1641,15 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   texture over any import), all 13,613 such copies (228.6 MiB) were of textures over imported
   memory, 1.05 copies and 16 KB a frame on average over 13,005 frames and 78 copies in the worst
   one; no texture over a block of the runtime's own was copied.
-- On the NVIDIA cards we measured in Thunderbolt enclosures, freeing host-visible memory takes
-  about 1.1 ms per MiB and holds any submit of the same process for its length; on an internal
-  NVIDIA card the same free takes about 0.5 ms per 16 MiB. rt frees one idle allocation at a time,
-  at its idle age, whatever the queues are doing. `Metrics::allocations_freed` counts the frees,
-  `Metrics::submissions_during_frees` the submit calls that met one of the block-maker thread's
-  frees, and `Metrics::submit_call_nanos_during_frees` their time.
-- NVIDIA's Linux driver holds a submit made while another thread is inside `vkAllocateMemory` or
-  `vkFreeMemory` until that call returns, device-local memory included, and calls made back to back
-  hold it through all of them. So as each of its allocations and frees returns, the block-maker
+- A driver may hold a submit of the process for the length of a free (the NVIDIA rows below). rt
+  frees one idle allocation at a time, at its idle age, whatever the queues are doing.
+  `Metrics::allocations_freed` counts the frees, `Metrics::submissions_during_frees` the submit
+  calls that met one of the block-maker thread's frees, and
+  `Metrics::submit_call_nanos_during_frees` their time.
+- On the NVIDIA cards measured (an RTX 3090 under NVIDIA's Linux driver 620.70.06, and an RTX 2080),
+  the driver holds a submit made while another thread is inside `vkAllocateMemory` or `vkFreeMemory`
+  until that call returns, device-local memory included, and calls made back to back hold it through
+  all of them. So as each of its allocations and frees returns, the block-maker
   thread marks the `vkQueueSubmit2` calls of rt's inside the driver then, and starts its next one
   only once all of them have returned; with none left inside it goes straight on, and what it made
   is handed on as its call returns. A submit waits out at most one of its calls, the one it met. Its

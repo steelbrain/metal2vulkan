@@ -3589,10 +3589,8 @@ pub struct Metrics {
     /// while it was inside one, or inside the driver as one began. Its frees are an idle
     /// allocation's, an imported or exported block's given back, a texture's allocation of its
     /// own, a surface plane's import, a copy's staging buffer of its own, and one it made and
-    /// could not use. A driver may hold such a call until the free returns: on the NVIDIA cards
-    /// measured in Thunderbolt enclosures, about 1.1 ms per MiB of host-visible memory. A call
-    /// made during a free is counted as it enters the driver, one that a free began beside as it
-    /// returns.
+    /// could not use. A driver may hold such a call until the free returns. A call made during a
+    /// free is counted as it enters the driver, one that a free began beside as it returns.
     pub submissions_during_frees: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) those calls took, from each call to its
     /// return, in total: the time the driver may have held them behind the frees, with their own
