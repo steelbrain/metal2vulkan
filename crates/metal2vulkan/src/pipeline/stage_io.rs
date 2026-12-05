@@ -177,14 +177,15 @@ pub struct StageIo {
     /// stage compiled for another map than the pipeline's (`NeedsInput(ColorWrites)`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub extended_range_colors: BTreeMap<u32, crate::pipeline::lower_inputs::ExtendedRangeColor>,
-    /// The `BGR10_XR` and `BGRA10_XR` attachments the fragment function writes a `float` or
-    /// `half` output to through output variables of dual-source index 0
-    /// (`LoweringInputs::extended_unorm_colors`), by color index: each output variable there is
-    /// declared as four 32-bit `float` components and holds the codes' fractions the device
-    /// stores ([`StageIo::declared_type`]; the variable's `ty` stays the Metal output's), and link
-    /// gives the attachment the UNORM image's format, Metal's mask on its channels and the blend
-    /// whose source the function corrected, and refuses a stage compiled for another map than the
-    /// pipeline's (`NeedsInput(ColorWrites)`).
+    /// The `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` attachments the fragment function writes a
+    /// `float` or `half` output to through output variables of dual-source index 0, or reads
+    /// through the element pushed for them (`PushField::FetchedColor`), whose texel the read
+    /// decodes (`LoweringInputs::extended_unorm_colors`), by color index: each output variable
+    /// there is declared as four 32-bit `float` components and holds the codes' fractions the
+    /// device stores ([`StageIo::declared_type`]; the variable's `ty` stays the Metal output's),
+    /// and link gives the attachment the UNORM image's format, Metal's mask on its channels and
+    /// the blend whose source the function corrected, and refuses a stage compiled for another map
+    /// than the pipeline's (`NeedsInput(ColorWrites)`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub extended_unorm_colors: BTreeMap<u32, crate::pipeline::lower_inputs::ExtendedUnormColor>,
     /// The word attachments the fragment function writes a `float` or `half` output to through

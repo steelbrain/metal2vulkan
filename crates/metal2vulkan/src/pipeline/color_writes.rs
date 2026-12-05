@@ -61,6 +61,7 @@ use crate::pipeline::lower_inputs::{
 };
 use crate::pipeline::rotated_blend::{inexact, rotated_blend, RotatedBlend};
 use crate::pipeline::stage_io::IoRole;
+use crate::pipeline::sym::PushField;
 
 /// The color writes of a fragment function writing the attachments `written` (dual-source index
 /// 0) of a pipeline whose color attachments are `colors` (alpha-to-coverage on where
@@ -369,17 +370,28 @@ pub(crate) fn extended_unorm_colors(
         .collect()
 }
 
-/// The `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` writes the fragment stage `fragment` compiles
-/// under in a render pipeline whose color attachments are `colors`: [`extended_unorm_colors`]'s,
-/// for the attachments it writes through output variables of dual-source index 0.
+/// The `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` writes and reads the fragment stage
+/// `fragment` compiles under in a render pipeline whose color attachments are `colors`:
+/// [`extended_unorm_colors`]'s, for the attachments it writes through output variables of
+/// dual-source index 0 or reads through the element pushed for them (`PushField::FetchedColor`),
+/// whose texel the read decodes (`lower::fragment::color`).
 pub(crate) fn wanted_extended_unorm(
     fragment: &FunctionArtifact,
     colors: &[Option<ColorAttachmentDescriptor>],
 ) -> BTreeMap<u32, ExtendedUnormColor> {
-    let written: BTreeSet<u32> = written(fragment).collect();
+    let used: BTreeSet<u32> = written(fragment).chain(fetched(fragment)).collect();
     let mut out = extended_unorm_colors(colors);
-    out.retain(|a, _| written.contains(a));
+    out.retain(|a, _| used.contains(a));
     out
+}
+
+/// The color attachments the fragment stage `fragment` reads through the element pushed for them
+/// (`PushField::FetchedColor`).
+fn fetched(fragment: &FunctionArtifact) -> impl Iterator<Item = u32> + '_ {
+    (fragment.interface.push.fields.iter()).filter_map(|placed| match placed.field {
+        PushField::FetchedColor { color, .. } => Some(color),
+        _ => None,
+    })
 }
 
 /// Whether color attachment `c`, of an extended-range form that holds its three color codes in

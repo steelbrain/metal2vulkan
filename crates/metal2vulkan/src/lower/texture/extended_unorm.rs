@@ -44,13 +44,28 @@
 //!   5080 and KosmicKrisp otherwise fused into it, so a nearest sample's `n` was a fraction off
 //!   the code.
 //!
+//! **A color attachment's read.** A fragment function's `[[color(n)]]` read of a color
+//! attachment held so (`lower::fragment::color`) knows the attachment's format when it is
+//! compiled (`LoweringInputs::extended_unorm_colors`), so [`fetched`] decodes its texel by
+//! [`Fields`] alone, with no word: each lane's code taken whole as a read takes it, clamped to the
+//! codes 0 and 1022 (alpha to the codes of `[0, 1]`), times the `f32` nearest `1 / 510` (one
+//! product, which rounds to `half` as the quotient does for each of the 1,024 codes, fused or not:
+//! `a_fetch_rounds_to_metals_half`) and rounded to `half` by the device's narrowing. Metal's tile
+//! holds such an attachment as `half` through the render pass, a loaded code as its value so
+//! rounded, code 1023 as code 1022's (measured on an Apple M3 Max, every code); what a draw wrote
+//! it holds as the draw's own `half`, which the image's code does not keep
+//! (`PrecisionNote::ExtendedRangeFetch`).
+//!
 //! The lanes the decode maps are the word's own: its border texels (`TextureWord::BORDER_TEXELS`)
 //! state, for each lane after the texture's swizzle, whether it reads 0 under transparent black
 //! and 1 under opaque white (a channel the format has), and 1 under opaque black (its alpha); a
 //! lane the swizzle makes 0 or 1, and `BGR10_XR`'s alpha, which the view reads as 1, are neither
 //! and stay. A gather maps its four texels by the gathered component's lane.
 
+use crate::lower::arith::legal::{FloatFmt, Form, Held};
+use crate::lower::arith::narrow;
 use crate::lower::emit::EmitCx;
+use crate::metal::PixelFormat;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value as SValue};
@@ -566,9 +581,153 @@ fn mapped(fb: &mut FunctionBuilder<'_>, k: &Decode, x: SValue) -> BResult<SValue
     fb.binary_no_contraction(BinOp::FAdd, high, low)
 }
 
+/// The `f32` nearest `1 / 510`, whose product with a code less 384 a color attachment's read
+/// rounds to `half` ([`fetched`]).
+const FETCH_STEP: f32 = 1.0 / 510.0;
+
+/// The bounds on `n = c - 384` of a color attachment's read ([`fetched`]): a color lane's codes 0
+/// and 1022, where Metal's tile clamps its colors (code 1023 reads code 1022's `half`).
+const FETCH_COLOR: (f32, f32) = (-384.0, 638.0);
+
+/// The fields of a color attachment held as the UNORM codes of its bits, which a `[[color(n)]]`
+/// read decodes ([`fetched`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Fields {
+    /// `BGR10_XR`'s, and `RGB10A8_2P_XR10`'s color plane's, 10-bit fields, whose alpha the image's
+    /// view reads as 1.
+    Ten,
+    /// `BGRA10_XR`'s 16-bit fields, each code in its top 10 bits.
+    Sixteen,
+}
+
+impl Fields {
+    /// The fields of an attachment of `pf`, if it is held as the UNORM codes of its bits
+    /// (`metal::format::extended_unorm`).
+    pub(crate) fn of(pf: PixelFormat) -> Option<Fields> {
+        if !crate::metal::format::extended_unorm(pf) {
+            return None;
+        }
+        Some(match pf {
+            PixelFormat::BGRA10XR => Fields::Sixteen,
+            _ => Fields::Ten,
+        })
+    }
+
+    /// Whether the fields are 10 bits wide.
+    fn ten(self) -> bool {
+        self == Fields::Ten
+    }
+
+    /// The bounds on alpha's `n`: the codes of `[0, 1]`, or, for a 10-bit field whose view reads
+    /// alpha as 1, the code of 1 alone, which keeps it.
+    fn alpha(self) -> (f32, f32) {
+        match self {
+            Fields::Ten => (510.0, 510.0),
+            Fields::Sixteen => (0.0, 510.0),
+        }
+    }
+}
+
+/// What Metal's `[[color(n)]]` read answers of `x`, the texel a fetch of a color attachment held
+/// as the UNORM codes of its bits reads (a `vec4` of the device's normalized fields, in Metal's
+/// channel order after the view's components), its fields `fields` (module docs, **A color
+/// attachment's read**): each lane's code taken whole, less 384 (`n`), clamped to the codes 0 and
+/// 1022 (alpha to `[0, 510]`, and kept at 1 where the view reads it so), times [`FETCH_STEP`],
+/// rounded to `half` by the device's narrowing (`narrow::round`). Six instructions on the texel,
+/// seven where the narrowing is a conversion and its widening; the constants are the module's.
+pub(crate) fn fetched(fb: &mut FunctionBuilder<'_>, fields: Fields, x: SValue) -> BResult<SValue> {
+    let f = f32_ty(fb)?;
+    let scale = match fields.ten() {
+        true => 1023.0f32,
+        false => 65535.0 / 64.0,
+    };
+    let scale = splat_f32(fb, 4, scale)?;
+    let w = fb.binary(BinOp::FMul, x, scale)?;
+    // A texel's code whole, less 384: fused with the product or not, the floor is the code less
+    // 384 (`a_fused_texel_sum_floors_to_the_code`).
+    let nudge = splat_f32(fb, 4, texel_nudge(fields.ten()) - 384.0)?;
+    let w = fb.binary(BinOp::FAdd, w, nudge)?;
+    let n = fb.glsl(GlslOp::Floor, &[w])?;
+    let (lo, hi) = FETCH_COLOR;
+    let (alpha_lo, alpha_hi) = fields.alpha();
+    let bits = |v: [f32; 4]| v.map(|v| u64::from(v.to_bits()));
+    let low = lanes_of(fb, f, &bits([lo, lo, lo, alpha_lo]))?;
+    let high = lanes_of(fb, f, &bits([hi, hi, hi, alpha_hi]))?;
+    let n = fb.glsl(GlslOp::FClamp, &[n, low, high])?;
+    let step = splat_f32(fb, 4, FETCH_STEP)?;
+    let v = fb.binary(BinOp::FMul, n, step)?;
+    let half = Form {
+        held: Held::Float(FloatFmt::Half),
+        lanes: 4,
+    };
+    narrow::round(fb, half, v)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{texel_nudge, KH, KL};
+    use super::{texel_nudge, Fields, FETCH_COLOR, FETCH_STEP, KH, KL};
+
+    /// `x` rounded to `half` to nearest, ties to even, as an `f32`.
+    fn half(x: f32) -> f32 {
+        crate::float16::f16_bits_to_f32(crate::float16::f32_to_f16_bits(x))
+    }
+
+    /// For every code of both field widths, a color attachment's read of the device's normalized
+    /// value (a 16-bit field's low 6 bits zero and all ones, as a blend leaves them) is Metal's:
+    /// the code's value rounded to `half`, a color code 1023 at code 1022's (measured), an alpha
+    /// code at the codes of `[0, 1]`, with the product rounded before the narrowing or fused into
+    /// it.
+    #[test]
+    fn a_fetch_rounds_to_metals_half() {
+        for c in 0u32..1024 {
+            let metal = |alpha: bool| {
+                let code = match alpha {
+                    true => c.clamp(384, 894),
+                    false => c.min(1022),
+                };
+                half(((f64::from(code) - 384.0) / 510.0) as f32)
+            };
+            let fields = [
+                (Fields::Ten, vec![(f64::from(c) / 1023.0) as f32]),
+                (
+                    Fields::Sixteen,
+                    [0u32, 63]
+                        .iter()
+                        .map(|low| (f64::from(c << 6 | low) / 65535.0) as f32)
+                        .collect(),
+                ),
+            ];
+            for (fields, values) in fields {
+                let scale = match fields {
+                    Fields::Ten => 1023.0f32,
+                    Fields::Sixteen => 65535.0 / 64.0,
+                };
+                for u in values {
+                    let n = (u * scale + (texel_nudge(fields == Fields::Ten) - 384.0)).floor();
+                    for (alpha, (lo, hi)) in [(false, FETCH_COLOR), (true, (0.0, 510.0))] {
+                        let n = n.clamp(lo, hi);
+                        let want = metal(alpha);
+                        assert_eq!(half(n * FETCH_STEP).to_bits(), want.to_bits(), "{c}");
+                        // The exact product rounded to `half` once, a narrowing fused into it: it
+                        // lies nearer `want` than either `half` beside it.
+                        let exact = f64::from(n) * f64::from(FETCH_STEP);
+                        if exact != 0.0 {
+                            let bits = crate::float16::f32_to_f16_bits(want);
+                            for side in [bits - 1, bits + 1] {
+                                let side = f64::from(crate::float16::f16_bits_to_f32(side));
+                                let near = (exact - f64::from(want)).abs() < (exact - side).abs();
+                                assert!(near, "{fields:?} {c}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // A 10-bit field's alpha, which the view reads as 1, is kept at 1.
+        let n = (1023.0f32 + (texel_nudge(true) - 384.0)).floor();
+        let (lo, hi) = Fields::Ten.alpha();
+        assert_eq!(half(n.clamp(lo, hi) * FETCH_STEP), 1.0);
+    }
 
     /// `f32` rounding of an `f64` (round to nearest even, as the cast does).
     fn f32_of(x: f64) -> f32 {

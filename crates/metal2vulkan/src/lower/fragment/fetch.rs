@@ -24,12 +24,15 @@
 //! `sampleRateShading`.
 //!
 //! **Apple's extended-range forms** (`BGR10_XR`, `BGRA10_XR`, `RGB10A8_2P_XR10` and their
-//! `_sRGB` twins, [`codes_round_the_tile`]): Metal's tile memory holds such an attachment as `half`
-//! through a render pass and rounds it to the codes only at the store, so a fetch or a blend onto
-//! what an earlier draw of the pass wrote sees that draw's `half`, which the codes the attachment
-//! holds do not keep. A fetch of one, and a blend into one the function writes, are not
-//! implemented: refused on every device (`Feature::Format`, at the attachment; here, in
-//! `color::select_param`, and in `stage_io::extended_color`). An unblended write, a masked one
+//! `_sRGB` twins): Metal's tile memory holds such an attachment as `half` through a render pass
+//! and rounds it to the codes only at the store, so a fetch or a blend onto what an earlier draw of
+//! the pass wrote sees that draw's `half`, which the codes the attachment holds do not keep. A
+//! fetch of a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` attachment, held as the UNORM codes of
+//! its bits, decodes the codes and records `PrecisionNote::ExtendedRangeFetch`
+//! (`color::select_param`). A fetch of an `_sRGB` twin, held raw ([`codes_round_the_tile`]), and a
+//! blend into one the function writes, are not implemented: refused on every device
+//! (`Feature::Format`, at the attachment; here, in `color::select_param`, and in
+//! `stage_io::extended_color`). An unblended write, a masked one
 //! included, is built: a kept channel's code is the encode of the `half` the tile keeps there.
 //! `metal2vulkan-runtime` makes no extended-range texture (`Gap::TextureFormat`).
 
@@ -44,11 +47,10 @@ use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::{Constant, ConvOp, MemAccess, Type as SType};
 
-/// Whether Metal's tile memory holds an attachment of `form` as `half` through a render pass and
-/// rounds it to the codes only at the store, where the attachment holds the codes: Apple's
-/// extended-range forms (`BGR10_XR`, `BGRA10_XR`, `RGB10A8_2P_XR10` and their `_sRGB` twins), not
-/// a padded or bfloat one. A fetch of such an attachment, and a blend into one, are not
-/// implemented (`Feature::Format`, module docs).
+/// Whether Metal's tile memory holds an attachment of `form`, held raw, as `half` through a render
+/// pass and rounds it to the codes only at the store, where the attachment holds the codes: the
+/// `_sRGB` twins of Apple's extended-range forms, not a padded or bfloat form. A fetch of such an
+/// attachment, and a blend into one, are not implemented (`Feature::Format`, module docs).
 pub(crate) fn codes_round_the_tile(form: ExtendedRange) -> bool {
     !form.padded() && !form.bfloat()
 }

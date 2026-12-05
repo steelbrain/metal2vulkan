@@ -201,9 +201,10 @@ use crate::vk;
 /// sampled-texture array's element the consumer pushes for it (`PushField::FetchedColor`, the
 /// identity domains' form), each such attachment
 /// checked as an input attachment of it is: the pipeline has it, its view holds Metal's channels
-/// (no rotated, two-plane YCbCr or extended-range format, whose texels the view does not hold as
-/// Metal's), and its format's numeric class is the one the stage reads, else Metal's pipeline
-/// error.
+/// or the UNORM codes of a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` attachment's bits, which
+/// the stage decodes (`lower::fragment::color`; no rotated or two-plane YCbCr format, nor an
+/// extended-range one held raw, whose texels the view does not hold as Metal's), and its format's
+/// numeric class is the one the stage reads, else Metal's pipeline error.
 fn textured_fetches(r: &RenderLinkInputs, fs: Option<&StageInterface>) -> Result<bool, Error> {
     let mut any = false;
     for placed in fs.into_iter().flat_map(|f| &f.push.fields) {
@@ -220,7 +221,7 @@ fn textured_fetches(r: &RenderLinkInputs, fs: Option<&StageInterface>) -> Result
         let attachment =
             (r.color_attachments.get(color as usize).copied().flatten()).ok_or_else(invalid)?;
         let pf = attachment.pixel_format;
-        if ExtendedRange::of(pf).is_some() || metal::format::extended_unorm(pf) {
+        if ExtendedRange::of(pf).is_some() {
             let refused = Unsupported::format_use(FormatCause::ExtendedRangeRead);
             return Err(refused.at_attachment(Attachment::Color(color)).into());
         }

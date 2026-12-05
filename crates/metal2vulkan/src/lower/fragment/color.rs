@@ -25,10 +25,22 @@
 //! invocations read the function's pixel inputs where Metal does or refuse them, and refuse a stage
 //! compiled for another sample count.
 //!
-//! **An extended-range attachment** (`metal::format::ExtendedRange`) holds Metal's raw texels in
-//! its raw unsigned format, which the element's view of the attachment's own texels does not
-//! decode: a read of one is not implemented, on every device (`Feature::Format`, its cause
-//! `FormatCause::ExtendedRangeRead`, at the attachment).
+//! **A `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` attachment** is the UNORM image of its bits
+//! (`LoweringInputs::extended_unorm_colors`), whose element the read fetches as it does any other
+//! and decodes: each lane's code, clamped as Metal's tile clamps it, its value rounded to `half`
+//! (`texture::extended_unorm::fetched`). Metal's tile holds the attachment as the `half` each draw
+//! or clear of the pass wrote and rounds it to a code only at the store, where the image holds the
+//! code of each draw: the function records `PrecisionNote::ExtendedRangeFetch`. A read of an
+//! `RGB10A8_2P_XR10` attachment reaches its color plane alone, so one whose function may use its
+//! alpha lane, which the alpha plane holds ([`reads_alpha_lane`]), is not implemented
+//! (`Feature::Format`, its cause `FormatCause::TwoPlaneAlphaRead`, at the attachment). An integer
+//! read of one is Metal's pipeline error.
+//!
+//! **An extended-range attachment held raw** (`metal::format::ExtendedRange`: the padded and bfloat
+//! forms and the `_sRGB` twins) holds Metal's raw texels in its raw unsigned format, which the
+//! element's view of the attachment's own texels does not decode: a read of one is not
+//! implemented, on every device (`Feature::Format`, its cause `FormatCause::ExtendedRangeRead`, at
+//! the attachment).
 //!
 //! **An 8-bit sRGB attachment** (`RGBA8Unorm_sRGB`, `BGRA8Unorm_sRGB` and the rest) reads through
 //! its element the device's decode of its bytes, Vulkan's sRGB EOTF within the device's
@@ -61,10 +73,11 @@ use crate::lower::arith::{narrow, ops, Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::lower::stage_io;
+use crate::lower::texture::extended_unorm::{self, Fields};
 use crate::lower::texture::{ImageDecl, TexelClass};
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::lower_inputs::StorageImageClass;
+use crate::pipeline::lower_inputs::{ExtendedUnormColor, StorageImageClass};
 use crate::pipeline::sym::{
     ImageAccess, ImageDim, ImageHandleClass, PushField, SampledType, Stage, StorageFormatClass,
 };
@@ -86,6 +99,9 @@ pub struct ColorInput {
     pub color: u32,
     /// The parameter's form: a scalar or 2–4 lane vector of 32-bit held integers or floats.
     pub form: Form,
+    /// The fields of an attachment held as the UNORM codes of its bits, whose texel the read
+    /// decodes (`texture::extended_unorm::fetched`); `None` for one read as it is.
+    pub codes: Option<Fields>,
 }
 
 /// The form of a color value of AIR type `ty`, read or written: a scalar or 2 to 4 lanes of
@@ -131,14 +147,10 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
         let refused = Unsupported::not_implemented(Feature::Format);
         return Err(refused.at_attachment(Attachment::Color(color)).into());
     }
-    // A fetch of a `BGR10_XR` or `BGRA10_XR` attachment, its image the UNORM codes of its bits
-    // (`LoweringInputs::extended_unorm_colors`), would read the codes' fractions where Metal's
-    // tile holds the draws' `half`s: not implemented (link refuses a fetch of one the function
-    // does not write, `link::graphics`).
-    if cx.inputs.extended_unorm_colors.contains_key(&color) {
-        let refused = Unsupported::format_use(FormatCause::ExtendedRangeRead);
-        return Err(refused.at_attachment(Attachment::Color(color)).into());
-    }
+    let codes = match cx.inputs.extended_unorm_colors.get(&color).copied() {
+        Some(e) => Some(extended_unorm_read(cx, b, (color, form), e)?),
+        None => None,
+    };
     // A fetch of a bfloat attachment is unmeasured (its draws are built; what a fetch reads of the
     // `half`s Metal's tile holds is not).
     if extended.is_some_and(|e| e.form.bfloat()) {
@@ -161,6 +173,7 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
         param: b.param,
         color,
         form,
+        codes,
     };
     // The read is ordered between draws alone, by the consumer's barriers: overlapping fragments
     // of one draw are not.
@@ -206,6 +219,98 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
     }
     super::fetch::plan_sample(cx)?;
     Ok(input)
+}
+
+/// Plan the read of color input `b` of `form` of attachment `color`, a `BGR10_XR`, `BGRA10_XR` or
+/// `RGB10A8_2P_XR10` attachment `e` held as the UNORM codes of its bits: the fields its texel's
+/// decode reads (module docs). The function records `PrecisionNote::ExtendedRangeFetch` and its
+/// interface names the attachment among its extended-range colors, which link holds to the
+/// pipeline's (`color_writes::check`). An integer read is Metal's pipeline error; a read of an
+/// `RGB10A8_2P_XR10` attachment that may use its alpha lane is not implemented, naming
+/// `FormatCause::TwoPlaneAlphaRead`.
+fn extended_unorm_read(
+    cx: &mut SelectCx<'_>,
+    b: &ParamBinding,
+    (color, form): (u32, Form),
+    e: ExtendedUnormColor,
+) -> Result<Fields, Error> {
+    let Some(fields) = Fields::of(e.pixel_format) else {
+        return Err(cx.invariant("an extended-range color whose fields are not known"));
+    };
+    if !form.is_float() {
+        return Err(Error::InvalidDescriptor(DescriptorError::ColorAttachment {
+            index: color,
+            metal: MetalAnswer::NilWithError,
+        }));
+    }
+    let planes = crate::metal::format::second_plane(e.pixel_format).is_some();
+    if planes && form.lanes == 4 && reads_alpha_lane(cx, b.param) {
+        let refused = Unsupported::format_use(FormatCause::TwoPlaneAlphaRead);
+        return Err(refused.at_attachment(Attachment::Color(color)).into());
+    }
+    cx.precision.insert(PrecisionNote::ExtendedRangeFetch);
+    let io = &mut cx.families.stage_io.interface;
+    io.extended_unorm_colors.insert(color, e);
+    Ok(fields)
+}
+
+/// Whether the entry may use lane 3 (alpha) of the four-lane color input parameter `param`: any
+/// use but an extract of a constant lane 0, 1 or 2, a shuffle that takes none of lane 3, or an
+/// insert of another value over lane 3, of the parameter or of a value that carries it whole (a
+/// `phi` of it, a `select` of it, a `freeze` of it, or an insert over lane 0, 1 or 2 of it).
+fn reads_alpha_lane(cx: &SelectCx<'_>, param: u32) -> bool {
+    use crate::air::ir::{Const, InstKind};
+    let lane = |idx: Value| match idx {
+        Value::Const(c) => match cx.entry.module.consts().get(c).map(|c| &c.value) {
+            Some(Const::Int(i)) => u32::try_from(*i).ok(),
+            _ => None,
+        },
+        _ => None,
+    };
+    let mut carriers = vec![Value::Arg(ArgIdx::new(param))];
+    let mut next = 0;
+    while let Some(&v) = carriers.get(next) {
+        next += 1;
+        for (id, inst) in cx.body.insts.iter() {
+            let carried = match &inst.kind {
+                InstKind::ExtractElement { vec, idx } if *vec == v => {
+                    if !lane(*idx).is_some_and(|l| l < 3) {
+                        return true;
+                    }
+                    false
+                }
+                InstKind::ShuffleVector { a, b, mask } if *a == v || *b == v => {
+                    let of_v = |l: u32| match l < 4 {
+                        true => *a == v,
+                        false => *b == v,
+                    };
+                    if mask.iter().flatten().any(|&l| l % 4 == 3 && of_v(l)) {
+                        return true;
+                    }
+                    false
+                }
+                InstKind::InsertElement { vec, elt, idx } if *vec == v && *elt != v => {
+                    lane(*idx) != Some(3)
+                }
+                InstKind::Phi { incoming, .. } if incoming.iter().any(|&(x, _)| x == v) => true,
+                InstKind::Select { c, t, f, .. } if *c != v && (*t == v || *f == v) => true,
+                InstKind::Freeze(x) if *x == v => true,
+                kind => {
+                    let mut used = false;
+                    kind.for_each_value(|x| used |= x == v);
+                    if used {
+                        return true;
+                    }
+                    false
+                }
+            };
+            let result = Value::Inst(id);
+            if carried && !carriers.contains(&result) {
+                carriers.push(result);
+            }
+        }
+    }
+    false
 }
 
 /// The set-1 class of the element a color input of `form` reads attachment `color` through
@@ -266,6 +371,10 @@ pub(super) fn value(
     c: ColorInput,
 ) -> BResult<SValue> {
     let texel = input_texel(cx, fb, c.color)?;
+    let texel = match c.codes {
+        Some(fields) => extended_unorm::fetched(fb, fields, texel)?,
+        None => texel,
+    };
     let x = match c.form.lanes {
         4 => texel,
         1 => fb.composite_extract(texel, &[0])?,
