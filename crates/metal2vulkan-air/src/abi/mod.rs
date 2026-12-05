@@ -296,15 +296,18 @@ pub struct EntryPoint {
     /// write varyings, of a module whose `llvm.module.flags` states
     /// `agx.allow_mismatched_component_counts` as 1; false for every other function. The flag
     /// is the module's, so it holds for each producing function the module defines. What it
-    /// changes is measured, not read from its name (Apple M3 Max, macOS 27.0.1, job
-    /// m3-max-87508): Metal makes a render pipeline whose fragment function reads a user varying
-    /// at another component count than its vertex function writes (a `float4` written and a
-    /// `float2` read, or a `float2` written and a `float4` read) when the vertex function's module
-    /// states the flag as 1, and refuses the same pipeline when the vertex function's module
-    /// states no such flag, whether or not the fragment function's states 1 ("Fragment input(s)
-    /// `user(locn0)` mismatching vertex shader output type(s) or not written by vertex shader");
-    /// `irc.version_*` changed nothing there. A module stating 0 is read as one stating nothing,
-    /// which is not measured, nor is a mesh function's.
+    /// changes is measured, not read from its name (Apple M3 Max, macOS 27.0.1, jobs
+    /// m3-max-87508 and m3-max-87586): Metal makes a render pipeline whose fragment function reads
+    /// a user varying at another component count than its vertex function writes (1 to 4 lanes of
+    /// `float`, `uint` or `int`, either way) when the vertex function's module states the flag as
+    /// 1, and refuses the same pipeline when the vertex function's module states 0 or no such
+    /// flag, whether or not the fragment function's states 1 ("Fragment input(s) `user(locn0)`
+    /// mismatching vertex shader output type(s) or not written by vertex shader");
+    /// `irc.version_*` changed nothing there. In such a pipeline a narrower input reads the
+    /// output's first lanes, under perspective, `center_no_perspective` and flat interpolation,
+    /// and a wider input reads the output's lanes and, past them, values that are no constant
+    /// (150 such lanes read 147 distinct values, none written by the function): Metal defines
+    /// none. A mesh function's has not been measured.
     pub mismatched_component_counts: bool,
 }
 
