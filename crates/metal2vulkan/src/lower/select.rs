@@ -1711,7 +1711,8 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
 /// reference code a fragment function under the private alpha test compares with
 /// (`PushField::AlphaTestReference`); the index of the sampled-texture array's element a
 /// fragment function reads a colour attachment through (`PushField::FetchedColor`, framebuffer
-/// fetch on a device with neither ordered form); the stencil bit a fragment function whose
+/// fetch on a device with neither ordered form), and the second-plane array's element of its
+/// alpha plane where the attachment holds one (`PushField::FetchedPlane`); the stencil bit a fragment function whose
 /// stencil output is drawn by bits keeps (`PushField::StencilBit`); the render pass's length, at
 /// or past which a
 /// vertex function that writes `[[render_target_array_index]]` stores `Layer` 0
@@ -1760,6 +1761,7 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::VertexBufferStride(_)
         | PushField::AlphaTestReference
         | PushField::FetchedColor { .. }
+        | PushField::FetchedPlane { .. }
         | PushField::StencilBit
         | PushField::RenderTargetArrayLength
         | PushField::PrivateArenaAddress

@@ -10280,6 +10280,7 @@ variant	metal2vulkan::pipeline::PushField::DepthClampRange	DepthClampRange
 variant	metal2vulkan::pipeline::PushField::DepthRangeFold	DepthRangeFold
 variant	metal2vulkan::pipeline::PushField::DispatchRegion	DispatchRegion
 variant	metal2vulkan::pipeline::PushField::FetchedColor	FetchedColor { color: u32, texels: SampledType }
+variant	metal2vulkan::pipeline::PushField::FetchedPlane	FetchedPlane { color: u32 }
 variant	metal2vulkan::pipeline::PushField::GroupCountsAddress	GroupCountsAddress
 variant	metal2vulkan::pipeline::PushField::IndirectBase	IndirectBase
 variant	metal2vulkan::pipeline::PushField::IndirectRange	IndirectRange

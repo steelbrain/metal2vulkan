@@ -196,9 +196,12 @@ pub const fn shape(f: PushField) -> FieldShape {
         PushField::VerticesPerPrimitive | PushField::StencilBit => FieldShape::U32,
         // A zero word, the index count, the first instance, and the base vertex.
         PushField::CaptureLayout => FieldShape::UVec4Array(1),
-        // A constexpr sampler's index in its use's sampler array, and the sampled-texture array's
-        // element a fetched color attachment is read through.
-        PushField::ConstexprSampler(_) | PushField::FetchedColor { .. } => FieldShape::U32,
+        // A constexpr sampler's index in its use's sampler array, the sampled-texture array's
+        // element a fetched color attachment is read through, and the second-plane array's
+        // element its alpha plane is.
+        PushField::ConstexprSampler(_)
+        | PushField::FetchedColor { .. }
+        | PushField::FetchedPlane { .. } => FieldShape::U32,
         // A slot's residual, its bind offset less its descriptor base modulo 2^32: hundreds or
         // thousands of bytes where several bind offsets share one descriptor range
         // (`tests::engine_access`'s `a_constant_slot_reads_exactly_far_above_its_descriptor_base`);

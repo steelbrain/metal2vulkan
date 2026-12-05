@@ -553,6 +553,15 @@ pub enum PushField {
     /// pushes no parameter block's address places it in the four bytes a vertex function's push
     /// end may leave below the fragment function's first eight-byte field.
     FetchedColor { color: u32, texels: SampledType },
+    /// Under the identity domains, the element of set 2, the second-plane array, through which a
+    /// fragment function reads the alpha plane of `RGB10A8_2P_XR10` color attachment `color`
+    /// (`[[color(n)]]`, a read that may use its alpha lane): one `u32`, the index of the
+    /// attachment's texture, whose set-2 element holds that plane's sampled view in the attachment
+    /// feedback layout, which the function fetches at the integer part of its `FragCoord`, as it
+    /// fetches the colour plane through `FetchedColor`'s element, which it pushes beside it. A
+    /// function reads it only on a device with the attachment feedback loop. Ordered before the
+    /// slot addresses, as `FetchedColor` is.
+    FetchedPlane { color: u32 },
     /// Guest base address of a static-root slot. Under the identity domains, a `u64`: a buffer
     /// slot's device address (its `gpuAddress` plus the bind offset) less 2^31, modulo 2^64
     /// (`docs/API.md`, section 5), and a texture or sampler slot's `gpuResourceID`

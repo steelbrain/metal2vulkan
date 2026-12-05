@@ -2171,6 +2171,7 @@ impl Parameters {
                 | FieldValue::ControlPointIndices
                 | FieldValue::AlphaTestReference
                 | FieldValue::FetchedColor(_)
+                | FieldValue::FetchedPlane(_)
                 | FieldValue::RenderTargetArrayLength
                 | FieldValue::ViewportCount
                 | FieldValue::DepthRangeFold

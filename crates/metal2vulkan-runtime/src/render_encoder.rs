@@ -5149,6 +5149,16 @@ fn fill_push(
                     .map_or(0, |target| target.texture.second_resource_id().index);
                 bytes[at..at + 4].copy_from_slice(&index.to_le_bytes());
             }
+            // The pass's attachment's texture's own index, whose set-2 element is its alpha
+            // plane, which the draw's attachment reads checked (`attachment_reads`).
+            FieldValue::FetchedPlane(color) => {
+                let index = (pass.colors.get(color as usize))
+                    .and_then(Option::as_ref)
+                    .map_or(0, |target| {
+                        TextureObject::gpu_resource_id(&target.texture).index
+                    });
+                bytes[at..at + 4].copy_from_slice(&index.to_le_bytes());
+            }
             FieldValue::RenderTargetArrayLength => {
                 bytes[at..at + 4].copy_from_slice(&pass.layers.to_le_bytes());
             }

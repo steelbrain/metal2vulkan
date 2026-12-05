@@ -1073,6 +1073,11 @@ pub(crate) enum FieldValue {
     /// attachment's texture's second element: its view in the feedback layout, or of its image's
     /// shadow on a device without the attachment feedback loop (`crate::render_encoder`).
     FetchedColor(u32),
+    /// A `u32`: the index of set 2's element through which the fragment function reads the alpha
+    /// plane of `RGB10A8_2P_XR10` colour attachment `n` of the pass (`PushField::FetchedPlane`),
+    /// the attachment's texture's own index, whose element holds the plane in its home, the
+    /// feedback layout, on a device with the attachment feedback loop (`crate::render_encoder`).
+    FetchedPlane(u32),
     /// A `u32`: the layers the draw's pass renders (`renderTargetArrayLength`, at least 1), at or
     /// past which a vertex function's `[[render_target_array_index]]` stores `Layer` 0
     /// (`PushField::RenderTargetArrayLength`).

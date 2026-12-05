@@ -891,6 +891,7 @@ codec_enum! {
         ControlPointIndexAddress,
         DepthRangeFold,
         GroupCountsAddress,
+        FetchedPlane { color },
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }

@@ -320,6 +320,11 @@ pub(crate) struct Draws {
     /// attachment read of the pass through its texture's second element, ordered after every
     /// earlier draw of the pass (`crate::render_encoder`).
     pub(crate) fetched: Vec<u32>,
+    /// The colours of `fetched` whose alpha plane the fragment function reads too, through the
+    /// set-2 element a draw pushes for each (`PushField::FetchedPlane`), sorted: each an
+    /// `RGB10A8_2P_XR10` attachment whose plane the pass renders in the feedback layout
+    /// (`crate::render_encoder`).
+    pub(crate) planes_fetched: Vec<u32>,
     /// The colours of `fetched` the fragment function reads through an element holding a 2D
     /// array view, at its layer 0 (`LoweringInputs::arrayed_fetches`), bit `i` colour `i`: a
     /// content's for a pass whose fetched attachments are 2D array textures
@@ -1347,6 +1352,7 @@ fn draws(
     let mut constexprs = Vec::new();
     let mut fields = Vec::new();
     let mut fetched = Vec::new();
+    let mut planes_fetched = Vec::new();
     let mut bicubic = Vec::new();
     let mut levels = Vec::new();
     let mut push_len = 0;
@@ -1481,6 +1487,12 @@ fn draws(
                     fetched.push(color);
                     FieldValue::FetchedColor(color)
                 }
+                // The second-plane element a fragment function reads a fetched attachment's alpha
+                // plane through, which the draw pushes for the pass's attachment there.
+                PushField::FetchedPlane { color } if at == FRAGMENT => {
+                    planes_fetched.push(color);
+                    FieldValue::FetchedPlane(color)
+                }
                 // The pass's length, below which the vertex or mesh function's index selects its
                 // layer.
                 PushField::RenderTargetArrayLength if at == VERTEX || at == MESH => {
@@ -1546,6 +1558,8 @@ fn draws(
     own_pixel.dedup();
     fetched.sort_unstable();
     fetched.dedup();
+    planes_fetched.sort_unstable();
+    planes_fetched.dedup();
     let offsets = (blocks == [None; TABLES])
         .then(|| Box::new(OffsetLayout::new(&fields, &bindings, &buffers)));
     let draws = Draws {
@@ -1557,6 +1571,7 @@ fn draws(
         formatless,
         own_pixel,
         fetched,
+        planes_fetched,
         arrays,
         bicubic,
         levels,
