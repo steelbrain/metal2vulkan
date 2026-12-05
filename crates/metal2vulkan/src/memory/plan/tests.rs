@@ -136,6 +136,7 @@ fn entry(
             outputs: Vec::new(),
             name: DiagName::new("k"),
             user_annotation: None,
+            mismatched_component_counts: false,
         },
         absent_handles: Vec::new(),
         structs,
