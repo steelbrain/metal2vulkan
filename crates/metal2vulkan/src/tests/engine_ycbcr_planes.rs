@@ -28,7 +28,7 @@ const SLOT: SlotRef = SlotRef {
 /// on every committed profile whose limits hold the second-plane array; the sample through a
 /// runtime sampler records `PrecisionNote::PlaneSampleConversion`, and neither the read nor any
 /// module lowered without the slot does. The gather kernel is refused as
-/// `Feature::YCbCrPlanesSampling`. A slot the kernel does not declare leaves its module as it was,
+/// `Feature::TwoPlaneGather`. A slot the kernel does not declare leaves its module as it was,
 /// word for word.
 #[test]
 fn a_slot_bound_to_a_texture_held_as_its_planes_converts_them() {
@@ -69,7 +69,7 @@ fn a_slot_bound_to_a_texture_held_as_its_planes_converts_them() {
         let what = format!("fpv_swz_gather_x on {stem}");
         match compile_with(&bc, "fpv_swz_gather_x", &p, &planes) {
             Err(Error::Unsupported(Unsupported {
-                feature: Feature::YCbCrPlanesSampling,
+                feature: Feature::TwoPlaneGather,
                 ..
             })) => {}
             other => panic!("{what}: {:?}", other.map(|c| c.precision.clone())),

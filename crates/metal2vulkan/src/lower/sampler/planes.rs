@@ -7,7 +7,7 @@
 //! plane may be half the texture's size), and converts the two samples' codes or takes their values
 //! as they are (`planes::sampled_texel`): `PrecisionNote::PlaneSampleConversion`. A pixel fetch reads Metal's
 //! texel at the texel it fetches (`planes::texel`), exactly. A gather or a bicubic sample of such a
-//! texture is refused at selection (`Feature::YCbCrPlanesSampling`).
+//! texture is refused at selection (`Feature::TwoPlaneGather`, `Feature::TwoPlaneBicubic`).
 
 use crate::lower::emit::EmitCx;
 use crate::lower::texture::planes;
