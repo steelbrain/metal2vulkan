@@ -1217,6 +1217,8 @@ fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, chained: &Properties
         max_per_stage_descriptor_update_after_bind_storage_images: v12
             .max_per_stage_descriptor_update_after_bind_storage_images,
         max_per_stage_update_after_bind_resources: v12.max_per_stage_update_after_bind_resources,
+        max_update_after_bind_descriptors_in_all_pools: v12
+            .max_update_after_bind_descriptors_in_all_pools,
         max_storage_buffer_range: l.max_storage_buffer_range,
         max_uniform_buffer_range: l.max_uniform_buffer_range,
         min_storage_buffer_offset_alignment: l.min_storage_buffer_offset_alignment,

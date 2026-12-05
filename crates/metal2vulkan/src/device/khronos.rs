@@ -762,6 +762,8 @@ fn limits(p: &Props<'_>, api: ApiVersion, extensions: &BTreeSet<String>) -> Resu
         max_per_stage_descriptor_update_after_bind_storage_images: p
             .u32("maxPerStageDescriptorUpdateAfterBindStorageImages")?,
         max_per_stage_update_after_bind_resources: p.u32("maxPerStageUpdateAfterBindResources")?,
+        max_update_after_bind_descriptors_in_all_pools: p
+            .u32("maxUpdateAfterBindDescriptorsInAllPools")?,
         max_storage_buffer_range: p.u32("maxStorageBufferRange")?,
         max_uniform_buffer_range: p.u32("maxUniformBufferRange")?,
         min_storage_buffer_offset_alignment: align("minStorageBufferOffsetAlignment")?,

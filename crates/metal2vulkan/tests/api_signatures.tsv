@@ -411,6 +411,7 @@ const	metal2vulkan::pipeline::COMPILED_STAGE_WEIGHT	pub const COMPILED_STAGE_WEI
 const	metal2vulkan::pipeline::DEEP_THREADGROUP	pub const DEEP_THREADGROUP: u32
 const	metal2vulkan::pipeline::GRID_TILE_THREADS	pub const GRID_TILE_THREADS: u32
 const	metal2vulkan::pipeline::NONUNIFORM	pub const NONUNIFORM: u32
+const	metal2vulkan::pipeline::SECOND_PLANE_BINDING	pub const SECOND_PLANE_BINDING: u32
 const	metal2vulkan::pipeline::SEQ_CST_FENCE_WORD	pub const SEQ_CST_FENCE_WORD: u64
 const-value	metal2vulkan-air::bitstream::BLOCKINFO_BLOCK_ID	0
 const-value	metal2vulkan-air::bitstream::TOP_LEVEL_ABBREV_WIDTH	2
@@ -475,6 +476,7 @@ const-value	metal2vulkan::pipeline::COMPILED_STAGE_WEIGHT	39_014
 const-value	metal2vulkan::pipeline::DEEP_THREADGROUP	64
 const-value	metal2vulkan::pipeline::GRID_TILE_THREADS	256
 const-value	metal2vulkan::pipeline::NONUNIFORM	1
+const-value	metal2vulkan::pipeline::SECOND_PLANE_BINDING	7
 const-value	metal2vulkan::pipeline::SEQ_CST_FENCE_WORD	256
 enum	metal2vulkan-air::abi::AbiHandle	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum AbiHandle
 enum	metal2vulkan-air::abi::AbiInt	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum AbiInt
@@ -2280,6 +2282,7 @@ field	metal2vulkan::device::Limits.max_texel_buffer_elements	pub max_texel_buffe
 field	metal2vulkan::device::Limits.max_texel_gather_offset	pub max_texel_gather_offset: u32
 field	metal2vulkan::device::Limits.max_texel_offset	pub max_texel_offset: u32
 field	metal2vulkan::device::Limits.max_uniform_buffer_range	pub max_uniform_buffer_range: u32
+field	metal2vulkan::device::Limits.max_update_after_bind_descriptors_in_all_pools	pub max_update_after_bind_descriptors_in_all_pools: u32
 field	metal2vulkan::device::Limits.max_vertex_attrib_divisor	pub max_vertex_attrib_divisor: u32
 field	metal2vulkan::device::Limits.max_vertex_input_attribute_offset	pub max_vertex_input_attribute_offset: u32
 field	metal2vulkan::device::Limits.max_vertex_input_attributes	pub max_vertex_input_attributes: u32
@@ -6501,6 +6504,7 @@ method	metal2vulkan::device::DeviceProfile::limits	pub fn limits(&self) -> &Limi
 method	metal2vulkan::device::DeviceProfile::link_standalone	pub fn link_standalone(&self, f: &CompiledFunction) -> Result<StandaloneModule, Error>
 method	metal2vulkan::device::DeviceProfile::plan_entry	pub fn plan_entry(&self, d: &EntryDescriptor<'_>, inputs: &LoweringInputs, budget: &Budget) -> (Result<EntryPlan, Error>, CompileReport)
 method	metal2vulkan::device::DeviceProfile::push_window	pub fn push_window(&self) -> u32
+method	metal2vulkan::device::DeviceProfile::second_planes	pub fn second_planes(&self) -> bool
 method	metal2vulkan::device::DeviceProfile::simd_tier	pub fn simd_tier(&self, class: &SimdClass, stage: Stage) -> Result<Tier, Unsupported>
 method	metal2vulkan::device::DeviceProfile::specialized_entry	pub fn specialized_entry(&self, d: &EntryDescriptor<'_>, inputs: &LoweringInputs, budget: &Budget) -> Result<Entry, Error>
 method	metal2vulkan::device::DeviceProfile::spirv_validation	pub fn spirv_validation(&self) -> SpirvValidation
@@ -9505,6 +9509,7 @@ variant	metal2vulkan::device::VkLimit::MaxTexelBufferElements	MaxTexelBufferElem
 variant	metal2vulkan::device::VkLimit::MaxTexelGatherOffset	MaxTexelGatherOffset
 variant	metal2vulkan::device::VkLimit::MaxTexelOffset	MaxTexelOffset
 variant	metal2vulkan::device::VkLimit::MaxUniformBufferRange	MaxUniformBufferRange
+variant	metal2vulkan::device::VkLimit::MaxUpdateAfterBindDescriptorsInAllPools	MaxUpdateAfterBindDescriptorsInAllPools
 variant	metal2vulkan::device::VkLimit::MaxVertexAttribDivisor	MaxVertexAttribDivisor
 variant	metal2vulkan::device::VkLimit::MaxVertexInputAttributeOffset	MaxVertexInputAttributeOffset
 variant	metal2vulkan::device::VkLimit::MaxVertexInputAttributes	MaxVertexInputAttributes
@@ -10076,6 +10081,7 @@ variant	metal2vulkan::pipeline::FactorLane::Zero	Zero
 variant	metal2vulkan::pipeline::HandleClass::FunctionTable	FunctionTable
 variant	metal2vulkan::pipeline::HandleClass::Image	Image(ImageHandleClass)
 variant	metal2vulkan::pipeline::HandleClass::Sampler	Sampler { compare: bool, integer: bool }
+variant	metal2vulkan::pipeline::HandleClass::SecondPlane	SecondPlane(ImageHandleClass)
 variant	metal2vulkan::pipeline::ImageAccess::Sampled	Sampled
 variant	metal2vulkan::pipeline::ImageAccess::Storage	Storage
 variant	metal2vulkan::pipeline::ImageDim::Buffer	Buffer

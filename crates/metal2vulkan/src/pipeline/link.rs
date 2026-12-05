@@ -808,7 +808,7 @@ fn layout(
     check_set_limits(&bindings, p)?;
     let heap_set = match heap.is_empty() {
         true => None,
-        false => Some(identity_set(&heap, table)?),
+        false => Some(identity_set(&heap, table, p.second_planes())?),
     };
     let limits = &p.fields().limits;
     // One set, two with the heap: `maxBoundDescriptorSets` is at least 4 on every Vulkan device;
@@ -861,6 +861,26 @@ fn layout(
 pub(crate) const IDENTITY_TEXTURES: u32 = 65_536;
 const _: () = assert!(IDENTITY_TEXTURES.is_power_of_two());
 
+/// Set 1's sampled images on a device that holds the second-plane array
+/// ([`DeviceProfile::second_planes`](crate::device::DeviceProfile::second_planes)): the
+/// sampled-image array's textures and second elements, the uniform texel buffers, which count as
+/// sampled images, and the second planes, [`IDENTITY_TEXTURES`] each.
+pub(crate) const SECOND_PLANE_SAMPLED_IMAGES: u32 = 4 * IDENTITY_TEXTURES;
+
+/// Set 1's storage images: the storage-image array's textures and the level elements past them, and
+/// the storage texel buffers, which count as storage images, [`IDENTITY_TEXTURES`] each.
+pub(crate) const IDENTITY_STORAGE_IMAGES: u32 = 3 * IDENTITY_TEXTURES;
+
+/// Set 1's sampler descriptors: each of the three sampler arrays' indices
+/// ([`IDENTITY_SAMPLERS`]) and the variants past them, as many.
+pub(crate) const IDENTITY_SAMPLER_DESCRIPTORS: u32 = 3 * 2 * IDENTITY_SAMPLERS;
+
+/// The binding of set 1's second-plane array, where the device holds it
+/// ([`DeviceProfile::second_planes`](crate::device::DeviceProfile::second_planes)): element `i`
+/// the sampled view of the second plane of the texture at index `i` whose format Metal holds in
+/// two planes, a null descriptor elsewhere.
+pub const SECOND_PLANE_BINDING: u32 = 7;
+
 /// Each sampler array of the identity domains' set 1: bindings 2, 3 and 4, one element per index a
 /// sampler's resource ID may hold (`docs/RESOURCE-ID.md`). An argument buffer's sampler index not
 /// below it reads element 0 (`lower::access::handle`).
@@ -874,16 +894,24 @@ pub(crate) const IDENTITY_SAMPLERS: u32 = 4_000;
 /// type's binding, as the variables of one set and binding may be (Vulkan's "DescriptorSet and
 /// Binding Assignment"). Bindings 2, 3 and 4 are the sampler arrays of the three uses, each element
 /// the device's sampler of that use made of the sampler whose resource ID holds its index: plain
-/// (2), with depth comparison (3), and for an integer texture (4), every filter nearest. Every
-/// stage sees every array, partially bound, updated after binding and while unused elements are
-/// pending: the floor's features.
+/// (2), with depth comparison (3), and for an integer texture (4), every filter nearest. Where the
+/// device holds it (`second_planes`,
+/// [`DeviceProfile::second_planes`](crate::device::DeviceProfile::second_planes)), binding 7 is the
+/// second-plane array ([`SECOND_PLANE_BINDING`]), each element the second plane of the texture
+/// whose resource ID holds its index, and every second-plane class a stage declares is a variable
+/// of it. Every stage sees every array, partially bound, updated after binding and while unused
+/// elements are pending: the floor's features.
 fn identity_set(
     heap: &BTreeMap<HandleClass, HeapDecl>,
     table: &mut LinkTable,
+    second_planes: bool,
 ) -> Result<DescriptorSetLayout, Error> {
     for (class, h) in heap {
         let binding = match (h.ty, class) {
-            (vk::DescriptorType::SAMPLED_IMAGE, _) => 0,
+            (vk::DescriptorType::SAMPLED_IMAGE, HandleClass::SecondPlane(_)) if second_planes => {
+                SECOND_PLANE_BINDING
+            }
+            (vk::DescriptorType::SAMPLED_IMAGE, HandleClass::Image(_)) => 0,
             (vk::DescriptorType::STORAGE_IMAGE, _) => 1,
             (vk::DescriptorType::UNIFORM_TEXEL_BUFFER, _) => 5,
             (vk::DescriptorType::STORAGE_TEXEL_BUFFER, _) => 6,
@@ -926,25 +954,33 @@ fn identity_set(
         flags,
         variables: 0,
     };
+    let mut bindings = vec![
+        array(0, vk::DescriptorType::SAMPLED_IMAGE, IDENTITY_TEXTURES),
+        array(1, vk::DescriptorType::STORAGE_IMAGE, IDENTITY_TEXTURES),
+        array(2, vk::DescriptorType::SAMPLER, IDENTITY_SAMPLERS),
+        array(3, vk::DescriptorType::SAMPLER, IDENTITY_SAMPLERS),
+        array(4, vk::DescriptorType::SAMPLER, IDENTITY_SAMPLERS),
+        array(
+            5,
+            vk::DescriptorType::UNIFORM_TEXEL_BUFFER,
+            IDENTITY_TEXTURES,
+        ),
+        array(
+            6,
+            vk::DescriptorType::STORAGE_TEXEL_BUFFER,
+            IDENTITY_TEXTURES,
+        ),
+    ];
+    if second_planes {
+        bindings.push(array(
+            SECOND_PLANE_BINDING,
+            vk::DescriptorType::SAMPLED_IMAGE,
+            IDENTITY_TEXTURES,
+        ));
+    }
     Ok(DescriptorSetLayout {
         set: 1,
-        bindings: vec![
-            array(0, vk::DescriptorType::SAMPLED_IMAGE, IDENTITY_TEXTURES),
-            array(1, vk::DescriptorType::STORAGE_IMAGE, IDENTITY_TEXTURES),
-            array(2, vk::DescriptorType::SAMPLER, IDENTITY_SAMPLERS),
-            array(3, vk::DescriptorType::SAMPLER, IDENTITY_SAMPLERS),
-            array(4, vk::DescriptorType::SAMPLER, IDENTITY_SAMPLERS),
-            array(
-                5,
-                vk::DescriptorType::UNIFORM_TEXEL_BUFFER,
-                IDENTITY_TEXTURES,
-            ),
-            array(
-                6,
-                vk::DescriptorType::STORAGE_TEXEL_BUFFER,
-                IDENTITY_TEXTURES,
-            ),
-        ],
+        bindings,
         flags: vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL,
     })
 }

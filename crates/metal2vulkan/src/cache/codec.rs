@@ -839,7 +839,7 @@ codec_enum! {
     SampledType { Float, Sint, Uint, Uint64 }
     ImageAccess { Sampled, Storage }
     StorageFormatClass { NotStorage, Unknown, Format(f0) }
-    HandleClass { Image(f0), Sampler { compare, integer }, FunctionTable }
+    HandleClass { Image(f0), SecondPlane(f0), Sampler { compare, integer }, FunctionTable }
     SyntheticBinding {
         Imageblock, FunctionTableDirectory, TileMemory, FunctionTableSnapshot,
     }
@@ -1045,6 +1045,7 @@ codec_enum! {
         MaxPerStageDescriptorUpdateAfterBindSamplers,
         MaxPerStageDescriptorUpdateAfterBindSampledImages,
         MaxPerStageDescriptorUpdateAfterBindStorageImages, MaxPerStageUpdateAfterBindResources,
+        MaxUpdateAfterBindDescriptorsInAllPools,
         MaxStorageBufferRange, MaxUniformBufferRange, MinStorageBufferOffsetAlignment,
         MinUniformBufferOffsetAlignment, MinTexelBufferOffsetAlignment, MaxTexelBufferElements,
         MaxSamplerLodBias, MaxSamplerAnisotropy, MinTexelOffset, MaxTexelOffset,

@@ -145,7 +145,10 @@ pub fn own_pixel_textures(
             }
             GlobalKind::PushBlock => push_block = Some(g.value),
             GlobalKind::Resource(slot)
-                if matches!(slot.kind, ResourceKind::Heap(HandleClass::Image(_))) =>
+                if matches!(
+                    slot.kind,
+                    ResourceKind::Heap(HandleClass::Image(_) | HandleClass::SecondPlane(_))
+                ) =>
             {
                 arrays.insert(g.value);
             }

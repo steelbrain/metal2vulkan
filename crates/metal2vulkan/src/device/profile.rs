@@ -8,7 +8,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::container::Hash256;
-use crate::device::requirements::{ApiVersion, FormatUsage, VkExtension, VkFeature, VkProperty};
+use crate::device::requirements::{
+    ApiVersion, FormatUsage, VkExtension, VkFeature, VkLimit, VkProperty,
+};
 use crate::device::subgroup::{SimdClass, SubgroupModel, Tier};
 use crate::error::{Capability, Unsupported};
 use crate::pipeline::sym::Stage;
@@ -149,6 +151,63 @@ impl DeviceProfile {
             && l.robust_buffer_access_update_after_bind
             && buffers.iter().all(|&limit| limit >= KERNEL_BUFFER_BINDINGS)
             && u64::from(l.max_storage_buffer_range) >= IDENTITY_BUFFER_BYTES.saturating_add(ahead)
+    }
+
+    /// Whether set 1 holds the second-plane array (binding 7, docs/API.md section 5): element `i`
+    /// the second plane of the texture at index `i` whose format Metal holds in two planes, which
+    /// a function's `float` sample, gather and read of a sampled image reads beside the texture's
+    /// own. It is the device's update-after-bind limits holding the array beside set 1's others:
+    /// per stage and per set, 262,144 sampled images (the sampled-image array's textures and
+    /// second elements, the uniform texel buffers, and the second planes, 65,536 each); per stage,
+    /// the resources those, 196,608 storage images (the storage-image array's textures and level
+    /// elements and the storage texel buffers) and the device's `maxColorAttachments`; and in all
+    /// pools those with 24,000 sampler descriptors. A device that answers otherwise holds no such
+    /// array: the format mapping refuses it a texture of a format held in two planes, naming the
+    /// first limit it misses ([`second_plane_limit`](Self::second_plane_limit)), and its
+    /// functions read no second plane. The runtime's floor holds 196,608 sampled images, so a
+    /// device can meet the floor and not hold the array.
+    pub fn second_planes(&self) -> bool {
+        self.second_plane_limit().is_none()
+    }
+
+    /// The first limit of [`second_planes`](Self::second_planes) the device misses, as a
+    /// refusal names it: the limit, the count the array needs and the device's.
+    pub(crate) fn second_plane_limit(&self) -> Option<Capability> {
+        use crate::pipeline::link::{
+            IDENTITY_SAMPLER_DESCRIPTORS as SAMPLERS, IDENTITY_STORAGE_IMAGES as STORAGE,
+            SECOND_PLANE_SAMPLED_IMAGES as SAMPLED,
+        };
+        let l = &self.fields.limits;
+        let resources = (SAMPLED + STORAGE).saturating_add(l.max_color_attachments);
+        [
+            (
+                VkLimit::MaxPerStageDescriptorUpdateAfterBindSampledImages,
+                SAMPLED,
+                l.max_per_stage_descriptor_update_after_bind_sampled_images,
+            ),
+            (
+                VkLimit::MaxDescriptorSetUpdateAfterBindSampledImages,
+                SAMPLED,
+                l.max_descriptor_set_update_after_bind_sampled_images,
+            ),
+            (
+                VkLimit::MaxPerStageUpdateAfterBindResources,
+                resources,
+                l.max_per_stage_update_after_bind_resources,
+            ),
+            (
+                VkLimit::MaxUpdateAfterBindDescriptorsInAllPools,
+                SAMPLED + STORAGE + SAMPLERS,
+                l.max_update_after_bind_descriptors_in_all_pools,
+            ),
+        ]
+        .into_iter()
+        .find(|&(_, required, available)| available < required)
+        .map(|(limit, required, available)| Capability::Limit {
+            limit,
+            required: u64::from(required),
+            available: u64::from(available),
+        })
     }
 
     /// The alignment at which a binder starts a buffer argument's descriptor range in the
@@ -626,6 +685,9 @@ pub struct Limits {
     pub max_per_stage_descriptor_update_after_bind_sampled_images: u32,
     pub max_per_stage_descriptor_update_after_bind_storage_images: u32,
     pub max_per_stage_update_after_bind_resources: u32,
+    /// `maxUpdateAfterBindDescriptorsInAllPools`: the descriptors of every update-after-bind pool,
+    /// which set 1's arrays count against ([`DeviceProfile::second_planes`]).
+    pub max_update_after_bind_descriptors_in_all_pools: u32,
     pub max_storage_buffer_range: u32,
     pub max_uniform_buffer_range: u32,
     pub min_storage_buffer_offset_alignment: u64,

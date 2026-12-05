@@ -1785,6 +1785,12 @@ elements stay null, as a texture's texel-buffer elements do. Every binding is pa
 updated after bind and updated while unused elements are pending, so an object's element is written
 once, as it is made, with no lock, and never rewritten for layouts.
 
+On a device whose update-after-bind limits hold it (`DeviceProfile::second_planes`: 262,144
+sampled images a stage and a set, with the per-stage resources and the descriptors in all pools
+that go with them; the floor holds 196,608), set 1 has an eighth array, binding 7: 65,536 sampled
+images whose element `i` is the second plane of texture `i` where Metal holds its format in two
+planes, a null descriptor elsewhere. A device below those limits has no binding 7.
+
 - Binding 0's elements 65,536 to 131,071 are second elements: element `i + 65,536` is texture
   `i`'s second element, which a draw pushes in place of
   the texture's own index while it reads an attachment of its pass through the texture. Through

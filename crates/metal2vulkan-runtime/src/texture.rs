@@ -1952,7 +1952,7 @@ impl Device {
                         &core.device,
                         &core.counters,
                         index,
-                        (sampled, storage),
+                        (sampled, storage, None),
                         None,
                     )
                 }?;
@@ -2332,7 +2332,7 @@ impl Device {
                         &core.device,
                         &core.counters,
                         index,
-                        (element, storage),
+                        (element, storage, None),
                         looped,
                     )
                 }?;
@@ -5492,7 +5492,7 @@ impl Texture {
                         &core.device,
                         &core.counters,
                         index,
-                        (element, storage),
+                        (element, storage, None),
                         looped,
                     )
                 }?;
@@ -8183,7 +8183,7 @@ impl Device {
                         &core.device,
                         &core.counters,
                         index,
-                        (element, storage),
+                        (element, storage, None),
                         looped,
                     )
                 }?;

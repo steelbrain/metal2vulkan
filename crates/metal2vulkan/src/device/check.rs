@@ -207,6 +207,9 @@ impl DeviceProfile {
             VkLimit::MaxPerStageUpdateAfterBindResources => {
                 up(l.max_per_stage_update_after_bind_resources)
             }
+            VkLimit::MaxUpdateAfterBindDescriptorsInAllPools => {
+                up(l.max_update_after_bind_descriptors_in_all_pools)
+            }
             VkLimit::MaxStorageBufferRange => up(l.max_storage_buffer_range),
             VkLimit::MaxUniformBufferRange => up(l.max_uniform_buffer_range),
             VkLimit::MinStorageBufferOffsetAlignment => {

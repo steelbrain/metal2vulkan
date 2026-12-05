@@ -780,11 +780,14 @@ impl Device {
         );
         // The translator's window: the device's `maxPushConstantsSize` up to 256 bytes.
         let window = translator.profile().push_window();
-        // Whether a kernel reaches its buffer arguments through set 0's storage buffers.
+        // Whether a kernel reaches its buffer arguments through set 0's storage buffers, and
+        // whether set 1 holds the second-plane array.
         let buffers = translator.profile().binds_kernel_buffers();
+        let planes = translator.profile().second_planes();
         // SAFETY: the device was made from `raw` with `capabilities.features`, the family is its
-        // queues' family, and its push limit holds the window.
-        let made = unsafe { objects(&device, &capabilities, &counters, (window, buffers)) };
+        // queues' family, its push limit holds the window, and its limits the second-plane array
+        // where `planes`.
+        let made = unsafe { objects(&device, &capabilities, &counters, (window, buffers, planes)) };
         let (memory_types, done, arrays, layout) = match made {
             Ok(made) => made,
             Err(error) => {
@@ -1680,8 +1683,9 @@ unsafe fn consumer_features(
 }
 
 /// The memory types the floor chooses on a new device, the completion thread's semaphores, set 1's
-/// arrays and the pipeline layout, whose one push range is `window` bytes and whose set 0 holds a
-/// kernel's storage buffers where `buffers` (`crate::arrays::buffer_bindings`).
+/// arrays and the pipeline layout, whose one push range is `window` bytes, whose set 0 holds a
+/// kernel's storage buffers where `buffers` (`crate::arrays::buffer_bindings`), and whose set 1
+/// holds the second-plane array where `planes`.
 ///
 /// # Safety
 ///
@@ -1691,7 +1695,7 @@ unsafe fn objects(
     device: &ash::Device,
     capabilities: &floor::Capabilities,
     counters: &Counters,
-    (window, buffers): (u32, bool),
+    (window, buffers, planes): (u32, bool, bool),
 ) -> Result<(floor::MemoryTypes, Done, Arrays, vk::PipelineLayout), Error> {
     // SAFETY: the caller's contract.
     let memory_types =
@@ -1699,7 +1703,7 @@ unsafe fn objects(
     // SAFETY: the device is live.
     let made = unsafe { Done::new(device) }.and_then(|mut done| {
         // SAFETY: the device is live, with the floor's features.
-        let arrays = match unsafe { Arrays::new(device, counters, buffers) } {
+        let arrays = match unsafe { Arrays::new(device, counters, (buffers, planes)) } {
             Ok(arrays) => arrays,
             Err(error) => {
                 // SAFETY: the completion objects are unused.

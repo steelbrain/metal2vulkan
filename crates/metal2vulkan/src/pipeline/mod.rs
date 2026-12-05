@@ -130,7 +130,7 @@ pub use interface::{
 pub use layout::{
     BindingSource, DescriptorBinding, DescriptorSetLayout, PipelineLayout, PushConstantRange,
 };
-pub use link::{heap_sampler_capacity, heap_unused_while_pending};
+pub use link::{heap_sampler_capacity, heap_unused_while_pending, SECOND_PLANE_BINDING};
 pub use lower_inputs::{
     AliasView, AmplificationDraws, ChannelWrite, ExtendedRangeColor, ExtendedUnormBlend,
     ExtendedUnormColor, FactorLane, KernelVariant, LoweringInputs, StorageImageChoice,

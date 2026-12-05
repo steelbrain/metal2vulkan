@@ -699,6 +699,7 @@ pub enum VkLimit {
     MaxPerStageDescriptorUpdateAfterBindSampledImages,
     MaxPerStageDescriptorUpdateAfterBindStorageImages,
     MaxPerStageUpdateAfterBindResources,
+    MaxUpdateAfterBindDescriptorsInAllPools,
     MaxStorageBufferRange,
     MaxUniformBufferRange,
     MinStorageBufferOffsetAlignment,
