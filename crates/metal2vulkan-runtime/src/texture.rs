@@ -75,9 +75,9 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// `MTLStorageMode` of a texture. Shared, Managed and Private textures are all device images;
-/// Shared and Managed differ from Private only in that [`Texture::replace_region`] and
-/// [`Texture::get_bytes`] take them. A Managed texture made by [`Device::new_managed_texture`]
+/// `MTLStorageMode` of a texture. Shared, Managed, Private and Memoryless textures are all device
+/// images; Shared and Managed differ from Private only in that [`Texture::replace_region`] and
+/// [`Texture::get_bytes`] take them, and Memoryless from Private only in what Metal refuses of it. A Managed texture made by [`Device::new_managed_texture`]
 /// also has the consumer's bytes of it, which those two calls reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StorageMode {
@@ -88,10 +88,15 @@ pub enum StorageMode {
     /// `MTLStorageModePrivate`.
     Private,
     /// `MTLStorageModeMemoryless`: a device image as a Private texture's, in device memory of its
-    /// own. As an attachment it loads as its pass's load action says and is stored at every end
-    /// of a rendering, as a `DontCare` store is, so its contents last the whole render encoder
+    /// own, where Metal's on an Apple GPU has none (the crate's README, the known gaps of
+    /// textures). As an attachment it loads as its pass's load action says and is stored at every
+    /// end of a rendering, as a `DontCare` store is, so its contents last the whole render encoder
     /// across the renderings the encoder ends and begins again inside it, as Metal keeps a
-    /// memoryless attachment's contents for its encoder.
+    /// memoryless attachment's contents for its encoder; a `Load` reads what the texture last
+    /// held, where Metal's contents are undefined. A heap's is an image of its own as well
+    /// ([`Device::new_heap_texture`]). Metal disallows blits of it
+    /// ([`Refusal::MemorylessBlit`]) and makes no view of it ([`Refusal::MemorylessView`]); the
+    /// CPU reaches it no more than a Private texture ([`Refusal::TextureBytesPrivate`]).
     Memoryless,
 }
 
@@ -1552,6 +1557,14 @@ impl Device {
             })
     }
 
+    /// For the device tests: the bytes of the device's image of `d` (its memory requirements'
+    /// size), and whether the device requires an allocation of its own for it.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn image_bytes(&self, d: &TextureDescriptor) -> Result<(u64, bool), Error> {
+        let (requirements, dedicated) = self.heap_image_requirements(d)?;
+        Ok((requirements.size, dedicated))
+    }
+
     /// `minimumLinearTextureAlignmentForPixelFormat:`: the device's linear row rounding, the
     /// smallest power of two from the format's texel bytes to 4,096 at which the device lays the
     /// rows of a linear image of the format, of every width tried, at the row rounded up to it;
@@ -1651,7 +1664,10 @@ impl Device {
     /// known gaps of textures). The host reaches a Shared heap's texture as any texture's,
     /// through [`Texture::replace_region`] and [`Texture::get_bytes`], whose copies go through
     /// the GPU; where it lies in the block, the block's mapping over the image holds the device's
-    /// own layout, which Metal's texture states nothing of.
+    /// own layout, which Metal's texture states nothing of. A descriptor of `Memoryless`
+    /// storage, which Metal's heap takes whatever the heap's own mode, is an image of its own in
+    /// a heap of either class, as that Shared heap's texture is: a memoryless texture has no
+    /// bytes in Metal's heap, so it aliases nothing there.
     ///
     /// A texture buffer ([`TextureType::TextureBuffer`]) is made in place in the heap's bytes, as
     /// Metal's is: a buffer of its texels' bytes is placed at `offset` as
@@ -1671,7 +1687,8 @@ impl Device {
     /// `Device::import_dma_buf` and `Device::import_dma_bufs`; on a device without it, a texture in
     /// an imported block, a Shared one, is an image of its own as in any Shared heap), or an image
     /// the device requires an allocation of its own for or that does not take the memory type of
-    /// the block's class (the Private or the Shared type; for a Shared heap's image of its own, as
+    /// the block's class (the Private or the Shared type; for an image of its own, a Shared
+    /// heap's or a `Memoryless` descriptor's, which no block refuses, as
     /// [`Device::heap_texture_size_and_align`]); [`Refusal::HeapTexturePlace`] for a heap range
     /// that leaves its block, or a texture that does not fit in the heap at `offset` or is not
     /// aligned there as the device requires ([`Device::heap_texture_size_and_align`]).
@@ -1719,9 +1736,10 @@ impl Device {
     /// The source of a texture placed at `offset` in `heap`: the heap's block, which the consumer
     /// holds and which is a Private or Shared block of the pool's memory. On a device without
     /// unified memory (rule 2's unified-memory query, [`Device::has_unified_memory`]), a Shared
-    /// heap's texture is an image of its own, its place in the heap checked against the size
-    /// query's answers ([`Device::heap_texture_size_and_align`]) as an image in the heap's memory
-    /// is against its own.
+    /// heap's texture is an image of its own, and so is a `Memoryless` descriptor's in any heap,
+    /// its place in the heap checked against the size query's answers
+    /// ([`Device::heap_texture_size_and_align`]) as an image in the heap's memory is against its
+    /// own.
     ///
     /// Err: [`Error::NoSuchBlock`]; for an image of its own, [`Device::heap_texture_size_and_align`]'s
     /// errors and [`Refusal::HeapTexturePlace`]; else [`Gap::HeapTexture`] for an exported block,
@@ -1735,7 +1753,8 @@ impl Device {
         offset: u64,
     ) -> Result<Source<'static>, Error> {
         let block = self.block(heap.block)?;
-        if block.memory.class == MemoryClass::Shared && !self.core().unified_memory() {
+        let apart = block.memory.class == MemoryClass::Shared && !self.core().unified_memory();
+        if apart {
             let fit = self.heap_texture_size_and_align(descriptor)?;
             let (base, block_len) = (block.memory.base(), block.memory.len);
             heap_place(heap, offset, fit, base, block_len)?;
@@ -2105,8 +2124,9 @@ impl Device {
                     }),
                 )
             }
-            // On a device without unified memory, an image of its own in device memory
-            // (`heap_source`); the texture holds the heap's block, as one in it does.
+            // An image of its own in device memory (`heap_source`): a Shared heap's on a device
+            // without unified memory, a memoryless one's in any heap; the texture holds the heap's
+            // block, as one in it does.
             Source::HeapOwn(block, _) => (Bind::Pooled, Some(Under::Heap { block, at: None })),
             Source::Over(..)
                 if named
@@ -4099,8 +4119,9 @@ enum Source<'a> {
     Managed(&'a Buffer, &'a [BytesPlace]),
     /// A block, a heap's range of it, and the texture's offset in the heap.
     Heap(Arc<Block>, HeapRange, u64),
-    /// A Shared heap's block and range, for an image of its own in device memory, on a device
-    /// without unified memory ([`Device::new_heap_texture`]).
+    /// A heap's block and range, for an image of its own in device memory: a Shared heap's on a
+    /// device without unified memory, and a `Memoryless` descriptor's in any heap
+    /// ([`Device::new_heap_texture`]).
     HeapOwn(Arc<Block>, HeapRange),
     /// A buffer, the texture's offset in it, its rows' pitch, and what the making does where the
     /// device's linear image does not take it.
@@ -5186,8 +5207,9 @@ impl Texture {
     /// [`Device::new_texture`] takes it; its usage, storage mode, sample count and swizzle are the
     /// texture's.
     ///
-    /// Err: [`Refusal::TextureViewRange`] for an empty range of levels or slices or one past the
-    /// texture's, [`Refusal::TextureViewSlices`] for a slice count the view's type does not take,
+    /// Err: [`Refusal::MemorylessView`] for a texture of `Memoryless` storage, of which Metal
+    /// makes no view; [`Refusal::TextureViewRange`] for an empty range of levels or slices or one
+    /// past the texture's, [`Refusal::TextureViewSlices`] for a slice count the view's type does not take,
     /// and [`Refusal::TextureViewFormat`] for another pixel format of a texture made with a usage
     /// that is not empty and lacks `PixelFormatView`, as Metal's validation stops them, but one
     /// held in the texture image's own Vulkan format, its component mapping alone another (an

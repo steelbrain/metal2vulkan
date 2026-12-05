@@ -2298,9 +2298,9 @@ fn a_skipped_texture_bound_to_the_vertex_stage_through_a_range_skips_draws_while
     assert_eq!(executed["skipped_draws"], 1, "{executed:?}");
 }
 
-/// A texture make the runtime answers with a typed gap, a Memoryless texture
-/// (`Gap::MemorylessTexture`), makes a skipped object (#15), counted by the gap with its frame and
-/// call, and the play goes on: the draw while #15 is bound to fragment slot 0 is skipped, and the
+/// A texture make the runtime answers with a typed gap on every device, a texture of
+/// `MTLPixelFormatUnspecialized` (`Gap::TextureFormat`), makes a skipped object (#15), counted by
+/// the gap with its frame and call, and the play goes on: the draw while #15 is bound to fragment slot 0 is skipped, and the
 /// one after a nil takes it off covers the target green. The same make where the recording's run
 /// refused it too (result 0: the program got nil) skips nothing and is counted as refused there
 /// too; an ordinary texture's make the recording's run refused, which the runtime makes, is
@@ -2309,23 +2309,23 @@ fn a_skipped_texture_bound_to_the_vertex_stage_through_a_range_skips_draws_while
 fn a_texture_make_the_runtime_answers_with_a_gap_is_a_skipped_object_and_the_play_goes_on() {
     let dir = ScratchDir::new("rt-replay-texture-gap").unwrap();
     let green = [0u8, 255, 0, 255].repeat(16);
-    let texture = |storage| {
+    let texture = |pixel_format| {
         uints(&[
             ("textureType", 2),
-            ("pixelFormat", 70),
+            ("pixelFormat", pixel_format),
             ("width", 4),
             ("height", 4),
             ("usage", 4),
-            ("storageMode", storage),
+            ("storageMode", 2),
         ])
     };
     let make = |w: &mut StreamWriter<File>| {
-        // MTLStorageModeMemoryless; MTLStorageModePrivate.
-        let (memoryless, private) = (texture(3), texture(2));
+        // MTLPixelFormatUnspecialized; MTLPixelFormatRGBA8Unorm.
+        let (unspecialized, plain) = (texture(263), texture(70));
         let made = "newTextureWithDescriptor:";
-        w.call(made, 1, 15, std::slice::from_ref(&memoryless), &[])?;
-        w.call(made, 1, 0, &[memoryless], &[])?;
-        w.call(made, 1, 0, &[private], &[])
+        w.call(made, 1, 15, std::slice::from_ref(&unspecialized), &[])?;
+        w.call(made, 1, 0, &[unspecialized], &[])?;
+        w.call(made, 1, 0, &[plain], &[])
     };
     let path = range_draw(&dir, "colored_fragment", &green, make, |w| {
         vertices(w)?;
@@ -2346,12 +2346,12 @@ fn a_texture_make_the_runtime_answers_with_a_gap_is_a_skipped_object_and_the_pla
     ] {
         assert_eq!(executed[counted], expected, "{counted}: {executed:?}");
     }
-    let skipped = "skipped textures MemorylessTexture 1, the first at frame 0, call ";
-    let refused = "textures refused as the recording's run refused them MemorylessTexture 1, \
-                   the first at frame 0, call ";
+    let gap = "TextureFormat { pixel_format: Unspecialized } 1, the first at frame 0, call ";
+    let skipped = format!("skipped textures {gap}");
+    let refused = format!("textures refused as the recording's run refused them {gap}");
     let dropped = "textures made where the recording's run refused them, dropped RGBA8Unorm 1, \
                    the first at frame 0, call ";
-    for line in [skipped, refused, dropped] {
+    for line in [skipped.as_str(), refused.as_str(), dropped] {
         assert!(
             lines.iter().any(|l| l.starts_with(line)),
             "{line}: {lines:?}"

@@ -697,6 +697,28 @@ pub enum Refusal {
     /// Basis: metal-documented (Apple's documentation of `MTLStorageModePrivate`: "The resource is
     /// accessible only to the GPU.").
     TextureBytesPrivate,
+    /// A blit command that reads or writes a texture of `Memoryless` storage: a copy between it
+    /// and a texture or a buffer, of any size, no texel included
+    /// ([`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture),
+    /// [`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer),
+    /// [`BlitCommandEncoder::copy_from_texture_to_buffer`](crate::BlitCommandEncoder::copy_from_texture_to_buffer)
+    /// and their options forms), and
+    /// [`BlitCommandEncoder::generate_mipmaps`](crate::BlitCommandEncoder::generate_mipmaps) of
+    /// more than one level. Plain Metal takes the call and fails the command buffer that holds it
+    /// (`MTLCommandBufferErrorInvalidResource`, which this runtime does not report); here the call
+    /// records nothing and the rest of the command buffer runs.
+    ///
+    /// Basis: metal-documented (`MTLStorageModeMemoryless`, `MTLResource.h`: "Blit operations are
+    /// disallowed.").
+    MemorylessBlit,
+    /// A view of a texture of `Memoryless` storage
+    /// ([`Texture::new_texture_view`](crate::Texture::new_texture_view),
+    /// [`Texture::new_texture_view_with_swizzle`](crate::Texture::new_texture_view_with_swizzle)).
+    /// Metal answers nil, whatever the view's format, type, levels or slices.
+    ///
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, `probes/memoryless_uses.m`: every view
+    /// of a memoryless texture is nil).
+    MemorylessView,
     /// [`Texture::replace_region`](crate::Texture::replace_region),
     /// [`Texture::get_bytes`](crate::Texture::get_bytes) or a blit copy
     /// ([`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture))
@@ -1441,12 +1463,6 @@ pub enum Gap {
     ///
     /// Basis: ours (no replay stream dispatches such a kernel indirectly).
     IndirectPrivateArena,
-    /// A texture of `Memoryless` storage, which only render passes use.
-    ///
-    /// Basis: ours (render passes are built, but a memoryless attachment keeps its contents for
-    /// the whole render encoder, across the renderings the runtime ends and restarts inside it,
-    /// and the image that would hold them is not built).
-    MemorylessTexture,
     /// A texture buffer (`MTLTextureTypeTextureBuffer`) with a swizzle other than each channel's
     /// own ([`Buffer::new_texture`](crate::Buffer::new_texture)), which Metal applies to its reads.
     ///
@@ -3204,6 +3220,8 @@ impl fmt::Display for Refusal {
             Refusal::TextureBytesPrivate => {
                 f.write_str("the CPU reaches no Private or Memoryless texture")
             }
+            Refusal::MemorylessBlit => f.write_str("no blit reads or writes a Memoryless texture"),
+            Refusal::MemorylessView => f.write_str("a Memoryless texture has no views"),
             Refusal::TextureRegion { level, slice } => write!(
                 f,
                 "the region of level {level}, slice {slice} is not inside the texture"
@@ -3478,7 +3496,6 @@ impl fmt::Display for Gap {
                 f,
                 "a grid of {threads_per_grid:?} threads in threadgroups of {threads_per_threadgroup:?} ends in partial threadgroups, which this kernel's variant does not run"
             ),
-            Gap::MemorylessTexture => f.write_str("Memoryless textures are not built"),
             Gap::TextureBufferSwizzle { pixel_format } => write!(
                 f,
                 "a swizzled texture buffer of {pixel_format:?} is not built"

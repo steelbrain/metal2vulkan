@@ -15,7 +15,9 @@ fn each_refusal_enum_answers_its_declared_basis() {
     assert_eq!(Limit::BlockIds.basis(), Ours);
     let cause = StageGap::NoCacheDirectory;
     assert_eq!(Gap::StageSize { weight: 1, cause }.basis(), Device);
-    assert_eq!(Gap::MemorylessTexture.basis(), Ours);
+    assert_eq!(Gap::IndirectPrivateArena.basis(), Ours);
+    assert_eq!(Refusal::MemorylessBlit.basis(), MetalDocumented);
+    assert_eq!(Refusal::MemorylessView.basis(), MetalMeasured);
     assert_eq!(Limit::LodClampVariants { max: 4000 }.basis(), Ours);
     assert_eq!(Limit::LevelElements { max: 4096 }.basis(), Ours);
 }
@@ -27,7 +29,7 @@ fn an_error_answers_the_basis_of_what_it_carries() {
     let cases = [
         (Error::Refused(Refusal::Committed), Some(MetalDocumented)),
         (Error::Limit(Limit::BlockIds), Some(Ours)),
-        (Error::Unsupported(Gap::MemorylessTexture), Some(Ours)),
+        (Error::Unsupported(Gap::IndirectPrivateArena), Some(Ours)),
         (Error::NoDirectDriverLoading, Some(Device)),
         (Error::translation(Translator::Cancelled), None),
         (Error::out_of_device_memory(), None),
