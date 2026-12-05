@@ -1,9 +1,11 @@
-//! A module with the `agx.*` and `irc.*` module flags decodes and compiles.
+//! A module with the `agx.*` and `irc.*` module flags decodes and compiles on one profile.
 //!
 //! The owned fixture `kernel_converter_module_flags` carries `agx.allow_mismatched_component_counts`
 //! and `irc.version_major`, `_minor` and `_patch` in `llvm.module.flags`, the flags seen in modules
-//! Apple's Metal shader converter wrote. `llvm-as` assembles the fixture; a missing tool skips
-//! visibly.
+//! Apple's Metal shader converter wrote. This test compiles, links and validates it on
+//! `nvidia-rtx50-linux` alone; its row in `tests/public_fixture_expectations_engine.tsv` holds it to
+//! `ok` on every committed profile (`public_fixtures_engine`). `llvm-as` assembles the fixture; a
+//! missing tool skips visibly.
 
 use crate::pipeline::testing::{
     compile, fixtures_dir, link_and_validate, llvm_assemble, profile, AssembleError,
