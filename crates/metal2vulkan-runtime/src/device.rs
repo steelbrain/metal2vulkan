@@ -388,6 +388,12 @@ pub(crate) struct Core {
     /// The one pipeline layout of every pipeline: the empty set 0, set 1, and the push window
     /// over every stage, the translator's `DeviceProfile::push_window` bytes.
     pub(crate) layout: vk::PipelineLayout,
+    /// The pipeline layout of every pipeline whose functions read a second plane (set 2,
+    /// `pipeline::SECOND_PLANE_SET` in the translator, of a texture of a format Metal holds in
+    /// two planes): [`layout`](Self::layout)'s sets and push range with set 2 after them, so a
+    /// set or push recorded with either layout serves a pipeline of the other, set 2 aside.
+    /// `None` where the device holds no set 2 layout (`Arrays`), which makes no such texture.
+    pub(crate) planes_layout: Option<vk::PipelineLayout>,
     /// Set 1: the texture and sampler arrays, and the grants of their indices.
     pub(crate) arrays: Arrays,
     /// The sampler states' device samplers, shared by create info.
@@ -788,7 +794,7 @@ impl Device {
         // queues' family, its push limit holds the window, and its limits the second-plane array
         // where `planes`.
         let made = unsafe { objects(&device, &capabilities, &counters, (window, buffers, planes)) };
-        let (memory_types, done, arrays, layout) = match made {
+        let (memory_types, done, arrays, (layout, planes_layout)) = match made {
             Ok(made) => made,
             Err(error) => {
                 // SAFETY: nothing made from the device is left.
@@ -985,6 +991,7 @@ impl Device {
             occlusion: OcclusionPools::new(),
             buffer_sets: crate::bound::SetPools::new(),
             layout,
+            planes_layout,
             arrays,
             samplers: Mutex::new(SamplerTable::new(sampler_cap)),
             constexprs: Mutex::new(HashMap::new()),
@@ -1683,9 +1690,11 @@ unsafe fn consumer_features(
 }
 
 /// The memory types the floor chooses on a new device, the completion thread's semaphores, set 1's
-/// arrays (with set 2's layout where `planes`) and the pipeline layout, whose one push range is
-/// `window` bytes and whose set 0 holds a kernel's storage buffers where `buffers`
-/// (`crate::arrays::buffer_bindings`).
+/// arrays (with set 2's layout where `planes`) and the pipeline layouts: the one of every pipeline,
+/// whose one push range is `window` bytes and whose set 0 holds a kernel's storage buffers where
+/// `buffers` (`crate::arrays::buffer_bindings`), and, where the device holds set 2's layout, the
+/// same sets and push range with set 2 after them, of the pipelines whose functions read a second
+/// plane ([`Core::planes_layout`]).
 ///
 /// # Safety
 ///
@@ -1696,7 +1705,7 @@ unsafe fn objects(
     capabilities: &floor::Capabilities,
     counters: &Counters,
     (window, buffers, planes): (u32, bool, bool),
-) -> Result<(floor::MemoryTypes, Done, Arrays, vk::PipelineLayout), Error> {
+) -> Result<(floor::MemoryTypes, Done, Arrays, Layouts), Error> {
     // SAFETY: the caller's contract.
     let memory_types =
         unsafe { floor::memory_types(device, capabilities) }.map_err(Error::BelowFloor)?;
@@ -1716,14 +1725,30 @@ unsafe fn objects(
             offset: 0,
             size: window,
         }];
-        let sets = arrays.set_layouts();
-        let info = vk::PipelineLayoutCreateInfo::default()
-            .set_layouts(&sets)
-            .push_constant_ranges(&push);
-        // SAFETY: the device is live, it holds `window` bytes of push constants (the caller's
-        // contract), and the floor holds set 1's update-after-bind descriptors in one stage.
-        match unsafe { device.create_pipeline_layout(&info, None) } {
-            Ok(layout) => Ok((done, arrays, layout)),
+        let layout_of = |sets: &[vk::DescriptorSetLayout]| {
+            let info = vk::PipelineLayoutCreateInfo::default()
+                .set_layouts(sets)
+                .push_constant_ranges(&push);
+            // SAFETY: the device is live, it holds `window` bytes of push constants (the caller's
+            // contract), the floor holds set 1's update-after-bind descriptors in one stage, and
+            // the device's limits hold set 2's beside them where it has set 2's layout.
+            unsafe { device.create_pipeline_layout(&info, None) }
+        };
+        let layouts = layout_of(&arrays.set_layouts()).and_then(|layout| {
+            let Some(sets) = arrays.planes_set_layouts() else {
+                return Ok((layout, None));
+            };
+            match layout_of(&sets) {
+                Ok(planes) => Ok((layout, Some(planes))),
+                Err(result) => {
+                    // SAFETY: the layout is unused.
+                    unsafe { device.destroy_pipeline_layout(layout, None) };
+                    Err(result)
+                }
+            }
+        });
+        match layouts {
+            Ok(layouts) => Ok((done, arrays, layouts)),
             Err(result) => {
                 // SAFETY: the completion objects and set 1 are unused.
                 unsafe {
@@ -1737,9 +1762,13 @@ unsafe fn objects(
             }
         }
     });
-    let (done, arrays, layout) = made?;
-    Ok((memory_types, done, arrays, layout))
+    let (done, arrays, layouts) = made?;
+    Ok((memory_types, done, arrays, layouts))
 }
+
+/// The device's pipeline layouts ([`objects`]): the one of every pipeline, and the one of the
+/// pipelines whose functions read a second plane, where the device holds set 2's layout.
+type Layouts = (vk::PipelineLayout, Option<vk::PipelineLayout>);
 
 /// The device's limits a dispatch or a render encoder's state is checked against.
 pub(crate) struct EncoderLimits {
@@ -1761,6 +1790,16 @@ pub(crate) struct EncoderLimits {
 }
 
 impl Core {
+    /// The layout of a pipeline that reads set 2 where `planes` ([`Core::planes_layout`], which a
+    /// pipeline that reads it is made only beside: `crate::pipeline::reads_second_planes`), else
+    /// the one layout of every pipeline.
+    pub(crate) fn pipeline_layout(&self, planes: bool) -> vk::PipelineLayout {
+        match (planes, self.planes_layout) {
+            (true, Some(layout)) => layout,
+            _ => self.layout,
+        }
+    }
+
     /// A digest of what the device enabled: its extensions, the consumer's features and the
     /// translator's profile of the device (its features, properties and limits). Two devices of
     /// one physical device opened with the same [`DeviceOptions`] have one; the stage keys and a
@@ -1997,6 +2036,9 @@ impl Drop for Core {
         // SAFETY: the device is idle, and nothing made from it is left but these objects.
         let zero_source = unsafe {
             self.device.destroy_pipeline_layout(self.layout, None);
+            if let Some(layout) = self.planes_layout {
+                self.device.destroy_pipeline_layout(layout, None);
+            }
             self.arrays.destroy(&self.device, &self.counters);
             self.done.destroy(&self.device);
             let zero_source = filler.is_some_and(|mut filler| filler.destroy(&self.device));

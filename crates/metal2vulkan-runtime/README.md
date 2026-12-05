@@ -1799,7 +1799,15 @@ process's resident bytes for the host): on an RX 7900 XTX and a Radeon 780M (RAD
 device bytes (32 a descriptor) and about 7.1 MB of host memory; on an RTX 3090, no device bytes
 the budget counts and 2,883,584 host bytes; on an Iris Xe (RPL-P), 13,336,576 host bytes. A device
 below those limits, or one that does not support set 2's layout, has no set 2 and makes no
-texture of a format held in two planes.
+texture of a format held in two planes. A pipeline that reads set 2 is made with the device's
+second pipeline layout, sets 0, 1 and 2 under the one layout's push range, and a command buffer
+binds set 2 once at each bind point, before its first draw or dispatch of such a pipeline. Such a
+pipeline is a state's content lowered for the textures held in two planes it reaches
+(`LoweringInputs::two_plane_slots` and `two_plane_handles`), made at the first draw or dispatch
+that binds one at a slot its functions read, or, while one lives (`Gauges::two_plane_textures`),
+that may reach one through a handle (`Metrics::two_plane_contents`,
+`Metrics::two_plane_launches`); a function compiled outside the runtime that would read one is
+`Gap::TwoPlaneUse` of `CompiledFunction`.
 
 - Binding 0's elements 65,536 to 131,071 are second elements: element `i + 65,536` is texture
   `i`'s second element, which a draw pushes in place of

@@ -26,27 +26,27 @@ Columns:
 
 | Kind | Variants | With a site | Reach system | Reach app | Reach rare | Reach none | Unassessed |
 |---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 111 | 111 | 6 | 23 | 62 | 20 | 0 |
+| Translator and front-end refusals | 112 | 112 | 6 | 23 | 63 | 20 | 0 |
 | Translation caps | 14 | 14 | 0 | 0 | 7 | 7 | 0 |
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 8 | 8 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 100 | 100 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 23 | 23 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Gap` | 30 | 30 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Gap` | 31 | 31 | 0 | 0 | 0 | 0 | 0 |
 
 ## Totals by basis
 
 | Kind | `metal-measured` | `metal-documented` | `metal-takes` | `device` | `ours` | `unknown` | `delegated` | `-` |
 |---|---|---|---|---|---|---|---|---|
-| Translator and front-end refusals | 0 | 0 | 3 | 40 | 68 | 0 | 0 | 0 |
+| Translator and front-end refusals | 0 | 0 | 3 | 40 | 69 | 0 | 0 | 0 |
 | Translation caps | 0 | 0 | 0 | 0 | 14 | 0 | 0 | 0 |
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 32 | 29 | 0 | 0 | 39 | 0 | 0 | 0 |
 | The runtime's `Limit` | 0 | 0 | 0 | 16 | 7 | 0 | 0 | 0 |
-| The runtime's `Gap` | 0 | 0 | 0 | 2 | 28 | 0 | 0 | 0 |
+| The runtime's `Gap` | 0 | 0 | 0 | 2 | 29 | 0 | 0 | 0 |
 
 ## 1. Translator and front-end refusals (`Unsupported`: a `Feature` and its `Needs`)
 
@@ -92,6 +92,7 @@ Columns:
 | `MinLodClamp` | `min_lod_clamp` without `shaderResourceMinLod` | devices without VkFeature::ShaderResourceMinLod; every device (not implemented) | `ours` | 2: `crates/metal2vulkan/src/lower/sampler/select.rs (min_lod)`, `crates/metal2vulkan/src/lower/sampler/select.rs (select_one)` | `rare`: min_lod_clamp on a device without shaderResourceMinLod |
 | `TexelOffset` | A texel offset the device cannot apply | devices short of a device limit the site names; every device (no Vulkan mechanism) | `device` | 2: `crates/metal2vulkan/src/lower/sampler/select.rs (in_device_range)`, `crates/metal2vulkan/src/lower/sampler/select.rs (offset)` | `app`: texel offsets a device cannot apply |
 | `GatherExtended` | Gather with non-constant offsets or components | devices without a capability the site computes (`missing`) | `device` | via a helper: 1: `crates/metal2vulkan/src/lower/sampler/select.rs (dynamic_offset)` | `rare`: gathers with dynamic offsets or components |
+| `TwoPlaneBicubic` | A bicubic sample of a texture of a format Metal holds in two planes (`YCBCR10_420_2P`, `RGB10A8_2P_XR10`), at a slot... | every device (not implemented) | `ours` | 1: `crates/metal2vulkan/src/lower/sampler/select.rs (select_one)` | `rare`: bicubic samples of a texture of a two-plane format (YCBCR10_420_2P, RGB10A8_2P_XR10) |
 | `StorageImageMultisample` | Multisampled storage images | every device (not implemented) | `ours` | 2: `crates/metal2vulkan/src/lower/texture/slot.rs (declare_heap)`, `crates/metal2vulkan/src/lower/texture/slot.rs (declare_slot)` | `rare`: writable multisampled textures |
 | `StorageTextureInVertexStage` | Storage images in the vertex stage | devices short of a Vulkan feature the site names | `device` | via a helper: 1: `crates/metal2vulkan/src/lower/texture/slot.rs (stage_stores)` | `rare`: writable textures in vertex functions |
 | `CubeArray` | Cube arrays | devices without VkFeature::ImageCubeArray | `device` | 2: `crates/metal2vulkan/src/lower/sampler/select.rs (select_one)`, `crates/metal2vulkan/src/lower/texture/slot.rs (declare_heap)` | `rare`: cube arrays on a device without imageCubeArray |
@@ -360,6 +361,7 @@ Columns:
 | `TextureBufferSwizzle` | A texture buffer (`MTLTextureTypeTextureBuffer`) with a swizzle other than each channel's own (`Buffer::new_texture`), which Metal applies to its... | every device (a public call's own check of its arguments) | `ours`: a texel buffer view has no component mapping, and a texture's resource ID carries no swizzle to the shader; no recorded stream makes one | 1: `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)` | `-` |
 | `TextureFormat` | A texture of a pixel format the runtime makes no image of on this device for the descriptor's usage | every device (a public call's own check of its arguments) | `ours`: the device's format query, or the identity domains' shaders read every texture through its view alone | 5: `crates/metal2vulkan-runtime/src/texture.rs (attachment_view)`, `crates/metal2vulkan-runtime/src/texture.rs (form)` (+3) | `-` |
 | `ChromaPairsUse` | A texture of `GBGR422` or `BGRG422` asked for a use the runtime does not build, `cause` naming it | every device (a public call's own check of its arguments) | `ours`: Metal's render pipelines refuse the formats as colour attachments, and the runtime builds reads, samples, gathers and copies of them, but for a copy of rows closer than the region's, `ChromaPairsGap::CloseRows` | 4: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)`, `crates/metal2vulkan-runtime/src/encoder.rs (dispatch)` (+2) | `-` |
+| `TwoPlaneUse` | A texture of a format Metal holds in two planes (`YCBCR10_420_2P`, `RGB10A8_2P_XR10`), whose second plane is its element of set 2, asked for a use... | every device (a public call's own check of its arguments) | `ours`: the runtime builds the reads the functions it lowers make | 2: `crates/metal2vulkan-runtime/src/encoder.rs (dispatch)`, `crates/metal2vulkan-runtime/src/render_encoder.rs (bind_content)` | `-` |
 | `MipmapFilter` | `BlitCommandEncoder::generate_mipmaps` of a texture whose image the device's blits do not filter | every device (a public call's own check of its arguments) | `ours`: the device's format query; the levels are the device's blit chain alone | 1: `crates/metal2vulkan-runtime/src/blit.rs (generate_mipmaps)` | `-` |
 | `TextureBytes` | `Texture::replace_region`, `Texture::get_bytes`, a Managed texture's places or a blit copy between a buffer and a texture... | every device (a public call's own check of its arguments) | `ours`: no copy between such an image and bytes is built | 6: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)`, `crates/metal2vulkan-runtime/src/blit.rs (with_option)` (+4) | `-` |
 | `TextureCopy` | `BlitCommandEncoder::copy_from_texture` that the floor's `vkCmdCopyImage` does not make | every device (a public call's own check of its arguments) | `ours`: Vulkan 1.3 copies none of these with one command; each is built when a replay stream makes one | 1: `crates/metal2vulkan-runtime/src/blit.rs (texture_copy)` | `-` |
@@ -424,6 +426,7 @@ Each refusal's sites, with the function that builds it.
 - `feature::MinLodClamp`: `crates/metal2vulkan/src/lower/sampler/select.rs (min_lod)`; `crates/metal2vulkan/src/lower/sampler/select.rs (select_one)`
 - `feature::TexelOffset`: `crates/metal2vulkan/src/lower/sampler/select.rs (in_device_range)`; `crates/metal2vulkan/src/lower/sampler/select.rs (offset)`
 - `feature::GatherExtended`: `crates/metal2vulkan/src/lower/sampler/select.rs (dynamic_offset)`
+- `feature::TwoPlaneBicubic`: `crates/metal2vulkan/src/lower/sampler/select.rs (select_one)`
 - `feature::StorageImageMultisample`: `crates/metal2vulkan/src/lower/texture/slot.rs (declare_heap)`; `crates/metal2vulkan/src/lower/texture/slot.rs (declare_slot)`
 - `feature::StorageTextureInVertexStage`: `crates/metal2vulkan/src/lower/texture/slot.rs (stage_stores)`
 - `feature::CubeArray`: `crates/metal2vulkan/src/lower/sampler/select.rs (select_one)`; `crates/metal2vulkan/src/lower/texture/slot.rs (declare_heap)`
@@ -657,6 +660,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Gap::TextureBufferSwizzle`: `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)`
 - `rt:Gap::TextureFormat`: `crates/metal2vulkan-runtime/src/texture.rs (attachment_view)`; `crates/metal2vulkan-runtime/src/texture.rs (form)`; `crates/metal2vulkan-runtime/src/texture.rs (planned)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_form)`; `crates/metal2vulkan-runtime/src/texture.rs (texel_texture)`
 - `rt:Gap::ChromaPairsUse`: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)`; `crates/metal2vulkan-runtime/src/encoder.rs (dispatch)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (bind_content)`; `crates/metal2vulkan-runtime/src/texture.rs (chroma_pairs_use)`
+- `rt:Gap::TwoPlaneUse`: `crates/metal2vulkan-runtime/src/encoder.rs (dispatch)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (bind_content)`
 - `rt:Gap::MipmapFilter`: `crates/metal2vulkan-runtime/src/blit.rs (generate_mipmaps)`
 - `rt:Gap::TextureBytes`: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)`; `crates/metal2vulkan-runtime/src/blit.rs (with_option)`; `crates/metal2vulkan-runtime/src/blit/samples.rs (aspect)`; `crates/metal2vulkan-runtime/src/blit/samples.rs (check)`; `crates/metal2vulkan-runtime/src/texture.rs (check_places)`; `crates/metal2vulkan-runtime/src/texture.rs (copy)`
 - `rt:Gap::TextureCopy`: `crates/metal2vulkan-runtime/src/blit.rs (texture_copy)`

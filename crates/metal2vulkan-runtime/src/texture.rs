@@ -279,6 +279,10 @@ pub(crate) struct TextureInner {
     /// draw bound it to a slot written or read at a level other than the constant 0, and given
     /// back with it.
     levels: Mutex<Option<LevelRun>>,
+    /// Whether its index's element of set 2 is its second plane, a texture of a format Metal holds
+    /// in two planes, which only the functions the runtime lowers for it read
+    /// ([`TextureObject::two_plane`], [`Gauge::TwoPlaneTextures`]).
+    two_plane: bool,
 }
 
 /// A texture's run of set 1's level elements ([`TextureInner`]'s `levels`): its first element,
@@ -1345,6 +1349,9 @@ impl Drop for TextureInner {
         if self.view.is_none() && self.emulation == FormatEmulation::ChromaPairs {
             core.counters.fall(Gauge::ChromaTextures);
         }
+        if self.two_plane {
+            core.counters.fall(Gauge::TwoPlaneTextures);
+        }
         // A view's id and image are its parent's, which it keeps.
         if self.view.is_none() {
             if let Some(named) =
@@ -1984,6 +1991,7 @@ impl Device {
             attachments: Mutex::default(),
             shadow: None,
             levels: Mutex::new(None),
+            two_plane: false,
         };
         Ok(Texture {
             inner: Arc::new(inner),
@@ -2319,6 +2327,10 @@ impl Device {
             *lock(scratch) = Some(Arc::new(Block::new(memory, Arc::clone(core))));
         }
         let shadow = ShadowView::of(&image, &plan, index, shape.view_type, whole);
+        // The texture's second plane, its element of set 2, where its format is one Metal holds
+        // in two planes: none of the formats the runtime makes.
+        let plane: Option<crate::arrays::Sampled> = None;
+        let two_plane = index.is_some() && plane.is_some();
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
         // image as `image` drops.
         let index = match index {
@@ -2332,7 +2344,7 @@ impl Device {
                         &core.device,
                         &core.counters,
                         index,
-                        (element, storage, None),
+                        (element, storage, plane),
                         looped,
                     )
                 }?;
@@ -2344,6 +2356,10 @@ impl Device {
         // A 4:2:2 texture counts live while it lives ([`Gauge::ChromaTextures`]).
         if plan.emulation == FormatEmulation::ChromaPairs {
             core.counters.rise(Gauge::ChromaTextures);
+        }
+        // So does one whose second plane is its element of set 2 ([`Gauge::TwoPlaneTextures`]).
+        if two_plane {
+            core.counters.rise(Gauge::TwoPlaneTextures);
         }
         let inner = TextureInner {
             core: Arc::clone(core),
@@ -2365,6 +2381,7 @@ impl Device {
             attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
+            two_plane,
         };
         // Over a buffer of no device copy, the commands track what they write while it lives
         // (`crate::over`).
@@ -5546,6 +5563,7 @@ impl Texture {
             attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
+            two_plane: false,
         };
         Ok(Texture {
             inner: Arc::new(view),
@@ -6772,6 +6790,13 @@ pub(crate) trait TextureObject {
         self.object().emulation == FormatEmulation::ChromaPairs
     }
 
+    /// Whether it is a texture of a format Metal holds in two planes whose second plane is its
+    /// element of set 2, which only a function lowered for it reads
+    /// (`LoweringInputs::two_plane_slots`).
+    fn two_plane(&self) -> bool {
+        self.object().two_plane
+    }
+
     /// Where it has a storage element the device cannot write without a format: a texture buffer
     /// whose format's buffer features lack `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT`
     /// ([`Texels`]' `writes`). An image has a storage view only where its format has the bit
@@ -7927,6 +7952,7 @@ impl Device {
             attachments: Mutex::default(),
             shadow: None,
             levels: Mutex::new(None),
+            two_plane: false,
         };
         if form.words.is_some() {
             core.counters.rise(Gauge::WordTextureBuffers);
@@ -8215,6 +8241,7 @@ impl Device {
             attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
+            two_plane: false,
         };
         let texture = Texture {
             inner: Arc::new(inner),

@@ -100,6 +100,7 @@ use crate::encoder::{
 };
 use crate::error::{
     ChromaPairsGap, DrawKind, Error, Gap, IndirectCommandsKind, Limit, Refusal, RenderPassKind,
+    TwoPlaneGap,
 };
 use crate::fence::Fence;
 use crate::hazard::Access;
@@ -1337,27 +1338,46 @@ impl RenderCommandEncoder {
         let lowers = base.word_slots();
         let lowered = base.lowered_stages();
         let draws = &base.inner.compiled.draws;
-        // The texture slots bound to a 4:2:2 texture, and whether a function may reach one through
-        // a handle while one lives on the device: only a content lowered for them reads its texels
-        // as Metal's, which a function the consumer compiled, or a mesh state's, has none of.
+        // The texture slots bound to a 4:2:2 texture or to one held in two planes, and whether a
+        // function may reach one through a handle while one lives on the device: only a content
+        // lowered for them reads its texels as Metal's, which a function the consumer compiled, or
+        // a mesh state's, has none of.
         let compiled_function = || {
             Error::Unsupported(Gap::ChromaPairsUse {
                 cause: ChromaPairsGap::CompiledFunction,
             })
         };
+        let unplaned = || {
+            Error::Unsupported(Gap::TwoPlaneUse {
+                cause: TwoPlaneGap::CompiledFunction,
+            })
+        };
         let mut chroma = Chroma::default();
         for &(table, slot, _) in &draws.textures {
-            if (self.tables[table].texture(slot)).is_some_and(|t| t.chroma_pairs()) {
+            let Some(t) = self.tables[table].texture(slot) else {
+                continue;
+            };
+            if t.chroma_pairs() {
                 match (lowered[table], chroma.slots.get_mut(table)) {
                     (true, Some(slots)) => *slots |= 1 << slot,
                     _ => return Err(compiled_function()),
                 }
             }
+            if t.two_plane() {
+                match (lowered[table], chroma.planes.get_mut(table)) {
+                    (true, Some(planes)) => *planes |= 1 << slot,
+                    _ => return Err(unplaned()),
+                }
+            }
         }
-        chroma.handles =
-            draws.handle_float_images && self.core.counters.live(Gauge::ChromaTextures) > 0;
+        let live = |gauge| draws.handle_float_images && self.core.counters.live(gauge) > 0;
+        chroma.handles = live(Gauge::ChromaTextures);
+        chroma.plane_handles = live(Gauge::TwoPlaneTextures);
         if chroma.handles && !base.lowers_every_stage() {
             return Err(compiled_function());
+        }
+        if chroma.plane_handles && !base.lowers_every_stage() {
+            return Err(unplaned());
         }
         let mut srgb = [0u128; 2];
         for &(table, slot, access) in &draws.textures {
@@ -3406,11 +3426,13 @@ impl RenderCommandEncoder {
             }
         }
         // A state that may reach a 4:2:2 texture through a handle draws through its content for
-        // one while one lives on the device: a change of that binds its content again.
+        // one while one lives on the device, and so for a texture held in two planes: a change of
+        // either binds its content again.
         if let Some(base) = &self.base {
-            let handles = base.inner.compiled.draws.handle_float_images
-                && self.core.counters.live(Gauge::ChromaTextures) > 0;
-            if handles != self.chroma.handles {
+            let floats = base.inner.compiled.draws.handle_float_images;
+            let live = |gauge| floats && self.core.counters.live(gauge) > 0;
+            let handles = (live(Gauge::ChromaTextures), live(Gauge::TwoPlaneTextures));
+            if handles != (self.chroma.handles, self.chroma.plane_handles) {
                 self.facts.held = false;
             }
         }
@@ -3419,9 +3441,12 @@ impl RenderCommandEncoder {
         if !self.facts.held {
             self.bind_content(executes)?;
         }
-        // A draw of a content lowered for a 4:2:2 texture.
-        if self.chroma.any() {
+        // A draw of a content lowered for a 4:2:2 texture, or for one held in two planes.
+        if self.chroma.four_two_two() {
             self.building().count(Metric::ChromaLaunches);
+        }
+        if self.chroma.two_plane() {
+            self.building().count(Metric::TwoPlaneLaunches);
         }
         let Some(state) = &self.pipeline else {
             return Err(Error::Refused(Refusal::NoPipeline));
@@ -3533,6 +3558,7 @@ impl RenderCommandEncoder {
         let pipeline = compiled.pipeline(topology, self.raster, words)?;
         let discards = compiled.discards();
         let writes_memory = draws.writes_memory;
+        let planes = draws.planes;
         let building = (self.building.as_ref())
             .expect("an encoder holds its command buffer's recording until it ends");
         // An execution's shape and its preprocess region, before anything is recorded.
@@ -3643,6 +3669,13 @@ impl RenderCommandEncoder {
         self.wrote |= writes_memory;
         (self.drew, self.pass_drew) = (true, true);
         let (bind, first) = building.bind_graphics(pipeline);
+        // Set 2 before the first draw of the command buffer whose pipeline reads it.
+        if planes {
+            let point = vk::PipelineBindPoint::GRAPHICS;
+            // SAFETY: the command buffer is the current segment's, recording inside the pass's
+            // rendering.
+            unsafe { building.bind_planes(&self.core, self.command, point) }?;
+        }
         // A mesh draw's push bytes and blocks hold its own counts and regions: each fills them.
         if !self.push_filled || commands || mesh {
             if let Some(state) = &self.pipeline {

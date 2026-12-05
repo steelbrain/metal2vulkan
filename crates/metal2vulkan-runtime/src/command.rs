@@ -275,6 +275,9 @@ pub(crate) struct Building {
     views: crate::bound::Held,
     /// The graphics pipeline bound in the current segment's command buffer.
     drawn: Option<vk::Pipeline>,
+    /// Whether the current segment's command buffer has set 2, the second-plane array, bound at
+    /// the compute and at the graphics bind point ([`bind_planes`](Self::bind_planes)).
+    planes: [bool; 2],
     /// The push constant bytes the current segment's command buffer holds.
     pushed: Pushed,
     /// The current segment wrote memory the host may read: its end barrier reaches the host.
@@ -537,6 +540,7 @@ impl CommandBuffer {
                         bound: None,
                         views: crate::bound::Held::default(),
                         drawn: None,
+                        planes: [false; 2],
                         pushed: Pushed::default(),
                         host_written: false,
                         vertex: Vec::new(),
@@ -1210,6 +1214,7 @@ impl Building {
         self.bound = None;
         self.views.unbound();
         self.drawn = None;
+        self.planes = [false; 2];
         self.pushed = Pushed::default();
         self.vertex.clear();
         Ok(command)
@@ -1566,6 +1571,48 @@ impl Building {
             }
         }
         self.bound = Some(pipeline);
+    }
+
+    /// Binds set 2, the second-plane array, into `command`, the current segment's command buffer,
+    /// at `point`, the compute or the graphics bind point, where the segment has not bound it
+    /// there: before the segment's first pipeline at that point that reads it
+    /// (`crate::pipeline::reads_second_planes`), where it stays bound across the pipelines after
+    /// it. Set 2 is made here where no texture made it yet (`Arrays::plane_set_made`), and bound
+    /// with the device's second layout (`Core::planes_layout`), whose sets 0 and 1 and push range
+    /// are its one layout's: Vulkan's pipeline layout compatibility then keeps it bound across the
+    /// binds of sets 0 and 1 and the pushes recorded with the one layout, and keeps those across
+    /// it.
+    ///
+    /// Err: [`Error::Vulkan`] where the device makes no pool or set for it.
+    ///
+    /// # Safety
+    ///
+    /// `command` is the current segment's, recording; `point` is compute or graphics.
+    pub(crate) unsafe fn bind_planes(
+        &mut self,
+        core: &Core,
+        command: vk::CommandBuffer,
+        point: vk::PipelineBindPoint,
+    ) -> Result<(), Error> {
+        let at = usize::from(point == vk::PipelineBindPoint::GRAPHICS);
+        if self.planes[at] {
+            return Ok(());
+        }
+        // SAFETY: the device is the set's.
+        let set = unsafe { core.arrays.plane_set_made(&core.device, &core.counters) }?;
+        // Neither is `None` where a pipeline reads set 2: one is made only beside the second
+        // layout (`crate::pipeline::reads_second_planes`), which the device makes exactly where
+        // set 2 has a layout.
+        let (Some(layout), Some(set)) = (core.planes_layout, set) else {
+            return Ok(());
+        };
+        // SAFETY: by the caller; the layout and set 2 are the device's, set 2 of that layout and
+        // update-after-bind.
+        unsafe {
+            (core.device).cmd_bind_descriptor_sets(command, point, layout, 2, &[set], &[]);
+        }
+        self.planes[at] = true;
+        Ok(())
     }
 
     /// Binds a set of set 0 whose first bindings hold `descriptors` into `command`, the current

@@ -278,6 +278,8 @@ mod serde_round_trips {
             arrayed_fetches: BTreeSet::from([1]),
             chroma_pairs: BTreeSet::from([slot(Stage::Fragment, SlotClass::Texture, 2)]),
             chroma_handles: true,
+            two_plane_slots: BTreeSet::from([slot(Stage::Fragment, SlotClass::Texture, 3)]),
+            two_plane_handles: true,
         });
     }
 

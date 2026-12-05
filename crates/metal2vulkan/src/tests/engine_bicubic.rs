@@ -23,14 +23,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::error::{Error, Feature, Needs, Unsupported};
-use crate::lower::select::Plan;
+use crate::lower::select::{LowerInputs, Plan};
 use crate::metal::bicubic::{texels, BicubicTexels};
 use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, count_op, engine_dir, link_and_validate, llvm_assemble, profile, typed_module,
-    AssembleError,
+    compile, compile_with, count_op, engine_dir, link_and_validate, llvm_assemble, profile,
+    typed_module, AssembleError,
 };
 use crate::pipeline::PrecisionNote;
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
@@ -1102,6 +1102,39 @@ fn the_emulation_validates_on_every_committed_profile() {
     for (stem, p) in crate::spirv::testing::committed_profiles().expect("profiles") {
         let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("2d on {stem}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("2d on {stem}: {e}"));
+    }
+}
+
+/// A bicubic sample of the texture at a slot `LoweringInputs::two_plane_slots` names, a texture of
+/// a format Metal holds in two planes, is refused `NotImplemented(TwoPlaneBicubic)` on every
+/// committed profile; with another slot named, the kernel lowers to the module it lowers to without
+/// one, word for word.
+#[test]
+fn a_bicubic_sample_of_a_two_plane_texture_is_refused() {
+    let edge = bicubic_words(0, false, 2);
+    let Some(bc) = assemble("two plane", &kernel(edge, Form::Plain { offset: (0, 0) })) else {
+        return;
+    };
+    let mut named = LowerInputs::new();
+    named.two_plane_slots.insert(TEXTURE);
+    let mut elsewhere = LowerInputs::new();
+    elsewhere.two_plane_slots.insert(SlotRef {
+        index: 5,
+        ..TEXTURE
+    });
+    for (stem, p) in crate::spirv::testing::committed_profiles().expect("profiles") {
+        let plain = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        match compile_with(&bc, "k", &p, &named) {
+            Err(Error::Unsupported(Unsupported {
+                feature: Feature::TwoPlaneBicubic,
+                needs: Needs::NotImplemented,
+                ..
+            })) => {}
+            other => panic!("{stem}: {:?}", other.map(|a| a.strategies.clone())),
+        }
+        let unnamed =
+            compile_with(&bc, "k", &p, &elsewhere).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert_eq!(plain.module.words, unnamed.module.words, "{stem}");
     }
 }
 

@@ -340,6 +340,10 @@ pub(crate) enum Metric {
     ChromaContents,
     /// [`Metrics::chroma_launches`].
     ChromaLaunches,
+    /// [`Metrics::two_plane_contents`].
+    TwoPlaneContents,
+    /// [`Metrics::two_plane_launches`].
+    TwoPlaneLaunches,
     /// [`Metrics::exported_blocks_addressed`].
     ExportedBlocksAddressed,
     /// [`Metrics::texture_clear_barriers`].
@@ -451,6 +455,8 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::TexturesInPlaceOverImports,
     Metric::ChromaContents,
     Metric::ChromaLaunches,
+    Metric::TwoPlaneContents,
+    Metric::TwoPlaneLaunches,
     Metric::ExportedBlocksAddressed,
     Metric::TextureClearBarriers,
     Metric::AttachmentLoopReads,
@@ -540,6 +546,8 @@ pub(crate) enum Gauge {
     WordTextureBuffers,
     /// [`Gauges::chroma_textures`].
     ChromaTextures,
+    /// [`Gauges::two_plane_textures`].
+    TwoPlaneTextures,
     /// [`Gauges::kernel_entries`].
     KernelEntries,
     /// [`Gauges::render_contents`].
@@ -980,6 +988,8 @@ struct Atomics {
     textures_in_place_over_imports: AtomicU64,
     chroma_contents: AtomicU64,
     chroma_launches: AtomicU64,
+    two_plane_contents: AtomicU64,
+    two_plane_launches: AtomicU64,
     exported_blocks_addressed: AtomicU64,
     surface_waits: AtomicU64,
     surface_wait_nanos: AtomicU64,
@@ -1026,6 +1036,7 @@ struct Atomics {
     word_pipelines: AtomicU64,
     word_texture_buffers: AtomicU64,
     chroma_textures: AtomicU64,
+    two_plane_textures: AtomicU64,
     kernel_entries: AtomicU64,
     render_contents: AtomicU64,
     attachment_views: AtomicU64,
@@ -1221,6 +1232,8 @@ impl Counters {
             Metric::TexturesInPlaceOverImports => &a.textures_in_place_over_imports,
             Metric::ChromaContents => &a.chroma_contents,
             Metric::ChromaLaunches => &a.chroma_launches,
+            Metric::TwoPlaneContents => &a.two_plane_contents,
+            Metric::TwoPlaneLaunches => &a.two_plane_launches,
             Metric::ExportedBlocksAddressed => &a.exported_blocks_addressed,
             Metric::TextureClearBarriers => &a.texture_clear_barriers,
             Metric::AttachmentLoopReads => &a.attachment_loop_reads,
@@ -2060,6 +2073,7 @@ impl Counters {
             Gauge::WordPipelines => &a.word_pipelines,
             Gauge::WordTextureBuffers => &a.word_texture_buffers,
             Gauge::ChromaTextures => &a.chroma_textures,
+            Gauge::TwoPlaneTextures => &a.two_plane_textures,
             Gauge::KernelEntries => &a.kernel_entries,
             Gauge::RenderContents => &a.render_contents,
             Gauge::AttachmentViews => &a.attachment_views,
@@ -2456,6 +2470,8 @@ impl Counters {
             textures_in_place_over_imports: a.textures_in_place_over_imports.load(Relaxed),
             chroma_contents: a.chroma_contents.load(Relaxed),
             chroma_launches: a.chroma_launches.load(Relaxed),
+            two_plane_contents: a.two_plane_contents.load(Relaxed),
+            two_plane_launches: a.two_plane_launches.load(Relaxed),
             exported_blocks_addressed: a.exported_blocks_addressed.load(Relaxed),
             surface_waits: a.surface_waits.load(Relaxed),
             surface_wait_nanos: a.surface_wait_nanos.load(Relaxed),
@@ -2542,6 +2558,7 @@ impl Counters {
             word_pipelines: a.word_pipelines.load(Relaxed),
             word_texture_buffers: a.word_texture_buffers.load(Relaxed),
             chroma_textures: a.chroma_textures.load(Relaxed),
+            two_plane_textures: a.two_plane_textures.load(Relaxed),
             kernel_entries: a.kernel_entries.load(Relaxed),
             render_contents: a.render_contents.load(Relaxed),
             attachment_views: a.attachment_views.load(Relaxed),
@@ -3140,7 +3157,8 @@ pub struct Metrics {
     /// alignment or its 8-bit sRGB textures' UNORM twins; a render state's content for a pass it
     /// does not render into as made (a colour attachment the pass lacks, or a fetched colour in a
     /// 2D array); a compute or render state's content for the 4:2:2 textures a dispatch or draw
-    /// reaches ([`chroma_contents`](Self::chroma_contents)); and a render content's depth range
+    /// reaches ([`chroma_contents`](Self::chroma_contents)), or for those held in two planes
+    /// ([`two_plane_contents`](Self::two_plane_contents)); and a render content's depth range
     /// twin, for a draw under a viewport depth range past `[0, 1]` that reads the depth
     /// ([`depth_range_twins`](Self::depth_range_twins)). Each is made once and kept in the
     /// device's map of contents, or with its content, so a reuse counts nothing; a content the map
@@ -3789,6 +3807,18 @@ pub struct Metrics {
     /// Dispatches and draws that ran a content lowered for a 4:2:2 texture
     /// ([`chroma_contents`](Self::chroma_contents)). No Metal counterpart.
     pub chroma_launches: u64,
+    /// Contents lowered for a texture of a format Metal holds in two planes (`YCBCR10_420_2P`,
+    /// `RGB10A8_2P_XR10`), whose second plane is its element of set 2: a compute or render
+    /// state's content made at the first dispatch or draw that binds one at a slot its functions
+    /// read, or that may reach one through a handle while one lives on the device
+    /// (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`), each a
+    /// translation and its pipelines' compiles at encode, counted also in
+    /// [`translations_at_encode`](Self::translations_at_encode). No Metal counterpart: Metal's
+    /// functions read the format's planes directly.
+    pub two_plane_contents: u64,
+    /// Dispatches and draws that ran a content lowered for a texture held in two planes
+    /// ([`two_plane_contents`](Self::two_plane_contents)). No Metal counterpart.
+    pub two_plane_launches: u64,
     /// Exported blocks a public call handed out a device address of, each counted at the first:
     /// [`Buffer::gpu_address`](crate::Buffer::gpu_address) answering an address in one, and a
     /// texture buffer's storage element at an index over its bytes; the block's own handle states
@@ -4199,6 +4229,11 @@ pub struct Gauges {
     /// (`PipelineInterface::handle_float_images`) runs the content lowered under
     /// `LoweringInputs::chroma_handles`.
     pub chroma_textures: u64,
+    /// Textures of a format Metal holds in two planes, whose second plane is their element of set
+    /// 2: while any lives, a draw or dispatch of a stage that reaches a `float` colour texture
+    /// through a handle (`PipelineInterface::handle_float_images`) runs the content lowered under
+    /// `LoweringInputs::two_plane_handles`.
+    pub two_plane_textures: u64,
     /// Entries of the device's map of compiled contents, compute and render, which holds at most
     /// 1,024 and forgets the least recently used past them.
     pub kernel_entries: u64,

@@ -9,7 +9,7 @@ use crate::command::{Building, CommandBuffer, Owed};
 use crate::counters::{Gauge, Metric};
 use crate::device::Core;
 use crate::error::{
-    ChromaPairsGap, Error, Gap, Limit, PartialThreadgroupsSite, Refusal, StageInKind,
+    ChromaPairsGap, Error, Gap, Limit, PartialThreadgroupsSite, Refusal, StageInKind, TwoPlaneGap,
 };
 use crate::fence::Fence;
 use crate::floor;
@@ -353,9 +353,10 @@ struct DispatchFacts {
     /// buffer slot at a multiple of 4 below its argument's alignment ([`check_alignments`]),
     /// found with the alignments.
     variant: Option<Arc<Compiled>>,
-    /// Where the kernel reads a 4:2:2 texture, which the variant is lowered for
-    /// ([`Chroma`]): its slots bound to one, found with the alignments, and whether it may reach
-    /// one through a handle while one lives on the device, which each dispatch looks at again.
+    /// Where the kernel reads a 4:2:2 texture or one held in two planes, which the variant is
+    /// lowered for ([`Chroma`]): its slots bound to one, found with the alignments, and whether
+    /// it may reach one through a handle while one lives on the device, which each dispatch looks
+    /// at again.
     chroma: Chroma,
 }
 
@@ -1248,10 +1249,13 @@ impl ComputeCommandEncoder {
         let max = inner.whole.interface.max_total_threads;
         size_checked(&inner.whole.interface, size)?;
         // A kernel that may reach a 4:2:2 texture through a handle runs its content for one while
-        // one lives on the device: a change of that decides the content again.
-        let handles = inner.whole.interface.handle_float_images
-            && self.core.counters.live(Gauge::ChromaTextures) > 0;
-        if handles != self.facts.chroma.handles {
+        // one lives on the device, and so for a texture held in two planes: a change of either
+        // decides the content again.
+        let float_handles = inner.whole.interface.handle_float_images;
+        let handles = float_handles && self.core.counters.live(Gauge::ChromaTextures) > 0;
+        let plane_handles = float_handles && self.core.counters.live(Gauge::TwoPlaneTextures) > 0;
+        if (handles, plane_handles) != (self.facts.chroma.handles, self.facts.chroma.plane_handles)
+        {
             self.facts.aligned = false;
         }
         // Every module of a state is the same function, with the same arguments and alignments,
@@ -1334,17 +1338,20 @@ impl ComputeCommandEncoder {
                     return Err(element(slot, gap));
                 }
             }
-            // The texture slots bound to a 4:2:2 texture, which only a content lowered for it reads
-            // as Metal's texels.
-            let mut slots = 0u128;
+            // The texture slots bound to a 4:2:2 texture, or to one held in two planes, which only
+            // a content lowered for it reads as Metal's texels.
+            let (mut slots, mut planes) = (0u128, 0u128);
             for &(slot, _) in &interface.textures {
-                if matches!(self.textures.get(slot as usize), Some(Some(t)) if t.chroma_pairs()) {
-                    slots |= 1 << slot;
+                if let Some(Some(t)) = self.textures.get(slot as usize) {
+                    slots |= u128::from(t.chroma_pairs()) << slot;
+                    planes |= u128::from(t.two_plane()) << slot;
                 }
             }
             let chroma = Chroma {
                 slots: [slots, 0],
                 handles,
+                planes: [planes, 0],
+                plane_handles,
             };
             self.facts.chroma = chroma;
             // The variant of those slots and of the buffers bound at a multiple of 4 below their
@@ -1367,9 +1374,14 @@ impl ComputeCommandEncoder {
                         }
                         None => {
                             check_alignments(&self.core, &self.slots, interface, false)?;
-                            if chroma.any() {
+                            if chroma.four_two_two() {
                                 return Err(Error::Unsupported(Gap::ChromaPairsUse {
                                     cause: ChromaPairsGap::CompiledFunction,
+                                }));
+                            }
+                            if chroma.two_plane() {
+                                return Err(Error::Unsupported(Gap::TwoPlaneUse {
+                                    cause: TwoPlaneGap::CompiledFunction,
                                 }));
                             }
                             match first {
@@ -1427,9 +1439,12 @@ impl ComputeCommandEncoder {
             recording(&mut self.building).count(Metric::DispatchesWithoutEffects);
             return Ok(());
         }
-        // A dispatch of a content lowered for a 4:2:2 texture.
-        if variant.is_some() && self.facts.chroma.any() {
+        // A dispatch of a content lowered for a 4:2:2 texture, or for one held in two planes.
+        if variant.is_some() && self.facts.chroma.four_two_two() {
             recording(&mut self.building).count(Metric::ChromaLaunches);
+        }
+        if variant.is_some() && self.facts.chroma.two_plane() {
+            recording(&mut self.building).count(Metric::TwoPlaneLaunches);
         }
         // What a kernel reads of a stage-in region the encoder never set is not established.
         if inner.whole.interface.stage_in_region && self.stage_in_region.is_none() {
@@ -1655,7 +1670,7 @@ impl ComputeCommandEncoder {
                             first = false;
                             building.record_dispatch(
                                 core,
-                                vk_pipeline,
+                                (vk_pipeline, interface.planes),
                                 &mut self.parameters,
                                 &Launch::Direct(count),
                             )?;
@@ -1677,7 +1692,7 @@ impl ComputeCommandEncoder {
                     .fill(kernel, (bound, self.facts.nil, align), ids, regions);
                 recording(&mut self.building).record_dispatch(
                     core,
-                    vk_pipeline,
+                    (vk_pipeline, interface.planes),
                     &mut self.parameters,
                     &Launch::Indirect(buffer, offset),
                 )
@@ -2483,12 +2498,14 @@ impl Building {
         wrote
     }
 
-    /// Binds `pipeline` where it is not bound, writes the parameters' ring block and its address,
-    /// pushes the window, and records the dispatch, on `core`, the recording's device.
+    /// Binds `pipeline` where it is not bound, and set 2 where `planes` (its layout's, the
+    /// second-plane array) and the command buffer has not, writes the parameters' ring block and
+    /// its address, pushes the window, and records the dispatch, on `core`, the recording's
+    /// device.
     fn record_dispatch(
         &mut self,
         core: &Core,
-        pipeline: vk::Pipeline,
+        (pipeline, planes): (vk::Pipeline, bool),
         parameters: &mut Parameters,
         launch: &Launch<'_>,
     ) -> Result<(), Error> {
@@ -2509,6 +2526,9 @@ impl Building {
         // which the command buffer keeps, or is the ring's.
         unsafe {
             self.bind_compute(core, command, pipeline);
+            if planes {
+                self.bind_planes(core, command, vk::PipelineBindPoint::COMPUTE)?;
+            }
             match parameters.views.is_empty() {
                 true => self.count(Metric::AddressDispatches),
                 false => self.bind_views(core, command, &parameters.views)?,

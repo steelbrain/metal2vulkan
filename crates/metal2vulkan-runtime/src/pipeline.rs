@@ -86,7 +86,7 @@ use metal2vulkan::pipeline::{
     ComputePipeline, ComputePipelineDescriptor, DescriptorSetLayout, FunctionDescriptor,
     KernelVariant, LinkedFunctions, LoweringInputs, NumberedSampler, PrecisionNote, PushField,
     PushLoc, RuntimeFact, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey, Stage,
-    StageEntries, StageSource, TextureAccess, TextureSlot, GRID_TILE_THREADS,
+    StageEntries, StageSource, TextureAccess, TextureSlot, GRID_TILE_THREADS, SECOND_PLANE_SET,
 };
 use metal2vulkan::Budget;
 use std::collections::BTreeSet;
@@ -825,8 +825,14 @@ pub(crate) struct Interface {
     pub(crate) reads_unbound: bool,
     /// Whether the kernel may read, sample or gather a `float` colour texture through a handle
     /// (`PipelineInterface::handle_float_images`): while a 4:2:2 texture lives on the device, a
-    /// dispatch of it runs its content lowered under `LoweringInputs::chroma_handles`.
+    /// dispatch of it runs its content lowered under `LoweringInputs::chroma_handles`, and while
+    /// a texture with a second plane lives, its content lowered under
+    /// `LoweringInputs::two_plane_handles`.
     pub(crate) handle_float_images: bool,
+    /// Whether the kernel reads set 2, the second-plane array ([`reads_second_planes`]): its
+    /// pipelines are made with the device's second layout, and a dispatch of it binds set 2 first
+    /// where its command buffer has not.
+    pub(crate) planes: bool,
     /// Whether the kernel writes through an address that is not one of its bound slots.
     pub(crate) writes_unbound: bool,
     /// Whether the kernel may reach a texture through its storage image through an address that
@@ -1248,7 +1254,8 @@ impl crate::Device {
 }
 
 /// The texture slots of `stage` that `mask` names, bit `i` slot `i`: those a content lowers for
-/// a 4:2:2 texture (`LoweringInputs::chroma_pairs`).
+/// a 4:2:2 texture (`LoweringInputs::chroma_pairs`) or one held in two planes
+/// (`LoweringInputs::two_plane_slots`).
 pub(crate) fn chroma_slots(stage: Stage, mask: u128) -> BTreeSet<SlotRef> {
     (0..TEXTURE_SLOTS)
         .filter(|&index| mask >> index & 1 == 1)
@@ -1266,7 +1273,9 @@ impl Compiled {
     /// `i`) holding an 8-bit sRGB texture's UNORM twin (`LoweringInputs::srgb_storage`), its
     /// buffer slots of `words` bound at a multiple of 4 below their argument's alignment
     /// (`LoweringInputs::word_bound_buffers`), and the 4:2:2 textures `chroma` reaches
-    /// (`LoweringInputs::chroma_pairs` of its first slots, `LoweringInputs::chroma_handles`).
+    /// (`LoweringInputs::chroma_pairs` of its first slots, `LoweringInputs::chroma_handles`) and
+    /// those held in two planes (`LoweringInputs::two_plane_slots`,
+    /// `LoweringInputs::two_plane_handles`).
     fn of(
         core: &Arc<Core>,
         descriptor: &ComputePipelineDescriptor,
@@ -1305,6 +1314,8 @@ impl Compiled {
                     .collect();
                 inputs.chroma_pairs = chroma_slots(Stage::Kernel, chroma.slots[0]);
                 inputs.chroma_handles = chroma.handles;
+                inputs.two_plane_slots = chroma_slots(Stage::Kernel, chroma.planes[0]);
+                inputs.two_plane_handles = chroma.plane_handles;
                 let plain = translating(&core, || {
                     translator.kernel_inputs_read(function, &inputs, &budget, entries)
                 })
@@ -2145,6 +2156,7 @@ pub(crate) fn interface(
         constexprs,
         reads_unbound: translated.reads_unbound_resources,
         handle_float_images: translated.handle_float_images,
+        planes: reads_second_planes(&pipeline.layout.sets),
         writes_unbound: translated.writes_unbound_resources,
         unbound_storage: translated.unbound_storage_textures,
         has_effects: translated.writes_memory,
@@ -2218,7 +2230,9 @@ pub(crate) fn kernel_robustness(
 }
 
 /// Whether `set` of a pipeline's layout is the device's: set 1 the device's texture and sampler
-/// arrays (those of them its functions read), any other set empty.
+/// arrays (those of them its functions read), set 2 the second-plane array
+/// ([`SECOND_PLANE_SET`], `crate::arrays`), any other set empty. A pipeline with set 2 is made
+/// with the device's second layout ([`reads_second_planes`], `Core::planes_layout`).
 pub(crate) fn of_the_device(set: &DescriptorSetLayout) -> bool {
     match set.set {
         1 => set.bindings.iter().all(|binding| {
@@ -2226,8 +2240,23 @@ pub(crate) fn of_the_device(set: &DescriptorSetLayout) -> bool {
             binding.source == BindingSource::IdentityArray
                 && BINDINGS.contains(&(binding.binding, ty, binding.count))
         }),
+        SECOND_PLANE_SET => set.bindings.iter().all(|binding| {
+            let ty: vk::DescriptorType = binding.ty.into();
+            binding.source == BindingSource::IdentityArray
+                && (binding.binding, ty, binding.count)
+                    == (0, vk::DescriptorType::SAMPLED_IMAGE, crate::floor::TEXTURES)
+        }),
         _ => set.bindings.is_empty(),
     }
+}
+
+/// Whether a pipeline of `sets` reads set 2, the second-plane array, which only a function lowered
+/// for a texture of a format Metal holds in two planes declares (`LoweringInputs::two_plane_slots`,
+/// `LoweringInputs::two_plane_handles`): such a pipeline is made with the device's second layout
+/// (`Core::planes_layout`), and each command buffer binds set 2 before its first one
+/// (`Building::bind_planes`).
+pub(crate) fn reads_second_planes(sets: &[DescriptorSetLayout]) -> bool {
+    (sets.iter()).any(|set| set.set == SECOND_PLANE_SET && !set.bindings.is_empty())
 }
 
 /// The hazard table's access of a texture slot a function samples, reads, writes, or several.
@@ -2636,8 +2665,9 @@ impl PipelineInner {
     /// and kept there, so the map bounds how many live. It numbers the state's samplers, as it
     /// lowers the same function. `None` for a kernel the consumer compiled, which has no function
     /// to lower it from. A make, at the dispatch that needs it, counts in
-    /// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma` in
-    /// [`Metrics::chroma_contents`](crate::Metrics) too.
+    /// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma`'s 4:2:2 textures
+    /// in [`Metrics::chroma_contents`](crate::Metrics) too, and for its textures held in two planes
+    /// in [`Metrics::two_plane_contents`](crate::Metrics).
     ///
     /// Err: the translator's errors of its lowering, as the state's creation reports them;
     /// [`Gap::KernelInput`] of a constexpr sampler where it samples one the state's module does
@@ -2660,8 +2690,11 @@ impl PipelineInner {
             return Some(Ok(compiled));
         }
         let began = host_time();
-        if chroma.any() {
+        if chroma.four_two_two() {
             core.counters.count(Metric::ChromaContents);
+        }
+        if chroma.two_plane() {
+            core.counters.count(Metric::TwoPlaneContents);
         }
         let made =
             Compiled::of(core, descriptor, (srgb, words, chroma)).and_then(
@@ -2896,6 +2929,11 @@ impl Kernel {
     ) -> Result<Kernel, KernelInputKind> {
         let window = core.translator.profile().push_window();
         let interface = interface(&pipeline, required_size, window)?;
+        // Set 2 is in a pipeline's layout only on a device that holds its layout, whose profile
+        // makes such a texture.
+        if interface.planes && core.planes_layout.is_none() {
+            return Err(KernelInputKind::DescriptorSet);
+        }
         let stage = pipeline.stage;
         let heavy = Heavy::of(&stage);
         // The translator's entry points hold no NUL; one that did would name no entry point.
@@ -3106,6 +3144,7 @@ impl Kernel {
             entry: &self.entry,
             flags: self.interface.stage_flags,
             subgroup: self.interface.required_subgroup_size,
+            planes: self.interface.planes,
             ids,
             data,
         }
@@ -3152,7 +3191,7 @@ impl Kernel {
                 let mut info = vk::ComputePipelineCreateInfo::default()
                     .flags(flags)
                     .stage(stage)
-                    .layout(core.layout);
+                    .layout(core.pipeline_layout(self.interface.planes));
                 let mut robustness = kernel_robustness(core);
                 if let Some(robustness) = &mut robustness {
                     info = info.push_next(robustness);

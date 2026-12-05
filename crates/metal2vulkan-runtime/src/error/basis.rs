@@ -160,6 +160,7 @@ impl Gap {
             Gap::TextureBufferSwizzle { .. } => RefusalBasis::Ours,
             Gap::TextureFormat { .. } => RefusalBasis::Ours,
             Gap::ChromaPairsUse { .. } => RefusalBasis::Ours,
+            Gap::TwoPlaneUse { .. } => RefusalBasis::Ours,
             Gap::MipmapFilter { .. } => RefusalBasis::Ours,
             Gap::TextureBytes { .. } => RefusalBasis::Ours,
             Gap::TextureCopy { .. } => RefusalBasis::Ours,

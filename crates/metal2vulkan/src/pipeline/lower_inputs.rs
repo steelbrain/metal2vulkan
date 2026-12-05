@@ -777,6 +777,22 @@ pub struct LoweringInputs {
     /// through a handle (`StageInterface::handle_float_images`) compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub chroma_handles: bool,
+    /// Texture slots bound to a texture of a format Metal holds in two planes (`YCBCR10_420_2P`,
+    /// `RGB10A8_2P_XR10`), each plane an image: its first the element of the sampled-image array
+    /// at the texture's index, its second the element there of set 2's array
+    /// ([`SECOND_PLANE_SET`](crate::pipeline::SECOND_PLANE_SET)). A bicubic sample of a `float`
+    /// 2D colour texture at such a slot is refused (`Feature::TwoPlaneBicubic`); every other
+    /// access compiles as without it. A slot of another image type or access is ignored.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub two_plane_slots: BTreeSet<SlotRef>,
+    /// The function may reach a texture of a format Metal holds in two planes through a handle (an
+    /// argument buffer's texture, a resource ID), as [`two_plane_slots`](Self::two_plane_slots)
+    /// names one at a slot: a bicubic sample of a `float` 2D colour texture through a handle is
+    /// refused (`Feature::TwoPlaneBicubic`), and every other access compiles as without it. A
+    /// function that reaches no such image through a handle
+    /// (`StageInterface::handle_float_images`) compiles as without it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub two_plane_handles: bool,
 }
 
 /// How a fragment function writes a color attachment of `BGR10_XR` or `BGRA10_XR`

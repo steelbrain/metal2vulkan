@@ -22,8 +22,8 @@
 //!
 //! **The entry.** One file per pipeline under `stages/` in the cache directory, named by the hex of
 //! the pipeline's stage key: a digest of the wire version, the device's pipeline cache header, the
-//! device's enables, the module's words, its entry point, stage flags, pinned subgroup size and
-//! specialization. It holds, framed as the blob is (magic, length, checksum), the key again and
+//! device's enables, the module's words, its entry point, stage flags, pinned subgroup size,
+//! whether it reads set 2 (the second-plane array, `Core::planes_layout`) and specialization. It holds, framed as the blob is (magic, length, checksum), the key again and
 //! either the pipeline's cache data, as the helper's `vkGetPipelineCacheData` gave it, or a breach:
 //! what the helper's compile met ([`StageBreach`]). A file that does not check, names another key,
 //! or holds data that does not begin with the device's header is a miss and is removed. A hit
@@ -86,7 +86,7 @@ const STAGES: &str = "stages";
 /// The first bytes of a frame on the wire.
 const WIRE: &[u8; 8] = b"m2vstage";
 /// The wire's version: a frame of another is not read.
-const WIRE_VERSION: u32 = 3;
+const WIRE_VERSION: u32 = 4;
 /// The longest payload a frame is read with.
 const MAX_PAYLOAD: u64 = 1 << 30;
 /// An entry's kinds, after its key.
@@ -102,7 +102,7 @@ const ENABLES: u32 = 3;
 /// version is a miss and removed, so a fix of ours to a helper that ended asks the helper again.
 /// Bump it with every change to that code that changes what the helper does; a driver's fix needs
 /// none, as the stage key holds the driver's header.
-pub(crate) const HELPER_VERSION: u32 = 3;
+pub(crate) const HELPER_VERSION: u32 = 4;
 
 /// The format of a [`StageBreach::Time`] entry's record after its byte: this version, the count of
 /// the device lives that met it and the last of them ([`Timed`]). A time entry of another format,
@@ -275,6 +275,9 @@ pub(crate) struct Create<'a> {
     pub(crate) entry: &'a CStr,
     pub(crate) flags: vk::PipelineShaderStageCreateFlags,
     pub(crate) subgroup: Option<u32>,
+    /// Whether the module reads set 2, the second-plane array: its pipeline is made with the
+    /// device's second layout (`Core::planes_layout`).
+    pub(crate) planes: bool,
     /// The specialization constants' ids, each 4 bytes of `data` in order: what the module is
     /// specialized with ([`Create::specialize`]).
     pub(crate) ids: &'a [u32],
@@ -314,6 +317,7 @@ struct Request {
     entry: CString,
     flags: u32,
     subgroup: Option<u32>,
+    planes: bool,
 }
 
 impl StageRequest {
@@ -384,6 +388,7 @@ fn key(header: &[u8; 32], enables: &[u8; 32], heavy: &Heavy, create: &Create<'_>
     h.update(entry);
     h.update(create.flags.as_raw().to_le_bytes());
     h.update(create.subgroup.unwrap_or(0).to_le_bytes());
+    h.update([u8::from(create.planes)]);
     h.update((create.ids.len() as u64).to_le_bytes());
     for id in create.ids {
         h.update(id.to_le_bytes());
@@ -444,6 +449,7 @@ pub(crate) fn made(
                 entry: create.entry.to_owned(),
                 flags: create.flags.as_raw(),
                 subgroup: create.subgroup,
+                planes: create.planes,
             }))));
         }
         Some(Entry::Breach(breach, _)) => return Err(gap(weight, StageGap::Breach(breach))),
@@ -713,7 +719,7 @@ unsafe fn compile(core: &Core, request: &Request) -> Result<(Vec<u8>, u64), vk::
     }
     let mut info = vk::ComputePipelineCreateInfo::default()
         .stage(stage)
-        .layout(core.layout);
+        .layout(core.pipeline_layout(request.planes));
     // As the device makes the pipeline (`crate::pipeline::kernel_robustness`).
     let mut robustness = crate::pipeline::kernel_robustness(core);
     if let Some(robustness) = &mut robustness {
@@ -1001,8 +1007,8 @@ fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
 
 /// A request's payload.
 fn request_payload(request: &Request) -> Vec<u8> {
-    // The fixed fields' 160 bytes, then the variable ones: the payload is made once, at its size.
-    let len = 160 + request.entry.as_bytes().len() + request.words.len() * 4;
+    // The fixed fields' 164 bytes, then the variable ones: the payload is made once, at its size.
+    let len = 164 + request.entry.as_bytes().len() + request.words.len() * 4;
     let mut out = Vec::with_capacity(len);
     out.extend_from_slice(&request.key);
     out.extend(request.weight.to_le_bytes());
@@ -1013,6 +1019,7 @@ fn request_payload(request: &Request) -> Vec<u8> {
     put_bytes(&mut out, request.entry.to_bytes());
     out.extend(request.flags.to_le_bytes());
     out.extend(request.subgroup.unwrap_or(0).to_le_bytes());
+    out.extend(u32::from(request.planes).to_le_bytes());
     out.extend((request.words.len() as u64 * 4).to_le_bytes());
     for word in request.words.iter() {
         out.extend(word.to_le_bytes());
@@ -1031,6 +1038,11 @@ fn read_request(payload: &[u8]) -> Option<Request> {
     let entry = CString::new(r.bytes()?).ok()?;
     let flags = r.u32()?;
     let subgroup = Some(r.u32()?).filter(|&size| size != 0);
+    let planes = match r.u32()? {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
     let words = r.bytes()?;
     let (words, []) = words.as_chunks::<4>() else {
         return None;
@@ -1046,6 +1058,7 @@ fn read_request(payload: &[u8]) -> Option<Request> {
         entry,
         flags,
         subgroup,
+        planes,
     })
 }
 

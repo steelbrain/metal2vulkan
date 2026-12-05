@@ -69,7 +69,7 @@ mod on_device {
                 let before = device.counters().metrics();
                 let chroma = Chroma {
                     slots: [0, *slots],
-                    handles: false,
+                    ..Chroma::default()
                 };
                 let decoded = (state.for_draws(&device, (0, [0; 2], chroma)))
                     .unwrap_or_else(|error| panic!("{name}: {case}: {error}"));

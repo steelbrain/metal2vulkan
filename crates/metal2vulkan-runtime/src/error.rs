@@ -1497,6 +1497,16 @@ pub enum Gap {
         /// The use not built.
         cause: ChromaPairsGap,
     },
+    /// A texture of a format Metal holds in two planes (`YCBCR10_420_2P`, `RGB10A8_2P_XR10`),
+    /// whose second plane is its element of set 2, asked for a use the runtime does not build,
+    /// `cause` naming it: only the functions the runtime lowers for such a texture read its second
+    /// plane (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`).
+    ///
+    /// Basis: ours (the runtime builds the reads the functions it lowers make).
+    TwoPlaneUse {
+        /// The use not built.
+        cause: TwoPlaneGap,
+    },
     /// [`BlitCommandEncoder::generate_mipmaps`](crate::BlitCommandEncoder::generate_mipmaps) of a
     /// texture whose image the device's blits do not filter: its format query lacks blits from
     /// or to the image's format, or its linear filtering, or the image holds the pixel format
@@ -2424,6 +2434,17 @@ pub enum ChromaPairsGap {
     /// overlap); one Vulkan copy region takes no row stride below its width
     /// (`VUID-VkBufferImageCopy-bufferRowLength-09101`), and a region a row would express it.
     CloseRows,
+}
+
+/// What of a texture of a format Metal holds in two planes the runtime does not build
+/// ([`Gap::TwoPlaneUse`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TwoPlaneGap {
+    /// A draw or dispatch binds the texture at a slot a function compiled outside the runtime
+    /// reads, or, while one lives on the device, runs such a function that may reach a `float`
+    /// colour texture through a handle: no lowering for the texture made that function.
+    CompiledFunction,
 }
 
 /// Why an observing kernel's partial-threadgroups variant does not run a grid that ends in
@@ -3506,6 +3527,9 @@ impl fmt::Display for Gap {
             ),
             Gap::ChromaPairsUse { cause } => {
                 write!(f, "a 4:2:2 texture's {cause:?} is not built")
+            }
+            Gap::TwoPlaneUse { cause } => {
+                write!(f, "a two-plane texture's {cause:?} is not built")
             }
             Gap::MipmapFilter { pixel_format } => write!(
                 f,

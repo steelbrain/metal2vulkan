@@ -47,24 +47,40 @@ pub(crate) struct KernelKey {
     pub(crate) chroma: Chroma,
 }
 
-/// Where a content's functions read a texture of `GBGR422` or `BGRG422`, which only a function
-/// lowered for it decodes: `slots`' texture slots bound to one, bit `i` slot `i`, the first a
-/// kernel's or a vertex function's and the second a fragment function's
-/// (`LoweringInputs::chroma_pairs`), and, in `handles`, whether one may be reached through a
-/// handle, a stage reaching a `float` colour texture so while a 4:2:2 texture lives on the device
-/// (`LoweringInputs::chroma_handles`). A content made for it is counted
-/// ([`Metric::ChromaContents`]) and each draw or dispatch of one too
-/// ([`Metric::ChromaLaunches`]).
+/// Where a content's functions read a texture that only a function lowered for it reads as
+/// Metal's texels. Of `GBGR422` or `BGRG422`, which such a function decodes: `slots`' texture
+/// slots bound to one, bit `i` slot `i`, the first a kernel's or a vertex function's and the
+/// second a fragment function's (`LoweringInputs::chroma_pairs`), and, in `handles`, whether one
+/// may be reached through a handle, a stage reaching a `float` colour texture so while a 4:2:2
+/// texture lives on the device (`LoweringInputs::chroma_handles`). Of a format Metal holds in two
+/// planes, whose second plane is its element of set 2: `planes`' texture slots bound to one, by
+/// the same bits (`LoweringInputs::two_plane_slots`), and, in `plane_handles`, whether one may be
+/// reached through a handle while one lives (`LoweringInputs::two_plane_handles`). A content made
+/// for a 4:2:2 texture is counted ([`Metric::ChromaContents`]) and each draw or dispatch of one
+/// too ([`Metric::ChromaLaunches`]); one made for a texture held in two planes likewise
+/// ([`Metric::TwoPlaneContents`], [`Metric::TwoPlaneLaunches`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Chroma {
     pub(crate) slots: [u128; 2],
     pub(crate) handles: bool,
+    pub(crate) planes: [u128; 2],
+    pub(crate) plane_handles: bool,
 }
 
 impl Chroma {
     /// Whether a content is made for it: some slot, or a handle.
     pub(crate) fn any(self) -> bool {
+        self.four_two_two() || self.two_plane()
+    }
+
+    /// Whether a content is made for a 4:2:2 texture: some slot, or a handle.
+    pub(crate) fn four_two_two(self) -> bool {
         self.slots != [0; 2] || self.handles
+    }
+
+    /// Whether a content is made for a texture held in two planes: some slot, or a handle.
+    pub(crate) fn two_plane(self) -> bool {
+        self.planes != [0; 2] || self.plane_handles
     }
 }
 

@@ -669,6 +669,7 @@ enum	metal2vulkan-runtime::SurfaceForm	#[derive(Clone, Copy, Debug, PartialEq, E
 enum	metal2vulkan-runtime::TextureBacking	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum TextureBacking
 enum	metal2vulkan-runtime::TextureBytesCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum TextureBytesCause
 enum	metal2vulkan-runtime::TextureViewKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum TextureViewKind
+enum	metal2vulkan-runtime::TwoPlaneGap	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum TwoPlaneGap
 enum	metal2vulkan-runtime::VariantStart	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum VariantStart
 enum	metal2vulkan-runtime::VisibilityResultMode	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum VisibilityResultMode
 enum	metal2vulkan-runtime::VisibilityResultType	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum VisibilityResultType
@@ -1435,6 +1436,7 @@ field	metal2vulkan-runtime::Gauges.textures	pub textures: u64
 field	metal2vulkan-runtime::Gauges.textures_copied_over	pub textures_copied_over: u64
 field	metal2vulkan-runtime::Gauges.threads	pub threads: [u64; THREADS]
 field	metal2vulkan-runtime::Gauges.timestamp_pools	pub timestamp_pools: u64
+field	metal2vulkan-runtime::Gauges.two_plane_textures	pub two_plane_textures: u64
 field	metal2vulkan-runtime::Gauges.word_pipelines	pub word_pipelines: u64
 field	metal2vulkan-runtime::Gauges.word_texture_buffers	pub word_texture_buffers: u64
 field	metal2vulkan-runtime::HeapRange.block	pub block: BlockId
@@ -1759,6 +1761,8 @@ field	metal2vulkan-runtime::Metrics.translation_nanos	pub translation_nanos: u64
 field	metal2vulkan-runtime::Metrics.translations	pub translations: u64
 field	metal2vulkan-runtime::Metrics.translations_at_encode	pub translations_at_encode: u64
 field	metal2vulkan-runtime::Metrics.translations_loaded	pub translations_loaded: u64
+field	metal2vulkan-runtime::Metrics.two_plane_contents	pub two_plane_contents: u64
+field	metal2vulkan-runtime::Metrics.two_plane_launches	pub two_plane_launches: u64
 field	metal2vulkan-runtime::Metrics.unslotted_attachment_reads	pub unslotted_attachment_reads: u64
 field	metal2vulkan-runtime::Metrics.untimed_command_buffers	pub untimed_command_buffers: u64
 field	metal2vulkan-runtime::Metrics.upload_barriers	pub upload_barriers: u64
@@ -2644,6 +2648,8 @@ field	metal2vulkan::pipeline::LoweringInputs.storage_images	pub storage_images: 
 field	metal2vulkan::pipeline::LoweringInputs.texture_write_rounding	pub texture_write_rounding: metal::TextureWriteRoundingMode
 field	metal2vulkan::pipeline::LoweringInputs.threadgroup_size_matches_tile_size	pub threadgroup_size_matches_tile_size: bool
 field	metal2vulkan::pipeline::LoweringInputs.tile_attachments	pub tile_attachments: Option<BTreeMap<u32, metal::PixelFormat>>
+field	metal2vulkan::pipeline::LoweringInputs.two_plane_handles	pub two_plane_handles: bool
+field	metal2vulkan::pipeline::LoweringInputs.two_plane_slots	pub two_plane_slots: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.unattached_colors	pub unattached_colors: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.uniform_varyings	pub uniform_varyings: BTreeSet<VaryingKey>
 field	metal2vulkan::pipeline::LoweringInputs.vertex_fetch	pub vertex_fetch: Option<VertexFetchProjection>
@@ -8634,6 +8640,7 @@ variant	metal2vulkan-runtime::Gap::TextureCopy	TextureCopy { source: PixelFormat
 variant	metal2vulkan-runtime::Gap::TextureFormat	TextureFormat { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Gap::TextureOverBuffer	TextureOverBuffer { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Gap::TextureView	TextureView { kind: TextureViewKind }
+variant	metal2vulkan-runtime::Gap::TwoPlaneUse	TwoPlaneUse { cause: TwoPlaneGap }
 variant	metal2vulkan-runtime::ImportHandle::D3d11Texture	D3d11Texture
 variant	metal2vulkan-runtime::ImportHandle::DmaBuf	DmaBuf
 variant	metal2vulkan-runtime::ImportHandle::DmaBufs	DmaBufs
@@ -9007,6 +9014,7 @@ variant	metal2vulkan-runtime::TextureViewKind::Slices	Slices
 variant	metal2vulkan-runtime::TextureViewKind::SurfacePixelFormat	SurfacePixelFormat
 variant	metal2vulkan-runtime::TextureViewKind::TextureBuffer	TextureBuffer
 variant	metal2vulkan-runtime::TextureViewKind::TextureType	TextureType
+variant	metal2vulkan-runtime::TwoPlaneGap::CompiledFunction	CompiledFunction
 variant	metal2vulkan-runtime::VariantStart::Ahead	Ahead
 variant	metal2vulkan-runtime::VariantStart::Finish	Finish
 variant	metal2vulkan-runtime::VariantStart::FirstUse	FirstUse
@@ -9813,6 +9821,7 @@ variant	metal2vulkan::error::Feature::ThreadgroupMemorySize	ThreadgroupMemorySiz
 variant	metal2vulkan::error::Feature::TileShading	TileShading
 variant	metal2vulkan::error::Feature::TriangleFillLines	TriangleFillLines
 variant	metal2vulkan::error::Feature::TriangleFillPoints	TriangleFillPoints
+variant	metal2vulkan::error::Feature::TwoPlaneBicubic	TwoPlaneBicubic
 variant	metal2vulkan::error::Feature::Type	Type { code: u32 }
 variant	metal2vulkan::error::Feature::UnknownIntrinsic	UnknownIntrinsic
 variant	metal2vulkan::error::Feature::UnmatchedVarying	UnmatchedVarying

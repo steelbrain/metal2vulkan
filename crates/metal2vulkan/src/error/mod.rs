@@ -680,6 +680,11 @@ pub enum Feature {
     TexelOffset,
     /// Gather with non-constant offsets or components.
     GatherExtended,
+    /// A bicubic sample of a texture of a format Metal holds in two planes (`YCBCR10_420_2P`,
+    /// `RGB10A8_2P_XR10`), at a slot `LoweringInputs::two_plane_slots` names or through a handle
+    /// in a function lowered under `LoweringInputs::two_plane_handles`: the filter over the
+    /// converted texels is not built.
+    TwoPlaneBicubic,
     /// Multisampled storage images.
     StorageImageMultisample,
     /// Storage images in the vertex stage.

@@ -462,6 +462,15 @@ pub fn function_key(
     if inputs.chroma_handles {
         h.bytes(b"chroma-handles");
     }
+    // Appended only when set: a function bound to no texture held as its planes keeps its key.
+    if !inputs.two_plane_slots.is_empty() {
+        h.bytes(b"two-plane-slots")
+            .bytes(format!("{:?}", inputs.two_plane_slots).as_bytes());
+    }
+    // Appended only when set.
+    if inputs.two_plane_handles {
+        h.bytes(b"two-plane-handles");
+    }
     // Appended only when present, so a stage that links nothing keeps its key: the tag's length
     // prefix keeps the encoding unambiguous.
     if !linked.is_empty() {

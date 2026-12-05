@@ -401,6 +401,12 @@ impl Arrays {
         self.planes_layout
     }
 
+    /// The set layouts of a pipeline whose functions read a second plane: set 0, set 1, then
+    /// set 2, where the device holds set 2's layout.
+    pub(crate) fn planes_set_layouts(&self) -> Option<[vk::DescriptorSetLayout; 3]> {
+        (self.planes_layout()).map(|planes| [self.first, self.layout, planes])
+    }
+
     /// Set 2, where a texture with a second plane has made it.
     pub(crate) fn plane_set(&self) -> Option<vk::DescriptorSet> {
         lock(&self.planes).map(|(_, set)| set)

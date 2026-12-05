@@ -98,8 +98,8 @@ use crate::hazard::Access;
 use crate::kernel_map::{Chroma, KernelKey};
 use crate::pass::Pass;
 use crate::pipeline::{
-    access, loaded, lower, made_through_cache, number_samplers, of_the_device, slot_usage,
-    texture_access, translating, FieldValue, Numbered,
+    access, loaded, lower, made_through_cache, number_samplers, of_the_device, reads_second_planes,
+    slot_usage, texture_access, translating, FieldValue, Numbered,
 };
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
@@ -341,8 +341,14 @@ pub(crate) struct Draws {
     pub(crate) reads_unbound: bool,
     /// Whether a function may read, sample or gather a `float` colour texture through a handle
     /// (`PipelineInterface::handle_float_images`): while a 4:2:2 texture lives on the device, a
-    /// draw runs the content lowered under `LoweringInputs::chroma_handles`.
+    /// draw runs the content lowered under `LoweringInputs::chroma_handles`, and while a texture
+    /// with a second plane lives, its content lowered under `LoweringInputs::two_plane_handles`.
     pub(crate) handle_float_images: bool,
+    /// Whether a function reads set 2, the second-plane array
+    /// (`crate::pipeline::reads_second_planes`): the content's pipelines are made with the
+    /// device's second layout, and a draw of it binds set 2 first where its command buffer has
+    /// not.
+    pub(crate) planes: bool,
     /// Whether a function writes through an address that is not one of its slots.
     pub(crate) writes_unbound: bool,
     /// Whether a function may reach a texture through its storage image through something other
@@ -1073,12 +1079,15 @@ impl crate::Device {
     /// function's), the content that encodes each write at those slots, which hold an 8-bit sRGB
     /// texture's UNORM twin (`LoweringInputs::srgb_storage`), and with `chroma`, the content that
     /// decodes the 4:2:2 textures it reaches (`LoweringInputs::chroma_pairs`,
-    /// `LoweringInputs::chroma_handles`). The device's map of contents keeps
+    /// `LoweringInputs::chroma_handles`) and reads those held in two planes
+    /// (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`). The device's map
+    /// of contents keeps
     /// each under the descriptor's key with them, and the cache directory neither reads nor keeps
     /// such a content's record (the record is the descriptor's own content's). Where `encode`,
     /// the caller is a render encoder's, and a content made here counts in
-    /// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma` in
-    /// [`Metrics::chroma_contents`](crate::Metrics) too.
+    /// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma`'s 4:2:2 textures
+    /// in [`Metrics::chroma_contents`](crate::Metrics) too, and for its textures held in two planes
+    /// in [`Metrics::two_plane_contents`](crate::Metrics).
     fn render_pipeline_state(
         &self,
         descriptor: &RenderPipelineDescriptor,
@@ -1099,8 +1108,11 @@ impl crate::Device {
             Some(compiled) => compiled,
             None => {
                 let began = host_time();
-                if chroma.any() {
+                if chroma.four_two_two() {
                     core.counters.count(Metric::ChromaContents);
+                }
+                if chroma.two_plane() {
+                    core.counters.count(Metric::TwoPlaneContents);
                 }
                 let made = (|| -> Result<Arc<RenderCompiled>, Error> {
                     let budget = Budget::standard();
@@ -1547,6 +1559,7 @@ fn draws(
         bindings,
         reads_unbound: translated.reads_unbound_resources,
         handle_float_images: translated.handle_float_images,
+        planes: reads_second_planes(&pipeline.layout.sets),
         writes_unbound: translated.writes_unbound_resources,
         unbound_storage: translated.unbound_storage_textures,
         writes_memory: translated.writes_memory,
@@ -1815,6 +1828,8 @@ fn lowered_content(
         inputs.srgb_storage = encoded(Stage::Vertex, srgb[0]);
         inputs.chroma_pairs = crate::pipeline::chroma_slots(Stage::Vertex, chroma.slots[0]);
         inputs.chroma_handles = chroma.handles;
+        inputs.two_plane_slots = crate::pipeline::chroma_slots(Stage::Vertex, chroma.planes[0]);
+        inputs.two_plane_handles = chroma.plane_handles;
     }
     if let Some(inputs) = keys.fragment_inputs.as_mut() {
         inputs.arrayed_fetches = (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
@@ -1822,6 +1837,8 @@ fn lowered_content(
         inputs.srgb_storage = encoded(Stage::Fragment, srgb[1]);
         inputs.chroma_pairs = crate::pipeline::chroma_slots(Stage::Fragment, chroma.slots[1]);
         inputs.chroma_handles = chroma.handles;
+        inputs.two_plane_slots = crate::pipeline::chroma_slots(Stage::Fragment, chroma.planes[1]);
+        inputs.two_plane_handles = chroma.plane_handles;
     }
     let lowered = lower_stages(core, descriptor, &keys, budget, entries);
     core.note_entries();
@@ -1992,6 +2009,11 @@ impl RenderCompiled {
         let window = (nonzero_first_instance, window);
         let (draws, (numbered, constexprs)) =
             draws(pipeline, window, content.made_for.0, mesh.is_some())?;
+        // Set 2 is in a pipeline's layout only on a device that holds its layout, whose profile
+        // makes such a texture.
+        if draws.planes && core.planes_layout.is_none() {
+            return Err(draw_input(DrawInputCause::DescriptorSet));
+        }
         let samples = content.samples;
         let mut stages = Vec::new();
         let mut notes: Vec<_> = constexpr_notes(translator.profile(), &constexprs).collect();
@@ -2552,7 +2574,7 @@ impl RenderCompiled {
             .depth_stencil_state(&depth_stencil)
             .color_blend_state(&blend)
             .dynamic_state(&dynamic_states)
-            .layout(core.layout);
+            .layout(core.pipeline_layout(self.draws.planes));
         // A mesh pipeline takes neither: Vulkan ignores both for one with a mesh stage.
         if !mesh {
             info = (info.vertex_input_state(&vertex_input)).input_assembly_state(&input_assembly);
@@ -2811,9 +2833,10 @@ impl RenderPipelineState {
     /// each write at those texture slots encoded by the Metal Shading Language's sRGB transfer
     /// through the device's conversion (`LoweringInputs::srgb_storage`), as Metal stores a write
     /// to an sRGB texture; and with its reads of the 4:2:2 textures `chroma` reaches decoded
-    /// (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`). A content of its own,
-    /// which the device's map of contents holds as any
-    /// content, and which the calling thread makes where the device holds none. Its samplers are
+    /// (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`), and of those held in two
+    /// planes (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`). A content
+    /// of its own, which the device's map of contents holds as any content, and which the calling
+    /// thread makes where the device holds none. Its samplers are
     /// numbered at this state's indices; its `VkPipeline` is made by its first draw (a first-use
     /// wait, `Metrics::first_use_unfinished_waits`).
     ///

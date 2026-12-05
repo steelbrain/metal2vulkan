@@ -287,19 +287,29 @@ mod on_device {
 
     /// Set 2 on each device of the cfg's kind whose limits hold the second-plane array: none with
     /// the device (`Gauges::second_plane_sets` 0, no set), one where asked, the same set when
-    /// asked again (the gauge 1), and none once the device drops (the gauge 0).
+    /// asked again (the gauge 1), and none once the device drops (the gauge 0). The device's
+    /// second pipeline layout, of the pipelines that read set 2, is made exactly where set 2's
+    /// layout is, and no texture with a second plane lives on a new device
+    /// (`Gauges::two_plane_textures` 0).
     #[test]
     fn set_2_is_made_once_where_asked_and_gone_with_the_device() {
         let instance = crate::tests::validation::instance(&[]);
         for (name, physical) in devices_of_the_cfgs_kind(&instance) {
             let device = Device::new(&physical, DeviceOptions::default())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            if !device.core().translator.profile().second_planes() {
+            let core = device.core();
+            assert_eq!(
+                core.planes_layout.is_some(),
+                core.arrays.planes_layout().is_some(),
+                "{name}"
+            );
+            if !core.translator.profile().second_planes() {
                 println!("{name}: no second-plane array");
                 continue;
             }
+            assert!(core.planes_layout.is_some(), "{name}");
             let counters = device.counters();
-            let core = device.core();
+            assert_eq!(counters.gauges().two_plane_textures, 0, "{name}");
             assert_eq!(counters.gauges().second_plane_sets, 0, "{name}");
             assert_eq!(core.arrays.plane_set(), None, "{name}");
             // SAFETY: the device is live and the set is its own.
