@@ -129,8 +129,9 @@ the runtime's, the command line's, the compile worker's and every validation too
   a load the translator makes where the program did not run it, which is checked at any offset: a
   kernel's load of a `constant T&` parameter's object made in its entry block ahead of the branch
   it stood behind, and a load of a branch's arm that Metal's backend speculates. A pointer loaded
-  from memory or made from an integer, null included, is used as given: no binding bounds its
-  accesses. A slot
+  from memory or made from an integer is used as given: no binding bounds its accesses, but for
+  the null floor (section 5), where an access under 64 KiB, a null pointer or a member of one,
+  reads zeros and writes nothing. A slot
   whose argument states an alignment of at least 4 (`air.arg_type_align_size`) is reached from
   that address as it is: each access is at the pushed word plus its 32-bit byte offset plus 2^31,
   modulo 2^32, zero-extended, which is the address plus the offset read as signed, exact as the
@@ -1288,8 +1289,9 @@ for dependency in &pipeline.dependencies {
   converted to an integer or stored, which is the slot's address plus its offset. A runtime
   writes the word so. A pointer loaded from memory (an argument buffer's pointer member, a `gpuAddress` the
   program stored) and a pointer made from an integer are the device address the word holds,
-  unbiased and used directly, unchecked: there is no root table, no `PushField::RootTableAddress`
-  and no search. A texture's or sampler's `SlotGuestBase` is its `gpuResourceID`, unbiased. A
+  unbiased and used directly, unchecked but for the null floor (below): there is no root table,
+  no `PushField::RootTableAddress` and no search. A texture's or sampler's `SlotGuestBase` is its
+  `gpuResourceID`, unbiased. A
   device-replay variant (`VariantKey::replay_bindings`, section 6) reads each buffer slot's
   address from its replayed command's root entry, at `PushField::RootTableAddress`, which the
   identity domains do not read: it is refused, `Unsupported{IdentityDomains}` naming that field.
@@ -1323,7 +1325,11 @@ for dependency in &pipeline.dependencies {
   sits in the check's selection and runs nothing; an atomic's answer there is 0. Nil and a slot
   shorter than one access push a length that every such access past it fails. An access at a
   constant offset, and an access through a pointer loaded from memory or made from an integer, is
-  not checked. A runtime writes `SlotBounds` from the bound buffer; `ZeroAddress` is the runtime's
+  not checked against a binding. The latter takes the null floor instead
+  (`lower::access::dynamic::NULL_FLOOR`): in a function that dereferences such a pointer, an
+  access at an address under 64 KiB, a null pointer or a member of one, loads each unit at
+  `ZeroAddress` and stores nothing, and an atomic there runs nothing and answers 0, on every
+  device. A runtime writes `SlotBounds` from the bound buffer; `ZeroAddress` is the runtime's
   own memory, one block for the device's life that holds at least `pipeline::SEQ_CST_FENCE_WORD`
   bytes and 4 more: past the zeros, at that offset, lies the device's fence word, which every
   sequentially consistent fence adds 1 to at `Device` scope, so those fences are totally ordered

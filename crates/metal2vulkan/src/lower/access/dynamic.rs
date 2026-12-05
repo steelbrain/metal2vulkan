@@ -23,8 +23,11 @@
 //! has no Metal address and is refused.
 //!
 //! **Accesses** through a wide pointer are at the address it holds: the leaf's words from the
-//! 4-aligned address below it ([`wide_at`]). No access through a wide pointer is checked or
-//! counted: a loaded address is used as it is. Every slot a wide pointer may reach is reached by
+//! 4-aligned address below it ([`wide_at`]). No access through a wide pointer is checked against
+//! a binding or counted: a loaded address is used as it is, but for the **null floor**. In a
+//! function that dereferences a wide pointer ([`DynamicPlan::derefs`]), an access at an address
+//! under 64 KiB ([`NULL_FLOOR`]), a null pointer or a member of one, loads each unit at the zero
+//! range (`PushField::ZeroAddress`) and stores nothing, on every device. Every slot a wide pointer may reach is reached by
 //! its device address (`BufferForm::Psb`, `access::finish_slots`), on a device that binds a
 //! kernel's buffers too. A speculative load (`InstKind::Load`'s `speculative`, one canon makes
 //! where the program did not run it) through a wide pointer is the exception: canon marks only a
@@ -45,10 +48,12 @@
 //! through a static-root pointer.
 //!
 //! **Atomics** through a wide pointer are `access::atomic`'s, at the device address
-//! [`atomic_address`] computes from the address the pointer holds, unchecked as a leaf access is.
+//! [`atomic_address`] computes from the address the pointer holds; under the null floor an atomic
+//! runs nothing and answers 0.
 //!
 //! **Memory intrinsics** (`access::copy`) take a wide endpoint's address once ([`wide_base`]) and
-//! access each unit at its displacement from it ([`wide_at`]), unchecked as a leaf access is. A
+//! access each unit at its displacement from it ([`wide_at`]), under the null floor as a leaf
+//! access is. A
 //! `memmove` that may alias compares the endpoints' Metal addresses: a wide pointer's address, and
 //! a static-root pointer's `static_guest_address` (`SlotGuestBase` plus its displacement).
 //!
@@ -79,6 +84,7 @@ use crate::memory::leaf::{self, k32, Coherence, Leaf, Path, Units, WordOps};
 use crate::memory::provenance::{Repr, RootSetId};
 use crate::memory::roots::k64;
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
+use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, TypeId, Value as SValue};
@@ -99,7 +105,17 @@ pub struct DynamicPlan {
     pub slots: BTreeSet<usize>,
     /// Buffer parameters whose value is a wide pointer.
     pub params: BTreeSet<u32>,
+    /// The function dereferences a wide pointer ([`plan_deref`]): its accesses take the null
+    /// floor ([`NULL_FLOOR`]), its loads under it reading the zero range
+    /// (`PushField::ZeroAddress`).
+    pub derefs: bool,
 }
+
+/// The addresses a null pointer and its members reach: an access through a wide pointer at an
+/// address under it reads zeros at the zero range (`PushField::ZeroAddress`), and a store or an
+/// atomic there runs nothing, so a guest's null pointer loaded from memory reads no byte near
+/// address 0.
+pub const NULL_FLOOR: u64 = 1 << 16;
 
 /// A leaf access through a wide pointer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -362,6 +378,7 @@ pub(super) fn plan_entry(cx: &mut SelectCx<'_>, v: Value) -> Result<ValueId, Err
 /// used as it is, unchecked and uncounted.
 pub(super) fn plan_deref(cx: &mut SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     plan_entry(cx, v)?;
+    cx.families.access.dynamic.derefs = true;
     operand(cx, v)
 }
 
@@ -1025,6 +1042,9 @@ pub struct WideBase {
     at: SValue,
     /// The entry's `size` and the sink's address, under containment.
     bounds: Option<(SValue, SValue)>,
+    /// The zero range's address (`PushField::ZeroAddress`), where the function's accesses take the
+    /// null floor ([`DynamicPlan::derefs`]).
+    zero: Option<SValue>,
     ops: WordOps,
     /// The narrow units the profile stores and loads directly (`psb::narrow_units`).
     units: Units,
@@ -1049,10 +1069,15 @@ fn base_with(
     ops: (Option<Coherence>, bool),
 ) -> BResult<WideBase> {
     let [_, at, host, _] = fields(fb, p)?;
+    let zero = match cx.plan.families.access.dynamic.derefs {
+        true => Some(cx.push_field(fb, PushField::ZeroAddress)?),
+        false => None,
+    };
     Ok(WideBase {
         host,
         at,
         bounds: None,
+        zero,
         units: cx.plan.families.access.psb_units,
         ops: WordOps {
             coherence: ops
@@ -1091,6 +1116,18 @@ pub(super) fn wide_at(
         None => (base, low, None),
     };
     let mut mem = PsbMem::at(base).with(b.ops).with_units(b.units);
+    // Under the null floor a load reads each unit at the zero range, and a store runs nothing.
+    let live = match b.zero {
+        Some(zero) => {
+            let floor = k64(fb, NULL_FLOOR)?;
+            let live = fb.binary(BinOp::UGreaterThanEqual, at, floor)?;
+            if stored.is_none() {
+                mem = mem.outside(live, zero);
+            }
+            Some(live)
+        }
+        None => None,
+    };
     match stored {
         None => {
             let v = leaf::load(fb, &mut mem, leaf, low)?;
@@ -1099,11 +1136,22 @@ pub(super) fn wide_at(
                 None => v,
             }))
         }
-        Some(v) => {
-            // An out-of-bounds store writes the sink, which no shader reads observably.
-            leaf::store(fb, &mut mem, leaf, low, v)?;
-            Ok(None)
-        }
+        Some(v) => match live {
+            Some(live) => {
+                let leaf = *leaf;
+                let then: ArmFn<'_, ()> = Box::new(move |fb, _| {
+                    leaf::store(fb, &mut mem, &leaf, low, v)?;
+                    Ok(ArmEnd::FallThrough(Vec::new()))
+                });
+                fb.if_(&mut (), live, then, None)?;
+                Ok(None)
+            }
+            None => {
+                // An out-of-bounds store writes the sink, which no shader reads observably.
+                leaf::store(fb, &mut mem, leaf, low, v)?;
+                Ok(None)
+            }
+        },
     }
 }
 
@@ -1115,15 +1163,15 @@ pub(super) struct AtomicAddress {
     pub(super) addr: SValue,
     /// A narrow atomic's byte offset (a `u32`, 0 to 3) within its word.
     pub(super) byte: Option<SValue>,
-    /// The containment condition (`None` without containment).
+    /// The null floor's condition ([`NULL_FLOOR`]): the atomic runs only where it holds, and
+    /// answers 0 where it fails (`None` in a function that takes no floor).
     pub(super) inb: Option<SValue>,
 }
 
 /// Where an atomic of `n` bytes (1, 2, 4, or 8) through wide pointer `ptr` operates: `host +
 /// (at & ~(w - 1))` of the pointer's fields for the word size `w =
-/// max(n, 4)`, naturally aligned as Metal atomic objects are, and out of bounds the sink's
-/// address (the in-bounds test is on the `n` bytes, whose containing word the padded size also
-/// covers). An access through root 0 is counted first under isolation, as a leaf access's is.
+/// max(n, 4)`, naturally aligned as Metal atomic objects are, with the null floor's condition
+/// where the function dereferences a wide pointer ([`DynamicPlan::derefs`]).
 pub(super) fn atomic_address(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -1147,11 +1195,15 @@ pub(super) fn atomic_address(
     } else {
         None
     };
-    Ok(AtomicAddress {
-        addr,
-        byte,
-        inb: None,
-    })
+    // Under the null floor an atomic runs nothing.
+    let inb = match cx.plan.families.access.dynamic.derefs {
+        true => {
+            let floor = k64(fb, NULL_FLOOR)?;
+            Some(fb.binary(BinOp::UGreaterThanEqual, at, floor)?)
+        }
+        false => None,
+    };
+    Ok(AtomicAddress { addr, byte, inb })
 }
 
 /// The `u64` `a` truncated to `i<bits>`, held as its value family holds it: an `i1` as a `bool`

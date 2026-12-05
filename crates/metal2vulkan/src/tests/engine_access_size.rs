@@ -31,7 +31,8 @@ const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16
 
 /// One access shape: its name, the instructions of its `j`th access (`%x{j}` its loaded value,
 /// where it loads, of type `ty`), how the values are combined, and the most instructions one access
-/// may cost.
+/// may cost (a wide pointer's access includes the null floor's compare and its select or branch,
+/// `lower::access::dynamic::NULL_FLOOR`).
 struct Shape {
     name: &'static str,
     access: fn(u32) -> String,
@@ -60,28 +61,28 @@ const SHAPES: &[Shape] = &[
         access: |j| wide_load("float", 4, j),
         value: Some(("float", "fadd")),
         accesses: 1,
-        bound: 8,
+        bound: 10,
     },
     Shape {
         name: "wide int load",
         access: |j| wide_load("i32", 4, j),
         value: Some(("i32", "add")),
         accesses: 1,
-        bound: 8,
+        bound: 10,
     },
     Shape {
         name: "wide float2 load",
         access: |j| wide_load("<2 x float>", 8, j),
         value: Some(("<2 x float>", "fadd")),
         accesses: 1,
-        bound: 8,
+        bound: 10,
     },
     Shape {
         name: "wide float4 load",
         access: |j| wide_load("<4 x float>", 16, j),
         value: Some(("<4 x float>", "fadd")),
         accesses: 1,
-        bound: 8,
+        bound: 10,
     },
     Shape {
         name: "wide float4 store",
@@ -93,7 +94,7 @@ const SHAPES: &[Shape] = &[
         },
         value: None,
         accesses: 1,
-        bound: 8,
+        bound: 10,
     },
     Shape {
         name: "pointer chase from an align-1 constant buffer, then a float",
@@ -105,7 +106,7 @@ const SHAPES: &[Shape] = &[
         },
         value: Some(("float", "fadd")),
         accesses: 2,
-        bound: 22,
+        bound: 24,
     },
     Shape {
         name: "float4 load at a uint offset",

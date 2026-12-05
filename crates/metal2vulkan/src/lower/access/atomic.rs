@@ -86,7 +86,9 @@
 //! unmeasured); a device-address atomic out of bounds (a static slot's or a wide pointer's, checked
 //! against the root entry's size) operates on the write-only sink and yields 0; an arena atomic
 //! sits in `if_(inb)` against the arena's exact size. A wide pointer's atomic through root 0 (null
-//! or a resident-set miss) is counted under isolation, as a wide leaf access is. A wide atomic's
+//! or a resident-set miss) is counted under isolation, as a wide leaf access is; under the null
+//! floor (`dynamic::NULL_FLOOR`), one at an address under 64 KiB sits in `if_` and answers 0. A
+//! wide atomic's
 //! address is naturally aligned (`(bind_offset + offset) & ~(n - 1)`), as Metal atomic objects are.
 //!
 //! **Refused.** 64-bit atomics need `shaderBufferInt64Atomics` / `shaderSharedInt64Atomics`
@@ -1345,7 +1347,11 @@ pub fn emit(
                     None => None,
                 },
             };
-            at_address(fb, at, w.inb, o)?
+            match w.inb {
+                // Under the null floor the atomic runs nothing and answers 0.
+                Some(live) => guarded(fb, live, at, o)?,
+                None => at_address(fb, at, None, o)?,
+            }
         }
         AtomicMem::Buffer { ptr, targets, .. } => {
             let fat = cx.operand(fb, *ptr)?;
