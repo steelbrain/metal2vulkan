@@ -169,6 +169,38 @@ fn reads_of_one_draw_copy_what_an_earlier_one_did_not() {
     assert_eq!(held.plan(&[left, both]), Vec::<Area>::new());
 }
 
+/// Whether `a` and `b` share a texel.
+fn meet(a: &Area, b: &Area) -> bool {
+    let spans = |p: [u32; 2], q: [u32; 2]| p[0].max(q[0]) < p[1].min(q[1]);
+    a.level == b.level && spans(a.layers, b.layers) && spans(a.x, b.x) && spans(a.y, b.y)
+}
+
+#[test]
+fn reads_of_one_draw_copy_each_new_texel_once() {
+    // One vkCmdCopyImage takes a draw's copies into a shadow, and no texel may be in two of its
+    // destination regions (VUID-vkCmdCopyImage-pRegions-12484). The shadow holds the left of a
+    // 16 x 8 level; the draw reads, at its own pixel under the right half's scissor, the right
+    // a pixel wider, and, through another slot, the whole level. The texels new to the shadow
+    // are the right past what it held, [9, 16) x [0, 8): each copied once.
+    let mut held = Held::default();
+    held.plan(&[rect([0, 9], [0, 8])]);
+    let copies = held.plan(&[rect([7, 16], [0, 8]), rect([0, 16], [0, 8])]);
+    for (i, a) in copies.iter().enumerate() {
+        for b in &copies[i + 1..] {
+            assert!(
+                !meet(a, b),
+                "two copies share a texel: {a:?} and {b:?} of {copies:?}"
+            );
+        }
+    }
+    let new = rect([9, 16], [0, 8]);
+    assert_eq!(
+        copies.iter().map(Area::texels).sum::<u64>(),
+        new.texels(),
+        "the new texels, each once: {copies:?}"
+    );
+}
+
 #[test]
 fn a_covering_area_drops_what_it_covers_and_past_eight_the_oldest_goes() {
     let mut held = Held::default();
