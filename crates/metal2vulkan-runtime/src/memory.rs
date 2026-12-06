@@ -17,6 +17,8 @@ use crate::submit_calls::SubmitCalls;
 use ash::vk;
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+use std::ops::Range;
 use std::panic::{self, AssertUnwindSafe};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -378,9 +380,11 @@ pub trait BlockMappings: Send + Sync {
     /// It runs where the allocation is made: on the block-maker thread for the allocations made
     /// ahead of need, on the thread in [`Device::new`](crate::Device::new) for each class's first,
     /// and on the consumer's thread inside a call whose take no free range fits:
-    /// [`Device::take_block`](crate::Device::take_block), and the calls that take a block of their
+    /// [`Device::take_block`](crate::Device::take_block), the calls that take a block of their
     /// own (a texture's place, a visible function table, an indirect command buffer, a dispatch
-    /// whose kernel's private memory takes a new block of the device's arena). Never under the
+    /// whose kernel's private memory takes a new block of the device's arena), and
+    /// [`Device::take_block_replayed`](crate::Device::take_block_replayed) where no allocation of
+    /// the device holds the capture's address. Never under the
     /// pool's or the arena's lock. It makes no call into the runtime and drops no runtime handle,
     /// and it never waits for a lock that a thread inside a runtime call holds: that call may be
     /// waiting for the hook (a call that waits for a make of the block-maker thread, which runs the
@@ -400,7 +404,10 @@ pub trait BlockMappings: Send + Sync {
     /// returns, and is freed after.
     ///
     /// It runs once per allocation `map` accepted: on the block-maker thread before an idle
-    /// allocation's free; in [`Device::quiesce`](crate::Device::quiesce), on the thread that calls
+    /// allocation's free; in
+    /// [`Device::take_block_replayed`](crate::Device::take_block_replayed), on the thread that
+    /// calls it, before the free of an idle allocation whose device addresses the replay's
+    /// allocation takes; in [`Device::quiesce`](crate::Device::quiesce), on the thread that calls
     /// it, for every allocation still mapped; or at teardown, on the thread that ends it, once the
     /// runtime's other threads are joined. Never under the pool's or the arena's lock. It makes no
     /// call into the runtime and drops no runtime handle, and, as [`map`](Self::map), it never
@@ -925,8 +932,9 @@ struct State {
     /// The replays ([`Pool::take_replayed`]) past their first look for their allocation: the
     /// block-maker thread makes none ahead of need while one runs ([`Replaying`]).
     replays: usize,
-    /// The block-maker thread is making an allocation ahead of need, off the lock.
-    making_ahead: bool,
+    /// The block-maker thread is making an allocation ahead of need, or freeing an idle one, off
+    /// the lock: a replay waits for it to end ([`Pool::take_replayed`]).
+    maker_busy: bool,
     next_id: u32,
     next_allocation: u32,
     /// The allocations [`BlockMappings::map`] accepted whose unmap has not run.
@@ -1057,7 +1065,7 @@ impl Pool {
                 making: None,
                 stop: false,
                 replays: 0,
-                making_ahead: false,
+                maker_busy: false,
                 next_id: 1,
                 next_allocation: 1,
                 mapped: HashSet::new(),
@@ -1236,6 +1244,17 @@ impl Pool {
                 let free = a.free.free().iter().map(|&(start, end)| end - start).sum();
                 (a.id, a.len, a.live, free)
             })
+            .collect()
+    }
+
+    /// For the device tests: the class's idle allocations, as each one's number and the device
+    /// addresses it spans, in the order they were made.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn idle_ranges(&self, class: MemoryClass) -> Vec<(AllocationId, Range<u64>)> {
+        let state = self.lock();
+        (state.allocations[class.index()].iter())
+            .filter(|a| a.live == 0)
+            .map(|a| (a.id, a.address..a.address + a.len))
             .collect()
     }
 
@@ -1546,10 +1565,21 @@ impl Pool {
     }
 
     /// Takes block `cap` of the pool again at its device address: a free range of the allocation
-    /// of this device that holds that address, where there is one; else of an allocation made
-    /// with `cap`'s opaque capture addresses, counted at `site`. The block's number is taken
-    /// first, so nothing after it numbers again. From the miss on, the block-maker thread makes
-    /// nothing ahead of need until the replay ends, however it ends ([`Replaying`]).
+    /// of `cap`'s class and length that this device holds at that address, where there is one;
+    /// else of an allocation made with `cap`'s opaque capture addresses, counted at `site`. The
+    /// block's number is taken first, so nothing after it numbers again. From the miss on, the
+    /// block-maker thread makes nothing ahead of need until the replay ends, however it ends
+    /// ([`Replaying`]).
+    ///
+    /// Before the make, the idle allocations whose device addresses the new allocation takes are
+    /// freed, on this thread, each after the consumer's unmap of it, and each once the work
+    /// committed before it went idle has completed, as the idle rule frees one: an allocation
+    /// still reachable by that work stays, and the replay meets it as the device's refusal.
+    /// Vulkan documents device addresses, and leaves the capture's addresses opaque, so the
+    /// ranges compared are the device addresses' alone: where a device's own rule for its
+    /// capture-replay addresses collides with an allocation they do not show, the make fails
+    /// with that device's `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`, and nothing wider is
+    /// freed.
     ///
     /// Err: [`Refusal::ReplayRange`] where `cap`'s block is no block of the pool;
     /// [`Limit::ReplayAddress`] where the device made the allocation at another address, which
@@ -1579,12 +1609,8 @@ impl Pool {
         };
         // The allocation this device already holds at the capture's address, a free range of it.
         let carve_held = |state: &mut State| {
-            let allocation = (state.allocations[index].iter_mut()).find(|a| {
-                a.address == want_base
-                    && a.opaque_buffer_address == cap.opaque_buffer_address
-                    && a.opaque_memory_address == cap.opaque_memory_address
-                    && a.len == cap.alloc_len
-            })?;
+            let allocation = (state.allocations[index].iter_mut())
+                .find(|a| a.address == want_base && a.len == cap.alloc_len)?;
             if !allocation.free.take_at(cap.offset, cap.len) {
                 return None;
             }
@@ -1609,11 +1635,14 @@ impl Pool {
             id
         };
         let _replaying = Replaying(self);
-        // Wait out a make ahead of need begun before the replay: it may have landed at the
-        // capture's address. Then purge idle allocations, so none collides with it.
-        let idle: Vec<Allocation> = {
+        // The device addresses the replay's allocation takes; one address space serves both
+        // classes.
+        let wanted = want_base..want_base.saturating_add(cap.alloc_len);
+        // Wait out what the block-maker thread began before the replay: a make ahead of need may
+        // have landed at the capture's address, and a free still holds its range until it ends.
+        let mut met: Vec<(MemoryClass, vk::DeviceMemory, Wait)> = {
             let mut state = self.lock();
-            while state.making_ahead {
+            while state.maker_busy {
                 state = self.wait(state);
             }
             if let Some(carve) = carve_held(&mut state) {
@@ -1622,15 +1651,38 @@ impl Pool {
                 self.changed.notify_all();
                 return Ok(carve.block(id, cap.class, cap.len));
             }
-            let mut drained = Vec::new();
+            // The idle allocations, of either class, whose device addresses meet those wanted.
+            (MemoryClass::ALL.into_iter())
+                .flat_map(|class| {
+                    (state.allocations[class.index()].iter())
+                        .filter(|a| {
+                            a.live == 0
+                                && a.address < wanted.end
+                                && wanted.start < a.address.saturating_add(a.len)
+                        })
+                        .map(move |a| (class, a.memory, a.wait))
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        };
+        // Off the lock, as the idle rule weighs its frees: the work committed before each went
+        // idle has completed.
+        met.retain_mut(|(_, _, wait)| wait.over(core));
+        let gone: Vec<Allocation> = {
+            let mut state = self.lock();
+            let gone = (met.iter())
+                .filter_map(|&(class, memory, _)| {
+                    // Still idle: no take landed in it while the lock was dropped.
+                    let idle = state.find(class, memory).is_some_and(|a| a.live == 0);
+                    idle.then(|| state.take_out(class, memory)).flatten()
+                })
+                .collect();
             for class in MemoryClass::ALL {
-                let allocations = &mut state.allocations[class.index()];
-                drained.extend(allocations.extract_if(.., |allocation| allocation.live == 0));
                 self.settle(&mut state, class);
             }
-            drained
+            gone
         };
-        for allocation in idle {
+        for allocation in gone {
             free_idle(core, allocation);
         }
         let allocation = make_allocation_ex(
@@ -2104,11 +2156,11 @@ pub(crate) fn run(core: Arc<Core>) {
             state.replays == 0 && !state.failed[class.index()] && !state.whole(class)
         });
         if let Some(class) = wanted {
-            state.making_ahead = true;
+            state.maker_busy = true;
             drop(state);
             let made = ahead(&core, class);
             state = pool.lock();
-            state.making_ahead = false;
+            state.maker_busy = false;
             match made {
                 // Idle from now: the reserve, which the idle rule does not weigh.
                 Some(mut allocation) => {
@@ -2182,12 +2234,15 @@ pub(crate) fn run(core: Arc<Core>) {
             wake = Some(wake.map_or(due, |wake| wake.min(due)));
         }
         if let Some(allocation) = gone {
+            state.maker_busy = true;
             pool.changed.notify_all();
             drop(state);
             let class = allocation.class;
             free_idle(&core, allocation);
             state = pool.lock();
+            state.maker_busy = false;
             state.freed_at[class.index()] = crate::host_time();
+            pool.changed.notify_all();
             continue;
         }
         if held && pool.rounds.load(Ordering::SeqCst) != round {

@@ -2,7 +2,8 @@
 //! [`Block::capture_info`](crate::Block::capture_info)), under a device cfg, on every device of the
 //! cfg's kind: a replay that cannot land at its capture's address fails with
 //! `Limit::ReplayAddress`, leaves the block-maker thread making allocations ahead of need again and
-//! frees what it made; a capture whose block is no block of the pool is refused
+//! frees what it made; a replay frees the idle allocations whose device addresses its own takes,
+//! of either class, and no other; a capture whose block is no block of the pool is refused
 //! (`Refusal::ReplayRange`) with nothing made; and a device without
 //! `bufferDeviceAddressCaptureReplay` answers no capture and refuses every replay
 //! (`Limit::NoCaptureReplay`).
@@ -198,6 +199,89 @@ mod on_device {
                 counters.gauges(),
                 Gauges::default(),
                 "{name}: gauges after teardown"
+            );
+        }
+    }
+
+    /// The allocations of both classes, by number.
+    fn allocations(device: &Device) -> Vec<crate::AllocationId> {
+        let pool = &device.core().pool;
+        (MemoryClass::ALL.into_iter())
+            .flat_map(|class| pool.allocations(class))
+            .map(|(id, ..)| id)
+            .collect()
+    }
+
+    /// A replay frees the idle allocations whose device addresses its allocation takes, and no
+    /// other: a Private replay at the device address of the device's idle Shared unit, the class's
+    /// reserve, which the idle rule never frees and the replay cannot take as its own (another
+    /// class), frees that unit before its make, whatever the make answers, and every other
+    /// allocation of the device stays.
+    #[test]
+    fn every_device_frees_the_idle_allocation_whose_addresses_a_replay_takes_and_no_other() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let device = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let core = device.core();
+            core.pool.await_internals();
+            let counters = device.counters();
+            let len = MemoryClass::Shared.block_len();
+            let idle = core.pool.idle_ranges(MemoryClass::Shared);
+            let [(target, ref range)] = idle[..] else {
+                panic!("{name}: the Shared class's one idle unit, not {idle:?}");
+            };
+            let at = range.start;
+            let before = allocations(&device);
+            let class = MemoryClass::Private;
+            let capture = BlockCaptureInfo {
+                class,
+                alloc_len: len,
+                offset: 0,
+                len: 2 << 20,
+                gpu_address: at,
+                opaque_buffer_address: 0,
+                opaque_memory_address: 0,
+            };
+            let replayed = core.pool.take_replayed(core, capture, Site::take(class));
+            println!(
+                "capture_replay: {name}: the Private replay at the idle Shared unit's address \
+                 answered {:?}",
+                replayed.as_ref().map(|memory| memory.address)
+            );
+            let after = allocations(&device);
+            match replayed {
+                Ok(memory) => {
+                    assert_eq!(memory.address, at, "{name}: the replayed block's address");
+                    core.pool.give_back(memory);
+                }
+                Err(Error::Limit(Limit::ReplayAddress { wanted, .. })) => {
+                    assert_eq!(wanted, at, "{name}: the address the replay wanted")
+                }
+                Err(error) => panic!("{name}: the replay failed otherwise: {error}"),
+            }
+            assert!(
+                !after.contains(&target),
+                "{name}: the idle Shared unit at the replay's address was not freed"
+            );
+            let kept: Vec<_> = before.iter().filter(|&&id| id != target).collect();
+            assert!(
+                kept.iter().all(|id| after.contains(id)),
+                "{name}: a replay freed an allocation it does not take the addresses of: \
+                 {before:?} before, {after:?} after"
+            );
+            drop(device);
+            assert_eq!(
+                counters.gauges(),
+                Gauges::default(),
+                "{name}: gauges after teardown"
+            );
+            println!(
+                "capture_replay: {name}: the replay freed the one idle allocation at its \
+                 addresses and kept {} others",
+                kept.len()
             );
         }
     }
