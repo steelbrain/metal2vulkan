@@ -5957,7 +5957,9 @@ cache is answered compile-required on both.
   where those draws rendered since the last such barrier: the bounds of the scissors each draw
   records, on the attachment's level and layer, at most eight areas a shadow, past them the one
   area bounding them. The next draw that reads the image copies what it reads of those areas,
-  beside what it reads past what the shadow holds. Where a draw since the barrier may have
+  beside what it reads past what the shadow holds. Until the next such barrier, a draw that
+  reads inside what a copy since it brought up to date copies nothing of those areas there again
+  (at most eight such areas a shadow, past them the oldest forgotten). Where a draw since the barrier may have
   written the image other than as its attachment (it writes memory, or executes an indirect
   command buffer), or the pass copied into memory outside its draws or resolves into the image,
   the barrier leaves the shadow holding nothing, and the next draw that reads the image copies

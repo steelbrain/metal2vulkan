@@ -16,12 +16,17 @@
 //! after draws, which orders what they rendered before later reads, leaves those areas out of date
 //! in what the shadow holds ([`Held::barrier`]), so the next draw that reads the image copies
 //! what it reads of them again, beside what it reads past what the shadow holds; a copy brings
-//! what it copies up to date. Where a draw since the barrier may have written the image other
+//! what it copies up to date. Until the next barrier, a read inside what a copy since the barrier
+//! brought up to date copies nothing of what is out of date there, though an area out of date
+//! still reaches it where what is left of that area is no one area (a draw over the whole level,
+//! then a copy of part of it). Where a draw since the barrier may have written the image other
 //! than as its attachment (a draw that writes memory, an indirect command buffer's execution, a
 //! copy of the runtime's inside the pass, or an end of the rendering where the pass resolves into
 //! the image), the barrier leaves the shadow holding nothing ([`Held::written`]), so the next draw
 //! that reads the image copies all it reads again. The rendered areas and those out of date are
-//! each at most [`HELD`]; past them, the one area bounding them stands for them.
+//! each at most [`HELD`]; past them, the one area bounding them stands for them. So are the areas
+//! brought up to date since the barrier; past them the oldest is forgotten, which may cost a later
+//! read a copy, never a stale texel.
 //!
 //! A draw's copies into one shadow are the regions of one `vkCmdCopyImage`, which share no texel:
 //! where two would, the area bounding both stands for them.
@@ -41,8 +46,9 @@
 //! and by when they come ([`Moment`]).
 
 /// The most areas each list of a shadow's [`Held`] keeps: past them it forgets the oldest it
-/// holds, which a later read copies again, and the one area bounding the areas rendered, or out
-/// of date, stands for them.
+/// holds, which a later read copies again, and the oldest brought up to date since the barrier,
+/// which a later read may copy again, and the one area bounding the areas rendered, or out of
+/// date, stands for them.
 const HELD: usize = 8;
 
 /// A box of an image's texels: one level, a range of its layers, and a rectangle of the level,
@@ -301,9 +307,10 @@ pub(crate) struct Planned {
 /// What a shadow holds of its image since the pass's first copy into it, and what of that the
 /// pass's draws left out of date: areas it holds, each copied whole, at most [`HELD`] of them; the
 /// areas the draws rendered since the last memory barrier, and those barriers left out of date in
-/// what it holds, each at most [`HELD`] areas of the rendered level and layer; whether a draw since
-/// the barrier may have written the image other than as its attachment; and, for the copies'
-/// counters, whether a barrier left it holding nothing since it last held something.
+/// what it holds, each at most [`HELD`] areas of the rendered level and layer; the areas copies
+/// brought up to date since the last barrier, at most [`HELD`]; whether a draw since the barrier
+/// may have written the image other than as its attachment; and, for the copies' counters,
+/// whether a barrier left it holding nothing since it last held something.
 #[derive(Debug, Default)]
 pub(crate) struct Held {
     areas: Vec<Area>,
@@ -312,6 +319,10 @@ pub(crate) struct Held {
     /// Out of date in what it holds: rendered before a barrier, after what it holds there was
     /// copied.
     stale: Vec<Area>,
+    /// Up to date in what it holds: copied since the last barrier. What of an area out of date
+    /// lies inside one is not copied again, though the area out of date, where what is left of it
+    /// is no one area, still reaches it.
+    fresh: Vec<Area>,
     /// A draw since the last barrier may have written the image other than as its attachment.
     written: bool,
     /// A barrier left it holding nothing, and it has held nothing since.
@@ -322,9 +333,10 @@ impl Held {
     /// The copies a draw that reads `reads` of the image, each with whether it is at the
     /// fragment's own pixel, makes first: for each read, what of it the shadow does not hold, the
     /// least area one held area leaves of it, or all of it, and what of it lies in each area out
-    /// of date. The copies share no texel: where two would, the area bounding both stands for
-    /// them, of reads at the fragment's own pixel where both are, after a barrier where either
-    /// is. The shadow holds every read from then, up to date where the copies reach.
+    /// of date, but what a copy since the last barrier brought up to date. The copies share no
+    /// texel: where two would, the area bounding both stands for them, of reads at the
+    /// fragment's own pixel where both are, after a barrier where either is. The shadow holds
+    /// every read from then, up to date where the copies reach.
     pub(crate) fn plan(&mut self, reads: &[(Area, bool)]) -> Vec<Planned> {
         let new = self.moment();
         let mut copies = Vec::new();
@@ -333,7 +345,10 @@ impl Held {
                 .map(|held| read.past(held))
                 .min_by_key(Area::texels)
                 .unwrap_or(read);
-            let stale = (self.stale.iter()).map(|area| (read.meet(area), Moment::AfterBarrier));
+            let stale = (self.stale.iter())
+                .map(|area| read.meet(area))
+                .filter(|piece| !self.fresh.iter().any(|fresh| fresh.contains(piece)))
+                .map(|piece| (piece, Moment::AfterBarrier));
             let pieces: Vec<(Area, Moment)> = std::iter::once((past, new))
                 .chain(stale)
                 .filter(|(area, _)| !area.is_empty())
@@ -347,7 +362,7 @@ impl Held {
                 join(&mut copies, copy);
             }
             if !past.is_empty() {
-                self.hold(read);
+                keep(&mut self.areas, read);
             }
         }
         for copy in &copies {
@@ -357,6 +372,7 @@ impl Held {
                     !area.is_empty()
                 });
             }
+            keep(&mut self.fresh, copy.area);
         }
         if !self.areas.is_empty() {
             self.dropped = false;
@@ -369,7 +385,10 @@ impl Held {
     pub(crate) fn holds(&self, reads: &[Area]) -> bool {
         (reads.iter().filter(|read| !read.is_empty())).all(|read| {
             (self.areas.iter()).any(|held| read.past(held).is_empty())
-                && (self.stale.iter()).all(|area| read.meet(area).is_empty())
+                && (self.stale.iter()).all(|area| {
+                    let piece = read.meet(area);
+                    piece.is_empty() || self.fresh.iter().any(|fresh| fresh.contains(&piece))
+                })
         })
     }
 
@@ -390,7 +409,8 @@ impl Held {
 
     /// A memory barrier after draws, or a draw that reads a colour attachment at its own pixel
     /// after draws: what the draws rendered is out of date in what the shadow holds, and where
-    /// one may have written the image other than as its attachment, it holds nothing.
+    /// one may have written the image other than as its attachment, it holds nothing. What copies
+    /// brought up to date before it counts no longer.
     pub(crate) fn barrier(&mut self) {
         if self.written {
             self.written = false;
@@ -400,20 +420,13 @@ impl Held {
             self.areas.clear();
             self.rendered.clear();
             self.stale.clear();
+            self.fresh.clear();
             return;
         }
         for area in self.rendered.drain(..) {
             add(&mut self.stale, area);
         }
-    }
-
-    /// The shadow holds `area`: a held area inside it is dropped, and past [`HELD`] the oldest.
-    fn hold(&mut self, area: Area) {
-        self.areas.retain(|held| !area.contains(held));
-        if self.areas.len() == HELD {
-            self.areas.remove(0);
-        }
-        self.areas.push(area);
+        self.fresh.clear();
     }
 
     /// When a draw's copies of what is new to the shadow come, taken before the draw plans them.
@@ -424,6 +437,16 @@ impl Held {
             (true, true) => Moment::AfterBarrier,
         }
     }
+}
+
+/// `area` into `areas`, each held whole: an area inside it is dropped, and past [`HELD`] the
+/// oldest, which only forgets what is held.
+fn keep(areas: &mut Vec<Area>, area: Area) {
+    areas.retain(|held| !area.contains(held));
+    if areas.len() == HELD {
+        areas.remove(0);
+    }
+    areas.push(area);
 }
 
 /// `copy` into `copies`, which share no texel: each copy it shares a texel with goes, and the
