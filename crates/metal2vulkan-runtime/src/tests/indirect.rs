@@ -803,6 +803,280 @@ mod on_device {
         });
     }
 
+    /// `threads` threads of `kernel` over `bound` (from buffer 0), which write `commands`, in a
+    /// command buffer of their own.
+    fn dispatch(
+        name: &str,
+        device: &Device,
+        kernel: &ComputePipelineState,
+        commands: &IndirectCommandBuffer,
+        bound: &[&Buffer],
+        threads: u32,
+    ) {
+        let queue = device.new_command_queue(4).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut e = ok(
+            name,
+            command_buffer.compute_command_encoder(DispatchType::Serial),
+        );
+        ok(name, e.set_compute_pipeline_state(kernel));
+        for (index, buffer) in bound.iter().enumerate() {
+            ok(name, e.set_buffer(Some(buffer), 0, index as u32));
+        }
+        ok(
+            name,
+            e.use_resource(
+                Resource::IndirectCommandBuffer(commands),
+                ResourceUsage::WRITE,
+            ),
+        );
+        ok(name, e.dispatch_threads([threads, 1, 1], [threads, 1, 1]));
+        e.end_encoding();
+        run(name, &command_buffer);
+    }
+
+    /// The pixel corners of command `i`'s quad in the order scene: rows `2 * i` to `2 * i + 3`,
+    /// over the last two rows of command `i - 1`'s and under the first two of command `i + 1`'s.
+    fn tall(i: u32) -> [f32; 8] {
+        let (top, bottom) = ((2 * i) as f32, (2 * i + 4) as f32);
+        [0.0, top, 8.0, top, 0.0, bottom, 8.0, bottom]
+    }
+
+    /// A buffer of plain and indexed draws executes its commands in command order: commands 0 and
+    /// 2 plain draws (`engine/icb_merged_draws.ll`'s `icb_merged_triangles`), command 1 an indexed
+    /// draw (`engine/icb_merged_indexed.ll`'s `icb_indexed_16`), each drawn over half of the last
+    /// one's rows, the later draw's texels kept there, so an execution that ran either kind's
+    /// commands before the other's would keep other texels. The kernels encode commands 0 to 2 as
+    /// indexed draws, then as plain draws, then 0 and 1 as indexed draws, then 0 as a plain draw,
+    /// so each kind's encoding overwrites the other's. Executions of the three, of commands 1 and
+    /// 2, and of the ranges 0 to 2 and 1 and 2 a buffer holds draw what the same draws direct
+    /// draw, with a state of the indexed fixture's functions, in a buffer of plain and indexed
+    /// draws and in one of every draw kind (whose patch draws a state that is not
+    /// post-tessellation does not run).
+    #[test]
+    fn every_device_draws_plain_and_indexed_commands_of_one_buffer_in_command_order() {
+        let Some(plain) = library(&engine_dir().join("icb_merged_draws.ll")) else {
+            return;
+        };
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        each_device("icb_plain_and_indexed", |name, _, device| {
+            let state = flagged(
+                name,
+                &device,
+                &indexed,
+                ("icb_indexed_vertex", "icb_indexed_fragment"),
+            );
+            let plain_kernel = kernel(name, &device, &plain, "icb_merged_triangles");
+            let indexed_kernel = kernel(name, &device, &indexed, "icb_indexed_16");
+            let both = IndirectCommandType::DRAW | IndirectCommandType::DRAW_INDEXED;
+            let every = both
+                | IndirectCommandType::DRAW_PATCHES
+                | IndirectCommandType::DRAW_INDEXED_PATCHES;
+            for types in [both, every] {
+                let mut d = descriptor(3, 1);
+                d.command_types = types;
+                let Some(commands) = commands(name, &device, &d, 3) else {
+                    return;
+                };
+                let mut buffers = Buffers::new(&device);
+                let arguments = buffers.of(&device, &commands.gpu_resource_id().to_le_bytes());
+                let marks = buffers.of(&device, &words(&[MARK, MARK + 1, MARK + 2]));
+                let tints = buffers.of(&device, &words(&[TINT, TINT + 1, TINT + 2]));
+                let frame = buffers.of(&device, &floats(&[8.0, 8.0, 0.0, 0.0]));
+                // Command `i` as a plain draw: vertices `6i` to `6i + 5`, base instance `i`; as an
+                // indexed draw: the six 16-bit indices from base vertex `4i`, base instance `i`.
+                let plain_draws: Vec<u32> = (0..3).flat_map(|i| [6 * i, 6, 1, i]).collect();
+                let indexed_draws: Vec<u32> = (0..3).flat_map(|i| [0, 6, 1, 4 * i, i]).collect();
+                let plain_xy: Vec<f32> = (0..3)
+                    .flat_map(|i| {
+                        let [x0, top, x1, _, _, bottom, ..] = tall(i);
+                        [
+                            x0, top, x1, top, x0, bottom, x0, bottom, x1, top, x1, bottom,
+                        ]
+                    })
+                    .collect();
+                let indexed_xy: Vec<f32> = (0..3).flat_map(tall).collect();
+                let indices: Vec<u8> = ([0u16, 1, 2, 2, 1, 3].iter())
+                    .flat_map(|i| i.to_le_bytes())
+                    .collect();
+                let plain_draws = buffers.of(&device, &words(&plain_draws));
+                let indexed_draws = buffers.of(&device, &words(&indexed_draws));
+                let plain_xy = buffers.of(&device, &floats(&plain_xy));
+                let indexed_xy = buffers.of(&device, &floats(&indexed_xy));
+                let indices = buffers.of(&device, &indices);
+                let as_plain = [&arguments, &plain_draws, &marks, &frame, &plain_xy];
+                let as_indexed = [
+                    &arguments,
+                    &indexed_draws,
+                    &marks,
+                    &frame,
+                    &indexed_xy,
+                    &tints,
+                    &indices,
+                ];
+                for (kernel, bound, threads) in [
+                    (&indexed_kernel, &as_indexed[..], 3),
+                    (&plain_kernel, &as_plain[..], 3),
+                    (&indexed_kernel, &as_indexed[..], 2),
+                    (&plain_kernel, &as_plain[..], 1),
+                ] {
+                    dispatch(name, &device, kernel, &commands, bound, threads);
+                }
+                let direct = |e: &mut RenderCommandEncoder, i: u32| {
+                    ok(name, e.set_vertex_buffer(Some(&marks), 4 * u64::from(i), 0));
+                    ok(name, e.set_vertex_buffer(Some(&frame), 0, 1));
+                    ok(
+                        name,
+                        e.set_fragment_buffer(Some(&tints), 4 * u64::from(i), 0),
+                    );
+                    if i == 1 {
+                        ok(name, e.set_vertex_buffer(Some(&indexed_xy), 0, 2));
+                        let indices = IndexBuffer {
+                            buffer: &indices,
+                            offset: 0,
+                            index_type: IndexType::UInt16,
+                        };
+                        let drawn =
+                            e.draw_indexed_primitives(PrimitiveType::Triangle, 6, indices, 1, 4, 1);
+                        ok(name, drawn);
+                    } else {
+                        ok(name, e.set_vertex_buffer(Some(&plain_xy), 0, 2));
+                        let drawn = e.draw_primitives(PrimitiveType::Triangle, 6 * i, 6, 1, i);
+                        ok(name, drawn);
+                    }
+                };
+                let direct_of = |range: std::ops::Range<u32>| {
+                    drawn(name, &device, &state, |e| {
+                        for i in range {
+                            direct(e, i);
+                        }
+                    })
+                };
+                let what = format!("{name}: {types:?}");
+                // Rows 0 and 1 command 0's, 2 and 3 command 1's, 4 to 7 command 2's.
+                let order = [0, 0, 1, 1, 2, 2, 2, 2].map(|i| MARK + i);
+                let all = drawn(name, &device, &state, |e| {
+                    ok(name, e.execute_commands_in_buffer(&commands, 0..3))
+                });
+                assert_eq!(all, direct_of(0..3), "{what}: all three");
+                assert_eq!(marks(name, &all), order, "{what}: in command order");
+                let late = drawn(name, &device, &state, |e| {
+                    ok(name, e.execute_commands_in_buffer(&commands, 1..3))
+                });
+                assert_eq!(late, direct_of(1..3), "{what}: commands 1 and 2");
+                // The ranges a buffer holds 8 and 16 bytes in: location 0, length 3; location 1,
+                // length 2.
+                let ranges = buffers.of(&device, &words(&[7, 7, 0, 3, 1, 2]));
+                for (offset, range) in [(8, 0..3), (16, 1..3)] {
+                    let held = drawn(name, &device, &state, |e| {
+                        ok(
+                            name,
+                            e.execute_commands_in_buffer_with_range(&commands, &ranges, offset),
+                        )
+                    });
+                    assert_eq!(held, direct_of(range.clone()), "{what}: held {range:?}");
+                }
+                println!(
+                    "{what}: plain, indexed and plain commands, each drawn over the last, draw in \
+                     command order as their draws direct: whole, from command 1, and over two \
+                     ranges a buffer holds"
+                );
+            }
+        });
+    }
+
+    /// A buffer of patch draws and indexed patch draws, and one of every draw kind, executes each
+    /// patch kind with a state of its control-point index type: `engine/icb_merged_patches.ll`'s
+    /// kernel encodes four patch draws, which an execution with the patch state draws as the same
+    /// draws direct, then `engine/icb_merged_ipatches.ll`'s encodes the four as indexed patch
+    /// draws, which an execution with the indexed patch state draws as the same draws direct. On a
+    /// device whose executions run no tessellation stage, the buffer of patch kinds alone is
+    /// refused at its making and the buffer of every kind at an execution of patches
+    /// (`IndirectCommandsKind::TessellationStages`).
+    #[test]
+    fn every_device_draws_both_patch_kinds_of_one_buffer_with_their_states() {
+        let Some(patches) = library(&engine_dir().join("icb_merged_patches.ll")) else {
+            return;
+        };
+        let Some(ipatches) = library(&engine_dir().join("icb_merged_ipatches.ll")) else {
+            return;
+        };
+        each_device("icb_patch_pair", |name, _, device| {
+            let Some(indirect) = device.core().indirect.as_ref() else {
+                println!("{name}: no VK_EXT_device_generated_commands");
+                return;
+            };
+            let stages = indirect.limits.tessellation_stages;
+            let stages_refused = |result: Result<(), Error>, what: &str| match result {
+                Err(Error::Unsupported(Gap::IndirectCommandBuffers {
+                    kind: IndirectCommandsKind::TessellationStages,
+                })) => {}
+                other => panic!("{name}: {what} without tessellation stages: {other:?}"),
+            };
+            let patch_state = flagged(
+                name,
+                &device,
+                &patches,
+                ("icb_merged_patch_vertex", "icb_merged_patch_fragment"),
+            );
+            let ipatch_state = indexed_patch_state(name, &device, &ipatches);
+            let pair =
+                IndirectCommandType::DRAW_PATCHES | IndirectCommandType::DRAW_INDEXED_PATCHES;
+            let every = pair | IndirectCommandType::DRAW | IndirectCommandType::DRAW_INDEXED;
+            for types in [pair, every] {
+                let mut d = descriptor(3, 0);
+                d.command_types = types;
+                if !stages && types == pair {
+                    let made = device.new_indirect_command_buffer(&d, N).map(|_| ());
+                    stages_refused(made, "a buffer of patch kinds alone");
+                    continue;
+                }
+                let Some(commands) = commands(name, &device, &d, N) else {
+                    return;
+                };
+                for (library, fixture, state, indexed) in [
+                    (&patches, "icb_merged_patches", &patch_state, false),
+                    (&ipatches, "icb_merged_ipatches", &ipatch_state, true),
+                ] {
+                    let kernel = kernel(name, &device, library, fixture);
+                    let mut buffers = Buffers::new(&device);
+                    let s = PatchScene::new(&device, &mut buffers, &commands, indexed);
+                    dispatch(name, &device, &kernel, &commands, &s.bound(), N);
+                    let what = format!("{name}: {types:?}, {fixture}");
+                    if !stages {
+                        drawn(name, &device, state, |e| {
+                            let executed = e.execute_commands_in_buffer(&commands, 0..N);
+                            stages_refused(executed, &what);
+                        });
+                        continue;
+                    }
+                    let all = drawn(name, &device, state, |e| {
+                        ok(name, e.execute_commands_in_buffer(&commands, 0..N))
+                    });
+                    let direct = drawn(name, &device, state, |e| {
+                        for i in 0..N {
+                            s.direct(name, e, i);
+                        }
+                    });
+                    assert_eq!(all, direct, "{what}");
+                    assert_eq!(marks(name, &all), want(&[0, 1, 2, 3]), "{what}");
+                }
+            }
+            match stages {
+                true => println!(
+                    "{name}: patch and indexed patch draws of one buffer, and of a buffer of \
+                     every kind, draw with their states as their draws direct"
+                ),
+                false => println!(
+                    "{name}: without tessellation stages, a buffer of patch kinds alone refused \
+                     at its making and one of every kind at an execution of patches"
+                ),
+            }
+        });
+    }
+
     /// Command `i` of the patch scene: its patch draw (patch start, patch count, instances, base
     /// instance), patch `i` alone, two instances for an odd command, drawn over each other.
     fn patch_draw(i: u32) -> [u32; 4] {
