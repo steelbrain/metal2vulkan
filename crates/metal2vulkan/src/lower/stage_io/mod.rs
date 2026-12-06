@@ -1777,7 +1777,7 @@ pub fn read_interpolants_at_every_sample(
     let count = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
     let count = fb.module().const_value(count)?;
     for (object, n) in every {
-        let Some(array) = cx.decl.stage_io.at_samples.get(&object).copied() else {
+        let Some(array) = cx.decl.families.stage_io.at_samples.get(&object).copied() else {
             return Err(cx.fail(format!("interpolant {object} has no array of its samples")));
         };
         let var = global(cx, object)?;
@@ -1829,7 +1829,14 @@ pub fn interpolate_at_every_sample(
             read.param
         )));
     };
-    let Some(array) = cx.decl.stage_io.at_samples.get(&link.object).copied() else {
+    let Some(array) = cx
+        .decl
+        .families
+        .stage_io
+        .at_samples
+        .get(&link.object)
+        .copied()
+    else {
         return Err(cx.fail(format!(
             "interpolant {} has no array of its samples",
             link.object
