@@ -1804,6 +1804,14 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   except the 780M's first in a process. `Metrics::long_take_zero_writes` counts the zeroing of takes
   past the 16 MiB unit. The runtime does not use `VK_EXT_zero_initialize_device_memory`: under RADV
   (Mesa 26.2.6) an RX 7900 XTX's memory allocated with its flag read other processes' bytes.
+- Capture and replay of a block's address (Replaying a block's address) are unmeasured on NVK: no
+  NVK device is among the test devices. From Mesa 26.2.6's source, NVK maps each allocation of
+  the pool twice. It gives each `VkBuffer` made with
+  `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` an address range of its own and binds the
+  buffer's memory there with one more `DRM_NOUVEAU_VM_BIND`, beside the mapping the memory already
+  has, and the buffer's device address is the second. So on NVK each pool allocation costs page
+  tables for a second mapping of its length, one more kernel call when it is made, and an unmap
+  when it is freed.
 
 ## Set 1 and index grants
 
