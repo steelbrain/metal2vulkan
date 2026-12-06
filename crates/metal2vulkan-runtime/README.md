@@ -6039,24 +6039,16 @@ cache is answered compile-required on both.
   rendering, and every render pipeline is made against a render pass object of its content's
   attachment formats and samples, so one `VkPipeline` serves every pass of them, as Vulkan's
   render pass compatibility compares the subpass's attachment references by format and samples
-  and ignores their layouts, the load and store operations and, of one subpass, the resolves. Each
-  colour attachment but a second plane, of an index below the least of 8, the device's
-  `maxPerStageDescriptorInputAttachments` and its `maxDescriptorSetInputAttachments`, is the
-  subpass's input attachment of the same index too: its own where its view takes the input attachment usage, in the general
-  layout, the one Vulkan leaves an attachment that is both; else an inert input (Known gaps of
-  render encoders). On such a device a colour render target's image takes the input attachment
-  usage where its image format query offers it beside the rest, a linear image none, and its home
-  is the general layout where it would be the attachment layout; a drawable takes it where its
-  swapchain's images do. The subpass depends on itself, from colour attachment writes to input
-  attachment reads, by region. A depth or stencil format's aspect the pass does not attach is
-  loaded, and stored with `VK_ATTACHMENT_STORE_OP_NONE`, so its texels stay. The device keeps the
-  last 64 render pass objects its passes began, each command buffer those its passes began until
+  and ignores their layouts, the load and store operations and, of one subpass, the resolves. The
+  subpass takes no input attachment: a draw that reads an attachment takes the copy form above,
+  and each attachment is in the layout a dynamic rendering of the pass would name. A depth or
+  stencil format's aspect the pass does not attach is loaded, and stored with
+  `VK_ATTACHMENT_STORE_OP_NONE`, so its texels stay. The device keeps the last 64 render pass objects its passes began, each command buffer those its passes began until
   it retires, and the render pass objects its live render pipeline contents were made against
   (`Gauges::render_passes`). Each pass makes a framebuffer of its views as it begins, which its
   command buffer frees as it retires (`Gauges::framebuffers`): a framebuffer that names no view
   (imageless) states each attachment image's format list, which a drawable's swapchain may make
-  its images without. No draw reads an attachment through its input attachment: such reads take
-  the copy form above.
+  its images without.
 - `memory_barrier` after a draw of the encoder that wrote memory ends the rendering, records one
   barrier and begins the rendering again, loading what it stored. After draws that only rendered,
   in a pass that moved an image to the feedback layout, the barrier is owed to the next draw that
@@ -6100,30 +6092,14 @@ cache is answered compile-required on both.
 ### Known gaps of render encoders
 
 - On a device without the attachment feedback loop, every pass renders through a render pass
-  object (Render encoders): a colour attachment whose image takes no input attachment usage (a
-  Direct3D 11 plane, a drawable whose swapchain's images take none, a surface plane or a texture
-  over a buffer rendered in place through a linear image, a plane's stand-in, a plane of a
-  two-plane image, an image whose format's query refuses the input usage beside its others) takes
-  an inert input in its place, an image of its format and samples of the input attachment usage
-  alone, which nothing reads or writes, at the largest extent and layers a pass asked of it: about
-  18.7 MB for a 2880 x 1620 BGRA8 drawable (`Gauges::inert_inputs` and `inert_input_bytes`, and
-  by the cause of the attachment whose pass made each, `inert_inputs_direct3d11_planes`,
-  `inert_inputs_drawables`, `inert_inputs_linear`, `inert_inputs_stand_ins`,
-  `inert_inputs_two_planes` and `inert_inputs_format_refused`). The device holds at most one of
-  each format and sample count that one of the last 64 render pass objects its passes began
-  names, each at most its largest attachment of that format and samples, and an older one only
-  while a pass in flight holds it; it frees one once no render pass object it keeps and no pass in
-  flight names it. On one frame of a 1200 x 527 window on the UHD 630, five inert inputs held
-  41.1 MiB. Every colour attachment that is its own input renders in the
-  general layout, which costs GPU time against the attachment layout: 64 draws over a 512 x 512
-  `RGBA16Float` target nothing reads took 2.24% more on the UHD 630. Each render
-  pipeline content's `VkPipeline`s are made against a render pass object in place of dynamic
-  rendering, so a pipeline cache a device without the loop wrote before holds none of them.
-  Each pass makes a framebuffer as it begins and frees it as its command buffer retires, CPU work
-  a dynamic rendering does not do. Encoding through render pass objects costs more on the
-  encoding thread, measured on lavapipe in a release build through a device without the loop
-  against dynamic rendering: a pass of a clear and a draw took 19,541 instructions against
-  14,332 (+36%), and a pass with an own-pixel read 33,807 against 26,035 (+30%). Most of it is
+  object (Render encoders). Each render pipeline content's `VkPipeline`s are made against a
+  render pass object in place of dynamic rendering, so a pipeline cache a device without the loop
+  wrote before holds none of them. Each pass makes a framebuffer as it begins and frees it as its
+  command buffer retires, CPU work a dynamic rendering does not do. Encoding through render pass
+  objects costs more on the encoding thread, measured on lavapipe in a release build through a
+  device without the loop against dynamic rendering, when the subpass also took each colour as its
+  input attachment: a pass of a clear and a draw took 19,541 instructions against 14,332 (+36%),
+  and a pass with an own-pixel read 33,807 against 26,035 (+30%). Most of it is
   the driver's render pass begin and end, 1,957 and 1,132 instructions against dynamic
   rendering's 262 and 175. Lavapipe emulates render passes on dynamic rendering, so a driver
   that implements them may cost otherwise; the UHD 630's figure is unmeasured.
@@ -6455,11 +6431,8 @@ cache is answered compile-required on both.
   range but `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10`, bfloat, YCbCr), a `renderTargetArrayLength` past the device's `maxFramebufferLayers`
   (`ArrayLength`: Vulkan renders at most that many layers,
   `VUID-VkRenderingInfo-layerCount-07817`, and requires 256 of it, where Metal's arrays hold 2048
-  slices), a pass with no attachment past the device's `maxFramebufferWidth` or
-  `maxFramebufferHeight` (`NoAttachment`), and, on a device without the attachment feedback loop,
-  a colour attachment whose image takes no input attachment usage, of a format and sample count
-  whose inert input (below) the device's image format query does not make at the pass's extent
-  and layers (`InertInput`). The descriptor has no field for a
+  slices), and a pass with no attachment past the device's `maxFramebufferWidth` or
+  `maxFramebufferHeight` (`NoAttachment`). The descriptor has no field for a
   rasterization rate map, tile sizes, imageblock and threadgroup memory, sample buffer
   attachments or store action options. The replay
   streams' passes render into one or two color attachments and a stencil attachment or a

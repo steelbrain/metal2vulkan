@@ -62,11 +62,8 @@
 //! Metal does not make.
 //!
 //! A device without the attachment feedback loop begins a render pass object in place of the
-//! dynamic rendering ([`Pass::objects`], `crate::render_pass`), of the same attachments, loads,
-//! stores, resolves and render area. Each colour attachment below the device's input bound that
-//! its pass renders in place and whose view takes the input attachment usage is in the general
-//! layout from the check on, the one Vulkan leaves a colour attachment that is its subpass's input
-//! attachment too.
+//! dynamic rendering ([`Pass::objects`], `crate::render_pass`), of the same attachments, layouts,
+//! loads, stores, resolves and render area.
 
 use crate::buffer::{Buffer, BufferObject};
 use crate::device::Core;
@@ -1279,18 +1276,6 @@ impl Pass {
             pass.samples,
             pass.depth.is_some(),
         )?;
-        // Without the loop, a colour attachment whose view takes the input attachment usage is
-        // its subpass's own input attachment, below the device's bound: it renders in the general
-        // layout, the one a colour and input attachment of one subpass takes
-        // (`crate::render_pass`).
-        if !core.feedback_loop {
-            let bound = core.render_passes.inputs();
-            for t in pass.colors.iter_mut().take(bound).flatten() {
-                if crate::render_pass::own_input(t) {
-                    t.layout = vk::ImageLayout::GENERAL;
-                }
-            }
-        }
         Ok(pass)
     }
 }

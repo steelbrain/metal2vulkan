@@ -2408,14 +2408,6 @@ pub enum RenderPassKind {
     /// renders at most that many layers (VUID-VkRenderingInfo-layerCount-07817), and requires 256
     /// of it, where Metal's arrays hold 2048 slices.
     ArrayLength,
-    /// On a device without the attachment feedback loop, where every pass renders through a
-    /// render pass object whose one subpass takes each colour attachment as its own input
-    /// attachment too: a colour attachment whose image takes no input attachment usage (a
-    /// Direct3D 11 plane, a drawable whose swapchain's images take none, a surface plane rendered
-    /// in place, a stand-in) of a format and sample count whose inert input, an image of the input
-    /// usage alone that the subpass takes in its place, the device's image format query does not
-    /// make at the pass's extent and layers.
-    InertInput,
 }
 
 /// What a texture view changes that the runtime does not build ([`Gap::TextureView`]).

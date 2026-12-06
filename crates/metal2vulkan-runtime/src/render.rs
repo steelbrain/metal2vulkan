@@ -1691,7 +1691,6 @@ impl Fixed {
     fn form(&self) -> crate::render_pass::Form {
         crate::render_pass::Form {
             colors: self.colors.clone(),
-            planes: self.planes,
             depth: self.depth,
             stencil: self.stencil,
             samples: self.samples,

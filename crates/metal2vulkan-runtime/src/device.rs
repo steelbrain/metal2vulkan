@@ -277,8 +277,7 @@ pub(crate) struct Core {
     /// at the state's make (`crate::render::Draws::reads_textures`).
     pub(crate) feedback_loop: bool,
     /// Without the loop, every pass renders through a render pass object (`crate::render_pass`):
-    /// the render pass objects, framebuffers and inert inputs the device keeps, and the most colour
-    /// attachments a subpass takes as input attachments.
+    /// the render pass objects the device keeps.
     pub(crate) render_passes: crate::render_pass::RenderPasses,
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
@@ -788,7 +787,7 @@ impl Device {
         let max_allocations = properties.properties.limits.max_memory_allocation_count;
         let granularity = properties.properties.limits.buffer_image_granularity;
         let atom = properties.properties.limits.non_coherent_atom_size;
-        let render_passes = crate::render_pass::RenderPasses::new(&properties.properties.limits);
+        let render_passes = crate::render_pass::RenderPasses::new();
         let counters = Counters::new();
         let caches = Caches::new(
             options.pipeline_cache_dir.as_deref(),
@@ -2045,7 +2044,7 @@ impl Drop for Shared {
             // The map's kernels hold the core: a kernel no state holds goes now, its modules and
             // pipelines freed with the core.
             core.kernels.clear(&core.counters);
-            // So do the render pass objects, framebuffers and inert inputs it keeps.
+            // So do the render pass objects it keeps.
             core.render_passes.clear();
             // So do the templates of reset commands, whose blocks hold it.
             if let Some(indirect) = &core.indirect {

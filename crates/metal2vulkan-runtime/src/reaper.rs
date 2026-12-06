@@ -83,16 +83,6 @@ pub(crate) enum Free {
     /// A pass's framebuffer, once its command buffer retired (`crate::render_pass`); the
     /// framebuffers gauge falls with it.
     Framebuffer(vk::Framebuffer),
-    /// An inert input's view, image and memory of `bytes` (`crate::texture::inert`), freed as a
-    /// texture's are; the inert input gauges fall with it.
-    Inert {
-        view: vk::ImageView,
-        image: vk::Image,
-        backing: Backing,
-        bytes: u64,
-        /// The gauge of the cause it was made for (`crate::render_pass::InertCause`).
-        cause: Gauge,
-    },
     /// A dropped image's shadow (`crate::shadow`), its image and memory of `bytes`, freed as a
     /// texture's are; the shadow gauges fall with it.
     Shadow {
@@ -297,24 +287,6 @@ pub(crate) fn free(core: &Core, object: Free) {
             // it until it retired.
             unsafe { device.destroy_framebuffer(framebuffer, None) };
             core.counters.fall(Gauge::Framebuffers);
-        }
-        Free::Inert {
-            view,
-            image,
-            backing,
-            bytes,
-            cause,
-        } => {
-            // SAFETY: no pending work uses them: every command buffer that began a pass through
-            // the view held its image until it retired.
-            unsafe {
-                device.destroy_image_view(view, None);
-                device.destroy_image(image, None);
-                free_backing(core, backing);
-            }
-            core.counters.fall(Gauge::InertInputs);
-            core.counters.fall(cause);
-            core.counters.fall_by(Gauge::InertInputBytes, bytes);
         }
         Free::Shadow {
             image,
