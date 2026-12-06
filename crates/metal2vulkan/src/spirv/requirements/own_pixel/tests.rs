@@ -8,6 +8,7 @@ use crate::pipeline::sym::{
     HandleClass, ImageAccess, ImageDim, ImageHandleClass, PushField, ResourceKind, ResourceSlot,
     SampledType, SlotClass, SlotRef, Stage, StorageFormatClass,
 };
+use crate::spirv::builder::constructs::ArmEnd;
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::ids::{TypeId, Value};
 use crate::spirv::ir::{
@@ -125,6 +126,23 @@ enum Identity {
     /// Its low word loaded through an access chain into its member's words, which indexes the
     /// array for the fetch.
     Within,
+    /// Folded with the tail's test as `lower::push::fold_never_pushed` folds it:
+    /// `select(test, null, id)`, whose low word indexes the array for the fetch.
+    Folded,
+    /// The same with the arms the other way round: `select(test, id, null)`.
+    FoldedSwapped,
+    /// Selected with a constant that is not the Null constant: `select(test, (1, 0), id)`, which
+    /// may index element 1, another texture's.
+    FoldedOther,
+    /// Selected with slot 1's resource ID: `select(test, id1, id)`.
+    FoldedTwo,
+    /// Folded twice: `select(test, null, select(test, null, id))`.
+    FoldedTwice,
+    /// Merged with the Null constant by a phi on the tail's test.
+    Phi,
+    /// Folded as [`Identity::Folded`], and the coordinate selected on the tail's test too:
+    /// `select(test, (0, 0), coordinate)`.
+    TailInCoordinate,
 }
 
 /// Texture slot `index` of the fragment stage.
@@ -193,6 +211,9 @@ fn identity_module(how: Identity) -> TypedModule {
         b.push_member(PushField::SlotGuestBase(texture_slot(slot)), uvec2, offset)
             .expect("member");
     }
+    // The tail, member 2, past a hole (`lower::push`'s module docs).
+    b.push_member(PushField::TailWord, u32_, 44)
+        .expect("tail word");
     let push = b.push_global().expect("push block");
     let private = b
         .plain_global(StorageClass::Private, uvec2, None)
@@ -208,19 +229,56 @@ fn identity_module(how: Identity) -> TypedModule {
     let fc = f.module().global_value(frag_coord).expect("FragCoord");
     let zero = scalar(&mut f, u32_, 0);
     let one = scalar(&mut f, u32_, 1);
-    // Slot `slot`'s resource ID and its low word, as `lower::texture`'s `identity_id` reads them.
+    // Slot `slot`'s resource ID, as `lower::texture`'s `identity_id` reads it.
     let id = |f: &mut FunctionBuilder<'_>, slot: u64| {
         let member = scalar(f, u32_, slot);
         let p = f.access_chain(push, &[member]).expect("member");
-        let id = f.load(p, MemAccess::default()).expect("id");
-        let low = f.composite_extract(id, &[0]).expect("low word");
-        (id, low)
+        f.load(p, MemAccess::default()).expect("id")
     };
+    let low_word =
+        |f: &mut FunctionBuilder<'_>, id: Value| f.composite_extract(id, &[0]).expect("low word");
     let element = |f: &mut FunctionBuilder<'_>, low: Value| {
         let p = f.access_chain(array, &[low]).expect("element");
         f.load(p, MemAccess::default()).expect("image")
     };
-    let (id0, mut low0) = id(&mut f, 0);
+    let id0 = id(&mut f, 0);
+    let id1 = id(&mut f, 1);
+    // The tail's test, as `lower::push::tail_never_pushed` makes it of the tail word.
+    let member = scalar(&mut f, u32_, 2);
+    let p = f.access_chain(push, &[member]).expect("tail");
+    let tail = f.load(p, MemAccess::default()).expect("tail word");
+    let never = f.binary(BinOp::INotEqual, tail, zero).expect("tail's test");
+    let null = f
+        .module()
+        .constant(Constant::Null { ty: uvec2 })
+        .expect("null");
+    let null = f.module().const_value(null).expect("null value");
+    let id0 = match how {
+        Identity::Folded | Identity::TailInCoordinate => f.select(never, null, id0).expect("fold"),
+        Identity::FoldedSwapped => f.select(never, id0, null).expect("fold"),
+        Identity::FoldedOther => {
+            let other = splat(&mut f, uvec2, u32_, &[1, 0]);
+            f.select(never, other, id0).expect("select")
+        }
+        Identity::FoldedTwo => f.select(never, id1, id0).expect("select"),
+        Identity::FoldedTwice => {
+            let once = f.select(never, null, id0).expect("fold");
+            f.select(never, null, once).expect("fold again")
+        }
+        Identity::Phi => {
+            let merged = f
+                .if_(
+                    &mut (),
+                    never,
+                    Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![null]))),
+                    Some(Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![id0])))),
+                )
+                .expect("if");
+            *merged.0.first().expect("phi")
+        }
+        Identity::Fetch | Identity::Stored | Identity::NextElement | Identity::Within => id0,
+    };
+    let mut low0 = low_word(&mut f, id0);
     if how == Identity::Within {
         let p = f
             .access_chain(push, &[zero, zero])
@@ -228,7 +286,7 @@ fn identity_module(how: Identity) -> TypedModule {
         low0 = f.load(p, MemAccess::default()).expect("low word");
     }
     let img = element(&mut f, low0);
-    let (_, low1) = id(&mut f, 1);
+    let low1 = low_word(&mut f, id1);
     let other = element(&mut f, low1);
     f.query(ImageQuery::SizeLod(zero), other).expect("size");
     let position = f.load(fc, MemAccess::default()).expect("position");
@@ -240,14 +298,26 @@ fn identity_module(how: Identity) -> TypedModule {
         uint: uvec2,
         lanes: 2,
     };
-    let coord = saturating(&mut f, xy, pair, METAL);
+    let mut coord = saturating(&mut f, xy, pair, METAL);
+    if how == Identity::TailInCoordinate {
+        let zeros = splat(&mut f, uvec2, u32_, &[0, 0]);
+        coord = f.select(never, zeros, coord).expect("coordinate select");
+    }
     let ops = ImageOperands {
         lod: Some(zero),
         ..ImageOperands::default()
     };
     f.fetch(img, coord, &ops).expect("fetch");
     match how {
-        Identity::Fetch | Identity::Within => {}
+        Identity::Fetch
+        | Identity::Within
+        | Identity::Folded
+        | Identity::FoldedSwapped
+        | Identity::FoldedOther
+        | Identity::FoldedTwo
+        | Identity::FoldedTwice
+        | Identity::Phi
+        | Identity::TailInCoordinate => {}
         Identity::Stored => f.store(private, id0, MemAccess::default()).expect("store"),
         Identity::NextElement => {
             let next = f.binary(BinOp::IAdd, low0, one).expect("next");
@@ -265,10 +335,14 @@ fn identity_module(how: Identity) -> TypedModule {
 /// Under the identity domains a slot's element of a set-1 image array, at the low word of the
 /// resource ID its push member holds, is a binding of the slot: a fetch through it at the
 /// fragment's own pixel qualifies, and slot 1, whose element only answers its size, reads no
-/// texel. Slot 0's ID going anywhere else leaves slot 0 out: stored, its low word in arithmetic
-/// that indexes another element, its low word loaded through an access chain into its member; and
-/// so does a slot whose ID the stage reads from its parameter block, or whose levels a run of the
-/// array holds (`PushField::TextureLevelBase`), whose reads take no binding the analysis follows.
+/// texel. So does the ID folded with the tail's test (`lower::push::fold_never_pushed`), the
+/// Null constant on either arm. Slot 0's ID going anywhere else leaves slot 0 out: stored, its
+/// low word in arithmetic that indexes another element, its low word loaded through an access
+/// chain into its member, selected with another constant, folded twice, or merged by a phi; a
+/// select of slot 1's ID and slot 0's leaves both out; and a fold that is right leaves slot 0 out
+/// where the coordinate is selected on the tail's test too. So does a slot whose ID the stage
+/// reads from its parameter block, or whose levels a run of the array holds
+/// (`PushField::TextureLevelBase`), whose reads take no binding the analysis follows.
 #[test]
 fn under_the_identity_domains_a_slots_element_is_its_binding() {
     let level_base = PlacedField {
@@ -286,6 +360,13 @@ fn under_the_identity_domains_a_slots_element_is_its_binding() {
         (Identity::Stored, &[][..], &[1][..]),
         (Identity::NextElement, &[][..], &[1][..]),
         (Identity::Within, &[][..], &[1][..]),
+        (Identity::Folded, &[][..], &[0, 1][..]),
+        (Identity::FoldedSwapped, &[][..], &[0, 1][..]),
+        (Identity::FoldedOther, &[][..], &[1][..]),
+        (Identity::FoldedTwo, &[][..], &[][..]),
+        (Identity::FoldedTwice, &[][..], &[1][..]),
+        (Identity::Phi, &[][..], &[1][..]),
+        (Identity::TailInCoordinate, &[][..], &[1][..]),
         (Identity::Fetch, &[level_base][..], &[1][..]),
         (Identity::Fetch, &[in_table][..], &[1][..]),
     ] {

@@ -48,15 +48,28 @@
 //! **Under the identity domains** no variable holds one slot's image: a slot's image is the
 //! element of its class's set-1 image array (`ResourceKind::Heap`) at the low word of its resource
 //! ID, which the slot's `PushField::SlotGuestBase` pushes (`lower::texture`'s `identity_image`):
-//! `OpAccessChain(array, CompositeExtract(OpLoad(OpAccessChain(push block, member)), 0))`. Each
-//! such access chain is a binding of the slot. The ID's parts must go nowhere else: the member's
-//! pointer only to its load, the ID only to an extract of its low word or of its word (the high
-//! word, which reads no texel), and the low word only to an access chain's first index into such
-//! an array or to an equality test (the slot's nil test), which reads no texel. Any other use (a store, a copy, arithmetic, a phi, a select, a call) leaves the slot
-//! out, as does a slot whose ID the stage reads from its parameter block in place of its push block
-//! (`PushLoc::ArgumentTable`), or whose levels a run of the array holds
-//! (`PushField::TextureLevelBase`, a storage slot read at its levels), since those reads reach the
-//! array by no binding the analysis follows.
+//! `OpAccessChain(array, CompositeExtract(OpLoad(OpAccessChain(push block, member)), 0))`. Where
+//! the stage's pushed fields end with a tail (`lower::push`'s module docs), the ID is that load
+//! folded with the tail's test, `OpSelect(test, null, load)` (`lower::push::fold_never_pushed`),
+//! the Null constant of its type where the test holds. Each such access chain is a binding of the
+//! slot. The ID's parts must go nowhere else: the member's pointer only to its load, the ID only to
+//! an extract of its low word or of its word (the high word, which reads no texel) or, as loaded,
+//! to that fold, and the low word only to an access chain's first index into such an array or to an
+//! equality test (the slot's nil test), which reads no texel. Any other use (a store, a copy,
+//! arithmetic, a phi, another select, a call) leaves the slot out, as does a slot whose ID the
+//! stage reads from its parameter block in place of its push block (`PushLoc::ArgumentTable`), or
+//! whose levels a run of the array holds (`PushField::TextureLevelBase`, a storage slot read at its
+//! levels), since those reads reach the array by no binding the analysis follows.
+//!
+//! - **Why the fold keeps the slot's reads its own.** Where the select takes the Null constant,
+//!   the low word is 0: element 0 of the array, the null descriptor of its class, which no texture
+//!   owns (`docs/RESOURCE-ID.md`), so no attachment's view, and a fetch through it reads no texel
+//!   of any texture. Where it takes the load, the element is the slot's. Either way the select
+//!   picks only which image the fetch reads, never where: its condition is no part of the
+//!   coordinate, which the trace above follows from `FragCoord` alone. So the fold counts only as
+//!   a select of the ID as its member was loaded and the Null constant (`OpConstantNull`), in
+//!   either order; a select of the ID with any other value (another constant, another slot's ID),
+//!   a select of a select, and a phi leave the slot out.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -277,8 +290,9 @@ pub fn own_pixel_textures(
                 }
             });
             for v in id_uses.drain(..) {
-                if let Some((part, slot)) = ids.part(places.as_deref().unwrap_or(&[]), v)? {
-                    if !ids.goes_on(part, v, &n.inst) {
+                let places = places.as_deref().unwrap_or(&[]);
+                if let Some((part, slot)) = ids.part(places, v)? {
+                    if !ids.goes_on(places, part, v, &n.inst)? {
                         out.insert(slot);
                     }
                 }
@@ -347,6 +361,11 @@ fn defined<'m>(m: &'m TypedModule, places: &[u32], v: Value) -> Option<&'m Inst>
     (n.result == Some(v)).then_some(&n.inst)
 }
 
+/// Whether `v` is the result of an `OpLoad` ([`defined`] by `places`).
+fn loaded(m: &TypedModule, places: &[u32], v: Value) -> bool {
+    matches!(defined(m, places, v), Some(Inst::Load { .. }))
+}
+
 /// The index of texture slot `slot`; `None` for a slot of any other class.
 fn texture_index(slot: SlotRef) -> Option<u32> {
     (slot.class == SlotClass::Texture).then_some(slot.index)
@@ -407,6 +426,14 @@ impl Ids<'_> {
                 Some((IdPart::Member, slot)) => Some((IdPart::Id, slot)),
                 _ => None,
             },
+            // The tail's fold of the ID as its member was loaded (the module docs).
+            Some(Inst::Select { t, f, .. }) => match self.folded(*t, *f)? {
+                Some(arm) if loaded(m, places, arm) => match self.part(places, arm)? {
+                    Some((IdPart::Id, slot)) => Some((IdPart::Id, slot)),
+                    _ => None,
+                },
+                _ => None,
+            },
             Some(Inst::CompositeExtract { composite, indices })
                 if matches!(indices.as_ref(), [0]) =>
             {
@@ -420,13 +447,18 @@ impl Ids<'_> {
     }
 
     /// Whether `inst`'s use of `v`, `part` of a slot's resource ID, is one the module docs follow:
-    /// the member's pointer loaded, the ID's low word or word extracted, the low word the first
-    /// index of an access chain into a set-1 image array, and nowhere else in it, or compared.
-    fn goes_on(&self, part: IdPart, v: Value, inst: &Inst) -> bool {
-        match (part, inst) {
+    /// the member's pointer loaded, the ID's low word or word extracted, the ID as loaded folded
+    /// with the tail's test, the low word the first index of an access chain into a set-1 image
+    /// array, and nowhere else in it, or compared.
+    fn goes_on(&self, places: &[u32], part: IdPart, v: Value, inst: &Inst) -> BResult<bool> {
+        Ok(match (part, inst) {
             (IdPart::Member, Inst::Load { ptr, .. }) => *ptr == v,
             (IdPart::Id, Inst::CompositeExtract { composite, indices }) => {
                 *composite == v && matches!(indices.as_ref(), [0] | [1])
+            }
+            // The fold, which [`Ids::part`] takes for the ID again.
+            (IdPart::Id, Inst::Select { cond, t, f }) => {
+                *cond != v && self.folded(*t, *f)? == Some(v) && loaded(self.m, places, v)
             }
             (IdPart::Element, Inst::AccessChain { base, indices, .. }) => {
                 self.arrays.contains(base)
@@ -442,7 +474,29 @@ impl Ids<'_> {
                 },
             ) => true,
             _ => false,
-        }
+        })
+    }
+
+    /// The arm of a select of `t` and `f` that is not the Null constant (`OpConstantNull`), where
+    /// the other is: the shape of the tail's fold (`lower::push::fold_never_pushed`). `None` where
+    /// neither arm, or both, is the Null constant.
+    fn folded(&self, t: Value, f: Value) -> BResult<Option<Value>> {
+        Ok(match (self.null(t)?, self.null(f)?) {
+            (true, false) => Some(f),
+            (false, true) => Some(t),
+            _ => None,
+        })
+    }
+
+    /// Whether `v` is the Null constant (`OpConstantNull`) of its type.
+    fn null(&self, v: Value) -> BResult<bool> {
+        let ValueOrigin::Const(c) = self.m.value(v)?.origin else {
+            return Ok(false);
+        };
+        Ok(matches!(
+            self.m.consts().get(c)?.kind,
+            ConstKind::Plain(Constant::Null { .. })
+        ))
     }
 
     /// The slot whose element of a set-1 image array `inst` points to: an access chain into one
