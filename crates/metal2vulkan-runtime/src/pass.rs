@@ -495,10 +495,10 @@ impl RenderPassDescriptor {
             if c.load_action == LoadAction::Clear && texture.normalized_color() {
                 notes = notes.with(0);
             }
-            if matches!(
-                resolving(c.store_action, c.resolve_texture.is_some()),
-                Ok(true)
-            ) {
+            // `resolving`'s `Ok(true)`, without its refusal, which the encoder's check makes: an
+            // action that resolves, or `Unknown`, with a resolve texture.
+            let store = c.store_action;
+            if c.resolve_texture.is_some() && (resolves(store) || store == StoreAction::Unknown) {
                 notes = notes.with(1);
             }
         }
@@ -536,6 +536,7 @@ impl IntoIterator for PassNotes {
     type Item = PrecisionNote;
     type IntoIter = PassNotesIter;
 
+    #[inline]
     fn into_iter(self) -> PassNotesIter {
         PassNotesIter { bits: self.bits }
     }
@@ -551,6 +552,7 @@ pub struct PassNotesIter {
 impl Iterator for PassNotesIter {
     type Item = PrecisionNote;
 
+    #[inline]
     fn next(&mut self) -> Option<PrecisionNote> {
         if self.bits == 0 {
             return None;
@@ -1385,17 +1387,21 @@ pub(crate) fn ops(
     Ok((load, store))
 }
 
+/// Whether store action `store` resolves: `MultisampleResolve` or `StoreAndMultisampleResolve`.
+fn resolves(store: StoreAction) -> bool {
+    matches!(
+        store,
+        StoreAction::MultisampleResolve | StoreAction::StoreAndMultisampleResolve
+    )
+}
+
 /// Whether an attachment of store action `store` resolves, `named` where it names a resolve
 /// texture: an action that resolves, and `Unknown` with a resolve texture, which the encoder is
 /// left to set to one (Vulkan fixes the resolve as the rendering begins).
 ///
 /// Err: [`Refusal::ResolveTexture`] for an action that resolves with no resolve texture.
 pub(crate) fn resolving(store: StoreAction, named: bool) -> Result<bool, Error> {
-    let resolves = matches!(
-        store,
-        StoreAction::MultisampleResolve | StoreAction::StoreAndMultisampleResolve
-    );
-    match (resolves, named) {
+    match (resolves(store), named) {
         (true, false) => Err(Error::Refused(Refusal::ResolveTexture)),
         (true, true) => Ok(true),
         (false, named) => Ok(named && store == StoreAction::Unknown),
