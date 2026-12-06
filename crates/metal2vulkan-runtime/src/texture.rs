@@ -4263,7 +4263,8 @@ fn form(core: &Core, d: &TextureDescriptor, usage: TextureUsage) -> Result<Plan,
     let color_target = image_usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
     let sampled = match read || color_target {
         true => Some((
-            components(mapping.components.into(), d.swizzle).ok_or_else(gap)?,
+            components(mapping.components.into(), d.swizzle)
+                .ok_or_else(|| gap(TextureFormatCause::Swizzle))?,
             view_aspect,
         )),
         false => None,
@@ -8607,7 +8608,7 @@ fn texel_form(core: &Core, pf: PixelFormat, usage: TextureUsage) -> Result<Texel
             reads: true,
         }),
         formats::TexelBufferForm::View(format) => {
-            let block = format.block().ok_or_else(gap)?;
+            let block = (format.block()).ok_or_else(|| gap(TextureFormatCause::FormatQuery))?;
             let supports = |use_| profile.supports_format(format, use_);
             Ok(TexelForm {
                 format: format.into(),

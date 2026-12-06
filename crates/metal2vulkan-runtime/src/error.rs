@@ -2548,6 +2548,8 @@ pub enum TextureFormatCause {
     TexelBuffer,
     /// A surface plane that would render through its word, which no surface's image lists.
     PlaneWord,
+    /// The descriptor's swizzle names a source the runtime does not know.
+    Swizzle,
 }
 
 /// What of a two-plane YCbCr texture held as its planes the runtime does not build
