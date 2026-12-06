@@ -404,18 +404,16 @@ mod on_device {
                 let mut buffers = Buffers::new(&device);
                 let shape = buffers.of(&device, &[SIDE.to_le_bytes(), 1u32.to_le_bytes()].concat());
                 let float4s: Vec<f32> = outputs.iter().flatten().copied().collect();
-                let half4s: Vec<u8> = (outputs.iter().flatten())
-                    .flat_map(|&v| half_bits(v).to_le_bytes())
-                    .collect();
-                let draws = [
-                    ("rt6_fill_rgba32float", floats(&float4s)),
-                    ("rt6_fill_rgba16float", half4s),
-                ];
+                let mut draws = vec![("rt6_fill_rgba32float", floats(&float4s))];
+                // `RGB9E5Float`'s `half` outputs are the conformance cases'.
+                if word != WordAttachment::Rgb9e5 {
+                    let half4s: Vec<u8> = (outputs.iter().flatten())
+                        .flat_map(|&v| half_bits(v).to_le_bytes())
+                        .collect();
+                    draws.push(("rt6_fill_rgba16float", half4s));
+                }
                 let mut stored = Vec::new();
                 for (fill, values) in draws {
-                    if fill == "rt6_fill_rgba16float" && word == WordAttachment::Rgb9e5 {
-                        continue;
-                    }
                     let mut d = RenderPipelineDescriptor::new(function("rt6_fill_vertex"));
                     d.fragment = Some(function(fill));
                     d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(pf));
