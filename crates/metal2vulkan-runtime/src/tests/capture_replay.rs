@@ -1,13 +1,19 @@
 //! A block's address taken again on a later device ([`Device::take_block_replayed`],
 //! [`Block::capture_info`](crate::Block::capture_info)), under a device cfg, on every device of the
-//! cfg's kind: a replay that cannot land at its capture's address leaves the block-maker thread
-//! making allocations ahead of need again and frees what it made.
+//! cfg's kind: a replay that cannot land at its capture's address fails with
+//! `Limit::ReplayAddress`, leaves the block-maker thread making allocations ahead of need again and
+//! frees what it made; a capture whose block is no block of the pool is refused
+//! (`Refusal::ReplayRange`) with nothing made; and a device without
+//! `bufferDeviceAddressCaptureReplay` answers no capture and refuses every replay
+//! (`Limit::NoCaptureReplay`).
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::counters::Site;
     use crate::tests::devices_of_the_cfgs_kind;
-    use crate::{BlockCaptureInfo, Device, DeviceOptions, Gauges, MemoryClass};
+    use crate::{
+        BlockCaptureInfo, Device, DeviceOptions, Error, Gauges, Limit, MemoryClass, Refusal,
+    };
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -28,10 +34,11 @@ mod on_device {
 
     /// A replay whose capture names the device address of a live Private allocation, as a Shared
     /// unit's first block with no opaque address, cannot land there: the device holds that
-    /// address. It is made with the last block number the pool has left, so a replay that takes a
-    /// second number fails after it began. However it ends, the block-maker thread makes the
-    /// Shared class's next unit once a take breaks its last wholly free one, and the device's
-    /// gauges are all zero after its teardown: no allocation of the replay is left behind.
+    /// address, so it fails with `Limit::ReplayAddress`, the address it was given another. It is
+    /// made with the last block number the pool has left, so a replay that takes a second number
+    /// fails before that. Then the block-maker thread makes the Shared class's next unit once a
+    /// take breaks its last wholly free one, and the device's gauges are all zero after its
+    /// teardown: no allocation of the replay is left behind.
     #[test]
     fn every_device_makes_ahead_again_and_leaks_nothing_after_a_replay_that_misses() {
         let instance = crate::tests::validation::instance(&[]);
@@ -70,8 +77,19 @@ mod on_device {
                 "capture_replay: {name}: the replay at a live allocation's address answered {:?}",
                 replayed.as_ref().map(|memory| memory.address)
             );
-            if let Ok(memory) = replayed {
-                core.pool.give_back(memory);
+            match replayed {
+                Err(Error::Limit(Limit::ReplayAddress { wanted, address })) => {
+                    assert_eq!(wanted, held, "{name}: the address the replay wanted");
+                    assert_ne!(
+                        address, held,
+                        "{name}: a live allocation's address given again"
+                    );
+                }
+                Err(error) => panic!("{name}: the replay failed otherwise: {error}"),
+                Ok(memory) => panic!(
+                    "{name}: the replay answered a block at {:#x} for a capture at {held:#x}",
+                    memory.address
+                ),
             }
             // The class's wholly free unit taken whole: the block-maker thread makes the next.
             let whole = (device.take_block(class, len))
@@ -89,6 +107,97 @@ mod on_device {
             println!(
                 "capture_replay: {name}: the block-maker thread made ahead again after the \
                  replay, gauges zero after teardown"
+            );
+        }
+    }
+
+    /// A capture whose block is no block of the pool (of no bytes, past its allocation's end,
+    /// off the granule, below its device address) is refused before anything is made; and on a
+    /// device without `bufferDeviceAddressCaptureReplay`, a block answers no capture and
+    /// `Device::take_block_replayed` refuses with `Limit::NoCaptureReplay`.
+    #[test]
+    fn every_device_refuses_a_capture_that_is_no_block_of_the_pool() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let device = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let core = device.core();
+            let counters = device.counters();
+            let class = MemoryClass::Shared;
+            let len = class.block_len();
+            let at = 1u64 << 40;
+            let made = counters.metrics().blocks_made;
+            for (what, offset, bytes, alloc_len, gpu_address) in [
+                ("of no bytes", 0, 0, len, at),
+                (
+                    "past its allocation's end",
+                    len - (64 << 10),
+                    2 << 20,
+                    len,
+                    at,
+                ),
+                ("off the granule", 4096, 2 << 20, len, at),
+                ("below its device address", 2 << 20, 2 << 20, len, 4096),
+            ] {
+                let capture = BlockCaptureInfo {
+                    class,
+                    alloc_len,
+                    offset,
+                    len: bytes,
+                    gpu_address,
+                    opaque_buffer_address: 0,
+                    opaque_memory_address: 0,
+                };
+                match core.pool.take_replayed(core, capture, Site::take(class)) {
+                    Err(Error::Refused(Refusal::ReplayRange { .. })) => {}
+                    Err(error) => panic!("{name}: a capture {what}: {error}"),
+                    Ok(_) => panic!("{name}: a capture {what} answered a block"),
+                }
+            }
+            assert_eq!(
+                counters.metrics().blocks_made,
+                made,
+                "{name}: an allocation made for a refused capture"
+            );
+            let block = (device.take_block(class, 1))
+                .unwrap_or_else(|error| panic!("{name}: a Shared block: {error}"));
+            match device.buffer_device_address_capture_replay() {
+                true => assert!(block.capture_info().is_some(), "{name}: a block's capture"),
+                false => {
+                    assert_eq!(
+                        block.capture_info(),
+                        None,
+                        "{name}: a capture with no feature"
+                    );
+                    let capture = BlockCaptureInfo {
+                        class,
+                        alloc_len: len,
+                        offset: 0,
+                        len: 2 << 20,
+                        gpu_address: at,
+                        opaque_buffer_address: 0,
+                        opaque_memory_address: 0,
+                    };
+                    match device.take_block_replayed(capture) {
+                        Err(Error::Limit(Limit::NoCaptureReplay)) => {}
+                        Err(error) => panic!("{name}: a replay with no feature: {error}"),
+                        Ok(_) => panic!("{name}: a replay with no feature answered a block"),
+                    }
+                }
+            }
+            println!(
+                "capture_replay: {name}: captures that are no block of the pool refused; \
+                 bufferDeviceAddressCaptureReplay {}",
+                device.buffer_device_address_capture_replay()
+            );
+            drop(block);
+            drop(device);
+            assert_eq!(
+                counters.gauges(),
+                Gauges::default(),
+                "{name}: gauges after teardown"
             );
         }
     }

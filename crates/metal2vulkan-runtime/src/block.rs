@@ -68,7 +68,9 @@ impl Block {
     /// once the device is torn down.
     pub fn capture_info(&self) -> Option<memory::BlockCaptureInfo> {
         let (core, block) = self.held().ok()?;
-        core.pool.capture_info(&block.memory)
+        (core.capture_replay)
+            .then(|| core.pool.capture_info(&block.memory))
+            .flatten()
     }
 
     /// Whether the block is of `core`'s device.

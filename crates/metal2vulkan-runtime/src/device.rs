@@ -1305,16 +1305,24 @@ impl Device {
     /// driver, as [`Device::take_block`] takes one: the allocation it is a range of is made
     /// again with Vulkan's capture-replay addresses (`VkBufferOpaqueCaptureAddressCreateInfo`,
     /// `VkMemoryOpaqueCaptureAddressAllocateInfo`) where no allocation of this device holds it.
+    /// The block it answers has the capture's device address, or the call fails.
     ///
-    /// Err: what [`Device::take_block`] returns; [`Error::Quiesced`].
+    /// Err: [`Limit::NoCaptureReplay`](crate::Limit::NoCaptureReplay) on a device whose
+    /// [`buffer_device_address_capture_replay`](Self::buffer_device_address_capture_replay) is
+    /// false; [`Refusal::ReplayRange`] where the capture's block is no block of the pool;
+    /// [`Error::Vulkan`] with `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` where the device cannot
+    /// make the allocation at the capture's addresses (another allocation of the device holds
+    /// them), and [`Limit::ReplayAddress`](crate::Limit::ReplayAddress) where it made it
+    /// elsewhere; what [`Device::take_block`] returns besides; [`Error::Quiesced`].
     pub fn take_block_replayed(&self, capture: memory::BlockCaptureInfo) -> Result<Block, Error> {
         let core = &self.shared.core;
         if core.closed() {
             return Err(Error::Quiesced);
         }
-        let memory =
-            core.pool
-                .take_replayed(core, capture, crate::counters::Site::take(capture.class))?;
+        if !core.capture_replay {
+            return Err(Error::Limit(crate::Limit::NoCaptureReplay));
+        }
+        let memory = (core.pool).take_replayed(core, capture, Site::take(capture.class))?;
         let info = memory.info();
         let block = memory::Block::new(memory, Arc::clone(core));
         Ok(Block::claim(core, info, block))

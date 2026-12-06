@@ -8,7 +8,7 @@
 
 use crate::counters::{Counters, Gauge, Metric, Part, Site};
 use crate::device::{lock, Core};
-use crate::error::{Error, Limit};
+use crate::error::{Error, Limit, Refusal};
 use crate::fault::RangeKind;
 use crate::floor;
 use crate::places::Ranges;
@@ -1550,6 +1550,11 @@ impl Pool {
     /// with `cap`'s opaque capture addresses, counted at `site`. The block's number is taken
     /// first, so nothing after it numbers again. From the miss on, the block-maker thread makes
     /// nothing ahead of need until the replay ends, however it ends ([`Replaying`]).
+    ///
+    /// Err: [`Refusal::ReplayRange`] where `cap`'s block is no block of the pool;
+    /// [`Limit::ReplayAddress`] where the device made the allocation at another address, which
+    /// is freed; what [`make_allocation`] returns; [`Limit::AllocationNotMapped`];
+    /// [`Limit::BlockIds`]; [`Error::Quiesced`].
     pub(crate) fn take_replayed(
         &self,
         core: &Core,
@@ -1557,7 +1562,21 @@ impl Pool {
         site: Site,
     ) -> Result<Memory, Error> {
         let index = cap.class.index();
-        let want_base = cap.gpu_address.saturating_sub(cap.offset);
+        let refused = Error::Refused(Refusal::ReplayRange {
+            offset: cap.offset,
+            len: cap.len,
+            alloc_len: cap.alloc_len,
+        });
+        // A block of the pool: some bytes, in its allocation, at a multiple of the granule.
+        let granule = self.granule;
+        let fits = cap.len > 0
+            && (cap.offset.checked_add(cap.len)).is_some_and(|end| end <= cap.alloc_len)
+            && [cap.offset, cap.len, cap.alloc_len]
+                .iter()
+                .all(|bytes| bytes.is_multiple_of(granule));
+        let Some(want_base) = cap.gpu_address.checked_sub(cap.offset).filter(|_| fits) else {
+            return Err(refused);
+        };
         // The allocation this device already holds at the capture's address, a free range of it.
         let carve_held = |state: &mut State| {
             let allocation = (state.allocations[index].iter_mut()).find(|a| {
@@ -1621,6 +1640,16 @@ impl Pool {
             Some(site),
             Some((cap.opaque_buffer_address, cap.opaque_memory_address)),
         )?;
+        // A device that takes the capture's addresses gives the allocation the capture's device
+        // address; one that made it elsewhere gave the guest's addresses nothing.
+        if allocation.address != want_base {
+            let address = allocation.address;
+            free_allocation(core, allocation);
+            return Err(Error::Limit(Limit::ReplayAddress {
+                wanted: want_base,
+                address,
+            }));
+        }
         let (mut allocation, mapped) = self.map_made(core, allocation, cap.class, true);
         if !mapped {
             free_allocation(core, allocation);
@@ -1629,8 +1658,12 @@ impl Pool {
                 len: cap.alloc_len,
             }));
         }
-        let ok = allocation.free.take_at(cap.offset, cap.len);
-        debug_assert!(ok, "fresh allocation must contain captured block range");
+        // The block lies in the allocation (checked above), whose bytes are all free: this takes
+        // it. Where it does not, nothing of the allocation goes out.
+        if !allocation.free.take_at(cap.offset, cap.len) {
+            free_allocation(core, allocation);
+            return Err(refused);
+        }
         let memory = allocation.carve(cap.offset).block(id, cap.class, cap.len);
         allocation.live = 1;
         allocation.placed = cap.len;
