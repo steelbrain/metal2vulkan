@@ -674,6 +674,7 @@ enum	metal2vulkan-runtime::SurfaceCopy	#[derive(Clone, Copy, Debug, PartialEq, E
 enum	metal2vulkan-runtime::SurfaceForm	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum SurfaceForm
 enum	metal2vulkan-runtime::TextureBacking	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum TextureBacking
 enum	metal2vulkan-runtime::TextureBytesCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum TextureBytesCause
+enum	metal2vulkan-runtime::TextureFormatCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum TextureFormatCause
 enum	metal2vulkan-runtime::TextureViewKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum TextureViewKind
 enum	metal2vulkan-runtime::TwoPlaneGap	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum TwoPlaneGap
 enum	metal2vulkan-runtime::VariantStart	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum VariantStart
@@ -8677,7 +8678,7 @@ variant	metal2vulkan-runtime::Gap::SwizzledReadWrite	SwizzledReadWrite { slot: u
 variant	metal2vulkan-runtime::Gap::TextureBufferSwizzle	TextureBufferSwizzle { pixel_format: PixelFormat, swizzle: TextureSwizzleChannels }
 variant	metal2vulkan-runtime::Gap::TextureBytes	TextureBytes { pixel_format: PixelFormat, cause: TextureBytesCause }
 variant	metal2vulkan-runtime::Gap::TextureCopy	TextureCopy { source: PixelFormat, destination: PixelFormat }
-variant	metal2vulkan-runtime::Gap::TextureFormat	TextureFormat { pixel_format: PixelFormat }
+variant	metal2vulkan-runtime::Gap::TextureFormat	TextureFormat { pixel_format: PixelFormat, cause: TextureFormatCause }
 variant	metal2vulkan-runtime::Gap::TextureOverBuffer	TextureOverBuffer { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Gap::TextureView	TextureView { kind: TextureViewKind }
 variant	metal2vulkan-runtime::Gap::TwoPlaneUse	TwoPlaneUse { cause: TwoPlaneGap }
@@ -9054,6 +9055,16 @@ variant	metal2vulkan-runtime::TextureBytesCause::MultisampleUnrendered	Multisamp
 variant	metal2vulkan-runtime::TextureBytesCause::NoSuchAspect	NoSuchAspect
 variant	metal2vulkan-runtime::TextureBytesCause::PackedDepth	PackedDepth
 variant	metal2vulkan-runtime::TextureBytesCause::YCbCrPlanes	YCbCrPlanes
+variant	metal2vulkan-runtime::TextureFormatCause::Conversion	Conversion
+variant	metal2vulkan-runtime::TextureFormatCause::FormatQuery	FormatQuery
+variant	metal2vulkan-runtime::TextureFormatCause::ImageQuery	ImageQuery
+variant	metal2vulkan-runtime::TextureFormatCause::NotPlanes	NotPlanes
+variant	metal2vulkan-runtime::TextureFormatCause::PlaneWord	PlaneWord
+variant	metal2vulkan-runtime::TextureFormatCause::SecondPlane	SecondPlane
+variant	metal2vulkan-runtime::TextureFormatCause::TexelBuffer	TexelBuffer
+variant	metal2vulkan-runtime::TextureFormatCause::ViewNotRendered	ViewNotRendered
+variant	metal2vulkan-runtime::TextureFormatCause::Word	Word
+variant	metal2vulkan-runtime::TextureFormatCause::WordOwnFormat	WordOwnFormat
 variant	metal2vulkan-runtime::TextureViewKind::CubeOfArray	CubeOfArray
 variant	metal2vulkan-runtime::TextureViewKind::PixelFormat	PixelFormat
 variant	metal2vulkan-runtime::TextureViewKind::SecondPlane	SecondPlane

@@ -313,7 +313,13 @@ mod on_device {
             let mut d = TextureDescriptor::new(TextureType::Type2DArray, TWO, SIDE, SIDE);
             d.array_length = 2;
             d.usage = TextureUsage::SHADER_READ;
-            refused(&d, Gap::TextureFormat { pixel_format: TWO });
+            refused(
+                &d,
+                Gap::TextureFormat {
+                    pixel_format: TWO,
+                    cause: crate::TextureFormatCause::SecondPlane,
+                },
+            );
             let mut d = TextureDescriptor::new(TextureType::Type2D, TWO, SIDE, SIDE);
             d.usage = TextureUsage::SHADER_READ;
             d.swizzle = TextureSwizzleChannels {
@@ -348,8 +354,11 @@ mod on_device {
                 let mut d = TextureDescriptor::new(TextureType::Type2D, srgb, SIDE, SIDE);
                 d.usage = TextureUsage::SHADER_READ;
                 let made = device.new_texture_for_views(&d).map(|_| ());
-                let want = Gap::TextureFormat { pixel_format: srgb };
-                let gap = matches!(&made, Err(crate::Error::Unsupported(g)) if *g == want);
+                let gap = matches!(
+                    &made,
+                    Err(crate::Error::Unsupported(Gap::TextureFormat { pixel_format, .. }))
+                        if *pixel_format == srgb
+                );
                 assert!(gap, "{name}: {srgb:?}: made {made:?}");
                 d.pixel_format = own;
                 let texture = (device.new_texture_for_views(&d))

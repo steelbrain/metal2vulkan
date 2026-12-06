@@ -92,7 +92,7 @@ mod on_device {
         ComputePipelineDescriptor, Device, DispatchType, Error, FunctionDescriptor, Gap, HeapRange,
         IndexClass, Library, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
         RenderPassDescriptor, RenderPipelineDescriptor, StageSource, StorageMode, Texture,
-        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        TextureDescriptor, TextureFormatCause, TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan::device::FormatUsage;
     use metal2vulkan::error::Feature;
@@ -125,6 +125,80 @@ mod on_device {
         [2.5, 0.375, -0.75, 0.04],
     ];
 
+    /// The refusals of targets the word's form serves, which a test reports at its end
+    /// ([`served`]), so one run prints every format's line.
+    static REFUSED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+    /// Records and prints the refusal, of `cause`, of a target of `pf` that `word` serves on
+    /// `device`, with the device's answers to the queries its making asks: the own format's
+    /// optimal features and the word format's, and the image format query of the own format's
+    /// optimal 2D image of the transfer and sampled usages, plain, with mutable format and
+    /// extended usage and the two formats listed, and so with the colour attachment usage too.
+    fn refused(
+        name: &str,
+        device: &Device,
+        pf: PixelFormat,
+        word: WordAttachment,
+        cause: TextureFormatCause,
+    ) {
+        use ash::vk;
+        let core = device.core();
+        let own: vk::Format = direct_format(pf)
+            .expect("a word format's own Vulkan format")
+            .into();
+        let word_format: vk::Format = word.word_format().into();
+        let base = vk::ImageUsageFlags::TRANSFER_SRC
+            | vk::ImageUsageFlags::TRANSFER_DST
+            | vk::ImageUsageFlags::SAMPLED;
+        let flags = vk::ImageCreateFlags::MUTABLE_FORMAT | vk::ImageCreateFlags::EXTENDED_USAGE;
+        let formats = [own, word_format];
+        let ask = |format: vk::Format,
+                   usage: vk::ImageUsageFlags,
+                   flags: vk::ImageCreateFlags,
+                   listed: bool| {
+            let mut list = vk::ImageFormatListCreateInfo::default().view_formats(&formats);
+            let mut info = vk::PhysicalDeviceImageFormatInfo2::default()
+                .format(format)
+                .ty(vk::ImageType::TYPE_2D)
+                .tiling(vk::ImageTiling::OPTIMAL)
+                .usage(usage)
+                .flags(flags);
+            if listed {
+                info = info.push_next(&mut list);
+            }
+            match core.image_format_properties(&info) {
+                Some(p) => format!("yes (samples {:#x})", p.sample_counts.as_raw()),
+                None => "no".to_string(),
+            }
+        };
+        let attachment = base | vk::ImageUsageFlags::COLOR_ATTACHMENT;
+        let line = format!(
+            "word targets: {name}: {pf:?}: REFUSED Gap::TextureFormat({cause:?}) though {word:?} serves it; \
+             own optimal features {:#x}, word's {:#x}; image query: plain {}, flags and list {}, \
+             flags, list and attachment {}, flags and attachment without the list {}; the word \
+             format's attachment image {}",
+            core.format_features(own).1.as_raw(),
+            core.format_features(word_format).1.as_raw(),
+            ask(own, base, vk::ImageCreateFlags::empty(), false),
+            ask(own, base, flags, true),
+            ask(own, attachment, flags, true),
+            ask(own, attachment, flags, false),
+            ask(word_format, attachment, vk::ImageCreateFlags::empty(), false),
+        );
+        println!("{line}");
+        REFUSED.lock().unwrap_or_else(|e| e.into_inner()).push(line);
+    }
+
+    /// Fails `name`'s test where a target the word's form serves was refused ([`refused`]).
+    fn served(name: &str) {
+        let refused = REFUSED.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(
+            refused.is_empty(),
+            "{name}: targets the word's form serves are refused:\n{}",
+            refused.join("\n")
+        );
+    }
+
     /// A 2D target of `pf`, `SIDE` a side, of `TARGET` usage and Shared storage, at texture index
     /// `index`, as `device` makes it, with the word its attachment views are of, its form
     /// printed. `None` for the format's gap, which only a device that does not sample the format's
@@ -145,12 +219,14 @@ mod on_device {
         d.storage_mode = StorageMode::Shared;
         let texture = match device.new_texture(&d, Some(index)) {
             Ok(texture) => texture,
-            Err(Error::Unsupported(Gap::TextureFormat { pixel_format })) if pixel_format == pf => {
-                assert!(
-                    queried.is_none() || !sampled,
-                    "{name}: {pf:?}: a target the word's form serves is refused"
-                );
-                println!("word targets: {name}: {pf:?}: Gap::TextureFormat");
+            Err(Error::Unsupported(Gap::TextureFormat {
+                pixel_format,
+                cause,
+            })) if pixel_format == pf => {
+                match queried.filter(|_| sampled) {
+                    Some(word) => refused(name, device, pf, word, cause),
+                    None => println!("word targets: {name}: {pf:?}: Gap::TextureFormat({cause:?})"),
+                }
                 return None;
             }
             Err(e) => panic!("{name}: {pf:?}: {e}"),
@@ -458,6 +534,7 @@ mod on_device {
             }
             println!("word targets: {name}: {words_rendered} formats through their words");
         });
+        served("word targets");
     }
 
     /// A draw reads its word target at its own pixel through the attachment feedback loop, or
@@ -531,6 +608,7 @@ mod on_device {
                 println!("word target reads: {what}: read at its own pixel through {form}");
             }
         });
+        served("word target reads");
     }
 
     /// A pipeline that blends into a word attachment, or writes some of its channels, is the
@@ -645,8 +723,11 @@ mod on_device {
                 d.storage_mode = StorageMode::Private;
                 let fit = match device.heap_texture_size_and_align(&d) {
                     Ok(fit) => fit,
-                    // The format's own Vulkan format is not sampled: no image of it is made.
-                    Err(Error::Unsupported(Gap::TextureFormat { .. })) => continue,
+                    // The word serves the target: its refusal is a fault, named by its cause.
+                    Err(Error::Unsupported(Gap::TextureFormat { cause, .. })) => {
+                        refused(name, &device, pf, word, cause);
+                        continue;
+                    }
                     Err(e) => panic!("{what}: {e}"),
                 };
                 let mut n = d;
@@ -714,5 +795,6 @@ mod on_device {
                 (device.release_block(block)).unwrap_or_else(|e| panic!("{what}: {e}"));
             }
         });
+        served("word heap targets");
     }
 }

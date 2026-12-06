@@ -1135,6 +1135,7 @@ mod tests {
     fn a_format_the_runtime_makes_no_image_of_is_the_devices_refusal() {
         let format = rt::Error::Unsupported(rt::Gap::TextureFormat {
             pixel_format: rt::PixelFormat::R8UnormSRGB,
+            cause: rt::TextureFormatCause::FormatQuery,
         });
         assert!(matches!(
             runtime_error("texture 1", format),

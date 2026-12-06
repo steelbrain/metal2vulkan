@@ -815,7 +815,8 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
             assert!(matches!(
                 device.minimum_texture_buffer_alignment(PixelFormat::RGB10A82PXR10),
                 Err(Error::Unsupported(Gap::TextureFormat {
-                    pixel_format: PixelFormat::RGB10A82PXR10
+                    pixel_format: PixelFormat::RGB10A82PXR10,
+                    ..
                 }))
             ));
             // A view of one as another texture type.

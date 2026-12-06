@@ -1480,7 +1480,8 @@ pub enum Gap {
         swizzle: TextureSwizzleChannels,
     },
     /// A texture of a pixel format the runtime makes no image of on this device for the
-    /// descriptor's usage: the device's format query lacks the format or one of the usages, or
+    /// descriptor's usage, `cause` naming the step that answered no: the device's format query
+    /// lacks the format or one of the usages, its image format query does not make the image, or
     /// the format's texels need a conversion in the shader that the translator's identity domains
     /// do not make (an extended-range, bfloat, YCbCr, decoded or copies-only format, and 24-bit
     /// depth held as 32-bit float depth).
@@ -1490,6 +1491,8 @@ pub enum Gap {
     TextureFormat {
         /// The pixel format asked for.
         pixel_format: PixelFormat,
+        /// The step that answered no.
+        cause: TextureFormatCause,
     },
     /// A texture of `GBGR422` or `BGRG422` asked for a use the runtime does not build, `cause`
     /// naming it. Its image holds the texture's bytes as `R8G8_UNORM`, which only the functions
@@ -2508,6 +2511,43 @@ pub enum TwoPlaneGap {
     /// below its width (`VUID-VkBufferImageCopy-bufferRowLength-09101`) and an offset of whole
     /// texels.
     TexelPitch,
+}
+
+/// The step that answered no to a texture of a pixel format ([`Gap::TextureFormat`]), by the
+/// structure met, so that a refusal's line names it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextureFormatCause {
+    /// The translator's identity domains have no texture word for the format (and swizzle), so no
+    /// shader reads it through its view: a format the runtime makes no texture of on any device.
+    Word,
+    /// The device's format query (`metal::format::vk_format`, its format features) holds the
+    /// format for none of the forms the runtime takes of it with the usages asked.
+    FormatQuery,
+    /// The device holds the format only in a form whose texels need a conversion in the shader
+    /// that the identity domains do not make.
+    Conversion,
+    /// A render target the device renders only through its word (`metal::format::WordAttachment`)
+    /// whose own format the device holds other than directly, which the word's view could not
+    /// read.
+    WordOwnFormat,
+    /// The device's image format query (`vkGetPhysicalDeviceImageFormatProperties2`) makes no
+    /// optimal image of the format with the usage, flags and format list the texture takes: for
+    /// a render target that renders through its word, its own format with mutable format,
+    /// extended usage, the word's format listed and the colour attachment usage.
+    ImageQuery,
+    /// The second plane's image: the device's image format query does not make it, or the
+    /// texture is not 2D, or shaders read it on a device that holds no set 2 layout.
+    SecondPlane,
+    /// A view of another pixel format that the format's features do not render, attached to a
+    /// pass.
+    ViewNotRendered,
+    /// A texture over two planes of a format that has no planes.
+    NotPlanes,
+    /// A texture buffer of a format the device holds in no texel buffer form.
+    TexelBuffer,
+    /// A surface plane that would render through its word, which no surface's image lists.
+    PlaneWord,
 }
 
 /// What of a two-plane YCbCr texture held as its planes the runtime does not build
@@ -3609,9 +3649,12 @@ impl fmt::Display for Gap {
                     "a texture buffer of {pixel_format:?} read through the swizzle ({r:?}, {g:?}, {b:?}, {a:?}), which changes its read, is not built"
                 )
             }
-            Gap::TextureFormat { pixel_format } => write!(
+            Gap::TextureFormat {
+                pixel_format,
+                cause,
+            } => write!(
                 f,
-                "no texture of {pixel_format:?} is made on this device for the usage"
+                "no texture of {pixel_format:?} is made on this device for the usage ({cause:?})"
             ),
             Gap::ChromaPairsUse { cause } => {
                 write!(f, "a 4:2:2 texture's {cause:?} is not built")

@@ -93,8 +93,8 @@ pub use error::{
     ChromaPairsGap, ChromaPairsRule, DrawInputCause, DrawKind, Error, Gap, IndirectCommandsKind,
     KernelInputKind, Limit, PartialThreadgroupsCause, PartialThreadgroupsSite, Refusal,
     RefusalBasis, RenderPassKind, RenderPipelineKind, SamplePositionsKind, StageGap, StageInKind,
-    StorageElementCase, TextureBacking, TextureBytesCause, TextureViewKind, TwoPlaneGap,
-    WorkGroupLimit, YCbCrPlanesGap,
+    StorageElementCase, TextureBacking, TextureBytesCause, TextureFormatCause, TextureViewKind,
+    TwoPlaneGap, WorkGroupLimit, YCbCrPlanesGap,
 };
 pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};

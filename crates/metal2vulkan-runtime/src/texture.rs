@@ -49,8 +49,8 @@ use crate::counters::{Counters, Gauge, Metric, OverCause, OverCopyKind, Part, Si
 use crate::device::{lock, Core, Device};
 use crate::error::{
     ChromaPairsGap, ChromaPairsRule, Error, Gap, Limit, Refusal, RenderPassKind,
-    StorageElementCase, TextureBacking, TextureBytesCause, TextureViewKind, TwoPlaneGap,
-    YCbCrPlanesGap,
+    StorageElementCase, TextureBacking, TextureBytesCause, TextureFormatCause, TextureViewKind,
+    TwoPlaneGap, YCbCrPlanesGap,
 };
 use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
@@ -3825,7 +3825,12 @@ fn planned(
 ) -> Result<Plan, Error> {
     let mut plan = form(core, d, usage)?;
     let pf = d.pixel_format;
-    let gap = || Error::Unsupported(Gap::TextureFormat { pixel_format: pf });
+    let gap = |cause| {
+        Error::Unsupported(Gap::TextureFormat {
+            pixel_format: pf,
+            cause,
+        })
+    };
     // A texture of a format with a second plane that shaders read or a pass renders holds the
     // plane in an image of its own ([`Image`]'s `plane`): one of a type but 2D, or that shaders
     // read on a device that holds no set 2 layout (`crate::arrays`), whose element the plane's
@@ -3834,7 +3839,7 @@ fn planned(
         && ((plan.read && core.arrays.planes_layout().is_none())
             || d.texture_type != TextureType::Type2D)
     {
-        return Err(gap());
+        return Err(gap(TextureFormatCause::SecondPlane));
     }
     let profile = core.translator.profile();
     let (mut view_formats, stored) = view_formats(profile, pf, usage, &plan);
@@ -3974,7 +3979,7 @@ fn planned(
             plan.home = vk::ImageLayout::GENERAL;
         }
     }
-    let properties = properties.ok_or_else(gap)?;
+    let properties = properties.ok_or_else(|| gap(TextureFormatCause::ImageQuery))?;
     size_within(shape.extent, shape.layers, &properties)?;
     if !d.sample_count.is_power_of_two() || !properties.sample_counts.contains(plan.samples) {
         return Err(Error::Limit(Limit::TextureSamples {
@@ -4143,13 +4148,20 @@ fn chroma_pairs_use(d: &TextureDescriptor, usage: TextureUsage) -> Result<(), Er
 /// hold the texels directly, as the word's view reads them.
 fn form(core: &Core, d: &TextureDescriptor, usage: TextureUsage) -> Result<Plan, Error> {
     let pf = d.pixel_format;
-    let gap = || Error::Unsupported(Gap::TextureFormat { pixel_format: pf });
+    let gap = |cause| {
+        Error::Unsupported(Gap::TextureFormat {
+            pixel_format: pf,
+            cause,
+        })
+    };
     // A 4:2:2 use the runtime does not build is its own gap, asked before the format query,
     // which offers the bytes' image no render-target use.
     if matches!(pf, PixelFormat::GBGR422 | PixelFormat::BGRG422) {
         chroma_pairs_use(d, usage)?;
     }
-    let word = TextureWord::of(pf, d.swizzle).ok_or_else(gap)?.0;
+    let word = (TextureWord::of(pf, d.swizzle))
+        .ok_or_else(|| gap(TextureFormatCause::Word))?
+        .0;
     let profile = core.translator.profile();
     let render = usage.contains(TextureUsage::RENDER_TARGET);
     let attachment_word = (render && !multisampled(d.texture_type))
@@ -4159,16 +4171,17 @@ fn form(core: &Core, d: &TextureDescriptor, usage: TextureUsage) -> Result<Plan,
     if attachment_word.is_some() {
         usages.remove(&FormatUsage::ColorAttachment);
     }
-    let mapping = formats::vk_format(pf, &usages, profile).map_err(|_| gap())?;
+    let mapping = (formats::vk_format(pf, &usages, profile))
+        .map_err(|_| gap(TextureFormatCause::FormatQuery))?;
     if !viewed(mapping.emulation) {
-        return Err(gap());
+        return Err(gap(TextureFormatCause::Conversion));
     }
     let direct = mapping.emulation == FormatEmulation::Direct
         && formats::direct_format(pf) == Some(mapping.format);
     if attachment_word.is_some() && !direct {
-        return Err(gap());
+        return Err(gap(TextureFormatCause::WordOwnFormat));
     }
-    let block = mapping.format.block().ok_or_else(gap)?;
+    let block = (mapping.format.block()).ok_or_else(|| gap(TextureFormatCause::FormatQuery))?;
     let format: vk::Format = mapping.format.into();
     let metal_aspects: vk::ImageAspectFlags = mapping.aspects.into();
     let mut aspects = vk::ImageAspectFlags::empty();
@@ -4521,6 +4534,7 @@ fn second_plane(
     let properties =
         (core.image_format_properties(&info)).ok_or(Error::Unsupported(Gap::TextureFormat {
             pixel_format: d.pixel_format,
+            cause: TextureFormatCause::SecondPlane,
         }))?;
     size_within(shape.extent, shape.layers, &properties)?;
     // SAFETY: the device is live, and its image format query makes the plan's image over the
@@ -7334,6 +7348,7 @@ pub(crate) trait TextureObject {
             (None, Some(_)) => {
                 return Err(Error::Unsupported(Gap::TextureFormat {
                     pixel_format: d.pixel_format,
+                    cause: TextureFormatCause::ViewNotRendered,
                 }))
             }
         };
@@ -8344,7 +8359,12 @@ impl Buffer {
     ) -> Result<Texture, Error> {
         let d = self.over_descriptor(descriptor);
         let pf = d.pixel_format;
-        let gap = || Error::Unsupported(Gap::TextureFormat { pixel_format: pf });
+        let gap = || {
+            Error::Unsupported(Gap::TextureFormat {
+                pixel_format: pf,
+                cause: TextureFormatCause::NotPlanes,
+            })
+        };
         let [luma, chroma] = formats::plane_formats(pf).ok_or_else(gap)?;
         let halved = (formats::ycbcr_format(pf).ok_or_else(gap)?)
             .subsampling
@@ -8566,10 +8586,18 @@ struct TexelForm {
 ///
 /// Err: [`Gap::TextureFormat`] for any other format.
 fn texel_form(core: &Core, pf: PixelFormat, usage: TextureUsage) -> Result<TexelForm, Error> {
-    let gap = || Error::Unsupported(Gap::TextureFormat { pixel_format: pf });
-    TextureWord::of(pf, TextureSwizzleChannels::DEFAULT).ok_or_else(gap)?;
+    let gap = |cause| {
+        Error::Unsupported(Gap::TextureFormat {
+            pixel_format: pf,
+            cause,
+        })
+    };
+    (TextureWord::of(pf, TextureSwizzleChannels::DEFAULT))
+        .ok_or_else(|| gap(TextureFormatCause::Word))?;
     let profile = core.translator.profile();
-    match formats::texel_buffer_form(pf, usage, profile).ok_or_else(gap)? {
+    match (formats::texel_buffer_form(pf, usage, profile))
+        .ok_or_else(|| gap(TextureFormatCause::TexelBuffer))?
+    {
         formats::TexelBufferForm::Words(words) => Ok(TexelForm {
             format: words.element_format().into(),
             bytes: words.bytes,
@@ -8926,6 +8954,7 @@ impl Device {
             word: TextureWord::of_texture_buffer(d.pixel_format, d.width, d.usage)
                 .ok_or(Error::Unsupported(Gap::TextureFormat {
                     pixel_format: d.pixel_format,
+                    cause: TextureFormatCause::Word,
                 }))?
                 .0,
             id: core.ids.take(),
@@ -9059,6 +9088,7 @@ impl Device {
         if plan.attachment_word.is_some() {
             return Err(Error::Unsupported(Gap::TextureFormat {
                 pixel_format: d.pixel_format,
+                cause: TextureFormatCause::PlaneWord,
             }));
         }
         let texel = over_texel(d, &plan)?;
