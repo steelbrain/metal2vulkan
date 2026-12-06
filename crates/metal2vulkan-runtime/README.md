@@ -2579,8 +2579,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   - a multisampled texture of such a format, and so its resolve: `Gap::TextureFormat` (the
     device's image of a format without the colour attachment feature takes one sample alone);
   - `BlitCommandEncoder::generate_mipmaps` of such a target: `Gap::MipmapFilter`, as a blit
-    filters the image's own format, an unsigned integer one (the word formats' own formats of
-    every committed profile offer no blit into them either);
+    filters the image's own format, an unsigned integer one (no committed profile offers a blit
+    into a format it renders through its word either);
   - an 8-bit sRGB texture on a device that does not sample its own Vulkan format, which holds it
     in no other format (`R8G8_SRGB` on every NVIDIA venue and on the Iris Xe under ANV; `R8_SRGB`
     and `R8G8_SRGB` on lavapipe and on the UHD 630 under Intel's Windows driver):
