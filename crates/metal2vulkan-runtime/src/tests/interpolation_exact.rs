@@ -551,7 +551,9 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
                     .unwrap_or_else(|| panic!("{name}: alone_coverage refused"));
                 // The mask loop reads only where the mask is the pixel's coverage, as Metal's is;
                 // a device whose invocation sees less is named, and its mask loop not measured
-                // (lavapipe runs a 4-sample pixel as invocations of 2 bits each).
+                // (lavapipe's clipper draws the full-screen triangle as a fan whose seam crosses
+                // the one pixel, each piece reading 2 of the 4 bits:
+                // `PrecisionNote::ClippedCoverageSplit`).
                 let whole_mask = close(got, [n, n, n, 1.0]);
                 if !whole_mask {
                     println!(
