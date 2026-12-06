@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1400 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 9294 |
+| ledger rows (a case whose gap is recorded) | 9288 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -9296,15 +9296,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `shared-event-handle-round-trip` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no shared event handle). The rt side of the suit… |
-| `shared-exponent-draw-converted` | The runtime's gap (rt README, Known gaps of textures): this device's format query offers no colour attachment of E5B9G9R9_UFLOAT_PACK32, and rt makes no render … |
-| `shared-exponent-draw-converted-safe` | The runtime's gap (rt README, Known gaps of textures): this device's format query offers no colour attachment of E5B9G9R9_UFLOAT_PACK32, and rt makes no render … |
-| `shared-exponent-draw-float` | The runtime's gap (rt README, Known gaps of textures): this device's format query offers no colour attachment of E5B9G9R9_UFLOAT_PACK32, and rt makes no render … |
-| `shared-exponent-draw-loaded` | The runtime's gap (rt README, Known gaps of textures): this device's format query offers no colour attachment of E5B9G9R9_UFLOAT_PACK32, and rt makes no render … |
-| `shared-exponent-draw-loaded-safe` | The runtime's gap (rt README, Known gaps of textures): this device's format query offers no colour attachment of E5B9G9R9_UFLOAT_PACK32, and rt makes no render … |
 | `shared-exponent-reads` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
 | `shared-exponent-reads` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
 | `shared-exponent-reads` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
-| `shared-exponent-store` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRGB9E5Float with the usage the case asks, so rt makes no such tex… |
 | `shared-exponent-update-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
 | `shared-exponent-update-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
 | `shared-exponent-update-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
