@@ -63,11 +63,15 @@
 //! layout, the rest of it from home, the shadow from home), the copies are recorded, one barrier
 //! moves both back, and the rendering begins again. At the pass's first draw, what it reads of the
 //! level and layer the pass cleared, inside Metal's render area, is a clear of the shadow's to the
-//! pass's clear colour instead, between the same barriers. A memory barrier after draws leaves
-//! every shadow holding nothing, so the next draw that reads an attachment copies what it reads
-//! again, after what the earlier draws rendered; it records nothing itself. A shadow's copies are
-//! of layers, so a draw that reads this way a 3D texture whose depth plane its pass renders is
-//! refused ([`DrawKind::AttachmentRead`]).
+//! pass's clear colour instead, between the same barriers. Each draw keeps, for each shadow, the
+//! bounds of the scissors it records, the only pixels it renders. A memory barrier after draws
+//! leaves what each shadow holds out of date there, so the next draw that reads an attachment
+//! copies what it reads of those areas again, after what the earlier draws rendered; where a draw
+//! since the last barrier may have written the image other than as its attachment (it writes
+//! memory, or executes an indirect command buffer), or the pass wrote memory outside its draws or
+//! resolves into the image, the barrier leaves the shadow holding nothing instead. It records
+//! nothing itself. A shadow's copies are of layers, so a draw that reads this way a 3D texture
+//! whose depth plane its pass renders is refused ([`DrawKind::AttachmentRead`]).
 //!
 //! A `Boolean` or `Counting` visibility result mode counts the draws after it in one precise
 //! occlusion query, begun before its first draw and ended in the rendering as the next mode set
@@ -127,7 +131,7 @@ use crate::render::{
 };
 use crate::ring::{Placed, CHUNK};
 use crate::sampler::SamplerState;
-use crate::shadow::{self, Area, Copied, Held, Moment};
+use crate::shadow::{self, Area, Copied, Held, Planned};
 use crate::texture::{StorageGap, Texture, TextureInner, TextureObject};
 use crate::visibility::Results;
 use ash::vk;
@@ -286,6 +290,20 @@ struct Shadowed {
     /// attachment's format, so that a clear of the shadow with it writes the texels the pass's
     /// clear wrote (`crate::shadow`); `None` elsewhere.
     cleared: Option<vk::ClearColorValue>,
+    /// The pass resolves into the image: each end of its rendering may write it other than as
+    /// its attachment.
+    resolved: bool,
+}
+
+impl Shadowed {
+    /// A memory barrier after draws, or a draw that reads the attachment at its own pixel after
+    /// draws (`Held::barrier`).
+    fn barrier(&mut self) {
+        if self.resolved {
+            self.held.written();
+        }
+        self.held.barrier();
+    }
 }
 
 /// What a draw of the encoder's pipeline state reaches of its bound resources, worked out at the
@@ -2265,6 +2283,7 @@ impl RenderCommandEncoder {
         if copies.is_empty() && backs.is_empty() {
             return Ok(());
         }
+        self.shadows_written();
         self.interrupt(|building, _| {
             building.record_overs(copies)?;
             building.managed_backs(backs)
@@ -2411,8 +2430,10 @@ impl RenderCommandEncoder {
     /// an attachment through a texture, which records it first (the module's documentation);
     /// otherwise nothing is recorded, as everything before the pass is ordered before it and no
     /// draw reads an attachment before a move that orders everything before it. On a device
-    /// without the feedback loop, after draws, every shadow holds nothing from then, so the next
-    /// draw that reads an attachment copies what it reads again (`crate::shadow`).
+    /// without the feedback loop, after draws, what each shadow holds is out of date where the
+    /// draws rendered since the last barrier, or, where one may have written the image other than
+    /// as its attachment, it holds nothing, so the next draw that reads an attachment copies what
+    /// it reads of that again (`crate::shadow`).
     ///
     /// Err: [`Gap::Draw`] of [`DrawKind::VisibilityResultInterrupt`] after a draw that wrote
     /// memory while a visibility result's query counts the draws, the encoder as it was;
@@ -2423,7 +2444,7 @@ impl RenderCommandEncoder {
         }
         if self.drew {
             for shadowed in &mut self.shadowed {
-                shadowed.held.clear();
+                shadowed.barrier();
             }
         }
         if self.wrote {
@@ -2431,6 +2452,16 @@ impl RenderCommandEncoder {
         }
         self.owed |= self.drew && !self.moved.is_empty();
         Ok(())
+    }
+
+    /// The pass writes memory outside its draws, a copy of a texture over a buffer or of a
+    /// Managed buffer (`crate::over`) or a move of a heap texture an alias left stale
+    /// (`crate::alias`), which may reach an image a draw reads through its shadow: every shadow
+    /// holds nothing from the next memory barrier (`crate::shadow`).
+    fn shadows_written(&mut self) {
+        for shadowed in &mut self.shadowed {
+            shadowed.held.written();
+        }
     }
 
     /// Ends the rendering, records one global memory barrier and begins the rendering again: the
@@ -2490,12 +2521,13 @@ impl RenderCommandEncoder {
     }
 
     /// Copies into each image's shadow what the draw's `reads`, each a texture and what the draw
-    /// reads through it, read that the shadow does not hold (`crate::shadow`), each shadow and each
-    /// texture's view of it made where none is yet: the rendering ends, one barrier orders every
-    /// earlier command before the copies and moves what they copy to the transfer layouts, the
-    /// copies are recorded, one barrier moves it all back, and the rendering begins again. Where
-    /// the shadows hold every read, nothing is recorded. The copies' bytes count by read and by
-    /// when they come (`crate::shadow::Copied`).
+    /// reads through it, read that the shadow does not hold up to date (`crate::shadow`), each
+    /// shadow and each texture's view of it made where none is yet: the rendering ends, one
+    /// barrier orders every earlier command before the copies and moves what they copy to the
+    /// transfer layouts, the copies are recorded, one region of one copy each, sharing no texel,
+    /// one barrier moves it all back, and the rendering begins again. Where the shadows hold every
+    /// read up to date, nothing is recorded. The copies' bytes count by read and by when they come
+    /// (`crate::shadow::Copied`).
     ///
     /// Err: [`Gap::Draw`] of [`DrawKind::AttachmentRead`] for a texture with no view of a shadow;
     /// [`Error::Vulkan`] where a shadow or a view cannot be made or the command buffer cannot
@@ -2519,6 +2551,8 @@ impl RenderCommandEncoder {
                         .expect("an attachment a draw reads is one of its pass's");
                     let a = &target.attachment;
                     let same = texture.shadow_format() == Some(a.format);
+                    let resolved = self.pass.resolving
+                        && (self.pass.resolves()).any(|r| r.attachment.image == a.image);
                     self.shadowed.push(Shadowed {
                         hazard,
                         image: a.image,
@@ -2530,25 +2564,26 @@ impl RenderCommandEncoder {
                         texel: target.texture.texel_bytes(),
                         held: Held::default(),
                         cleared: target.clear_color().filter(|_| same),
+                        resolved,
                     });
                     self.shadowed.len() - 1
                 }
             };
             places.push(place);
         }
-        // When each shadow's copies come, before the draw plans them; each copy with whether its
-        // read is at the fragment's own pixel.
-        let moments: Vec<Moment> = (self.shadowed.iter()).map(|s| s.held.moment()).collect();
-        let mut planned: Vec<Vec<(Area, bool)>> = vec![Vec::new(); self.shadowed.len()];
+        // Each shadow's reads, each with whether it is at the fragment's own pixel, planned
+        // together: one copy's regions share no texel.
+        let mut reading: Vec<Vec<(Area, bool)>> = vec![Vec::new(); self.shadowed.len()];
         for (read, &place) in reads.iter().zip(&places) {
-            let copies = self.shadowed[place].held.plan(&read.areas);
-            planned[place].extend(copies.into_iter().map(|area| (area, read.own_pixel)));
+            reading[place].extend(read.areas.iter().map(|&area| (area, read.own_pixel)));
         }
-        for ((s, copies), moment) in (self.shadowed.iter_mut()).zip(&planned).zip(&moments) {
-            if !copies.is_empty() && *moment != Moment::BeyondHeld {
-                s.held.began();
-            }
-        }
+        let planned: Vec<Vec<Planned>> = (self.shadowed.iter_mut())
+            .zip(&reading)
+            .map(|(s, reads)| match reads.is_empty() {
+                true => Vec::new(),
+                false => s.held.plan(reads),
+            })
+            .collect();
         if planned.iter().all(Vec::is_empty) {
             return Ok(());
         }
@@ -2561,11 +2596,11 @@ impl RenderCommandEncoder {
         let mut clears = Vec::new();
         let (mut count, mut copied_bytes) = (0, Copied::default());
         let (untouched, render_area) = (!self.pass_drew, self.pass.area);
-        for ((s, plan), &moment) in self.shadowed.iter().zip(&planned).zip(&moments) {
+        for (s, plan) in self.shadowed.iter().zip(&planned) {
             if plan.is_empty() {
                 continue;
             }
-            let areas: Vec<Area> = plan.iter().map(|&(area, ..)| area).collect();
+            let areas: Vec<Area> = plan.iter().map(|copy| copy.area).collect();
             let range = |(level, [first, end]): (u32, [u32; 2])| vk::ImageSubresourceRange {
                 aspect_mask: s.aspects,
                 base_mip_level: level,
@@ -2582,11 +2617,8 @@ impl RenderCommandEncoder {
                 clears.push((s.shadow, color, range((level, [layer, layer + 1]))));
             }
             // What is copied: what reaches no level and layer the clear writes.
-            let left = |&(area, _): &(Area, bool)| clear.is_none() || !area.reaches(s.rendered);
-            let copied: Vec<Area> = (plan.iter())
-                .filter(|copy| left(copy))
-                .map(|&(area, ..)| area)
-                .collect();
+            let left = |copy: &&Planned| clear.is_none() || !copy.area.reaches(s.rendered);
+            let copied: Vec<Area> = (plan.iter()).filter(left).map(|copy| copy.area).collect();
             let sources = shadow::ranges(&copied);
             let (rendered, rest) = shadow::parted(&sources, s.rendered);
             if rendered {
@@ -2609,8 +2641,8 @@ impl RenderCommandEncoder {
                 .map(|area| region(area, s.aspects))
                 .collect();
             count += copied.len() as u64;
-            for &(area, own_pixel) in plan.iter().filter(|copy| left(copy)) {
-                copied_bytes.add(area.texels() * s.texel, own_pixel, moment);
+            for copy in plan.iter().filter(left) {
+                copied_bytes.add(copy.area.texels() * s.texel, copy.own_pixel, copy.moment);
             }
             copies.push((s.image, s.shadow, regions));
         }
@@ -3475,7 +3507,7 @@ impl RenderCommandEncoder {
         // Metal orders a colour attachment's read (`[[color(n)]]`) after every earlier fragment of
         // the pass, with no barrier from the program: after a draw of the pass, a draw that reads
         // one pays the barrier a memory barrier owes, through the feedback loop, and without it
-        // copies what it reads into the shadow again.
+        // copies again what it reads of what the earlier draws left out of date in the shadow.
         if !draws.fetched.is_empty() && self.drew {
             self.owed = true;
             let fetched: Vec<u32> = (draws.fetched.iter())
@@ -3483,7 +3515,7 @@ impl RenderCommandEncoder {
                 .map(|target| target.texture.hazard_id())
                 .collect();
             for shadowed in (self.shadowed.iter_mut()).filter(|s| fetched.contains(&s.hazard)) {
-                shadowed.held.clear();
+                shadowed.barrier();
             }
         }
         let reads = match self.facts.attachments {
@@ -3632,6 +3664,29 @@ impl RenderCommandEncoder {
                     self.push_filled = false;
                 }
                 self.overs_after(commands);
+            }
+        }
+        // What the draw renders of each image a draw of the pass reads through its shadow, the
+        // bounds of the scissors it records (none where it hides its points), and whether it may
+        // write the image other than as its attachment (`crate::shadow`). A pass whose draws read
+        // no attachment so keeps nothing.
+        if !self.shadowed.is_empty() {
+            let [x, y] = match hidden {
+                true => [[0, 0], [0, 0]],
+                false => self.drawn_over(self.viewport_count),
+            };
+            for s in &mut self.shadowed {
+                let (level, layer) = s.rendered;
+                let layers = [layer, layer + 1];
+                s.held.drew(Area {
+                    level,
+                    layers,
+                    x,
+                    y,
+                });
+                if writes_memory || commands {
+                    s.held.written();
+                }
             }
         }
         // A draw that may read beyond its slots while a read declaration covers an attachment the
@@ -4464,6 +4519,7 @@ impl RenderCommandEncoder {
             }
         }
         if !copies.is_empty() || !backs.is_empty() {
+            self.shadows_written();
             self.interrupt(|building, _| {
                 building.record_overs(copies)?;
                 building.managed_backs(backs)
@@ -4518,6 +4574,7 @@ impl RenderCommandEncoder {
         if self.results.counting() {
             return Err(self.interrupt_refused());
         }
+        self.shadows_written();
         let command = self.command;
         self.interrupt(|building, core| {
             // SAFETY: the rendering ended, and the command buffer keeps each texture it uses
@@ -4728,10 +4785,15 @@ impl RenderCommandEncoder {
     /// The pixels a draw of `draws` covers, per axis `[first, end)`: those through viewport 0, or
     /// through every viewport set where its vertex function selects one, their bounds.
     fn drawn(&self, draws: &Draws) -> [[u32; 2]; 2] {
-        let used = match draws.selects_viewport {
+        self.drawn_over(match draws.selects_viewport {
             true => self.viewport_count,
             false => 1,
-        };
+        })
+    }
+
+    /// The bounds of the pixels a draw covers through the first `used` viewports, per axis
+    /// `[first, end)`: of the scissors [`record_state`](Self::record_state) records for them.
+    fn drawn_over(&self, used: usize) -> [[u32; 2]; 2] {
         let mut through = (0..used).map(|at| self.drawn_through(at));
         let first = through.next().unwrap_or([[0, 0], [0, 0]]);
         through

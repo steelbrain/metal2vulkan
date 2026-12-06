@@ -5952,15 +5952,24 @@ cache is answered compile-required on both.
   Where the draw reads what the shadow does not hold, the rendering ends, one barrier orders every
   earlier command before the copies and moves what they copy to the transfer layouts, the copies
   are recorded (`Metrics::attachment_read_copies` and `attachment_read_copy_bytes`), one barrier
-  moves it all back, and the rendering begins again. Their bytes are parted by read, at the
-  fragment's own pixel or of all a texture reaches (`attachment_read_copy_bytes_own_pixel` and
-  `attachment_read_copy_bytes_whole_texture`), and by when they come: the pass's first copy into
-  the shadow, the first after a memory barrier left it holding nothing, or a read past what it
+  moves it all back, and the rendering begins again. A memory barrier after draws, or a draw
+  that fetches a colour attachment after draws, leaves what the shadow holds out of date only
+  where those draws rendered since the last such barrier: the bounds of the scissors each draw
+  records, on the attachment's level and layer, at most eight areas a shadow, past them the one
+  area bounding them. The next draw that reads the image copies what it reads of those areas,
+  beside what it reads past what the shadow holds. Where a draw since the barrier may have
+  written the image other than as its attachment (it writes memory, or executes an indirect
+  command buffer), or the pass copied into memory outside its draws or resolves into the image,
+  the barrier leaves the shadow holding nothing, and the next draw that reads the image copies
+  all it reads again. The bookkeeping is a rectangle a draw for each shadow of its pass, in a
+  pass whose draws read an attachment through a shadow alone. A draw's copies into one shadow
+  share no texel: where two would, the area bounding both is copied once. Their bytes are parted
+  by read, at the fragment's own pixel or of all a texture reaches
+  (`attachment_read_copy_bytes_own_pixel` and `attachment_read_copy_bytes_whole_texture`), and by
+  when they come: the pass's first copy into the shadow, what a memory barrier left out of date
+  (or, where it left the shadow holding nothing, all the next draw reads), or a read past what it
   holds (`attachment_read_copy_bytes_first_in_pass`, `attachment_read_copy_bytes_after_barrier`
-  and `attachment_read_copy_bytes_beyond_held`). A narrower form, whose memory barrier forgets
-  only the rectangle bounding the scissors of the pass's draws, is not taken: on Intel's Windows
-  driver (101.2145) for the UHD Graphics 630, Windows 11, it would have removed 42.4% of these
-  bytes over a desktop boot and 25.6% over a 40 s 1080p H.264 playback. A slot the fragment
+  and `attachment_read_copy_bytes_beyond_held`). A slot the fragment
   function reads only at its own pixel reads the draw's scissor, a pixel wider each way, clamped
   into its level; any other slot reads every level and layer its texture reaches. What is new to the shadow is copied as one
   area where it is one (a wider scissor's band), else as the whole read, with no look-ahead. At the

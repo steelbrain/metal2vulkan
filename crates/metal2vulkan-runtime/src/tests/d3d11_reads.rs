@@ -33,7 +33,15 @@
 //! it at its own pixel under a small scissor, then reads its first texel, then, after a memory
 //! barrier, draws a colour under another small scissor and reads its first texel again. Each new
 //! field grows by its exact bytes: the first copy is at the pass's start and at the fragment's own
-//! pixel, the second beyond what the shadow holds, the third after the barrier.
+//! pixel, the second beyond what the shadow holds, the third after the barrier, of what the two
+//! draws before it rendered alone.
+//!
+//! After a memory barrier, the luma plane's shadow copies what the pass's draws rendered after
+//! the shadow's copy there, the copy that is not the last included, and the texels are the loop
+//! form's: on every device, and on a device with the loop beside it, its control. A pass that
+//! clears the plane reads it at its own pixel under one scissor (the shadow's clear), draws a
+//! colour inside it, reads at its own pixel under another scissor apart (the last copy), and,
+//! after a barrier, reads under the first scissor again plus a second colour.
 //!
 //! `examples/runtime_examples`' `own_pixel_fragment` reads the attachment at the fragment's own
 //! pixel, `first_texel_fragment` at its first texel, and `colored_fragment` writes the vertices'
@@ -398,9 +406,11 @@ mod on_device {
     /// `[2, 6) × [1, 3)`, a draw reads it at its own pixel: the scissor a pixel wider each way,
     /// `[1, 7) × [0, 4)`, 24 bytes, the pass's first copy into the shadow. A draw under the same
     /// scissor reads its first texel, so the whole level, which is not one area past what the
-    /// shadow holds: 128 bytes beyond what it held. After a memory barrier, which leaves the
-    /// shadow holding nothing, a draw of a colour under `[10, 12) × [5, 7)` reads nothing, and a
-    /// draw reads the first texel again: 128 bytes after the barrier. Three copies, 280 bytes.
+    /// shadow holds: 128 bytes beyond what it held. After a memory barrier, which leaves out of
+    /// date what the two draws rendered under `[2, 6) × [1, 3)`, a draw of a colour under
+    /// `[10, 12) × [5, 7)` reads nothing, and a draw reads the first texel again: the 8 bytes
+    /// the barrier left out of date, after the barrier (what the colour's draw rendered after it
+    /// waits for the next one). Three copies, 160 bytes.
     #[test]
     fn every_device_parts_the_bytes_it_copies_into_a_direct3d_11_planes_shadow() {
         let Some(library) = examples() else {
@@ -489,10 +499,188 @@ mod on_device {
             println!("d3d11_copy_split: {name}: {parted:?}");
             assert_eq!(
                 parted.map(|(_, grown)| grown),
-                [3, 280, 24, 256, 24, 128, 128],
+                [3, 160, 24, 136, 24, 8, 128],
                 "{name}: the copies into the shadow and their bytes, parted: {parted:?}"
             );
             drop((view, texture, command_buffer, queue));
+        });
+    }
+
+    /// The luma plane (`R8Unorm`, 16 × 8), made with the usage its bind flags give, on every
+    /// device, and, on a device with the loop, with the feedback usage beside (the control). A
+    /// pass that clears it:
+    /// - reads it at its own pixel under `A = [0, 4) × [0, 4)`, adding nothing: the pass's first
+    ///   read, `[0, 5) × [0, 5)`, which the shadow's clear stands for;
+    /// - draws the first colour under `S = [1, 3) × [1, 3)`, inside `A`;
+    /// - reads it at its own pixel under `B = [8, 12) × [4, 8)`, adding nothing: the last copy,
+    ///   `[7, 13) × [3, 8)`, 30 bytes beyond what the shadow held;
+    /// - after a memory barrier, reads it at its own pixel under `A` again, adding the second
+    ///   colour: it copies the 16 bytes the draws under `A` rendered after the shadow's clear
+    ///   there, though before the last copy, where forgetting all at the barrier copied all it
+    ///   read, 25 bytes.
+    ///
+    /// Through the shadow: copies 2, bytes 46, all at the fragment's own pixel, 16 after the
+    /// barrier and 30 beyond what was held. Through the loop: 3 loop reads and no copy. Either
+    /// way, every texel of `S` is the first colour plus the second, the rest of `A` the second,
+    /// and every other texel the clear's 0.
+    #[test]
+    fn after_a_barrier_a_planes_shadow_copies_what_was_rendered_after_its_copy_there() {
+        let Some(library) = examples() else {
+            return;
+        };
+        each_device("d3d11_rendered_since", |name, _, device| {
+            let looped = device.core().feedback_loop;
+            let plane = &PLANES[0];
+            (device.grant_indices(IndexClass::Texture, 4096, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut buffers = Buffers::new(&device);
+            // Four triangles over the whole plane: their colours none, the first, none and the
+            // second.
+            let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+            let positions = buffers.of(&device, &floats(&[whole; 4].concat()));
+            let colors: Vec<f32> = [[0.0; 4], FIRST, [0.0; 4], SECOND]
+                .iter()
+                .flat_map(|c| [*c; 3].concat())
+                .collect();
+            let colors = buffers.of(&device, &floats(&colors));
+            let out = buffers.of(&device, &[0; OUT]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let made = |fragment| state(name, &device, &descriptor(&library, fragment, plane.view));
+            let (plain, reading) = (made("colored_fragment"), made("own_pixel_fragment"));
+            let control = vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+            let forms = match looped {
+                true => vec![
+                    ("the bind flags' usage", BOUND),
+                    ("the control", BOUND | control),
+                ],
+                false => vec![("the bind flags' usage", BOUND)],
+            };
+            let mut index = 4096;
+            for &(form, usage) in &forms {
+                let case = format!("{name}: {form} {:#x}", usage.as_raw());
+                let texture = plane_texture(name, &device, &queue, plane, usage);
+                let view = (texture.new_texture_view(
+                    plane.view,
+                    TextureType::Type2D,
+                    0..1,
+                    0..1,
+                    Some(index),
+                ))
+                .unwrap_or_else(|error| panic!("{case}: the view: {error}"));
+                index += 1;
+                let counters = device.counters();
+                settled(&device);
+                let before = counters.metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut pass = RenderPassDescriptor::default();
+                let c = &mut pass.color_attachments[0];
+                c.texture = Some(view.clone());
+                c.load_action = LoadAction::Clear;
+                c.store_action = StoreAction::Store;
+                let mut encoder = (command_buffer.render_command_encoder(&pass))
+                    .unwrap_or_else(|error| panic!("{case}: {error}"));
+                let draw =
+                    |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{case}: {e}"));
+                let scissor = |x, y, width, height| ScissorRect {
+                    x,
+                    y,
+                    width,
+                    height,
+                };
+                draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                draw(encoder.set_fragment_texture(Some(&view), 0));
+                encoder.set_scissor_rect(scissor(0, 0, 4, 4));
+                draw(encoder.set_render_pipeline_state(&reading));
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                encoder.set_scissor_rect(scissor(1, 1, 2, 2));
+                draw(encoder.set_render_pipeline_state(&plain));
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                encoder.set_scissor_rect(scissor(8, 4, 4, 4));
+                draw(encoder.set_render_pipeline_state(&reading));
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
+                draw(encoder.memory_barrier());
+                encoder.set_scissor_rect(scissor(0, 0, 4, 4));
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 9, 3, 1, 0));
+                encoder.end_encoding();
+                run(&case, &command_buffer);
+                let after = counters.metrics();
+                let grown = |field: fn(&Metrics) -> u64| field(&after) - field(&before);
+                let counts = [
+                    ("loop reads", grown(|m| m.attachment_loop_reads)),
+                    ("copies", grown(|m| m.attachment_read_copies)),
+                    ("bytes", grown(|m| m.attachment_read_copy_bytes)),
+                    (
+                        "own pixel",
+                        grown(|m| m.attachment_read_copy_bytes_own_pixel),
+                    ),
+                    (
+                        "first in pass",
+                        grown(|m| m.attachment_read_copy_bytes_first_in_pass),
+                    ),
+                    (
+                        "after barrier",
+                        grown(|m| m.attachment_read_copy_bytes_after_barrier),
+                    ),
+                    (
+                        "beyond held",
+                        grown(|m| m.attachment_read_copy_bytes_beyond_held),
+                    ),
+                ];
+                println!("d3d11_rendered_since: {case}: {counts:?}");
+                let want = match usage.contains(control) {
+                    true => [3, 0, 0, 0, 0, 0, 0],
+                    false => [0, 2, 46, 46, 0, 16, 30],
+                };
+                assert_eq!(
+                    counts.map(|(_, grown)| grown),
+                    want,
+                    "{case}: loop reads, and the copies into the shadow and their bytes: {counts:?}"
+                );
+                // The plane's texels, blitted out.
+                let row = plane.width * plane.texel;
+                let read = queue.command_buffer().expect("a command buffer");
+                let mut blit = read.blit_command_encoder().expect("an encoder");
+                (blit.copy_from_texture_to_buffer(
+                    &texture,
+                    TexturePlace::default(),
+                    [plane.width, plane.height, 1],
+                    &out,
+                    BufferLayout {
+                        offset: 0,
+                        bytes_per_row: u64::from(row),
+                        bytes_per_image: 0,
+                    },
+                ))
+                .unwrap_or_else(|error| panic!("{case}: the read: {error}"));
+                blit.end_encoding();
+                run(&case, &read);
+                let contents = out.contents().expect("Shared");
+                let bytes = (row * plane.height) as usize;
+                // SAFETY: the buffer holds `OUT` bytes, past `bytes`, and no command writes it.
+                let texels = unsafe { std::slice::from_raw_parts(contents.as_ptr(), bytes) };
+                let inside = |x: u32, y: u32, [x0, x1, y0, y1]: [u32; 4]| {
+                    x0 <= x && x < x1 && y0 <= y && y < y1
+                };
+                let wrong: Vec<(u32, u32, u8)> = (0..plane.height)
+                    .flat_map(|y| (0..plane.width).map(move |x| (x, y)))
+                    .filter_map(|(x, y)| {
+                        let want = match (inside(x, y, [1, 3, 1, 3]), inside(x, y, [0, 4, 0, 4])) {
+                            (true, _) => SUM[0],
+                            (false, true) => 102,
+                            (false, false) => 0,
+                        };
+                        let got = texels[(y * row + x) as usize];
+                        (got != want).then_some((x, y, got))
+                    })
+                    .collect();
+                assert!(
+                    wrong.is_empty(),
+                    "{case}: texels not the loop form's (x, y, value): {wrong:?}"
+                );
+                drop((view, texture, command_buffer, read));
+            }
+            drop((out, positions, colors, queue));
         });
     }
 }

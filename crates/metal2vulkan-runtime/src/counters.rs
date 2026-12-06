@@ -3399,11 +3399,13 @@ pub struct Metrics {
     /// image's shadow first, which Metal does not make: on a device without the attachment feedback
     /// loop, and on every device for a surface plane or a texture in place over a buffer whose
     /// linear image took no feedback usage ([`Gauges::shadows`]). One for each area of a level, a
-    /// range of its layers and a rectangle, at the pass's first draw that reads the image and at a
-    /// draw after a memory barrier after draws, of what the draw reads, and at another draw, of
-    /// what it reads that the shadow does not hold yet. What the pass's first draw reads of the
-    /// level and layer the pass cleared, inside Metal's render area, is no copy: the shadow's is
-    /// cleared to the pass's clear colour.
+    /// range of its layers and a rectangle, no two of a draw's sharing a texel: at the pass's first
+    /// draw that reads the image, of what the draw reads; at a later draw, of what it reads that
+    /// the shadow does not hold yet, and of what it reads that the draws before a memory barrier
+    /// rendered (each draw's scissors' bounds) after the shadow's copy there; and at a draw after
+    /// a memory barrier after a draw that may have written the image other than as its attachment,
+    /// of what it reads. What the pass's first draw reads of the level and layer the pass cleared,
+    /// inside Metal's render area, is no copy: the shadow's is cleared to the pass's clear colour.
     pub attachment_read_copies: u64,
     /// The bytes of those copies, which count in [`bytes_copied`](Self::bytes_copied) too.
     pub attachment_read_copy_bytes: u64,
@@ -3426,9 +3428,12 @@ pub struct Metrics {
     /// and [`attachment_read_copy_bytes_beyond_held`](Self::attachment_read_copy_bytes_beyond_held)
     /// it sums to `attachment_read_copy_bytes`.
     pub attachment_read_copy_bytes_first_in_pass: u64,
-    /// No Metal counterpart, likewise: the part a draw copied into a shadow that a memory barrier
-    /// after draws, or a draw that reads a colour attachment at its own pixel after draws, left
-    /// holding nothing: all the draw reads of its image.
+    /// No Metal counterpart, likewise: the part a draw copied into a shadow of what a memory
+    /// barrier after draws, or a draw that reads a colour attachment at its own pixel after draws,
+    /// left out of date in what it holds, where the draws before rendered; or, where such a
+    /// barrier left it holding nothing after a draw that may have written the image other than as
+    /// its attachment, all the draw reads of its image. A copy that would share a texel with one
+    /// of those counts here as the one area bounding both.
     pub attachment_read_copy_bytes_after_barrier: u64,
     /// No Metal counterpart, likewise: the part a draw copied into a shadow that held something,
     /// of what it reads that the shadow did not hold.

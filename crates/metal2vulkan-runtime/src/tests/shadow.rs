@@ -5,8 +5,17 @@
 //!   into its level; an empty scissor reads nothing; any other slot reads every level and layer
 //!   of its texture.
 //! - The pass's first read copies everything it reads; a read the shadow holds copies nothing; a
-//!   wider read copies only the band that is new where that is one area, else all of it; after a
-//!   memory barrier after draws, the same read copies again.
+//!   wider read copies only the band that is new where that is one area, else all of it.
+//! - After a memory barrier, a read copies what it reads of what the draws before the barrier
+//!   rendered after the shadow's copy there, the copy that is not the last included; a draw
+//!   after the barrier leaves what it renders for the next one. Where a draw may have written the
+//!   image other than as its attachment, the barrier leaves the shadow holding nothing.
+//! - Past eight rendered areas, the one area bounding them stands for them; a level the draws do
+//!   not render stays up to date.
+//! - A draw's copies share no texel (one `vkCmdCopyImage`'s regions): where two would, the area
+//!   bounding both stands for them.
+//! - A frame recorded from a browser, windowed, copies what each barrier left out of date: its
+//!   bytes.
 //! - A held area that covers another drops it, and past eight the oldest goes.
 //! - A copy's barriers move each subresource once, the rendered level and layer apart from the
 //!   rest.
@@ -15,7 +24,9 @@
 //! - A draw's copies come at the pass's first, after a barrier, or beyond what the shadow holds.
 //! - The copies' bytes part by read and by moment, each summing to all of them.
 
-use crate::shadow::{clears, own_pixel, parted, ranges, whole, Area, Copied, Held, Moment};
+use crate::shadow::{
+    clears, own_pixel, parted, ranges, whole, Area, Copied, Held, Moment, Planned,
+};
 
 /// An area of level 0, layer 0.
 fn rect(x: [u32; 2], y: [u32; 2]) -> Area {
@@ -24,6 +35,24 @@ fn rect(x: [u32; 2], y: [u32; 2]) -> Area {
         layers: [0, 1],
         x,
         y,
+    }
+}
+
+/// The areas `held` copies first for a draw that reads `reads`, none at the fragment's own pixel.
+fn plan(held: &mut Held, reads: &[Area]) -> Vec<Area> {
+    let reads: Vec<(Area, bool)> = reads.iter().map(|&read| (read, false)).collect();
+    held.plan(&reads)
+        .into_iter()
+        .map(|copy| copy.area)
+        .collect()
+}
+
+/// A copy of a read not at the fragment's own pixel.
+fn copy(area: Area, moment: Moment) -> Planned {
+    Planned {
+        area,
+        own_pixel: false,
+        moment,
     }
 }
 
@@ -89,72 +118,243 @@ fn any_other_read_is_every_level_and_layer_of_its_texture() {
 fn the_first_read_copies_it_and_a_held_read_copies_nothing() {
     let mut held = Held::default();
     let read = rect([0, 64], [0, 64]);
-    assert_eq!(held.plan(&[read]), vec![read]);
-    assert_eq!(held.plan(&[read]), Vec::<Area>::new());
+    assert_eq!(plan(&mut held, &[read]), vec![read]);
+    assert_eq!(plan(&mut held, &[read]), Vec::<Area>::new());
     // A read inside what the shadow holds copies nothing either.
-    assert_eq!(held.plan(&[rect([8, 16], [8, 16])]), Vec::<Area>::new());
+    assert_eq!(
+        plan(&mut held, &[rect([8, 16], [8, 16])]),
+        Vec::<Area>::new()
+    );
     // An empty read copies nothing.
-    assert_eq!(held.plan(&[rect([4, 4], [0, 64])]), Vec::<Area>::new());
+    assert_eq!(
+        plan(&mut held, &[rect([4, 4], [0, 64])]),
+        Vec::<Area>::new()
+    );
 }
 
 #[test]
 fn a_wider_read_copies_only_its_new_band_where_that_is_one_area() {
     let mut held = Held::default();
     assert_eq!(
-        held.plan(&[rect([0, 64], [0, 32])]),
+        plan(&mut held, &[rect([0, 64], [0, 32])]),
         vec![rect([0, 64], [0, 32])]
     );
     // Taller: the band below what is held.
     assert_eq!(
-        held.plan(&[rect([0, 64], [0, 48])]),
+        plan(&mut held, &[rect([0, 64], [0, 48])]),
         vec![rect([0, 64], [32, 48])]
     );
     // Wider on one side, within the held rows: the band to the right.
     assert_eq!(
-        held.plan(&[rect([0, 80], [0, 48])]),
+        plan(&mut held, &[rect([0, 80], [0, 48])]),
         vec![rect([64, 80], [0, 48])]
     );
     // What is new is two bands (an L): all of the read is copied.
     let corner = rect([0, 96], [0, 64]);
-    assert_eq!(held.plan(&[corner]), vec![corner]);
-    assert_eq!(held.plan(&[corner]), Vec::<Area>::new());
+    assert_eq!(plan(&mut held, &[corner]), vec![corner]);
+    assert_eq!(plan(&mut held, &[corner]), Vec::<Area>::new());
 }
 
 #[test]
 fn a_read_of_another_level_or_layer_copies_all_of_it() {
     let mut held = Held::default();
-    held.plan(&[rect([0, 64], [0, 64])]);
+    plan(&mut held, &[rect([0, 64], [0, 64])]);
     let other_level = Area {
         level: 1,
         ..rect([0, 32], [0, 32])
     };
-    assert_eq!(held.plan(&[other_level]), vec![other_level]);
+    assert_eq!(plan(&mut held, &[other_level]), vec![other_level]);
     let other_layer = Area {
         layers: [1, 2],
         ..rect([0, 64], [0, 64])
     };
-    assert_eq!(held.plan(&[other_layer]), vec![other_layer]);
+    assert_eq!(plan(&mut held, &[other_layer]), vec![other_layer]);
     // Layers held whole hold a read of one of them.
     let mut held = Held::default();
     let layers = Area {
         layers: [0, 6],
         ..rect([0, 16], [0, 16])
     };
-    held.plan(&[layers]);
+    plan(&mut held, &[layers]);
     let one = Area {
         layers: [3, 4],
         ..rect([0, 16], [0, 16])
     };
-    assert_eq!(held.plan(&[one]), Vec::<Area>::new());
+    assert_eq!(plan(&mut held, &[one]), Vec::<Area>::new());
 }
 
 #[test]
-fn after_a_memory_barrier_the_same_read_copies_again() {
+fn after_a_memory_barrier_a_read_copies_what_the_draws_before_it_rendered() {
     let mut held = Held::default();
-    let read = rect([7, 17], [3, 13]);
-    assert_eq!(held.plan(&[read]), vec![read]);
-    held.clear();
-    assert_eq!(held.plan(&[read]), vec![read]);
+    let read = rect([0, 64], [0, 64]);
+    assert_eq!(plan(&mut held, &[read]), vec![read]);
+    // A barrier after no draw leaves what the shadow holds up to date.
+    held.barrier();
+    assert_eq!(plan(&mut held, &[read]), Vec::<Area>::new());
+    // What a draw renders is out of date from the next barrier, not before it.
+    let drawn = rect([8, 16], [4, 12]);
+    held.drew(drawn);
+    assert_eq!(plan(&mut held, &[read]), Vec::<Area>::new());
+    held.barrier();
+    assert_eq!(plan(&mut held, &[read]), vec![drawn]);
+    // The copy brought it up to date.
+    assert_eq!(plan(&mut held, &[read]), Vec::<Area>::new());
+    // A read that reaches part of it copies that part alone, and the rest stays out of date.
+    held.drew(drawn);
+    held.barrier();
+    assert_eq!(
+        plan(&mut held, &[rect([12, 32], [0, 64])]),
+        vec![rect([12, 16], [4, 12])]
+    );
+    assert_eq!(plan(&mut held, &[read]), vec![rect([8, 12], [4, 12])]);
+    // A draw after the barrier leaves what it renders for the next one.
+    held.drew(drawn);
+    held.barrier();
+    let later = rect([40, 48], [40, 48]);
+    held.drew(later);
+    assert_eq!(plan(&mut held, &[read]), vec![drawn]);
+    held.barrier();
+    assert_eq!(plan(&mut held, &[read]), vec![later]);
+}
+
+#[test]
+fn a_barrier_leaves_out_of_date_what_was_rendered_after_each_copy_not_the_last_alone() {
+    // The pass's first read copies A; a draw renders S inside it; a read of B, apart from A, is
+    // the last copy; B's draw renders B. After a barrier, a read of A copies S: rendered after
+    // A's copy, though before the last copy.
+    let mut held = Held::default();
+    let (a, s, b) = (
+        rect([0, 5], [0, 5]),
+        rect([1, 3], [1, 3]),
+        rect([7, 13], [3, 8]),
+    );
+    assert_eq!(plan(&mut held, &[a]), vec![a]);
+    held.drew(rect([0, 4], [0, 4]));
+    held.drew(s);
+    assert_eq!(plan(&mut held, &[b]), vec![b]);
+    held.drew(rect([8, 12], [4, 8]));
+    held.barrier();
+    assert_eq!(plan(&mut held, &[a]), vec![rect([0, 4], [0, 4])]);
+    // And a read of S alone, after another barrier with no draw, copies nothing more.
+    held.barrier();
+    assert_eq!(plan(&mut held, &[s]), Vec::<Area>::new());
+    assert_eq!(plan(&mut held, &[b]), vec![rect([8, 12], [4, 8])]);
+}
+
+#[test]
+fn a_draw_that_may_write_the_image_leaves_the_shadow_holding_nothing_at_the_barrier() {
+    let mut held = Held::default();
+    let read = rect([0, 64], [0, 64]);
+    assert_eq!(plan(&mut held, &[read]), vec![read]);
+    held.drew(rect([0, 8], [0, 8]));
+    held.written();
+    // Not before the barrier.
+    assert_eq!(plan(&mut held, &[read]), Vec::<Area>::new());
+    held.barrier();
+    assert_eq!(
+        held.plan(&[(read, false)]),
+        vec![copy(read, Moment::AfterBarrier)]
+    );
+    // It holds the read again; the barrier took the write with it.
+    held.barrier();
+    assert_eq!(plan(&mut held, &[read]), Vec::<Area>::new());
+    // A shadow that held nothing: its next copy is still the pass's first.
+    let mut held = Held::default();
+    held.written();
+    held.barrier();
+    assert_eq!(
+        held.plan(&[(read, false)]),
+        vec![copy(read, Moment::FirstInPass)]
+    );
+}
+
+#[test]
+fn past_eight_rendered_areas_the_one_bounding_them_stands_for_them() {
+    let mut held = Held::default();
+    let level = rect([0, 64], [0, 64]);
+    plan(&mut held, &[level]);
+    for i in 0..9 {
+        held.drew(rect([i * 4, i * 4 + 2], [0, 2]));
+    }
+    held.barrier();
+    assert_eq!(plan(&mut held, &[level]), vec![rect([0, 34], [0, 2])]);
+    // An area inside one already kept adds nothing; one over several takes their place.
+    held.drew(rect([0, 8], [0, 8]));
+    held.drew(rect([2, 4], [2, 4]));
+    held.drew(rect([10, 12], [0, 2]));
+    held.drew(rect([14, 16], [0, 2]));
+    held.drew(rect([8, 16], [0, 4]));
+    held.barrier();
+    assert_eq!(
+        plan(&mut held, &[level]),
+        vec![rect([0, 8], [0, 8]), rect([8, 16], [0, 4])]
+    );
+}
+
+#[test]
+fn a_level_the_draws_do_not_render_stays_up_to_date() {
+    let mut held = Held::default();
+    let levels = whole(0, 2, 0, 1, [64, 64]);
+    assert_eq!(plan(&mut held, &levels), levels);
+    held.drew(rect([0, 8], [0, 8]));
+    held.barrier();
+    assert_eq!(plan(&mut held, &levels[1..]), Vec::<Area>::new());
+    assert_eq!(plan(&mut held, &levels), vec![rect([0, 8], [0, 8])]);
+}
+
+#[test]
+fn a_recorded_frame_copies_what_each_barrier_left_out_of_date() {
+    // A steady frame recorded from a browser, windowed, on a 2880 x 1620 target of 4-byte
+    // texels: one pass, whose reading draws read the whole level, two after each memory barrier
+    // (the first copies, the second reads what the first left), each under the scissor below,
+    // as (x, y, width, height). The first copy is the pass's; each after a barrier is what the
+    // reading draws before it rendered. The form that forgot all at a barrier copied the whole
+    // level each time, 7 x 18,662,400 = 130,636,800 bytes.
+    let xywh = |x: u32, y: u32, width: u32, height: u32| rect([x, x + width], [y, y + height]);
+    let level = xywh(0, 0, 2880, 1620);
+    let mut held = Held::default();
+    // The draws before the pass's first read render while the shadow holds nothing.
+    for drawn in [level, xywh(264, 182, 28, 28), xywh(503, 306, 1874, 1054)] {
+        held.drew(drawn);
+    }
+    let scissors = [
+        xywh(262, 180, 122, 32),
+        xywh(310, 180, 76, 32),
+        level,
+        xywh(502, 306, 1876, 1054),
+        xywh(240, 160, 2400, 64),
+        xywh(502, 306, 1876, 1054),
+        xywh(240, 160, 2400, 1200),
+    ];
+    let mut copies = Vec::new();
+    for (at, &scissor) in scissors.iter().enumerate() {
+        if at > 0 {
+            held.barrier();
+        }
+        copies.push(held.plan(&[(level, false)]));
+        held.drew(scissor);
+        assert_eq!(
+            held.plan(&[(level, false)]),
+            Vec::new(),
+            "the copy {at}'s second read"
+        );
+        held.drew(scissor);
+    }
+    let mut want = vec![vec![copy(level, Moment::FirstInPass)]];
+    want.extend(
+        scissors[..6]
+            .iter()
+            .map(|&s| vec![copy(s, Moment::AfterBarrier)]),
+    );
+    assert_eq!(copies, want);
+    let bytes: Vec<u64> = (copies.iter())
+        .map(|each| each.iter().map(|c| c.area.texels() * 4).sum::<u64>())
+        .collect();
+    assert_eq!(
+        bytes,
+        [18_662_400, 15_616, 9_728, 18_662_400, 7_909_216, 614_400, 7_909_216]
+    );
+    assert_eq!(bytes.iter().sum::<u64>(), 53_782_976);
 }
 
 #[test]
@@ -163,16 +363,10 @@ fn reads_of_one_draw_copy_what_an_earlier_one_did_not() {
     let left = rect([0, 32], [0, 64]);
     let both = rect([0, 64], [0, 64]);
     assert_eq!(
-        held.plan(&[left, both]),
+        plan(&mut held, &[left, both]),
         vec![left, rect([32, 64], [0, 64])]
     );
-    assert_eq!(held.plan(&[left, both]), Vec::<Area>::new());
-}
-
-/// Whether `a` and `b` share a texel.
-fn meet(a: &Area, b: &Area) -> bool {
-    let spans = |p: [u32; 2], q: [u32; 2]| p[0].max(q[0]) < p[1].min(q[1]);
-    a.level == b.level && spans(a.layers, b.layers) && spans(a.x, b.x) && spans(a.y, b.y)
+    assert_eq!(plan(&mut held, &[left, both]), Vec::<Area>::new());
 }
 
 #[test]
@@ -182,13 +376,19 @@ fn reads_of_one_draw_copy_each_new_texel_once() {
     // 16 x 8 level; the draw reads, at its own pixel under the right half's scissor, the right
     // a pixel wider, and, through another slot, the whole level. The texels new to the shadow
     // are the right past what it held, [9, 16) x [0, 8): each copied once.
+    // The one copy serves a read through the other slot too, so it is not at the fragment's own
+    // pixel alone.
     let mut held = Held::default();
-    held.plan(&[rect([0, 9], [0, 8])]);
-    let copies = held.plan(&[rect([7, 16], [0, 8]), rect([0, 16], [0, 8])]);
+    plan(&mut held, &[rect([0, 9], [0, 8])]);
+    let planned = held.plan(&[
+        (rect([7, 16], [0, 8]), true),
+        (rect([0, 16], [0, 8]), false),
+    ]);
+    let copies: Vec<Area> = planned.iter().map(|copy| copy.area).collect();
     for (i, a) in copies.iter().enumerate() {
         for b in &copies[i + 1..] {
             assert!(
-                !meet(a, b),
+                a.meet(b).is_empty(),
                 "two copies share a texel: {a:?} and {b:?} of {copies:?}"
             );
         }
@@ -199,6 +399,31 @@ fn reads_of_one_draw_copy_each_new_texel_once() {
         new.texels(),
         "the new texels, each once: {copies:?}"
     );
+    assert_eq!(planned, vec![copy(new, Moment::BeyondHeld)]);
+    // What is out of date and what is new, where they would share a texel: the area bounding
+    // both, after the barrier.
+    held.drew(rect([12, 16], [0, 8]));
+    held.barrier();
+    let mut narrower = Held::default();
+    plan(&mut narrower, &[rect([0, 14], [0, 8])]);
+    narrower.drew(rect([10, 15], [0, 8]));
+    narrower.barrier();
+    assert_eq!(
+        narrower.plan(&[(rect([0, 16], [0, 8]), true)]),
+        vec![Planned {
+            area: rect([10, 16], [0, 8]),
+            own_pixel: true,
+            moment: Moment::AfterBarrier,
+        }]
+    );
+    // Apart, each its own, at its own moment.
+    assert_eq!(
+        held.plan(&[(rect([0, 24], [0, 8]), false)]),
+        vec![
+            copy(rect([16, 24], [0, 8]), Moment::BeyondHeld),
+            copy(rect([12, 16], [0, 8]), Moment::AfterBarrier),
+        ]
+    );
 }
 
 #[test]
@@ -206,18 +431,18 @@ fn a_covering_area_drops_what_it_covers_and_past_eight_the_oldest_goes() {
     let mut held = Held::default();
     let strips: Vec<Area> = (0..9).map(|i| rect([i * 8, i * 8 + 8], [0, 8])).collect();
     for strip in &strips {
-        assert_eq!(held.plan(&[*strip]), vec![*strip]);
+        assert_eq!(plan(&mut held, &[*strip]), vec![*strip]);
     }
     // The first strip went past eight: read again, it is copied again.
-    assert_eq!(held.plan(&[strips[0]]), vec![strips[0]]);
+    assert_eq!(plan(&mut held, &[strips[0]]), vec![strips[0]]);
     // The last ones are still held.
-    assert_eq!(held.plan(&[strips[8]]), Vec::<Area>::new());
+    assert_eq!(plan(&mut held, &[strips[8]]), Vec::<Area>::new());
     // One area over every strip copies what the held strip at its end leaves of it, one area,
     // then drops them all and holds it.
     let all = rect([0, 72], [0, 8]);
-    assert_eq!(held.plan(&[all]), vec![rect([0, 64], [0, 8])]);
+    assert_eq!(plan(&mut held, &[all]), vec![rect([0, 64], [0, 8])]);
     for strip in &strips {
-        assert_eq!(held.plan(&[*strip]), Vec::<Area>::new());
+        assert_eq!(plan(&mut held, &[*strip]), Vec::<Area>::new());
     }
 }
 
@@ -310,22 +535,31 @@ fn an_area_reaches_the_levels_and_layers_it_holds_a_texel_of() {
 #[test]
 fn a_copy_comes_at_the_pass_first_after_a_barrier_or_beyond_what_is_held() {
     let read = rect([0, 8], [0, 8]);
+    let wider = rect([0, 16], [0, 8]);
     let mut held = Held::default();
-    assert_eq!(held.moment(), Moment::FirstInPass);
     // A barrier over a shadow that holds nothing leaves the next copy the pass's first.
-    held.clear();
-    assert_eq!(held.moment(), Moment::FirstInPass);
-    held.plan(&[read]);
-    held.began();
-    assert_eq!(held.moment(), Moment::BeyondHeld);
-    held.clear();
-    assert_eq!(held.moment(), Moment::AfterBarrier);
-    // A second barrier before a copy keeps it after a barrier.
-    held.clear();
-    assert_eq!(held.moment(), Moment::AfterBarrier);
-    held.plan(&[read]);
-    held.began();
-    assert_eq!(held.moment(), Moment::BeyondHeld);
+    held.barrier();
+    assert_eq!(
+        held.plan(&[(read, false)]),
+        vec![copy(read, Moment::FirstInPass)]
+    );
+    assert_eq!(
+        held.plan(&[(wider, false)]),
+        vec![copy(rect([8, 16], [0, 8]), Moment::BeyondHeld)]
+    );
+    // A barrier after a draw that may have written the image left it holding nothing, and a
+    // second barrier before a copy keeps the copy after a barrier.
+    held.written();
+    held.barrier();
+    held.barrier();
+    assert_eq!(
+        held.plan(&[(read, false)]),
+        vec![copy(read, Moment::AfterBarrier)]
+    );
+    assert_eq!(
+        held.plan(&[(wider, false)]),
+        vec![copy(rect([8, 16], [0, 8]), Moment::BeyondHeld)]
+    );
 }
 
 #[test]
