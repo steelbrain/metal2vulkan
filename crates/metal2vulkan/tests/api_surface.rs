@@ -200,6 +200,8 @@ surface! {
         enum PartialThreadgroupsCause N;
         enum IdentityCause N;
         enum FormatCause N;
+        enum StageIoCause N;
+        enum VaryingCause N;
         enum PrivateRenderField N;
         enum RuntimeInput N;
         enum DescriptorError N;

@@ -11,13 +11,14 @@ use crate::air::intrinsics::{AirIntrinsic, Fragment as AirFragment, InterpolateA
 use crate::air::ir::{ArgIdx, Callee, InstKind, Type, TypeId as AirTypeId, Value};
 use crate::device::requirements::{VkExtension, VkFeature, VkLimit, VkProperty};
 use crate::error::{
-    Attachment, Capability, Error, Feature, ImageblockCause, TessellationCause, Unsupported,
+    Attachment, Capability, Error, Feature, ImageblockCause, StageIoCause, TessellationCause,
+    Unsupported,
 };
 use crate::lower::arith::legal::{form_on, refuse_bfloat_color, refuse_int64_interface};
 use crate::lower::arith::{Form, Held};
 use crate::lower::select::SelectCx;
 use crate::lower::stage_io::{
-    fetch, not_lowered, AlphaPlane, AmplifiedOutput, DepthClamp, IoObject, MergedRead, MergedValue,
+    fetch, refuse, AlphaPlane, AmplifiedOutput, DepthClamp, IoObject, MergedRead, MergedValue,
     PlannedOutput, PlannedParam, Returned, RotatedSecond, Source, StageIoPlan,
 };
 use crate::pipeline::artifact::PrecisionNote;
@@ -208,7 +209,7 @@ pub(super) fn io_form(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Form, Error> {
     match f.held {
         Held::Int { container: 32, .. } => Ok(f),
         Held::Float(ff) if ff.container() == 32 => Ok(f),
-        _ => Err(not_lowered()),
+        _ => Err(refuse(StageIoCause::InterfaceType)),
     }
 }
 
@@ -247,7 +248,7 @@ fn color_type(cx: &SelectCx<'_>, attachment: u32, f: Form) -> Result<IoType, Err
         return Ok(ty);
     }
     if ty.source_bits != 32 {
-        return Err(not_lowered());
+        return Err(refuse(StageIoCause::NarrowSignedColor));
     }
     Ok(IoType {
         numeric: IoNumeric::Sint,
@@ -275,7 +276,7 @@ fn user(
         matches!(x, IoObject::User { key: k, dir: d, .. } if *k == key && *d == dir) && *x != o
     });
     if clash {
-        return Err(not_lowered());
+        return Err(refuse(StageIoCause::DuplicateKey));
     }
     Ok(sp.object(o))
 }
@@ -332,7 +333,7 @@ fn builtin_through(
 fn int_scalar(f: Form) -> Result<(), Error> {
     match (f.held, f.lanes) {
         (Held::Int { container: 32, .. }, 1) => Ok(()),
-        _ => Err(not_lowered()),
+        _ => Err(refuse(StageIoCause::BuiltinType)),
     }
 }
 
@@ -340,7 +341,7 @@ fn int_scalar(f: Form) -> Result<(), Error> {
 fn float_lanes(f: Form, lanes: u8) -> Result<(), Error> {
     match f.held {
         Held::Float(ff) if ff.container() == 32 && f.lanes == lanes => Ok(()),
-        _ => Err(not_lowered()),
+        _ => Err(refuse(StageIoCause::BuiltinType)),
     }
 }
 
@@ -662,7 +663,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
         }
         (ParamRole::VertexInput { location }, Stage::Vertex) => {
             let AbiInt::Const(index) = location.index else {
-                return Err(not_lowered());
+                return Err(refuse(StageIoCause::UnfixedIndex));
             };
             let entry = cx
                 .inputs
@@ -695,7 +696,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
             let mut ty = io_type(f);
             if entry == Some(VertexFetch::SignedFixedFunction) {
                 if f.is_float() {
-                    return Err(not_lowered());
+                    return Err(refuse(StageIoCause::AttributeClass));
                 }
                 ty.numeric = IoNumeric::Sint;
             }
@@ -1077,7 +1078,7 @@ fn zeroed_output(
         )
     });
     if reads {
-        return Err(not_lowered());
+        return Err(refuse(StageIoCause::ZeroedColorInput));
     }
     // What Metal stores into an extended-range attachment the pipeline lacks is unmeasured (its
     // tile holds decoded values, not the raw texel's bytes).
@@ -1117,7 +1118,7 @@ fn zeroed_output(
             },
         ),
         // A 64-bit color format (`RG32Uint` read as one `ulong`) is no attachment's.
-        Some(SampledType::Uint64) | None => return Err(not_lowered()),
+        Some(SampledType::Uint64) | None => return Err(refuse(StageIoCause::ZeroedColorFormat)),
     };
     let form = Form { held, lanes: 4 };
     let io = IoType {
@@ -1372,7 +1373,7 @@ fn rotated_second(
         .iter()
         .any(|l| matches!(l, FactorLane::Output(m) if *m >= form.lanes))
     {
-        return Err(not_lowered());
+        return Err(refuse(StageIoCause::RotatedFactorLane));
     }
     let io = color_type(cx, attachment, form)?;
     let key = VaryingKey::color(attachment, 1);
@@ -1670,14 +1671,14 @@ fn primitive_id_output(cx: &mut SelectCx<'_>) -> Result<(), Error> {
 /// `float` or `float2` reads the leading weights, a `float3` all three ([`Place::Weights`]).
 fn barycentric_read(i: AirInterp, f: Form, rotated: bool) -> Result<(bool, Place), Error> {
     let AirInterp::Smooth { perspective, .. } = i else {
-        return Err(not_lowered());
+        return Err(refuse(StageIoCause::BuiltinInterpolation));
     };
     let place = match f.held {
         Held::Float(ff) if ff.container() == 32 && (1..=3).contains(&f.lanes) => Place::Weights {
             lanes: f.lanes,
             rotated,
         },
-        _ => return Err(not_lowered()),
+        _ => return Err(refuse(StageIoCause::BuiltinType)),
     };
     Ok((perspective, place))
 }
@@ -1904,7 +1905,7 @@ fn input_builtin(
                     sampling: AirSampling::Center,
                     ..
                 }) => {}
-                Some(_) => return Err(not_lowered()),
+                Some(_) => return Err(refuse(StageIoCause::BuiltinInterpolation)),
             }
             float_lanes(f, 4)?;
             (
@@ -2028,7 +2029,7 @@ fn input_builtin(
                 None,
             )
         }
-        _ => return Err(not_lowered()),
+        _ => return Err(refuse(StageIoCause::ForeignBuiltin)),
     })
 }
 
@@ -2246,7 +2247,7 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             if !dropped.is_empty() || !unattached.is_empty() || !cx.inputs.zeroed_colors.is_empty()
             {
                 let AbiInt::Const(color) = attachment else {
-                    return Err(not_lowered());
+                    return Err(refuse(StageIoCause::UnfixedIndex));
                 };
                 if dropped.contains(color) || cx.inputs.zeroed_colors.contains_key(color) {
                     continue;
@@ -2841,7 +2842,7 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
             let types = cx.entry.module.types();
             let (elem, count, place) = match types.get(ty) {
                 Some(Type::Array { elem, len }) => {
-                    let n = u32::try_from(*len).map_err(|_| not_lowered())?;
+                    let n = u32::try_from(*len).map_err(|_| refuse(StageIoCause::InterfaceType))?;
                     (*elem, n, Place::Spread(n))
                 }
                 _ => (ty, 1, Place::Element0),
@@ -2896,7 +2897,7 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
             attachment, index, ..
         } if !vertex => {
             let AbiInt::Const(attachment) = *attachment else {
-                return Err(not_lowered());
+                return Err(refuse(StageIoCause::UnfixedIndex));
             };
             let index = *index;
             if index > 1 {
@@ -3192,3 +3193,6 @@ fn float_color(e: &crate::air::Entry, ty: AirTypeId) -> bool {
     };
     matches!(scalar, Some(Type::Float))
 }
+
+#[cfg(test)]
+mod tests;

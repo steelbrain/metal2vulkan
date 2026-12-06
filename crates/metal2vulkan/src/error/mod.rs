@@ -463,6 +463,15 @@ impl Unsupported {
         }
     }
 
+    /// The stage interface's refusal of the structure `cause` names
+    /// (`Feature::Lowering(LowerFamily::StageIo)`, not implemented).
+    pub(crate) fn stage_io(cause: StageIoCause) -> Unsupported {
+        Unsupported {
+            cause: Some(Cause::StageIo(cause)),
+            ..Unsupported::not_implemented(Feature::Lowering(LowerFamily::StageIo))
+        }
+    }
+
     /// The refusal of the use `cause` names of an extended-range colour attachment
     /// (`Feature::Format`, not implemented); the caller names the attachment.
     pub(crate) fn format_use(cause: FormatCause) -> Unsupported {
@@ -769,7 +778,8 @@ pub enum Feature {
     /// states `maintenance4`, and a render pipeline's compile declares a vertex output a wider
     /// one reads at its count (`LoweringInputs::widened_varyings`); a wider one behind a vertex
     /// function compiled without that, one behind a mesh function, and a narrower one on a
-    /// description without `maintenance4` are not implemented (`NotImplemented`).
+    /// description without `maintenance4` are not implemented (`NotImplemented`). The refusal
+    /// names how the input differs ([`VaryingCause`]).
     UnmatchedVarying,
     /// A vertex buffer layout stepped per instance at a rate above 1, on a profile that fetches
     /// every attribute in fixed function (the identity domains, where the pulled fetch is not
@@ -1031,7 +1041,8 @@ pub enum LowerFamily {
     MemoryModel,
     /// Fragment-only operations (`lower::fragment`).
     Fragment,
-    /// Stage inputs, outputs, and varyings (`lower::stage_io`).
+    /// Stage inputs, outputs, and varyings (`lower::stage_io`); a refusal names the structure it
+    /// met ([`StageIoCause`]).
     StageIo,
     /// Dispatch builtins and regions (`lower::dispatch`).
     Dispatch,
@@ -1062,6 +1073,12 @@ pub enum Cause {
     /// A colour attachment's format refused for a use the format alone does not name
     /// (`Feature::Format`, [`Needs::NotImplemented`], at the attachment).
     Format(FormatCause),
+    /// The stage interface's refusal (`Feature::Lowering(LowerFamily::StageIo)`,
+    /// [`Needs::NotImplemented`]).
+    StageIo(StageIoCause),
+    /// A fragment input its pipeline's vertex or mesh function does not write at its key and type
+    /// (`Feature::UnmatchedVarying`; each cause says which [`Needs`] it comes with).
+    UnmatchedVarying(VaryingCause),
 }
 
 impl fmt::Display for Cause {
@@ -1073,6 +1090,8 @@ impl fmt::Display for Cause {
             Cause::Identity(cause) => write!(f, "{cause:?}"),
             Cause::PartialThreadgroups(cause) => write!(f, "{cause:?}"),
             Cause::Format(cause) => write!(f, "{cause:?}"),
+            Cause::StageIo(cause) => write!(f, "{cause:?}"),
+            Cause::UnmatchedVarying(cause) => write!(f, "{cause:?}"),
         }
     }
 }
@@ -1410,6 +1429,101 @@ pub enum PartialThreadgroupsCause {
     /// workgroup memory cannot hold beside the kernel's static threadgroup memory: the refusal
     /// needs `maxComputeSharedMemorySize` at the bytes of both.
     VoteWord,
+}
+
+/// The structure a stage input or output the translator does not lower met
+/// (`Feature::Lowering(LowerFamily::StageIo)`, [`Needs::NotImplemented`]): the stage it is in, the
+/// type it is read or written as, the qualifier it is read under, its index, or the lowering input
+/// it is compiled under. Refusals that meet the same structure name the same cause, wherever the
+/// translator meets it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StageIoCause {
+    /// A vertex or kernel stage-input attribute read into a type its format does not convert to: a
+    /// float-class format (float, half, normalized, packed) into an integer attribute, whose
+    /// meaning Metal does not establish, or a signed-integer format fetched in fixed function
+    /// (`VertexFetch::SignedFixedFunction`) into a float attribute.
+    AttributeClass,
+    /// A builtin read under an interpolation qualifier it does not take: a fragment function's
+    /// `[[position]]` under `centroid` or `sample`, or its `[[barycentric_coord]]` under `flat`.
+    BuiltinInterpolation,
+    /// A builtin read or written as a type other than its own: an integer builtin (an index, an
+    /// ID, a draw's base, a sample mask, a stencil reference) as anything but an integer scalar of
+    /// at most 32 bits, a `float` builtin (the position, the point size or coordinate, a clip
+    /// distance, the depth) at another lane count or width, `[[barycentric_coord]]` as anything
+    /// but a `float` of 1 to 3 lanes, a fragment function's lane builtin
+    /// (`[[thread_index_in_quadgroup]]`, `[[thread_index_in_simdgroup]]`,
+    /// `[[threads_per_simdgroup]]`) as anything but a 32-bit integer scalar, or a kernel's
+    /// stage-input region (`[[grid_origin]]`, `[[grid_size]]`) as anything but an integer of 1 to
+    /// 3 lanes.
+    BuiltinType,
+    /// Two declarations of one interface key in one direction that differ: two inputs, or two
+    /// outputs, of one user key, attribute or colour, of another type or interpolation.
+    DuplicateKey,
+    /// A builtin parameter of a vertex or fragment function that its stage has none of: a fragment
+    /// builtin in a vertex function, or a vertex or compute builtin in a fragment function.
+    ForeignBuiltin,
+    /// A stage input or output of a type the interface holds no form for: a `bool` attribute,
+    /// colour or builtin, a `double`, or any other value but a scalar or 2 to 4 lane vector of
+    /// integers of at most 32 bits or of 16- or 32-bit floats; or a clip distance array whose
+    /// length passes 32 bits.
+    InterfaceType,
+    /// An integer colour output narrower than 32 bits to a signed-integer attachment
+    /// (`LoweringInputs::signed_color_attachments`): which extension Metal applies to fill the
+    /// attachment's lanes is not established.
+    NarrowSignedColor,
+    /// A vertex or kernel stage-input attribute fetched in the shader from a buffer the function
+    /// also reaches through a window that starts below the bind offset or ends more than 2^32
+    /// bytes above it, which the fetch's shared slot does not cover.
+    PulledWindow,
+    /// The second output a fragment function writes for a rotated attachment's blend
+    /// (`LoweringInputs::rotated_factors`) whose factor takes a lane of a channel the first output
+    /// does not have.
+    RotatedFactorLane,
+    /// A stage interface in a function whose stage has none of its kind: a kernel, object or mesh
+    /// function that returns stage outputs (a mesh function's outputs are its mesh's), or that
+    /// takes a vertex, fragment or patch input.
+    Stage,
+    /// An attribute or colour attachment index the metadata states as a global's value that is not
+    /// a constant at lowering: a vertex input's or a kernel stage input's attribute, or a colour
+    /// output's attachment.
+    UnfixedIndex,
+    /// A colour the function writes zero to because its pipeline lacks the attachment
+    /// (`LoweringInputs::zeroed_colors`), of a pixel format with no colour class: a 64-bit format
+    /// read as one `ulong`, or no colour format.
+    ZeroedColorFormat,
+    /// A colour input (`[[color(n)]]`) at a colour the function writes zero to because its
+    /// pipeline lacks the attachment (`LoweringInputs::zeroed_colors`): plain Metal refuses such a
+    /// pipeline whether or not the body reads the input, so the function compiled under those
+    /// inputs is no pipeline's.
+    ZeroedColorInput,
+}
+
+/// How a fragment input differs from what its pipeline's vertex or mesh function writes
+/// (`Feature::UnmatchedVarying`): no output of its key, or an output of its key of another type
+/// (`IoType`). A type that differs in more than one way names the first of its numeric class, its
+/// bit width and its component count. Each cause says which [`Needs`] it comes with.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VaryingCause {
+    /// An output of the input's key and numeric class at another element width
+    /// (`IoType::source_bits`): a `half` input of a `float` output, a `short` input of an `int`
+    /// one, a `bool` input of a `uint` one. [`Needs::NotRepresentable`], as a Metal link error.
+    BitWidth,
+    /// An output of the input's key, numeric class and width at another component count.
+    /// [`Needs::NotRepresentable`], as a Metal link error, behind a producer without
+    /// `StageIo::mismatched_component_counts`; [`Needs::NotImplemented`] behind one with it, where
+    /// Metal links it: a wider input behind a vertex function compiled alone (without
+    /// `LoweringInputs::widened_varyings`), a narrower one on a description without
+    /// `maintenance4`, and either behind a mesh function.
+    ComponentCount,
+    /// No output of the vertex or mesh function writes the input's key.
+    /// [`Needs::NotRepresentable`], as a Metal link error.
+    KeyUnwritten,
+    /// An output of the input's key in another numeric class (`IoNumeric`): a `float` input of an
+    /// integer output, or an integer input of a `float` one. [`Needs::NotRepresentable`], as a
+    /// Metal link error.
+    NumericClass,
 }
 
 /// A pipeline input that the caller did not supply.

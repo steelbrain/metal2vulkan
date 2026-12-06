@@ -163,7 +163,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::abi::{Builtin, ParamBinding, ParamRole};
 use crate::air::ir::{ArgIdx, InstId, Value, ValueId};
-use crate::error::{Error, Feature, LowerFamily, Unsupported};
+use crate::error::{Error, StageIoCause, Unsupported};
 use crate::lower::arith::{narrow, ops, FloatFmt, Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{Plan, SelectCx};
@@ -184,8 +184,9 @@ pub(crate) use plan::{
 };
 pub use plan::{DrawBase, Link, Place, Shape};
 
-fn not_lowered() -> Error {
-    Unsupported::not_implemented(Feature::Lowering(LowerFamily::StageIo)).into()
+/// The stage interface's refusal of the structure `cause` names.
+fn refuse(cause: StageIoCause) -> Error {
+    Unsupported::stage_io(cause).into()
 }
 
 /// A Vulkan interface object of the stage.
@@ -641,7 +642,7 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         // An object or mesh function returns nothing; a mesh function's outputs are its mesh
         // handle's.
         Stage::Kernel | Stage::Object | Stage::Mesh if cx.entry.ep.outputs.is_empty() => Ok(()),
-        Stage::Kernel | Stage::Object | Stage::Mesh => Err(not_lowered()),
+        Stage::Kernel | Stage::Object | Stage::Mesh => Err(refuse(StageIoCause::Stage)),
         Stage::Vertex | Stage::Fragment => plan::entry(cx),
     }
 }
@@ -665,7 +666,7 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
             ParamRole::Builtin(Builtin::AmplificationId | Builtin::AmplificationCount),
             Stage::Mesh,
         ) => plan::param(cx, b),
-        (_, Stage::Kernel | Stage::Object | Stage::Mesh) => Err(not_lowered()),
+        (_, Stage::Kernel | Stage::Object | Stage::Mesh) => Err(refuse(StageIoCause::Stage)),
         _ => plan::param(cx, b),
     }
 }

@@ -134,16 +134,6 @@ fn pipeline(
     dev.compile_compute_pipeline(&compute(function(bc, entry), d), &Budget::standard())
 }
 
-fn not_implemented(r: Result<ComputePipeline, Error>, feature: Feature) {
-    match r {
-        Err(Error::Unsupported(u)) => {
-            assert_eq!(u.feature, feature);
-            assert_eq!(u.needs, Needs::NotImplemented);
-        }
-        other => panic!("{feature:?}: {other:?}"),
-    }
-}
-
 /// A kernel reading a stage input needs the descriptor; one that lacks the attribute or its layout,
 /// or steps every 0th thread, is invalid, and so are a render-stage step and a constant step at a
 /// rate other than 0. An indexed step at a rate past 1 compiles, as Metal's does (an M3 Max read
@@ -259,7 +249,20 @@ fn descriptor_refusals_are_typed() {
         1,
         StageInputAttributeDescriptor::new(AttributeFormat::Float4, 0, 2),
     );
-    not_implemented(fetch(Some(&d)), Feature::Lowering(LowerFamily::StageIo));
+    match fetch(Some(&d)) {
+        Err(Error::Unsupported(u)) => {
+            assert_eq!(u.feature, Feature::Lowering(LowerFamily::StageIo), "{u}");
+            assert_eq!(u.needs, Needs::NotImplemented, "{u}");
+            assert_eq!(
+                u.cause,
+                Some(crate::error::Cause::StageIo(
+                    crate::error::StageIoCause::AttributeClass
+                )),
+                "{u}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
     let mut d = valid.clone();
     d.attributes.insert(
         0,

@@ -706,6 +706,13 @@ fn the_format_class_must_match_the_declared_type() {
             (Want::Refused, Err(Error::Unsupported(u))) => {
                 assert_eq!(u.feature, Feature::Lowering(LowerFamily::StageIo));
                 assert_eq!(u.needs, Needs::NotImplemented);
+                assert_eq!(
+                    u.cause,
+                    Some(crate::error::Cause::StageIo(
+                        crate::error::StageIoCause::AttributeClass
+                    )),
+                    "{format:?}"
+                );
             }
             (
                 Want::Invalid,

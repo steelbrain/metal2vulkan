@@ -2222,6 +2222,12 @@ fn a_vertex_key_projects_the_attributes_it_reads() {
                 Feature::Lowering(crate::error::LowerFamily::StageIo)
             );
             assert_eq!(u.needs, Needs::NotImplemented);
+            assert_eq!(
+                u.cause,
+                Some(crate::error::Cause::StageIo(
+                    crate::error::StageIoCause::AttributeClass
+                ))
+            );
         }
         other => panic!("{other:?}"),
     }

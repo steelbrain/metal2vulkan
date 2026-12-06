@@ -12,10 +12,11 @@
 //!    converts it in the shader. A 32-bit integer format read into a float attribute is
 //!    `InvalidDescriptor(VertexAttribute)`, as Metal refuses the pipeline. A float-class format
 //!    (float, half, normalized, packed) read into an integer attribute is refused
-//!    (`Unsupported{Lowering(StageIo), NotImplemented}`): Metal's meaning for that conversion is
-//!    not established, so neither fetch path guesses one. A signed-integer format is fetched in
-//!    fixed function into a variable declared `int` (`VertexFetch::SignedFixedFunction`), the
-//!    device's `SINT` fetch sign-extending each component as Metal's does;
+//!    (`Unsupported{Lowering(StageIo), NotImplemented}`, `StageIoCause::AttributeClass`): Metal's
+//!    meaning for that conversion is not established, so neither fetch path guesses one. A
+//!    signed-integer format is fetched in fixed function into a variable declared `int`
+//!    (`VertexFetch::SignedFixedFunction`), the device's `SINT` fetch sign-extending each
+//!    component as Metal's does;
 //! 2. the per-attribute choice of `metal::vertex::attribute_fetch` (format, step, profile), in
 //!    item 1's Vulkan format, which fetches every attribute in fixed function or refuses it.
 //!    A layout of Metal's **constant step** is answered there at vertex rate, and this module

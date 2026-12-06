@@ -28,7 +28,7 @@
 //! every other slot's, from its root entry in the replayed command's slot table. Reads are plain:
 //! a vertex function has no barrier a coherence could order them with.
 
-use crate::error::{Error, Feature, LowerFamily, Unsupported};
+use crate::error::{Error, StageIoCause, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::stage_io::fetch;
 use crate::memory::leaf::{self, k32, Leaf, WordMem};
@@ -67,9 +67,7 @@ pub struct PulledSlot {
 /// access does not matter: the fetch precedes every access of the body. A window starting below the
 /// bind offset or ending past 2³² bytes above it is refused, never truncated.
 pub(super) fn share(window: Window) -> Result<Window, Error> {
-    let refuse = || -> Error {
-        Unsupported::not_implemented(Feature::Lowering(LowerFamily::StageIo)).into()
-    };
+    let refuse = || -> Error { Unsupported::stage_io(StageIoCause::PulledWindow).into() };
     match window {
         Window::Whole => Ok(Window::Whole),
         Window::Bounded { start, len }
@@ -268,7 +266,6 @@ fn source(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, buffer: u32) -> BRe
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::Needs;
 
     /// A slot's window widens to `Whole` from any window in the first 2³² bytes at or above the
     /// bind offset, whatever the function's access (the fetch precedes the body's writes and
@@ -292,12 +289,8 @@ mod tests {
         ] {
             assert_eq!(share(w), Ok(Window::Whole), "{w:?}");
         }
-        let refused = |r: Result<Window, Error>| match r {
-            Err(Error::Unsupported(u)) => {
-                u.feature == Feature::Lowering(LowerFamily::StageIo)
-                    && u.needs == Needs::NotImplemented
-            }
-            _ => false,
+        let refused = |r: Result<Window, Error>| {
+            r == Err(Unsupported::stage_io(StageIoCause::PulledWindow).into())
         };
         for w in [
             Window::Bounded { start: -4, len: 64 },

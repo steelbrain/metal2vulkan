@@ -12,7 +12,7 @@
 
 use crate::budget::Budget;
 use crate::device::Device;
-use crate::error::{Error, Feature, Unsupported};
+use crate::error::{Cause, Error, Feature, Needs, Unsupported, VaryingCause};
 use crate::library::{FunctionArtifact, Library};
 use crate::metal::PixelFormat;
 use crate::pipeline::descriptor::{
@@ -187,6 +187,17 @@ fn fragment_text(c: Class, n: u32, interpolation: &str) -> String {
     )
 }
 
+/// `Unsupported{UnmatchedVarying}` needing `needs`, naming the difference these pipelines have
+/// alone: the component count.
+fn unmatched(needs: Needs) -> Error {
+    Unsupported {
+        needs,
+        cause: Some(Cause::UnmatchedVarying(VaryingCause::ComponentCount)),
+        ..Unsupported::not_representable(Feature::UnmatchedVarying)
+    }
+    .into()
+}
+
 fn assemble(text: &str) -> Option<Vec<u8>> {
     match llvm_assemble_text(text) {
         Ok(b) => Some(b),
@@ -229,8 +240,8 @@ fn location(a: &FunctionArtifact, words: &[u32], key: &VaryingKey) -> u32 {
 fn the_agx_flag_reaches_link_and_a_wider_input_is_our_gap() {
     let p = profile("lavapipe").expect("profile");
     let (render, fs_inputs) = pipeline(&p);
-    let gap: Error = Unsupported::not_implemented(Feature::UnmatchedVarying).into();
-    let link_error: Error = Unsupported::not_representable(Feature::UnmatchedVarying).into();
+    let gap = unmatched(Needs::NotImplemented);
+    let link_error = unmatched(Needs::NotRepresentable);
     for (written, read) in [(4, 2), (2, 4)] {
         let Some(fs) = assemble(&fragment_text(Class::Float, read, PERSPECTIVE)) else {
             return;
@@ -368,7 +379,7 @@ fn located(words: &[u32], storage: StorageClass, at: u32) -> u32 {
 fn behind_the_agx_flag_a_render_pipeline_widens_its_vertex_output() {
     let device = Device::from_queries(description("lavapipe").expect("profile")).expect("device");
     let budget = Budget::standard();
-    let link_error: Error = Unsupported::not_representable(Feature::UnmatchedVarying).into();
+    let link_error = unmatched(Needs::NotRepresentable);
     let cases = [
         (Class::Float, PERSPECTIVE),
         (Class::Float, NO_PERSPECTIVE),

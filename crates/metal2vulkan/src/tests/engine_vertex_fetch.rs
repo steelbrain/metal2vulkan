@@ -279,8 +279,8 @@ fn pulled_attributes_compile_and_state_their_inputs() {
 fn unestablished_conversions_are_refused() {
     let p = prof("moltenvk-m3");
     use VertexStepFunction as S;
-    let refused = Error::from(crate::error::Unsupported::not_implemented(
-        Feature::Lowering(LowerFamily::StageIo),
+    let refused = Error::from(crate::error::Unsupported::stage_io(
+        crate::error::StageIoCause::AttributeClass,
     ));
     let invalid = |attribute| {
         Error::InvalidDescriptor(crate::error::DescriptorError::VertexAttribute { attribute })
@@ -660,6 +660,13 @@ fn a_far_argument_is_not_shared() {
                 (_, Err(Error::Unsupported(u))) if how != "alone" => {
                     assert_eq!(u.feature, Feature::Lowering(LowerFamily::StageIo), "{what}");
                     assert_eq!(u.needs, Needs::NotImplemented, "{what}");
+                    assert_eq!(
+                        u.cause,
+                        Some(crate::error::Cause::StageIo(
+                            crate::error::StageIoCause::PulledWindow
+                        )),
+                        "{what}"
+                    );
                 }
                 (_, other) => panic!("{what}: {:?}", other.map(|a| a.interface.slots.clone())),
             }

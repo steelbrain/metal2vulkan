@@ -798,3 +798,24 @@ fn a_narrow_floats_widening_carries_the_fields_nan_bits() {
     let want = [0x7FFE_0000, 0x7FFE_0000, 0x7FFC_0000, 1.0f32.to_bits()];
     assert!(widens(&got, &want), "FloatRG11B10 into float4: {got:x?}");
 }
+
+/// A float-class format (float, half, normalized, packed) read into an integer attribute is not a
+/// conversion whose Metal meaning is established: refused naming its cause, `AttributeClass`, for
+/// every such format; into a float attribute it is the format's own class.
+#[test]
+fn a_float_class_format_into_an_integer_attribute_names_its_cause() {
+    let refused: Error = Unsupported::stage_io(StageIoCause::AttributeClass).into();
+    let mut checked = 0;
+    for &format in VertexFormat::ALL {
+        let Ok(e) = encoding(format) else {
+            continue;
+        };
+        if !e.is_float() {
+            continue;
+        }
+        assert_eq!(class_match(e, true, 3), Ok(ClassMatch::Same), "{format:?}");
+        assert_eq!(class_match(e, false, 3), Err(refused.clone()), "{format:?}");
+        checked += 1;
+    }
+    assert!(checked > 20, "{checked}");
+}

@@ -88,7 +88,7 @@
 //! fetch reads the Metal displacement `element · stride + offset` from the slot's own pushed
 //! address, which holds the bind offset, checked against the slot's buffer.
 
-use crate::error::{DescriptorError, Error, Feature, LowerFamily, TessellationCause, Unsupported};
+use crate::error::{DescriptorError, Error, StageIoCause, TessellationCause, Unsupported};
 use crate::lower::access::pulled::{self, SourceRead};
 use crate::lower::arith::{narrow, ops, FloatFmt, Form, Held};
 use crate::lower::dispatch;
@@ -108,10 +108,6 @@ use crate::spirv::ir::{
 };
 
 use super::plan::{builtin, Shape};
-
-fn not_lowered() -> Error {
-    Unsupported::not_implemented(Feature::Lowering(LowerFamily::StageIo)).into()
-}
 
 /// How the bytes of a Metal vertex format encode its components (little-endian; the packed
 /// formats are named from the least significant bit).
@@ -246,7 +242,7 @@ pub enum ClassMatch {
 /// (`float`) or the integer one ([`ClassMatch`]): a 32-bit integer format into a float attribute is
 /// `InvalidDescriptor(VertexAttribute)`, as Metal refuses the pipeline ("cannot be read using" the
 /// format); a float-class format into an integer attribute is not a conversion whose Metal meaning
-/// is established, `Unsupported{Lowering(StageIo), NotImplemented}`.
+/// is established, `Unsupported{Lowering(StageIo), NotImplemented}` of cause `AttributeClass`.
 pub fn class_match(encoding: Encoding, float: bool, attribute: u32) -> Result<ClassMatch, Error> {
     match encoding {
         e if e.is_float() == float => Ok(ClassMatch::Same),
@@ -260,7 +256,7 @@ pub fn class_match(encoding: Encoding, float: bool, attribute: u32) -> Result<Cl
         } => Err(Error::InvalidDescriptor(DescriptorError::VertexAttribute {
             attribute,
         })),
-        _ => Err(not_lowered()),
+        _ => Err(super::refuse(StageIoCause::AttributeClass)),
     }
 }
 
@@ -517,7 +513,7 @@ pub(super) fn select(
     };
     let encoding = encoding(format)?;
     if form.is_bool() {
-        return Err(not_lowered());
+        return Err(super::refuse(StageIoCause::InterfaceType));
     }
     class_match(encoding, form.is_float(), attribute)?;
     decode_notes(cx, encoding, form);

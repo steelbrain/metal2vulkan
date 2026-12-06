@@ -7,16 +7,20 @@
 //! - **Varyings** match across the stages by user key, never by ordinal. The vertex function's
 //!   outputs are numbered densely in output order, one location each at component 0, and each
 //!   fragment input takes the number of its key; a fragment input without a vertex output of its
-//!   key and type is a Metal link error (`UnmatchedVarying`, `NotRepresentable`). Behind a vertex
+//!   key and type is a Metal link error (`UnmatchedVarying`, `NotRepresentable`). Each such
+//!   refusal names how the input differs (`VaryingCause`): no output writes its key
+//!   (`KeyUnwritten`), or the output of its key differs first in numeric class (`NumericClass`),
+//!   in bit width (`BitWidth`) or in component count alone (`ComponentCount`). Behind a vertex
 //!   or mesh function of `StageIo::mismatched_component_counts`, Metal links an input that differs
 //!   from its output in component count alone. Behind a vertex function, an input of fewer
 //!   components reads the output's first lanes, as Metal's does (measured), and takes the
 //!   output's location and component: Vulkan matches it there under `maintenance4`, which the
 //!   runtime's floor enables, and a description without it is this translator's gap
-//!   (`UnmatchedVarying`, `NotImplemented`). An input of more components never reaches link from
-//!   a render pipeline's compile, whose vertex function declares such an output at the input's
-//!   count, 0 in the lanes past its own (`LoweringInputs::widened_varyings`); behind a vertex
-//!   function compiled without that, and any behind a mesh function, it is that gap too.
+//!   (`UnmatchedVarying`, `NotImplemented`, `ComponentCount`). An input of more components never
+//!   reaches link from a render pipeline's compile, whose vertex function declares such an output
+//!   at the input's count, 0 in the lanes past its own (`LoweringInputs::widened_varyings`);
+//!   behind a vertex function compiled without that, and any behind a mesh function, it is that
+//!   gap too.
 //!   Unmatched vertex outputs stay (legal in both APIs). A fragment function alone numbers its
 //!   inputs densely in declaration order.
 //!   The raw viewport index (`IoRole::ViewportIndex`) is such a varying, of its own key, which the
@@ -38,7 +42,8 @@
 //!   `geometryShader` or `tessellationShader`.
 //! - **Mesh outputs**, per vertex and per primitive alike, are numbered densely in output order,
 //!   one location each at component 0, within `maxMeshOutputComponents / 4` locations. In a mesh render pipeline each fragment input takes the
-//!   number of the mesh output of its key and type (`UnmatchedVarying` without one), below
+//!   number of the mesh output of its key and type (`UnmatchedVarying` without one, its cause
+//!   named as behind a vertex function), below
 //!   `maxFragmentInputComponents / 4`; the raw indices follow the vertex rule above. The fragment
 //!   function reads per primitive exactly the inputs whose keys the mesh function writes per
 //!   primitive (`StageIo::primitive_inputs`), and a render pipeline's fragment function none:
@@ -72,7 +77,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::device::requirements::{VkFeature, VkLimit};
 use crate::device::DeviceProfile;
 use crate::error::{
-    Capability, Error, Feature, InternalError, InternalKind, RuntimeInput, Unsupported,
+    Capability, Cause, Error, Feature, InternalError, InternalKind, RuntimeInput, Unsupported,
+    VaryingCause,
 };
 use crate::library::FunctionArtifact;
 use crate::pipeline::stage_io::{Interpolation, IoNumeric, IoRole, IoType, StageBuiltin, StageIo};
@@ -88,15 +94,36 @@ fn invariant(detail: &str) -> Error {
     ))
 }
 
-/// The refusal of fragment input `input` of type `read` whose producer `producer` writes its key
-/// as `written` (`None`: not at all): Metal's link error, but for a type that differs in
-/// component count alone behind a producer of [`StageIo::mismatched_component_counts`], which
-/// Metal links and this translator does not here (see the module docs).
+/// The refusal of a fragment input of type `read` whose producer `producer` writes its key as
+/// `written` (`None`: not at all), naming how they differ ([`varying_cause`]): Metal's link
+/// error, but for a type that differs in component count alone behind a producer of
+/// [`StageIo::mismatched_component_counts`], which Metal links and this translator does not here
+/// (see the module docs).
 fn unmatched(producer: &StageIo, written: Option<IoType>, read: IoType) -> Error {
+    let cause = Some(Cause::UnmatchedVarying(varying_cause(written, read)));
     if written.is_some_and(|w| counts_alone(w, read)) && producer.mismatched_component_counts {
-        Unsupported::not_implemented(Feature::UnmatchedVarying).into()
+        Unsupported {
+            cause,
+            ..Unsupported::not_implemented(Feature::UnmatchedVarying)
+        }
+        .into()
     } else {
-        Unsupported::not_representable(Feature::UnmatchedVarying).into()
+        Unsupported {
+            cause,
+            ..Unsupported::not_representable(Feature::UnmatchedVarying)
+        }
+        .into()
+    }
+}
+
+/// How fragment input type `read` differs from output type `written` (`None`: no output of its
+/// key): the first of numeric class, bit width and component count that differs.
+fn varying_cause(written: Option<IoType>, read: IoType) -> VaryingCause {
+    match written {
+        None => VaryingCause::KeyUnwritten,
+        Some(w) if w.numeric != read.numeric => VaryingCause::NumericClass,
+        Some(w) if w.source_bits != read.source_bits => VaryingCause::BitWidth,
+        Some(_) => VaryingCause::ComponentCount,
     }
 }
 
@@ -525,8 +552,8 @@ fn varyings<'a>(
             read,
         });
     }
-    if matched.len() != reads.len() {
-        return Err(Unsupported::not_representable(Feature::UnmatchedVarying).into());
+    if let Some((_, (ty, _))) = reads.iter().find(|(k, _)| !matched.contains(*k)) {
+        return Err(unmatched(v, None, *ty));
     }
     Ok(out)
 }

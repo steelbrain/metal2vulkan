@@ -220,7 +220,8 @@ use crate::budget::Meter;
 use crate::device::requirements::VkFeature;
 use crate::device::subgroup::{self, OpBits, SimdClass, Tier};
 use crate::error::{
-    Capability, Error, Feature, InputError, InputErrorKind, Location, LowerFamily, Unsupported,
+    Capability, Error, Feature, InputError, InputErrorKind, Location, LowerFamily, StageIoCause,
+    Unsupported,
 };
 use crate::lower::arith;
 use crate::lower::arith::legal::{form_on, Form, Held, LoweredConst};
@@ -960,7 +961,7 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &crate::air::abi::ParamBinding) ->
         .ok_or_else(|| cx.invariant("a fragment lane parameter without a type"))?;
     let form = form_on(cx.entry, cx.profile, ty)?;
     if !form.is_int() || form.lanes != 1 || form.container() != 32 {
-        return Err(Unsupported::not_implemented(Feature::Lowering(LowerFamily::StageIo)).into());
+        return Err(Unsupported::stage_io(StageIoCause::BuiltinType).into());
     }
     let ops = match builtin {
         Builtin::ThreadsPerSimdgroup => return Ok(()),

@@ -420,10 +420,13 @@ fn a_signed_integer_attachment_takes_an_int_output() {
         // A narrow signed output under the input is not lowered; without it, it compiles.
         match compile_with(&bc, "narrow_signed_color_f", &p, &inputs) {
             Err(Error::Unsupported(u)) => assert_eq!(
-                (u.feature, u.needs),
+                (u.feature, u.needs, u.cause),
                 (
                     Feature::Lowering(LowerFamily::StageIo),
-                    Needs::NotImplemented
+                    Needs::NotImplemented,
+                    Some(crate::error::Cause::StageIo(
+                        crate::error::StageIoCause::NarrowSignedColor
+                    ))
                 ),
                 "{stem}"
             ),

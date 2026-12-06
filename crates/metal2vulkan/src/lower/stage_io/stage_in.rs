@@ -49,7 +49,7 @@
 //! stage-in fetch and its fixed-function vertex fetch answer the same bits for.
 
 use crate::air::abi::{AbiInt, ParamBinding, Slot};
-use crate::error::{DescriptorError, Error, RuntimeInput};
+use crate::error::{DescriptorError, Error, RuntimeInput, StageIoCause};
 use crate::lower::arith::Form;
 use crate::lower::dispatch::Projection;
 use crate::lower::emit::EmitCx;
@@ -64,7 +64,7 @@ use crate::spirv::ids::Value as SValue;
 
 use super::fetch::{self, IndexRead, PulledRead, Step, Stride};
 use super::plan::{io_form, io_type, param_ty};
-use super::{not_lowered, PlannedParam, Source};
+use super::{refuse, PlannedParam, Source};
 
 /// Record that the kernel reads the stage-in region, which the binder writes into
 /// `PushField::StageInRegion`.
@@ -76,7 +76,7 @@ fn read_region(cx: &mut SelectCx<'_>) {
 /// Plan the used kernel `[[stage_in]]` parameter `b` of attribute location `location`.
 pub(super) fn param(cx: &mut SelectCx<'_>, b: &ParamBinding, location: &Slot) -> Result<(), Error> {
     let AbiInt::Const(attribute) = location.index else {
-        return Err(not_lowered());
+        return Err(refuse(StageIoCause::UnfixedIndex));
     };
     let Some(d) = cx.inputs.stage_input.as_ref() else {
         return Err(Error::NeedsInput(RuntimeInput::StageInputDescriptor {
@@ -118,7 +118,7 @@ fn select(
     .ok_or_else(|| Error::InvalidDescriptor(named(f.format.as_raw())))?;
     let encoding = fetch::encoding(format)?;
     if form.is_bool() {
-        return Err(not_lowered());
+        return Err(refuse(StageIoCause::InterfaceType));
     }
     // The class crossing a stage-input attribute takes is a pulled vertex attribute's
     // (`fetch::class_match`): an unnormalized 8- or 16-bit integer format into a float attribute,
@@ -127,7 +127,7 @@ fn select(
     // descriptor's refusals, which a compute layout's are not measured to be, so they stay
     // `NotImplemented` here rather than becoming an invalid descriptor.
     if fetch::class_match(encoding, form.is_float(), attribute).is_err() {
-        return Err(not_lowered());
+        return Err(refuse(StageIoCause::AttributeClass));
     }
     fetch::decode_notes(cx, encoding, form);
     let layout = f.buffer_index;
@@ -253,7 +253,8 @@ pub(super) fn region_param(
     let ty = param_ty(cx, b)?;
     let v = crate::air::ir::Value::Arg(crate::air::ir::ArgIdx::new(b.param));
     let lowered = cx.lowered_repr(v, ty)?;
-    let projection = Projection::of_uvec3(&lowered).ok_or_else(not_lowered)?;
+    let projection =
+        Projection::of_uvec3(&lowered).ok_or_else(|| refuse(StageIoCause::BuiltinType))?;
     read_region(cx);
     cx.families.stage_io.params.push(PlannedParam {
         param: b.param,

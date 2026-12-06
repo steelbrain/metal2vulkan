@@ -353,7 +353,8 @@ pub struct StageIo {
     /// (`LoweringInputs::widened_varyings`), and link answers a wider one behind a vertex
     /// function compiled without that, or either behind a mesh function,
     /// `Unsupported{UnmatchedVarying, NotImplemented}`; the same mismatch behind a function
-    /// without it is Metal's link error, `NotRepresentable`. False for every other function.
+    /// without it is Metal's link error, `NotRepresentable`. Either names its cause
+    /// `VaryingCause::ComponentCount`. False for every other function.
     #[cfg_attr(feature = "serde", serde(default))]
     pub mismatched_component_counts: bool,
 }
