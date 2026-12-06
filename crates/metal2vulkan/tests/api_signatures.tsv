@@ -6998,7 +6998,7 @@ struct	metal2vulkan-air::container::LibraryFunction	#[derive(Clone, Debug, Parti
 struct	metal2vulkan-air::container::Metallib	#[derive(Clone, Debug, PartialEq, Eq)] pub struct Metallib<'a>
 struct	metal2vulkan-air::container::Module	#[derive(Clone, Debug, PartialEq, Eq)] pub struct Module<'a>
 struct	metal2vulkan-air::container::WrapperHeader	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct WrapperHeader
-struct	metal2vulkan-air::error::DiagName	#[derive(Clone, PartialEq, Eq, Hash)] pub struct DiagName(Box<str>)
+struct	metal2vulkan-air::error::DiagName	#[derive(Clone, PartialEq, Eq, Hash)] pub struct DiagName(Box<Box<str>>)
 struct	metal2vulkan-air::error::InputError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct InputError
 struct	metal2vulkan-air::error::InternalError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct InternalError
 struct	metal2vulkan-air::error::Location	#[derive(Clone, PartialEq, Eq, Hash)] pub struct Location
@@ -7212,7 +7212,7 @@ struct	metal2vulkan::device::StageSubgroup	#[derive(Clone, Copy, Debug, Default,
 struct	metal2vulkan::device::SubgroupModel	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct SubgroupModel
 struct	metal2vulkan::device::SubgroupProperties	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct SubgroupProperties
 struct	metal2vulkan::device::SubgroupSizes	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct SubgroupSizes
-struct	metal2vulkan::error::DiagName	#[derive(Clone, PartialEq, Eq, Hash)] pub struct DiagName(Box<str>)
+struct	metal2vulkan::error::DiagName	#[derive(Clone, PartialEq, Eq, Hash)] pub struct DiagName(Box<Box<str>>)
 struct	metal2vulkan::error::InputError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct InputError
 struct	metal2vulkan::error::InternalError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct InternalError
 struct	metal2vulkan::error::Location	#[derive(Clone, PartialEq, Eq, Hash)] pub struct Location
