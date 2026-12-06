@@ -201,11 +201,10 @@ pub fn converted_values() -> Vec<[f32; 4]> {
             }
             _ => {
                 let unit = 2f32.powi(-24);
-                let mut tie = |k: u64| {
-                    let t = (k as f32 + 0.5) * unit;
-                    near_tie(t, unit, next())
-                };
-                [tie(next() % 512), tie(next() % 512), tie(next() % 512), 1.0]
+                let tie = |k: u64, pick: u64| near_tie((k as f32 + 0.5) * unit, unit, pick);
+                let red = tie(next() % 512, next());
+                let green = tie(next() % 512, next());
+                [red, green, tie(next() % 512, next()), 1.0]
             }
         };
         out.push(texel);
