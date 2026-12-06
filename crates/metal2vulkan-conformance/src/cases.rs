@@ -182,6 +182,7 @@ pub mod scheduled_handlers;
 pub mod shader_stencil;
 pub mod shared_creator_formats;
 pub mod shared_events;
+pub mod shared_exponent_draws;
 pub mod shared_exponent_storage;
 pub mod signed_remainders;
 pub mod simdgroup_lockstep;
@@ -635,6 +636,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
         cases.push(Box::new(case));
     }
     for case in shared_exponent_storage::all() {
+        cases.push(Box::new(case));
+    }
+    for case in shared_exponent_draws::all() {
         cases.push(Box::new(case));
     }
     cases.push(Box::new(srgb_storage_writes::SrgbStorageWrites));

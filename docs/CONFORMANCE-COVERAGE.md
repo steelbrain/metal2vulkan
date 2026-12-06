@@ -39,7 +39,7 @@ Its limits, measured rather than asserted:
 | share of the reachable exercised | 87% |
 | of those exercised, no case reaching it loosens anything | 345 |
 | of those exercised, a case reaching it loosens some site | 221 |
-| case modules | 203 |
+| case modules | 204 |
 | committed recordings | 1395 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
@@ -507,7 +507,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 203 |
+| case modules | 204 |
 | committed recordings | 1395 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
@@ -684,6 +684,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `shader_stencil` | 2 | 2 | every field | 135 |
 | `shared_creator_formats` | 2 | 2 | every field | 23 |
 | `shared_events` | 2 | 2 | every field | 13 |
+| `shared_exponent_draws` | 0 | 0 | every field | 0 |
 | `shared_exponent_storage` | 5 | 5 | every field | 40 |
 | `signed_remainders` | 1 | 1 | every field | 25 |
 | `simdgroup_lockstep` | 2 | 2 | every field | 25 |

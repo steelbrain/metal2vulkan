@@ -1,0 +1,422 @@
+//! The `RGB9E5Float` word Metal stores for a fragment function's color output: a `half4` that
+//! converts a `float4` the function holds, a `half4` the function loads, and a `float4`.
+//!
+//! Metal's word for a `float` channel truncates each mantissa under the largest channel's exponent
+//! (the rule of its kernel writes, `shared_exponent_storage`). Its word for a `half` output is
+//! the question here: whether the mantissas are rounded, and from which value, the `half` the
+//! function returns or the `float` that `half` was converted from. A device that renders the format
+//! only through an `R32_UINT` view of its words (`metal::format::WordAttachment::Rgb9e5`) has the
+//! fragment function encode the word itself, so the rule is the translator's to state.
+//!
+//! Each case draws Metal's fullscreen triangle into a 256 by 256 `RGB9E5Float` target cleared to
+//! zero, each pixel's fragment returning the value of buffer 0 at its index `y * 256 + x`, and
+//! reads every word back. The fixtures are `half_word_outputs/half_word_outputs`, compiled with the
+//! compiler's default fast math, and `half_word_outputs/half_word_outputs_safe`, the same functions
+//! without it:
+//!
+//! - `shared-exponent-draw-converted` (and `-safe`): a `float4` a pixel, returned as the `half4`
+//!   it converts to (AIR's `air.convert` of `float` to `half` feeding the return), from
+//!   [`converted_values`];
+//! - `shared-exponent-draw-loaded` (and `-safe`): a `half4` a pixel, returned as it is, every one
+//!   of the 65,536 bit patterns in red ([`super::shared_exponent_storage::halves`]);
+//! - `shared-exponent-draw-float`: [`converted_values`] returned as `float4`s, the control.
+//!
+//! **One case a target**: a target's words are 256 KiB, and two in one recording would pass the
+//! recording ceiling (as the storage family's `half` sweeps). The `half` sweep is exhaustive over a
+//! complete small space; the `float` sweep is [`converted_values`]'s generator, whose values sit
+//! where the rules part: a word's mantissa ties under each shared exponent, each with the offsets at
+//! which the `half` of the value rounds onto, past or short of the tie.
+//!
+//! Nothing here can fault a GPU: one triangle a case into one target, no loop.
+
+use crate::case::{call, made, Abort, Case, Failure, Input, MetalSource, Side};
+use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::recording::ShaderRef;
+use crate::render::{
+    ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
+    StageFunction, TargetSpec,
+};
+use crate::transcript::{
+    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
+};
+use metal2vulkan::metal::PixelFormat;
+
+/// The target's side in texels, and the row the fragment functions index by.
+pub const SIDE: u32 = 256;
+
+/// The texels a target holds.
+pub const TEXELS: usize = (SIDE * SIDE) as usize;
+
+/// Bytes one row of the target takes: one 32-bit word a texel.
+const ROW_PITCH: u32 = SIDE * 4;
+
+/// The target's format.
+const FORMAT: PixelFormat = PixelFormat::RGB9E5Float;
+
+/// The one colour attachment every pipeline writes.
+const COLORS: [Option<ColorState>; 1] = [Some(ColorState::new(FORMAT))];
+
+/// What buffer 0 holds for a case.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Values {
+    /// [`converted_values`]: four `float`s a pixel.
+    Floats,
+    /// [`super::shared_exponent_storage::halves`]: four `half`s a pixel.
+    Halves,
+}
+
+/// One case of the family.
+#[derive(Clone, Copy, Debug)]
+pub struct SharedExponentDraw {
+    name: &'static str,
+    fixture: &'static str,
+    vertex: &'static str,
+    fragment: &'static str,
+    values: Values,
+}
+
+/// The fixture compiled with the compiler's default fast math.
+const FAST: &str = "half_word_outputs/half_word_outputs";
+
+/// The same functions without fast math.
+const SAFE: &str = "half_word_outputs/half_word_outputs_safe";
+
+/// Every case of the family.
+pub fn all() -> Vec<SharedExponentDraw> {
+    let case = |name, fixture, vertex, fragment, values| SharedExponentDraw {
+        name,
+        fixture,
+        vertex,
+        fragment,
+        values,
+    };
+    vec![
+        case(
+            "shared-exponent-draw-converted",
+            FAST,
+            "hwo_vertex",
+            "hwo_converted",
+            Values::Floats,
+        ),
+        case(
+            "shared-exponent-draw-loaded",
+            FAST,
+            "hwo_vertex",
+            "hwo_loaded",
+            Values::Halves,
+        ),
+        case(
+            "shared-exponent-draw-float",
+            FAST,
+            "hwo_vertex",
+            "hwo_float",
+            Values::Floats,
+        ),
+        case(
+            "shared-exponent-draw-converted-safe",
+            SAFE,
+            "hws_vertex",
+            "hws_converted",
+            Values::Floats,
+        ),
+        case(
+            "shared-exponent-draw-loaded-safe",
+            SAFE,
+            "hws_vertex",
+            "hws_loaded",
+            Values::Halves,
+        ),
+    ]
+}
+
+/// The `half` spacing at positive `v`: `2^(floor(log2 v) - 10)`, and `2^-24` below `half`'s
+/// smallest normal.
+fn half_step(v: f32) -> f32 {
+    let exponent = ((v.to_bits() >> 23) & 0xff) as i32 - 127;
+    2f32.powi((exponent - 10).max(-24))
+}
+
+/// A value at or beside the tie `t` of a word's mantissas, `step` being the `half` spacing there:
+/// the tie itself, the `half`'s own tie below it (which `half` rounds to the even neighbour), the
+/// `float`s either side of that, a quarter step below, and the `float`s either side of the tie.
+fn near_tie(t: f32, step: f32, pick: u64) -> f32 {
+    let below = t - step / 2.0;
+    match pick % 8 {
+        0 => t,
+        1 => below,
+        2 => f32::from_bits(below.to_bits() + 1),
+        3 => f32::from_bits(below.to_bits() - 1),
+        4 => t - step / 4.0,
+        5 => f32::from_bits(t.to_bits() - 1),
+        6 => f32::from_bits(t.to_bits() + 1),
+        _ => t + step / 2.0,
+    }
+}
+
+/// The `float4`s the converted and `float` cases write, one a pixel in row order, alpha 1. Four
+/// shapes in turn, from one generator:
+///
+/// - a spread: a magnitude `2^e` times a mantissa, `e` in `[-27, 14]`, with two smaller channels
+///   (green negative one time in sixteen);
+/// - the largest channel beside a tie of its mantissa under a shared exponent of 2 to 31 (a
+///   mantissa of 256 to 511, plus one half), the other two beside ties under the same exponent;
+/// - every channel beside a tie under the shared exponent 0, where the word's step is `half`'s
+///   smallest, `2^-24`;
+/// - the largest channel beside the tie at 511.5, whose rounding up carries into the exponent.
+pub fn converted_values() -> Vec<[f32; 4]> {
+    let mut state: u64 = 0x2545_F491_4F6C_DD1D;
+    let mut next = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        state >> 33
+    };
+    let mut out = Vec::with_capacity(TEXELS);
+    while out.len() < TEXELS {
+        let shape = out.len() % 4;
+        let texel = match shape {
+            0 => {
+                // At most `2^15` times a mantissa below 2: every value a finite `half`.
+                let exponent = (next() % 42) as i32 - 27;
+                let big = 2f32.powi(exponent) * (1.0 + (next() % 4096) as f32 / 4096.0);
+                let fraction = |random: u64| (random % 65536) as f32 / 65536.0;
+                let green = big * fraction(next());
+                let green = if next() % 16 == 0 { -green } else { green };
+                [big, green, big * fraction(next()) * fraction(next()), 1.0]
+            }
+            1 | 3 => {
+                // The shared exponent `e` and its mantissa step `2^(e - 24)`.
+                let e = 2 + (next() % 30) as i32;
+                let unit = 2f32.powi(e - 24);
+                let k = if shape == 3 { 511 } else { 256 + next() % 256 };
+                let t = (k as f32 + 0.5) * unit;
+                let red = near_tie(t, half_step(t), next());
+                let smaller = |k: u64, pick: u64| {
+                    let t = (k as f32 + 0.5) * unit;
+                    near_tie(t, half_step(t), pick)
+                };
+                let green = smaller(next() % 256, next());
+                let blue = smaller(next() % 256, next());
+                [red, green, blue, 1.0]
+            }
+            _ => {
+                let unit = 2f32.powi(-24);
+                let mut tie = |k: u64| {
+                    let t = (k as f32 + 0.5) * unit;
+                    near_tie(t, unit, next())
+                };
+                [tie(next() % 512), tie(next() % 512), tie(next() % 512), 1.0]
+            }
+        };
+        out.push(texel);
+    }
+    out
+}
+
+/// The target every case draws into: private, since the blit reads it back.
+fn target_spec() -> TargetSpec {
+    TargetSpec::read(FORMAT, [SIDE, SIDE])
+}
+
+/// The layout the target's words are read under: one row of the layout a row of texels, one
+/// unsigned word a texel, so a diff names the pixel and prints the word.
+fn layout() -> ByteLayout {
+    ByteLayout {
+        region: Region::Texture {
+            level: 0,
+            slice: 0,
+            aspect: Aspect::Color,
+            sample: 0,
+            origin: [0, 0, 0],
+            size: [SIDE, SIDE, 1],
+        },
+        element: Element::U32,
+        row_offset: 0,
+        row_elements: SIDE,
+        row_pitch: ROW_PITCH,
+        rows: SIDE,
+        image_pitch: SIDE * ROW_PITCH,
+        images: 1,
+        // One word a texel covers every byte of a row.
+        gaps: Gaps::Ignored,
+    }
+}
+
+impl SharedExponentDraw {
+    /// The fixture under the vertex function's entry.
+    fn fixture(&self) -> Fixture {
+        Fixture {
+            name: self.fixture,
+            entry: self.vertex,
+        }
+    }
+
+    /// The case's pipeline: the fullscreen triangle and the case's fragment function.
+    fn pipeline_spec(&self) -> RenderPipelineSpec<'static> {
+        RenderPipelineSpec::of(
+            StageFunction::named(self.vertex),
+            Some(StageFunction::named(self.fragment)),
+            &COLORS,
+        )
+    }
+
+    /// Buffer 0's bytes.
+    pub fn buffer_bytes(&self) -> Vec<u8> {
+        match self.values {
+            Values::Floats => converted_values()
+                .iter()
+                .flatten()
+                .flat_map(|value| value.to_bits().to_le_bytes())
+                .collect(),
+            Values::Halves => super::shared_exponent_storage::halves()
+                .iter()
+                .flatten()
+                .flat_map(|bits| bits.to_le_bytes())
+                .collect(),
+        }
+    }
+}
+
+impl Case for SharedExponentDraw {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn metal_source(&self) -> MetalSource {
+        MetalSource::Run
+    }
+
+    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        let fixture = self.fixture();
+        [RUNTIME_TEXT, METAL_TEXT]
+            .into_iter()
+            .map(|extension| {
+                Ok(ShaderRef {
+                    fixture: format!("{}{extension}", fixture.name),
+                    entry: format!("{}+{}", self.vertex, self.fragment),
+                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
+                })
+            })
+            .collect()
+    }
+
+    fn inputs(&self) -> Result<Vec<Input>, String> {
+        let fixture = self.fixture();
+        Ok(vec![
+            Input {
+                name: "air".to_owned(),
+                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
+            },
+            Input {
+                name: "air-typed".to_owned(),
+                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
+            },
+            Input::bytes("render-pipeline", &self.pipeline_spec().words()),
+            Input::bytes("target", &target_spec().words()),
+            Input::bytes("buffer:0", &self.buffer_bytes()),
+        ])
+    }
+
+    fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        let loaded = self.fixture().loaded().map_err(|why| Abort {
+            at: "library".to_owned(),
+            failure: Failure::named("FixtureNotRead", why),
+        })?;
+        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let pipeline = made(
+            sites,
+            "render-pipeline",
+            side.render_pipeline(library, &self.pipeline_spec()),
+        )?;
+        let target = made(sites, "target", side.target(&target_spec()))?;
+        let values = made(sites, "buffer:0", side.buffer(&self.buffer_bytes()))?;
+        let words = TEXELS * 4;
+        let read_back = made(sites, "buffer:read-back", side.zeroed_buffer(words))?;
+        let work = vec![
+            RenderWork::Pass(
+                RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]).drawing(vec![
+                    RenderStep::Pipeline(pipeline),
+                    RenderStep::FragmentBuffer {
+                        buffer: values,
+                        offset: 0,
+                        index: 0,
+                    },
+                    RenderStep::triangle(),
+                ]),
+            ),
+            RenderWork::ReadTexture {
+                texture: target,
+                into: read_back,
+                offset: 0,
+                row_pitch: ROW_PITCH,
+                size: [SIDE, SIDE],
+                plane: Plane::Whole,
+                at: ReadAt::BASE,
+            },
+        ];
+        let outcome = call(sites, "render", side.render(&work), |outcome| {
+            outcome.status.clone()
+        })?;
+        // A piece we refused leaves no words: the refusal is the site's answer.
+        if let Some(failure) = outcome.refused.iter().flatten().next() {
+            sites.push(Node::leaf("words", Observed::value(failure.recorded())));
+            return Err(Abort {
+                at: "words".to_owned(),
+                failure: failure.clone(),
+            });
+        }
+        let bytes = call(
+            sites,
+            "read-back",
+            side.read_buffer(read_back, 0, words),
+            |_| Value::Absent,
+        )?;
+        sites.push(Node::leaf("words", Observed::bytes(bytes, layout())));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every case's functions are entries of its fixture's text, and the buffer holds one value a
+    /// pixel.
+    #[test]
+    fn every_case_names_its_fixtures_functions_and_fills_its_target() {
+        for case in all() {
+            let text = case.fixture().text(RUNTIME_TEXT).expect("fixture");
+            for entry in [case.vertex, case.fragment] {
+                assert!(
+                    text.contains(&format!("@{entry}(")),
+                    "{}: {entry}",
+                    case.name
+                );
+            }
+            let per_pixel = match case.values {
+                Values::Floats => 16,
+                Values::Halves => 8,
+            };
+            assert_eq!(
+                case.buffer_bytes().len(),
+                TEXELS * per_pixel,
+                "{}",
+                case.name
+            );
+        }
+    }
+
+    /// The generator's values are finite, and every shape lands where its doc says: the tie
+    /// shapes' largest channel under its exponent, the low shape under exponent 0.
+    #[test]
+    fn the_converted_values_sit_where_their_shapes_say() {
+        let values = converted_values();
+        assert_eq!(values.len(), TEXELS);
+        for (at, texel) in values.iter().enumerate() {
+            assert!(texel.iter().all(|v| v.is_finite()), "{at}: {texel:?}");
+            if at % 4 == 2 {
+                assert!(texel[..3].iter().all(|&v| v < 2f32.powi(-15)), "{at}");
+            }
+        }
+    }
+}
