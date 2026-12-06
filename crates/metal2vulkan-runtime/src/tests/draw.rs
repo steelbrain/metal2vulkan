@@ -1431,7 +1431,7 @@ pub(crate) mod on_device {
             let drawn_at = counters.metrics();
             assert_eq!(
                 moved(&before, &drawn_at),
-                (1, 0, 0, 1),
+                (forms(&device), 0, 0, 1),
                 "{name}: the draw made the unfinished pipeline and waited for it"
             );
             never.finish_pipeline().expect("finished after the draw");
