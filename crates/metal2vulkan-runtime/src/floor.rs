@@ -1547,7 +1547,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     // the capture-replay allocation mode (measured: texture corruption on
     // Turing/Ampere with 620.70.06) are excluded without a rebuild.
     let capture_replay = reported.vulkan12.buffer_device_address_capture_replay == vk::TRUE
-        && std::env::var_os("METAL2VULKAN_CAPTURE_REPLAY").map_or(true, |v| v != "0");
+        && std::env::var_os("METAL2VULKAN_CAPTURE_REPLAY").is_none_or(|v| v != "0");
     if capture_replay {
         features.vulkan12.buffer_device_address_capture_replay = vk::TRUE;
     }

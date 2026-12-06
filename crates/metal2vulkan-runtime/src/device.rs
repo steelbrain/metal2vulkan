@@ -1343,8 +1343,7 @@ impl Device {
         // consumer forces it with METAL2VULKAN_CAPTURE_REPLAY=1); the floor
         // already turned it off for =0 and for devices without the feature.
         let capture_replay = capabilities.buffer_device_address_capture_replay
-            && (std::env::var_os("METAL2VULKAN_CAPTURE_REPLAY")
-                .map_or(false, |value| value == "1")
+            && (std::env::var_os("METAL2VULKAN_CAPTURE_REPLAY").is_some_and(|value| value == "1")
                 || capture_replay_probe(
                     &device,
                     *lock(&runtime),
