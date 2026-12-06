@@ -26,7 +26,9 @@ use super::engine_word_phases::{identity_profiles, slot_word};
 use crate::lower::dispatch::region_bytes;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{compile_kept, link_and_validate, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{
+    compile_kept, link_and_validate, llvm_assemble, llvm_assemble_text, AssembleError,
+};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
 /// Threads of the dispatch, one threadgroup.
@@ -247,6 +249,107 @@ fn a_checked_slots_limit_is_made_once_per_size_in_the_first_block() {
     for (stem, p) in &identity_profiles() {
         let (a, _, _) = compile_kept(&bc, "contain", p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert_eq!(first_block_limits(&a.module.words), (2, 3), "{stem}");
+    }
+}
+
+/// A kernel (`carries`) whose even threads copy `src[t]` to `dst[t]` and whose odd ones copy
+/// `src[t + 1]` to `dst[t + 1]`, each pair of accesses in a block of its own.
+fn carries_kernel() -> String {
+    "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\n\
+target triple = \"air64_v28-apple-macosx26.0.0\"\n\n\
+define void @carries(ptr addrspace(1) noundef \"air-buffer-no-alias\" %src, ptr addrspace(1) noundef \"air-buffer-no-alias\" %dst, i32 noundef %t) {\n\
+entry:\n\
+  %z = zext i32 %t to i64\n\
+  %odd = and i32 %t, 1\n\
+  %even = icmp eq i32 %odd, 0\n\
+  br i1 %even, label %here, label %next\n\
+here:\n\
+  %p0 = getelementptr inbounds i32, ptr addrspace(1) %src, i64 %z\n\
+  %v0 = load i32, ptr addrspace(1) %p0, align 4\n\
+  %q0 = getelementptr inbounds i32, ptr addrspace(1) %dst, i64 %z\n\
+  store i32 %v0, ptr addrspace(1) %q0, align 4\n\
+  br label %done\n\
+next:\n\
+  %n = add nuw nsw i64 %z, 1\n\
+  %p1 = getelementptr inbounds i32, ptr addrspace(1) %src, i64 %n\n\
+  %v1 = load i32, ptr addrspace(1) %p1, align 4\n\
+  %q1 = getelementptr inbounds i32, ptr addrspace(1) %dst, i64 %n\n\
+  store i32 %v1, ptr addrspace(1) %q1, align 4\n\
+  br label %done\n\
+done:\n\
+  ret void\n\
+}\n\n\
+!air.kernel = !{!0}\n!air.version = !{!6}\n!air.language_version = !{!7}\n\
+!0 = !{ptr @carries, !1, !2}\n!1 = !{}\n!2 = !{!3, !4, !5}\n\
+!3 = !{i32 0, !\"air.buffer\", !\"air.location_index\", i32 0, i32 1, !\"air.read\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"src\"}\n\
+!4 = !{i32 1, !\"air.buffer\", !\"air.location_index\", i32 1, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"dst\"}\n\
+!5 = !{i32 2, !\"air.thread_position_in_grid\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"t\"}\n\
+!6 = !{i32 2, i32 8, i32 0}\n!7 = !{!\"Metal\", i32 4, i32 0, i32 0}\n"
+        .to_owned()
+}
+
+/// The carries of serialized module `words` (`psb::add_slot_offset`'s `OpIAddCarry`) made outside
+/// a function's first block, and each low word the module's carries add to, with whether a
+/// function's first block makes it.
+fn carries(words: &[u32]) -> (usize, Vec<(u32, bool)>) {
+    const FUNCTION: u32 = 54;
+    const COMPOSITE_EXTRACT: u32 = 81;
+    const IADD_CARRY: u32 = 149;
+    const LABEL: u32 = 248;
+    let mut labels = 0;
+    let (mut first, mut lows, mut elsewhere) = (BTreeSet::new(), BTreeSet::new(), 0);
+    for (op, i) in insts(words) {
+        match op {
+            FUNCTION => labels = 0,
+            LABEL => labels += 1,
+            COMPOSITE_EXTRACT if labels == 1 => {
+                first.insert(i[2]);
+            }
+            IADD_CARRY => {
+                elsewhere += usize::from(labels > 1);
+                lows.insert(i[3]);
+            }
+            _ => {}
+        }
+    }
+    let lows = (lows.into_iter())
+        .map(|low| (low, first.contains(&low)))
+        .collect();
+    (elsewhere, lows)
+}
+
+/// A direct access adds its offset to its slot's base and the carry to the high word, and no more
+/// (`lower::access::pointer::direct_base`): on every committed profile under the identity domains,
+/// `carries`' four accesses, in two blocks past the first, each add one carry, and every carry adds
+/// to one of the two slots' low words, each made once, in its function's first block.
+#[test]
+fn an_access_adds_its_carry_to_a_slot_base_made_once_in_the_first_block() {
+    let bc = match llvm_assemble_text(&carries_kernel()) {
+        Ok(bc) => bc,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(e) => panic!("carries: {e:?}"),
+    };
+    let profiles = identity_profiles();
+    assert!(!profiles.is_empty());
+    for (stem, p) in &profiles {
+        let (a, _, _) = compile_kept(&bc, "carries", p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        let (loads, writes) = accesses(&a.module.words);
+        let made = loads.iter().chain(&writes).sum::<usize>();
+        assert_eq!(
+            made, 4,
+            "{stem}: the device-address accesses {loads:?} {writes:?}"
+        );
+        let (elsewhere, lows) = carries(&a.module.words);
+        assert_eq!(elsewhere, made, "{stem}: carries past the first block");
+        assert!(
+            lows.len() <= 2 && lows.iter().all(|&(_, first)| first),
+            "{stem}: the low words the carries add to, and whether the first block makes each: \
+             {lows:?}"
+        );
     }
 }
 
