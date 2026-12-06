@@ -9061,6 +9061,7 @@ variant	metal2vulkan-runtime::TextureFormatCause::ImageQuery	ImageQuery
 variant	metal2vulkan-runtime::TextureFormatCause::NotPlanes	NotPlanes
 variant	metal2vulkan-runtime::TextureFormatCause::PlaneWord	PlaneWord
 variant	metal2vulkan-runtime::TextureFormatCause::SecondPlane	SecondPlane
+variant	metal2vulkan-runtime::TextureFormatCause::Swizzle	Swizzle
 variant	metal2vulkan-runtime::TextureFormatCause::TexelBuffer	TexelBuffer
 variant	metal2vulkan-runtime::TextureFormatCause::ViewNotRendered	ViewNotRendered
 variant	metal2vulkan-runtime::TextureFormatCause::Word	Word
