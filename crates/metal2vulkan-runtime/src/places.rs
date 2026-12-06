@@ -248,7 +248,8 @@ impl Ranges {
         Some(at)
     }
 
-    /// Takes the exact range `at..at + len` if it is completely free.
+    /// Takes the range `at..at + len` where it lies wholly in one free range: true; false,
+    /// changing nothing, where it does not.
     pub(crate) fn take_at(&mut self, at: u64, len: u64) -> bool {
         let Some(stop) = at.checked_add(len) else {
             return false;

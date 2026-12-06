@@ -565,6 +565,34 @@ indexed draw's indices only at a multiple of their size; a dispatch or draw whos
 indices start at a byte that misses that multiple is refused (`Refusal::ArgumentPlace`, in the
 known gaps below).
 
+### Replaying a block's address
+
+A device address a guest holds outlives nothing on a Mac: Metal gives no way to ask for a
+buffer's `gpuAddress` again in a later process. For a consumer that ends its process and starts
+another under the same guest (a VM's suspend and resume), rt takes a block of the pool again at
+the device address it had, through Vulkan's `bufferDeviceAddressCaptureReplay`. This holds only
+where the device reports that feature: device creation then enables it, and
+`Device::buffer_device_address_capture_replay` answers true. Mesa's RADV, ANV and NVK report it;
+lavapipe and KosmicKrisp do not.
+
+- On such a device every allocation of the pool, and the `VkBuffer` that spans it, is made with
+  the capture-replay flags (`VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT`,
+  `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT`), and keeps its opaque capture addresses.
+  An imported or exported block, an allocation of its own outside the pool, and every allocation
+  of the runtime's own (a texture's, the staging region, the parameter ring) are made without
+  them.
+- `Block::capture_info` reads a block's `BlockCaptureInfo`: its class, its allocation's length,
+  its offset there, its length, its device address and its allocation's two opaque capture
+  addresses. It is plain data, which the consumer keeps across the process's end.
+- `Device::take_block_replayed(capture)`, on a later device of the same physical device and
+  driver, takes a block of the capture's class and length at the capture's offset in an
+  allocation of the capture's length: in an allocation of this device already at that device
+  address, or in one it makes with the capture's opaque addresses
+  (`VkMemoryOpaqueCaptureAddressAllocateInfo`, `VkBufferOpaqueCaptureAddressCreateInfo`).
+- The block's bytes are not kept: the consumer copies them out before the process ends and back
+  in after the replay. Nor is anything but the pool's blocks: a texture's image, a sampler state
+  and every other object is made again by the consumer, and its resource ID is a new one.
+
 ### The consumer's mappings
 
 A consumer that maps the pool's memory itself, into a guest for instance, passes

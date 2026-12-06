@@ -246,6 +246,40 @@ impl AllocationId {
     }
 }
 
+/// No Metal counterpart: what [`Device::take_block_replayed`](crate::Device::take_block_replayed)
+/// needs to take a block of the pool again at its device address on a later device, read from a
+/// block by [`Block::capture_info`](crate::Block::capture_info) on a device whose
+/// [`Device::buffer_device_address_capture_replay`](crate::Device::buffer_device_address_capture_replay)
+/// is true: Vulkan's capture of the block's allocation (`vkGetBufferOpaqueCaptureAddress` and
+/// `vkGetDeviceMemoryOpaqueCaptureAddress`), and where the block lies in it. Metal has no way to
+/// ask for a buffer's `gpuAddress` again in a later process.
+///
+/// Plain data, which the consumer keeps as it likes (across a process's end included) and builds
+/// again field by field. The opaque addresses mean something only to a device of the same
+/// physical device and driver as the one that captured them (Vulkan's
+/// `bufferDeviceAddressCaptureReplay`); the crate's README, "Replaying a block's address", states
+/// what a replay keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockCaptureInfo {
+    /// The block's storage mode.
+    pub class: MemoryClass,
+    /// The length of the allocation the block is a range of.
+    pub alloc_len: u64,
+    /// The offset of the block's first byte in that allocation
+    /// ([`BlockInfo::offset`](crate::BlockInfo::offset)).
+    pub offset: u64,
+    /// The block's length ([`BlockInfo::len`](crate::BlockInfo::len)).
+    pub len: u64,
+    /// The device address of the block's first byte
+    /// ([`BlockInfo::gpu_address`](crate::BlockInfo::gpu_address)), which the replayed block
+    /// keeps.
+    pub gpu_address: u64,
+    /// `vkGetBufferOpaqueCaptureAddress` of the allocation's `VkBuffer`.
+    pub opaque_buffer_address: u64,
+    /// `vkGetDeviceMemoryOpaqueCaptureAddress` of the allocation's `VkDeviceMemory`.
+    pub opaque_memory_address: u64,
+}
+
 /// Nearest Metal counterpart: the memory of a placement `MTLHeap`, which the consumer places
 /// buffers in ([`Device::new_buffer`](crate::Device::new_buffer)); for an imported block
 /// (`Device::import_dma_buf` on Unix,
@@ -258,28 +292,8 @@ impl AllocationId {
 /// device is torn down. It is a range of one allocation, whose one `VkBuffer`, with every buffer
 /// usage and a device address, spans it; an imported or exported block is the whole of an
 /// allocation of its own. Only an exported block is exportable.
-/// Capture/replay address metadata for restoring a block at its exact Vulkan device address.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BlockCaptureInfo {
-    /// Storage mode (`Shared` or `Private`).
-    pub class: MemoryClass,
-    /// Full parent Vulkan allocation length in bytes.
-    pub alloc_len: u64,
-    /// Offset of this block inside its parent allocation.
-    pub offset: u64,
-    /// Block length in bytes.
-    pub len: u64,
-    /// Guest-visible `VkDeviceAddress` of this block's first byte.
-    pub gpu_address: u64,
-    /// Opaque capture address of the parent `VkBuffer`.
-    pub opaque_buffer_address: u64,
-    /// Opaque capture address of the parent `VkDeviceMemory`.
-    pub opaque_memory_address: u64,
-}
-
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
-/// Metadata describing an allocated GPU memory block.
 pub struct BlockInfo {
     /// The block's number.
     pub id: BlockId,
@@ -685,9 +699,10 @@ struct Allocation {
     buffer: vk::Buffer,
     /// The device address of its first byte.
     address: u64,
-    /// Opaque capture address of `buffer` (0 if capture-replay unsupported).
+    /// `vkGetBufferOpaqueCaptureAddress` of `buffer` where the device enables
+    /// `bufferDeviceAddressCaptureReplay` ([`Core::capture_replay`]), else 0.
     opaque_buffer_address: u64,
-    /// Opaque capture address of `memory` (0 if capture-replay unsupported).
+    /// `vkGetDeviceMemoryOpaqueCaptureAddress` of `memory` there, else 0.
     opaque_memory_address: u64,
     len: u64,
     mapping: Option<Mapping>,
@@ -907,7 +922,10 @@ struct State {
     /// The internal the block-maker thread took up and is making ([`run`]).
     making: Option<Internal>,
     stop: bool,
+    /// A replay ([`Pool::take_replayed`]) is making its allocation: the block-maker thread makes
+    /// none ahead of need meanwhile.
     replaying: bool,
+    /// The block-maker thread is making an allocation ahead of need, off the lock.
     making_ahead: bool,
     next_id: u32,
     next_allocation: u32,
@@ -1498,7 +1516,8 @@ impl Pool {
         }
     }
 
-    /// Returns capture/replay info for a pool block, if capture-replay is enabled.
+    /// What a replay of block `memory` of the pool needs ([`BlockCaptureInfo`]); `None` for an
+    /// imported or exported block.
     pub(crate) fn capture_info(&self, memory: &Memory) -> Option<BlockCaptureInfo> {
         if memory.own.is_some() {
             return None;
@@ -1519,7 +1538,9 @@ impl Pool {
         })
     }
 
-    /// Replays a previously captured pool block at its exact Vulkan device address.
+    /// Takes block `cap` of the pool again at its device address: a free range of the allocation
+    /// of this device that holds that address, where there is one; else of an allocation made
+    /// with `cap`'s opaque capture addresses, counted at `site`.
     pub(crate) fn take_replayed(
         &self,
         core: &Core,
@@ -2478,8 +2499,13 @@ fn make_allocation_ex(
         allocation.address += core.placed_past;
     }
     if core.capture_replay {
+        // SAFETY: `bufferDeviceAddress` is enabled (the floor's), the device has one physical
+        // device, and the buffer is bound (`VUID-vkGetBufferOpaqueCaptureAddress-None-03326`,
+        // `-device-03327`, `VUID-VkBufferDeviceAddressInfo-buffer-02601`).
         allocation.opaque_buffer_address = unsafe { device.get_buffer_opaque_capture_address(&of) };
         let mof = vk::DeviceMemoryOpaqueCaptureAddressInfo::default().memory(memory);
+        // SAFETY: as above, and the memory was allocated with `DEVICE_ADDRESS`
+        // (`VUID-VkDeviceMemoryOpaqueCaptureAddressInfo-memory-03336`).
         allocation.opaque_memory_address =
             unsafe { device.get_device_memory_opaque_capture_address(&mof) };
     }

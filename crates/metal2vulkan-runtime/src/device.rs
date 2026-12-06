@@ -277,9 +277,10 @@ pub(crate) struct Core {
     /// at the state's make (`crate::render::Draws::reads_textures`).
     pub(crate) feedback_loop: bool,
     /// Device creation enabled `bufferDeviceAddressCaptureReplay`
-    /// (`floor::Capabilities::buffer_device_address_capture_replay`): allocations and buffers
-    /// carry their opaque capture addresses, and a block's capture (`Device::capture_info`)
-    /// can be replayed on a new device to restore the same device addresses.
+    /// (`floor::Capabilities::buffer_device_address_capture_replay`): every allocation of the pool
+    /// and its buffer are made with the capture-replay flags and keep their opaque capture
+    /// addresses, so a block's capture (`Block::capture_info`) can be taken again at its device
+    /// address on a later device (`Device::take_block_replayed`).
     pub(crate) capture_replay: bool,
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
@@ -1269,12 +1270,20 @@ impl Device {
         complete::lose(&self.shared.core, loss);
     }
 
-    /// Whether Vulkan `bufferDeviceAddressCaptureReplay` is enabled on this device.
+    /// No Metal counterpart: whether device creation enabled Vulkan's
+    /// `bufferDeviceAddressCaptureReplay`, which it does where the device reports it: then every
+    /// allocation of the pool is made with the capture-replay flags, a block of the pool answers
+    /// [`Block::capture_info`], and [`Device::take_block_replayed`] takes one again at its
+    /// device address.
     pub fn buffer_device_address_capture_replay(&self) -> bool {
         self.shared.core.capture_replay
     }
 
-    /// Waits non-destructively until all in-flight GPU work has completed and retired.
+    /// No Metal counterpart: waits until the command buffers committed are no longer in flight,
+    /// then for the device to go idle (`vkDeviceWaitIdle`), stopping nothing; Metal's nearest is
+    /// `waitUntilCompleted` on each queue's last command buffer.
+    ///
+    /// Err: [`Error::Quiesced`]; [`Error::Vulkan`] where `vkDeviceWaitIdle` fails.
     pub fn wait_idle(&self) -> Result<(), Error> {
         let core = &self.shared.core;
         if core.closed() {
@@ -1285,13 +1294,19 @@ impl Device {
         while core.pool.in_flight() > 0 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));
         }
-        // SAFETY: `device` is live and wait_idle synchronizes all host queues.
         let _q = lock(&core.queues.runtime);
+        // SAFETY: the device is live, and the runtime's queue is held.
         unsafe { core.device.device_wait_idle() }.map_err(Error::vulkan("vkDeviceWaitIdle"))?;
         Ok(())
     }
 
-    /// Replays a previously captured block at its exact Vulkan device address.
+    /// No Metal counterpart: takes a block of the pool at the device address of `capture`, a
+    /// block's [`Block::capture_info`] on an earlier device of the same physical device and
+    /// driver, as [`Device::take_block`] takes one: the allocation it is a range of is made
+    /// again with Vulkan's capture-replay addresses (`VkBufferOpaqueCaptureAddressCreateInfo`,
+    /// `VkMemoryOpaqueCaptureAddressAllocateInfo`) where no allocation of this device holds it.
+    ///
+    /// Err: what [`Device::take_block`] returns; [`Error::Quiesced`].
     pub fn take_block_replayed(&self, capture: memory::BlockCaptureInfo) -> Result<Block, Error> {
         let core = &self.shared.core;
         if core.closed() {

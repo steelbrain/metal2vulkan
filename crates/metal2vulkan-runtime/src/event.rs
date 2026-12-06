@@ -166,7 +166,9 @@ impl Event {
 }
 
 impl Event {
-    /// Reads the current signaled value of this timeline event (for checkpointing).
+    /// No Metal counterpart (`MTLEvent` has no `signaledValue`, which `MTLSharedEvent` adds):
+    /// the event's value, the higher of the value of the signal its semaphore's count reached and
+    /// the floor, as [`SharedEvent::signaled_value`] reads it.
     pub fn signaled_value(&self) -> u64 {
         let inner = &self.inner;
         let state = lock(&inner.state);
@@ -176,7 +178,12 @@ impl Event {
             .map_or(floor, |reached| reached.max(floor))
     }
 
-    /// Restores the timeline semaphore and CPU floor to `value` on a freshly created event.
+    /// No Metal counterpart (`MTLEvent` takes no value from the host): sets a new event's value
+    /// to `value`, an earlier event's [`signaled_value`](Self::signaled_value), signalling its
+    /// semaphore to it from the host (`vkSignalSemaphore`) and raising the floor; 0 changes
+    /// nothing.
+    ///
+    /// Err: [`Error::Vulkan`] where `vkSignalSemaphore` fails.
     pub fn restore_signaled_value(&self, value: u64) -> Result<(), Error> {
         if value == 0 {
             return Ok(());
