@@ -1388,10 +1388,13 @@ field	metal2vulkan-runtime::Gauges.device_samplers	pub device_samplers: u64
 field	metal2vulkan-runtime::Gauges.events	pub events: u64
 field	metal2vulkan-runtime::Gauges.export_bytes	pub export_bytes: u64
 field	metal2vulkan-runtime::Gauges.exports	pub exports: u64
+field	metal2vulkan-runtime::Gauges.framebuffers	pub framebuffers: u64
 field	metal2vulkan-runtime::Gauges.handles_out	pub handles_out: u64
 field	metal2vulkan-runtime::Gauges.import_bytes	pub import_bytes: u64
 field	metal2vulkan-runtime::Gauges.imports	pub imports: u64
 field	metal2vulkan-runtime::Gauges.indirect_command_buffers	pub indirect_command_buffers: u64
+field	metal2vulkan-runtime::Gauges.inert_input_bytes	pub inert_input_bytes: u64
+field	metal2vulkan-runtime::Gauges.inert_inputs	pub inert_inputs: u64
 field	metal2vulkan-runtime::Gauges.kernel_entries	pub kernel_entries: u64
 field	metal2vulkan-runtime::Gauges.kernel_variants	pub kernel_variants: u64
 field	metal2vulkan-runtime::Gauges.kernels	pub kernels: u64
@@ -1420,6 +1423,7 @@ field	metal2vulkan-runtime::Gauges.private_unit_used_bytes	pub private_unit_used
 field	metal2vulkan-runtime::Gauges.private_units	pub private_units: u64
 field	metal2vulkan-runtime::Gauges.releases_waiting	pub releases_waiting: u64
 field	metal2vulkan-runtime::Gauges.render_contents	pub render_contents: u64
+field	metal2vulkan-runtime::Gauges.render_passes	pub render_passes: u64
 field	metal2vulkan-runtime::Gauges.resolve_image_bytes	pub resolve_image_bytes: u64
 field	metal2vulkan-runtime::Gauges.resolve_images	pub resolve_images: u64
 field	metal2vulkan-runtime::Gauges.samplers	pub samplers: u64
@@ -8957,6 +8961,7 @@ variant	metal2vulkan-runtime::RenderPassKind::ArrayLength	ArrayLength
 variant	metal2vulkan-runtime::RenderPassKind::ClearDepth	ClearDepth
 variant	metal2vulkan-runtime::RenderPassKind::ClearFormat	ClearFormat
 variant	metal2vulkan-runtime::RenderPassKind::DepthStencilViews	DepthStencilViews
+variant	metal2vulkan-runtime::RenderPassKind::InertInput	InertInput
 variant	metal2vulkan-runtime::RenderPassKind::LateStore	LateStore
 variant	metal2vulkan-runtime::RenderPassKind::NoAttachment	NoAttachment
 variant	metal2vulkan-runtime::RenderPassKind::Resolve	Resolve
