@@ -798,9 +798,10 @@ pub enum PrecisionNote {
     /// word of a `half` output rounds each mantissa half up, raising the exponent where the
     /// largest reaches 512, from the `float` a conversion to that `half` read, or from the `half`
     /// the function loads (`metal::format::word`'s docs). The device's word is one code below
-    /// Metal's in a channel whose part below the last mantissa bit is at least one half (from a
-    /// converted `half`, also where the `half`'s own rounding moved it), and apart in the exponent
-    /// and every mantissa where Metal's largest mantissa rounds up to 512. Measured by the
+    /// Metal's in a channel whose value lies at least half a code past its truncated code (for a
+    /// converted `half`, the `float`'s, unless its `half` rounds up to the next code), and apart in
+    /// the exponent and every mantissa where Metal's largest mantissa rounds up to 512; never
+    /// above Metal's. Measured by the
     /// conformance cases `shared-exponent-draw-*` against plain Metal on an Apple M3 Max under
     /// macOS 27.0.1, on KosmicKrisp (Mesa 26.3.1) on that M3 Max and RADV (Mesa 26.2.6) on the
     /// Radeon 780M: 36,884 of 65,536 words apart for a `half` converted from a `float`, 31,621 of
