@@ -138,16 +138,17 @@ fn half_step(v: f32) -> f32 {
 
 /// A value at or beside the tie `t` of a word's mantissas, `step` being the `half` spacing there:
 /// the tie itself, the `half`'s own tie below it (which `half` rounds to the even neighbour), the
-/// `float`s either side of that, a quarter step below, and the `float`s either side of the tie.
+/// `float`s either side of that, a quarter step below, and the `float`s either side of the tie
+/// (below a zero, the zero).
 fn near_tie(t: f32, step: f32, pick: u64) -> f32 {
     let below = t - step / 2.0;
     match pick % 8 {
         0 => t,
         1 => below,
         2 => f32::from_bits(below.to_bits() + 1),
-        3 => f32::from_bits(below.to_bits() - 1),
+        3 => f32::from_bits(below.to_bits().saturating_sub(1)),
         4 => t - step / 4.0,
-        5 => f32::from_bits(t.to_bits() - 1),
+        5 => f32::from_bits(t.to_bits().saturating_sub(1)),
         6 => f32::from_bits(t.to_bits() + 1),
         _ => t + step / 2.0,
     }
