@@ -2572,7 +2572,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   into which the translator's pipeline writes Metal's word and a `Clear` writes the word of
   Metal's clear. Copies move its bytes, the two formats' texels being the same size. On such a
   device every single-sample texture of the format whose usage has `RenderTarget` (Metal's
-  unknown usage among them) is made so, sampled or not. An `R8Unorm_sRGB` clear stores the 8-bit codes of the sRGB transfer of each channel in
+  unknown usage among them) is made so, sampled or not, and the mutable flag's cost on its
+  sampled reads, against an image of its own format without the flag, is unmeasured. An `R8Unorm_sRGB` clear stores the 8-bit codes of the sRGB transfer of each channel in
   `f64`, where Metal's clear encodes through its twelve-bit table: the two may store different
   codes, unmeasured (`PrecisionNote::DeviceColorConversion`, which
   `RenderPassDescriptor::precision_notes` announces for a pass that clears such a target). On such a device these stay refused, each by its typed cause:

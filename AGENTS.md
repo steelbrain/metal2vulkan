@@ -123,11 +123,12 @@ order, and a lower one never overrides a higher one.
    two-channel 8-bit sRGB format, but offers no colour attachment of it, and renders the word's
    unsigned integer format, renders a single-sample render target of it through a view of its word:
    every single-sample texture of the format whose usage has render target, unknown usage included,
-   is an image of its own format listing the word's, made with mutable format and extended usage,
-   and a pass clears the word to Metal's clear, an 8-bit sRGB format's to the codes of the sRGB
-   transfer in `f64`; a device that renders the format renders it in its own; the two flags' cost
-   on such a texture's sampled reads, unmeasured, and the sRGB clear's codes, which Metal's
-   twelve-bit table may store otherwise, are recorded as a known gap), and Shared memory's host
+   is an image of the word's format listing its own, made with mutable format, whose views of its
+   own format take only the usage that format holds, and a pass clears the word to Metal's clear,
+   an 8-bit sRGB format's to the codes of the sRGB transfer in `f64`; a device that renders the
+   format renders it in its own; the mutable flag's cost on such a texture's sampled reads,
+   unmeasured, and the sRGB clear's codes, which Metal's twelve-bit table may store otherwise, are
+   recorded as a known gap), and Shared memory's host
    coherence (decided by the host-coherent flag of the memory type
    Shared takes, the first host-visible, host-cached type a buffer can use, a host-coherent one
    first: a device whose type has it makes no flush or invalidate call; on a device whose type is
