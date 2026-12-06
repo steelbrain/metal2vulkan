@@ -6171,7 +6171,15 @@ cache is answered compile-required on both.
   whose image takes the input attachment usage renders in the general layout, not the attachment
   layout, in passes of both forms: on the UHD 630 the measured result is a gain (more presents a
   second, no own-pixel copies), and on any other device without the loop that layout's cost is
-  unmeasured.
+  unmeasured. In a pass of either form, a fragment read of a colour the pass renders that is not
+  at the fragment's own pixel (a sample, a gather, or a read at another coordinate, level or
+  offset) still takes the copy form: Vulkan lets a draw read a colour attachment other than as an
+  attachment only where neither that draw nor an earlier command of the subpass, nor its load,
+  store or resolve, writes it (VUID-vkCmdDraw-None-10795 and VUID-vkCmdDraw-None-12338), and an
+  input attachment reads the fragment's own pixel alone. On the UHD 630 under Intel's Windows
+  driver, two boots with their plays copied about 8 GB each so
+  (`attachment_read_copy_bytes_whole_texture`), at boot, at each program's launch and load and at
+  its teardown, and 0 bytes a present in steady playback, from about 10 to 13 s into each play.
 
 - A draw under a viewport depth range past `[0, 1]` that its depth attachment or fragment
   function reads draws through its state's depth range twin (`set_viewport`, above), whose
