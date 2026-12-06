@@ -542,7 +542,12 @@ mod tests {
     /// output's mantissas half up. The truncated word of the `half` (for a converted output, of
     /// the `float` rounded to `half`, ties to even) differs from Metal's recorded word at 36,884 of
     /// 65,536 converted outputs and 31,621 loaded ones, and that count and the largest difference
-    /// are each native venue's row; a `float` output stores Metal's word, and has none.
+    /// are each native venue's row; a `float` output stores Metal's word, and has none. Each word
+    /// apart is below Metal's as an unsigned integer, as is its largest channel's value; another
+    /// channel's value lies above Metal's only in a word whose exponent Metal raised, by one
+    /// mantissa step of the truncated word's exponent (docs/API.md, `device-color-conversion`):
+    /// 5,956 converted words and 103 loaded ones apart in the exponent, a channel above Metal's in
+    /// 2 and none of them.
     #[test]
     fn a_native_targets_rows_are_the_truncated_half_words_difference() {
         use crate::known_gaps::Expects;
@@ -558,12 +563,30 @@ mod tests {
                 word(rgb, false)
             })
             .collect();
-        for (name, truncated, apart) in [
-            ("shared-exponent-draw-converted", &converted, 36_884),
-            ("shared-exponent-draw-converted-safe", &converted, 36_884),
-            ("shared-exponent-draw-loaded", &loaded, 31_621),
-            ("shared-exponent-draw-loaded-safe", &loaded, 31_621),
-            ("shared-exponent-draw-float", &Vec::new(), 0),
+        // A channel's value in a word: its mantissa under the word's exponent.
+        let value =
+            |w: u32, c: u32| f64::from((w >> (9 * c)) & 511) * 2f64.powi((w >> 27) as i32 - 24);
+        for (name, truncated, apart, raised_above) in [
+            (
+                "shared-exponent-draw-converted",
+                &converted,
+                36_884,
+                (5_956, 2),
+            ),
+            (
+                "shared-exponent-draw-converted-safe",
+                &converted,
+                36_884,
+                (5_956, 2),
+            ),
+            ("shared-exponent-draw-loaded", &loaded, 31_621, (103, 0)),
+            (
+                "shared-exponent-draw-loaded-safe",
+                &loaded,
+                31_621,
+                (103, 0),
+            ),
+            ("shared-exponent-draw-float", &Vec::new(), 0, (0, 0)),
         ] {
             let rows: Vec<_> = (ledger.iter())
                 .filter(|row| row.case == name && row.site == "case/words")
@@ -577,6 +600,38 @@ mod tests {
                 .map(|(metal, ours)| metal.abs_diff(*ours))
                 .collect();
             assert_eq!(differences.len(), apart, "{name}");
+            let (mut raised, mut above) = (0, 0);
+            for (&metal, &ours) in words(name).iter().zip(truncated) {
+                if metal == ours {
+                    continue;
+                }
+                assert!(ours < metal, "{name}: {ours:#x} above Metal's {metal:#x}");
+                let largest = (0..3)
+                    .max_by(|&a, &b| value(metal, a).total_cmp(&value(metal, b)))
+                    .expect("a channel");
+                assert!(
+                    value(ours, largest) <= value(metal, largest),
+                    "{name}: {ours:#x}'s largest channel above Metal's {metal:#x}"
+                );
+                raised += u32::from(metal >> 27 != ours >> 27);
+                if (0..3).any(|c| value(ours, c) > value(metal, c)) {
+                    assert_eq!(
+                        metal >> 27,
+                        (ours >> 27) + 1,
+                        "{name}: {ours:#x}, {metal:#x}"
+                    );
+                    // One mantissa step of the truncated word's exponent.
+                    let step = 2f64.powi((ours >> 27) as i32 - 24);
+                    for c in 0..3 {
+                        assert!(
+                            value(ours, c) <= value(metal, c) + step,
+                            "{name}: {ours:#x}'s channel {c}, {metal:#x}"
+                        );
+                    }
+                    above += 1;
+                }
+            }
+            assert_eq!((raised, above), raised_above, "{name}");
             let largest = differences.iter().max().copied().unwrap_or(0);
             let answer = format!("{apart} elements differ (U32), the largest difference {largest}");
             let mut at: Vec<&str> = rows.iter().map(|row| row.venue.as_str()).collect();

@@ -11,6 +11,13 @@
 //! the encoder sets later, stores too, as Vulkan fixes the store as the rendering begins: on a
 //! tile-based device that stores a target Metal would have discarded.
 //!
+//! A texture of a format the device samples but does not render, whose word's integer format it
+//! renders (`metal::format::WordAttachment`: `RGB9E5Float`, a packed 16-bit format, or an 8-bit
+//! sRGB format of one or two channels), is attached through a view of its word
+//! ([`Attachment::word`]), the format the translator gives a pipeline's attachment of it: its
+//! `Load` and store keep the bits, and its `Clear` writes the word of the clear ([`word_clear`]).
+//! Such an attachment is never multisampled, so no resolve reads it.
+//!
 //! A pass has two areas. Metal's render area (`Pass::area`) is the smallest attachment's level, cut
 //! to `renderTargetWidth` and `renderTargetHeight` where they are set: every scissor, the default
 //! viewport and scissor, the areas a draw reads of its own attachments and the shadows are cut to
@@ -57,7 +64,7 @@ use crate::device::Core;
 use crate::error::{Error, Gap, Refusal, RenderPassKind};
 use crate::texture::{barrier_layers, Attachment, ResolveCopy, Texture, TextureObject};
 use ash::vk;
-use metal2vulkan::metal::format::{self as formats, FormatEmulation};
+use metal2vulkan::metal::format::{self as formats, FormatEmulation, WordAttachment};
 use metal2vulkan::metal::PixelFormat;
 use metal2vulkan::pipeline::{PrecisionNote, SampledType};
 use std::sync::Arc;
@@ -965,8 +972,11 @@ impl Pass {
             };
             let clear = match c.load_action {
                 LoadAction::Clear => vk::ClearValue {
-                    color: clear_color(pf, texture.emulation(), c.clear_color)
-                        .ok_or_else(|| gap(RenderPassKind::ClearFormat))?,
+                    color: match attachment.word {
+                        Some(word) => word_clear(word, c.clear_color),
+                        None => clear_color(pf, texture.emulation(), c.clear_color)
+                            .ok_or_else(|| gap(RenderPassKind::ClearFormat))?,
+                    },
                 },
                 LoadAction::Load | LoadAction::DontCare => vk::ClearValue::default(),
             };
@@ -1416,6 +1426,39 @@ fn target(
         resolve,
         stand_in: None,
     })
+}
+
+/// The Vulkan clear value of `color` for a colour attachment that renders through the view of its
+/// word `word` (`metal::format::WordAttachment`, the view's one unsigned integer component): the
+/// word of the codes the clear stores. A packed 16-bit format's and `RGB9E5Float`'s are Metal's
+/// own clear, its colour through `float` (`WordAttachment::output_word`); an 8-bit sRGB format's
+/// are the sRGB transfer of each channel ([`srgb_code`]), where Metal's clear takes its
+/// twelve-bit table ([`PrecisionNote::DeviceColorConversion`], which the texture carries:
+/// `Texture::precision_note`).
+pub(crate) fn word_clear(word: WordAttachment, color: ClearColor) -> vk::ClearColorValue {
+    let rgba = [color.red, color.green, color.blue, color.alpha].map(|c| c as f32);
+    let word = match word.output_word(rgba) {
+        Some(word) => word,
+        None => word.pack(rgba.map(srgb_code)),
+    };
+    vk::ClearColorValue {
+        uint32: [word, 0, 0, 0],
+    }
+}
+
+/// The 8-bit code of the sRGB transfer of linear `x`: NaN 0, clamped to `[0, 1]`, `12.92 x` up
+/// to `0.0031308` and `1.055 x^(1/2.4) - 0.055` above, in `f64`, times 255 rounded to nearest
+/// even.
+pub(crate) fn srgb_code(x: f32) -> u32 {
+    let x = match x.is_nan() {
+        true => 0.0,
+        false => f64::from(x).clamp(0.0, 1.0),
+    };
+    let s = match x <= 0.003_130_8 {
+        true => 12.92 * x,
+        false => 1.055 * x.powf(1.0 / 2.4) - 0.055,
+    };
+    (s * 255.0).round_ties_even().clamp(0.0, 255.0) as u32
 }
 
 /// The Vulkan clear value of `color` for a color attachment of `pf` held as `emulation`: an

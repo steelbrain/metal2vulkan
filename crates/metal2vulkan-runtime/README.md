@@ -2560,17 +2560,40 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   the padded formats is measured (the conformance ledger's eleven `padded-fetch-*` rows), with no
   lane until a guest meets it; Metal's read of the bfloat formats and the `_sRGB` twins is
   unmeasured.
-- The runtime makes no render target of a format that has a word layout
+- A single-sample colour render target of a format that has a word layout
   (`metal::format::WordAttachment::layout`: `RGB9E5Float`, the packed 16-bit `B5G6R5Unorm`,
   `A1BGR5Unorm`, `ABGR4Unorm`, `BGRA4Unorm` and `BGR5A1Unorm`, and the 8-bit sRGB `R8Unorm_sRGB`
-  and `RG8Unorm_sRGB`) on a device whose format query offers no colour attachment of the format's
-  own Vulkan format (`Gap::TextureFormat`, above). Metal renders them. The translator compiles a
-  render pipeline into such an attachment where `WordAttachment::of` holds (the device samples the
-  format and renders the word's integer format): its fragment function writes Metal's word to an
-  `R32_UINT`, `R16_UINT` or `R8_UINT` attachment. The runtime does not make that texture or its
-  attachment view, so on such a device the pipeline compiles and the render target is refused.
-  The conformance ledger's `shared-exponent-draw-*` and `shared-exponent-store` rows hold the
-  refusal on the RTX 5080 and the other NVIDIA venues, the Iris Xe, the RX 550 and lavapipe.
+  and `RG8Unorm_sRGB`), on a device that samples the format's own Vulkan format, offers no colour
+  attachment of it and renders the word's unsigned integer format (`WordAttachment::of`), renders
+  through a view of its word. Its image keeps its own format, which its sampled views, copies and
+  blits take, lists the word's format (`R32_UINT`, `R16_UINT` or `R8_UINT`, of the same
+  compatibility class), and is made with `VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT` and
+  `VK_IMAGE_CREATE_EXTENDED_USAGE_BIT`; a pass's attachment of it is a view of the word, into which
+  the translator's pipeline writes Metal's word and a `Clear` writes the word of Metal's clear.
+  On such a device every single-sample texture of the format whose usage has `RenderTarget`
+  (Metal's unknown usage among them) takes the two flags, sampled or not, and their cost on its
+  sampled reads is unmeasured on every device. An `R8Unorm_sRGB` clear stores the 8-bit codes of the sRGB transfer of each channel in
+  `f64`, where Metal's clear encodes through its twelve-bit table: the two may store different
+  codes, unmeasured (`PrecisionNote::DeviceColorConversion`, which `Texture::precision_note`
+  announces for such a target). On such a device these stay refused, each by its typed cause:
+  - a multisampled texture of such a format, and so its resolve: `Gap::TextureFormat` (the
+    device's image of a format without the colour attachment feature takes one sample alone);
+  - an `RG8Unorm_sRGB` render target on a device that holds no `R8G8_SRGB` image (it holds a
+    sampled texture of the format in its UNORM twin, as every NVIDIA venue does), and both 8-bit
+    sRGB formats on lavapipe, which holds neither image: `Gap::TextureFormat`;
+  - an `R8Unorm_sRGB` view of an `R8Unorm` render target the device renders in its own format:
+    `Gap::TextureView` of `PixelFormat`, as its image lists no format its attachment would not
+    render (`Gap::TextureFormat` where the device holds no `R8_SRGB` image);
+  - a render pipeline that blends into a word attachment, but with factors one and zero, added,
+    writes some of its channels, or covers by its alpha at attachment 0: the translator's refusal
+    of the device's lack of the format (`Error::Translation`, `Unsupported` of `Format`);
+  - a fragment function's read (`[[color(n)]]`) of a word attachment: the translator's
+    `NotImplemented(Format)`;
+  - a shader write of such a texture where the device does not store its own format:
+    `Gap::StorageElement` (below); no storage view is made of the word;
+  - an imported, exported or surface plane of such a format that would render through its word,
+    which no plane's image lists: `Gap::TextureFormat`.
+  Trigger: a guest's walk or kept stream on such a device that meets one of them.
 - Every `float` or `half` sample, gather and read under the identity domains runs the
   extended-range decode's test for `RGB10A8_2P_XR10`: four instructions at a texture slot, once a
   binding in the function's first block, and five at each heap element's site. On a recorded

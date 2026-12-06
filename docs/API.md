@@ -988,18 +988,23 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   state of those it does; where those differ the pipeline is refused, naming the feature.
 - A packed 16-bit attachment (`A1BGR5Unorm`, `ABGR4Unorm`, `BGRA4Unorm`) of a format the device
   samples but does not render (the RTX 5080) renders through an `R16_UINT` view of its texture
-  (`metal::format::WordAttachment`, `LoweringInputs::word_colors`): the fragment function writes
-  the word Metal stores and `graphics` gives the attachment that format; a pass clears it to the
-  word of Metal's clear. Exact, for a write unblended (or blended one and zero). Another blend
-  and a mask of some of its channels are refused as the device lacking the format; a color input
-  of one is `NotImplemented(Format)`.
+  (`metal::format::WordAttachment`, `LoweringInputs::word_colors`; the runtime's texture lists the
+  word's format and is made with extended usage): the fragment function writes the word Metal
+  stores and `graphics` gives the attachment that format; a pass clears it to the word of Metal's
+  clear. Exact, for a write unblended (or blended one and zero). Another blend and a mask of some
+  of its channels are refused as the device lacking the format; a color input of one is
+  `NotImplemented(Format)`.
 - An 8-bit sRGB attachment of one or two channels (`R8Unorm_sRGB`, `RG8Unorm_sRGB`) the device
-  does not render (the RTX 5080: it renders neither `R8_SRGB` nor `R8G8_SRGB`, and holds the
-  latter in its UNORM twin) renders through an `R8_UINT` or `R16_UINT` view of its texture the
-  same way: the fragment function writes the bytes of the device's sRGB encode
-  (`DevicePackConversion`), and a pass clears it to the bytes of Metal's clear. A partial mask, and
-  a blend of one other than one and zero, are refused as the device lacking the format; a color
-  input of one is `NotImplemented(Format)`.
+  does not render (the RTX 5080: it renders neither `R8_SRGB` nor `R8G8_SRGB`) renders through an
+  `R8_UINT` or `R16_UINT` view of its texture the same way, where the device holds the format's
+  own image: the fragment function writes the bytes of the device's sRGB encode
+  (`DevicePackConversion`), and a pass clears it to the codes of the sRGB transfer of the clear's
+  channels in `f64`, where Metal's clear encodes through its twelve-bit table
+  (`DeviceColorConversion`, which the runtime's texture announces). A device that holds no image
+  of the format (the RTX 5080 holds `R8G8_SRGB` in none, only a sampled texture in its UNORM twin)
+  compiles the pipeline, and the runtime makes no such render target (`Gap::TextureFormat`). A
+  partial mask, and a blend of one other than one and zero, are refused as the device lacking the
+  format; a color input of one is `NotImplemented(Format)`.
 - An `RGB9E5Float` attachment the device does not render (the RTX 5080) renders through an
   `R32_UINT` view of its texture: the fragment function writes Metal's word of a `float` output
   (each channel clamped to `[0, 65408]`, a NaN 0, the exponent of the largest, every mantissa
@@ -1012,16 +1017,9 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   some of its channels, is refused as the device lacking the format; a color input of one is
   `NotImplemented(Format)`.
 - A multisampled texture of one of these formats, on a device that samples the format but
-  renders it at no count (the RTX 5080), is held in its word's format (`R8_UINT`, `R16_UINT` or
-  `R32_UINT`) wherever the device renders that format at the texture's count:
-  its samples are the words Metal stores, read through the format's own view as Metal reads them,
-  and copied bitwise. Its resolve is the crate-owned one, a pass after the pass that reads the
-  stored words: Metal's for `RGB9E5Float` (each channel's mean of the samples'
-  values, rounded to the nearest `half`, then encoded with its mantissas rounded half up) and an
-  8-bit sRGB format, every pixel; for a packed 16-bit format each field's mean of the samples'
-  codes, a tie rounded down (a one-bit field's up), within one code of Metal's, which averages its
-  tile's finer values. A device whose word's format renders one sample at that
-  count refuses the texture (the runtime's `Limit::TextureSamples`).
+  renders it at no count (the RTX 5080), is the runtime's `Gap::TextureFormat`: the device's image
+  of a format without the colour attachment feature takes one sample alone, and the runtime holds
+  no texture in its word's format, so no pass renders or resolves one.
 - A fragment function that reads a color attachment (framebuffer fetch) reads it as an input
   attachment without rasterization-order attachment access, on every device, and the consumer
   records a barrier of the subpass's dependency on itself, by region, before each draw that reads
@@ -2292,12 +2290,20 @@ category, and says what makes an operation carry the note and what may differ. E
   function loads. The device's word is one code below Metal's in a channel whose value lies at least
   half a code past its truncated code (for a converted `half`, the `float`'s, unless its `half`
   rounds up to the next code), and apart in the exponent and every mantissa where Metal's largest
-  mantissa rounds up to 512, never above Metal's: the conformance cases `shared-exponent-draw-*`
-  against plain Metal on an Apple M3 Max under macOS 27.0.1, on KosmicKrisp (Mesa 26.3.1) on that M3
-  Max and RADV (Mesa 26.2.6) on the Radeon 780M, 36,884 of 65,536 words apart for a `half` converted from a `float` and 31,621 for a `half`
-  the function loads, with fast math and without it; a `float` output stores Metal's word at all
-  65,536. That the device truncates is read from the count and the largest difference on both, and
-  the first differing word on RADV, each the truncated word's, not word by word.
+  mantissa rounds up to 512 (5,956 of the 65,536 converted words below, 103 of the loaded ones).
+  The device's word, read as an unsigned integer, is never above Metal's, nor is its largest
+  channel's value; in another channel of a word whose exponent Metal raises, the device's value
+  lies one mantissa step of its own exponent above Metal's where the `half` rounds that channel up
+  to an odd number of those steps (2 of the 65,536 converted words, each in green; none of the
+  loaded ones). Those bounds and counts rest on a model, the device's truncation of the `half`
+  against Metal's half-up rounding, which the conformance crate's test of the native rows holds to
+  Metal's recorded words, not on the device's words, which the replay keeps none of: the model's
+  words match the count and the largest difference on both native venues below, and the first
+  differing word on RADV, not word by word. The cases: `shared-exponent-draw-*` against plain
+  Metal on an Apple M3 Max under macOS 27.0.1, on KosmicKrisp (Mesa 26.3.1) on that M3 Max and RADV
+  (Mesa 26.2.6) on the Radeon 780M, 36,884 of 65,536 words apart for a `half` converted from a
+  `float` and 31,621 for a `half` the function loads, with fast math and without it; a `float`
+  output stores Metal's word at all 65,536.
 - `metal2vulkan-degrade-device-interpolation` (precision). `PrecisionNote::DeviceInterpolation`: A
   fragment function reads a varying the device interpolates (`center_perspective`, `centroid`,
   `sample` or `no_perspective`, not `flat`), on every device. Vulkan states no precision for
