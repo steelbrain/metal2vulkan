@@ -33,6 +33,20 @@
 //     pull_model_interpolation_flow.m
 //   /usr/bin/env -u MTL_DEBUG_LAYER ./pull_model_interpolation_flow flow
 //   /usr/bin/env -u MTL_DEBUG_LAYER ./pull_model_interpolation_flow alone
+//
+// WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1: every function reads the geometry's value at
+// every pixel, wherever the thread is and whichever threads of its quad have left.
+//   - flow: each of the twelve functions is 0 of 64 pixels off; pixel (1, 0) reads
+//     [0.4375, 0.078125, 0.484375, 1] at the offset and [0.4375, 0.09375, 0.46875, 1] at sample 0
+//     and as the four samples' mean, in uniform flow and in the branch; a quarter of the offset's
+//     in `offset_loop` and of sample 0's in `sample_loop` (one trip); [0.2070312, 0.05078125,
+//     0.2421875, 0.5] in `four_loop` (two trips, samples 0 and 1); and the clear,
+//     [0, 0, 0, 1], where the odd column discards.
+//   - alone: the mask counts 1 bit at 1 sample and 4 at 4, and each of the 28 reads is 0 of 1
+//     pixel off: sample 0 at 1 sample reads [0.5, 0.25, 0.25, 1]; at 4 samples sample 0
+//     [0.375, 0.1875, 0.4375, 1], 1 [0.25, 0.4375, 0.3125, 1], 2 [0.75, 0.0625, 0.1875, 1] and
+//     3 [0.625, 0.3125, 0.0625, 1]; the offset [0.5, 0.125, 0.375, 1] at both; the same in
+//     uniform flow, in the mask loop, in the helper branch and after the discard.
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
