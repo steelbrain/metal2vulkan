@@ -2687,24 +2687,22 @@ mod on_device {
                     ),
                 );
                 let layout = IndirectDrawLayout::new(3, 1).expect("a layout");
-                let shape = |capacity| {
-                    ok(
-                        name,
-                        indirect.shape(
-                            core,
-                            (compiled, pipeline),
-                            (layout, CommandDraw::Indexed),
-                            capacity,
-                        ),
-                    )
-                };
                 // Regions of about 8 MiB, so a few dozen pass the bound: parts of a shape of 1024
                 // commands, each at most `PART_BYTES`.
-                let shape = shape(1024);
-                let parts = ((8 << 20) / shape.part_stride().max(1)).max(1) as u32;
+                let shapes = ok(
+                    name,
+                    indirect.shapes(
+                        core,
+                        (compiled, pipeline),
+                        layout,
+                        &[CommandDraw::Indexed],
+                        1024,
+                    ),
+                );
+                let parts = ((8 << 20) / shapes.part_stride().max(1)).max(1) as u32;
                 let mut held = Vec::new();
                 while counters.gauges().preprocess_used_bytes <= IDLE_BYTES {
-                    held.push(ok(name, indirect.executed(core, &shape, parts)).0);
+                    held.push(ok(name, indirect.executed(core, &shapes, parts)).0);
                 }
                 let regions = held.len();
                 drop(held);
@@ -2733,7 +2731,7 @@ mod on_device {
                 );
                 let before = counters.metrics().preprocess_regions_remade;
                 let again: Vec<_> = (0..regions)
-                    .map(|_| ok(name, indirect.executed(core, &shape, parts)).0)
+                    .map(|_| ok(name, indirect.executed(core, &shapes, parts)).0)
                     .collect();
                 let remade = counters.metrics().preprocess_regions_remade - before;
                 assert!(remade > 0, "{name}: regions made again past the bound");
