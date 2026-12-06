@@ -2560,6 +2560,17 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   the padded formats is measured (the conformance ledger's eleven `padded-fetch-*` rows), with no
   lane until a guest meets it; Metal's read of the bfloat formats and the `_sRGB` twins is
   unmeasured.
+- The runtime makes no render target of a format that has a word layout
+  (`metal::format::WordAttachment::layout`: `RGB9E5Float`, the packed 16-bit `B5G6R5Unorm`,
+  `A1BGR5Unorm`, `ABGR4Unorm`, `BGRA4Unorm` and `BGR5A1Unorm`, and the 8-bit sRGB `R8Unorm_sRGB`
+  and `RG8Unorm_sRGB`) on a device whose format query offers no colour attachment of the format's
+  own Vulkan format (`Gap::TextureFormat`, above). Metal renders them. The translator compiles a
+  render pipeline into such an attachment where `WordAttachment::of` holds (the device samples the
+  format and renders the word's integer format): its fragment function writes Metal's word to an
+  `R32_UINT`, `R16_UINT` or `R8_UINT` attachment. The runtime does not make that texture or its
+  attachment view, so on such a device the pipeline compiles and the render target is refused.
+  The conformance ledger's `shared-exponent-draw-*` and `shared-exponent-store` rows hold the
+  refusal on the RTX 5080 and the other NVIDIA venues, the Iris Xe, the RX 550 and lavapipe.
 - Every `float` or `half` sample, gather and read under the identity domains runs the
   extended-range decode's test for `RGB10A8_2P_XR10`: four instructions at a texture slot, once a
   binding in the function's first block, and five at each heap element's site. On a recorded
