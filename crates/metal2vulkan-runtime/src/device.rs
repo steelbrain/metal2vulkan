@@ -595,8 +595,13 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// exact on Blackwell) where the image read back only part of each row's fill. The probe fills a
 /// capture-replay buffer, binds a linear image at the fill's offset in the same allocation,
 /// copies buffer-to-image-to-staging and compares every byte; any error or mismatch answers
-/// false, so capture-replay stays off on devices it does not survive. It runs once, at device
+/// false, so capture-replay stays off on devices it does not survive. It runs at device
 /// creation, before any pool allocation exists.
+///
+/// The measured divergence is probabilistic (3 of 6 runs on the faulty driver), so one round
+/// can pass by luck: the probe runs five rounds (varying offset, height and fill pattern; the
+/// width stays 64, whose 256-byte rows a linear image stores unpacked) and needs every round
+/// exact. The first mismatch answers false at once.
 ///
 /// SAFETY: the caller passes the device the queue was made on, live for the call, and a queue of
 /// `family` on it.
@@ -606,10 +611,45 @@ fn capture_replay_probe(
     family: u32,
     memory_types: &[vk::MemoryType],
 ) -> bool {
-    const OFFSET: u64 = 131_072;
-    const WIDTH: u32 = 64;
-    const HEIGHT: u32 = 16;
-    const SIZE: usize = 256 * HEIGHT as usize;
+    const ROUNDS: [(u64, u32, u32, u32); 5] = [
+        (131_072, 64, 16, 1),
+        (65_536, 64, 8, 7),
+        (262_144, 64, 32, 13),
+        (196_608, 64, 4, 29),
+        (32_768, 64, 24, 43),
+    ];
+    ROUNDS.iter().all(|&(offset, width, height, seed)| {
+        capture_replay_probe_round(
+            device,
+            queue,
+            family,
+            memory_types,
+            offset,
+            width,
+            height,
+            seed,
+        )
+    })
+}
+
+/// One probe round at one offset, height and fill pattern; see [`capture_replay_probe`].
+///
+/// SAFETY: as [`capture_replay_probe`].
+#[allow(clippy::too_many_arguments)]
+fn capture_replay_probe_round(
+    device: &ash::Device,
+    queue: vk::Queue,
+    family: u32,
+    memory_types: &[vk::MemoryType],
+    offset: u64,
+    width: u32,
+    height: u32,
+    seed: u32,
+) -> bool {
+    let offset: u64 = offset;
+    let width: u32 = width;
+    let height: u32 = height;
+    let size = width as usize * height as usize * 4;
 
     fn host_type(memory_types: &[vk::MemoryType], bits: u32) -> Option<u32> {
         memory_types.iter().enumerate().find_map(|(index, kind)| {
@@ -623,7 +663,9 @@ fn capture_replay_probe(
         })
     }
 
-    let pattern: Vec<u8> = (0..SIZE).map(|byte| (byte % 251) as u8).collect();
+    let pattern: Vec<u8> = (0..size)
+        .map(|byte| ((byte * 31 + seed as usize * 17) % 251) as u8)
+        .collect();
     let mut pool = vk::CommandPool::null();
     let mut fence = vk::Fence::null();
     let mut staging = vk::Buffer::null();
@@ -636,7 +678,7 @@ fn capture_replay_probe(
 
     let matched = (|| -> Result<bool, ()> {
         let buffer_info = vk::BufferCreateInfo::default()
-            .size(SIZE as u64)
+            .size(size as u64)
             .usage(vk::BufferUsageFlags::TRANSFER_SRC);
         // SAFETY: the device is live and the info names a plain transfer buffer.
         staging = unsafe { device.create_buffer(&buffer_info, None).map_err(|_| ())? };
@@ -659,12 +701,12 @@ fn capture_replay_probe(
         // SAFETY: the memory is host-visible and coherent, and the range is the buffer's.
         let mapped = unsafe {
             device
-                .map_memory(staging_memory, 0, SIZE as u64, vk::MemoryMapFlags::empty())
+                .map_memory(staging_memory, 0, size as u64, vk::MemoryMapFlags::empty())
                 .map_err(|_| ())?
         };
-        // SAFETY: `mapped` holds SIZE mapped bytes, unshared until the unmap below.
+        // SAFETY: `mapped` holds size mapped bytes, unshared until the unmap below.
         unsafe {
-            std::ptr::copy_nonoverlapping(pattern.as_ptr(), mapped as *mut u8, SIZE);
+            std::ptr::copy_nonoverlapping(pattern.as_ptr(), mapped as *mut u8, size);
             device.unmap_memory(staging_memory);
         }
 
@@ -672,8 +714,8 @@ fn capture_replay_probe(
             .image_type(vk::ImageType::TYPE_2D)
             .format(vk::Format::R8G8B8A8_UNORM)
             .extent(vk::Extent3D {
-                width: WIDTH,
-                height: HEIGHT,
+                width,
+                height,
                 depth: 1,
             })
             .mip_levels(1)
@@ -688,7 +730,7 @@ fn capture_replay_probe(
         let image_req = unsafe { device.get_image_memory_requirements(image) };
 
         let capture_info = vk::BufferCreateInfo::default()
-            .size(OFFSET + SIZE as u64)
+            .size(offset + size as u64)
             .usage(
                 vk::BufferUsageFlags::TRANSFER_SRC
                     | vk::BufferUsageFlags::TRANSFER_DST
@@ -700,7 +742,7 @@ fn capture_replay_probe(
         let capture_req = unsafe { device.get_buffer_memory_requirements(capture_buffer) };
         let needed = capture_req
             .size
-            .max(OFFSET + image_req.size)
+            .max(offset + image_req.size)
             .next_multiple_of(capture_req.alignment.max(image_req.alignment).max(1));
         let capture_type = memory_types
             .iter()
@@ -736,18 +778,18 @@ fn capture_replay_probe(
         // SAFETY: the type index satisfies both requirements by construction above.
         capture_memory = unsafe { device.allocate_memory(&alloc_info, None).map_err(|_| ())? };
         // SAFETY: the memory is unbound and at least both requirements, each bound aligned:
-        // the buffer at 0, the image at OFFSET, a multiple of every alignment up to its own.
+        // the buffer at 0, the image at offset, a multiple of every alignment up to its own.
         unsafe {
             device
                 .bind_buffer_memory(capture_buffer, capture_memory, 0)
                 .map_err(|_| ())?;
             device
-                .bind_image_memory(image, capture_memory, OFFSET)
+                .bind_image_memory(image, capture_memory, offset)
                 .map_err(|_| ())?;
         }
 
         let readback_info = vk::BufferCreateInfo::default()
-            .size(SIZE as u64)
+            .size(size as u64)
             .usage(vk::BufferUsageFlags::TRANSFER_DST);
         // SAFETY: the info names a plain transfer-destination buffer.
         readback = unsafe { device.create_buffer(&readback_info, None).map_err(|_| ())? };
@@ -827,19 +869,19 @@ fn capture_replay_probe(
             );
             let fill = vk::BufferCopy {
                 src_offset: 0,
-                dst_offset: OFFSET,
-                size: SIZE as u64,
+                dst_offset: offset,
+                size: size as u64,
             };
             device.cmd_copy_buffer(command, staging, capture_buffer, &[fill]);
             let to_image = vk::BufferImageCopy::default()
-                .buffer_offset(OFFSET)
+                .buffer_offset(offset)
                 .buffer_row_length(0)
                 .buffer_image_height(0)
                 .image_subresource(subresource)
                 .image_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
                 .image_extent(vk::Extent3D {
-                    width: WIDTH,
-                    height: HEIGHT,
+                    width,
+                    height,
                     depth: 1,
                 });
             device.cmd_copy_buffer_to_image(
@@ -874,8 +916,8 @@ fn capture_replay_probe(
                 .image_subresource(subresource)
                 .image_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
                 .image_extent(vk::Extent3D {
-                    width: WIDTH,
-                    height: HEIGHT,
+                    width,
+                    height,
                     depth: 1,
                 });
             device.cmd_copy_image_to_buffer(
@@ -909,14 +951,13 @@ fn capture_replay_probe(
         // buffer's; the fence waited for the copy.
         let mapped = unsafe {
             device
-                .map_memory(readback_memory, 0, SIZE as u64, vk::MemoryMapFlags::empty())
+                .map_memory(readback_memory, 0, size as u64, vk::MemoryMapFlags::empty())
                 .map_err(|_| ())?
         };
-        let matches = {
-            // SAFETY: `mapped` holds SIZE mapped bytes the completed copy wrote.
-            let got = unsafe { std::slice::from_raw_parts(mapped as *const u8, SIZE) };
-            got == pattern.as_slice()
-        };
+        // SAFETY: `mapped` holds size mapped bytes the completed copy wrote; the read itself
+        // is readback's.
+        let matches =
+            unsafe { crate::readback::probe_pattern_matches(mapped as *const u8, &pattern) };
         // SAFETY: the mapping is this call's.
         unsafe { device.unmap_memory(readback_memory) };
         Ok(matches)

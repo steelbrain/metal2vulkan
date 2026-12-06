@@ -568,9 +568,14 @@ known gaps below).
 ### Replaying a block's address
 
 A device address a guest holds outlives nothing on a Mac: Metal gives no way to ask for a
-buffer's `gpuAddress` again in a later process. Nor does rt: it takes no block of the pool again
-at its device address in a later process, and device creation does not enable Vulkan's
-`bufferDeviceAddressCaptureReplay` (the known gaps of memory blocks below say why).
+buffer's `gpuAddress` again in a later process. On Vulkan the address can be had again in a
+later process where the device reports `bufferDeviceAddressCaptureReplay`: creation enables
+it, and rt takes a captured block of the pool again at its device address — but only on
+devices where the empirical probe at creation (`device.rs`) copies through a capture-replay
+allocation exactly, in five rounds of the measured pattern (the known gaps of memory blocks
+below say why a driver can fail it). Where a round diverges or errors, no allocation carries
+a capture-replay flag and replay stays unavailable, rather than corrupting textures.
+`METAL2VULKAN_CAPTURE_REPLAY=0` opts a process out, `=1` forces the mode on.
 
 - `Device::wait_idle(timeout)` is the wait before a consumer reads its blocks out: true once
   every command buffer committed is no longer in flight and every upload recorded has completed
@@ -1784,8 +1789,9 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   except the 780M's first in a process. `Metrics::long_take_zero_writes` counts the zeroing of takes
   past the 16 MiB unit. The runtime does not use `VK_EXT_zero_initialize_device_memory`: under RADV
   (Mesa 26.2.6) an RX 7900 XTX's memory allocated with its flag read other processes' bytes.
-- rt takes no block of the pool again at its device address in a later process (Replaying a
-  block's address), and no allocation carries a capture-replay flag. A replay needs
+- Allocations carry capture-replay flags only on devices whose probe passes (Replaying a
+  block's address); where it does not, rt takes no block again and no allocation is flagged.
+  A replay needs
   `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` on every allocation a guest's buffer
   lies in, and a texture over a buffer is a linear image bound over that buffer's memory. On an
   RTX 2080 (NVIDIA 620.70.06), where a linear image and a buffer are bound over the same range of

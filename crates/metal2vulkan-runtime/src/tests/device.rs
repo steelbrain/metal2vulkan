@@ -54,38 +54,38 @@ fn new_counters_read_zero_from_every_clone() {
     assert_eq!(clone.gauges(), Gauges::default());
 }
 
-/// No device takes Vulkan's buffer device address capture and replay: device creation leaves
-/// `bufferDeviceAddressCaptureReplay` off on a device that reports it, and no product source names
-/// a capture-replay allocation or buffer flag or an opaque capture address. With the pool's
-/// memory so flagged, a fill read back other bytes on NVIDIA's 620 driver (the crate's README,
-/// "Known gaps of memory blocks").
+/// Capture-replay reaches a device only through the reported feature and the empirical probe
+/// at open: the floor passes the capability (and enables the feature creation needs to probe
+/// at all) exactly where the device reports it, and never where it does not. Whether any
+/// allocation then carries the flags is the probe's answer (`device.rs`), with the conformance
+/// case `fresh-texture-over-buffer-private` as the CI regression net for known-bad drivers
+/// (the crate's README, "Known gaps of memory blocks").
 #[test]
-fn no_device_enables_capture_replay_and_no_allocation_carries_its_flags() {
-    let mut device = super::floor::at_the_floor();
-    device
+fn capture_replay_reaches_the_floor_only_from_the_reported_feature() {
+    let mut reported = super::floor::at_the_floor();
+    reported
         .features
         .vulkan12
         .buffer_device_address_capture_replay = ash::vk::TRUE;
-    let capabilities = crate::floor::decide(&device).unwrap_or_else(|below| panic!("{below}"));
+    let capabilities = crate::floor::decide(&reported).unwrap_or_else(|below| panic!("{below}"));
+    assert!(
+        capabilities.buffer_device_address_capture_replay,
+        "a device reporting the feature loses it before the probe"
+    );
     assert_eq!(
         capabilities
             .features
             .vulkan12
             .buffer_device_address_capture_replay,
-        ash::vk::FALSE,
-        "device creation enables bufferDeviceAddressCaptureReplay"
+        ash::vk::TRUE,
+        "creation cannot probe a feature it did not enable"
     );
-    let named = [
-        "CAPTURE_REPLAY",
-        "capture_replay",
-        "OpaqueCapture",
-        "opaque_capture",
-    ];
-    for (file, text) in super::product_sources() {
-        for name in named {
-            assert!(!text.contains(name), "{file} names {name}");
-        }
-    }
+    let unreported = super::floor::at_the_floor();
+    let capabilities = crate::floor::decide(&unreported).unwrap_or_else(|below| panic!("{below}"));
+    assert!(
+        !capabilities.buffer_device_address_capture_replay,
+        "a device not reporting the feature gains it at the floor"
+    );
 }
 
 /// Every device of the cfg's kind the loader lists opens (CPU devices under `m2v_cpu_icd`, the
