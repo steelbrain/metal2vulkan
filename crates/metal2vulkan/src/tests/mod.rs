@@ -25,6 +25,7 @@ mod engine_alpha_coverage;
 mod engine_amplification;
 mod engine_arena;
 mod engine_arith;
+mod engine_array_size_level;
 mod engine_async_copy;
 mod engine_atomics;
 mod engine_bias_reach;
