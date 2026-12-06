@@ -21,6 +21,13 @@
 //!   of the 65,536 bit patterns in red ([`super::shared_exponent_storage::halves`]);
 //! - `shared-exponent-draw-float`: [`converted_values`] returned as `float4`s, the control.
 //!
+//! **What a case declares**: the notices its structure makes certain, at the notices site alone
+//! (`DRAW_NOTICES`, `FAST_HALF_NOTICES`); every word still compares with Metal's. On a device
+//! that renders the format itself the `half` output's word is the device's conversion of the
+//! `half` widened to `float`, its mantissas truncated (`device-color-conversion`, a native note the
+//! suite declares for every case), where Metal rounds them half up: `known-gaps-rt.tsv` holds those
+//! words' rows per venue, whose answers the tests here derive from the recordings.
+//!
 //! **One case a target**: a target's words are 256 KiB, and two in one recording would pass the
 //! recording ceiling (as the storage family's `half` sweeps). The `half` sweep is exhaustive over a
 //! complete small space; the `float` sweep is [`converted_values`]'s generator, whose values sit
@@ -29,7 +36,9 @@
 //!
 //! Nothing here can fault a GPU: one triangle a case into one target, no loop.
 
+use crate::allowance::Allowance;
 use crate::case::{call, made, Abort, Case, Failure, Input, MetalSource, Side};
+use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::render::{
@@ -73,6 +82,7 @@ pub struct SharedExponentDraw {
     vertex: &'static str,
     fragment: &'static str,
     values: Values,
+    notices: &'static [Degradation],
 }
 
 /// The fixture compiled with the compiler's default fast math.
@@ -81,14 +91,32 @@ const FAST: &str = "half_word_outputs/half_word_outputs";
 /// The same functions without fast math.
 const SAFE: &str = "half_word_outputs/half_word_outputs_safe";
 
+/// The notices a draw of a `float` output, or of a `half` output of the fixture without fast
+/// math, announces on every venue that makes the target: `shared-exponent-kept`, the static note of
+/// every single-sampled render pipeline that draws into an `RGB9E5Float` attachment
+/// (`PrecisionNote::SharedExponentKept`).
+const DRAW_NOTICES: &[Degradation] = &[Degradation::SharedExponentKept];
+
+/// The notices a draw of a `half` output of the fast-math fixture announces: [`DRAW_NOTICES`] and
+/// `half-output-fast-math-blend`, the note of a `half` output of a module compiled with fast math
+/// into an attachment that stores a channel (`PrecisionNote::HalfOutputFastMathBlend`). A device
+/// that renders the format through its word stores Metal's word of such an output and records
+/// no such note (`metal::format::WordAttachment`), so there the declaration fires on no run, which
+/// the report counts and never fails.
+const FAST_HALF_NOTICES: &[Degradation] = &[
+    Degradation::SharedExponentKept,
+    Degradation::HalfOutputFastMathBlend,
+];
+
 /// Every case of the family.
 pub fn all() -> Vec<SharedExponentDraw> {
-    let case = |name, fixture, vertex, fragment, values| SharedExponentDraw {
+    let case = |name, fixture, vertex, fragment, values, notices| SharedExponentDraw {
         name,
         fixture,
         vertex,
         fragment,
         values,
+        notices,
     };
     vec![
         case(
@@ -97,6 +125,7 @@ pub fn all() -> Vec<SharedExponentDraw> {
             "hwo_vertex",
             "hwo_converted",
             Values::Floats,
+            FAST_HALF_NOTICES,
         ),
         case(
             "shared-exponent-draw-loaded",
@@ -104,6 +133,7 @@ pub fn all() -> Vec<SharedExponentDraw> {
             "hwo_vertex",
             "hwo_loaded",
             Values::Halves,
+            FAST_HALF_NOTICES,
         ),
         case(
             "shared-exponent-draw-float",
@@ -111,6 +141,7 @@ pub fn all() -> Vec<SharedExponentDraw> {
             "hwo_vertex",
             "hwo_float",
             Values::Floats,
+            DRAW_NOTICES,
         ),
         case(
             "shared-exponent-draw-converted-safe",
@@ -118,6 +149,7 @@ pub fn all() -> Vec<SharedExponentDraw> {
             "hws_vertex",
             "hws_converted",
             Values::Floats,
+            DRAW_NOTICES,
         ),
         case(
             "shared-exponent-draw-loaded-safe",
@@ -125,6 +157,7 @@ pub fn all() -> Vec<SharedExponentDraw> {
             "hws_vertex",
             "hws_loaded",
             Values::Halves,
+            DRAW_NOTICES,
         ),
     ]
 }
@@ -284,6 +317,14 @@ impl Case for SharedExponentDraw {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        // The notices site alone: every word compares with Metal's.
+        self.notices
+            .iter()
+            .map(|kind| crate::replay::notice_allowance(kind.code()))
+            .collect()
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
@@ -492,6 +533,92 @@ mod tests {
         for (at, (texel, &stored)) in converted_values().iter().zip(&metal).enumerate() {
             let rgb = [texel[0], texel[1], texel[2]];
             assert_eq!(stored, word(rgb, false), "float: texel {at}: {rgb:?}");
+        }
+    }
+
+    /// The rows `known-gaps-rt.tsv` holds for the words of a device that renders the format
+    /// itself, held to the recordings: such a device is handed a `half` output widened to `float`
+    /// and stores its word truncated, Metal's rule for a `float`, where Metal rounds a `half`
+    /// output's mantissas half up. The truncated word of the `half` (for a converted output, of
+    /// the `float` rounded to `half`, ties to even) differs from Metal's recorded word at 36,884 of
+    /// 65,536 converted outputs and 31,621 loaded ones, and that count and the largest difference
+    /// are each native venue's row; a `float` output stores Metal's word, and has none.
+    #[test]
+    fn a_native_targets_rows_are_the_truncated_half_words_difference() {
+        use crate::known_gaps::Expects;
+        let venues = ["780M", "Apple M3 Max", "RX 7900 XTX"];
+        let ledger = crate::known_gaps::ledger().expect("the ledger");
+        let converted: Vec<u32> = (converted_values().iter())
+            .map(|t| word([t[0], t[1], t[2]].map(half_of), false))
+            .collect();
+        let loaded: Vec<u32> = (super::super::shared_exponent_storage::halves().iter())
+            .map(|h| {
+                let rgb =
+                    [0, 1, 2].map(|c| super::super::shared_exponent_storage::half_value(h[c]));
+                word(rgb, false)
+            })
+            .collect();
+        for (name, truncated, apart) in [
+            ("shared-exponent-draw-converted", &converted, 36_884),
+            ("shared-exponent-draw-converted-safe", &converted, 36_884),
+            ("shared-exponent-draw-loaded", &loaded, 31_621),
+            ("shared-exponent-draw-loaded-safe", &loaded, 31_621),
+            ("shared-exponent-draw-float", &Vec::new(), 0),
+        ] {
+            let rows: Vec<_> = (ledger.iter())
+                .filter(|row| row.case == name && row.site == "case/words")
+                .collect();
+            if apart == 0 {
+                assert!(rows.is_empty(), "{name}: a words row");
+                continue;
+            }
+            let differences: Vec<u32> = (words(name).iter().zip(truncated))
+                .filter(|(metal, ours)| metal != ours)
+                .map(|(metal, ours)| metal.abs_diff(*ours))
+                .collect();
+            assert_eq!(differences.len(), apart, "{name}");
+            let largest = differences.iter().max().copied().unwrap_or(0);
+            let answer = format!("{apart} elements differ (U32), the largest difference {largest}");
+            let mut at: Vec<&str> = rows.iter().map(|row| row.venue.as_str()).collect();
+            at.sort_unstable();
+            assert_eq!(at, venues, "{name}");
+            for row in rows {
+                assert_eq!(row.expects, Expects::Divergent, "{name} on {}", row.venue);
+                assert_eq!(row.answer, answer, "{name} on {}", row.venue);
+            }
+        }
+    }
+
+    /// Every case declares the notices its structure makes certain, at the notices site alone:
+    /// `shared-exponent-kept` (its pipeline draws into an `RGB9E5Float` attachment), and
+    /// `half-output-fast-math-blend` where its fragment function returns a `half4` from a module
+    /// compiled with fast math.
+    #[test]
+    fn every_case_declares_its_structural_notices_at_the_notices_site_alone() {
+        use crate::allowance::Justification;
+        for case in all() {
+            let text = case.fixture().text(RUNTIME_TEXT).expect("fixture");
+            let fast = text.contains("air.compile.fast_math_enable");
+            let half = text.contains(&format!("define <4 x half> @{}(", case.fragment));
+            let mut wanted = vec![Degradation::SharedExponentKept.code()];
+            if fast && half {
+                wanted.push(Degradation::HalfOutputFastMathBlend.code());
+            }
+            let codes: Vec<String> = (case.allowances().iter())
+                .map(|allowance| {
+                    assert_eq!(
+                        allowance.path,
+                        format!("case/{}/*", crate::replay::NOTICES_SITE),
+                        "{}",
+                        case.name
+                    );
+                    match &allowance.justified_by {
+                        Justification::Degradation(code) => code.clone(),
+                        other => panic!("{}: {other:?}", case.name),
+                    }
+                })
+                .collect();
+            assert_eq!(codes, wanted, "{}", case.name);
         }
     }
 

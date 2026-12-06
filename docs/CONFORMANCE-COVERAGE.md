@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1400 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 9300 |
+| ledger rows (a case whose gap is recorded) | 9312 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -518,7 +518,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 20 |
 | tolerances in all | 25 |
-| modules declaring a notice (loosening no value) | 52 |
+| modules declaring a notice (loosening no value) | 53 |
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute` |
 | justifications named | `Degradation`, `AcceptedDifference`, `WithoutCompression` |
 | modules forbidding a re-record | 9 |
@@ -5139,6 +5139,18 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `read-write-tier-descriptors` | The device's own answer (rule 2): its format query offers no ASTC 4x4 sRGB image for the usage, so rt makes no texture of the format (`Gap::TextureFormat`). |
 | `read-write-tier-descriptors` | The device's own answer (rule 2): its format query offers no ASTC 4x4 sRGB image for the usage, so rt makes no texture of the format (`Gap::TextureFormat`). |
 | `read-write-tier-descriptors` | The device's own answer (rule 2): its format query offers no ASTC 4x4 sRGB image for the usage, so rt makes no texture of the format (`Gap::TextureFormat`). |
+| `shared-exponent-draw-converted` | The device's own answer (rule 1), which `device-color-conversion` records: on KosmicKrisp (Mesa 26.3.1) the device renders `RGB9E5Float` itself and is handed th… |
+| `shared-exponent-draw-converted` | The device's own answer (rule 1), which `device-color-conversion` records: on RADV (Mesa 26.2.6) the device renders `RGB9E5Float` itself and is handed the fragm… |
+| `shared-exponent-draw-converted` | The device's own answer (rule 1), which `device-color-conversion` records: on RADV the device renders `RGB9E5Float` itself and is handed the fragment function's… |
+| `shared-exponent-draw-converted-safe` | The device's own answer (rule 1), which `device-color-conversion` records: on KosmicKrisp (Mesa 26.3.1) the device renders `RGB9E5Float` itself and is handed th… |
+| `shared-exponent-draw-converted-safe` | The device's own answer (rule 1), which `device-color-conversion` records: on RADV (Mesa 26.2.6) the device renders `RGB9E5Float` itself and is handed the fragm… |
+| `shared-exponent-draw-converted-safe` | The device's own answer (rule 1), which `device-color-conversion` records: on RADV the device renders `RGB9E5Float` itself and is handed the fragment function's… |
+| `shared-exponent-draw-loaded` | The device's own answer (rule 1), which `device-color-conversion` records: on KosmicKrisp (Mesa 26.3.1) the device renders `RGB9E5Float` itself and is handed th… |
+| `shared-exponent-draw-loaded` | The device's own answer (rule 1), which `device-color-conversion` records: on RADV (Mesa 26.2.6) the device renders `RGB9E5Float` itself and is handed the fragm… |
+| `shared-exponent-draw-loaded` | The device's own answer (rule 1), which `device-color-conversion` records: on RADV the device renders `RGB9E5Float` itself and is handed the fragment function's… |
+| `shared-exponent-draw-loaded-safe` | The device's own answer (rule 1), which `device-color-conversion` records: on KosmicKrisp (Mesa 26.3.1) the device renders `RGB9E5Float` itself and is handed th… |
+| `shared-exponent-draw-loaded-safe` | The device's own answer (rule 1), which `device-color-conversion` records: on RADV (Mesa 26.2.6) the device renders `RGB9E5Float` itself and is handed the fragm… |
+| `shared-exponent-draw-loaded-safe` | The device's own answer (rule 1), which `device-color-conversion` records: on RADV the device renders `RGB9E5Float` itself and is handed the fragment function's… |
 | `shared-exponent-draw-converted` | The runtime's gap (rt README, Known gaps of textures): this device's format query offers no colour attachment of E5B9G9R9_UFLOAT_PACK32, and rt makes no render … |
 | `shared-exponent-draw-converted-safe` | The runtime's gap (rt README, Known gaps of textures): this device's format query offers no colour attachment of E5B9G9R9_UFLOAT_PACK32, and rt makes no render … |
 | `shared-exponent-draw-float` | The runtime's gap (rt README, Known gaps of textures): this device's format query offers no colour attachment of E5B9G9R9_UFLOAT_PACK32, and rt makes no render … |
