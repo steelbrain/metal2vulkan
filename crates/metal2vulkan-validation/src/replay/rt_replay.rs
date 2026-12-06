@@ -2369,7 +2369,8 @@ fn a_texture_make_the_runtime_answers_with_a_gap_is_a_skipped_object_and_the_pla
     ] {
         assert_eq!(executed[counted], expected, "{counted}: {executed:?}");
     }
-    let gap = "TextureFormat { pixel_format: Unspecialized } 1, the first at frame 0, call ";
+    let gap =
+        "TextureFormat { pixel_format: Unspecialized, cause: Word } 1, the first at frame 0, call ";
     let skipped = format!("skipped textures {gap}");
     let refused = format!("textures refused as the recording's run refused them {gap}");
     let dropped = "textures made where the recording's run refused them, dropped RGBA8Unorm 1, \
