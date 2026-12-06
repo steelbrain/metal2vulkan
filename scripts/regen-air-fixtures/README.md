@@ -4,8 +4,9 @@ Compiles the owned MSL fixtures in `crates/metal2vulkan-validation/fixtures/publ
 macOS Metal toolchain and writes their companions next to each source. CPU only; nothing runs on
 a GPU. `--dir <directory>` does the same for `crates/metal2vulkan-validation/fixtures/public/<directory>/`, which has a
 TOOLCHAIN of its own: `reflection/` holds the reflection fixtures, `stage_bound/` the
-stage-bound fixture, `unmatched_varyings/` the conformance case `unmatched-varyings`'s and
-`half_word_outputs/` the conformance cases `shared-exponent-draw-*`'s, which the translator's
+stage-bound fixture, `unmatched_varyings/` the conformance case `unmatched-varyings`'s,
+`half_word_outputs/` the conformance cases `shared-exponent-draw-*`'s and `own_pixel_tail/` the
+own-pixel reads of fragment functions that push more than one field, which the translator's
 fixture sweeps do not read.
 
 | Output | Produced by | Committed |
