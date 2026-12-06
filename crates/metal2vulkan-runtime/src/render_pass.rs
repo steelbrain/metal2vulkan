@@ -6,7 +6,7 @@
 //! attachments' formats and samples ([`RenderPasses::compat`]), in one of two forms:
 //!
 //! - Own inputs: the subpass takes each colour attachment below
-//!   [`IN_PLACE_COLORS`](metal2vulkan::pipeline::IN_PLACE_COLORS), but a second plane, as the
+//!   [`IN_PLACE_COLORS`], but a second plane, as the
 //!   input attachment of the same index too, in the general layout, the one Vulkan leaves a colour
 //!   and input attachment of one subpass (`VUID-VkSubpassDescription2-layout-02528`), and depends
 //!   on itself, from colour attachment writes to input attachment reads, by region, so a barrier
