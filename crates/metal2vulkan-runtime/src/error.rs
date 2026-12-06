@@ -3651,12 +3651,10 @@ impl fmt::Display for Gap {
                     "a texture buffer of {pixel_format:?} read through the swizzle ({r:?}, {g:?}, {b:?}, {a:?}), which changes its read, is not built"
                 )
             }
-            Gap::TextureFormat {
-                pixel_format,
-                cause,
-            } => write!(
+            // The cause stays out of the text, which the conformance ledger's rows record.
+            Gap::TextureFormat { pixel_format, .. } => write!(
                 f,
-                "no texture of {pixel_format:?} is made on this device for the usage ({cause:?})"
+                "no texture of {pixel_format:?} is made on this device for the usage"
             ),
             Gap::ChromaPairsUse { cause } => {
                 write!(f, "a 4:2:2 texture's {cause:?} is not built")
