@@ -8723,9 +8723,11 @@ variant	metal2vulkan-runtime::Limit::LevelElements	LevelElements { max: u32 }
 variant	metal2vulkan-runtime::Limit::LodClampVariants	LodClampVariants { max: u32 }
 variant	metal2vulkan-runtime::Limit::MemoryAllocations	MemoryAllocations { max: u32 }
 variant	metal2vulkan-runtime::Limit::MeshThreadgroupThreads	MeshThreadgroupThreads { stage: Stage, size: [u32; 3], max: u32, limit: WorkGroupLimit, device: u32 }
+variant	metal2vulkan-runtime::Limit::NoCaptureReplay	NoCaptureReplay
 variant	metal2vulkan-runtime::Limit::NoExport	NoExport { handle: ExportHandle }
 variant	metal2vulkan-runtime::Limit::NoImport	NoImport { handle: ImportHandle }
 variant	metal2vulkan-runtime::Limit::ObjectThreadgroups	ObjectThreadgroups { groups: [u32; 3], max: u64 }
+variant	metal2vulkan-runtime::Limit::ReplayAddress	ReplayAddress { wanted: u64, address: u64 }
 variant	metal2vulkan-runtime::Limit::SparseAddressSpace	SparseAddressSpace { len: u64, live: u64, max: u64 }
 variant	metal2vulkan-runtime::Limit::TextureSamples	TextureSamples { sample_count: u32, counts: u32 }
 variant	metal2vulkan-runtime::Limit::TextureSize	TextureSize { extent: [u32; 3], layers: u32, max_extent: [u32; 3], max_layers: u32 }
@@ -8919,6 +8921,7 @@ variant	metal2vulkan-runtime::Refusal::PatchDraw	PatchDraw
 variant	metal2vulkan-runtime::Refusal::PatchDrawWithIndexType	PatchDrawWithIndexType { index_type: TessellationControlPointIndexType }
 variant	metal2vulkan-runtime::Refusal::PatchIndexBufferOffset	PatchIndexBufferOffset { offset: u64 }
 variant	metal2vulkan-runtime::Refusal::PointSizeTopology	PointSizeTopology { class: PrimitiveTopologyClass }
+variant	metal2vulkan-runtime::Refusal::ReplayRange	ReplayRange { offset: u64, len: u64, alloc_len: u64 }
 variant	metal2vulkan-runtime::Refusal::ResolveFormat	ResolveFormat { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Refusal::ResolveTexture	ResolveTexture
 variant	metal2vulkan-runtime::Refusal::RestoreFenceRefused	RestoreFenceRefused { reason: &'static str }
