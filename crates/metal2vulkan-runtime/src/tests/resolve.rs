@@ -285,9 +285,11 @@ mod on_device {
             let into = (device.new_texture_for_views(&rd))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut p = pass(&samples, None);
+            // The pass clears its `RGBA8Unorm` samples: the clear's note alone.
+            let clear = PrecisionNote::DeviceColorConversion;
             assert_eq!(
-                p.precision_note(),
-                None,
+                p.precision_notes(),
+                [clear],
                 "{name}: a pass that resolves nothing"
             );
             let c = &mut p.color_attachments[0];
@@ -296,9 +298,9 @@ mod on_device {
             c.resolve_level = 1;
             c.resolve_slice = 1;
             assert_eq!(
-                p.precision_note(),
-                Some(PrecisionNote::DeviceRoundedResolve),
-                "{name}: the resolve's note"
+                p.precision_notes(),
+                [clear, PrecisionNote::DeviceRoundedResolve],
+                "{name}: the resolve's note beside the clear's"
             );
             let before = device.counters().metrics().resolves;
             drawn(name, &device, &p, &four_state, None);

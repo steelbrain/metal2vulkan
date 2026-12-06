@@ -1828,7 +1828,7 @@ pub enum PrecisionNote {
     /// low bits, which Metal writes as zero (lavapipe: 146 of the 4,096 fields of
     /// `xr-gradient-bgra10xr-unblended-x4`, within 48 of a code's 64 steps). Static per
     /// operation: no pipeline stage records it; `metal2vulkan-runtime`'s render pass carries it
-    /// for every color attachment it resolves (`RenderPassDescriptor::precision_note`), on every
+    /// for every color attachment it resolves (`RenderPassDescriptor::precision_notes`), on every
     /// device.
     ///
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note

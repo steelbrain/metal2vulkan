@@ -1720,7 +1720,7 @@ the translated module, the pixel format, the descriptor or the state, on every d
 - `SamplerState::precision_note`: `SwizzledOpaqueBlackBorder` where an address mode reads an
   opaque-black border;
 - `DepthStencilState::precision_note`: `DepthDenormals` where the state tests or writes depth;
-- `RenderPassDescriptor::precision_note`: `DeviceRoundedResolve` where a color attachment
+- `RenderPassDescriptor::precision_notes`: `DeviceRoundedResolve` where a color attachment
   resolves;
 - `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE` (`DeviceFilteredMipmaps`, of `generate_mipmaps`),
   `RenderCommandEncoder::DEPTH_BIAS_NOTE` (`DeviceDepthBias`, of a draw of triangles under a depth
@@ -1773,7 +1773,7 @@ category, and says what makes an operation carry the note and what may differ. E
   to 128). Neither is an answer a guest can count on from Metal, so the device's own rounding stands
   and neither Mac's is emulated. On `metal2vulkan-runtime` it is the static note
   `PrecisionNote::DeviceRoundedResolve` of a render pass that resolves a color attachment
-  (`RenderPassDescriptor::precision_note`), by Vulkan's `AVERAGE` in the pass's own rendering, on
+  (`RenderPassDescriptor::precision_notes`), by Vulkan's `AVERAGE` in the pass's own rendering, on
   every device: an extended-range, bfloat or YCbCr attachment's resolve is `Gap::RenderPass` of
   `RenderPassKind::Resolve`, and an integer one is `Refusal::ResolveFormat`.
 - `metal2vulkan-degrade-device-filtered-mipmaps` (precision). `DeviceFilteredMipmaps`:

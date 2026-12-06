@@ -461,12 +461,13 @@ pub struct RenderPassDescriptor {
 }
 
 impl RenderPassDescriptor {
-    /// The static note of the pass's color resolves: [`PrecisionNote::DeviceRoundedResolve`] where
-    /// a color attachment's store action resolves (or is `Unknown` with a resolve texture), as
-    /// Vulkan's `AVERAGE` leaves the average's rounding, and an sRGB format's conversion, to the
-    /// device. `None` where no color attachment resolves: a depth or stencil resolve keeps one
-    /// sample's value, or the least or greatest, exactly.
-    pub fn precision_note(&self) -> Option<PrecisionNote> {
+    /// No Metal counterpart: the static notes of the pass, each once, sorted, decided by the
+    /// descriptor alone: [`PrecisionNote::DeviceRoundedResolve`] where a color attachment's store
+    /// action resolves (or is `Unknown` with a resolve texture), as Vulkan's `AVERAGE` leaves the
+    /// average's rounding, and an sRGB format's conversion, to the device. Empty where no color
+    /// attachment resolves: a depth or stencil resolve keeps one sample's value, or the least or
+    /// greatest, exactly.
+    pub fn precision_notes(&self) -> Vec<PrecisionNote> {
         let resolves = |c: &RenderPassColorAttachmentDescriptor| {
             c.texture.is_some()
                 && matches!(
@@ -474,7 +475,11 @@ impl RenderPassDescriptor {
                     Ok(true)
                 )
         };
-        (self.color_attachments.iter().any(resolves)).then_some(PrecisionNote::DeviceRoundedResolve)
+        let resolved = self.color_attachments.iter().any(resolves);
+        (resolved
+            .then_some(PrecisionNote::DeviceRoundedResolve)
+            .into_iter())
+        .collect()
     }
 }
 

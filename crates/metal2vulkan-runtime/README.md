@@ -5701,7 +5701,7 @@ cache is answered compile-required on both.
   keeps them: a rendering the encoder ends early and begins again resolves again as it ends, and
   its last resolve holds the whole pass. A color attachment resolves by `AVERAGE`, the mode
   Vulkan requires of a float, normalized or sRGB format, under the static note
-  `PrecisionNote::DeviceRoundedResolve` (`RenderPassDescriptor::precision_note`) on every device:
+  `PrecisionNote::DeviceRoundedResolve` (`RenderPassDescriptor::precision_notes`) on every device:
   the device rounds the average, and decodes and encodes an sRGB channel, by its own rules. A
   depth attachment resolves by its `depth_resolve_filter`: `Sample0` by
   `VK_RESOLVE_MODE_SAMPLE_ZERO_BIT`, which Vulkan requires, and `Min` and `Max` by their modes

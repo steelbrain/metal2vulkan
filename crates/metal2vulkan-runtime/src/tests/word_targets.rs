@@ -9,8 +9,8 @@
 //!
 //! - a pass that clears it stores the word of Metal's clear in every texel: a packed format's and
 //!   `RGB9E5Float`'s of the colour through `float` (`WordAttachment::output_word`), an 8-bit sRGB
-//!   format's of the sRGB transfer's codes (`crate::pass::srgb_code`), whose texture carries
-//!   `PrecisionNote::DeviceColorConversion`;
+//!   format's of the sRGB transfer's codes (`crate::pass::srgb_code`), whose pass carries
+//!   `PrecisionNote::DeviceColorConversion` and whose texture no note;
 //! - a draw of `rt6_samples`' `float4` fill, and of its `half4` fill but into `RGB9E5Float` (whose
 //!   `half` outputs the conformance cases `shared-exponent-draw-*` compare with Metal's words),
 //!   stores each output's word, an 8-bit sRGB format's codes within one of the transfer's;
@@ -378,13 +378,15 @@ mod on_device {
                     continue;
                 };
                 let what = format!("{name}: {pf:?}");
+                // The clear's note is its pass's, as for every unorm or sRGB target; the
+                // texture carries none of it.
                 if matches!(word, WordAttachment::Srgb8 { .. }) {
-                    let note = target.precision_note();
                     assert_eq!(
-                        note,
-                        Some(PrecisionNote::DeviceColorConversion),
+                        pass(&target, Some(CLEARS[0])).precision_notes(),
+                        [PrecisionNote::DeviceColorConversion],
                         "{what}: the clear's note"
                     );
+                    assert_eq!(target.precision_note(), None, "{what}: the texture's note");
                 }
                 for clear in CLEARS {
                     let command_buffer = queue.command_buffer().expect("a command buffer");

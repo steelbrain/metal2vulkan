@@ -172,9 +172,9 @@ mod on_device {
     use crate::texture::TextureObject;
     use crate::{
         ClearColor, CommandBuffer, Device, DispatchType, Error, Gap, IndexClass, Library,
-        LoadAction, PixelFormat, PrimitiveType, Refusal, Region, RenderPassDescriptor,
-        RenderPassKind, ScissorRect, StorageMode, StoreAction, Texture, TextureDescriptor,
-        TextureType, TextureUsage, Viewport,
+        LoadAction, PixelFormat, PrecisionNote, PrimitiveType, Refusal, Region,
+        RenderPassDescriptor, RenderPassKind, ScissorRect, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TextureType, TextureUsage, Viewport,
     };
 
     fn texture(
@@ -692,6 +692,107 @@ mod on_device {
                     false => CLEARED,
                 }
             });
+        });
+    }
+
+    /// A pass's notes are its descriptor's: `DeviceColorConversion` where a colour attachment of a
+    /// unorm, snorm or sRGB format loads by `Clear`, a texture of Metal's unknown usage and an sRGB
+    /// view of a unorm texture among them; none where it loads by `Load` or `DontCare`, and none
+    /// for a float or integer attachment's clear. Each pass is encoded and run, so each format is
+    /// one the device renders; a format the device makes no render target of is skipped, and the
+    /// 8-bit unorm and sRGB ones are made on every device.
+    #[test]
+    fn every_device_notes_a_clear_of_a_normalized_attachment() {
+        each_device("clear notes", |name, _, device| {
+            let queue = device.new_command_queue(4).expect("a queue");
+            let made = |pf, usage| {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 8, 8);
+                d.usage = usage;
+                device.new_texture_for_views(&d)
+            };
+            let notes = |what: &str, target: &Texture, load| {
+                let mut p = RenderPassDescriptor::default();
+                let c = &mut p.color_attachments[0];
+                c.texture = Some(target.clone());
+                c.load_action = load;
+                c.clear_color = ClearColor::new(0.5, 0.25, 1.0 / 3.0, 0.75);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let encoder = (command_buffer.render_command_encoder(&p))
+                    .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                p.precision_notes()
+            };
+            let clear = [PrecisionNote::DeviceColorConversion];
+            let none: [PrecisionNote; 0] = [];
+            let mut noted = Vec::new();
+            for pf in [
+                PixelFormat::RGBA8Unorm,
+                PixelFormat::BGRA8Unorm,
+                PixelFormat::RGBA8UnormSRGB,
+                PixelFormat::RGBA16Unorm,
+                PixelFormat::RGB10A2Unorm,
+                PixelFormat::RG8Snorm,
+            ] {
+                let target = match made(pf, TextureUsage::RENDER_TARGET) {
+                    Ok(target) => target,
+                    Err(Error::Unsupported(Gap::TextureFormat { .. })) => continue,
+                    Err(e) => panic!("{name}: {pf:?}: {e}"),
+                };
+                let what = format!("{pf:?}");
+                assert_eq!(
+                    notes(&what, &target, LoadAction::Clear),
+                    clear,
+                    "{name}: {what}"
+                );
+                noted.push(pf);
+            }
+            eprintln!("{name}: the clear note on {noted:?}");
+            for pf in [PixelFormat::RGBA8Unorm, PixelFormat::RGBA8UnormSRGB] {
+                assert!(noted.contains(&pf), "{name}: no {pf:?} target made");
+            }
+            let unorm = (made(PixelFormat::RGBA8Unorm, TextureUsage::RENDER_TARGET))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            for load in [LoadAction::Load, LoadAction::DontCare] {
+                let what = format!("RGBA8Unorm under {load:?}");
+                assert_eq!(notes(&what, &unorm, load), none, "{name}: {what}");
+            }
+            let unknown = (made(PixelFormat::RGBA8Unorm, TextureUsage::UNKNOWN))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let what = "RGBA8Unorm of unknown usage";
+            assert_eq!(
+                notes(what, &unknown, LoadAction::Clear),
+                clear,
+                "{name}: {what}"
+            );
+            let srgb = (unorm.new_texture_view(
+                PixelFormat::RGBA8UnormSRGB,
+                TextureType::Type2D,
+                0..1,
+                0..1,
+                None,
+            ))
+            .unwrap_or_else(|e| panic!("{name}: an sRGB view: {e}"));
+            let what = "an RGBA8Unorm_sRGB view of RGBA8Unorm";
+            assert_eq!(
+                notes(what, &srgb, LoadAction::Clear),
+                clear,
+                "{name}: {what}"
+            );
+            for pf in [
+                PixelFormat::RGBA16Float,
+                PixelFormat::RGBA32Float,
+                PixelFormat::RGBA8Uint,
+            ] {
+                let target = (made(pf, TextureUsage::RENDER_TARGET))
+                    .unwrap_or_else(|e| panic!("{name}: {pf:?}: {e}"));
+                let what = format!("{pf:?}");
+                assert_eq!(
+                    notes(&what, &target, LoadAction::Clear),
+                    none,
+                    "{name}: {what}"
+                );
+            }
         });
     }
 
