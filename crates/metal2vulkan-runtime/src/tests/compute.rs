@@ -408,6 +408,13 @@ pub(crate) mod on_device {
     /// of any slots leaves out. The one-buffer kernel takes none of the four textures, so the
     /// difference holds the textures' work too, which a reference of the same four would cancel.
     /// Printed per dispatch, and held, where the kernel offers the counter (Linux).
+    ///
+    /// The three bars are counts of the test build, at opt-level 0 on the dated nightly
+    /// `rust-toolchain.toml` pins, so they guard growth in the work's structure, not the product's
+    /// cost: a release build of the same test on lavapipe (Mesa 26.2.4) retires 3 126 for the
+    /// twelve slots and 1 703 for the one buffer, 1 423 past it (about 129 a slot). A toolchain
+    /// bump measures the bars again, on lavapipe and on a card of the bound form, in the commit
+    /// that moves the pin.
     #[test]
     fn every_device_dispatches_twelve_slots_within_the_instruction_budget() {
         use crate::{
