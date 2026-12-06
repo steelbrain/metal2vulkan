@@ -34,8 +34,8 @@ mod on_device {
     };
     use crate::{
         Buffer, ComputePipelineState, Device, DispatchType, Error, Gap, IndexClass, MemoryClass,
-        PixelFormat, Refusal, StorageMode, Texture, TextureDescriptor, TextureSwizzle,
-        TextureSwizzleChannels, TextureType, TextureUsage, TextureViewKind,
+        PixelFormat, Refusal, Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels,
+        TextureType, TextureUsage, TextureViewKind,
     };
     use metal2vulkan::metal::format::{self as formats, TexelBufferForm};
     use metal2vulkan_devtools::{engine_dir, llvm_assemble};
@@ -147,8 +147,14 @@ mod on_device {
     /// Runs `texels`' views on `device`: each reads what the texture buffer reads, raises the
     /// textures gauge by one and, where the device holds the format as words, the gauge of texture
     /// buffers held as words too. Whether the device held the texture buffer as words.
-    fn run(name: &str, device: &Device, kernel: &ComputePipelineState, texels: &Texels) -> bool {
-        let _grant = (device.grant_indices(IndexClass::Texture, 1, 64))
+    fn run(
+        name: &str,
+        device: &Device,
+        kernel: &ComputePipelineState,
+        (texels, first): (&Texels, u32),
+    ) -> bool {
+        // Indices of this run's own, as an index is free again only once its texture is gone.
+        let _grant = (device.grant_indices(IndexClass::Texture, first, 64))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let block = (device.take_block(MemoryClass::Shared, 16 << 10)).expect("a block");
         // The texels' bytes, written through a Shared buffer over them, then the Managed buffer's
@@ -176,34 +182,6 @@ mod on_device {
                 Some(TexelBufferForm::Words(_))
             )
         };
-        // Past the two texture buffers' indices, each texture made over their bytes: one more
-        // buffer view, at its own index, of the word and form `held`, reading what the texture
-        // buffer reads.
-        let mut index = 2;
-        let mut check = |what: &str, make: &dyn Fn(u32) -> Result<Texture, Error>, held: Held| {
-            index += 1;
-            let before = gauges();
-            let texture = make(index).unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
-            let after = gauges();
-            assert_eq!(after.textures, before.textures + 1, "{name}: {what}");
-            let words = after.word_texture_buffers - before.word_texture_buffers;
-            assert_eq!(words, u64::from(held.words), "{name}: {what}");
-            let id = texture.gpu_resource_id();
-            assert_eq!((id.index, id.word), (index, held.word), "{name}: {what}");
-            let d = texture.descriptor();
-            assert_eq!(
-                (d.texture_type, d.pixel_format, d.width, d.storage_mode),
-                (
-                    TextureType::TextureBuffer,
-                    format,
-                    width,
-                    StorageMode::Managed
-                ),
-                "{name}: {what}"
-            );
-            assert_eq!(read(device, kernel, &texture, &out), want, "{name}: {what}");
-            texture
-        };
         let read_only = USAGE.difference(TextureUsage::SHADER_WRITE);
         let over = |swizzle, usage| {
             let managed = &managed;
@@ -230,11 +208,36 @@ mod on_device {
             };
             (texture, held)
         };
-        let (parent, parent_held) = made(USAGE, 1);
-        let (alone, alone_held) = made(read_only, 2);
+        let (parent, parent_held) = made(USAGE, first);
+        let (alone, alone_held) = made(read_only, first + 1);
         // Every texture lives to the end, so no free of one moves a gauge between another's
         // readings.
         let mut kept = vec![alone];
+        // The storage mode a texture over the Managed buffer answers on this device.
+        let storage = parent.descriptor().storage_mode;
+        // Past the two texture buffers' indices, each texture made over their bytes: one more
+        // buffer view, at its own index, of the word and form `held`, reading what the texture
+        // buffer reads.
+        let mut index = first + 1;
+        let mut check = |what: &str, make: &dyn Fn(u32) -> Result<Texture, Error>, held: Held| {
+            index += 1;
+            let before = gauges();
+            let texture = make(index).unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+            let after = gauges();
+            assert_eq!(after.textures, before.textures + 1, "{name}: {what}");
+            let words = after.word_texture_buffers - before.word_texture_buffers;
+            assert_eq!(words, u64::from(held.words), "{name}: {what}");
+            let id = texture.gpu_resource_id();
+            assert_eq!((id.index, id.word), (index, held.word), "{name}: {what}");
+            let d = texture.descriptor();
+            assert_eq!(
+                (d.texture_type, d.pixel_format, d.width, d.storage_mode),
+                (TextureType::TextureBuffer, format, width, storage),
+                "{name}: {what}"
+            );
+            assert_eq!(read(device, kernel, &texture, &out), want, "{name}: {what}");
+            texture
+        };
         let view = |of: &Texture, swizzle: Option<TextureSwizzleChannels>, index: u32| {
             let kind = TextureType::TextureBuffer;
             match swizzle {
@@ -278,7 +281,7 @@ mod on_device {
         );
         println!(
             "{name}: {} views and texture buffers of {format:?} read as it does{}",
-            index - 2,
+            index - first - 1,
             if parent_held.words {
                 ", held as words"
             } else {
@@ -301,9 +304,9 @@ mod on_device {
         };
         each_device_in_both_forms("texture buffer views", |name, _, device| {
             let kernel = state(&device, &library, "tbv_read_int");
-            run(name, &device, &kernel, &r32());
-            run(name, &device, &kernel, &r16());
-            refusals(name, &device);
+            run(name, &device, &kernel, (&r32(), 1));
+            run(name, &device, &kernel, (&r16(), 101));
+            refusals(name, &device, 201);
         });
     }
 
@@ -316,30 +319,32 @@ mod on_device {
         each_device_with("texture buffer views as words", edit, |name, _, device| {
             let kernel = state(&device, &library, "tbv_read_int");
             assert!(
-                run(name, &device, &kernel, &r16()),
+                run(name, &device, &kernel, (&r16(), 1)),
                 "{name}: R16Sint is held as words without formatless texel buffers"
             );
         });
     }
 
     /// What Metal refuses of a texture buffer's view, and the swizzles not built.
-    fn refusals(name: &str, device: &Device) {
+    fn refusals(name: &str, device: &Device, first: u32) {
         use TextureSwizzle::{One, Red};
-        let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
+        let _grant = (device.grant_indices(IndexClass::Texture, first, 2))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let block = (device.take_block(MemoryClass::Shared, 16 << 10)).expect("a block");
         let data = (device.new_buffer(block.id, 0, LEN, Some(0))).expect("a buffer");
         let format = PixelFormat::R32Sint;
-        let texels = (data.new_texture(&descriptor(format, 4, USAGE), Some(1), 0, 16))
+        let texels = (data.new_texture(&descriptor(format, 4, USAGE), Some(first), 0, 16))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let kind = TextureType::TextureBuffer;
         let gray = TextureSwizzleChannels::new(Red, Red, Red, One);
+        let next = Some(first + 1);
+        let gray_view = texels.new_texture_view_with_swizzle(format, kind, 0..1, 0..1, gray, next);
         let refused = |result: Result<Texture, Error>| match result {
             Ok(_) => panic!("{name}: made"),
             Err(error) => error,
         };
         assert!(matches!(
-            refused(texels.new_texture_view_with_swizzle(format, kind, 0..1, 0..1, gray, Some(2))),
+            refused(gray_view),
             Error::Unsupported(Gap::TextureBufferSwizzle {
                 pixel_format: PixelFormat::R32Sint,
                 swizzle,
@@ -348,14 +353,14 @@ mod on_device {
         let mut d = descriptor(format, 4, TextureUsage::SHADER_READ);
         d.swizzle = gray;
         assert!(matches!(
-            refused(data.new_texture(&d, Some(2), 0, 16)),
+            refused(data.new_texture(&d, next, 0, 16)),
             Error::Unsupported(Gap::TextureBufferSwizzle { swizzle, .. }) if swizzle == gray
         ));
         // A swizzle that reads unchanged is still Metal's refusal beside writes.
         d.swizzle = unchanged()[1];
         d.usage = USAGE;
         assert!(matches!(
-            refused(data.new_texture(&d, Some(2), 0, 16)),
+            refused(data.new_texture(&d, next, 0, 16)),
             Error::Refused(Refusal::TextureSwizzleWithWrites)
         ));
         let gap = |error: Error| {
@@ -366,19 +371,19 @@ mod on_device {
                 })
             )
         };
-        let other = texels.new_texture_view(PixelFormat::R32Uint, kind, 0..1, 0..1, Some(2));
+        let other = texels.new_texture_view(PixelFormat::R32Uint, kind, 0..1, 0..1, next);
         assert!(gap(refused(other)), "{name}: another format");
-        let typed = texels.new_texture_view(format, TextureType::Type1D, 0..1, 0..1, Some(2));
+        let typed = texels.new_texture_view(format, TextureType::Type1D, 0..1, 0..1, next);
         assert!(gap(refused(typed)), "{name}: another type");
         assert!(matches!(
-            refused(texels.new_texture_view(PixelFormat::R8Sint, kind, 0..1, 0..1, Some(2))),
+            refused(texels.new_texture_view(PixelFormat::R8Sint, kind, 0..1, 0..1, next)),
             Error::Refused(Refusal::TextureViewFormat {
                 texture: PixelFormat::R32Sint,
                 view: PixelFormat::R8Sint,
             })
         ));
         assert!(matches!(
-            refused(texels.new_texture_view(format, kind, 0..2, 0..1, Some(2))),
+            refused(texels.new_texture_view(format, kind, 0..2, 0..1, next)),
             Error::Refused(Refusal::TextureViewRange { .. })
         ));
         println!("{name}: a texture buffer's views refused as Metal refuses them and as not built");
