@@ -568,37 +568,20 @@ known gaps below).
 ### Replaying a block's address
 
 A device address a guest holds outlives nothing on a Mac: Metal gives no way to ask for a
-buffer's `gpuAddress` again in a later process. For a consumer that ends its process and starts
-another under the same guest (a VM's suspend and resume), rt takes a block of the pool again at
-the device address it had, through Vulkan's `bufferDeviceAddressCaptureReplay`. This holds only
-where the device reports that feature: device creation then enables it, and
-`Device::buffer_device_address_capture_replay` answers true. Mesa's RADV, ANV and NVK report it;
-lavapipe and KosmicKrisp do not.
+buffer's `gpuAddress` again in a later process. rt takes no block of the pool again at its device
+address on any device: device creation does not enable Vulkan's
+`bufferDeviceAddressCaptureReplay`, so no allocation carries a capture-replay flag,
+`Device::buffer_device_address_capture_replay` answers false, `Block::capture_info` answers
+`None`, and `Device::take_block_replayed` returns `Limit::NoCaptureReplay` (the known gaps of
+memory blocks below say why).
 
-- On such a device every allocation of the pool, and the `VkBuffer` that spans it, is made with
-  the capture-replay flags (`VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT`,
-  `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT`), and keeps its opaque capture addresses.
-  An imported or exported block, an allocation of its own outside the pool, and every allocation
-  of the runtime's own (a texture's, the staging region, the parameter ring) are made without
-  them.
-- `Block::capture_info` reads a block's `BlockCaptureInfo`: its class, its allocation's length,
-  its offset there, its length, its device address and its allocation's two opaque capture
-  addresses. It is plain data, which the consumer keeps across the process's end.
-- `Device::take_block_replayed(capture)`, on a later device of the same physical device and
-  driver, takes a block of the capture's class and length at the capture's offset in an
-  allocation of the capture's length: in an allocation of this device already at that device
-  address, or in one it makes with the capture's opaque addresses
-  (`VkMemoryOpaqueCaptureAddressAllocateInfo`, `VkBufferOpaqueCaptureAddressCreateInfo`).
-- `Device::wait_idle(timeout)` is the wait before the consumer reads its blocks out: true once
+- `Device::wait_idle(timeout)` is the wait before a consumer reads its blocks out: true once
   every command buffer committed is no longer in flight and every upload recorded has completed
   on the GPU, waited on the runtime's own completion with nothing stopped; false where the
   timeout passed first, a command buffer still held (on an event's value, or for room in its
   queue) or running. It is refused in a scheduled handler, and in a completed handler or a
   listener while work is in flight; it answers the loss on a lost device, and `Error::Quiesced`
   after a quiesce.
-- The block's bytes are not kept: the consumer copies them out before the process ends and back
-  in after the replay. Nor is anything but the pool's blocks: a texture's image, a sampler state
-  and every other object is made again by the consumer, and its resource ID is a new one.
 
 ### The consumer's mappings
 
@@ -1804,14 +1787,18 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   except the 780M's first in a process. `Metrics::long_take_zero_writes` counts the zeroing of takes
   past the 16 MiB unit. The runtime does not use `VK_EXT_zero_initialize_device_memory`: under RADV
   (Mesa 26.2.6) an RX 7900 XTX's memory allocated with its flag read other processes' bytes.
-- Capture and replay of a block's address (Replaying a block's address) are unmeasured on NVK: no
-  NVK device is among the test devices. From Mesa 26.2.6's source, NVK maps each allocation of
-  the pool twice. It gives each `VkBuffer` made with
-  `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` an address range of its own and binds the
-  buffer's memory there with one more `DRM_NOUVEAU_VM_BIND`, beside the mapping the memory already
-  has, and the buffer's device address is the second. So on NVK each pool allocation costs page
-  tables for a second mapping of its length, one more kernel call when it is made, and an unmap
-  when it is freed.
+- Capture and replay of a block's address (Replaying a block's address) are refused on every
+  device (`Limit::NoCaptureReplay`), and no allocation carries a capture-replay flag: the flags
+  expose a fault whose cause is not yet shown. With the pool's memory allocated with
+  `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT`, the conformance case
+  fresh-texture-over-buffer-private copied out of a texture in place over a new Private buffer,
+  after a fill of that buffer, bytes other than the fill. In the one such read dumped whole, bytes
+  64 to 127 of each 256-byte row were the fill and the other 192 were not; the fill and the
+  image's bind were at the same offset of the same allocation, at the image's required alignment.
+  On an RTX 2080 (NVIDIA 620.70.06), over whole runs of the conformance replay, the case did so in
+  1 of 6 runs with both capture-replay flags (the memory's and the buffer's), in 4 of 6 with the
+  memory's flag alone, and in none of 6 with neither. An RTX 3090 (NVIDIA 620.70.06) did so too;
+  an RTX 5080 (NVIDIA 615.71.09) did not.
 
 ## Set 1 and index grants
 

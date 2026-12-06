@@ -2985,12 +2985,15 @@ pub enum Limit {
         counts: u32,
     },
     /// A replay of a block's address
-    /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed)) on a device that does
-    /// not report `bufferDeviceAddressCaptureReplay`
+    /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed)), on every device:
+    /// device creation does not enable `bufferDeviceAddressCaptureReplay`
     /// ([`Device::buffer_device_address_capture_replay`](crate::Device::buffer_device_address_capture_replay)
-    /// is false): nothing is made. Metal has no counterpart: Metal takes no buffer at an address.
+    /// is false), so nothing is made. Metal has no counterpart: Metal takes no buffer at an
+    /// address.
     ///
-    /// Basis: device (the device's `bufferDeviceAddressCaptureReplay` feature).
+    /// Basis: ours (the capture-replay flags expose a fault whose cause is not yet shown: with
+    /// them, a texture in place over a new Private buffer read bytes other than a fill of that
+    /// buffer on an RTX 2080 and an RTX 3090; the crate's README, "Known gaps of memory blocks").
     NoCaptureReplay,
     /// A replay of a block's address
     /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed)) whose allocation the
@@ -3903,7 +3906,7 @@ impl fmt::Display for Limit {
                 "a sample count of {sample_count} is not among the device's ({counts:#x})"
             ),
             Limit::NoCaptureReplay => f.write_str(
-                "the device does not report bufferDeviceAddressCaptureReplay, which a replay needs",
+                "the runtime enables no bufferDeviceAddressCaptureReplay, which a replay needs",
             ),
             Limit::ReplayAddress { wanted, address } => write!(
                 f,

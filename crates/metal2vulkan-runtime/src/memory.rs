@@ -252,7 +252,7 @@ impl AllocationId {
 /// needs to take a block of the pool again at its device address on a later device, read from a
 /// block by [`Block::capture_info`](crate::Block::capture_info) on a device whose
 /// [`Device::buffer_device_address_capture_replay`](crate::Device::buffer_device_address_capture_replay)
-/// is true: Vulkan's capture of the block's allocation (`vkGetBufferOpaqueCaptureAddress` and
+/// is true, which it is on no device: Vulkan's capture of the block's allocation (`vkGetBufferOpaqueCaptureAddress` and
 /// `vkGetDeviceMemoryOpaqueCaptureAddress`), and where the block lies in it. Metal has no way to
 /// ask for a buffer's `gpuAddress` again in a later process.
 ///

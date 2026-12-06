@@ -45,7 +45,7 @@ Columns:
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 32 | 29 | 0 | 0 | 40 | 0 | 0 | 0 |
-| The runtime's `Limit` | 0 | 0 | 0 | 18 | 7 | 0 | 0 | 0 |
+| The runtime's `Limit` | 0 | 0 | 0 | 17 | 8 | 0 | 0 | 0 |
 | The runtime's `Gap` | 0 | 0 | 0 | 2 | 30 | 0 | 0 | 0 |
 
 ## 1. Translator and front-end refusals (`Unsupported`: a `Feature` and its `Needs`)
@@ -346,7 +346,7 @@ Columns:
 | `NoExport` | An export of a handle the device does not give (`Device::new_exported_block`) | at the device's limit | `device`: the device's extensions and its external buffer properties | 5: `crates/metal2vulkan-runtime/src/export.rs (handle, 2 sites)`, `crates/metal2vulkan-runtime/src/export.rs (new_exported_block)` (+2) | `-` |
 | `ExportType` | An export of a handle the device gives, but not in the one form an export takes (`Device::new_exported_block`) | at the device's limit | `device`: its extensions and the buffer's memory requirements | 6: `crates/metal2vulkan-runtime/src/export.rs (new_exported_block)`, `crates/metal2vulkan-runtime/src/import.rs (surface_import)` (+4) | `-` |
 | `TextureSamples` | A multisample texture of a sample count the device does not make for its format, type and usage | at the device's limit | `device`: the image format query's `sampleCounts` | 1: `crates/metal2vulkan-runtime/src/texture.rs (planned)` | `-` |
-| `NoCaptureReplay` | A replay of a block's address (`Device::take_block_replayed`) on a device that does not report `bufferDeviceAddressCaptureReplay`... | at the device's limit | `device`: the device's `bufferDeviceAddressCaptureReplay` feature | 1: `crates/metal2vulkan-runtime/src/device.rs (take_block_replayed)` | `-` |
+| `NoCaptureReplay` | A replay of a block's address (`Device::take_block_replayed`), on every device | every device (a public call's own check of its arguments) | `ours`: the capture-replay flags expose a fault whose cause is not yet shown: with them, a texture in place over a new Private buffer read bytes other than a fill of that buffer on an RTX 2080 and an RTX 3090; the crate's README, "Known gaps of memory blocks" | 1: `crates/metal2vulkan-runtime/src/device.rs (take_block_replayed)` | `-` |
 | `ReplayAddress` | A replay of a block's address (`Device::take_block_replayed`) whose allocation the device made at another device address than the capture's | at the device's limit | `device`: the address `vkGetBufferDeviceAddress` gives the replayed allocation's buffer | 1: `crates/metal2vulkan-runtime/src/memory.rs (take_replayed)` | `-` |
 
 ## 8. The runtime's `Gap` (`Error::Unsupported(Gap)`)

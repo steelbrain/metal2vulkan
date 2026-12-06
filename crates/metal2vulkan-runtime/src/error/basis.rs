@@ -141,7 +141,7 @@ impl Limit {
             Limit::NoExport { .. } => RefusalBasis::Device,
             Limit::ExportType { .. } => RefusalBasis::Device,
             Limit::TextureSamples { .. } => RefusalBasis::Device,
-            Limit::NoCaptureReplay => RefusalBasis::Device,
+            Limit::NoCaptureReplay => RefusalBasis::Ours,
             Limit::ReplayAddress { .. } => RefusalBasis::Device,
         }
     }

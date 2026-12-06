@@ -61,11 +61,9 @@ impl Block {
 
     /// No Metal counterpart: what [`Device::take_block_replayed`](crate::Device::take_block_replayed)
     /// on a later device of the same physical device and driver needs to take this block again at
-    /// its device address ([`BlockCaptureInfo`](crate::BlockCaptureInfo)). `None` where the
-    /// device does not enable `bufferDeviceAddressCaptureReplay`
-    /// ([`Device::buffer_device_address_capture_replay`](crate::Device::buffer_device_address_capture_replay)),
-    /// for an imported or exported block, which is an allocation of its own outside the pool, and
-    /// once the device is torn down.
+    /// its device address ([`BlockCaptureInfo`](crate::BlockCaptureInfo)). `None` on every
+    /// device: device creation does not enable `bufferDeviceAddressCaptureReplay`
+    /// ([`Device::buffer_device_address_capture_replay`](crate::Device::buffer_device_address_capture_replay)).
     pub fn capture_info(&self) -> Option<memory::BlockCaptureInfo> {
         let (core, block) = self.held().ok()?;
         (core.capture_replay)

@@ -276,11 +276,10 @@ pub(crate) struct Core {
     /// pipeline of a state whose functions can read a texture, which takes the loop's colour flag
     /// at the state's make (`crate::render::Draws::reads_textures`).
     pub(crate) feedback_loop: bool,
-    /// Device creation enabled `bufferDeviceAddressCaptureReplay`
-    /// (`floor::Capabilities::buffer_device_address_capture_replay`): every allocation of the pool
-    /// and its buffer are made with the capture-replay flags and keep their opaque capture
-    /// addresses, so a block's capture (`Block::capture_info`) can be taken again at its device
-    /// address on a later device (`Device::take_block_replayed`).
+    /// Whether device creation enabled `bufferDeviceAddressCaptureReplay`
+    /// (`floor::Capabilities::buffer_device_address_capture_replay`): false on every device, so no
+    /// allocation of the pool is made with the capture-replay flags, a block answers no capture
+    /// (`Block::capture_info`) and `Device::take_block_replayed` refuses.
     pub(crate) capture_replay: bool,
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
@@ -1271,10 +1270,10 @@ impl Device {
     }
 
     /// No Metal counterpart: whether device creation enabled Vulkan's
-    /// `bufferDeviceAddressCaptureReplay`, which it does where the device reports it: then every
-    /// allocation of the pool is made with the capture-replay flags, a block of the pool answers
-    /// [`Block::capture_info`], and [`Device::take_block_replayed`] takes one again at its
-    /// device address.
+    /// `bufferDeviceAddressCaptureReplay`: false on every device. Device creation does not enable
+    /// it, so no allocation of the pool carries a capture-replay flag, [`Block::capture_info`]
+    /// answers `None` and [`Device::take_block_replayed`] refuses; the crate's README, "Known gaps
+    /// of memory blocks", states why.
     pub fn buffer_device_address_capture_replay(&self) -> bool {
         self.shared.core.capture_replay
     }
@@ -1328,9 +1327,9 @@ impl Device {
     /// `VkMemoryOpaqueCaptureAddressAllocateInfo`) where no allocation of this device holds it.
     /// The block it answers has the capture's device address, or the call fails.
     ///
-    /// Err: [`Limit::NoCaptureReplay`](crate::Limit::NoCaptureReplay) on a device whose
+    /// Err: [`Limit::NoCaptureReplay`](crate::Limit::NoCaptureReplay) on every device, as
     /// [`buffer_device_address_capture_replay`](Self::buffer_device_address_capture_replay) is
-    /// false; [`Refusal::ReplayRange`] where the capture's block is no block of the pool;
+    /// false on every device; [`Refusal::ReplayRange`] where the capture's block is no block of the pool;
     /// [`Error::Vulkan`] with `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` where the device cannot
     /// make the allocation at the capture's addresses (another allocation of the device holds
     /// them), and [`Limit::ReplayAddress`](crate::Limit::ReplayAddress) where it made it
