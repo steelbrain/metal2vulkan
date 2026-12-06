@@ -92,43 +92,49 @@ fn an_interpolant_chosen_at_run_time_is_not_lowered() {
 }
 
 /// An offset read past the function's first block (`pm_offset_after_discard`, whose reads follow a
-/// branch to a discard), where some of the quad's invocations may have left, is lowered as a read
-/// in the first block is: it compiles on every profile whose device has the reads' features and
-/// the sample count, and each module passes the validator and the profile's requirements.
+/// branch to a discard), where some of the quad's invocations may have left, is lowered as the
+/// same reads in the first block (`pm_offset`) are: on every profile at one and four samples it
+/// compiles where `pm_offset` compiles, each module passing the validator and the profile's
+/// requirements, and is refused where `pm_offset` is, as it is. Every profile compiles both at one
+/// sample, so a profile that stops compiling either fails the count.
 #[test]
-fn an_offset_read_where_the_quad_may_have_left_compiles() {
+fn an_offset_read_where_the_quad_may_have_left_compiles_as_one_in_the_first_block() {
     let Some(lib) = library("pull_model_interpolants") else {
         return;
     };
-    let mut compiled = 0;
-    for stem in stems() {
-        let dev = Device::from_queries(description(&stem)).expect("device");
-        for samples in [1, 4] {
+    let stems = stems();
+    let mut compiled = [0; 2];
+    for stem in &stems {
+        let dev = Device::from_queries(description(stem)).expect("device");
+        for (at, samples) in [1, 4].into_iter().enumerate() {
             let what = format!("{stem} pm_offset_after_discard at {samples}");
-            let d = render(
-                &lib,
-                "pm_offset_after_discard",
-                (PixelFormat::RGBA32Float, 2),
-                samples,
-            );
-            match dev.compile_render_pipeline(&d, &Budget::standard()) {
+            let compile = |fragment: &str| {
+                let d = render(&lib, fragment, (PixelFormat::RGBA32Float, 2), samples);
+                dev.compile_render_pipeline(&d, &Budget::standard())
+            };
+            let first = compile("pm_offset").map(|_| ());
+            match compile("pm_offset_after_discard") {
                 Ok(pipeline) => {
+                    assert!(
+                        first.is_ok(),
+                        "{what}: compiled, where pm_offset is {first:?}"
+                    );
                     for stage in &pipeline.stages {
                         check_words_valid(&stage.spirv, &pipeline.requirements, dev.profile())
                             .unwrap_or_else(|e| panic!("{what}: {e}"));
                     }
-                    compiled += 1;
+                    compiled[at] += 1;
                 }
-                Err(Error::Unsupported(u))
-                    if matches!(
-                        u.feature,
-                        Feature::RasterSampleCount | Feature::PullModelInterpolation
-                    ) => {}
-                Err(e) => panic!("{what}: {e:?}"),
+                Err(e) => match (&e, &first) {
+                    (Error::Unsupported(u), Err(Error::Unsupported(f)))
+                        if u.feature == f.feature && u.needs == f.needs => {}
+                    _ => panic!("{what}: {e:?}, where pm_offset is {first:?}"),
+                },
             }
         }
     }
-    assert!(compiled > 4, "{compiled}");
+    assert_eq!(compiled[0], stems.len(), "at one sample: {compiled:?}");
+    assert!(compiled[1] > 0, "at four samples: {compiled:?}");
 }
 
 /// A render pipeline's graphics state states whether its fragment module statically uses
