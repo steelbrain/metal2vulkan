@@ -378,7 +378,124 @@ impl Case for SharedExponentDraw {
 
 #[cfg(test)]
 mod tests {
+    //! The cross-check: the words Metal's draws stored, as the recordings hold them, against the
+    //! rules the translator states for them (`metal::format::word`). The rules are the claim under
+    //! test: a word that disagrees means Apple's store moved or the rule was never Metal's.
+
     use super::*;
+    use crate::recording::Recording;
+    use crate::transcript::Transcript;
+
+    /// The one outcome of `name`'s recorded Metal answer.
+    fn only_outcome(name: &str) -> Transcript {
+        let recording: Recording = crate::recording::read(name)
+            .unwrap_or_else(|why| panic!("{name}: no recording ({why})"));
+        let answer = recording
+            .answers
+            .first()
+            .unwrap_or_else(|| panic!("{name}: no answer"));
+        assert_eq!(answer.outcomes.len(), 1, "{name}: more than one outcome");
+        answer.outcomes[0].transcript.clone()
+    }
+
+    /// The words the case `name` read back.
+    fn words(name: &str) -> Vec<u32> {
+        let transcript = only_outcome(name);
+        let node = transcript
+            .root
+            .child("words")
+            .unwrap_or_else(|| panic!("{name}: no words"));
+        let Value::Bytes(bytes) = &node.observed.value else {
+            panic!("{name}: the words hold no bytes");
+        };
+        bytes
+            .chunks_exact(4)
+            .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+            .collect()
+    }
+
+    /// The `RGB9E5Float` word of `rgb`, each channel clamped to `[0, 65408]` (a NaN, a negative
+    /// value and `-0` 0), the exponent `max(floor(log2 m), -16) + 16` of the largest `m`, each
+    /// mantissa the channel times `2^(24 - e)`: truncated, or where `rounded`, plus one half and
+    /// truncated, the exponent raised by one where the largest's mantissa reaches 512.
+    fn word(rgb: [f32; 3], rounded: bool) -> u32 {
+        let clamped = rgb.map(|x| match x.is_nan() || x.is_sign_negative() {
+            true => 0.0,
+            false => f64::from(x.min(65408.0)),
+        });
+        let largest = clamped.iter().copied().fold(0.0, f64::max);
+        let e = ((largest as f32).to_bits() >> 23).max(111) - 111;
+        let half = if rounded { 0.5 } else { 0.0 };
+        let mantissa = |x: f64, e: u32| (x * 2f64.powi(24 - e as i32) + half).floor() as u32;
+        let e = e + u32::from(rounded && mantissa(largest, e) >= 512);
+        clamped
+            .iter()
+            .enumerate()
+            .map(|(c, &x)| mantissa(x, e).min(511) << (9 * c))
+            .fold(e << 27, |w, m| w | m)
+    }
+
+    /// `x` rounded to `half`, ties to even, as an `f32` (an infinity past `half`'s range).
+    fn half_of(x: f32) -> f32 {
+        if !x.is_finite() || x == 0.0 {
+            return x;
+        }
+        let a = f64::from(x.abs());
+        let e = (((x.abs().to_bits() >> 23) & 0xff) as i32 - 127).max(-14);
+        let step = 2f64.powi(e - 10);
+        let r = (a / step).round_ties_even() * step;
+        let r = if r > 65504.0 { f64::INFINITY } else { r };
+        (r as f32).copysign(x)
+    }
+
+    /// The draws of a `half` converted from a `float` store, with fast math and without it, the
+    /// word of the `float` with its mantissas rounded half up: every one of 65,536. The word of the
+    /// `half` the `float` converts to differs at 29,601 of them, so the recording tells the two
+    /// apart; a truncated word differs at more.
+    #[test]
+    fn a_converted_half_outputs_word_rounds_the_float_it_converts() {
+        let values = converted_values();
+        for name in [
+            "shared-exponent-draw-converted",
+            "shared-exponent-draw-converted-safe",
+        ] {
+            let metal = words(name);
+            assert_eq!(metal.len(), TEXELS, "{name}");
+            let mut of_the_half = 0;
+            for (at, (texel, &stored)) in values.iter().zip(&metal).enumerate() {
+                let rgb = [texel[0], texel[1], texel[2]];
+                assert_eq!(stored, word(rgb, true), "{name}: texel {at}: {rgb:?}");
+                if word(rgb.map(half_of), true) != stored {
+                    of_the_half += 1;
+                }
+            }
+            assert_eq!(of_the_half, 29_601, "{name}");
+        }
+    }
+
+    /// The draws of a `half` the function loads store its word with the mantissas rounded half
+    /// up, with fast math and without it, at every one of the 65,536 bit patterns; the draws of a
+    /// `float` store its word truncated.
+    #[test]
+    fn a_loaded_half_rounds_and_a_float_truncates() {
+        let halves = super::super::shared_exponent_storage::halves();
+        for name in [
+            "shared-exponent-draw-loaded",
+            "shared-exponent-draw-loaded-safe",
+        ] {
+            let metal = words(name);
+            for (at, (h, &stored)) in halves.iter().zip(&metal).enumerate() {
+                let rgb =
+                    [0, 1, 2].map(|c| super::super::shared_exponent_storage::half_value(h[c]));
+                assert_eq!(stored, word(rgb, true), "{name}: texel {at}: {h:?}");
+            }
+        }
+        let metal = words("shared-exponent-draw-float");
+        for (at, (texel, &stored)) in converted_values().iter().zip(&metal).enumerate() {
+            let rgb = [texel[0], texel[1], texel[2]];
+            assert_eq!(stored, word(rgb, false), "float: texel {at}: {rgb:?}");
+        }
+    }
 
     /// Every case's functions are entries of its fixture's text, and the buffer holds one value a
     /// pixel.
