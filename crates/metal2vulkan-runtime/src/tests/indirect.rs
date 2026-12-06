@@ -321,6 +321,30 @@ mod on_device {
         }
     }
 
+    /// A buffer of command types the runtime does not build is refused naming the descriptor's
+    /// types, so that a log line of the refusal says which: dispatches, and a mesh draw beside a
+    /// plain draw.
+    #[test]
+    fn every_device_names_the_command_types_it_refuses() {
+        each_device("icb_refused_types", |name, _, device| {
+            if device.core().indirect.is_none() {
+                println!("{name}: no VK_EXT_device_generated_commands");
+                return;
+            }
+            for types in [
+                IndirectCommandType::CONCURRENT_DISPATCH,
+                IndirectCommandType::DRAW | IndirectCommandType::DRAW_MESH_THREADS,
+            ] {
+                let mut d = descriptor(1, 0);
+                d.command_types = types;
+                let refused = device.new_indirect_command_buffer(&d, N).err();
+                let named = format!("{refused:?}").contains(&format!("{types:?}"));
+                assert!(named, "{name}: {types:?}: {refused:?}");
+            }
+            println!("{name}: a refusal of command types names them");
+        });
+    }
+
     fn function(library: &Library, name: &str) -> StageSource {
         StageSource::Function(FunctionDescriptor::new(
             library.function(name).expect("the function"),
