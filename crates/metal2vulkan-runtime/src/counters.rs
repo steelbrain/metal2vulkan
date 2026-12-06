@@ -590,6 +590,14 @@ pub(crate) enum Gauge {
     ResolveImages,
     /// [`Gauges::resolve_image_bytes`].
     ResolveImageBytes,
+    /// [`Gauges::render_passes`].
+    RenderPasses,
+    /// [`Gauges::framebuffers`].
+    Framebuffers,
+    /// [`Gauges::inert_inputs`].
+    InertInputs,
+    /// [`Gauges::inert_input_bytes`].
+    InertInputBytes,
     /// [`Gauges::plane_stand_ins`].
     PlaneStandIns,
     /// [`Gauges::plane_stand_in_bytes`].
@@ -1073,6 +1081,10 @@ struct Atomics {
     shadow_bytes: AtomicU64,
     resolve_images: AtomicU64,
     resolve_image_bytes: AtomicU64,
+    render_passes: AtomicU64,
+    framebuffers: AtomicU64,
+    inert_inputs: AtomicU64,
+    inert_input_bytes: AtomicU64,
     plane_stand_ins: AtomicU64,
     plane_stand_in_bytes: AtomicU64,
     textures_copied_over: AtomicU64,
@@ -2095,6 +2107,10 @@ impl Counters {
             Gauge::ShadowBytes => &a.shadow_bytes,
             Gauge::ResolveImages => &a.resolve_images,
             Gauge::ResolveImageBytes => &a.resolve_image_bytes,
+            Gauge::RenderPasses => &a.render_passes,
+            Gauge::Framebuffers => &a.framebuffers,
+            Gauge::InertInputs => &a.inert_inputs,
+            Gauge::InertInputBytes => &a.inert_input_bytes,
             Gauge::PlaneStandIns => &a.plane_stand_ins,
             Gauge::PlaneStandInBytes => &a.plane_stand_in_bytes,
             Gauge::TexturesCopiedOver => &a.textures_copied_over,
@@ -2587,6 +2603,10 @@ impl Counters {
             shadow_bytes: a.shadow_bytes.load(Relaxed),
             resolve_images: a.resolve_images.load(Relaxed),
             resolve_image_bytes: a.resolve_image_bytes.load(Relaxed),
+            render_passes: a.render_passes.load(Relaxed),
+            framebuffers: a.framebuffers.load(Relaxed),
+            inert_inputs: a.inert_inputs.load(Relaxed),
+            inert_input_bytes: a.inert_input_bytes.load(Relaxed),
             plane_stand_ins: a.plane_stand_ins.load(Relaxed),
             plane_stand_in_bytes: a.plane_stand_in_bytes.load(Relaxed),
             textures_copied_over: a.textures_copied_over.load(Relaxed),
@@ -4336,6 +4356,25 @@ pub struct Gauges {
     pub resolve_images: u64,
     /// The bytes of the resolve images' memory.
     pub resolve_image_bytes: u64,
+    /// Render pass objects, on a device without the attachment feedback loop, where every pass
+    /// renders through one (`VkRenderPass`): one for each attachment form the live render
+    /// pipeline contents render into, and the ones the device keeps for its recent passes' forms,
+    /// at most 64, with those of the passes in flight. 0 on a device with the loop.
+    pub render_passes: u64,
+    /// Framebuffers, on a device without the attachment feedback loop: one for each pass in
+    /// flight, of its views, made as it begins and freed as its command buffer retires. 0 on a
+    /// device with the loop.
+    pub framebuffers: u64,
+    /// Inert inputs, on a device without the attachment feedback loop: one image for each
+    /// format and sample count of a colour attachment whose image takes no input attachment
+    /// usage (a Direct3D 11 plane, a drawable whose swapchain's images take none, a surface plane
+    /// rendered in place, a stand-in), which a render pass object's subpass takes as that
+    /// attachment's input attachment; made at the first such pass, at the largest extent and
+    /// layers a pass of it asked for, and freed once no render pass object the device keeps names
+    /// it and no pass in flight uses it. 0 on a device with the loop.
+    pub inert_inputs: u64,
+    /// The bytes of the inert inputs' memory.
+    pub inert_input_bytes: u64,
     /// Plane stand-ins: optimal images a pass that mixes a surface plane whose `LINEAR` tiling
     /// renders only through `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` with another
     /// attachment renders or resolves into in the plane's place, at most one for each format of

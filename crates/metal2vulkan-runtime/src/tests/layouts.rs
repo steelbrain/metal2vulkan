@@ -170,6 +170,9 @@ struct Driver {
     cmd_clear_color_image: vk::PFN_vkCmdClearColorImage,
     cmd_clear_depth_stencil_image: vk::PFN_vkCmdClearDepthStencilImage,
     cmd_begin_rendering: vk::PFN_vkCmdBeginRendering,
+    create_render_pass2: vk::PFN_vkCreateRenderPass2,
+    create_framebuffer: vk::PFN_vkCreateFramebuffer,
+    cmd_begin_render_pass2: vk::PFN_vkCmdBeginRenderPass2,
     cmd_write_timestamp2: vk::PFN_vkCmdWriteTimestamp2,
     map_memory: vk::PFN_vkMapMemory,
     allocate_memory: vk::PFN_vkAllocateMemory,
@@ -235,9 +238,18 @@ struct Record {
     /// Every colour attachment of a rendering recorded whose view and image were made while
     /// recording, in the order recorded.
     rendered: Vec<Rendered>,
+    /// Each render pass object made while recording: each attachment's layout as a pass begins
+    /// it, where its begin names it, and whether its subpass renders it as a colour attachment.
+    render_passes: HashMap<(vk::Device, vk::RenderPass), Begins>,
+    /// Each framebuffer made while recording, of views: its views, by attachment.
+    framebuffers: HashMap<(vk::Device, vk::Framebuffer), Vec<vk::ImageView>>,
 }
 
-/// A colour attachment a `vkCmdBeginRendering` of `device` named: its view's type and range, and
+/// A render pass object's attachments as a pass begins them: each one's layout, where the begin
+/// names it, and whether its subpass renders it as a colour attachment.
+type Begins = Vec<(vk::ImageLayout, &'static str, bool)>;
+
+/// A colour attachment a `vkCmdBeginRendering` or `vkCmdBeginRenderPass2` of `device` named: its view's type and range, and
 /// its image's type and create flags.
 #[derive(Clone, Copy)]
 pub(crate) struct Rendered {
@@ -491,7 +503,7 @@ fn take(record: &mut Record, device: vk::Device, command_buffer: vk::CommandBuff
 }
 
 /// The core commands that name an image layout and that rt does not record: none loaded.
-const UNRECORDED: [&CStr; 11] = [
+const UNRECORDED: [&CStr; 10] = [
     c"vkCmdPipelineBarrier",
     c"vkCmdWaitEvents",
     c"vkCmdWaitEvents2",
@@ -502,7 +514,6 @@ const UNRECORDED: [&CStr; 11] = [
     c"vkCmdResolveImage",
     c"vkCmdResolveImage2",
     c"vkCmdBeginRenderPass",
-    c"vkCmdBeginRenderPass2",
 ];
 
 /// `device`, made from `instance` just now, with its commands' layouts recorded where
@@ -576,6 +587,16 @@ pub(crate) unsafe fn recorded(instance: &ash::Instance, device: ash::Device) -> 
             cmd_begin_rendering: std::mem::transmute::<*const c_void, vk::PFN_vkCmdBeginRendering>(
                 load(c"vkCmdBeginRendering"),
             ),
+            create_render_pass2: std::mem::transmute::<*const c_void, vk::PFN_vkCreateRenderPass2>(
+                load(c"vkCreateRenderPass2"),
+            ),
+            create_framebuffer: std::mem::transmute::<*const c_void, vk::PFN_vkCreateFramebuffer>(
+                load(c"vkCreateFramebuffer"),
+            ),
+            cmd_begin_render_pass2: std::mem::transmute::<
+                *const c_void,
+                vk::PFN_vkCmdBeginRenderPass2,
+            >(load(c"vkCmdBeginRenderPass2")),
             cmd_write_timestamp2: std::mem::transmute::<*const c_void, vk::PFN_vkCmdWriteTimestamp2>(
                 load(c"vkCmdWriteTimestamp2"),
             ),
@@ -623,6 +644,9 @@ pub(crate) unsafe fn recorded(instance: &ash::Instance, device: ash::Device) -> 
             b"vkCmdClearColorImage" => cmd_clear_color_image as *const c_void,
             b"vkCmdClearDepthStencilImage" => cmd_clear_depth_stencil_image as *const c_void,
             b"vkCmdBeginRendering" => cmd_begin_rendering as *const c_void,
+            b"vkCreateRenderPass2" => create_render_pass2 as *const c_void,
+            b"vkCreateFramebuffer" => create_framebuffer as *const c_void,
+            b"vkCmdBeginRenderPass2" => cmd_begin_render_pass2 as *const c_void,
             b"vkCmdWriteTimestamp2" => cmd_write_timestamp2 as *const c_void,
             b"vkMapMemory" => map_memory as *const c_void,
             b"vkAllocateMemory" => allocate_memory as *const c_void,
@@ -1242,33 +1266,166 @@ unsafe extern "system" fn cmd_begin_rendering(
             ));
         }
     }
+    let colors: Vec<vk::ImageView> = colors.iter().map(|a| a.image_view).collect();
+    began(command_buffer, device, named, &colors);
+    // SAFETY: the caller's arguments, passed on.
+    unsafe { (driver.cmd_begin_rendering)(command_buffer, info) }
+}
+
+/// A rendering's begin on `command_buffer` of `device`: each of `named` is used and noted, and
+/// each colour attachment of `colors` whose view and image were made while recording rendered.
+fn began(
+    command_buffer: vk::CommandBuffer,
+    device: vk::Device,
+    named: Vec<(&'static str, vk::Image, vk::ImageLayout)>,
+    colors: &[vk::ImageView],
+) {
     let used = named
         .iter()
         .map(|&(what, image, _)| (image, Step::Use(what)));
     step(command_buffer, used.collect::<Vec<_>>());
     note(device, named);
-    {
-        let mut record = record();
-        for attachment in colors {
-            let Some(&(image, view_type, range)) =
-                record.views.get(&(device, attachment.image_view))
-            else {
-                continue;
-            };
-            if let Some(&(image_type, flags)) = record.made.get(&(device, image)) {
-                record.rendered.push(Rendered {
-                    device,
-                    image,
-                    image_type,
-                    flags,
-                    view_type,
-                    range,
-                });
-            }
+    let mut record = record();
+    for view in colors {
+        let Some(&(image, view_type, range)) = record.views.get(&(device, *view)) else {
+            continue;
+        };
+        if let Some(&(image_type, flags)) = record.made.get(&(device, image)) {
+            record.rendered.push(Rendered {
+                device,
+                image,
+                image_type,
+                flags,
+                view_type,
+                range,
+            });
         }
     }
+}
+
+/// `vkCreateRenderPass2`, its attachments' layouts as a pass begins them recorded.
+unsafe extern "system" fn create_render_pass2(
+    device: vk::Device,
+    info: *const vk::RenderPassCreateInfo2<'_>,
+    allocator: *const vk::AllocationCallbacks<'_>,
+    pass: *mut vk::RenderPass,
+) -> vk::Result {
+    let driver = record().drivers[&device];
     // SAFETY: the caller's arguments, passed on.
-    unsafe { (driver.cmd_begin_rendering)(command_buffer, info) }
+    let result = unsafe { (driver.create_render_pass2)(device, info, allocator, pass) };
+    if result != vk::Result::SUCCESS {
+        return result;
+    }
+    // SAFETY: the call wrote the object, of the caller's info, its attachments and subpasses.
+    let (pass, attachments, subpasses) = unsafe {
+        let info = &*info;
+        (
+            *pass,
+            slice(info.p_attachments, info.attachment_count),
+            slice(info.p_subpasses, info.subpass_count),
+        )
+    };
+    let mut roles = vec![("an attachment", false); attachments.len()];
+    let mut role = |at: u32, what, color| {
+        if let Some(r) = roles.get_mut(at as usize) {
+            *r = (what, color);
+        }
+    };
+    for subpass in subpasses {
+        let count = subpass.color_attachment_count;
+        // SAFETY: the subpass's references, as the caller's info holds them.
+        let (colors, resolves) = unsafe {
+            (
+                slice(subpass.p_color_attachments, count),
+                slice(subpass.p_resolve_attachments, count),
+            )
+        };
+        for r in colors {
+            role(r.attachment, "an attachment", true);
+        }
+        for r in resolves {
+            role(r.attachment, "a resolve attachment", false);
+        }
+        let mut next = subpass.p_next.cast::<vk::BaseInStructure<'_>>();
+        // SAFETY: each link of the subpass's chain, as the caller's info holds it.
+        while let Some(link) = unsafe { next.as_ref() } {
+            if link.s_type == vk::StructureType::SUBPASS_DESCRIPTION_DEPTH_STENCIL_RESOLVE {
+                // SAFETY: a structure of that type.
+                let resolve =
+                    unsafe { &*next.cast::<vk::SubpassDescriptionDepthStencilResolve<'_>>() };
+                // SAFETY: its attachment, where it names one.
+                if let Some(r) = unsafe { resolve.p_depth_stencil_resolve_attachment.as_ref() } {
+                    role(r.attachment, "a resolve attachment", false);
+                }
+            }
+            next = link.p_next;
+        }
+    }
+    let laid = (attachments.iter().zip(roles))
+        .map(|(a, (what, color))| (a.initial_layout, what, color))
+        .collect();
+    record().render_passes.insert((device, pass), laid);
+    result
+}
+
+/// `vkCreateFramebuffer`, its views recorded.
+unsafe extern "system" fn create_framebuffer(
+    device: vk::Device,
+    info: *const vk::FramebufferCreateInfo<'_>,
+    allocator: *const vk::AllocationCallbacks<'_>,
+    framebuffer: *mut vk::Framebuffer,
+) -> vk::Result {
+    let driver = record().drivers[&device];
+    // SAFETY: the caller's arguments, passed on.
+    let result = unsafe { (driver.create_framebuffer)(device, info, allocator, framebuffer) };
+    if result == vk::Result::SUCCESS {
+        // SAFETY: the call wrote the framebuffer, of the caller's info and its views.
+        let (framebuffer, views) = unsafe {
+            let info = &*info;
+            (
+                *framebuffer,
+                slice(info.p_attachments, info.attachment_count),
+            )
+        };
+        (record().framebuffers).insert((device, framebuffer), views.to_vec());
+    }
+    result
+}
+
+/// `vkCmdBeginRenderPass2`: each attachment's view's image in the layout its render pass object
+/// begins it in, used, and each colour attachment rendered.
+unsafe extern "system" fn cmd_begin_render_pass2(
+    command_buffer: vk::CommandBuffer,
+    begin: *const vk::RenderPassBeginInfo<'_>,
+    contents: *const vk::SubpassBeginInfo<'_>,
+) {
+    let (device, driver) = driver_of(command_buffer);
+    // SAFETY: the caller's begin info.
+    let info = unsafe { &*begin };
+    let (laid, views) = {
+        let record = record();
+        (
+            (record.render_passes.get(&(device, info.render_pass)))
+                .cloned()
+                .unwrap_or_default(),
+            (record.framebuffers.get(&(device, info.framebuffer)))
+                .cloned()
+                .unwrap_or_default(),
+        )
+    };
+    let mut named = Vec::new();
+    let mut colors = Vec::new();
+    for (&view, (layout, what, color)) in views.iter().zip(laid) {
+        if let Some(image) = image_of(device, view) {
+            named.push((what, image, layout));
+        }
+        if color {
+            colors.push(view);
+        }
+    }
+    began(command_buffer, device, named, &colors);
+    // SAFETY: the caller's arguments, passed on.
+    unsafe { (driver.cmd_begin_render_pass2)(command_buffer, begin, contents) }
 }
 
 /// A first move from the general layout is an image's move home only as an acquire of its first

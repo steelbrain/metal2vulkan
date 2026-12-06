@@ -6026,6 +6026,29 @@ cache is answered compile-required on both.
   map of contents as any content, each later such set keying the descriptor and looking it up, as
   for a pass that lacks the state's colours (below). The state's own content is the same as
   without it.
+- On a device without the feedback loop, every pass renders through a render pass object of one
+  subpass (`vkCmdBeginRenderPass2`), with a framebuffer of its views, in place of a dynamic
+  rendering, and every render pipeline is made against a render pass object of its content's
+  attachment formats and samples, so one `VkPipeline` serves every pass of them, as Vulkan's
+  render pass compatibility compares the subpass's attachment references by format and samples
+  and ignores their layouts, the load and store operations and, of one subpass, the resolves. Each
+  colour attachment but a second plane, of an index below the least of 8, the device's
+  `maxPerStageDescriptorInputAttachments` and its `maxDescriptorSetInputAttachments`, is the
+  subpass's input attachment of the same index too: its own where its view takes the input attachment usage, in the general
+  layout, the one Vulkan leaves an attachment that is both; else an inert input (Known gaps of
+  render encoders). On such a device a colour render target's image takes the input attachment
+  usage where its image format query offers it beside the rest, a linear image none, and its home
+  is the general layout where it would be the attachment layout; a drawable takes it where its
+  swapchain's images do. The subpass depends on itself, from colour attachment writes to input
+  attachment reads, by region. A depth or stencil format's aspect the pass does not attach is
+  loaded, and stored with `VK_ATTACHMENT_STORE_OP_NONE`, so its texels stay. The device keeps the
+  last 64 render pass objects its passes began, each command buffer those its passes began until
+  it retires, and the render pass objects its live render pipeline contents were made against
+  (`Gauges::render_passes`). Each pass makes a framebuffer of its views as it begins, which its
+  command buffer frees as it retires (`Gauges::framebuffers`): a framebuffer that names no view
+  (imageless) states each attachment image's format list, which a drawable's swapchain may make
+  its images without. No draw reads an attachment through its input attachment: such reads take
+  the copy form above.
 - `memory_barrier` after a draw of the encoder that wrote memory ends the rendering, records one
   barrier and begins the rendering again, loading what it stored. After draws that only rendered,
   in a pass that moved an image to the feedback layout, the barrier is owed to the next draw that
@@ -6067,6 +6090,22 @@ cache is answered compile-required on both.
   the next attachment (`pass-pipeline-color-unattached-between`).
 
 ### Known gaps of render encoders
+
+- On a device without the attachment feedback loop, every pass renders through a render pass
+  object (Render encoders): a colour attachment whose image takes no input attachment usage (a
+  Direct3D 11 plane, a drawable whose swapchain's images take none, a surface plane or a texture
+  over a buffer rendered in place through a linear image, a plane's stand-in) takes an inert input
+  in its place, an image of its format and samples of the input attachment usage alone, which
+  nothing reads or writes, at the largest extent and layers a pass asked of it: about 18.7 MB for
+  a 2880 x 1620 BGRA8 drawable (`Gauges::inert_inputs` and `inert_input_bytes`). The device makes
+  at most one of each format and sample count at a time, and frees it once no render pass object
+  it keeps and no pass in flight names it. Every colour attachment that is its own input renders in the
+  general layout, which costs GPU time against the attachment layout: 64 draws over a 512 x 512
+  `RGBA16Float` target nothing reads took 2.24% more on the UHD 630. Each render
+  pipeline content's `VkPipeline`s are made against a render pass object in place of dynamic
+  rendering, so a pipeline cache a device without the loop wrote before holds none of them.
+  Each pass makes a framebuffer as it begins and frees it as its command buffer retires, CPU work
+  a dynamic rendering does not do.
 
 - A draw under a viewport depth range past `[0, 1]` that its depth attachment or fragment
   function reads draws through its state's depth range twin (`set_viewport`, above), whose
@@ -6395,8 +6434,11 @@ cache is answered compile-required on both.
   range but `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10`, bfloat, YCbCr), a `renderTargetArrayLength` past the device's `maxFramebufferLayers`
   (`ArrayLength`: Vulkan renders at most that many layers,
   `VUID-VkRenderingInfo-layerCount-07817`, and requires 256 of it, where Metal's arrays hold 2048
-  slices), and a pass with no attachment past the device's `maxFramebufferWidth` or
-  `maxFramebufferHeight` (`NoAttachment`). The descriptor has no field for a
+  slices), a pass with no attachment past the device's `maxFramebufferWidth` or
+  `maxFramebufferHeight` (`NoAttachment`), and, on a device without the attachment feedback loop,
+  a colour attachment whose image takes no input attachment usage, of a format and sample count
+  whose inert input (below) the device's image format query does not make at the pass's extent
+  and layers (`InertInput`). The descriptor has no field for a
   rasterization rate map, tile sizes, imageblock and threadgroup memory, sample buffer
   attachments or store action options. The replay
   streams' passes render into one or two color attachments and a stencil attachment or a
@@ -7319,7 +7361,8 @@ elements (`floor::Capabilities::attachment_reads` is always true). The draw read
 attachment feedback loop where the device also lists the extension marked "with the feedback loop"
 above and reports the feature below, which device creation then enables, and neither otherwise
 (`floor::Capabilities::feedback_loop`). A device that reads attachments without them reads through a
-copy of the image into its shadow (Render encoders), a known gap. AMD's Windows driver is expected
+copy of the image into its shadow, and renders every pass through a render pass object (Render
+encoders), known gaps. AMD's Windows driver is expected
 to take the loop, not verified in the lab (public reports of it list
 `VK_EXT_attachment_feedback_loop_layout` from 2.0.250 on).
 

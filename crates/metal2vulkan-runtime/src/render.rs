@@ -432,6 +432,11 @@ const DYNAMIC: [vk::DynamicState; 17] = [
 /// device's map of contents until the map forgets it.
 pub(crate) struct RenderCompiled {
     core: Arc<Core>,
+    /// On a device without the attachment feedback loop, the render pass object of the content's
+    /// attachment formats and samples that its `VkPipeline`s are made against
+    /// (`crate::render_pass`), held while they live; `None` on a device with the loop, where they
+    /// are made for dynamic rendering.
+    pass: Option<Arc<crate::render_pass::Object>>,
     /// Each stage's module (its specialization constants fixed), entry point and stage.
     stages: Vec<Module>,
     /// The fixed-function state every `VkPipeline` of the content takes.
@@ -1681,6 +1686,18 @@ fn dynamic(state: metal2vulkan::vk::DynamicState) -> vk::DynamicState {
 }
 
 impl Fixed {
+    /// Its attachments' formats and samples, which the render pass object its `VkPipeline`s are
+    /// made against holds (`crate::render_pass`).
+    fn form(&self) -> crate::render_pass::Form {
+        crate::render_pass::Form {
+            colors: self.colors.clone(),
+            planes: self.planes,
+            depth: self.depth,
+            stencil: self.stencil,
+            samples: self.samples,
+        }
+    }
+
     /// The fixed-function state the translator states for `pipeline`.
     fn of(pipeline: &RenderPipeline) -> Fixed {
         let g = &pipeline.graphics;
@@ -2095,14 +2112,19 @@ impl RenderCompiled {
             (false, PrimitiveTopologyClass::Point) => Some(vk::PrimitiveTopology::POINT_LIST),
             _ => None,
         };
+        let fixed = Fixed {
+            planes: metal2vulkan::metal::format::second_plane_attachments(&content.colors).len(),
+            ..Fixed::of(pipeline)
+        };
+        let pass = match core.feedback_loop {
+            true => None,
+            false => Some(core.render_passes.compat(core, &fixed.form())?),
+        };
         Ok(RenderCompiled {
             core: Arc::clone(core),
+            pass,
             stages,
-            fixed: Fixed {
-                planes: metal2vulkan::metal::format::second_plane_attachments(&content.colors)
-                    .len(),
-                ..Fixed::of(pipeline)
-            },
+            fixed,
             flags: match core.feedback_loop && draws.reads_textures() {
                 true => vk::PipelineCreateFlags::COLOR_ATTACHMENT_FEEDBACK_LOOP_EXT,
                 false => vk::PipelineCreateFlags::empty(),
@@ -2594,9 +2616,14 @@ impl RenderCompiled {
             .color_attachment_formats(&fixed.colors)
             .depth_attachment_format(fixed.depth)
             .stencil_attachment_format(fixed.stencil);
-        let mut info = vk::GraphicsPipelineCreateInfo::default()
-            .flags(self.flags)
-            .push_next(&mut rendering)
+        let mut info = vk::GraphicsPipelineCreateInfo::default().flags(self.flags);
+        // Against the render pass object of its formats where the device renders through them, else
+        // for dynamic rendering of its formats.
+        info = match &self.pass {
+            Some(pass) => info.render_pass(pass.handle()).subpass(0),
+            None => info.push_next(&mut rendering),
+        };
+        let mut info = info
             .stages(&stages)
             .viewport_state(&viewport)
             .rasterization_state(&rasterization)

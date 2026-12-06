@@ -60,6 +60,13 @@
 //! `Load`, and its end copies the stand-in's render area into the plane where its store action
 //! stores (all but `DontCare`) and where the pass resolves into it, each copy counted, a copy
 //! Metal does not make.
+//!
+//! A device without the attachment feedback loop begins a render pass object in place of the
+//! dynamic rendering ([`Pass::objects`], `crate::render_pass`), of the same attachments, loads,
+//! stores, resolves and render area. Each colour attachment below the device's input bound that
+//! its pass renders in place and whose view takes the input attachment usage is in the general
+//! layout from the check on, the one Vulkan leaves a colour attachment that is its subpass's input
+//! attachment too.
 
 use crate::buffer::{Buffer, BufferObject};
 use crate::device::Core;
@@ -684,9 +691,9 @@ pub(crate) struct Target {
     /// home is shader-read-only, which the pass moves there and back; the feedback layout once a
     /// draw of the pass read it through a texture (`crate::render_encoder`).
     pub(crate) layout: vk::ImageLayout,
-    load: vk::AttachmentLoadOp,
-    store: vk::AttachmentStoreOp,
-    clear: vk::ClearValue,
+    pub(crate) load: vk::AttachmentLoadOp,
+    pub(crate) store: vk::AttachmentStoreOp,
+    pub(crate) clear: vk::ClearValue,
     /// Where its store action resolves, its resolve, boxed: a pass that resolves nothing moves
     /// no resolve's room.
     pub(crate) resolve: Option<Box<Resolve>>,
@@ -821,6 +828,11 @@ pub(crate) struct Pass {
     /// than the defaults (`crate::positions::check`): its draws take pipelines made for them, and
     /// the encoder records them before its first draw.
     pub(crate) positions: Option<crate::positions::PassPositions>,
+    /// On a device without the attachment feedback loop, the render pass objects, framebuffer and
+    /// clear values its begins name (`crate::render_pass`), which the encoder sets as it begins
+    /// the pass; `None` on a device with the loop, where the pass is a dynamic
+    /// rendering.
+    pub(crate) objects: Option<crate::render_pass::Begun>,
 }
 
 #[cfg(test)]
@@ -892,6 +904,11 @@ impl Pass {
         command: vk::CommandBuffer,
         resumed: bool,
     ) {
+        if let Some(objects) = &self.objects {
+            // SAFETY: as the caller states.
+            unsafe { objects.begin(device, command, self, resumed) };
+            return;
+        }
         let colors: Vec<vk::RenderingAttachmentInfo> = (self.colors.iter())
             .map(|c| {
                 c.as_ref()
@@ -921,6 +938,23 @@ impl Pass {
         // `maxFramebufferLayers` (`Pass::check`), and a depth and a stencil attachment both set are
         // one view.
         unsafe { device.cmd_begin_rendering(command, &info) };
+    }
+
+    /// Ends the pass's rendering in `command`: `vkCmdEndRendering`, or `vkCmdEndRenderPass2` of a
+    /// pass begun through its render pass objects.
+    ///
+    /// # Safety
+    ///
+    /// `command` is inside the pass's rendering, which [`begin`](Self::begin) began.
+    pub(crate) unsafe fn end(&self, device: &ash::Device, command: vk::CommandBuffer) {
+        match self.objects {
+            // SAFETY: as the caller states.
+            Some(_) => unsafe {
+                device.cmd_end_render_pass2(command, &vk::SubpassEndInfo::default())
+            },
+            // SAFETY: as the caller states.
+            None => unsafe { device.cmd_end_rendering(command) },
+        }
     }
 
     /// Checks `d` on the device of `core`.
@@ -1167,6 +1201,7 @@ impl Pass {
             layers,
             resolving: any_resolve,
             positions: None,
+            objects: None,
         };
         let colors = pass.colors.iter().flatten();
         let resolves = (any_resolve.then(|| colors.clone()).into_iter().flatten())
@@ -1244,6 +1279,18 @@ impl Pass {
             pass.samples,
             pass.depth.is_some(),
         )?;
+        // Without the loop, a colour attachment whose view takes the input attachment usage is
+        // its subpass's own input attachment, below the device's bound: it renders in the general
+        // layout, the one a colour and input attachment of one subpass takes
+        // (`crate::render_pass`).
+        if !core.feedback_loop {
+            let bound = core.render_passes.inputs();
+            for t in pass.colors.iter_mut().take(bound).flatten() {
+                if crate::render_pass::own_input(t) {
+                    t.layout = vk::ImageLayout::GENERAL;
+                }
+            }
+        }
         Ok(pass)
     }
 }

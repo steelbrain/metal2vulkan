@@ -18,7 +18,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::on_each_device;
     use crate::tests::draw::on_device::{library, run, Buffers, SIDE};
     use crate::{
         ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, HostBytes,
@@ -317,8 +317,18 @@ mod on_device {
             d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::R32Uint));
             d
         };
-        each_device("layered", |name, _, device| {
+        // On a device without the attachment feedback loop, a pass renders through a render pass
+        // object, whose framebuffer has the pass's layers: the validation layer warns of each
+        // draw that writes `Layer` into a framebuffer of one layer, as it cannot tell that the
+        // vertex function keeps the index below the pass's length, where its value is defined,
+        // and the test expects the warning once for each such pass.
+        let instance = crate::tests::validation::instance(&[]);
+        let mut warned = 0;
+        on_each_device("layered", &instance, |name, _, device| {
             let core = device.core();
+            if !core.feedback_loop {
+                warned += (PASSES.iter()).filter(|pass| pass.length <= 1).count();
+            }
             let enabled = &core.translator.profile().enabled().features;
             assert!(
                 enabled.contains(&VkFeature::ShaderOutputLayer),
@@ -350,5 +360,6 @@ mod on_device {
                 PER_PRIMITIVE.len()
             );
         });
+        let _expected = instance.expecting(&vec!["Undefined-Value-Layer-Written"; warned]);
     }
 }

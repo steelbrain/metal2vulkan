@@ -376,6 +376,9 @@ pub(crate) struct Gpu {
     /// Its executions of indirect command buffers' layouts and preprocess regions, each region
     /// given back to the device's pool as it retires (`crate::indirect`).
     pub(crate) executed: Vec<crate::indirect::Executed>,
+    /// The render pass objects and framebuffers its passes began through, on a device without
+    /// the attachment feedback loop (`crate::render_pass`).
+    pub(crate) render_passes: Vec<Arc<crate::render_pass::BegunHeld>>,
     /// The occlusion queries of its render encoders' visibility results, from pools of its own,
     /// each given back to the device as it retires (`crate::visibility`).
     pub(crate) queries: Queries,
@@ -524,6 +527,7 @@ impl CommandBuffer {
                             images: Vec::new(),
                             fences: Fences::default(),
                             executed: Vec::new(),
+                            render_passes: Vec::new(),
                             queries: Queries::default(),
                             sets: crate::bound::Sets::default(),
                             coherence,
@@ -1778,6 +1782,14 @@ impl Building {
         lent
     }
 
+    /// Keeps what a pass began through (`crate::render_pass`) until the command buffer retires.
+    pub(crate) fn keep_render_pass(&mut self, held: &Arc<crate::render_pass::BegunHeld>) {
+        let kept = &mut self.gpu.render_passes;
+        if !kept.iter().rev().any(|k| Arc::ptr_eq(k, held)) {
+            kept.push(Arc::clone(held));
+        }
+    }
+
     /// Keeps an execution's layout and preprocess region until the command buffer retires.
     pub(crate) fn keep_executed(&mut self, executed: crate::indirect::Executed) {
         self.gpu.executed.push(executed);
@@ -2235,6 +2247,7 @@ pub(crate) fn retire(
         images,
         fences,
         executed,
+        render_passes,
         queries,
         sets,
         coherence: _,
@@ -2243,7 +2256,7 @@ pub(crate) fn retire(
         core.recorders.give_back(core, recorder);
     }
     ring.give_back(core);
-    drop((segments, blocks, images, fences, executed));
+    drop((segments, blocks, images, fences, executed, render_passes));
     queries.give_back(core);
     sets.give_back(core);
     kept.clear();

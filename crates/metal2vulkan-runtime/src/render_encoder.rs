@@ -1067,7 +1067,11 @@ fn begin(
     core: &Arc<Core>,
     descriptor: &RenderPassDescriptor,
 ) -> Result<(Pass, vk::CommandBuffer, Option<Lent<Buffer>>), Error> {
-    let pass = Pass::check(core, descriptor)?;
+    let mut pass = Pass::check(core, descriptor)?;
+    // Without the loop, the pass renders through render pass objects (`crate::render_pass`).
+    if !core.feedback_loop {
+        pass.objects = Some(crate::render_pass::begun(core, &pass)?);
+    }
     // The attachments, and where the pass resolves the resolve textures, which the pass writes:
     // a pass that resolves nothing walks no resolve.
     let resolves = || {
@@ -1097,6 +1101,9 @@ fn begin(
             building.keep_texture(&r.texture);
             building.hold_attachment_view(&r.attachment);
         }
+    }
+    if let Some(objects) = &pass.objects {
+        building.keep_render_pass(objects.held());
     }
     // Kept as Metal's pass holds it; its writes are the encoder's, at its first mode and its end.
     let visibility = (descriptor.visibility_result_buffer.as_ref()).map(|buffer| {
@@ -4824,7 +4831,7 @@ impl RenderCommandEncoder {
         let core = &*self.core;
         // SAFETY: the command buffer is inside the pass's rendering, which nothing else records
         // into while the encoder holds it.
-        unsafe { core.device.cmd_end_rendering(self.command) };
+        unsafe { self.pass.end(&core.device, self.command) };
         building.count(Metric::RenderingInterrupts);
         let recorded = record(building, core);
         // SAFETY: the command buffer records outside any rendering and keeps each attachment's
@@ -4880,7 +4887,7 @@ impl RenderCommandEncoder {
         // into while the encoder holds it, and keeps the query's pool until it retires.
         unsafe {
             self.results.end(device, self.command);
-            device.cmd_end_rendering(self.command);
+            self.pass.end(device, self.command);
         }
         self.copy_results(&mut building);
         if self.pass.resolving {

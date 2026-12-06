@@ -60,6 +60,7 @@ mod reaper;
 mod record;
 mod render;
 mod render_encoder;
+mod render_pass;
 mod ring;
 mod sampler;
 mod shadow;

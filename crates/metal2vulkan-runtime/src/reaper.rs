@@ -77,6 +77,20 @@ pub(crate) enum Free {
     },
     /// A dropped texture view's image views; the textures gauge falls with them.
     Views([Option<vk::ImageView>; 2]),
+    /// A render pass object no pipeline or command buffer holds any longer
+    /// (`crate::render_pass`); the render passes gauge falls with it.
+    RenderPass(vk::RenderPass),
+    /// A pass's framebuffer, once its command buffer retired (`crate::render_pass`); the
+    /// framebuffers gauge falls with it.
+    Framebuffer(vk::Framebuffer),
+    /// An inert input's view, image and memory of `bytes` (`crate::texture::inert`), freed as a
+    /// texture's are; the inert input gauges fall with it.
+    Inert {
+        view: vk::ImageView,
+        image: vk::Image,
+        backing: Backing,
+        bytes: u64,
+    },
     /// A dropped image's shadow (`crate::shadow`), its image and memory of `bytes`, freed as a
     /// texture's are; the shadow gauges fall with it.
     Shadow {
@@ -198,7 +212,7 @@ impl Reaper {
 /// # Safety
 ///
 /// The image bound to it is destroyed.
-unsafe fn free_backing(core: &Core, backing: Backing) {
+pub(crate) unsafe fn free_backing(core: &Core, backing: Backing) {
     match backing {
         Backing::Own(memory, bytes, spilled) => {
             let loose = Loose::Texture {
@@ -269,6 +283,34 @@ pub(crate) fn free(core: &Core, object: Free) {
                 }
             }
             core.counters.fall(Gauge::Textures);
+        }
+        Free::RenderPass(pass) => {
+            // SAFETY: no pipeline made against it and no pending command buffer that began it is
+            // left: each held it until it went, and a pipeline's free comes before it.
+            unsafe { device.destroy_render_pass(pass, None) };
+            core.counters.fall(Gauge::RenderPasses);
+        }
+        Free::Framebuffer(framebuffer) => {
+            // SAFETY: no pending command buffer that began a pass through it is left: each held
+            // it until it retired.
+            unsafe { device.destroy_framebuffer(framebuffer, None) };
+            core.counters.fall(Gauge::Framebuffers);
+        }
+        Free::Inert {
+            view,
+            image,
+            backing,
+            bytes,
+        } => {
+            // SAFETY: no pending work uses them: every command buffer that began a pass through
+            // the view held its image until it retired.
+            unsafe {
+                device.destroy_image_view(view, None);
+                device.destroy_image(image, None);
+                free_backing(core, backing);
+            }
+            core.counters.fall(Gauge::InertInputs);
+            core.counters.fall_by(Gauge::InertInputBytes, bytes);
         }
         Free::Shadow {
             image,

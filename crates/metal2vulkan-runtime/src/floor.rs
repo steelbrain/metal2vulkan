@@ -148,7 +148,8 @@ const _: () = {
 /// texture read of a render target): its layout, its image usage and its pipeline flag, which every
 /// render pipeline takes. Device creation enables it, with its feature, where the device lists it
 /// and reports the feature, and not otherwise. A device without it reads attachments through a
-/// copy of the image (`Capabilities::feedback_loop`).
+/// copy of the image, and renders every pass through a render pass object
+/// (`Capabilities::feedback_loop`).
 pub const ATTACHMENT_READ_EXTENSIONS: &[&CStr] = &[ash::ext::attachment_feedback_loop_layout::NAME];
 
 /// The device extension of a sampler's border colour through a view's component mapping
@@ -1176,7 +1177,8 @@ pub struct Capabilities {
     /// The attachment-read feature holds, with
     /// [`ATTACHMENT_READ_EXTENSIONS`]: a draw reads an attachment through the attachment feedback
     /// loop, the feedback layout its image moves to and the colour flag the pipelines of a state
-    /// whose functions can read a texture take.
+    /// whose functions can read a texture take. Where it does not hold, a draw reads through a
+    /// copy of the image, and every pass renders through a render pass object.
     pub feedback_loop: bool,
     /// The features device creation enables: every one the floor requires, each of the optional,
     /// step-rate, min-LOD, fill-mode, alpha-to-one, quad-control, pixel-interlock, linear-attachment

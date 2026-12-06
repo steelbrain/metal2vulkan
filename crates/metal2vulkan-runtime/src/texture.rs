@@ -486,6 +486,16 @@ pub(crate) struct Attachment {
     pub(crate) linear: bool,
     /// The image is 3D: a barrier names its one layer ([`barrier_layers`]).
     pub(crate) volume: bool,
+    /// The usage the view takes: its image's as made, or its own where it is of another format.
+    pub(crate) view_usage: vk::ImageUsageFlags,
+}
+
+impl Attachment {
+    /// The view takes the input attachment usage: a render pass object's subpass takes it as its
+    /// own input attachment (`crate::render_pass`).
+    pub(crate) fn input(&self) -> bool {
+        (self.view_usage).contains(vk::ImageUsageFlags::INPUT_ATTACHMENT)
+    }
 }
 
 /// A texture's bytes in a buffer, which [`Texture::replace_region`] and [`Texture::get_bytes`]
@@ -622,6 +632,9 @@ pub(crate) struct Image {
     format: vk::Format,
     usage: vk::ImageUsageFlags,
     view_formats: Vec<vk::Format>,
+    /// The usage the image was made with, which its views of its own format take: where `usage`
+    /// is its plan's, a linear image in place over a buffer was made with its plan's linear usage.
+    made_usage: vk::ImageUsageFlags,
     /// The image is cube-compatible ([`Plan`]'s `cube`), so a cube view takes six of its layers.
     cube: bool,
     /// Of a surface plane's `LINEAR` image whose format renders only through
@@ -668,6 +681,10 @@ pub(crate) struct Image {
     /// as a color attachment of its own ([`TextureObject::plane_attachment`]). `None` for every
     /// other image.
     plane: Option<Arc<Image>>,
+    /// An inert input's attachment view (`crate::render_pass`): the image is no texture's, and
+    /// its drop frees the view with it and lowers the inert input gauges. `None` for every other
+    /// image.
+    inert: Option<vk::ImageView>,
     /// What holds the memory the image lies in, where it is not the image's own, while anything
     /// holds the image.
     _under: Option<Under>,
@@ -1292,6 +1309,7 @@ impl Image {
             format: plan.format,
             usage: plan.usage,
             view_formats: plan.view_formats.clone(),
+            made_usage: plan.image_usage(),
             cube: plan.cube,
             stand_ins: None,
             first: vk::ImageLayout::UNDEFINED,
@@ -1301,6 +1319,7 @@ impl Image {
             imported: None,
             drawable: None,
             plane: None,
+            inert: None,
             _under: None,
         });
         core.work.home(core, &made)?;
@@ -1314,19 +1333,194 @@ impl Drop for Image {
         let released = (self.released.get_mut())
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
-        let free = match self.shadow {
-            true => Free::Shadow {
+        let free = match (self.inert, self.shadow) {
+            (Some(view), _) => Free::Inert {
+                view,
                 image: self.image,
                 backing: self.backing,
                 bytes: self.bytes,
             },
-            false => Free::Texture {
+            (None, true) => Free::Shadow {
+                image: self.image,
+                backing: self.backing,
+                bytes: self.bytes,
+            },
+            (None, false) => Free::Texture {
                 views: [self.sampled, self.storage],
                 image: self.image,
                 backing: self.backing,
             },
         };
         self.core.pool.release_marked(&self.core, free, released);
+    }
+}
+
+/// An inert input (`crate::render_pass`): an optimal 2D image of `format` and `samples`, of
+/// `extent` and `layers`, of the input attachment usage alone, in memory of its own, and its view
+/// of every layer, which a render pass object's subpass takes as the input attachment of a colour
+/// attachment whose own image takes no input usage. No shader reads it, and no pass writes it:
+/// each loads it and stores nothing. It is at home in the general layout, moved there from
+/// undefined by the upload of the next commit, ahead of every command buffer committed after this
+/// returns. Counted in the inert input gauges until the reaper frees it.
+///
+/// Err: [`Gap::RenderPass`] of [`RenderPassKind::InertInput`] where the device's image format
+/// query does not make such an image; [`Limit::MemoryAllocations`]; [`Error::Vulkan`] where the
+/// image, its memory or its view cannot be made; [`Error::Quiesced`].
+pub(crate) fn inert(
+    core: &Arc<Core>,
+    format: vk::Format,
+    samples: vk::SampleCountFlags,
+    [width, height]: [u32; 2],
+    layers: u32,
+) -> Result<Arc<Image>, Error> {
+    let usage = vk::ImageUsageFlags::INPUT_ATTACHMENT;
+    let gap = || {
+        Error::Unsupported(Gap::RenderPass {
+            kind: RenderPassKind::InertInput,
+        })
+    };
+    let query = vk::PhysicalDeviceImageFormatInfo2::default()
+        .format(format)
+        .ty(vk::ImageType::TYPE_2D)
+        .tiling(vk::ImageTiling::OPTIMAL)
+        .usage(usage);
+    let properties = core.image_format_properties(&query).ok_or_else(gap)?;
+    let max = properties.max_extent;
+    if !properties.sample_counts.contains(samples)
+        || width > max.width
+        || height > max.height
+        || layers > properties.max_array_layers
+    {
+        return Err(gap());
+    }
+    let info = vk::ImageCreateInfo::default()
+        .image_type(vk::ImageType::TYPE_2D)
+        .format(format)
+        .extent(vk::Extent3D {
+            width,
+            height,
+            depth: 1,
+        })
+        .mip_levels(1)
+        .array_layers(layers)
+        .samples(samples)
+        .tiling(vk::ImageTiling::OPTIMAL)
+        .usage(usage)
+        .sharing_mode(vk::SharingMode::EXCLUSIVE)
+        .initial_layout(vk::ImageLayout::UNDEFINED);
+    let device = &core.device;
+    // SAFETY: the info is valid: the device's image format query makes such an image.
+    let image =
+        unsafe { device.create_image(&info, None) }.map_err(Error::vulkan("vkCreateImage"))?;
+    // SAFETY: the image is the device's.
+    let requirements = unsafe { device.get_image_memory_requirements(image) };
+    let bits = requirements.memory_type_bits;
+    // Vulkan gives every image of no external handle type a device-local type.
+    let local = bits & core.device_local;
+    let memory_type = match local {
+        0 => bits.trailing_zeros(),
+        _ => local.trailing_zeros(),
+    };
+    let mut own = vk::MemoryDedicatedAllocateInfo::default().image(image);
+    let allocate = vk::MemoryAllocateInfo::default()
+        .allocation_size(requirements.size)
+        .memory_type_index(memory_type)
+        .push_next(&mut own);
+    // SAFETY: the type, and each a spill takes, is one the image's requirements allow, and the
+    // allocation its own.
+    let allocated = unsafe {
+        memory::allocate_spilling(
+            core,
+            MemoryClass::Private,
+            bits,
+            &allocate,
+            Some(Site::Texture),
+        )
+    };
+    let (memory, spilled) = match allocated {
+        Ok(allocated) => allocated,
+        Err(error) => {
+            // SAFETY: nothing uses the image.
+            unsafe { device.destroy_image(image, None) };
+            return Err(error);
+        }
+    };
+    let spilled = match spilled {
+        true => requirements.size,
+        false => 0,
+    };
+    core.counters.rise_by(Gauge::SpilledBytes, spilled);
+    core.counters
+        .rise_by(Gauge::TextureOwnBytes, requirements.size);
+    let backing = Backing::Own(memory, requirements.size, spilled);
+    let discard = |error| {
+        // SAFETY: nothing uses the image or its memory.
+        unsafe {
+            device.destroy_image(image, None);
+            crate::reaper::free_backing(core, backing);
+        }
+        error
+    };
+    // SAFETY: the allocation holds the image's size, in a type its requirements allow.
+    unsafe { device.bind_image_memory(image, memory, 0) }
+        .map_err(Error::vulkan("vkBindImageMemory"))
+        .map_err(discard)?;
+    let kind = match layers {
+        1 => vk::ImageViewType::TYPE_2D,
+        _ => vk::ImageViewType::TYPE_2D_ARRAY,
+    };
+    let range = vk::ImageSubresourceRange {
+        aspect_mask: vk::ImageAspectFlags::COLOR,
+        base_mip_level: 0,
+        level_count: 1,
+        base_array_layer: 0,
+        layer_count: layers,
+    };
+    let identity = vk::ComponentMapping::default();
+    // SAFETY: the image is bound, 2D of one level and `layers` layers, of `format`, with the input
+    // attachment usage.
+    let view =
+        unsafe { image_view(core, image, kind, format, identity, range, None) }.map_err(discard)?;
+    core.counters.rise(Gauge::InertInputs);
+    core.counters
+        .rise_by(Gauge::InertInputBytes, requirements.size);
+    let made = Arc::new(Image {
+        core: Arc::clone(core),
+        image,
+        backing,
+        bytes: requirements.size,
+        sampled: None,
+        storage: None,
+        home: vk::ImageLayout::GENERAL,
+        attachment_reads: false,
+        shadowing: None,
+        shadow: false,
+        resolving: None,
+        aspects: vk::ImageAspectFlags::COLOR,
+        format,
+        usage,
+        view_formats: Vec::new(),
+        made_usage: usage,
+        cube: false,
+        stand_ins: None,
+        first: vk::ImageLayout::UNDEFINED,
+        homed: AtomicBool::new(false),
+        released: Mutex::new(None),
+        zero: None,
+        imported: None,
+        drawable: None,
+        plane: None,
+        inert: Some(view),
+        _under: None,
+    });
+    core.work.home(core, &made)?;
+    Ok(made)
+}
+
+impl Image {
+    /// An inert input's view, its image and its bytes ([`inert`]); `None` for any other image.
+    pub(crate) fn inert_view(&self) -> Option<(vk::ImageView, vk::Image, u64)> {
+        self.inert.map(|view| (view, self.image, self.bytes))
     }
 }
 
@@ -1967,6 +2161,18 @@ impl Device {
             unsafe { made.destroy(core) };
         }
         let (sampled, storage) = views?;
+        // Without the loop, a colour render target whose swapchain gives its images the input
+        // attachment usage is its own input in a render pass object's subpass, at home in the
+        // general layout, the one such a pass renders it in (`crate::render_pass`).
+        let inputs = !core.feedback_loop
+            && plan.aspects == vk::ImageAspectFlags::COLOR
+            && (swapchain.image_usage).contains(
+                vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::INPUT_ATTACHMENT,
+            );
+        let home = match plan.home {
+            vk::ImageLayout::ATTACHMENT_OPTIMAL if inputs => vk::ImageLayout::GENERAL,
+            home => home,
+        };
         core.counters.rise(Gauge::Textures);
         let image = Arc::new(Image {
             core: Arc::clone(core),
@@ -1975,7 +2181,7 @@ impl Device {
             bytes: 0,
             sampled,
             storage,
-            home: plan.home,
+            home,
             attachment_reads: false,
             shadowing: None,
             shadow: false,
@@ -1984,6 +2190,7 @@ impl Device {
             format: plan.format,
             usage: swapchain.image_usage,
             view_formats: Vec::new(),
+            made_usage: swapchain.image_usage,
             cube: false,
             stand_ins: None,
             first: vk::ImageLayout::UNDEFINED,
@@ -1997,13 +2204,14 @@ impl Device {
                 from_present: AtomicBool::new(false),
             }),
             plane: None,
+            inert: None,
             _under: None,
         });
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
         // views as `image` drops.
         let index = match index {
             Some(index) => {
-                let sampled = sampled.map(|view| (view, plan.home));
+                let sampled = sampled.map(|view| (view, home));
                 // SAFETY: the texture's views are live; its image is in its home layout whenever
                 // work uses it, from the upload after each acquire to its present.
                 let owner = unsafe {
@@ -2407,13 +2615,20 @@ impl Device {
             aspects: plan.aspects,
             format: plan.format,
             // A linear image in place takes the attachment usage for its resolves where they stay
-            // within reach.
+            // within reach, and no input attachment usage (`Plan::linear_usage`).
             usage: match (laid_over, resolved) {
-                (true, true) => plan.usage | vk::ImageUsageFlags::COLOR_ATTACHMENT,
-                (true, false) => plan.usage,
+                (true, true) => {
+                    (plan.usage | vk::ImageUsageFlags::COLOR_ATTACHMENT)
+                        & !vk::ImageUsageFlags::INPUT_ATTACHMENT
+                }
+                (true, false) => plan.usage & !vk::ImageUsageFlags::INPUT_ATTACHMENT,
                 (false, _) => plan.image_usage(),
             },
             view_formats: plan.view_formats.clone(),
+            made_usage: match laid_over {
+                true => plan.linear_usage(),
+                false => plan.image_usage(),
+            },
             cube: plan.cube,
             stand_ins: None,
             first,
@@ -2424,6 +2639,7 @@ impl Device {
             zero,
             drawable: None,
             plane,
+            inert: None,
             _under: block,
         });
         // In place over host memory's import, the block its move home saves the bytes under it
@@ -2732,7 +2948,11 @@ impl Plan {
     /// attachment feedback loop (`linear_loop`), which takes both; with the colour attachment
     /// usage where a pass resolves into it (`linear_resolves`).
     fn linear_usage(&self) -> vk::ImageUsageFlags {
-        let mut usage = self.usage & !vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+        // A linear image takes no input attachment usage: a pass gives it an inert input
+        // (`crate::render_pass`).
+        let mut usage = self.usage
+            & !(vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT
+                | vk::ImageUsageFlags::INPUT_ATTACHMENT);
         if !self.read {
             usage &= !vk::ImageUsageFlags::SAMPLED;
         }
@@ -3714,6 +3934,24 @@ fn planned(
             properties = core.image_format_properties(&info.usage(image_usage));
         }
     }
+    // Without the loop, a pass renders through a render pass object whose one subpass takes
+    // each colour attachment as its own input attachment too (`crate::render_pass`): a colour
+    // render target's image takes the input attachment usage where its query makes the image
+    // with it, at home in the general layout, the one such a pass renders it in, in place of the
+    // attachment layout. Else a pass gives it an inert input.
+    let input = vk::ImageUsageFlags::INPUT_ATTACHMENT;
+    let inputs = !core.feedback_loop
+        && properties.is_some()
+        && plan.aspects == vk::ImageAspectFlags::COLOR
+        && image_usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
+        && plan.supported.contains(input)
+        && takes(&core.image_format_properties(&info.usage(image_usage | input)));
+    if inputs {
+        image_usage |= input;
+        if plan.home == vk::ImageLayout::ATTACHMENT_OPTIMAL {
+            plan.home = vk::ImageLayout::GENERAL;
+        }
+    }
     let properties = properties.ok_or_else(gap)?;
     size_within(shape.extent, shape.layers, &properties)?;
     if !d.sample_count.is_power_of_two() || !properties.sample_counts.contains(plan.samples) {
@@ -3947,8 +4185,12 @@ fn form(core: &Core, d: &TextureDescriptor, usage: TextureUsage) -> Result<Plan,
             supported |= flag;
         }
     }
+    // A format that renders takes the feedback usage, and the input attachment usage, which
+    // Vulkan gives a view of a format with the colour attachment feature
+    // (`VUID-VkImageViewCreateInfo-usage-08932`).
     if supported.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) {
-        supported |= vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+        supported |= vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT
+            | vk::ImageUsageFlags::INPUT_ATTACHMENT;
     }
     let mut image_usage = vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST;
     if read {
@@ -4280,6 +4522,7 @@ fn second_plane(
         format,
         usage: plan.usage,
         view_formats: Vec::new(),
+        made_usage: plan.image_usage(),
         cube: false,
         stand_ins: None,
         first: vk::ImageLayout::UNDEFINED,
@@ -4289,6 +4532,7 @@ fn second_plane(
         imported: None,
         drawable: None,
         plane: None,
+        inert: None,
         _under: None,
     });
     Ok(plane)
@@ -6897,6 +7141,7 @@ pub(crate) trait TextureObject {
             word: None,
             samples: vk::SampleCountFlags::TYPE_1,
             linear: false,
+            view_usage: plan.image_usage(),
         };
         let texel = u64::from(unit.bytes);
         let copy = ResolveCopy {
@@ -7042,9 +7287,12 @@ pub(crate) trait TextureObject {
         let renders =
             vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT;
         let looped = vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+        // It keeps the input attachment usage too, where the image takes it: a render pass
+        // object's subpass takes it as its own input (`crate::render_pass`).
+        let inputs = renders | vk::ImageUsageFlags::INPUT_ATTACHMENT;
         let attachment_usage = |usage: vk::ImageUsageFlags| match usage.contains(looped) {
-            true => usage & (renders | looped | vk::ImageUsageFlags::SAMPLED),
-            false => usage & renders,
+            true => usage & (inputs | looped | vk::ImageUsageFlags::SAMPLED),
+            false => usage & inputs,
         };
         // A texture that renders through its word is viewed as the word's format, with the
         // image's attachment usage, and the feedback and sampled usages where the image takes
@@ -7132,6 +7380,7 @@ pub(crate) trait TextureObject {
             word,
             samples: vk::SampleCountFlags::from_raw(d.sample_count),
             linear: image.stand_ins.is_some(),
+            view_usage: usage.unwrap_or(image.made_usage),
         })
     }
 
@@ -7213,6 +7462,7 @@ pub(crate) trait TextureObject {
             word: None,
             linear: false,
             volume: false,
+            view_usage: plane.made_usage,
             ..*attachment
         }))
     }
@@ -8891,6 +9141,7 @@ impl Device {
             aspects: plan.aspects,
             format: made.format,
             usage: made.usage,
+            made_usage: made.usage,
             view_formats: made.view_formats,
             cube: false,
             stand_ins: made.linear_attachment.then(Box::default),
@@ -8903,6 +9154,7 @@ impl Device {
             zero: None,
             drawable: None,
             plane: None,
+            inert: None,
             _under: Some(Under::Surface {
                 _block: made.block,
                 d3d11: general,

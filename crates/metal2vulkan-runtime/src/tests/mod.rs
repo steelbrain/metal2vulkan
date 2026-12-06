@@ -154,6 +154,7 @@ mod reflection_answers;
 mod refusal_basis;
 mod releases_done;
 mod render;
+mod render_pass;
 mod resolve;
 mod restore_batch;
 mod restore_waits;
