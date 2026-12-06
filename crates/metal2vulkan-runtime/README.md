@@ -6468,8 +6468,10 @@ cache is answered compile-required on both.
 - On a device that does not report `attachmentFeedbackLoopLayout` (expected of the UHD 630
   among the lab's, Windows driver 101.2145: no public report of that card on Windows lists
   `VK_EXT_attachment_feedback_loop_layout`), a draw reads an attachment through a copy into the image's shadow, which Metal does not make: at
-  the pass's first draw that reads the image, at the first after a memory barrier after draws,
-  and where a draw reads what the shadow does not hold, the rendering ended and begun again
+  the pass's first draw that reads the image, at the first after a memory barrier after draws, of
+  what it reads of what those draws rendered (of all it reads where one may have written the
+  image other than as its attachment), and where a draw reads what the shadow does not hold, the
+  rendering ended and begun again
   around the copies and their two barriers; where the draw is the pass's first and reads only
   what its pass cleared, a clear of the shadow takes the copies' place, except through a view of
   another format than its texture's, whose shadow keeps the texture's format. Its cost, measured on the
