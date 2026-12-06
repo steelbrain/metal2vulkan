@@ -2552,12 +2552,26 @@ fn a_render_pipeline_requires_its_framebuffer_sample_counts() {
 /// Metal's out-of-bounds texel or the shader clamps the read (the runtime's floor without
 /// `robustImageAccess2`, a device below that floor), where the slot's image is its element of a
 /// set-1 array at its pushed resource ID; not `tob_sample` (a sample at the pixel's center), `tob_read_buffer` (a texture buffer's
-/// texel by arithmetic), nor `tob_solid`, which reads no texture.
+/// texel by arithmetic), nor `tob_solid`, which reads no texture. The same where the function
+/// pushes more than one field, so its pushed fields end with a tail and each resource ID is the
+/// tail's fold of its member (`lower::push::fold_never_pushed`): owned fixture `own_pixel_tail`'s
+/// `opt_read_tinted` (the read beside a constant buffer) and `opt_read_two` (two textures read
+/// so) on every profile, and of `opt_read_and_first` only the texture it reads at its own pixel,
+/// not the one it reads at its first texel.
 #[test]
 fn the_interface_states_the_textures_read_at_the_fragments_own_pixel() {
     use crate::device::requirements::VkFeature;
     let Some(bc) = fixture("tob_renders") else {
         return;
+    };
+    let tail = crate::pipeline::testing::fixtures_dir().join("own_pixel_tail/own_pixel_tail.ll");
+    let tail = match llvm_assemble(&tail) {
+        Ok(b) => b,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected own_pixel_tail.ll: {why}"),
     };
     let mut checks = std::collections::BTreeSet::new();
     let mut profiles: Vec<(&str, crate::device::profile::DeviceProfile)> = [
@@ -2581,15 +2595,22 @@ fn the_interface_states_the_textures_read_at_the_fragments_own_pixel() {
     profiles.push(("runtime-floor without robustImageAccess2", clamped));
     for (stem, p) in profiles {
         checks.insert(crate::memory::contain::device_reads_texels(&p, false));
-        for (entry, own) in [
-            ("tob_read", &[0u32][..]),
-            ("tob_sample", &[]),
-            ("tob_read_buffer", &[]),
-            ("tob_solid", &[]),
+        for (module, entry, own) in [
+            (&bc, "tob_read", &[0u32][..]),
+            (&bc, "tob_sample", &[]),
+            (&bc, "tob_read_buffer", &[]),
+            (&bc, "tob_solid", &[]),
+            (&tail, "opt_read_tinted", &[0]),
+            (&tail, "opt_read_two", &[0, 1]),
+            (&tail, "opt_read_and_first", &[0]),
         ] {
-            let a = crate::pipeline::testing::compile(&bc, entry, &p)
+            let a = crate::pipeline::testing::compile(module, entry, &p)
                 .unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
             assert_eq!(a.interface.own_pixel_textures, own, "{stem} {entry}");
+            if std::ptr::eq(module, &tail) {
+                let field = crate::lower::push::tail(&a.interface.push);
+                assert!(field.is_some(), "{stem} {entry}: a tail");
+            }
         }
     }
     assert_eq!(checks.len(), 2, "both read checks");
