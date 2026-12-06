@@ -1879,8 +1879,7 @@ pub fn integer_channels_word(pf: PixelFormat) -> u32 {
 ///
 /// `None` for a format of no measured family (compressed, YUV, stencil, integer and
 /// extended-range formats), whose bicubic sample Metal does not establish, and for a format of
-/// 8-bit sRGB codes, whose decode before the sum the identity domains do not establish (the
-/// binder's form of a texture held as its UNORM twin decodes the codes a UNORM view reads): a
+/// 8-bit sRGB codes, whose decode before the sum the identity domains do not establish: a
 /// consumer refuses a bicubic sample of such a texture.
 pub fn bicubic_texels_word(pf: PixelFormat, swizzle: TextureSwizzleChannels) -> Option<u32> {
     if crate::metal::texel_format::srgb_coded(pf) {

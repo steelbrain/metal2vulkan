@@ -1,8 +1,8 @@
 //! Metal's twelve-bit 8-bit sRGB decode steps, which A1 read in full: the step of every byte.
 //! The texture decoders that answer Metal's decoded texels read them (`bind::astc_decode`,
 //! `bind::pvrtc_decode`): the linear value of byte `b` is `k / 4095` for its step `k`.
-//! `air.pack`/`air.unpack` of `unorm4x8_srgb`, a storage texture's alias, a UNORM twin and the
-//! mipmap filter take the MSL transfer through the device's `Pow` instead
+//! `air.pack`/`air.unpack` of `unorm4x8_srgb`, a storage texture's alias, a texture buffer's
+//! words and the mipmap filter take the MSL transfer through the device's `Pow` instead
 //! (`lower::arith::pack`).
 
 /// The decode step of every byte `b`: Metal's `unpack_unorm4x8_srgb_to_float` answers `k / 4095`

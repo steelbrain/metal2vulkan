@@ -576,9 +576,7 @@ pub enum PrecisionNote {
     /// Metal's own two levels' samples, blended by `mix` at the fraction on sixty-fourths, within
     /// `0.031` of its linear-mip sample of a `BGR10_XR` or `BGRA10_XR` 2D texture, within `0.033`
     /// of a 3D one's, and within `0.0157` of a padded form's 2D one (`R10Unorm_X6`,
-    /// `RG10Unorm_X12` and their `_sRGB` twins). A tap of an 8-bit sRGB texture held as its UNORM twin
-    /// is the device's decode of its code ([`PrecisionNote::SrgbTexelDecode`]). Through a runtime
-    /// sampler slot it is recorded wherever the word bound there may filter (a linear minification
+    /// `RG10Unorm_X12` and their `_sRGB` twins). Through a runtime sampler slot it is recorded wherever the word bound there may filter (a linear minification
     /// or magnification filter, anisotropy or a linear mip filter), the word not known at the
     /// compile.
     ///
@@ -672,11 +670,8 @@ pub enum PrecisionNote {
     CubeGradientFootprint,
     /// The module reads, gathers, or samples a texture with a `half` result, which is the device's
     /// `f32` texel rounded to nearest even (`narrow::round_texel`) on every device, where Metal
-    /// converts the texel to `half` by the bound format. A read, nearest sample, or gather of a
-    /// slot bound in an 8-bit sRGB format the device holds as its UNORM twin decodes the code
-    /// exactly instead, and a bicubic sample sums the codes' steps exactly, under the slot's
-    /// `SrgbTexture` variant, and records nothing. What a filtered sample converts is the filter's
-    /// value. Validation bounds it at the word by its recorded bound below: a `half` lane a texture
+    /// converts the texel to `half` by the bound format. What a filtered sample converts is the
+    /// filter's value. Validation bounds it at the word by its recorded bound below: a `half` lane a texture
     /// access feeds matches within one `half` ulp of Metal's, or as `±65504` against the infinity
     /// of its sign.
     ///
@@ -711,20 +706,15 @@ pub enum PrecisionNote {
     /// third of a code's `1/255`) of Metal's value, alpha within one `f32` ulp; other devices are
     /// not measured.
     ///
-    /// Where the device cannot sample the bound format, whose texture it holds as the format's
-    /// UNORM twin (`metal::texel_format::srgb_twin_on`: `R8Unorm_sRGB` and `RG8Unorm_sRGB` on
-    /// lavapipe, `RG8Unorm_sRGB` on ANV and NVIDIA among the committed profiles), the slot's
-    /// `SrgbTexture` variant decodes what the twin's view reads by the MSL transfer through the
-    /// device's division and `Pow` (`pack::srgb_decode_texel`): a read, a sample, a fetch, a gather
-    /// and a bicubic tap one texel's codes, a filtered sample (a linear filter, a linear mip
-    /// filter, anisotropy, or a runtime sampler) the device's filter of the codes, the decode of
-    /// the codes' blend where Metal blends the decoded texels. So does a read of an 8-bit sRGB
-    /// storage texture slot held through its UNORM alias (`StorageImageClass::SrgbEncode`, Vulkan
-    /// having no sRGB storage view); an argument buffer's texture is read through its class's
-    /// array with no conversion (`lower::texture::storage_class`). Both are recorded outright, on
-    /// every device: Metal's table rounds the transfer to a twelve-bit step, up to half a step
-    /// (`1 / 8190`) from it, where MoltenVK's `Pow` read within `1.83e-7` of the transfer through
-    /// the alias.
+    /// A device that cannot sample the bound format holds no sampled texture of it: the texture's
+    /// image is of the sRGB format itself. A read of an 8-bit sRGB storage texture slot, held
+    /// through its UNORM alias (`StorageImageClass::SrgbEncode`, Vulkan having no sRGB storage
+    /// view), decodes the codes the alias reads by the MSL transfer through the device's division
+    /// and `Pow` (`pack::srgb_decode_texel`); an argument buffer's texture is read through its
+    /// class's array with no conversion (`lower::texture::storage_class`). That decode is recorded
+    /// outright, on every device: Metal's table rounds the transfer to a twelve-bit step, up to
+    /// half a step (`1 / 8190`) from it, where MoltenVK's `Pow` read within `1.83e-7` of the
+    /// transfer through the alias.
     /// Validation derives no tolerance from it: the class is unbounded. A `float` read of a texture
     /// buffer held as words (`metal::format::texel_buffer_form`) decodes an 8-bit sRGB colour code
     /// the same way, by the MSL transfer through the device's division and `Pow`, and records the

@@ -202,7 +202,7 @@ fn fields(
 /// Texel `x` (four `f32` lanes) of 8-bit sRGB codes as a UNORM view reads them (`c / 255`), its
 /// lanes where `colour` holds decoded by the MSL transfer ([`srgb_decode`], the device's division
 /// and `Pow`) and the others (alpha) kept: an 8-bit sRGB format's decode where the device has no
-/// sRGB view of it (a storage image's UNORM alias, a UNORM twin).
+/// sRGB view of it (a storage image's UNORM alias, a texture buffer's words).
 pub fn srgb_decode_texel(
     fb: &mut FunctionBuilder<'_>,
     x: Value,

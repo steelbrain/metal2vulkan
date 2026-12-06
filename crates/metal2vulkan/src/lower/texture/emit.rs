@@ -844,8 +844,8 @@ fn from_image(
     let x = match decl.class {
         StorageImageClass::Identity => x,
         StorageImageClass::SwizzleBgra => swizzle_bgra(fb, x)?,
-        // An 8-bit sRGB format's codes, through its UNORM alias: decoded by the device's
-        // transfer, as a UNORM twin's are (alpha 1 for an RGBX format's).
+        // An 8-bit sRGB format's codes, through its UNORM alias: decoded by the MSL transfer
+        // through the device's `Pow` (alpha 1 for an RGBX format's).
         StorageImageClass::SrgbEncode => {
             let x = match decl.x_channel {
                 true => x_channel_read(fb, decl, x)?,
@@ -876,8 +876,8 @@ fn from_image(
 }
 
 /// The held texel (`form`, a `half` or `float` result) of texel `x` (a `vec4` of `f32`) of an
-/// 8-bit sRGB texture that the device has no sRGB view of (a storage image's UNORM alias, a
-/// format's UNORM twin): each lane an 8-bit code `c` as the UNORM view reads it, `c / 255`, or the
+/// 8-bit sRGB texture that the device has no sRGB view of (a storage image's UNORM alias): each
+/// lane an 8-bit code `c` as the UNORM view reads it, `c / 255`, or the
 /// device's filter of such codes. A color lane is decoded by the MSL transfer through the device's
 /// division and `Pow` (`pack::srgb_decode_texel`), an alpha lane kept, and a `half` result is the
 /// `float` value rounded to nearest even. Metal decodes each code through its twelve-bit table
