@@ -6038,33 +6038,51 @@ cache is answered compile-required on both.
   without it.
 - On a device without the feedback loop, every pass renders through a render pass object of one
   subpass (`vkCmdBeginRenderPass2`), with a framebuffer of its views, in place of a dynamic
-  rendering, and every render pipeline is made against a render pass object of its content's
-  attachment formats and samples, so one `VkPipeline` serves every pass of them, as Vulkan's
-  render pass compatibility compares the subpass's attachment references by format and samples
-  and ignores their layouts, the load and store operations and, of one subpass, the resolves. The
-  subpass takes no input attachment: a draw that reads an attachment takes the copy form above,
-  and each attachment is in the layout a dynamic rendering of the pass would name. A depth or
+  rendering. The object is of one of two forms. Of the own inputs form, the subpass takes each
+  colour attachment of an index below 4 (the translator's `IN_PLACE_COLORS`, Vulkan's least
+  `maxPerStageDescriptorInputAttachments` and `maxDescriptorSetInputAttachments`, so no limit
+  decides it), but a second plane, as its input attachment of the same index too, in the general
+  layout, the one Vulkan leaves an attachment that is both, and depends on itself, from colour
+  attachment writes to input attachment reads, by region. A pass takes it where each colour it
+  attaches below 4 is its own input: its view takes the input attachment usage and the pass
+  renders it in place, not through a stand-in. Every other pass takes the no inputs form: no
+  input attachment and no dependency, and its draws read attachments by the copy form above. On
+  such a device a colour render target's image takes the input attachment usage where its image
+  format query offers it beside the rest, a linear image in place (a texture over a buffer, a
+  surface plane) where its linear tiling's features hold the colour attachment and its query
+  offers it, its bytes still where they were, and its home is the general layout where it would
+  be the attachment layout; a drawable takes it where its swapchain's images do. Every render
+  pipeline content makes its `VkPipeline`s against the render pass objects of both forms of its
+  attachment formats and samples, each make of one form's making the other form's of the same
+  class and raster state, so `finish_pipeline` makes both forms' main pipelines and no draw makes
+  one a draw of the other form would not, and a draw takes the one of its pass's form: one
+  `VkPipeline` of each form serves every pass of those formats, as Vulkan's render pass
+  compatibility compares the subpass's attachment references by format and samples and ignores
+  their layouts, the load and store operations and, of one subpass, the resolves. A depth or
   stencil format's aspect the pass does not attach is loaded, and stored with
-  `VK_ATTACHMENT_STORE_OP_NONE`, so its texels stay. The device keeps the last 64 render pass objects its passes began, each command buffer those its passes began until
-  it retires, and the render pass objects its live render pipeline contents were made against
+  `VK_ATTACHMENT_STORE_OP_NONE`, so its texels stay. The device keeps the last 64 render pass
+  objects its passes began, each command buffer those its passes began until it retires, and the render pass objects its live render pipeline contents were made against
   (`Gauges::render_passes`). Each pass makes a framebuffer of its views as it begins, which its
   command buffer frees as it retires (`Gauges::framebuffers`): a framebuffer that names no view
   (imageless) states each attachment image's format list, which a drawable's swapchain may make
   its images without.
 - In place, on a device without the feedback loop: a draw reads a colour attachment at the
   fragment's own pixel through the subpass's input attachment of that colour, with nothing
-  copied, where the colour is below 4, the pass renders it as its own input (its view takes the
-  input attachment usage, not a stand-in), and the read is a fragment function's colour read
+  copied, where the pass is of the own inputs form (above), the colour is below 4, and the read
+  is a fragment function's colour read
   (`[[color(n)]]`) of the attachment's numeric class whose image holds its format itself (or an
   `A8Unorm`'s alpha in red, which the read moves to alpha), or a texture slot the fragment
   function reads only at its own pixel, does not write, and binds a texture whose image, first
   level and layer, format held as itself, identity components, 2D type and single sample are the
-  attachment's, which the pass renders as no other attachment. Such a pipeline's fragment function reads set 3, the input
-  attachments, through the device's layout of them, the translator's in-place variant
-  (`VariantKey::input_attachments`, which the runtime asks for every render content on such a
-  device), and each read tests the word the draw pushes (`docs/RESOURCE-ID.md`, "In-place reads"),
-  so one pipeline serves the draws whose texture is the attachment and those whose is not, and no
-  draw makes a pipeline. A pass whose draws read in place writes one set 3, with the views of the
+  attachment's, which the pass renders as no other attachment. Such a pipeline's fragment
+  function reads set 3, the input attachments, through the device's layout of them, the
+  translator's in-place variant (`VariantKey::input_attachments`, which the runtime asks for every
+  render content's own inputs form on such a device), and each read tests the word the draw
+  pushes (`docs/RESOURCE-ID.md`, "In-place reads"), so one pipeline serves the draws whose texture
+  is the attachment and those whose is not, and no draw makes a pipeline. Such a content's no
+  inputs form is a second translation, lowered without the variant, whose slots, push fields and
+  attachment reads are the first's (else the state is refused, `DrawInputCause::DescriptorSet`);
+  the render record names its lowering too, so a later boot reads it with no lowering. A pass whose draws read in place writes one set 3, with the views of the
   colours it renders as their own inputs, taken from its command buffer's runs of the device's
   shared pools of 256 sets and given back as it retires (`Gauges::input_set_pools`, at most 16
   pools kept free). What Metal orders before such a read, draws of the pass before a memory
@@ -6131,11 +6149,19 @@ cache is answered compile-required on both.
   and a pass with an own-pixel read 33,807 against 26,035 (+30%). Most of it is
   the driver's render pass begin and end, 1,957 and 1,132 instructions against dynamic
   rendering's 262 and 175. Lavapipe emulates render passes on dynamic rendering, so a driver
-  that implements them may cost otherwise; the UHD 630's figure is unmeasured.
-  A draw that reads a colour attachment in place after draws of
-  the pass Metal orders before it records one by-region barrier inside the subpass
-  (`Metrics::in_pass_barriers`), and each fragment read that may go in place tests the word its
-  draw pushed; a pass whose draws read in place writes one set 3 (`Gauges::input_set_pools`).
+  that implements them may cost otherwise; the UHD 630's figure is unmeasured. Each render
+  pipeline content makes every `VkPipeline` twice, one against each form's render pass object,
+  and a content whose fragment function reads a colour in place is translated twice, the second
+  time for the no inputs form: the second make and translation are compile time at each first
+  boot (both kept in the device's caches, so a later boot reads them), and the second pipeline's
+  memory lasts as long as the content; the UHD 630's first-boot cost is unmeasured. A draw that
+  reads a colour attachment in place after draws of the pass Metal orders before it records one
+  by-region barrier inside the subpass (`Metrics::in_pass_barriers`), and each fragment read that
+  may go in place tests the word its draw pushed; a pass whose draws read in place writes one
+  set 3 (`Gauges::input_set_pools`). A pass with a colour below 4 that is not its own input (a
+  drawable whose swapchain's images take no input attachment usage, a linear image whose query
+  refused it, a Direct3D 11 plane, a stand-in) takes the no inputs form, so its draws read every
+  attachment by the copy form, its colours that take the input usage among them.
 
 - A draw under a viewport depth range past `[0, 1]` that its depth attachment or fragment
   function reads draws through its state's depth range twin (`set_viewport`, above), whose
@@ -6145,7 +6171,8 @@ cache is answered compile-required on both.
   1.4 ms of it. The twin holds `VkPipeline`s of its own beside its content's: at most 8 (the
   triangle class's 4, the line and the point class's 2 each, as the `Clamp` mode never reaches
   it), and as many again for its words twin where the content has one, so a content and its twin
-  hold at most 48 where the content alone holds 32, for the content's life. Its two clip
+  hold at most 48 where the content alone holds 32, for the content's life, and on a device
+  without the attachment feedback loop twice as many, one of each render pass object form. Its two clip
   distances need the device's `maxClipDistances` and `maxCombinedClipAndCullDistances` to take
   the vertex function's own and 2 more: a draw of a function past them is refused with the
   translator's limit refusal (`Error::Translation`), kept with the content so a later draw
