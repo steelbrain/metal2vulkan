@@ -198,6 +198,58 @@ fn a_seq_cst_fence_adds_to_its_scope_s_word_and_no_other_fence_does() {
     }
 }
 
+/// On every committed profile, a barrier whose memory scope stops at its threadgroup or simdgroup
+/// keeps its barrier and adds nothing to the device's fence word, its function reading no
+/// `PushField::ZeroAddress`, though its order is `seq_cst`: the AIR 2.8 `threadgroup_barrier`
+/// (its two-operand form, `seq_cst` by Metal's headers) of `mem_threadgroup` and of
+/// `mem_device | mem_threadgroup`, the MSL 4.1 form of `mem_device` at threadgroup scope, and an
+/// AIR 2.8 `simdgroup_barrier` of `mem_device`. Within its execution scope the barrier itself
+/// orders every participant (`lower::sync::barrier`'s total order).
+#[test]
+fn a_barrier_within_its_threadgroup_adds_nothing_to_the_fence_word() {
+    // (the barrier, its declaration)
+    let cases = [
+        (
+            "  tail call void @air.wg.barrier(i32 2, i32 1)",
+            "declare void @air.wg.barrier(i32, i32)",
+        ),
+        (
+            "  tail call void @air.wg.barrier(i32 3, i32 1)",
+            "declare void @air.wg.barrier(i32, i32)",
+        ),
+        (
+            "  tail call void @air.wg.barrier(i32 1, i32 5, i32 1)",
+            "declare void @air.wg.barrier(i32, i32, i32)",
+        ),
+        (
+            "  tail call void @air.simdgroup.barrier(i32 1, i32 4)",
+            "declare void @air.simdgroup.barrier(i32, i32)",
+        ),
+    ];
+    let mut kernels = Vec::new();
+    for (barrier, declaration) in cases {
+        let text = format!("{}\n{declaration}\n", store_buffering(barrier));
+        let Some(bc) = assemble(&text) else {
+            return;
+        };
+        kernels.push((barrier, bc));
+    }
+    for (stem, p) in committed_profiles().expect("committed profiles") {
+        for (barrier, bc) in &kernels {
+            let what = format!("{stem}, {}", barrier.trim());
+            let (a, plan, _) = compile_kept(bc, "sb", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let (adds, barriers) = adds_and_barriers(&a.module.words);
+            assert_eq!(barriers.len(), 2, "{what}: one barrier a side");
+            assert!(adds.is_empty(), "{what}: adds {adds:?}");
+            assert!(
+                !(plan.push.fields.iter()).any(|f| f.field == PushField::ZeroAddress),
+                "{what}: the zero range's address pushed"
+            );
+        }
+    }
+}
+
 /// The device's fence word lies past every byte a reader of the zero range reads: a checked
 /// load's unit, at most [`ZERO_RANGE_READ`] bytes at the range's first byte, and an indirect
 /// command buffer's reset command, whose index token binds the range with no bytes.
