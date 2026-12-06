@@ -34,7 +34,9 @@
 //! barrier, draws a colour under another small scissor and reads its first texel again. Each new
 //! field grows by its exact bytes: the first copy is at the pass's start and at the fragment's own
 //! pixel, the second beyond what the shadow holds, the third after the barrier, of what the two
-//! draws before it rendered alone.
+//! draws before it rendered alone. A fragment function whose pushed fields end with a tail
+//! (`own_pixel_tail/own_pixel_tail`'s `opt_read_tinted`, its read beside a constant buffer)
+//! reading the plane at its own pixel copies the same 24 bytes, counted as read at its own pixel.
 //!
 //! After a memory barrier, the luma plane's shadow copies what the pass's draws rendered after
 //! the shadow's copy there, the copy that is not the last included, and the texels are the loop
@@ -55,14 +57,18 @@ mod on_device {
     use crate::memory;
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{descriptor, examples, floats, run, state, Buffers};
+    use crate::tests::draw::on_device::{
+        descriptor, examples, floats, library, run, state, Buffers,
+    };
     use crate::texture::{Backing, SurfaceImage, TextureObject};
     use crate::{
-        BufferLayout, CommandQueue, Device, Error, IndexClass, LoadAction, Metrics, PixelFormat,
-        PrimitiveType, RenderPassDescriptor, ScissorRect, StorageMode, StoreAction, Texture,
+        BufferLayout, ColorAttachmentDescriptor, CommandQueue, Device, Error, FunctionDescriptor,
+        IndexClass, LoadAction, Metrics, PixelFormat, PrimitiveType, RenderPassDescriptor,
+        RenderPipelineDescriptor, ScissorRect, StageSource, StorageMode, StoreAction, Texture,
         TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use ash::vk;
+    use metal2vulkan_devtools::fixtures_dir;
 
     /// The usage `D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE` give a plane's image
     /// (`crate::d3d11::bound_usage`, on Windows): copied from and into, sampled and rendered.
@@ -779,6 +785,96 @@ mod on_device {
                 parted.map(|(_, grown)| grown),
                 [2, 48, 48, 0, 24, 24, 0],
                 "{name}: the copies into the shadow and their bytes, parted: {parted:?}"
+            );
+            drop((view, texture, command_buffer, queue));
+        });
+    }
+
+    /// A fragment function that pushes more than one field, so that its pushed fields end with a
+    /// tail and its texture's resource ID is the tail's fold of its member
+    /// (`metal2vulkan::lower::push`), reads at its own pixel as one that pushes the ID alone:
+    /// `own_pixel_tail/own_pixel_tail`'s `opt_read_tinted`, which reads its texture at
+    /// `uint2(in.position.xy)` beside a constant buffer. A pass that loads the luma plane
+    /// (`R8Unorm`, 16 × 8) draws it under the scissor `[2, 6) × [1, 3)`: one copy into the
+    /// shadow, of the scissor a pixel wider each way, `[1, 7) × [0, 4)`, 24 bytes, counted as
+    /// read at the fragment's own pixel and as the pass's first. Where the read counted as any
+    /// other, the copy is the whole level, 128 bytes.
+    #[test]
+    fn every_device_counts_a_tailed_fragments_read_of_its_own_pixel_as_its_own() {
+        let Some(tail) = library(&fixtures_dir().join("own_pixel_tail/own_pixel_tail.ll")) else {
+            return;
+        };
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                tail.function(name).expect("the function"),
+            ))
+        };
+        let plane = &PLANES[0];
+        let mut d = RenderPipelineDescriptor::new(function("opt_vertex"));
+        d.fragment = Some(function("opt_read_tinted"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(plane.view));
+        each_device("d3d11_tail_own_pixel", |name, _, device| {
+            (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut buffers = Buffers::new(&device);
+            let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+            let positions = buffers.of(&device, &floats(&whole));
+            let colors = buffers.of(&device, &floats(&[[0.25f32; 4]; 3].concat()));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let reading = state(name, &device, &d);
+            let texture = plane_texture(name, &device, &queue, plane, BOUND);
+            let view =
+                (texture.new_texture_view(plane.view, TextureType::Type2D, 0..1, 0..1, Some(4096)))
+                    .unwrap_or_else(|error| panic!("{name}: the view: {error}"));
+            let counters = device.counters();
+            settled(&device);
+            let before = counters.metrics();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut pass = RenderPassDescriptor::default();
+            let c = &mut pass.color_attachments[0];
+            c.texture = Some(view.clone());
+            c.load_action = LoadAction::Load;
+            c.store_action = StoreAction::Store;
+            let mut encoder = (command_buffer.render_command_encoder(&pass))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            draw(encoder.set_fragment_texture(Some(&view), 0));
+            draw(encoder.set_fragment_bytes(&floats(&[0.125; 4]), 0));
+            encoder.set_scissor_rect(ScissorRect {
+                x: 2,
+                y: 1,
+                width: 4,
+                height: 2,
+            });
+            draw(encoder.set_render_pipeline_state(&reading));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let after = counters.metrics();
+            let grown = |field: fn(&Metrics) -> u64| field(&after) - field(&before);
+            let parted = [
+                ("copies", grown(|m| m.attachment_read_copies)),
+                ("bytes", grown(|m| m.attachment_read_copy_bytes)),
+                (
+                    "own pixel",
+                    grown(|m| m.attachment_read_copy_bytes_own_pixel),
+                ),
+                (
+                    "whole texture",
+                    grown(|m| m.attachment_read_copy_bytes_whole_texture),
+                ),
+                (
+                    "first in pass",
+                    grown(|m| m.attachment_read_copy_bytes_first_in_pass),
+                ),
+            ];
+            println!("d3d11_tail_own_pixel: {name}: {parted:?}");
+            assert_eq!(
+                parted.map(|(_, grown)| grown),
+                [1, 24, 24, 0, 24],
+                "{name}: the copy into the shadow and its bytes, parted: {parted:?}"
             );
             drop((view, texture, command_buffer, queue));
         });
