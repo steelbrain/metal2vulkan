@@ -2578,8 +2578,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `RenderPassDescriptor::precision_notes` announces for a pass that clears such a target). On such a device these stay refused, each by its typed cause:
   - a multisampled texture of such a format, and so its resolve: `Gap::TextureFormat` (the
     device's image of a format without the colour attachment feature takes one sample alone);
-  - an 8-bit sRGB texture on a device that does not sample its own Vulkan format (`R8G8_SRGB` on
-    every NVIDIA venue, both formats on lavapipe), which holds it in no other format:
+  - an 8-bit sRGB texture on a device that does not sample its own Vulkan format, which holds it
+    in no other format (`R8G8_SRGB` on every NVIDIA venue and on the Iris Xe under ANV; `R8_SRGB`
+    and `R8G8_SRGB` on lavapipe and on the UHD 630 under Intel's Windows driver):
     `Gap::TextureFormat` of `TextureFormatCause::FormatQuery`, and as `WordAttachment::of` then
     serves it with no word, a render pipeline into it is the translator's refusal of the device's
     lack of the format;
