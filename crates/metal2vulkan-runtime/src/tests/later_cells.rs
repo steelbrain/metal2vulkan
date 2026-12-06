@@ -22,20 +22,11 @@
 mod on_device {
     use crate::render::{Raster, WAITING};
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{descriptor, examples, state};
+    use crate::tests::draw::on_device::{descriptor, examples, forms, state};
     use crate::PixelFormat;
     use ash::vk;
     use std::sync::mpsc;
     use std::time::Duration;
-
-    /// The render pass object forms a make makes a class's pipeline of: one with the feedback
-    /// loop, two without it.
-    fn forms(device: &crate::Device) -> u64 {
-        match device.core().feedback_loop {
-            true => 1,
-            false => 2,
-        }
-    }
 
     /// How long a make in flight waits for the other thread's draw: a draw held behind the make
     /// never ends its wait, so the make gives up and the test fails rather than hangs.

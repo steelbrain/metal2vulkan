@@ -30,7 +30,7 @@
 mod on_device {
     use crate::cache::{hex, read_record};
     use crate::tests::command::on_device::{each_device, within};
-    use crate::tests::draw::on_device::ABSENT_READ;
+    use crate::tests::draw::on_device::{forms, ABSENT_READ};
     use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
     use crate::{
         ColorAttachmentDescriptor, Device, DeviceOptions, Error, FunctionDescriptor, Gap, Gauges,
@@ -132,7 +132,7 @@ mod on_device {
             let made_state = state(name, &device, &d);
             assert_eq!(
                 made(&before, &counters.metrics()).1,
-                1,
+                forms(&device),
                 "{name}: the fill's pipeline"
             );
             drop(made_state);
@@ -213,7 +213,7 @@ mod on_device {
             let a = state(name, &device, &first);
             assert_eq!(
                 made(&before, &counters.metrics()),
-                (2, 1),
+                (2, forms(&device)),
                 "{name}: the first state's lowerings and pipelines"
             );
             let held = counters.gauges();
@@ -234,7 +234,11 @@ mod on_device {
                 let before = counters.metrics();
                 let c = state(name, &device, d);
                 let (lowered, pipelines) = made(&before, &counters.metrics());
-                assert_eq!(pipelines, 1, "{name}: {other}: its own pipeline");
+                assert_eq!(
+                    pipelines,
+                    forms(&device),
+                    "{name}: {other}: its own pipeline"
+                );
                 assert!(lowered <= 2, "{name}: {other}: at most two lowerings");
                 assert!(!shared(&a, &c), "{name}: {other}: another content");
             }
@@ -398,7 +402,11 @@ mod on_device {
                     [(2, 0), (0, 2)][round],
                     "{name}: device {round}'s lowerings"
                 );
-                assert_eq!(metrics.pipelines_created, 1, "{name}: device {round}");
+                assert_eq!(
+                    metrics.pipelines_created,
+                    forms(&device),
+                    "{name}: device {round}"
+                );
                 drop(made);
                 drop(device);
                 // The teardown ends once the reaper wrote what it was given.

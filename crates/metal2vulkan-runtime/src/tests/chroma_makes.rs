@@ -15,7 +15,7 @@
 mod on_device {
     use crate::kernel_map::Chroma;
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{descriptor, examples, library};
+    use crate::tests::draw::on_device::{descriptor, examples, forms, library};
     use crate::{
         ColorAttachmentDescriptor, FunctionDescriptor, PixelFormat, RenderPipelineDescriptor,
         RenderPipelineState, StageSource,
@@ -58,7 +58,11 @@ mod on_device {
                         nanos as f64 / 1e6,
                         state.allocated_size()
                     );
-                    assert_eq!(created, 1, "{name}: {case}: {what}: the pipelines made");
+                    assert_eq!(
+                        created,
+                        forms(&device),
+                        "{name}: {case}: {what}: the pipelines made"
+                    );
                 };
                 let state = (device.new_render_pipeline_state(d, |samplers| {
                     assert!(samplers.is_empty(), "{name}: {case}: {samplers:?}");

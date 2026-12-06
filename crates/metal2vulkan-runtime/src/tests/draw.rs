@@ -302,6 +302,16 @@ pub(crate) mod on_device {
         d
     }
 
+    /// The `VkPipeline`s a make of one pipeline makes: one on a device with the feedback loop;
+    /// without it, one of each render pass object form, the own inputs and the no inputs
+    /// (`crate::render_pass`).
+    pub(crate) fn forms(device: &Device) -> u64 {
+        match device.core().feedback_loop {
+            true => 1,
+            false => 2,
+        }
+    }
+
     /// `command_buffer` committed and complete with no error.
     pub(crate) fn run(name: &str, command_buffer: &CommandBuffer) {
         command_buffer.commit().expect("a commit");
@@ -1154,7 +1164,7 @@ pub(crate) mod on_device {
                         after.pipelines_created - before.pipelines_created,
                         after.first_use_waits - before.first_use_waits,
                     ),
-                    (made, made),
+                    (made * forms(&device), made),
                     "{name}: round {round}: pipelines made, first-use waits"
                 );
                 let texels = read(&color, 4);
@@ -1267,7 +1277,7 @@ pub(crate) mod on_device {
             let created = counters.metrics();
             assert_eq!(
                 created.pipelines_created - made.pipelines_created,
-                2,
+                2 * forms(&device),
                 "{name}: the triangle and the line pipelines, made by finish_pipeline"
             );
             // A line across row 2's centres, Metal's y up.
@@ -1399,7 +1409,7 @@ pub(crate) mod on_device {
             let finished_at = counters.metrics();
             assert_eq!(
                 moved(&answered, &finished_at),
-                (1, 1, 0, 0),
+                (forms(&device), 1, 0, 0),
                 "{name}: the triangle class's pipeline, made after the answer"
             );
             assert!(
@@ -1574,7 +1584,7 @@ pub(crate) mod on_device {
             let created = counters.metrics();
             assert_eq!(
                 created.pipelines_created - made.pipelines_created,
-                2,
+                2 * forms(&device),
                 "{name}: the point class's state: the triangle and the point pipelines"
             );
             let mut buffers = Buffers::new(&device);
@@ -1620,7 +1630,7 @@ pub(crate) mod on_device {
                         after.pipelines_created - before.pipelines_created,
                         after.first_use_point_waits - before.first_use_point_waits,
                     ),
-                    (made, made),
+                    (made * forms(&device), made),
                     "{name}: round {round}: pipelines made, first-use point waits"
                 );
                 for y in 0..SIDE {
