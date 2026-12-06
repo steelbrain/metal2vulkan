@@ -428,6 +428,60 @@ mod on_device {
         });
     }
 
+    /// A Private target of the format at an extent off every block, 71 by 110, of one level and
+    /// one sample, that shaders read: the heap answers its size and alignment, a Private heap
+    /// places it at that answer, the device makes it alone, and render pipeline states with it at
+    /// colour attachment 0 alone are made, without blending and under premultiplied source-over.
+    #[test]
+    fn every_device_makes_a_private_two_plane_target_of_an_odd_extent_and_its_states() {
+        let Some(groups) = library(&engine_dir().join("color_groups.ll")) else {
+            return;
+        };
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                groups.function(name).expect("the function"),
+            ))
+        };
+        each_device("two-plane odd target", |name, _, device| {
+            let mut d = TextureDescriptor::new(TextureType::Type2D, TWO, 71, 110);
+            d.usage = TARGET;
+            d.storage_mode = StorageMode::Private;
+            let fit =
+                (device.heap_texture_size_and_align(&d)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let block = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                fit.size <= MemoryClass::Private.block_len(),
+                "{name}: {fit:?}"
+            );
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len: fit.size,
+            };
+            let placed = (device.new_heap_texture(&d, Some(1), heap, 0))
+                .unwrap_or_else(|e| panic!("{name}: the heap's texture: {e}"));
+            let alone =
+                (device.new_texture(&d, Some(2))).unwrap_or_else(|e| panic!("{name}: alone: {e}"));
+            for blending in [false, true] {
+                let mut a = ColorAttachmentDescriptor::new(TWO);
+                a.blending_enabled = blending;
+                a.source_rgb_blend_factor = BlendFactor::One;
+                a.source_alpha_blend_factor = BlendFactor::One;
+                a.destination_rgb_blend_factor = BlendFactor::OneMinusSourceAlpha;
+                a.destination_alpha_blend_factor = BlendFactor::OneMinusSourceAlpha;
+                let mut p = RenderPipelineDescriptor::new(function("cg_cover"));
+                p.fragment = Some(function("cg_five"));
+                p.color_attachments[0] = Some(a);
+                drop(state(&format!("{name}: blending {blending}"), &device, &p));
+            }
+            drop((placed, alone));
+            println!("{name}: a Private 71 by 110 two-plane target and its states are made");
+        });
+    }
+
     #[test]
     fn every_device_places_a_two_plane_target_s_alpha_plane_in_its_heap_answer() {
         let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
