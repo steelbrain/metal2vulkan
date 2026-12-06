@@ -796,8 +796,23 @@ pub enum Feature {
     /// lowered: an interpolant read other than as the interpolant of one of its functions (chosen
     /// at run time, stored or passed on), or one a mesh function writes per primitive. On a device
     /// without `sampleRateShading` (which the `InterpolationFunction` capability needs), refused as
-    /// needing it.
+    /// needing it. A read at a sample or an offset where some of the quad may have left is
+    /// [`Feature::DivergentInterpolation`].
     PullModelInterpolation,
+    /// Metal's pull-model interpolation at a sample or an offset (`interpolate_at_sample`,
+    /// `interpolate_at_offset`) outside the fragment function's first block, or after a
+    /// `discard_fragment` in it, where some of the quad's invocations may have left the control
+    /// flow: not lowered, on any device. A device's `InterpolateAtSample` and `InterpolateAtOffset`
+    /// may read the quad's other invocations, and RADV's read values that are not the input's
+    /// there, measured on the Radeon RX 7900 XTX (RADV NAVI31, Mesa 26.2.6; jobs m3-max-91029
+    /// and m3-max-91032): in full quads of an
+    /// 8x8 target, a read in a branch the odd columns take or in a loop whose trip count differs
+    /// by column (the runtime's `interpolation_exact` tests: `four_branch` read `[0.0, 0.469, 0.0]`
+    /// where `[0.4375, 0.469, 0.094]` is the colour), and in a 1x1 target, whose quad holds three
+    /// helpers, a read in a loop over `[[sample_mask]]` or a branch the helpers skip (values to
+    /// `1e34`). So the shape is a gap rather than any device's answer. The same reads in the first
+    /// block, before any discard, are lowered.
+    DivergentInterpolation,
     /// The pixel's coverage (`[[sample_mask]]` read) in a fragment function that runs once per
     /// sample: Metal hands every invocation the whole pixel's coverage, while a Vulkan invocation
     /// under sample shading sees only the bits of the samples it shades, and nothing gathers a

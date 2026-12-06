@@ -18,7 +18,7 @@
 //!   `PrecisionNote::ExtrapolatedInterpolation` on every profile, and no other does.
 //! - A centroid read of a multisampled pixel compiles on every profile whose reads it needs.
 //! - An offset read past the first block (`pm_offset_after_discard`, behind a branch to a discard)
-//!   compiles as one in the first block does.
+//!   is not lowered on any profile, `NotImplemented(DivergentInterpolation)`.
 //! - An interpolant chosen at run time (a `select` of two) is not lowered,
 //!   `NotImplemented(PullModelInterpolation)`.
 //!
@@ -33,7 +33,6 @@ use crate::metal::PixelFormat;
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
-use crate::spirv::testing::check_words_valid;
 
 const VERTEX: &str = "pm_place";
 
@@ -92,49 +91,44 @@ fn an_interpolant_chosen_at_run_time_is_not_lowered() {
 }
 
 /// An offset read past the function's first block (`pm_offset_after_discard`, whose reads follow a
-/// branch to a discard), where some of the quad's invocations may have left, is lowered as the
-/// same reads in the first block (`pm_offset`) are: on every profile at one and four samples it
-/// compiles where `pm_offset` compiles, each module passing the validator and the profile's
-/// requirements, and is refused where `pm_offset` is, as it is. Every profile compiles both at one
-/// sample, so a profile that stops compiling either fails the count.
+/// branch to a discard), where some of the quad's invocations may have left, is not lowered on
+/// any profile, before what the reads need is asked: `NotImplemented(DivergentInterpolation)`.
+/// Every profile refuses it so at one sample, and at four samples where it rasterizes four, so a
+/// profile that compiles it or refuses it otherwise fails the count.
 #[test]
-fn an_offset_read_where_the_quad_may_have_left_compiles_as_one_in_the_first_block() {
+fn an_offset_read_where_the_quad_may_have_left_is_not_lowered() {
     let Some(lib) = library("pull_model_interpolants") else {
         return;
     };
     let stems = stems();
-    let mut compiled = [0; 2];
+    let mut refused = [0; 2];
     for stem in &stems {
         let dev = Device::from_queries(description(stem)).expect("device");
         for (at, samples) in [1, 4].into_iter().enumerate() {
             let what = format!("{stem} pm_offset_after_discard at {samples}");
-            let compile = |fragment: &str| {
-                let d = render(&lib, fragment, (PixelFormat::RGBA32Float, 2), samples);
-                dev.compile_render_pipeline(&d, &Budget::standard())
-            };
-            let first = compile("pm_offset").map(|_| ());
-            match compile("pm_offset_after_discard") {
-                Ok(pipeline) => {
-                    assert!(
-                        first.is_ok(),
-                        "{what}: compiled, where pm_offset is {first:?}"
-                    );
-                    for stage in &pipeline.stages {
-                        check_words_valid(&stage.spirv, &pipeline.requirements, dev.profile())
-                            .unwrap_or_else(|e| panic!("{what}: {e}"));
-                    }
-                    compiled[at] += 1;
+            let d = render(
+                &lib,
+                "pm_offset_after_discard",
+                (PixelFormat::RGBA32Float, 2),
+                samples,
+            );
+            match dev.compile_render_pipeline(&d, &Budget::standard()) {
+                Err(Error::Unsupported(u)) if u.feature == Feature::RasterSampleCount => {
+                    assert!(samples > 1, "{what}: {u:?}");
                 }
-                Err(e) => match (&e, &first) {
-                    (Error::Unsupported(u), Err(Error::Unsupported(f)))
-                        if u.feature == f.feature && u.needs == f.needs => {}
-                    _ => panic!("{what}: {e:?}, where pm_offset is {first:?}"),
-                },
+                Err(Error::Unsupported(u))
+                    if u.feature == Feature::DivergentInterpolation
+                        && u.needs == Needs::NotImplemented =>
+                {
+                    refused[at] += 1;
+                }
+                Err(e) => panic!("{what}: {e:?}"),
+                Ok(_) => panic!("{what}: compiled"),
             }
         }
     }
-    assert_eq!(compiled[0], stems.len(), "at one sample: {compiled:?}");
-    assert!(compiled[1] > 0, "at four samples: {compiled:?}");
+    assert_eq!(refused[0], stems.len(), "at one sample: {refused:?}");
+    assert!(refused[1] > 0, "at four samples: {refused:?}");
 }
 
 /// A render pipeline's graphics state states whether its fragment module statically uses

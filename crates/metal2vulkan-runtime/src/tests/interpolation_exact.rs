@@ -1,7 +1,8 @@
-//! Metal's pull-model interpolation is exact wherever the invocation is: under a device cfg, on
-//! every device of the cfg's kind, `colored_vertex` (the owned fixture `examples/runtime_examples.ll`)
-//! draws a full-screen triangle whose three vertices have three different colours, so the colour
-//! varies from pixel to pixel, and fragment functions written here read it as an `interpolant`:
+//! Metal's pull-model interpolation where some of the quad's invocations have left or never read:
+//! under a device cfg, on every device of the cfg's kind, `colored_vertex` (the owned fixture
+//! `examples/runtime_examples.ll`) draws a full-screen triangle whose three vertices have three
+//! different colours, so the colour varies from pixel to pixel, and fragment functions written
+//! here read it as an `interpolant`:
 //! - at an offset and at sample 0, one sample a pixel, and at the four sample indices, four
 //!   samples a pixel (resolved, the function writing every sample the mean of its reads);
 //! - in uniform flow (the reference), in a branch taken by the odd columns, in a loop whose trip
@@ -9,24 +10,27 @@
 //!   columns, so that in every quad of the draw some lanes have left or never read.
 //!
 //! The reference's texels are the values the draw's geometry gives (to a tolerance of the device's
-//! interpolation), and each divergent function draws the reference's value wherever it reads and
-//! what it leaves elsewhere, to the same tolerance.
+//! interpolation). Every divergent function's state is refused on every device,
+//! `Unsupported(DivergentInterpolation)`: on the Radeon RX 7900 XTX (RADV NAVI31, Mesa 26.2.6)
+//! those reads are not the input's. Where a device makes such a state, the test measures it: it
+//! draws the reference's value wherever it reads and what it leaves elsewhere, to the same
+//! tolerance.
 //!
 //! The same triangle over a target of one pixel, whose quad holds the covered invocation and three
 //! helpers, reads at each sample index of four and at the offset, one sample a pixel and four, in
-//! control flow the helpers do not run: a loop over `[[sample_mask]]` (a helper's is empty) by its
-//! computed sample index, a branch on `simd_is_helper_thread()`, and after a `discard_fragment` that
-//! the helpers take. Each read is the geometry's value at its position, as the same read in flow the
-//! whole quad runs is.
+//! flow the whole quad runs and in control flow the helpers do not run: a loop over
+//! `[[sample_mask]]` (a helper's is empty) by its computed sample index, a branch on
+//! `simd_is_helper_thread()`, and after a `discard_fragment` that the helpers take. The whole
+//! quad's read is the geometry's value at its position; the others are refused, and measured the
+//! same way where made.
 //!
 //! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{
-        descriptor, examples, floats, pass, run, state, Buffers, SIDE,
-    };
+    use crate::tests::draw::on_device::{descriptor, examples, floats, pass, run, Buffers, SIDE};
+    use crate::tests::interpolation::on_device::made;
     use crate::{
         CullMode, Device, Error, Library, PixelFormat, PrimitiveType, Region, StageSource,
         StorageMode, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
@@ -263,20 +267,21 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
     }
 
     /// The texels of a draw of `function` into a target `side` a side: a full-screen triangle of
-    /// three colours, one sample a pixel or four resolved.
+    /// three colours, one sample a pixel or four resolved; None where the state is refused,
+    /// `Unsupported(DivergentInterpolation)` ([`made`]).
     fn draw(
         name: &str,
         device: &Device,
         (examples, fragments): (&Library, &Library),
         function: &str,
         (side, samples): (u32, u32),
-    ) -> Vec<f32> {
+    ) -> Option<Vec<f32>> {
         let mut d = descriptor(examples, "colored_fragment", PixelFormat::RGBA32Float);
         d.fragment = Some(StageSource::Function(crate::FunctionDescriptor::new(
             fragments.function(function).expect("the function"),
         )));
         d.raster_sample_count = samples;
-        let state = state(&format!("{name}: {function}"), device, &d);
+        let state = made(&format!("{name}: {function}"), device, &d)?;
         let mut buffers = Buffers::new(device);
         let positions = buffers.of(device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
         let colors = buffers.of(
@@ -337,12 +342,14 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         };
         (resolved.get_bytes(&mut bytes, row as u64, image as u64, region, 0, 0))
             .expect("get_bytes");
-        bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|b| f32::from_le_bytes(*b))
-            .collect()
+        Some(
+            bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| f32::from_le_bytes(*b))
+                .collect(),
+        )
     }
 
     /// The colour the geometry gives pixel `(x, y)` at `(dx, dy)` pixels from its centre (Metal's
@@ -390,8 +397,46 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
 
     const CLEARED: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
-    /// Interpolation at an offset and at sample 0 reads the reference's value in a branch, in a
-    /// loop and after a discard, where lanes of every quad have left or never read.
+    /// The draws of functions a device may refuse: each made one's wrong texels (`wrong`), each
+    /// refused one's name (`refused`), `Unsupported(DivergentInterpolation)`.
+    #[derive(Default)]
+    struct Measured {
+        wrong: Vec<String>,
+        refused: Vec<String>,
+    }
+
+    impl Measured {
+        /// `function`'s texels `got` against `want`, or its refusal where `got` is None.
+        fn take(
+            &mut self,
+            function: &str,
+            got: Option<Vec<f32>>,
+            want: impl Fn(u32, u32) -> [f32; 4],
+        ) {
+            match got {
+                Some(got) => self.wrong.extend(wrong_texels(function, &got, want)),
+                None => self.refused.push(function.to_string()),
+            }
+        }
+
+        /// The device's line, then its failure where a made state drew a wrong texel.
+        fn finish(self, name: &str, refusable: &[String]) {
+            println!(
+                "{name}: {} refused, Unsupported(DivergentInterpolation): {}",
+                self.refused.len(),
+                self.refused.join(", ")
+            );
+            for function in &self.refused {
+                assert!(refusable.contains(function), "{name}: {function} refused");
+            }
+            assert!(self.wrong.is_empty(), "{name}: {}", self.wrong.join("; "));
+        }
+    }
+
+    /// Interpolation at an offset and at sample 0 reads the geometry's value in flow the whole
+    /// quad runs, the reference. In a branch, in a loop and after a discard, where lanes of every
+    /// quad have left or never read, the state is refused, `Unsupported(DivergentInterpolation)`;
+    /// where a device makes it, it reads the reference's value.
     #[test]
     fn interpolation_reads_the_same_wherever_the_lane_is() {
         let (Some(examples), Some(fragments)) = (examples(), library()) else {
@@ -399,44 +444,49 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         };
         each_device("interpolation_exact", |name, _, device| {
             let both = (&examples, &fragments);
-            let mut wrong = Vec::new();
+            let mut measured = Measured::default();
+            let mut refusable = Vec::new();
             for (kind, at) in [("offset", (-0.25, -0.25)), ("sample", (0.0, 0.0))] {
-                let reference = draw(name, &device, both, &format!("{kind}_uniform"), (SIDE, 1));
-                wrong.extend(wrong_texels(
-                    &format!("{kind}_uniform"),
-                    &reference,
-                    |x, y| geometry(SIDE, x, y, at),
-                ));
+                let function = format!("{kind}_uniform");
+                let reference = draw(name, &device, both, &function, (SIDE, 1))
+                    .unwrap_or_else(|| panic!("{name}: {function} refused"));
+                measured.take(&function, Some(reference.clone()), |x, y| {
+                    geometry(SIDE, x, y, at)
+                });
                 let value = |x, y| texel(&reference, x, y);
                 let odd = |x: u32| x % 2 == 1;
-                let got = draw(name, &device, both, &format!("{kind}_branch"), (SIDE, 1));
-                wrong.extend(wrong_texels(&format!("{kind}_branch"), &got, |x, y| {
-                    if odd(x) {
-                        value(x, y)
-                    } else {
-                        [0.0; 4]
-                    }
-                }));
-                let got = draw(name, &device, both, &format!("{kind}_loop"), (SIDE, 1));
-                wrong.extend(wrong_texels(&format!("{kind}_loop"), &got, |x, y| {
+                let function = format!("{kind}_branch");
+                let got = draw(name, &device, both, &function, (SIDE, 1));
+                measured.take(
+                    &function,
+                    got,
+                    |x, y| if odd(x) { value(x, y) } else { [0.0; 4] },
+                );
+                refusable.push(function);
+                let function = format!("{kind}_loop");
+                let got = draw(name, &device, both, &function, (SIDE, 1));
+                measured.take(&function, got, |x, y| {
                     let k = 0.25 * (x % 4) as f32;
                     value(x, y).map(|c| k * c)
-                }));
-                let got = draw(name, &device, both, &format!("{kind}_discard"), (SIDE, 1));
-                wrong.extend(wrong_texels(&format!("{kind}_discard"), &got, |x, y| {
-                    if odd(x) {
-                        CLEARED
-                    } else {
-                        value(x, y)
-                    }
-                }));
+                });
+                refusable.push(function);
+                let function = format!("{kind}_discard");
+                let got = draw(name, &device, both, &function, (SIDE, 1));
+                measured.take(
+                    &function,
+                    got,
+                    |x, y| if odd(x) { CLEARED } else { value(x, y) },
+                );
+                refusable.push(function);
             }
-            assert!(wrong.is_empty(), "{name}: {}", wrong.join("; "));
+            measured.finish(name, &refusable);
         });
     }
 
-    /// Interpolation at the four sample indices of a four-sample pixel reads the reference's value
-    /// in a branch, in a loop with a trip count of its own to each column, and after a discard.
+    /// Interpolation at the four sample indices of a four-sample pixel, in a branch, in a loop with
+    /// a trip count of its own to each column, and after a discard, is refused,
+    /// `Unsupported(DivergentInterpolation)`; where a device makes it, it reads the reference's
+    /// value (every read made in the first block).
     #[test]
     fn interpolation_at_sample_indices_reads_the_same_wherever_the_lane_is() {
         let (Some(examples), Some(fragments)) = (examples(), library()) else {
@@ -444,41 +494,45 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         };
         each_device("interpolation_exact_samples", |name, _, device| {
             let both = (&examples, &fragments);
-            let mut wrong = Vec::new();
-            let reference = draw(name, &device, both, "four_uniform", (SIDE, 4));
+            let mut measured = Measured::default();
+            let first = |function: &str| {
+                draw(name, &device, both, function, (SIDE, 4))
+                    .unwrap_or_else(|| panic!("{name}: {function} refused"))
+            };
+            let reference = first("four_uniform");
+            let reference_loop = first("four_reference_loop");
             let value = |x, y| texel(&reference, x, y);
             let odd = |x: u32| x % 2 == 1;
             let got = draw(name, &device, both, "four_branch", (SIDE, 4));
-            wrong.extend(wrong_texels("four_branch", &got, |x, y| {
+            measured.take("four_branch", got, |x, y| {
                 if odd(x) {
                     value(x, y)
                 } else {
                     [0.0; 4]
                 }
-            }));
+            });
             let got = draw(name, &device, both, "four_discard", (SIDE, 4));
-            wrong.extend(wrong_texels("four_discard", &got, |x, y| {
+            measured.take("four_discard", got, |x, y| {
                 if odd(x) {
                     CLEARED
                 } else {
                     value(x, y)
                 }
-            }));
-            let reference_loop = draw(name, &device, both, "four_reference_loop", (SIDE, 4));
+            });
             let got = draw(name, &device, both, "four_loop", (SIDE, 4));
-            wrong.extend(wrong_texels("four_loop", &got, |x, y| {
-                texel(&reference_loop, x, y)
-            }));
-            assert!(wrong.is_empty(), "{name}: {}", wrong.join("; "));
+            measured.take("four_loop", got, |x, y| texel(&reference_loop, x, y));
+            let refusable = ["four_branch", "four_discard", "four_loop"].map(String::from);
+            measured.finish(name, &refusable);
         });
     }
 
     /// In a target of one pixel, whose quad holds the covered invocation and three helpers, a read
-    /// at each sample index and at the offset, one sample a pixel and four, is the geometry's value
-    /// at its position in a loop over the sample mask, in a branch the helpers skip and after a
-    /// discard they take, as in flow the whole quad runs. A control reads the sample mask's bits,
-    /// which the mask loop takes as the pixel's coverage. A device's every wrong read is named,
-    /// with its value, before the test fails.
+    /// at each sample index and at the offset, one sample a pixel and four, in flow the whole quad
+    /// runs is the geometry's value at its position. In a loop over the sample mask, in a branch
+    /// the helpers skip and after a discard they take, the state is refused,
+    /// `Unsupported(DivergentInterpolation)`; where a device makes it, it reads the same. A control
+    /// reads the sample mask's bits, which the mask loop takes as the pixel's coverage. A device's
+    /// every wrong read is named, with its value, before the test fails.
     #[test]
     fn interpolation_in_a_pixel_alone_in_its_quad_reads_the_same_wherever_the_lane_is() {
         let (Some(examples), Some(fragments)) = (examples(), library()) else {
@@ -486,14 +540,16 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         };
         each_device("interpolation_alone", |name, _, device| {
             let both = (&examples, &fragments);
-            let mut wrong = Vec::new();
-            let mut checked = 0;
+            let mut measured = Measured::default();
+            let mut refusable = Vec::new();
+            let mut reads = 0;
             for samples in [1, 4] {
                 let n = samples as f32;
-                let texels = draw(name, &device, both, "alone_coverage", (1, samples));
-                let got = texel(&texels, 0, 0);
+                let got = draw(name, &device, both, "alone_coverage", (1, samples))
+                    .map(|texels| texel(&texels, 0, 0))
+                    .unwrap_or_else(|| panic!("{name}: alone_coverage refused"));
                 if !close(got, [n, n, n, 1.0]) {
-                    wrong.push(format!(
+                    measured.wrong.push(format!(
                         "alone_coverage at {samples} samples, the mask's bits: {got:?}, want {n}"
                     ));
                 }
@@ -513,23 +569,26 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
                     let want = geometry(1, 0, 0, at);
                     for flow in ALONE_FLOWS {
                         let function = format!("alone_{flow}_{read}");
-                        let texels = draw(name, &device, both, &function, (1, samples));
-                        let got = texel(&texels, 0, 0);
-                        checked += 1;
-                        if !close(got, want) {
-                            wrong.push(format!(
-                                "{function} at {samples} samples: {got:?}, want {want:?}"
-                            ));
+                        let got = draw(name, &device, both, &function, (1, samples));
+                        let what = format!("{function} at {samples} samples");
+                        reads += 1;
+                        match got.map(|texels| texel(&texels, 0, 0)) {
+                            Some(got) if !close(got, want) => measured
+                                .wrong
+                                .push(format!("{what}: {got:?}, want {want:?}")),
+                            Some(_) => {}
+                            None => measured.refused.push(what.clone()),
+                        }
+                        if flow != "whole" {
+                            refusable.push(what);
+                        } else if measured.refused.last() == Some(&what) {
+                            panic!("{name}: {what} refused");
                         }
                     }
                 }
             }
-            assert_eq!(checked, 28, "{name}");
-            println!(
-                "{name}: {checked} reads in a pixel alone in its quad, {} wrong",
-                wrong.len()
-            );
-            assert!(wrong.is_empty(), "{name}: {}", wrong.join("; "));
+            assert_eq!(reads, 28, "{name}");
+            measured.finish(name, &refusable);
         });
     }
 }
