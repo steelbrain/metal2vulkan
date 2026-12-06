@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::device::derive::vk_stage;
 use crate::device::subgroup::SubgroupRequirement;
-use crate::error::{Cause, Needs, VaryingCause};
+use crate::error::{Cause, Needs, RefusalBasis, VaryingCause};
 use crate::library::FunctionCompileKey;
 use crate::lower::push::MOST_BYTES as MOST;
 use crate::pipeline::artifact::{Reconvergence, StrategyCensus};
@@ -912,6 +912,50 @@ fn behind_the_agx_flag_a_narrower_input_takes_its_output_s_location() {
             "{cause:?}"
         );
     }
+}
+
+/// Metal's own link error, each of the four ways the conformance case `unmatched-varyings` reads
+/// a vertex function's `float4` otherwise (an `int4`, a `half4`, a `float2`, an unwritten key),
+/// is Metal's refusal (`MetalMeasured`), not a device's lack; a wider input behind a vertex
+/// function whose module states `agx.allow_mismatched_component_counts`, which Metal links and a
+/// vertex function compiled alone does not, is this translator's gap (`Ours`).
+#[test]
+fn metals_link_errors_are_metals_and_the_flagged_count_is_ours() {
+    let p = profile("lavapipe");
+    let [f2, f4] = [2, 4].map(|n| io_ty(IoNumeric::Float, n));
+    let mut h4 = f4;
+    h4.source_bits = 16;
+    let vertex = |ty: IoType, flagged: bool| {
+        let mut io = stage_io(vec![], vec![varying("v", ty, None)]);
+        io.mismatched_component_counts = flagged;
+        with_io(Stage::Vertex, io)
+    };
+    let basis = |vs: &FunctionArtifact, input: IoVariable| {
+        let fs = with_io(
+            Stage::Fragment,
+            stage_io(vec![input], vec![color(0, 0, f4)]),
+        );
+        let refused = link(&[vs, &fs], &render(), &p).err().expect("refused");
+        refused.basis()
+    };
+    let flat = Some(Interpolation::Flat);
+    for input in [
+        varying("v", io_ty(IoNumeric::Sint, 4), flat),
+        varying("v", h4, SMOOTH),
+        varying("v", f2, SMOOTH),
+        varying("w", f4, SMOOTH),
+    ] {
+        let name = input.key.clone();
+        assert_eq!(
+            basis(&vertex(f4, false), input),
+            Some(RefusalBasis::MetalMeasured),
+            "{name:?}"
+        );
+    }
+    assert_eq!(
+        basis(&vertex(f2, true), varying("v", f4, SMOOTH)),
+        Some(RefusalBasis::Ours)
+    );
 }
 
 /// An acceleration structure binding is an `ACCELERATION_STRUCTURE_KHR` descriptor fed by its

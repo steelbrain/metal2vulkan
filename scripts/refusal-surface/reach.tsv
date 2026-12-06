@@ -66,7 +66,7 @@ feature	PullModelInterpolation	rare	interpolant inputs read at the centroid, a s
 feature	DivergentInterpolation	rare	an interpolant read at a sample or an offset in a branch, a loop or after a discard
 feature	PixelCoverageAtSampleRate	rare	coverage read at sample rate
 feature	InterfaceComponents	rare	too many varyings or attachments for a device
-feature	UnmatchedVarying	rare	a varying read wider than written behind a vertex function compiled alone, or at another component count behind a mesh function, under agx.allow_mismatched_component_counts as 1 (seen in modules Apple's Metal shader converter wrote); otherwise a Metal link error
+feature	UnmatchedVarying	rare	a varying read wider than written behind a vertex function compiled alone, or at another component count behind a mesh function, under agx.allow_mismatched_component_counts as 1 (seen in modules Apple's Metal shader converter wrote); otherwise a Metal link error, measured on the M3 Max (conformance case unmatched-varyings), whose Error::basis is MetalMeasured
 feature	VertexStepRate	app	instanced vertex layouts stepped at a rate above 1
 feature	VertexInputLayout	rare	vertex offsets or strides off their format's alignment, or past a device's limits
 feature	Tessellation	rare	tessellation

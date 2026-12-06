@@ -121,12 +121,20 @@ impl Error {
     }
 
     /// Where the belief that the input must be refused comes from: a refusal's
-    /// ([`Needs::basis`]); [`RefusalBasis::Ours`] for a cap, the deadline or a translator bug
-    /// ([`Error::LimitExceeded`], [`Error::Budget`], [`Error::Internal`]); and `None` where no
-    /// valid input is refused: malformed input, an inconsistent descriptor, an input the call
-    /// did not supply, or the caller's cancellation.
+    /// ([`Needs::basis`]), except a [`Feature::UnmatchedVarying`] that no device could make
+    /// translatable ([`Needs::NotRepresentable`]), which is Metal's own link error
+    /// ([`RefusalBasis::MetalMeasured`], [`VaryingCause`]); [`RefusalBasis::Ours`] for a cap, the
+    /// deadline or a translator bug ([`Error::LimitExceeded`], [`Error::Budget`],
+    /// [`Error::Internal`]); and `None` where no valid input is refused: malformed input, an
+    /// inconsistent descriptor, an input the call did not supply, or the caller's cancellation.
     pub fn basis(&self) -> Option<RefusalBasis> {
         match self {
+            Error::Unsupported(refusal)
+                if refusal.feature == Feature::UnmatchedVarying
+                    && refusal.needs == Needs::NotRepresentable =>
+            {
+                Some(RefusalBasis::MetalMeasured)
+            }
             Error::Unsupported(refusal) => Some(refusal.needs.basis()),
             Error::LimitExceeded(_) | Error::Budget(_) | Error::Internal(_) => {
                 Some(RefusalBasis::Ours)
@@ -771,7 +779,7 @@ pub enum Feature {
     /// Too many interface components or locations.
     InterfaceComponents,
     /// A fragment input without a vertex or mesh output of its key and type: a Metal link error
-    /// (`NotRepresentable`). One that differs from its output in component count alone, behind a
+    /// (`NotRepresentable`, whose [`Error::basis`] is `MetalMeasured`). One that differs from its output in component count alone, behind a
     /// vertex or mesh function whose module states `agx.allow_mismatched_component_counts` as 1
     /// (`StageIo::mismatched_component_counts`), Metal links (measured for a vertex function).
     /// Link places a narrower one behind a vertex function at its output, where the description
@@ -1503,6 +1511,14 @@ pub enum StageIoCause {
 /// (`Feature::UnmatchedVarying`): no output of its key, or an output of its key of another type
 /// (`IoType`). A type that differs in more than one way names the first of its numeric class, its
 /// bit width and its component count. Each cause says which [`Needs`] it comes with.
+///
+/// A Metal link error is the refusal's [`Needs::NotRepresentable`], whose [`Error::basis`] is
+/// [`RefusalBasis::MetalMeasured`]: on an Apple M3 Max under macOS 27.0.1, a render pipeline whose
+/// vertex function writes a `float4` at a key is refused by `newRenderPipelineState` with
+/// "Fragment input(s) `user(locn0)` mismatching vertex shader output type(s) or not written by
+/// vertex shader" when its fragment function reads that key as an `int4`, a `half4` or a `float2`,
+/// or reads a key the vertex function does not write (the conformance case
+/// `unmatched-varyings`). A mesh function's link is not measured.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VaryingCause {
