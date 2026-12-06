@@ -23,7 +23,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The length of each allocation the block-maker thread makes, and of an allocation a take makes
 /// where no free range fits it, unless the take is longer: 16 MiB of either class, the unit.
@@ -788,6 +788,9 @@ pub(crate) struct Pool {
     /// the command buffers committed and not yet retired.
     commits: AtomicU64,
     in_flight: AtomicU64,
+    /// The calls in [`await_retired`](Self::await_retired), which the last command buffer in
+    /// flight wakes as it ends.
+    retire_waits: AtomicU64,
     /// The completion thread's rounds of retirements, and whether the block-maker thread waits
     /// for one to free ([`retired`](Self::retired)).
     rounds: AtomicU64,
@@ -1080,6 +1083,7 @@ impl Pool {
             changed: Condvar::new(),
             commits: AtomicU64::new(0),
             in_flight: AtomicU64::new(0),
+            retire_waits: AtomicU64::new(0),
             rounds: AtomicU64::new(0),
             awaiting: AtomicBool::new(false),
             mappings,
@@ -1106,9 +1110,40 @@ impl Pool {
         self.in_flight.load(Ordering::SeqCst)
     }
 
-    /// A command buffer committed retired, completed or ended.
+    /// A command buffer committed retired, completed or ended. The last one in flight wakes the
+    /// calls waiting for none to be ([`await_retired`](Self::await_retired)).
     pub(crate) fn ended(&self) {
-        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        let last = self.in_flight.fetch_sub(1, Ordering::SeqCst) == 1;
+        if last && self.retire_waits.load(Ordering::SeqCst) > 0 {
+            let _state = self.lock();
+            self.changed.notify_all();
+        }
+    }
+
+    /// Waits, up to `deadline`, until no command buffer committed is in flight
+    /// ([`in_flight`](Self::in_flight)): true once none is, false at the deadline. Woken by the
+    /// last one's end ([`ended`](Self::ended)), which takes the pool's lock to wake it only while
+    /// such a wait runs, so a command buffer's retirement pays nothing for it otherwise.
+    pub(crate) fn await_retired(&self, deadline: Option<Instant>) -> bool {
+        let mut state = self.lock();
+        // Counted under the lock before the count is read: an end that read no wait counted
+        // left the count at zero before this read.
+        self.retire_waits.fetch_add(1, Ordering::SeqCst);
+        let retired = loop {
+            if self.in_flight() == 0 {
+                break true;
+            }
+            state = match deadline {
+                None => self.wait(state),
+                Some(deadline) => match deadline.checked_duration_since(Instant::now()) {
+                    Some(left) if !left.is_zero() => self.wait_for(state, left),
+                    _ => break false,
+                },
+            };
+        };
+        self.retire_waits.fetch_sub(1, Ordering::SeqCst);
+        drop(state);
+        retired
     }
 
     /// What memory given back now waits for: every command buffer committed so far, nothing where

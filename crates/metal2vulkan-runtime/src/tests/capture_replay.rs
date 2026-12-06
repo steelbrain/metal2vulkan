@@ -6,7 +6,9 @@
 //! of either class, and no other; a capture whose block is no block of the pool is refused
 //! (`Refusal::ReplayRange`) with nothing made; and a device without
 //! `bufferDeviceAddressCaptureReplay` answers no capture and refuses every replay
-//! (`Limit::NoCaptureReplay`).
+//! (`Limit::NoCaptureReplay`). And the wait a consumer makes before it reads the device's memory
+//! out ([`Device::wait_idle`]): false at its timeout while a command buffer is held, true once it
+//! retired, `Error::Quiesced` after a quiesce.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -283,6 +285,55 @@ mod on_device {
                 "capture_replay: {name}: the replay freed the one idle allocation at its \
                  addresses and kept {} others",
                 kept.len()
+            );
+        }
+    }
+
+    /// `Device::wait_idle` waits on the runtime's own completion: on an idle device it answers
+    /// true at once; with a command buffer held on a shared event's value, false at its timeout,
+    /// the command buffer still in flight; once the host sets the value, true with nothing in
+    /// flight; after a quiesce, `Error::Quiesced`.
+    #[test]
+    fn every_device_waits_idle_until_its_held_command_buffer_retires() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let device = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let core = device.core();
+            let queue = device.new_command_queue(2).expect("a queue");
+            let idle = |timeout: Duration| {
+                (device.wait_idle(timeout)).unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            assert!(idle(PATIENCE), "{name}: a device with nothing committed");
+            let release = device.new_shared_event().expect("an event");
+            let held = queue.command_buffer().expect("a command buffer");
+            (held.encode_wait_for_event(release.as_event(), 1)).expect("a wait");
+            held.commit().expect("a commit");
+            let started = Instant::now();
+            assert!(
+                !idle(Duration::from_millis(200)),
+                "{name}: idle with a command buffer held on an event's value"
+            );
+            let waited = started.elapsed();
+            assert!(
+                waited >= Duration::from_millis(200) && core.pool.in_flight() == 1,
+                "{name}: the wait answered after {waited:?}, {} in flight",
+                core.pool.in_flight()
+            );
+            release.set_signaled_value(1);
+            assert!(idle(PATIENCE), "{name}: the held command buffer released");
+            assert_eq!(core.pool.in_flight(), 0, "{name}: in flight once idle");
+            drop((held, queue, release));
+            assert!(device.quiesce(PATIENCE), "{name}: a quiesce");
+            match device.wait_idle(PATIENCE) {
+                Err(Error::Quiesced) => {}
+                other => panic!("{name}: a wait after a quiesce answered {other:?}"),
+            }
+            println!(
+                "capture_replay: {name}: wait_idle false after {waited:?} while held, true once \
+                 released, Quiesced after a quiesce"
             );
         }
     }

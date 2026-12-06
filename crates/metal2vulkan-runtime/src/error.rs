@@ -272,8 +272,8 @@ pub enum Refusal {
     /// [`CommandBuffer::commit`](crate::CommandBuffer::commit), the waits
     /// ([`CommandBuffer::wait_until_scheduled`](crate::CommandBuffer::wait_until_scheduled),
     /// [`CommandBuffer::wait_until_completed`](crate::CommandBuffer::wait_until_completed),
-    /// [`SharedEvent::wait_until_signaled_value`](crate::SharedEvent::wait_until_signaled_value)),
-    /// the uploads and readbacks ([`Texture::replace_region`](crate::Texture::replace_region),
+    /// [`SharedEvent::wait_until_signaled_value`](crate::SharedEvent::wait_until_signaled_value),
+    /// [`Device::wait_idle`](crate::Device::wait_idle)), the uploads and readbacks ([`Texture::replace_region`](crate::Texture::replace_region),
     /// [`Texture::upload_region`](crate::Texture::upload_region),
     /// [`Texture::get_bytes`](crate::Texture::get_bytes),
     /// [`Device::zero_block_range`](crate::Device::zero_block_range)), and the objects that take
@@ -300,7 +300,8 @@ pub enum Refusal {
     /// [`CommandBuffer::wait_until_scheduled`](crate::CommandBuffer::wait_until_scheduled) for one
     /// not yet scheduled, and
     /// [`SharedEvent::wait_until_signaled_value`](crate::SharedEvent::wait_until_signaled_value)
-    /// for a value not yet reached; in any handler or listener,
+    /// for a value not yet reached, and [`Device::wait_idle`](crate::Device::wait_idle) while a
+    /// command buffer is in flight; in any handler or listener,
     /// [`CommandQueue::command_buffer`](crate::CommandQueue::command_buffer) on a queue whose
     /// maximum count of command buffers are made and not yet completed. A wait already met
     /// answers at once there. The condition is the program's own state: what it committed, and

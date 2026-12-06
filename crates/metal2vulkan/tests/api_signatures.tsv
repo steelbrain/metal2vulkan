@@ -6226,7 +6226,7 @@ method	metal2vulkan-runtime::Device::take_block	pub fn take_block(&self, class: 
 method	metal2vulkan-runtime::Device::take_block_replayed	pub fn take_block_replayed(&self, capture: memory::BlockCaptureInfo) -> Result<Block, Error>
 method	metal2vulkan-runtime::Device::texture_level_info	pub fn texture_level_info(&self, query: &TextureLevelQuery) -> TextureLevelInfo
 method	metal2vulkan-runtime::Device::translator	pub fn translator(&self) -> &metal2vulkan::device::Device
-method	metal2vulkan-runtime::Device::wait_idle	pub fn wait_idle(&self) -> Result<(), Error>
+method	metal2vulkan-runtime::Device::wait_idle	pub fn wait_idle(&self, timeout: Duration) -> Result<bool, Error>
 method	metal2vulkan-runtime::Device::with_present_queue	pub fn with_present_queue<R>(&self, f: impl FnOnce(vk::Queue) -> R) -> R
 method	metal2vulkan-runtime::Device::zero_block_range	pub fn zero_block_range(&self, block: BlockId, offset: u64, length: u64) -> Result<(), Error>
 method	metal2vulkan-runtime::DeviceExtension::name	pub fn name(&self) -> &CStr

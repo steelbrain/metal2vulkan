@@ -1279,25 +1279,46 @@ impl Device {
         self.shared.core.capture_replay
     }
 
-    /// No Metal counterpart: waits until the command buffers committed are no longer in flight,
-    /// then for the device to go idle (`vkDeviceWaitIdle`), stopping nothing; Metal's nearest is
-    /// `waitUntilCompleted` on each queue's last command buffer.
+    /// No Metal counterpart: waits, up to `timeout`, until every command buffer committed is no
+    /// longer in flight (each completed on the GPU, its writes to Shared memory the host's, or
+    /// ended without running) and every upload recorded (a buffer's zeroing, a texture's bytes, a
+    /// Managed buffer's copy-in) has completed on the GPU, stopping nothing: for a consumer that
+    /// reads the device's memory out with nothing running (a VM's suspend). Metal's nearest is
+    /// `waitUntilCompleted` on each queue's last command buffer. The uploads not yet submitted go
+    /// at once. It waits on the runtime's own completion: no poll, and no `vkDeviceWaitIdle`, so
+    /// the consumer's own work on the presenting queue is not waited for. A command buffer's
+    /// completed handlers may still be running as it returns.
     ///
-    /// Err: [`Error::Quiesced`]; [`Error::Vulkan`] where `vkDeviceWaitIdle` fails.
-    pub fn wait_idle(&self) -> Result<(), Error> {
+    /// True once all of that holds; false where `timeout` passed first: a command buffer still
+    /// held (waiting for an event's value, or for room in its queue), or still running on the
+    /// GPU. A command buffer committed during the wait is waited for too.
+    ///
+    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler, and
+    /// [`Refusal::WaitOnOwnThread`] in a completed handler or a listener while a command buffer
+    /// is in flight, whose retirement that thread would make; [`Error::Vulkan`] with the loss's
+    /// call and result where the device was lost ([`Device::loss`]), after which nothing runs;
+    /// [`Error::Quiesced`] after [`Device::quiesce`], which stopped the threads this waits on and
+    /// whose answer says whether the GPU went idle.
+    pub fn wait_idle(&self, timeout: Duration) -> Result<bool, Error> {
+        crate::command::not_in_scheduled_handler()?;
         let core = &self.shared.core;
+        if on_completion_thread(core) && core.pool.in_flight() > 0 {
+            return Err(Error::Refused(Refusal::WaitOnOwnThread));
+        }
         if core.closed() {
             return Err(Error::Quiesced);
         }
-        // Wait for submitted command buffers to retire on the completion thread.
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while core.pool.in_flight() > 0 && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(1));
+        let deadline = Instant::now().checked_add(timeout);
+        let uploads = core.work.flush();
+        let idle = core.pool.await_retired(deadline)
+            && core.wait_progress(core.work.progress().max(uploads), deadline);
+        match self.loss() {
+            Some(loss) => Err(Error::Vulkan {
+                call: loss.call,
+                result: loss.result,
+            }),
+            None => Ok(idle),
         }
-        let _q = lock(&core.queues.runtime);
-        // SAFETY: the device is live, and the runtime's queue is held.
-        unsafe { core.device.device_wait_idle() }.map_err(Error::vulkan("vkDeviceWaitIdle"))?;
-        Ok(())
     }
 
     /// No Metal counterpart: takes a block of the pool at the device address of `capture`, a

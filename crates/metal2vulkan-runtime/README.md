@@ -589,6 +589,13 @@ lavapipe and KosmicKrisp do not.
   allocation of the capture's length: in an allocation of this device already at that device
   address, or in one it makes with the capture's opaque addresses
   (`VkMemoryOpaqueCaptureAddressAllocateInfo`, `VkBufferOpaqueCaptureAddressCreateInfo`).
+- `Device::wait_idle(timeout)` is the wait before the consumer reads its blocks out: true once
+  every command buffer committed is no longer in flight and every upload recorded has completed
+  on the GPU, waited on the runtime's own completion with nothing stopped; false where the
+  timeout passed first, a command buffer still held (on an event's value, or for room in its
+  queue) or running. It is refused in a scheduled handler, and in a completed handler or a
+  listener while work is in flight; it answers the loss on a lost device, and `Error::Quiesced`
+  after a quiesce.
 - The block's bytes are not kept: the consumer copies them out before the process ends and back
   in after the replay. Nor is anything but the pool's blocks: a texture's image, a sampler state
   and every other object is made again by the consumer, and its resource ID is a new one.
