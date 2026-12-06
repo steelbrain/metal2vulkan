@@ -130,9 +130,9 @@ mod on_device {
 
     /// Records and prints the refusal, of `cause`, of a target of `pf` that `word` serves on
     /// `device`, with the device's answers to the queries its making asks: the own format's
-    /// optimal features and the word format's, and the image format query of the own format's
-    /// optimal 2D image of the transfer and sampled usages, plain, with mutable format and
-    /// extended usage and the two formats listed, and so with the colour attachment usage too.
+    /// optimal features and the word format's, and the image format query of the image the form
+    /// makes, an optimal 2D image of the word's format, mutable, listing the word's format and
+    /// the own, of the transfer, sampled and colour attachment usages.
     fn refused(
         name: &str,
         device: &Device,
@@ -146,43 +146,29 @@ mod on_device {
             .expect("a word format's own Vulkan format")
             .into();
         let word_format: vk::Format = word.word_format().into();
-        let base = vk::ImageUsageFlags::TRANSFER_SRC
-            | vk::ImageUsageFlags::TRANSFER_DST
-            | vk::ImageUsageFlags::SAMPLED;
-        let flags = vk::ImageCreateFlags::MUTABLE_FORMAT | vk::ImageCreateFlags::EXTENDED_USAGE;
-        let formats = [own, word_format];
-        let ask = |format: vk::Format,
-                   usage: vk::ImageUsageFlags,
-                   flags: vk::ImageCreateFlags,
-                   listed: bool| {
-            let mut list = vk::ImageFormatListCreateInfo::default().view_formats(&formats);
-            let mut info = vk::PhysicalDeviceImageFormatInfo2::default()
-                .format(format)
-                .ty(vk::ImageType::TYPE_2D)
-                .tiling(vk::ImageTiling::OPTIMAL)
-                .usage(usage)
-                .flags(flags);
-            if listed {
-                info = info.push_next(&mut list);
-            }
-            match core.image_format_properties(&info) {
-                Some(p) => format!("yes (samples {:#x})", p.sample_counts.as_raw()),
-                None => "no".to_string(),
-            }
+        let formats = [word_format, own];
+        let mut list = vk::ImageFormatListCreateInfo::default().view_formats(&formats);
+        let info = vk::PhysicalDeviceImageFormatInfo2::default()
+            .format(word_format)
+            .ty(vk::ImageType::TYPE_2D)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(
+                vk::ImageUsageFlags::TRANSFER_SRC
+                    | vk::ImageUsageFlags::TRANSFER_DST
+                    | vk::ImageUsageFlags::SAMPLED
+                    | vk::ImageUsageFlags::COLOR_ATTACHMENT,
+            )
+            .flags(vk::ImageCreateFlags::MUTABLE_FORMAT)
+            .push_next(&mut list);
+        let made = match core.image_format_properties(&info) {
+            Some(p) => format!("yes (samples {:#x})", p.sample_counts.as_raw()),
+            None => "no".to_string(),
         };
-        let attachment = base | vk::ImageUsageFlags::COLOR_ATTACHMENT;
         let line = format!(
-            "word targets: {name}: {pf:?}: REFUSED Gap::TextureFormat({cause:?}) though {word:?} serves it; \
-             own optimal features {:#x}, word's {:#x}; image query: plain {}, flags and list {}, \
-             flags, list and attachment {}, flags and attachment without the list {}; the word \
-             format's attachment image {}",
+            "word targets: {name}: {pf:?}: REFUSED Gap::TextureFormat({cause:?}) though {word:?} \
+             serves it; own optimal features {:#x}, word's {:#x}; the word's image query {made}",
             core.format_features(own).1.as_raw(),
             core.format_features(word_format).1.as_raw(),
-            ask(own, base, vk::ImageCreateFlags::empty(), false),
-            ask(own, base, flags, true),
-            ask(own, attachment, flags, true),
-            ask(own, attachment, flags, false),
-            ask(word_format, attachment, vk::ImageCreateFlags::empty(), false),
         );
         println!("{line}");
         REFUSED.lock().unwrap_or_else(|e| e.into_inner()).push(line);
@@ -793,5 +779,46 @@ mod on_device {
             }
         });
         served("word heap targets");
+    }
+
+    /// A word target is made, and a pass clears it to the word of Metal's clear, where the
+    /// device's image format query refuses an image of extended usage with the colour attachment
+    /// usage its own format lacks (the device tests' stand-in, `Core`'s
+    /// `extended_attachment_refused`): its image is of the word's format, which holds that usage.
+    #[test]
+    fn every_device_makes_a_word_target_where_the_extended_attachment_image_is_refused() {
+        const CLEAR: [f64; 4] = [0.25, 0.5, 0.75, 1.0];
+        let label = "word targets without the extended image";
+        each_device(label, |name, _, device| {
+            (device.core().extended_attachment_refused)
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            let profile = device.core().translator.profile();
+            let queue = device.new_command_queue(4).expect("a queue");
+            for (pf, unit) in FORMATS {
+                let Some(word) = WordAttachment::of(pf, profile) else {
+                    continue;
+                };
+                let what = format!("{name}: {pf:?}");
+                let Some((texture, made)) = target(name, &device, pf, 1) else {
+                    continue;
+                };
+                assert_eq!(made, Some(word), "{what}: the target's word");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let encoder = (command_buffer.render_command_encoder(&pass(&texture, Some(CLEAR))))
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let color = CLEAR.map(|c| c as f32);
+                let want =
+                    (word.output_word(color)).unwrap_or_else(|| word.pack(color.map(srgb_code)));
+                let got = words(&blit_read(name, &device, &queue, &texture, unit), unit);
+                assert!(
+                    got.iter().all(|&w| w == want),
+                    "{what}: the clear: {got:x?}, Metal's {want:#x}"
+                );
+                println!("{label}: {what}: made through {word:?}, cleared to Metal's word");
+            }
+        });
+        served(label);
     }
 }

@@ -342,6 +342,12 @@ pub(crate) struct Core {
     /// builds alone, and so does its read (`texture::linear_extent`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) extended_linear_refused: AtomicBool,
+    /// For the device tests: the image format query refuses an image of extended usage with the
+    /// colour attachment usage where its own format's optimal features lack that usage, as a
+    /// device may answer for an image only a view of another format it lists renders. It exists
+    /// in device test builds alone, and so does its read ([`Core::image_format_properties`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) extended_attachment_refused: AtomicBool,
     /// The private arena's last block (`crate::arena`).
     pub(crate) arena: crate::arena::Last,
     /// For the device tests: nanoseconds added to the host time of each calibration read, as a
@@ -971,6 +977,8 @@ impl Device {
             arena_budget: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             extended_linear_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            extended_attachment_refused: AtomicBool::new(false),
             arena: Mutex::new(Weak::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             calibration_lateness: std::sync::atomic::AtomicU64::new(0),
@@ -1896,6 +1904,17 @@ impl Core {
         &self,
         info: &vk::PhysicalDeviceImageFormatInfo2<'_>,
     ) -> Option<vk::ImageFormatProperties> {
+        // The device tests' stand-in for a device that refuses an image of extended usage the
+        // colour attachment usage its own format lacks (`extended_attachment_refused`).
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if (self.extended_attachment_refused).load(std::sync::atomic::Ordering::Relaxed)
+            && info.flags.contains(vk::ImageCreateFlags::EXTENDED_USAGE)
+            && info.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
+            && !(self.format_features(info.format).1)
+                .contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT)
+        {
+            return None;
+        }
         let mut properties = vk::ImageFormatProperties2::default();
         // SAFETY: the physical device is the instance's, which is Vulkan 1.3.
         unsafe {
