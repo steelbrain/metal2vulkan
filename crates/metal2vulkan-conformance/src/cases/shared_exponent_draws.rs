@@ -408,10 +408,8 @@ mod tests {
         let Value::Bytes(bytes) = &node.observed.value else {
             panic!("{name}: the words hold no bytes");
         };
-        bytes
-            .chunks_exact(4)
-            .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
-            .collect()
+        let (words, _) = bytes.as_chunks::<4>();
+        words.iter().copied().map(u32::from_le_bytes).collect()
     }
 
     /// The `RGB9E5Float` word of `rgb`, each channel clamped to `[0, 65408]` (a NaN, a negative
