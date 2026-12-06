@@ -1945,25 +1945,20 @@ pub enum IndirectCommandsKind {
     /// `VK_KHR_maintenance5` with their features (`floor::INDIRECT_COMMANDS`): an Intel Iris Xe,
     /// the UHD 630 on Windows, and Mesa's Mac Vulkan driver among the venues.
     Extension,
-    /// Command types other than plain draws alone (`MTLIndirectCommandTypeDraw`), indexed draws
-    /// alone (`MTLIndirectCommandTypeDrawIndexed`), patch draws alone
-    /// (`MTLIndirectCommandTypeDrawPatches`) or indexed patch draws alone
-    /// (`MTLIndirectCommandTypeDrawIndexedPatches`): mesh draws
+    /// Command types other than draws (`MTLIndirectCommandTypeDraw`,
+    /// `MTLIndirectCommandTypeDrawIndexed`, `MTLIndirectCommandTypeDrawPatches` and
+    /// `MTLIndirectCommandTypeDrawIndexedPatches`, one or several), or none: mesh draws
     /// (`MTLIndirectCommandTypeDrawMeshThreadgroups`, `MTLIndirectCommandTypeDrawMeshThreads`),
     /// which wait on commands that set their own pipeline state
     /// ([`CommandPipelines`](Self::CommandPipelines)) and commands the CPU encodes, and then take a
-    /// command layout of their own; dispatches, which take another command layout; or two draw
-    /// kinds in one buffer, as a command layout takes
-    /// one draw token (`VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11100`) and no form
-    /// found draws both kinds in command order at a bounded cost: two executions over the same
-    /// records reorder the commands, an execution of each command costs two a command, and indices
-    /// counting up from 0 hold only as many vertices as a bound buffer of them.
+    /// command layout of their own; and dispatches, which take another command layout.
     CommandTypes {
         /// The descriptor's `commandTypes`, Metal's bits.
         types: IndirectCommandType,
     },
     /// Patch draws (`MTLIndirectCommandTypeDrawPatches`) or indexed patch draws
-    /// (`MTLIndirectCommandTypeDrawIndexedPatches`) on a device whose
+    /// (`MTLIndirectCommandTypeDrawIndexedPatches`), at the buffer's making where it holds no
+    /// other kind and else at an execution of them, on a device whose
     /// `supportedIndirectCommandsShaderStages` lacks the tessellation control or evaluation stage,
     /// which their execution runs (`VUID-vkCmdExecuteGeneratedCommandsEXT-supportedIndirectCommandsShaderStages-11060`).
     TessellationStages,

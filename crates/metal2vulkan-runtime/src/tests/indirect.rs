@@ -24,19 +24,24 @@
 //!     off a multiple of 4 are refused.
 //!   - four plain triangle draws a kernel encodes (`engine/icb_merged_draws.ll`: three vertex
 //!     buffers, vertex starts, one or two instances and base instances of their own) draw what
-//!     the same draws direct draw, in the same four executions; a buffer of plain and indexed
-//!     draws together is `IndirectCommandsKind::CommandTypes`.
+//!     the same draws direct draw, in the same four executions.
+//!   - a buffer of plain and indexed draws, and one of every draw kind, draws its commands in
+//!     command order: plain, indexed and plain commands, each drawn over half of the last one's
+//!     rows, each encoded as the other kind first, draw as their draws direct, whole, from command
+//!     1, and over two ranges a buffer holds.
 //!   - four patch draws a kernel encodes (`engine/icb_merged_patches.ll`: three vertex buffers,
 //!     one quad patch from patch `i`, factors of their own, no patch index buffer, one or two
 //!     instances and base instances of their own) draw what the same draws direct draw, in the
-//!     same four executions; a buffer of patch and plain draws together is
-//!     `IndirectCommandsKind::CommandTypes`, and a buffer of patch draws on a device whose
-//!     executions run no tessellation stage `IndirectCommandsKind::TessellationStages`.
+//!     same four executions; a buffer of patch draws on a device whose executions run no
+//!     tessellation stage is `IndirectCommandsKind::TessellationStages`.
 //!   - four indexed patch draws a kernel encodes (`engine/icb_merged_ipatches.ll`: as the patch
 //!     draws, each patch of four control points stored out of order and named in order by its
 //!     16-bit control-point indices) draw what the same draws direct draw, in the same four
-//!     executions; a buffer of indexed patch and patch draws together is
-//!     `IndirectCommandsKind::CommandTypes`.
+//!     executions.
+//!   - a buffer of both patch kinds, and one of every draw kind, draws its patch draws with the
+//!     patch state and its indexed patch draws with the indexed patch state, each as their draws
+//!     direct; without tessellation stages the first is refused at its making and the second at
+//!     an execution of patches (`IndirectCommandsKind::TessellationStages`).
 //!   - an execution of three parts and eight commands (a part the most commands whose preprocess
 //!     bytes the device puts at or under 2 MiB), its scene in a block sized from the part, draws
 //!     as its draws direct, each arm printed as it passes: a CPU range across three parts; ranges
@@ -708,25 +713,13 @@ mod on_device {
     /// instances and a base instance of their own, which the fragment function returns beside
     /// the mark, the provoking vertex and the instance) draw what the same draws direct draw: an
     /// execution of all four, of commands 1 and 2, of the range 2 and 3 a buffer holds, and of
-    /// commands 0 and 1, then a direct draw of command 2, then command 3. A buffer of plain and
-    /// indexed draws together is refused (`IndirectCommandsKind::CommandTypes`).
+    /// commands 0 and 1, then a direct draw of command 2, then command 3.
     #[test]
     fn every_device_draws_encoded_plain_draws_as_their_draws_direct() {
         let Some(plain) = library(&engine_dir().join("icb_merged_draws.ll")) else {
             return;
         };
         each_device("icb_encoded_plain_draws", |name, _, device| {
-            let mut both = descriptor(3, 0);
-            both.command_types = IndirectCommandType::DRAW | IndirectCommandType::DRAW_INDEXED;
-            match device.new_indirect_command_buffer(&both, N).err() {
-                Some(Error::Unsupported(Gap::IndirectCommandBuffers {
-                    kind: IndirectCommandsKind::CommandTypes { types },
-                })) if types == both.command_types => {}
-                Some(Error::Unsupported(Gap::IndirectCommandBuffers {
-                    kind: IndirectCommandsKind::Extension,
-                })) if device.core().indirect.is_none() => {}
-                other => panic!("{name}: plain and indexed draws together: {other:?}"),
-            }
             let mut d = descriptor(3, 0);
             d.command_types = IndirectCommandType::DRAW;
             let Some(commands) = commands(name, &device, &d, N) else {
@@ -797,8 +790,7 @@ mod on_device {
             assert_eq!(mixed, all, "{name}: a direct draw after an execution");
             println!(
                 "{name}: four encoded plain draws, commands 1 and 2, the range 2 and 3 a buffer \
-                 holds, and executions around a direct draw each draw as their draws direct; \
-                 plain and indexed draws together refused"
+                 holds, and executions around a direct draw each draw as their draws direct"
             );
         });
     }
@@ -925,7 +917,10 @@ mod on_device {
                     dispatch(name, &device, kernel, &commands, bound, threads);
                 }
                 let direct = |e: &mut RenderCommandEncoder, i: u32| {
-                    ok(name, e.set_vertex_buffer(Some(&mark_words), 4 * u64::from(i), 0));
+                    ok(
+                        name,
+                        e.set_vertex_buffer(Some(&mark_words), 4 * u64::from(i), 0),
+                    );
                     ok(name, e.set_vertex_buffer(Some(&frame), 0, 1));
                     ok(
                         name,
@@ -1077,6 +1072,81 @@ mod on_device {
         });
     }
 
+    /// The user-space instructions an `execute_commands_in_buffer` call retires on the encoding
+    /// thread, over 1 command and over 16, in a buffer of indexed draws (one execution a call) and
+    /// in one of plain and indexed draws (two executions a command), each call made 16 times in
+    /// one encoder after one uncounted, over reset commands, which draw nothing. The device is
+    /// opened without the validation layer, so the count is the runtime's and the driver's.
+    /// Printed where the kernel offers the counter (Linux), and held to no bound: the runtime
+    /// README's known gaps carry a release build's counts.
+    #[test]
+    fn every_device_counts_an_execution_s_instructions() {
+        use crate::Instance;
+        use metal2vulkan_devtools::instructions::InstructionCounter;
+        const CALLS: u32 = 16;
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        let test = "icb_execution_instructions";
+        let instance = (Instance::new(&[]))
+            .unwrap_or_else(|error| panic!("{test}: an instance at the floor: {error}"));
+        for (name, physical) in crate::tests::devices_of_the_cfgs_kind(&instance) {
+            let tool = crate::tests::validation::validation_tool(&instance, &name, physical.raw());
+            assert!(tool.is_none(), "{test}: {name} lists {tool:?} active");
+        }
+        crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
+            let Ok(mut counter) = InstructionCounter::new() else {
+                println!("{name}: no instruction counter here");
+                return;
+            };
+            let state = flagged(
+                name,
+                &device,
+                &indexed,
+                ("icb_indexed_vertex", "icb_indexed_fragment"),
+            );
+            let one = IndirectCommandType::DRAW_INDEXED;
+            let both = IndirectCommandType::DRAW | one;
+            let mut per_call = Vec::new();
+            for (types, n) in [(one, 1), (both, 1), (one, 16), (both, 16)] {
+                let mut d = descriptor(3, 1);
+                d.command_types = types;
+                let Some(commands) = commands(name, &device, &d, n) else {
+                    return;
+                };
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA32Uint,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let queue = device.new_command_queue(4).expect("a queue");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut e = ok(
+                    name,
+                    command_buffer.render_command_encoder(&pass(&color, None)),
+                );
+                ok(name, e.set_render_pipeline_state(&state));
+                ok(name, e.execute_commands_in_buffer(&commands, 0..n));
+                let ((), counted) = (counter.measure(|| {
+                    for _ in 0..CALLS {
+                        ok(name, e.execute_commands_in_buffer(&commands, 0..n));
+                    }
+                }))
+                .expect("a count");
+                e.end_encoding();
+                run(name, &command_buffer);
+                per_call.push(counted / u64::from(CALLS));
+            }
+            println!(
+                "{name}: user-space instructions an execute call: {} over 1 command of indexed \
+                 draws (1 execution), {} over 1 of plain and indexed draws (2 executions), {} \
+                 over 16 of indexed draws (1 execution), {} over 16 of plain and indexed draws \
+                 (32 executions)",
+                per_call[0], per_call[1], per_call[2], per_call[3]
+            );
+        });
+    }
+
     /// Command `i` of the patch scene: its patch draw (patch start, patch count, instances, base
     /// instance), patch `i` alone, two instances for an odd command, drawn over each other.
     fn patch_draw(i: u32) -> [u32; 4] {
@@ -1225,9 +1295,8 @@ mod on_device {
     /// which the fragment function returns beside the mark, the patch index and the instance)
     /// draw what the same draws direct draw: an execution of all four, of commands 1 and 2, of
     /// the range 2 and 3 a buffer holds, and of commands 0 and 1, then a direct draw of command
-    /// 2, then command 3. A buffer of patch draws and plain draws together is refused
-    /// (`IndirectCommandsKind::CommandTypes`), and a buffer of patch draws on a device whose
-    /// executions run no tessellation stage (`IndirectCommandsKind::TessellationStages`).
+    /// 2, then command 3. A buffer of patch draws on a device whose executions run no
+    /// tessellation stage is refused (`IndirectCommandsKind::TessellationStages`).
     #[test]
     fn every_device_draws_encoded_patch_draws_as_their_draws_direct() {
         encoded_patch_draws(false);
@@ -1237,9 +1306,8 @@ mod on_device {
     /// `icb_merged_ipatches`: as the patch draws, but each patch of four control points, its
     /// corners stored out of order and named in order by its 16-bit control-point indices) draw
     /// what the same draws direct draw, in the same executions; a patch that read other indices
-    /// than its own would draw off its band. A buffer of indexed patch draws and patch draws
-    /// together is refused (`IndirectCommandsKind::CommandTypes`), and a buffer of indexed patch
-    /// draws on a device whose executions run no tessellation stage
+    /// than its own would draw off its band. A buffer of indexed patch draws on a device whose
+    /// executions run no tessellation stage is refused
     /// (`IndirectCommandsKind::TessellationStages`).
     #[test]
     fn every_device_draws_encoded_indexed_patch_draws_as_their_draws_direct() {
@@ -1249,17 +1317,15 @@ mod on_device {
     /// The patch draws' test ([`every_device_draws_encoded_patch_draws_as_their_draws_direct`]),
     /// of indexed patch draws where `indexed`.
     fn encoded_patch_draws(indexed: bool) {
-        let (fixture, kind, other, test) = match indexed {
+        let (fixture, kind, test) = match indexed {
             false => (
                 "icb_merged_patches",
                 IndirectCommandType::DRAW_PATCHES,
-                IndirectCommandType::DRAW,
                 "icb_encoded_patch_draws",
             ),
             true => (
                 "icb_merged_ipatches",
                 IndirectCommandType::DRAW_INDEXED_PATCHES,
-                IndirectCommandType::DRAW_PATCHES,
                 "icb_encoded_indexed_patch_draws",
             ),
         };
@@ -1267,17 +1333,6 @@ mod on_device {
             return;
         };
         each_device(test, |name, _, device| {
-            let mut both = descriptor(3, 0);
-            both.command_types = kind | other;
-            match device.new_indirect_command_buffer(&both, N).err() {
-                Some(Error::Unsupported(Gap::IndirectCommandBuffers {
-                    kind: IndirectCommandsKind::CommandTypes { types },
-                })) if types == both.command_types => {}
-                Some(Error::Unsupported(Gap::IndirectCommandBuffers {
-                    kind: IndirectCommandsKind::Extension,
-                })) if device.core().indirect.is_none() => {}
-                other => panic!("{name}: two kinds of draws together: {other:?}"),
-            }
             let mut d = descriptor(3, 0);
             d.command_types = kind;
             let indirect = device.core().indirect.as_ref();
@@ -1363,13 +1418,11 @@ mod on_device {
             let what = match indexed {
                 false => {
                     "patch draws, commands 1 and 2, the range 2 and 3 a buffer holds, and \
-                          executions around a direct draw each draw as their draws direct; patch \
-                          and plain draws together refused"
+                          executions around a direct draw each draw as their draws direct"
                 }
                 true => {
                     "indexed patch draws, commands 1 and 2, the range 2 and 3 a buffer holds, \
-                         and executions around a direct draw each draw as their draws direct; \
-                         indexed patch and patch draws together refused"
+                         and executions around a direct draw each draw as their draws direct"
                 }
             };
             println!("{name}: four encoded {what}");

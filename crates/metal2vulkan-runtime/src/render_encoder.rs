@@ -114,7 +114,7 @@ use crate::error::{
 };
 use crate::fence::Fence;
 use crate::hazard::Access;
-use crate::indirect::{CommandDraw, IndirectCommandBuffer, UNCHECKED_BOUNDS};
+use crate::indirect::{IndirectCommandBuffer, UNCHECKED_BOUNDS};
 use crate::kept::{Handle, Lent, Uncounted};
 use crate::kernel_map::Chroma;
 use crate::memory::BlockId;
@@ -3471,12 +3471,23 @@ impl RenderCommandEncoder {
         let draws = &compiled.draws;
         let gap = |kind| Err(Error::Unsupported(Gap::Draw { kind }));
         let patches = draws.patches;
+        // The kinds of draw an execution runs over each command: those of the buffer's the state
+        // draws, which answers for the state's patches.
+        let kinds = match call {
+            Call::Commands { buffer, .. } => {
+                let stages = (self.core.indirect.as_ref())
+                    .is_some_and(|indirect| indirect.limits.tessellation_stages);
+                let state = (patches, draws.control_point_index_type);
+                Some(buffer.draws().executed(state, stages)?)
+            }
+            _ => None,
+        };
         let patch_call = match call {
             Call::Patches { .. }
             | Call::Indirect {
                 patches: Some(_), ..
             } => true,
-            Call::Commands { buffer, .. } => buffer.draw().patches(),
+            Call::Commands { .. } => patches,
             _ => false,
         };
         if patches != patch_call {
@@ -3489,28 +3500,14 @@ impl RenderCommandEncoder {
         }
         // A patch draw's patch index buffer and control-point index buffer, each with its offset.
         // An execution's commands carry their indices' addresses, and its state's control-point
-        // index type is checked against the buffer's kind as a direct draw's against the call.
+        // index type was checked against the buffer's kinds as a direct draw's against the call
+        // (`CommandDraws::executed`).
         let patch_reads = match call {
             Call::Patches { reads, .. }
             | Call::Indirect {
                 patches: Some(reads),
                 ..
             } => patch_reads(&self.core, reads, draws.control_point_index_type)?,
-            Call::Commands { buffer, .. } if patches => {
-                let index_type = draws.control_point_index_type;
-                let none = index_type == TessellationControlPointIndexType::None;
-                match (buffer.draw(), none) {
-                    (CommandDraw::IndexedPatches, true) => {
-                        return Err(Error::Refused(Refusal::IndexedPatchDrawWithoutIndexType));
-                    }
-                    (CommandDraw::Patches, false) => {
-                        return Err(Error::Refused(Refusal::PatchDrawWithIndexType {
-                            index_type,
-                        }));
-                    }
-                    _ => [None; 2],
-                }
-            }
             _ => [None; 2],
         };
         let patch_buffers = patch_reads.map(|read| read.map(|(buffer, _)| buffer));
@@ -3740,25 +3737,29 @@ impl RenderCommandEncoder {
         let building = (self.building.as_ref())
             .expect("an encoder holds its command buffer's recording until it ends");
         // An execution's shape and its preprocess region, before anything is recorded.
-        let execution = match call {
-            Call::Commands {
-                buffer, sequences, ..
-            } => {
+        let execution = match (call, kinds) {
+            (
+                Call::Commands {
+                    buffer, sequences, ..
+                },
+                Some(kinds),
+            ) => {
                 let Some(indirect) = &self.core.indirect else {
                     return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
                         kind: IndirectCommandsKind::Extension,
                     }));
                 };
-                let shape = (indirect).shape(
+                let shapes = (indirect).shapes(
                     &self.core,
                     (compiled, pipeline),
-                    (buffer.layout(), buffer.draw()),
+                    buffer.layout(),
+                    kinds,
                     buffer.size(),
                 )?;
-                let parts = sequences.div_ceil(shape.part);
+                let parts = sequences.div_ceil(shapes.part());
                 let (executed, preprocess) =
-                    indirect.executed(building.device.core(), &shape, parts)?;
-                Some((shape, executed, preprocess))
+                    indirect.executed(building.device.core(), &shapes, parts)?;
+                Some((shapes, executed, preprocess))
             }
             _ => None,
         };
@@ -4129,47 +4130,56 @@ impl RenderCommandEncoder {
                         },
                         _,
                     ) => {
-                        if let (Some(indirect), Some((shape, _, preprocess))) =
+                        if let (Some(indirect), Some((shapes, _, preprocess))) =
                             (&core.indirect, &execution)
                         {
-                            // One execution of each part, in order, each part's first command pushed
-                            // at the base field; the first part's push is the draw's own. Over a
-                            // range a buffer holds, each part runs as many as its count says.
+                            // One execution of each part and kind, in order, each part's first
+                            // command pushed at the base field before every execution but the
+                            // first, whose push is the draw's own (an execution leaves the push
+                            // bytes undefined). Over a range a buffer holds, each part runs as many
+                            // as its count says. An execution of two kinds runs each command as a
+                            // part, through each kind's layout, of which only the command's own
+                            // kind draws.
                             let layout = buffer.layout();
                             let info = crate::dgc::PipelineInfo::new(pipeline);
-                            let base = shape.base as usize;
+                            let base = shapes.base() as usize;
+                            let mut own = true;
                             for (part, from) in
-                                (0..sequences).step_by(shape.part as usize).enumerate()
+                                (0..sequences).step_by(shapes.part() as usize).enumerate()
                             {
-                                let count = (sequences - from).min(shape.part);
+                                let count = (sequences - from).min(shapes.part());
                                 let counted = match counts {
                                     0 => 0,
                                     counts => counts + 4 * part as u64,
                                 };
-                                if part > 0 {
-                                    let command_index = first + from;
-                                    self.push[base..base + 4]
-                                        .copy_from_slice(&command_index.to_le_bytes());
-                                    device.cmd_push_constants(
-                                        command,
-                                        core.layout,
-                                        PUSH_STAGES,
-                                        0,
-                                        &self.push,
-                                    );
-                                }
                                 let stream =
                                     buffer.records().memory.address + layout.command(first + from);
                                 let size = u64::from(count) * u64::from(layout.stride());
-                                let at = *preprocess + shape.part_stride() * part as u64;
-                                let generated = crate::dgc::CommandsInfo::new(
-                                    &info,
-                                    (shape.layout.handle(), buffer.draw().stages()),
-                                    (stream, size),
-                                    (at, shape.preprocess_size()),
-                                    (count, counted),
-                                );
-                                (indirect.dgc.execute)(command, vk::FALSE, &generated);
+                                let region = *preprocess + shapes.part_stride() * part as u64;
+                                for (at, &kind) in shapes.kinds.iter().enumerate() {
+                                    if !own {
+                                        let command_index = first + from;
+                                        self.push[base..base + 4]
+                                            .copy_from_slice(&command_index.to_le_bytes());
+                                        device.cmd_push_constants(
+                                            command,
+                                            core.layout,
+                                            PUSH_STAGES,
+                                            0,
+                                            &self.push,
+                                        );
+                                    }
+                                    own = false;
+                                    let shape = shapes.get(at);
+                                    let generated = crate::dgc::CommandsInfo::new(
+                                        &info,
+                                        (shape.layout.handle(), kind.stages()),
+                                        (stream, size),
+                                        (region + shapes.offset(at), shape.preprocess_size()),
+                                        (count, counted),
+                                    );
+                                    (indirect.dgc.execute)(command, vk::FALSE, &generated);
+                                }
                             }
                         }
                     }
@@ -4221,7 +4231,7 @@ impl RenderCommandEncoder {
     }
 
     /// `executeCommandsInBuffer:withRange:`: commands `range` of `buffer`, drawn as triangles, or,
-    /// for a buffer of patch draws, as patches (each one vertex of the state's patch list, as
+    /// with a post-tessellation state, as patches (each one vertex of the state's patch list, as
     /// [`draw_patches`](Self::draw_patches) draws them, its factors and patch indices read at the
     /// addresses the command holds, unchecked), with the encoder's pipeline state and every
     /// render state it set, each command with the buffers its encoding bound (the command buffer
@@ -4230,8 +4240,11 @@ impl RenderCommandEncoder {
     /// the most commands whose preprocess bytes (`vkGetGeneratedCommandsMemoryRequirementsEXT`)
     /// stay at or under 2 MiB, each command a sequence of the content's command layout
     /// ([`IndirectCommandBuffer`]), each part its own preprocess in the execution's region and its
-    /// first command pushed before it. Metal runs one execution; each part past the first costs
-    /// GPU and recording time (the README's known gaps). A command's buffers are read through its vertex and fragment
+    /// first command pushed before it. A buffer of plain and indexed draws, with a state that is
+    /// not post-tessellation, runs each command as a part of its own through each kind's layout,
+    /// plain first, two executions a command, of which only the command's own kind draws. Metal
+    /// runs one execution; each part past the first, and the second kind's execution, costs GPU
+    /// and recording time (the README's known gaps). A command's buffers are read through its vertex and fragment
     /// slots unchecked: an access of one reads and writes at the address the kernel's encoding
     /// wrote plus its offset, as an access through a pointer loaded from memory does
     /// (`docs/API.md`, section 5). An execution leaves the encoder's state as it was: the next
@@ -4240,10 +4253,13 @@ impl RenderCommandEncoder {
     /// Err: [`Refusal::NoPipeline`]; [`Refusal::OtherDevice`]; [`Refusal::CommandRange`] for a
     /// range past the buffer's commands; [`Refusal::MeshDraw`] for a mesh render pipeline state;
     /// [`Refusal::PatchDraw`] for a state whose vertex function
-    /// is post-tessellation with a buffer of other draws, or is not with a buffer of patch draws;
-    /// [`Refusal::PatchDrawWithIndexType`] for patch draws with a state of a control-point index
-    /// type, [`Refusal::IndexedPatchDrawWithoutIndexType`] for indexed patch draws with a state of
-    /// none; [`Gap::IndirectCommandBuffers`] of
+    /// is post-tessellation with a buffer of no patch draws, or is not with a buffer of no plain or
+    /// indexed draws; [`Refusal::PatchDrawWithIndexType`] for a state of a control-point index type
+    /// with a buffer of patch draws and no indexed patch draws,
+    /// [`Refusal::IndexedPatchDrawWithoutIndexType`] for a state of none with a buffer of indexed
+    /// patch draws and no patch draws; [`Gap::IndirectCommandBuffers`] of
+    /// [`IndirectCommandsKind::TessellationStages`] for patch draws on a device whose executions do
+    /// not run the tessellation stages, of
     /// [`IndirectCommandsKind::UnflaggedState`] for a state made without
     /// `supportIndirectCommandBuffers`, of [`IndirectCommandsKind::Tokens`] for one whose slots
     /// take more tokens than the device does, of [`IndirectCommandsKind::DrawInput`] for one that
@@ -4267,7 +4283,7 @@ impl RenderCommandEncoder {
             range: None,
             counts: 0,
         };
-        self.draw(executed_topology(buffer), call, Some([1, 0]))
+        self.draw(self.executed_topology(), call, Some([1, 0]))
     }
 
     /// `executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:`: the commands of `buffer` in
@@ -4322,11 +4338,22 @@ impl RenderCommandEncoder {
             range: Some((range_buffer, offset)),
             counts,
         };
-        self.draw(executed_topology(buffer), call, Some([1, 0]))
+        self.draw(self.executed_topology(), call, Some([1, 0]))
+    }
+
+    /// The topology an execution of commands draws under the encoder's pipeline state: a patch
+    /// list for a post-tessellation vertex function, whose commands are patch draws of either
+    /// kind, each patch one vertex; else triangles.
+    fn executed_topology(&self) -> (vk::PrimitiveTopology, bool) {
+        let patches = (self.base.as_ref()).is_some_and(|state| state.inner.compiled.draws.patches);
+        match patches {
+            true => (vk::PrimitiveTopology::PATCH_LIST, false),
+            false => primitives(PrimitiveType::Triangle),
+        }
     }
 
     /// The part of an execution of `buffer`'s commands with the encoder's pipeline state
-    /// ([`Shape::part`](crate::indirect::Shape)), as [`draw`](Self::draw) takes it.
+    /// ([`Shapes::part`](crate::indirect::Shapes)), as [`draw`](Self::draw) takes it.
     ///
     /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer) for the state.
     pub(crate) fn execution_part(&self, buffer: &IndirectCommandBuffer) -> Result<u32, Error> {
@@ -4337,15 +4364,15 @@ impl RenderCommandEncoder {
         if compiled.mesh.is_some() {
             return Err(Error::Refused(Refusal::MeshDraw));
         }
-        if compiled.draws.patches != buffer.draw().patches() {
-            return Err(Error::Refused(Refusal::PatchDraw));
-        }
         let Some(indirect) = &self.core.indirect else {
             return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
                 kind: IndirectCommandsKind::Extension,
             }));
         };
-        let (topology, _) = executed_topology(buffer);
+        let draws = &compiled.draws;
+        let state = (draws.patches, draws.control_point_index_type);
+        let kinds = (buffer.draws()).executed(state, indirect.limits.tessellation_stages)?;
+        let (topology, _) = self.executed_topology();
         let tables = &self.tables;
         let words = compiled.binds_words(|table, slot| {
             tables[table]
@@ -4353,13 +4380,14 @@ impl RenderCommandEncoder {
                 .is_some_and(|t| t.held_as_words())
         });
         let pipeline = compiled.pipeline(topology, self.raster, words, self.own_inputs())?;
-        let shape = indirect.shape(
+        let shapes = indirect.shapes(
             &self.core,
             (&**compiled, pipeline),
-            (buffer.layout(), buffer.draw()),
+            buffer.layout(),
+            kinds,
             buffer.size(),
         )?;
-        Ok(shape.part)
+        Ok(shapes.part())
     }
 
     /// Ends the rendering, runs the device's count kernel over the range at device address
@@ -5334,15 +5362,6 @@ fn patch_reads<'a>(
 fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
     let (topology, restart) = input_assembly(primitive_type);
     (vk::PrimitiveTopology::from_raw(topology.as_raw()), restart)
-}
-
-/// The topology an execution of `buffer`'s commands draws: a patch list for patch draws of
-/// either kind, each patch one vertex, else triangles.
-fn executed_topology(buffer: &IndirectCommandBuffer) -> (vk::PrimitiveTopology, bool) {
-    match buffer.draw().patches() {
-        true => (vk::PrimitiveTopology::PATCH_LIST, false),
-        false => primitives(PrimitiveType::Triangle),
-    }
 }
 
 /// Fills `push`, the push bytes of a draw of `state`, and `blocks`, each function's parameter

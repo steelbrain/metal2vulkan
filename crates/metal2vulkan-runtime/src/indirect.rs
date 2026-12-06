@@ -7,7 +7,12 @@
 //! argument encoder writes into the `command_buffer` member; an execution
 //! ([`RenderCommandEncoder::execute_commands_in_buffer`](crate::RenderCommandEncoder::execute_commands_in_buffer))
 //! reads them, one `VkIndirectCommandsLayoutEXT` sequence a command, through a layout of the
-//! buffer's kind of draw ([`CommandDraw`]). Every kind takes the same records.
+//! kind of draw it runs ([`CommandDraw`]). Every kind takes the same records, each draw's
+//! arguments at its kind's place, so a buffer may hold several kinds ([`CommandDraws`]): an
+//! execution with a post-tessellation state runs the state's patch kind, one execution a part; one
+//! with any other state runs plain and indexed draws, and where the buffer holds both, each command
+//! through each kind's layout in command order, two executions a command, of which only the
+//! command's own kind draws.
 //!
 //! A new buffer's commands, and the commands a reset names
 //! ([`BlitCommandEncoder::reset_commands_in_buffer`](crate::BlitCommandEncoder::reset_commands_in_buffer)),
@@ -21,6 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ash::vk;
+use metal2vulkan::metal::TessellationControlPointIndexType;
 use metal2vulkan::pipeline::IndirectDrawLayout;
 
 use crate::counters::{Gauge, Metric, Site};
@@ -122,12 +128,12 @@ impl std::ops::BitOr for IndirectCommandType {
 }
 
 /// `MTLIndirectCommandBufferDescriptor`, of the properties the runtime reads. Built: commands of
-/// [`IndirectCommandType::DRAW`] alone, of [`IndirectCommandType::DRAW_INDEXED`] alone, of
-/// [`IndirectCommandType::DRAW_PATCHES`] alone or of [`IndirectCommandType::DRAW_INDEXED_PATCHES`]
-/// alone that inherit the executing encoder's pipeline state and bind their own buffers; every other answer is [`Gap::IndirectCommandBuffers`] at
-/// [`Device::new_indirect_command_buffer`], two draw kinds together included. The render states
-/// the commands draw with are the executing encoder's,
-/// whatever Metal's `inherit*` properties say, as an M4's commands draw with them.
+/// any of [`IndirectCommandType::DRAW`], [`IndirectCommandType::DRAW_INDEXED`],
+/// [`IndirectCommandType::DRAW_PATCHES`] and [`IndirectCommandType::DRAW_INDEXED_PATCHES`], one or
+/// several, that inherit the executing encoder's pipeline state and bind their own buffers; every
+/// other answer is [`Gap::IndirectCommandBuffers`] at [`Device::new_indirect_command_buffer`]. The
+/// render states the commands draw with are the executing encoder's, whatever Metal's `inherit*`
+/// properties say, as an M4's commands draw with them.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct IndirectCommandBufferDescriptor {
@@ -167,7 +173,7 @@ struct IcbInner {
     core: Arc<Core>,
     records: Arc<Block>,
     layout: IndirectDrawLayout,
-    draw: CommandDraw,
+    draws: CommandDraws,
     capacity: u32,
 }
 
@@ -200,6 +206,99 @@ impl CommandDraw {
     /// Whether the kind draws patches: a post-tessellation state's alone.
     pub(crate) fn patches(self) -> bool {
         matches!(self, CommandDraw::Patches | CommandDraw::IndexedPatches)
+    }
+}
+
+/// The kinds of draw a buffer's commands may make: its descriptor's draw types, one or several.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct CommandDraws(u8);
+
+impl CommandDraws {
+    /// Metal's draw types, in the order of their bits.
+    const KINDS: [(IndirectCommandType, CommandDraw); 4] = [
+        (IndirectCommandType::DRAW, CommandDraw::Plain),
+        (IndirectCommandType::DRAW_INDEXED, CommandDraw::Indexed),
+        (IndirectCommandType::DRAW_PATCHES, CommandDraw::Patches),
+        (
+            IndirectCommandType::DRAW_INDEXED_PATCHES,
+            CommandDraw::IndexedPatches,
+        ),
+    ];
+
+    /// The kinds `types` names; `None` for no type, or for any type but the four draws'.
+    pub(crate) fn of(types: IndirectCommandType) -> Option<CommandDraws> {
+        let mut bits = 0;
+        let mut left = types.bits();
+        for (at, (kind, _)) in Self::KINDS.iter().enumerate() {
+            if left & kind.bits() != 0 {
+                bits |= 1 << at;
+                left &= !kind.bits();
+            }
+        }
+        (bits != 0 && left == 0).then_some(CommandDraws(bits))
+    }
+
+    /// Whether the buffer may hold draws of `draw`.
+    pub(crate) fn holds(self, draw: CommandDraw) -> bool {
+        (Self::KINDS.iter().enumerate())
+            .any(|(at, &(_, kind))| kind == draw && self.0 & (1 << at) != 0)
+    }
+
+    /// Whether every kind it may hold draws patches.
+    pub(crate) fn patches_alone(self) -> bool {
+        !self.holds(CommandDraw::Plain) && !self.holds(CommandDraw::Indexed)
+    }
+
+    /// The kinds an execution with a state of `patches` (a post-tessellation vertex function) and
+    /// control-point index type `points` runs over each command, in order: the state's patch kind
+    /// (patch draws for an index type of none, else indexed patch draws), or the plain and the
+    /// indexed draws the buffer holds, both where it holds both. Each of those two kinds reads its
+    /// own arguments' place, where a draw of the other holds a count of 0 (`IndirectDrawLayout`),
+    /// so such a command draws once, by its own kind. A command the state cannot draw (a patch draw
+    /// with a state that is not post-tessellation, or a plain or indexed draw with one that is),
+    /// which Metal's draws of the same kinds do not define, is not checked: its execution reads its
+    /// arguments as the executed kind's.
+    ///
+    /// Err: [`Refusal::PatchDraw`](crate::Refusal::PatchDraw) for a state that draws no kind the
+    /// buffer holds; [`Refusal::PatchDrawWithIndexType`](crate::Refusal::PatchDrawWithIndexType)
+    /// and [`Refusal::IndexedPatchDrawWithoutIndexType`](crate::Refusal::IndexedPatchDrawWithoutIndexType)
+    /// for a post-tessellation state of the other patch kind's index type than the buffer's;
+    /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::TessellationStages`] for patch
+    /// draws on a device whose executions do not run the tessellation stages.
+    pub(crate) fn executed(
+        self,
+        (patches, points): (bool, TessellationControlPointIndexType),
+        tessellation_stages: bool,
+    ) -> Result<&'static [CommandDraw], Error> {
+        use crate::Refusal;
+        if !patches {
+            return match (
+                self.holds(CommandDraw::Plain),
+                self.holds(CommandDraw::Indexed),
+            ) {
+                (true, true) => Ok(&[CommandDraw::Plain, CommandDraw::Indexed]),
+                (true, false) => Ok(&[CommandDraw::Plain]),
+                (false, true) => Ok(&[CommandDraw::Indexed]),
+                (false, false) => Err(Error::Refused(Refusal::PatchDraw)),
+            };
+        }
+        let indexed = points != TessellationControlPointIndexType::None;
+        let (own, other): (&'static [CommandDraw], _) = match indexed {
+            false => (&[CommandDraw::Patches], CommandDraw::IndexedPatches),
+            true => (&[CommandDraw::IndexedPatches], CommandDraw::Patches),
+        };
+        if !self.holds(own[0]) {
+            return Err(Error::Refused(match (self.holds(other), indexed) {
+                (false, _) => Refusal::PatchDraw,
+                (true, false) => Refusal::IndexedPatchDrawWithoutIndexType,
+                (true, true) => Refusal::PatchDrawWithIndexType { index_type: points },
+            }));
+        }
+        if !tessellation_stages {
+            let kind = IndirectCommandsKind::TessellationStages;
+            return Err(Error::Unsupported(Gap::IndirectCommandBuffers { kind }));
+        }
+        Ok(own)
     }
 }
 
@@ -237,9 +336,9 @@ impl IndirectCommandBuffer {
         self.inner.layout
     }
 
-    /// The kind of draw its commands make.
-    pub(crate) fn draw(&self) -> CommandDraw {
-        self.inner.draw
+    /// The kinds of draw its commands may make.
+    pub(crate) fn draws(&self) -> CommandDraws {
+        self.inner.draws
     }
 }
 
@@ -336,11 +435,50 @@ impl Shape {
     pub(crate) fn preprocess_size(&self) -> u64 {
         self.preprocess.size
     }
+}
 
-    /// The bytes from one part's preprocess to the next in an execution's region: its size at
-    /// its alignment.
+/// An execution's shapes, one for each kind of draw it runs over each command
+/// ([`CommandDraws::executed`]), in that order, and the preprocess bytes of one of its parts:
+/// each shape's at the alignment of every shape's, one after another. An execution of one kind
+/// runs its parts as its shape says; one of two runs each command as a part of its own, through
+/// both shapes, which are made for one command.
+pub(crate) struct Shapes {
+    pub(crate) kinds: &'static [CommandDraw],
+    shapes: [Option<Shape>; 2],
+    alignment: u64,
+}
+
+impl Shapes {
+    /// The shape of the kind at `at` of [`Shapes::kinds`].
+    pub(crate) fn get(&self, at: usize) -> &Shape {
+        self.shapes[at]
+            .as_ref()
+            .expect("a shape for each kind the execution runs")
+    }
+
+    /// The commands of a part: every kind's shape's (they are made alike).
+    pub(crate) fn part(&self) -> u32 {
+        self.get(0).part
+    }
+
+    /// The push offset of the part's first command, the content's, every kind's alike.
+    pub(crate) fn base(&self) -> u32 {
+        self.get(0).base
+    }
+
+    /// The bytes of the kind at `at`'s preprocess in a part, at the alignment of every kind's.
+    fn stride(&self, at: usize) -> u64 {
+        (self.get(at).preprocess.size).next_multiple_of(self.alignment)
+    }
+
+    /// The bytes from one part's preprocess to the next in an execution's region.
     pub(crate) fn part_stride(&self) -> u64 {
-        (self.preprocess.size).next_multiple_of(self.preprocess.alignment.max(1))
+        (0..self.kinds.len()).map(|at| self.stride(at)).sum()
+    }
+
+    /// Where the kind at `at`'s preprocess lies in a part.
+    pub(crate) fn offset(&self, at: usize) -> u64 {
+        (0..at).map(|before| self.stride(before)).sum()
     }
 }
 
@@ -389,11 +527,11 @@ impl Region {
     }
 }
 
-/// What a command buffer that executed commands holds until it retires: the execution's layout
+/// What a command buffer that executed commands holds until it retires: the execution's layouts
 /// and its preprocess region, which goes back to the device's pool then.
 pub(crate) struct Executed {
     core: Arc<Core>,
-    _layout: Arc<CommandsLayout>,
+    _layouts: [Option<Arc<CommandsLayout>>; 2],
     region: Option<Region>,
 }
 
@@ -462,6 +600,38 @@ impl Indirect {
         let (kept, gone) = lock(&self.shapes).keep(key, shape);
         drop(gone);
         Ok(kept)
+    }
+
+    /// The shapes of an execution of a buffer of at most `capacity` commands of `layout` that runs
+    /// `kinds` over each command with `compiled`'s `pipeline` ([`Shapes`]): the one kind's shape
+    /// ([`shape`](Self::shape)), or each of two kinds' shape of one command.
+    ///
+    /// Err: as [`shape`](Self::shape).
+    pub(crate) fn shapes(
+        &self,
+        core: &Core,
+        (compiled, pipeline): (&RenderCompiled, vk::Pipeline),
+        layout: IndirectDrawLayout,
+        kinds: &'static [CommandDraw],
+        capacity: u32,
+    ) -> Result<Shapes, Error> {
+        let capacity = match kinds.len() {
+            1 => capacity,
+            _ => 1,
+        };
+        let mut shapes = [None, None];
+        for (made, &kind) in shapes.iter_mut().zip(kinds) {
+            *made = Some(self.shape(core, (compiled, pipeline), (layout, kind), capacity)?);
+        }
+        let alignment = (shapes.iter().flatten())
+            .map(|shape| shape.preprocess.alignment.max(1))
+            .max()
+            .unwrap_or(1);
+        Ok(Shapes {
+            kinds,
+            shapes,
+            alignment,
+        })
     }
 
     /// The commands of a part of an execution of at most `capacity` commands of `commands` with
@@ -573,11 +743,15 @@ impl Indirect {
             std::ptr::from_ref(&sequence).cast(),
             records.sequence(),
         ));
-        list.push(dgc::LayoutToken::new(
-            draw,
-            std::ptr::null(),
-            records.draw(),
-        ));
+        // A plain draw's arguments lie at a place of their own, every other kind's at the
+        // indexed draw's.
+        let at = match tokens.draw {
+            CommandDraw::Plain => records.plain_draw(),
+            CommandDraw::Indexed | CommandDraw::Patches | CommandDraw::IndexedPatches => {
+                records.draw()
+            }
+        };
+        list.push(dgc::LayoutToken::new(draw, std::ptr::null(), at));
         let stages = tokens.draw.stages();
         let info = dgc::LayoutCreateInfo::new(records.stride(), core.layout, &list, stages);
         let mut handle = 0;
@@ -602,8 +776,8 @@ impl Indirect {
         Ok(kept)
     }
 
-    /// A preprocess region for `parts` parts of `shape`, one after another
-    /// ([`Shape::part_stride`]), held by what the call answers until the command buffer it
+    /// A preprocess region for `parts` parts of `shapes`, one after another
+    /// ([`Shapes::part_stride`]), held by what the call answers until the command buffer it
     /// records into retires: an idle one that holds it at most twice over, or one made now of its
     /// bytes rounded up to 64 KiB, in a memory type its requirements and the buffer's allow, a
     /// device-local one first. None where the shape needs no bytes. Nothing waits and no legal
@@ -614,12 +788,14 @@ impl Indirect {
     pub(crate) fn executed(
         &self,
         core: &Arc<Core>,
-        shape: &Shape,
+        shapes: &Shapes,
         parts: u32,
     ) -> Result<(Executed, u64), Error> {
         let need = vk::MemoryRequirements {
-            size: shape.part_stride() * u64::from(parts),
-            ..shape.preprocess
+            size: shapes.part_stride() * u64::from(parts),
+            alignment: shapes.alignment,
+            memory_type_bits: (shapes.shapes.iter().flatten())
+                .fold(!0, |bits, shape| bits & shape.preprocess.memory_type_bits),
         };
         let region = match need.size {
             0 => None,
@@ -628,9 +804,10 @@ impl Indirect {
         let address = (region.as_ref()).map_or(0, |region| {
             region.address.next_multiple_of(need.alignment.max(1))
         });
+        let layout = |shape: &Option<Shape>| shape.as_ref().map(|shape| Arc::clone(&shape.layout));
         let executed = Executed {
             core: Arc::clone(core),
-            _layout: Arc::clone(&shape.layout),
+            _layouts: [layout(&shapes.shapes[0]), layout(&shapes.shapes[1])],
             region,
         };
         Ok((executed, address))
@@ -962,8 +1139,8 @@ unsafe fn make_region(core: &Core, size: u64, bits: u32) -> Result<Region, Error
 
 impl Device {
     /// `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:`: a buffer of
-    /// `max_command_count` plain, indexed, patch or indexed patch draw commands, as the
-    /// descriptor's one type says, its
+    /// `max_command_count` plain, indexed, patch or indexed patch draw commands, of the kinds the
+    /// descriptor's types name, one or several, its
     /// records in a Private block the runtime takes (the options' storage mode is not read: the
     /// CPU encodes no command). Its commands are
     /// reset, each drawing nothing, by copies from the device's template of its layout in the
@@ -971,11 +1148,11 @@ impl Device {
     /// header is written there too.
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Extension`] on a device
-    /// without the extension, [`IndirectCommandsKind::CommandTypes`] for types other than plain
-    /// draws alone, indexed draws alone, patch draws alone or indexed patch draws alone,
-    /// [`IndirectCommandsKind::TessellationStages`] for patch draws of either kind on a device
-    /// whose executions
-    /// do not run the tessellation stages, [`IndirectCommandsKind::CommandPipelines`] for commands
+    /// without the extension, [`IndirectCommandsKind::CommandTypes`] for no type or a type past
+    /// the four draws' (mesh draws, dispatches),
+    /// [`IndirectCommandsKind::TessellationStages`] for patch draws alone on a device whose
+    /// executions do not run the tessellation stages (a buffer of other draws too is refused at an
+    /// execution of patches), [`IndirectCommandsKind::CommandPipelines`] for commands
     /// that set their own
     /// pipeline state, [`IndirectCommandsKind::InheritedBuffers`] for commands that draw with the
     /// encoder's buffers, [`IndirectCommandsKind::BindCount`] for more than 31 vertex or fragment
@@ -997,14 +1174,13 @@ impl Device {
         let Some(indirect) = &core.indirect else {
             return refuse(IndirectCommandsKind::Extension);
         };
-        let draw = match descriptor.command_types {
-            IndirectCommandType::DRAW => CommandDraw::Plain,
-            IndirectCommandType::DRAW_INDEXED => CommandDraw::Indexed,
-            IndirectCommandType::DRAW_PATCHES => CommandDraw::Patches,
-            IndirectCommandType::DRAW_INDEXED_PATCHES => CommandDraw::IndexedPatches,
-            types => return refuse(IndirectCommandsKind::CommandTypes { types }),
+        let types = descriptor.command_types;
+        let Some(draws) = CommandDraws::of(types) else {
+            return refuse(IndirectCommandsKind::CommandTypes { types });
         };
-        if draw.patches() && !indirect.limits.tessellation_stages {
+        // A buffer whose every kind draws patches: no execution on the device draws it. One that
+        // holds plain or indexed draws too is refused at an execution of patches.
+        if draws.patches_alone() && !indirect.limits.tessellation_stages {
             return refuse(IndirectCommandsKind::TessellationStages);
         }
         if !descriptor.inherit_pipeline_state {
@@ -1058,7 +1234,7 @@ impl Device {
                 core: Arc::clone(core),
                 records,
                 layout,
-                draw,
+                draws,
                 capacity: max_command_count,
             }),
         })
