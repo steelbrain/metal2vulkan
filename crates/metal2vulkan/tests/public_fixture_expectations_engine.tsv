@@ -3215,6 +3215,8 @@ engine/tb_word_formats.air.ll	tb_word_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	
 engine/tb_word_formats.ll	tb_word_formats	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/tb_word_formats.ll	tb_word_formats_args	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/tb_word_formats.ll	tb_word_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/tbv_read_int.air.ll	tbv_read_int	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/tbv_read_int.ll	tbv_read_int	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/tess_draw_bases.air.ll	draw_bases_after_tessellation	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/tess_draw_bases.ll	draw_bases_after_tessellation	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/tess_indexed_patches.air.ll	tess_indexed_patches	NeedsInput{VertexDescriptor { attribute: 0 }}	NeedsInput{VertexDescriptor { attribute: 0 }}	NeedsInput{VertexDescriptor { attribute: 0 }}	NeedsInput{VertexDescriptor { attribute: 0 }}	NeedsInput{VertexDescriptor { attribute: 0 }}	NeedsInput{VertexDescriptor { attribute: 0 }}	NeedsInput{VertexDescriptor { attribute: 0 }}	NeedsInput{VertexDescriptor { attribute: 0 }}	NeedsInput{VertexDescriptor { attribute: 0 }}	NeedsInput{VertexDescriptor { attribute: 0 }}	NeedsInput{VertexDescriptor { attribute: 0 }}	NeedsInput{VertexDescriptor { attribute: 0 }}	NeedsInput{VertexDescriptor { attribute: 0 }}	NeedsInput{VertexDescriptor { attribute: 0 }}	NeedsInput{VertexDescriptor { attribute: 0 }}
