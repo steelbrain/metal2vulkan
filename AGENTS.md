@@ -67,10 +67,16 @@ order, and a lower one never overrides a higher one.
    elsewhere; and a Shared heap's image texture in its heap on an integrated or CPU device, and
    elsewhere an optimal image of its own in device memory, its heap range left unused, whose
    device memory beside the heap's block is recorded as a known gap), the attachment feedback
-   loop (a device without it renders every pass through a render pass object of one subpass that
-   takes no input attachment, and makes every render pipeline against the render pass object of
-   its attachments' formats and samples; the render pass objects' encoding cost is recorded as a
-   known gap; such a device, and on every device a
+   loop (a device without it renders every pass through a render pass object of one subpass, of
+   one of two forms: where each colour attachment the pass attaches below 4 takes the input
+   attachment usage, the subpass takes each as the input attachment of its own index too, in the
+   general layout, with a by-region dependency of the subpass on itself, and a draw reads such a
+   colour at its own pixel in place; else the subpass takes no input attachment; each render
+   pipeline content makes its pipelines against the render pass objects of both forms of its
+   attachments' formats and samples, and a content that reads a colour in place is translated a
+   second time for the second form; the render pass objects' encoding cost, each content's second
+   pipeline and the second translation are recorded as a known gap; such a device, in a pass of
+   the second form or for a read not at the fragment's own pixel, and on every device a
    Direct3D 11 plane, whose image takes only its texture's bind-flag usage, reads a render target
    through a counted copy of that target, recorded as a known gap), run-time texel
    offsets (a device with the maintenance8 feature takes a run-time texel offset as the sampling
