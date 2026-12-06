@@ -54,6 +54,40 @@ fn new_counters_read_zero_from_every_clone() {
     assert_eq!(clone.gauges(), Gauges::default());
 }
 
+/// No device takes Vulkan's buffer device address capture and replay: device creation leaves
+/// `bufferDeviceAddressCaptureReplay` off on a device that reports it, and no product source names
+/// a capture-replay allocation or buffer flag or an opaque capture address. With the pool's
+/// memory so flagged, a fill read back other bytes on NVIDIA's 620 driver (the crate's README,
+/// "Known gaps of memory blocks").
+#[test]
+fn no_device_enables_capture_replay_and_no_allocation_carries_its_flags() {
+    let mut device = super::floor::at_the_floor();
+    device
+        .features
+        .vulkan12
+        .buffer_device_address_capture_replay = ash::vk::TRUE;
+    let capabilities = crate::floor::decide(&device).unwrap_or_else(|below| panic!("{below}"));
+    assert_eq!(
+        capabilities
+            .features
+            .vulkan12
+            .buffer_device_address_capture_replay,
+        ash::vk::FALSE,
+        "device creation enables bufferDeviceAddressCaptureReplay"
+    );
+    let named = [
+        "CAPTURE_REPLAY",
+        "capture_replay",
+        "OpaqueCapture",
+        "opaque_capture",
+    ];
+    for (file, text) in super::product_sources() {
+        for name in named {
+            assert!(!text.contains(name), "{file} names {name}");
+        }
+    }
+}
+
 /// Every device of the cfg's kind the loader lists opens (CPU devices under `m2v_cpu_icd`, the
 /// others under `m2v_gpu`; the legs pick one with `VK_DRIVER_FILES` and `MESA_VK_DEVICE_SELECT`).
 /// Its queue family does graphics and compute, its memory types have the flags the floor asks of
