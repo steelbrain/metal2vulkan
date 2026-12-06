@@ -6764,11 +6764,15 @@ pass's end orders its writes before every later command.
 - A buffer whose `commandTypes` holds both `MTLIndirectCommandTypeDraw` and
   `MTLIndirectCommandTypeDrawIndexed`, executed with a render pipeline state without tessellation,
   costs two executions a command, where Metal runs one execution for the whole range: an
-  `executeCommandsInBuffer:withRange:` over 16 such commands took 177,091 user-space CPU
-  instructions to encode, about 5,500 an execution, against 9,360 over 16 commands of a buffer of
+  `executeCommandsInBuffer:withRange:` over 16 such commands took 175,549 user-space CPU
+  instructions to encode, about 5,500 an execution, against 9,335 over 16 commands of a buffer of
   indexed draws alone, about 19 times as many (release build, RX 7900 XTX, medians of 3 runs of
   `every_device_counts_an_execution_s_instructions`). No other buffer pays it: a buffer of one draw
   type, and patch draws of either type with a post-tessellation state, run one execution a part.
+  Serving both kinds costs every execution a little, a buffer of one kind included: over 16
+  commands of indexed draws 9,335 instructions against 9,113 in a build without buffers of two
+  kinds on the XTX (2.4% more), and 10,700 against 10,588 on an RTX 3090 (1.1%); over 1 command
+  13,575 against 13,362 (1.6%) and 26,149 against 25,931 (0.8%), in the same runs.
   Such a buffer runs each command as a part of its own through each kind's layout, the plain
   draws' then the indexed draws': two `vkCmdExecuteGeneratedCommandsEXT` a command, each with the
   command pushed before it and its own preprocess in the execution's region, of which only the
