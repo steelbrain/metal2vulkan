@@ -2411,12 +2411,12 @@ pub(crate) fn write_conversion(pf: PixelFormat) -> Option<WriteConversion> {
     Some(WriteConversion::Rules(rules))
 }
 
-/// Whether a color attachment of `pf` has a unorm, snorm or sRGB channel ([`write_conversion`]'s
-/// `Unorm`, `HalfUnorm`, `Snorm` or `Srgb` rule): one whose stored code a render pass's clear
-/// takes from the device's conversion of the clear colour's `float`, which Vulkan lets be either
-/// code nearest the value (`convertFloatToUint`, `convertFloatToInt`), and, for an sRGB channel,
-/// the device's own encoding. `false` for a float, integer, extended-range, YCbCr, depth or
-/// stencil format, and for one that is no color attachment.
+/// Whether a color attachment of `pf` has a unorm, snorm or sRGB channel (a `Unorm`, `HalfUnorm`,
+/// `Snorm` or `Srgb` [`ChannelWrite`](crate::pipeline::ChannelWrite) rule of its color writes):
+/// one whose stored code a render pass's clear takes from the device's conversion of the clear
+/// colour's `float`, which Vulkan lets be either code nearest the value (`convertFloatToUint`,
+/// `convertFloatToInt`), and, for an sRGB channel, the device's own encoding. `false` for a float, integer, extended-range, YCbCr,
+/// depth or stencil format, and for one that is no color attachment.
 pub fn normalized_color(pf: PixelFormat) -> bool {
     let normalized = |rule: &ChannelWrite| {
         matches!(
