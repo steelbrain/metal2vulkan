@@ -3756,7 +3756,7 @@ impl RenderCommandEncoder {
                     kinds,
                     buffer.size(),
                 )?;
-                let parts = sequences.div_ceil(shapes.part());
+                let parts = sequences.div_ceil(shapes.part);
                 let (executed, preprocess) =
                     indirect.executed(building.device.core(), &shapes, parts)?;
                 Some((shapes, executed, preprocess))
@@ -4142,12 +4142,12 @@ impl RenderCommandEncoder {
                             // kind draws.
                             let layout = buffer.layout();
                             let info = crate::dgc::PipelineInfo::new(pipeline);
-                            let base = shapes.base() as usize;
+                            let base = shapes.base as usize;
                             let mut own = true;
                             for (part, from) in
-                                (0..sequences).step_by(shapes.part() as usize).enumerate()
+                                (0..sequences).step_by(shapes.part as usize).enumerate()
                             {
-                                let count = (sequences - from).min(shapes.part());
+                                let count = (sequences - from).min(shapes.part);
                                 let counted = match counts {
                                     0 => 0,
                                     counts => counts + 4 * part as u64,
@@ -4156,7 +4156,7 @@ impl RenderCommandEncoder {
                                     buffer.records().memory.address + layout.command(first + from);
                                 let size = u64::from(count) * u64::from(layout.stride());
                                 let region = *preprocess + shapes.part_stride() * part as u64;
-                                for (at, &kind) in shapes.kinds.iter().enumerate() {
+                                for (kind, shape, offset) in shapes.each() {
                                     if !own {
                                         let command_index = first + from;
                                         self.push[base..base + 4]
@@ -4170,12 +4170,11 @@ impl RenderCommandEncoder {
                                         );
                                     }
                                     own = false;
-                                    let shape = shapes.get(at);
                                     let generated = crate::dgc::CommandsInfo::new(
                                         &info,
                                         (shape.layout.handle(), kind.stages()),
                                         (stream, size),
-                                        (region + shapes.offset(at), shape.preprocess_size()),
+                                        (region + offset, shape.preprocess_size()),
                                         (count, counted),
                                     );
                                     (indirect.dgc.execute)(command, vk::FALSE, &generated);
@@ -4387,7 +4386,7 @@ impl RenderCommandEncoder {
             kinds,
             buffer.size(),
         )?;
-        Ok(shapes.part())
+        Ok(shapes.part)
     }
 
     /// Ends the rendering, runs the device's count kernel over the range at device address

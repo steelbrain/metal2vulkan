@@ -209,9 +209,20 @@ impl CommandDraw {
     }
 }
 
-/// The kinds of draw a buffer's commands may make: its descriptor's draw types, one or several.
+/// The kinds of draw a buffer's commands may make: its descriptor's draw types, one or several,
+/// bit `k` for the kind whose discriminant is `k`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct CommandDraws(u8);
+
+// `CommandDraws::of` sets the bit of each kind at its place in `KINDS`, which `holds` reads at the
+// kind's discriminant.
+const _: () = {
+    let mut at = 0;
+    while at < CommandDraws::KINDS.len() {
+        assert!(CommandDraws::KINDS[at].1 as usize == at);
+        at += 1;
+    }
+};
 
 impl CommandDraws {
     /// Metal's draw types, in the order of their bits.
@@ -240,8 +251,7 @@ impl CommandDraws {
 
     /// Whether the buffer may hold draws of `draw`.
     pub(crate) fn holds(self, draw: CommandDraw) -> bool {
-        (Self::KINDS.iter().enumerate())
-            .any(|(at, &(_, kind))| kind == draw && self.0 & (1 << at) != 0)
+        self.0 & (1 << draw as u8) != 0
     }
 
     /// Whether every kind it may hold draws patches.
@@ -443,42 +453,28 @@ impl Shape {
 /// runs its parts as its shape says; one of two runs each command as a part of its own, through
 /// both shapes, which are made for one command.
 pub(crate) struct Shapes {
-    pub(crate) kinds: &'static [CommandDraw],
-    shapes: [Option<Shape>; 2],
-    alignment: u64,
+    /// Each kind's shape, with where its preprocess lies in a part, in the order the execution
+    /// runs them; the second only for an execution of two kinds.
+    shapes: [Option<(CommandDraw, Shape, u64)>; 2],
+    /// The commands of a part: every kind's shape's (they are made alike).
+    pub(crate) part: u32,
+    /// The push offset of the part's first command, the content's, every kind's alike.
+    pub(crate) base: u32,
+    /// A part's preprocess requirements: every kind's bytes, each at the alignment of every
+    /// kind's, one after another.
+    preprocess: vk::MemoryRequirements,
 }
 
 impl Shapes {
-    /// The shape of the kind at `at` of [`Shapes::kinds`].
-    pub(crate) fn get(&self, at: usize) -> &Shape {
-        self.shapes[at]
-            .as_ref()
-            .expect("a shape for each kind the execution runs")
-    }
-
-    /// The commands of a part: every kind's shape's (they are made alike).
-    pub(crate) fn part(&self) -> u32 {
-        self.get(0).part
-    }
-
-    /// The push offset of the part's first command, the content's, every kind's alike.
-    pub(crate) fn base(&self) -> u32 {
-        self.get(0).base
-    }
-
-    /// The bytes of the kind at `at`'s preprocess in a part, at the alignment of every kind's.
-    fn stride(&self, at: usize) -> u64 {
-        (self.get(at).preprocess.size).next_multiple_of(self.alignment)
+    /// Each kind the execution runs over each command, in order, with its shape and where its
+    /// preprocess lies in a part.
+    pub(crate) fn each(&self) -> impl Iterator<Item = &(CommandDraw, Shape, u64)> {
+        self.shapes.iter().flatten()
     }
 
     /// The bytes from one part's preprocess to the next in an execution's region.
     pub(crate) fn part_stride(&self) -> u64 {
-        (0..self.kinds.len()).map(|at| self.stride(at)).sum()
-    }
-
-    /// Where the kind at `at`'s preprocess lies in a part.
-    pub(crate) fn offset(&self, at: usize) -> u64 {
-        (0..at).map(|before| self.stride(before)).sum()
+        self.preprocess.size
     }
 }
 
@@ -619,18 +615,30 @@ impl Indirect {
             1 => capacity,
             _ => 1,
         };
-        let mut shapes = [None, None];
-        for (made, &kind) in shapes.iter_mut().zip(kinds) {
-            *made = Some(self.shape(core, (compiled, pipeline), (layout, kind), capacity)?);
+        let shape = |kind| self.shape(core, (compiled, pipeline), (layout, kind), capacity);
+        let first = shape(kinds[0])?;
+        let second = kinds.get(1).map(|&kind| shape(kind)).transpose()?;
+        let mut preprocess = first.preprocess;
+        preprocess.alignment = preprocess.alignment.max(1);
+        if let Some(second) = &second {
+            preprocess.alignment = preprocess.alignment.max(second.preprocess.alignment);
+            preprocess.memory_type_bits &= second.preprocess.memory_type_bits;
         }
-        let alignment = (shapes.iter().flatten())
-            .map(|shape| shape.preprocess.alignment.max(1))
-            .max()
-            .unwrap_or(1);
+        let first_stride = first.preprocess.size.next_multiple_of(preprocess.alignment);
+        let second_stride = (second.as_ref()).map_or(0, |second| {
+            second
+                .preprocess
+                .size
+                .next_multiple_of(preprocess.alignment)
+        });
+        preprocess.size = first_stride + second_stride;
+        let (part, base) = (first.part, first.base);
+        let second = (second.zip(kinds.get(1))).map(|(shape, &kind)| (kind, shape, first_stride));
         Ok(Shapes {
-            kinds,
-            shapes,
-            alignment,
+            shapes: [Some((kinds[0], first, 0)), second],
+            part,
+            base,
+            preprocess,
         })
     }
 
@@ -793,9 +801,7 @@ impl Indirect {
     ) -> Result<(Executed, u64), Error> {
         let need = vk::MemoryRequirements {
             size: shapes.part_stride() * u64::from(parts),
-            alignment: shapes.alignment,
-            memory_type_bits: (shapes.shapes.iter().flatten())
-                .fold(!0, |bits, shape| bits & shape.preprocess.memory_type_bits),
+            ..shapes.preprocess
         };
         let region = match need.size {
             0 => None,
@@ -804,7 +810,9 @@ impl Indirect {
         let address = (region.as_ref()).map_or(0, |region| {
             region.address.next_multiple_of(need.alignment.max(1))
         });
-        let layout = |shape: &Option<Shape>| shape.as_ref().map(|shape| Arc::clone(&shape.layout));
+        let layout = |shape: &Option<(CommandDraw, Shape, u64)>| {
+            (shape.as_ref()).map(|(_, shape, _)| Arc::clone(&shape.layout))
+        };
         let executed = Executed {
             core: Arc::clone(core),
             _layouts: [layout(&shapes.shapes[0]), layout(&shapes.shapes[1])],
