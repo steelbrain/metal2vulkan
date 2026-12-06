@@ -206,7 +206,8 @@ mod on_device {
     /// The allocations of both classes, by number.
     fn allocations(device: &Device) -> Vec<crate::AllocationId> {
         let pool = &device.core().pool;
-        (MemoryClass::ALL.into_iter())
+        [MemoryClass::Private, MemoryClass::Shared]
+            .into_iter()
             .flat_map(|class| pool.allocations(class))
             .map(|(id, ..)| id)
             .collect()
