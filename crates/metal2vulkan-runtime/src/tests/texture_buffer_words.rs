@@ -1488,7 +1488,7 @@ mod on_device {
                     continue;
                 }
                 let made = |words| {
-                    (compiled.pipeline(class, Raster::default(), words))
+                    (compiled.pipeline(class, Raster::default(), words, true))
                         .unwrap_or_else(|error| panic!("{name}: {what}: {error}"))
                 };
                 let (plain, twin) = (made(false), made(true));

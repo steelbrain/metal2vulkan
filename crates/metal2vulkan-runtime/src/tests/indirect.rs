@@ -2168,6 +2168,7 @@ mod on_device {
                     vk::PrimitiveTopology::TRIANGLE_LIST,
                     Raster::default(),
                     false,
+                    true,
                 ),
             );
             let layout =
@@ -2180,7 +2181,7 @@ mod on_device {
             };
             let other = ok(
                 name,
-                compiled.pipeline(vk::PrimitiveTopology::TRIANGLE_LIST, clamped, false),
+                compiled.pipeline(vk::PrimitiveTopology::TRIANGLE_LIST, clamped, false, true),
             );
             let before = indirect.held().1;
             ok(
@@ -2265,6 +2266,7 @@ mod on_device {
                     vk::PrimitiveTopology::TRIANGLE_LIST,
                     Raster::default(),
                     false,
+                    true,
                 ),
             );
             let layout = IndirectDrawLayout::new(31, 31).expect("a layout");
@@ -2327,6 +2329,7 @@ mod on_device {
                         vk::PrimitiveTopology::TRIANGLE_LIST,
                         Raster::default(),
                         false,
+                        true,
                     ),
                 );
                 let layout = IndirectDrawLayout::new(3, 1).expect("a layout");
