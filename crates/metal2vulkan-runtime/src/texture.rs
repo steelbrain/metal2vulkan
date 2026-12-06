@@ -6141,12 +6141,12 @@ impl Texture {
     /// ([`Buffer::new_ycbcr_texture`], [`PrecisionNote::PlaneSampleConversion`]: a linear sample
     /// is the device's sample of each plane, converted; reads and nearest samples are Metal's
     /// texels exactly); `None` for any
-    /// other format. Decided by the pixel format alone, on every device: a view answers by its own
-    /// format, and its blocks' bytes, copies and sizes are Metal's either way.
+    /// other format, but the one below. Decided by the pixel format alone, on every device: a view
+    /// answers by its own format, and its blocks' bytes, copies and sizes are Metal's either way.
     ///
-    /// And [`PrecisionNote::DeviceColorConversion`] for an 8-bit sRGB render target (or a view of
-    /// one) the device renders through its word (`metal::format::WordAttachment`, decided by the
-    /// device's format query at its making): a render pass's `Clear` of it stores the code of the
+    /// Before those, [`PrecisionNote::DeviceColorConversion`] for an 8-bit sRGB render target (or a
+    /// view of one) the device renders through its word (`metal::format::WordAttachment`, decided
+    /// by the device's format query at its making): a render pass's `Clear` of it stores the code of the
     /// sRGB transfer of the clear colour's channel (through `float`, NaN 0, clamped to `[0, 1]`,
     /// times 255 rounded to nearest even), where Metal's clear encodes the channel times 4095,
     /// rounded, through its twelve-bit table, which this does not hold: the two may store

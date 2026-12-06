@@ -163,11 +163,12 @@ mod on_device {
         let form = match attachment.word {
             Some(word) => {
                 let format: ash::vk::Format = word.word_format().into();
-                assert_eq!(
-                    attachment.format, format,
-                    "{name}: {pf:?}: the view's format"
+                assert!(
+                    attachment.format == format,
+                    "{name}: {pf:?}: the view's format {}",
+                    attachment.format.as_raw()
                 );
-                format!("word {format:?}")
+                format!("word {:?}", word.word_format())
             }
             None => "own".to_string(),
         };
