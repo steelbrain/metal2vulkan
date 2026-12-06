@@ -1122,6 +1122,10 @@ fn named(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
         ("textures_copied_over", gauges.textures_copied_over),
         ("timestamp_pools", gauges.timestamp_pools),
         ("occlusion_pools", gauges.occlusion_pools),
+        ("render_passes", gauges.render_passes),
+        ("framebuffers", gauges.framebuffers),
+        ("inert_inputs", gauges.inert_inputs),
+        ("inert_input_bytes", gauges.inert_input_bytes),
     ]
 }
 
@@ -3767,6 +3771,10 @@ impl Backend for NewRuntime {
             ("occlusion_pools", gauges.occlusion_pools),
             ("buffer_set_pools", gauges.buffer_set_pools),
             ("second_plane_sets", gauges.second_plane_sets),
+            ("render_passes", gauges.render_passes),
+            ("framebuffers", gauges.framebuffers),
+            ("inert_inputs", gauges.inert_inputs),
+            ("inert_input_bytes", gauges.inert_input_bytes),
             ("surface_buffers", gauges.surface_buffers),
             ("indirect_command_buffers", gauges.indirect_command_buffers),
             ("releases_waiting", gauges.releases_waiting),
