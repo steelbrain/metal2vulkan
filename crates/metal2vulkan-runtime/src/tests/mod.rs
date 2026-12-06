@@ -16,6 +16,7 @@ mod blit_options;
 mod border;
 mod buffer_accesses;
 mod cache;
+mod capture_replay;
 mod choice;
 mod chroma_makes;
 mod chroma_pairs;

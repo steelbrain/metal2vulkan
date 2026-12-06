@@ -1252,6 +1252,13 @@ impl Pool {
         self.lock().returned.contains(&block)
     }
 
+    /// For the device tests: sets the next block's number to `next`, returning the one it
+    /// replaces, so a test reaches the last numbers [`Limit::BlockIds`] leaves.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn number_next(&self, next: u32) -> u32 {
+        std::mem::replace(&mut self.lock().next_id, next)
+    }
+
     /// The length and alignment of a block for a take of `len` bytes: `len` rounded up to the
     /// granule, at a multiple of that rounded up to a power of two (at most [`BASE_ALIGN`]), of
     /// the alignment of the pool's buffers and of the granule. No Vulkan call.
