@@ -1141,8 +1141,9 @@ impl BlitCommandEncoder {
         if !mipmapped(pixel_format) {
             return Err(Error::Refused(Refusal::MipmapFormat { pixel_format }));
         }
-        // The blit filters the image's own format, so a view in another format's levels, or a
-        // format the image holds through a conversion, would be filtered as other values.
+        // The blit filters the image's own format, so a view in another format's levels, a
+        // target held in its word's format (`Plan`'s `attachment_word`), or a format the image
+        // holds through a conversion, would be filtered as other values.
         use vk::FormatFeatureFlags2 as F;
         let filters = F::BLIT_SRC | F::BLIT_DST | F::SAMPLED_IMAGE_FILTER_LINEAR;
         let (_, optimal) = core.format_features(texture.image_format());

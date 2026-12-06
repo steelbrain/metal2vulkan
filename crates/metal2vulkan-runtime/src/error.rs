@@ -1537,7 +1537,9 @@ pub enum Gap {
     /// texture whose image the device's blits do not filter: its format query lacks blits from
     /// or to the image's format, or its linear filtering, or the image holds the pixel format
     /// through a conversion (an extended-range or YCbCr format), or the texture is a view in
-    /// another format than its image's, whose blit would filter the image's.
+    /// another format than its image's, whose blit would filter the image's, or a render target
+    /// that renders through its word (`metal::format::WordAttachment`), whose image is of the
+    /// word's unsigned integer format.
     ///
     /// Basis: ours (the device's format query; the levels are the device's blit chain alone).
     MipmapFilter {

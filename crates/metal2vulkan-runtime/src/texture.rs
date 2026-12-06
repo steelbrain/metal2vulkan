@@ -236,7 +236,8 @@ pub(crate) struct TextureInner {
     descriptor: TextureDescriptor,
     /// What holds its texels: its image, or a texture buffer's view of its buffer's bytes.
     body: Body,
-    /// The format of its views: the image's, or a view's own.
+    /// The format of its views: the texture's own, its image's but where it renders through its
+    /// word (whose image is of the word's format, `Plan::image_format`), or a view's own.
     format: vk::Format,
     /// Its views' format reads as storage without a format ([`Plan`]'s `storage_reads`).
     storage_reads: bool,
@@ -1307,7 +1308,7 @@ impl Image {
             shadow: true,
             resolving: None,
             aspects: self.aspects,
-            format: plan.format,
+            format: plan.image_format(),
             usage: plan.usage,
             view_formats: plan.view_formats.clone(),
             made_usage: plan.image_usage(),
@@ -2635,7 +2636,7 @@ impl Device {
             shadow: false,
             resolving,
             aspects: plan.aspects,
-            format: plan.format,
+            format: plan.image_format(),
             // A linear image in place takes the attachment usage for its resolves where they stay
             // within reach, and no input attachment usage (`Plan::linear_usage`).
             usage: match (laid_over, resolved) {
@@ -2889,14 +2890,14 @@ struct Plan {
     /// The word a pass renders the texture through (`metal::format::WordAttachment`): a
     /// single-sample colour render target of a format the device samples but does not render,
     /// whose word's unsigned integer format it renders (`WordAttachment::of`, the query the
-    /// translator gives a pipeline's attachment the word by). The image keeps its own format,
-    /// which its sampled and storage views, copies and blits take; it lists the word's format,
-    /// of the same compatibility class (`VUID-VkImageCreateInfo-pNext-06722`), and is made with
-    /// `VK_IMAGE_CREATE_EXTENDED_USAGE_BIT` for the colour attachment usage only the word's view
-    /// holds ([`Plan::flags`]); its own format's views take the usage that format holds
-    /// ([`Plan::own_views`]), and its attachment views are of the word's format
-    /// ([`TextureObject::attachment`]). `None` for every other texture: a multisampled one, and one
-    /// whose usage lacks `RenderTarget`, among them.
+    /// translator gives a pipeline's attachment the word by). The image is of the word's format
+    /// ([`Plan::image_format`]), which holds each of its usages, so it takes no extended usage;
+    /// it is mutable and lists the texture's own format, of the same compatibility class
+    /// (`VUID-VkImageCreateInfo-pNext-06722`), whose views (sampled, storage) take the usage that
+    /// format holds ([`Plan::own_views`]: `VUID-VkImageViewCreateInfo-usage-02274`, `-08931`).
+    /// Its attachment views are of the word's format ([`TextureObject::attachment`]), and copies
+    /// move its bytes, the two formats' texels being the same size. `None` for every other
+    /// texture: a multisampled one, and one whose usage lacks `RenderTarget`, among them.
     attachment_word: Option<WordAttachment>,
     /// A draw may read an attachment of its own pass through the texture, and each sampled view
     /// has a second element ([`Image`]'s `attachment_reads`): the image has the feedback usage on
@@ -3007,7 +3008,7 @@ impl Plan {
     fn shadow_offered(&self, core: &Core, shape: &Shape) -> bool {
         let mut list = self.format_list();
         let mut info = vk::PhysicalDeviceImageFormatInfo2::default()
-            .format(self.format)
+            .format(self.image_format())
             .ty(shape.image_type)
             .tiling(vk::ImageTiling::OPTIMAL)
             .usage(SHADOW_USAGE)
@@ -3142,16 +3143,16 @@ impl Plan {
     }
 
     /// The usage its own format's views take (`VkImageViewUsageCreateInfo`) of the image's
-    /// `usage`: the usage that format holds where the image is of extended usage, for its views'
-    /// storage (`extended`) or its word's attachment (`attachment_word`); `None`, the image's,
+    /// `usage`: the usage that format holds where the image is of extended usage for its views'
+    /// storage (`extended`), or of its word's format (`attachment_word`); `None`, the image's,
     /// elsewhere.
     fn own_views(&self, usage: vk::ImageUsageFlags) -> Option<vk::ImageUsageFlags> {
         (self.extended || self.attachment_word.is_some()).then_some(usage & self.supported)
     }
 
     /// The image's create flags over `shape`'s: mutable where it lists formats for its views,
-    /// cube-compatible where the plan makes it so, of extended usage where it is extended or
-    /// renders through its word (`attachment_word`), and 2D-array-compatible where it is a 3D
+    /// cube-compatible where the plan makes it so, of extended usage where it is extended, and
+    /// 2D-array-compatible where it is a 3D
     /// image of the colour attachment usage, so that a pass renders into one depth plane of a
     /// level through a 2D view of it ([`TextureObject::attachment`]):
     /// `VUID-VkImageViewCreateInfo-image-06728`.
@@ -3163,7 +3164,7 @@ impl Plan {
         if self.cube {
             flags |= vk::ImageCreateFlags::CUBE_COMPATIBLE;
         }
-        if self.extended || self.attachment_word.is_some() {
+        if self.extended {
             flags |= vk::ImageCreateFlags::EXTENDED_USAGE;
         }
         if shape.image_type == vk::ImageType::TYPE_3D
@@ -3172,6 +3173,13 @@ impl Plan {
             flags |= vk::ImageCreateFlags::TYPE_2D_ARRAY_COMPATIBLE;
         }
         flags
+    }
+
+    /// The image's format: its word's where the texture renders through it (`attachment_word`),
+    /// else the texture's own.
+    fn image_format(&self) -> vk::Format {
+        self.attachment_word
+            .map_or(self.format, |word| word.word_format().into())
     }
 
     /// The image's format list, which its create info and its format queries chain where it is
@@ -3543,7 +3551,7 @@ fn linear_extent(
     }
     let mut list = plan.format_list();
     let mut linear = vk::PhysicalDeviceImageFormatInfo2::default()
-        .format(plan.format)
+        .format(plan.image_format())
         .ty(shape.image_type)
         .tiling(vk::ImageTiling::LINEAR)
         .usage(plan.linear_usage())
@@ -3843,8 +3851,8 @@ fn planned(
     }
     let profile = core.translator.profile();
     let (mut view_formats, stored) = view_formats(profile, pf, usage, &plan);
-    // A texture that renders through its word lists the word's format beside its own
-    // (`Plan::attachment_word`).
+    // A texture that renders through its word is an image of the word's format that lists its
+    // own (`Plan::attachment_word`).
     if let Some(word) = plan.attachment_word {
         let word: vk::Format = word.word_format().into();
         if view_formats.is_empty() {
@@ -3907,7 +3915,7 @@ fn planned(
     };
     let mut list = plan.format_list();
     let mut info = vk::PhysicalDeviceImageFormatInfo2::default()
-        .format(plan.format)
+        .format(plan.image_format())
         .ty(shape.image_type)
         .tiling(vk::ImageTiling::OPTIMAL)
         .usage(image_usage | resolve_usage)
@@ -4144,8 +4152,8 @@ fn chroma_pairs_use(d: &TextureDescriptor, usage: TextureUsage) -> Result<(), Er
 ///
 /// A single-sample colour render target of a format the device samples but does not render,
 /// whose word's integer format it renders (`WordAttachment::of`), renders through a view of its
-/// word ([`Plan`]'s `attachment_word`): its own format is asked for its other usages, and must
-/// hold the texels directly, as the word's view reads them.
+/// word ([`Plan`]'s `attachment_word`), in an image of the word's format: its own format is asked
+/// for its other usages, and must hold the texels directly, as its views read the word's bits.
 fn form(core: &Core, d: &TextureDescriptor, usage: TextureUsage) -> Result<Plan, Error> {
     let pf = d.pixel_format;
     let gap = |cause| {
@@ -4843,7 +4851,7 @@ fn image_info<'a, 'b: 'a>(
     let info = vk::ImageCreateInfo::default()
         .flags(plan.flags(shape))
         .image_type(shape.image_type)
-        .format(plan.format)
+        .format(plan.image_format())
         .extent(vk::Extent3D {
             width,
             height,
@@ -6109,7 +6117,12 @@ impl Texture {
             return gap(TextureViewKind::SecondPlane);
         }
         let image = inner.imaged();
-        if own_format_only && plan.format != image.format {
+        // The texture's own format, which its image is of but where it renders through its word
+        // (`Plan::image_format`).
+        let own = (inner.view.as_ref())
+            .map_or(inner, |view| &view.parent)
+            .format;
+        if own_format_only && plan.format != own {
             return refused();
         }
         // Another format is built where the image lists it; its views take the image's usage
@@ -7337,10 +7350,10 @@ pub(crate) trait TextureObject {
             true => usage & (inputs | looped | vk::ImageUsageFlags::SAMPLED),
             false => usage & inputs,
         };
-        // A texture that renders through its word is viewed as the word's format, with the
-        // image's attachment usage, and the feedback and sampled usages where the image takes
-        // them, each of which the word's unsigned integer format holds (`Plan`'s
-        // `attachment_word`: `VUID-VkImageViewCreateInfo-usage-08931`, `-02274`).
+        // A texture that renders through its word is viewed as the word's format, its image's
+        // own, with the image's attachment usage, and the feedback and sampled usages where the
+        // image takes them, each of which that format holds (`Plan`'s `attachment_word`:
+        // `VUID-VkImageViewCreateInfo-usage-08931`, `-02274`).
         let word = self.object().attachment_word;
         let usage = match (word, self.object().views_usage) {
             (Some(_), _) => Some(attachment_usage(image.usage)),

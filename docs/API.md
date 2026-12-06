@@ -988,8 +988,8 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   state of those it does; where those differ the pipeline is refused, naming the feature.
 - A packed 16-bit attachment (`A1BGR5Unorm`, `ABGR4Unorm`, `BGRA4Unorm`) of a format the device
   samples but does not render (the RTX 5080) renders through an `R16_UINT` view of its texture
-  (`metal::format::WordAttachment`, `LoweringInputs::word_colors`; the runtime's texture lists the
-  word's format and is made with extended usage): the fragment function writes the word Metal
+  (`metal::format::WordAttachment`, `LoweringInputs::word_colors`; the runtime's texture is an
+  image of the word's format that lists its own): the fragment function writes the word Metal
   stores and `graphics` gives the attachment that format; a pass clears it to the word of Metal's
   clear. Exact, for a write unblended (or blended one and zero). Another blend and a mask of some
   of its channels are refused as the device lacking the format; a color input of one is

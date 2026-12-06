@@ -2565,19 +2565,22 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `A1BGR5Unorm`, `ABGR4Unorm`, `BGRA4Unorm` and `BGR5A1Unorm`, and the 8-bit sRGB `R8Unorm_sRGB`
   and `RG8Unorm_sRGB`), on a device that samples the format's own Vulkan format, offers no colour
   attachment of it and renders the word's unsigned integer format (`WordAttachment::of`), renders
-  through a view of its word. Its image keeps its own format, which its sampled views, copies and
-  blits take, lists the word's format (`R32_UINT`, `R16_UINT` or `R8_UINT`, of the same
-  compatibility class), and is made with `VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT` and
-  `VK_IMAGE_CREATE_EXTENDED_USAGE_BIT`; a pass's attachment of it is a view of the word, into which
-  the translator's pipeline writes Metal's word and a `Clear` writes the word of Metal's clear.
-  On such a device every single-sample texture of the format whose usage has `RenderTarget`
-  (Metal's unknown usage among them) takes the two flags, sampled or not, and their cost on its
-  sampled reads is unmeasured on every device. An `R8Unorm_sRGB` clear stores the 8-bit codes of the sRGB transfer of each channel in
+  through a view of its word. Its image is of the word's format (`R32_UINT`, `R16_UINT` or
+  `R8_UINT`, of the same compatibility class), which holds every usage the image takes, made with
+  `VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT` and listing the texture's own format, whose views (sampled,
+  storage) take only the usage that format holds; a pass's attachment of it is a view of the word,
+  into which the translator's pipeline writes Metal's word and a `Clear` writes the word of
+  Metal's clear. Copies move its bytes, the two formats' texels being the same size. On such a
+  device every single-sample texture of the format whose usage has `RenderTarget` (Metal's
+  unknown usage among them) is made so, sampled or not. An `R8Unorm_sRGB` clear stores the 8-bit codes of the sRGB transfer of each channel in
   `f64`, where Metal's clear encodes through its twelve-bit table: the two may store different
   codes, unmeasured (`PrecisionNote::DeviceColorConversion`, which
   `RenderPassDescriptor::precision_notes` announces for a pass that clears such a target). On such a device these stay refused, each by its typed cause:
   - a multisampled texture of such a format, and so its resolve: `Gap::TextureFormat` (the
     device's image of a format without the colour attachment feature takes one sample alone);
+  - `BlitCommandEncoder::generate_mipmaps` of such a target: `Gap::MipmapFilter`, as a blit
+    filters the image's own format, an unsigned integer one (the word formats' own formats of
+    every committed profile offer no blit into them either);
   - an 8-bit sRGB texture on a device that does not sample its own Vulkan format, which holds it
     in no other format (`R8G8_SRGB` on every NVIDIA venue and on the Iris Xe under ANV; `R8_SRGB`
     and `R8G8_SRGB` on lavapipe and on the UHD 630 under Intel's Windows driver):
