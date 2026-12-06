@@ -724,7 +724,11 @@ fn the_logic_operation_draws_as_metal_s_or_is_refused() {
             (PixelFormat::RGBA16Float, true),
             (PixelFormat::RG11B10Float, false),
         ] {
-            let want = if has { not_built(0) } else { lacking() };
+            // A refusal at attachment 0 names its pixel format.
+            let want = match has {
+                true => not_built(0).naming_attachment_format(|_| Some(pf)),
+                false => lacking(),
+            };
             match dev.compile_render_pipeline(&with(pf, blended, Some(10)), &Budget::standard()) {
                 Err(e) => assert_eq!(e, want, "{stem} {pf:?}"),
                 other => panic!("{stem} {pf:?} xor: {:?}", other.map(|_| ())),

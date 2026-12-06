@@ -2109,15 +2109,17 @@ fn a_render_pipeline_requires_the_blend_features_its_attachments_need() {
     // Refused at attachment 2, whose state differs from attachment 0's.
     let at_2 = crate::error::Location::render_pipeline()
         .with_attachment(crate::error::Attachment::Color(2));
+    // The refusal names attachment 2's pixel format.
+    let mut refused = Unsupported::needs(
+        Feature::IndependentBlending,
+        Capability::Feature(INDEPENDENT),
+    )
+    .at(at_2);
+    refused.attachment_format = d.color_attachments[2].as_ref().map(|a| a.pixel_format);
+    assert!(refused.attachment_format.is_some());
     assert_eq!(
         compile(&floor, &d).unwrap_err(),
-        Error::Unsupported(
-            Unsupported::needs(
-                Feature::IndependentBlending,
-                Capability::Feature(INDEPENDENT)
-            )
-            .at(at_2)
-        )
+        Error::Unsupported(refused)
     );
 
     // Dual-source blending: required exactly when a factor reads the second output.

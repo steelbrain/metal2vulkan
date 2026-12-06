@@ -27,19 +27,20 @@
 use std::fmt;
 
 /// A symbol or metadata name kept for diagnostics only.
+// Boxed twice, so a name takes one word in the errors and locations that carry it.
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub struct DiagName(Box<str>);
+pub struct DiagName(Box<Box<str>>);
 
 impl DiagName {
     /// Wrap a name for diagnostics.
     pub fn new(name: impl Into<Box<str>>) -> DiagName {
-        DiagName(name.into())
+        DiagName(Box::new(name.into()))
     }
 }
 
 impl fmt::Debug for DiagName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&*self.0, f)
+        fmt::Debug::fmt(&**self.0, f)
     }
 }
 
