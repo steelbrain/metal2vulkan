@@ -18,6 +18,9 @@
 #       Run the tests of the nextest archive ARCHIVE that FILTERS holds (a filterset a line, as
 #       only_in.py prints them) in the image, with LP_NUM_THREADS=1, each --env and --write as for
 #       `run`, and nextest's ARGs.
+#   lavapipe-image replay [--env NAME=VALUE]... CONFORMANCE
+#       Run the conformance suite's replay leg (CONFORMANCE replay --cpu) in the image, with
+#       LP_NUM_THREADS=1 and each --env as for `run`.
 #   lavapipe-image udmabuf
 #       Say whether the containers get /dev/udmabuf, and exit 0 where they do.
 #
@@ -313,8 +316,20 @@ nextest)
     ' bash "$archive" "$filters" "$root" "$@"
     ;;
 replay)
-    [ $# -eq 2 ] || die "usage: $0 replay CONFORMANCE"
-    conformance=$2
+    shift
+    options=()
+    while [ $# -gt 0 ]; do
+        case $1 in
+        --env)
+            [ $# -ge 2 ] || die "replay: $1 needs a value"
+            options+=("$1" "$2")
+            shift 2
+            ;;
+        *) break ;;
+        esac
+    done
+    [ $# -eq 1 ] || die "usage: $0 replay [--env NAME=VALUE]... CONFORMANCE"
+    conformance=$1
     cases=()
     if ! has_udmabuf; then
         skipped=$(needs_udmabuf case)
@@ -325,7 +340,7 @@ replay)
             [[ " $(echo $skipped) " == *" $name "* ]] || cases+=("$name")
         done < <("$conformance" cases)
     fi
-    run --env LP_NUM_THREADS=1 -- "$conformance" replay --cpu "${cases[@]}"
+    run --env LP_NUM_THREADS=1 ${options[@]+"${options[@]}"} -- "$conformance" replay --cpu "${cases[@]}"
     ;;
 *)
     sed -n '2,/^set -euo/p' "$0" | sed '$d' >&2

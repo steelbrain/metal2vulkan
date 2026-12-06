@@ -3897,6 +3897,38 @@ fn a_cpu_venue_is_told_apart_by_its_hosts_vector_set() {
     assert!(host.starts_with(arch), "{host}");
 }
 
+/// A runtime venue names the runtime's form before its driver (`rt_side::runtime_form`): a row of
+/// an answer only the attachment feedback loop gives, named `metal2vulkan-runtime on <driver>`,
+/// covers the device with the loop and not the same device without it, where a case whose
+/// translation needs the loop lacks the feature; a row naming the device covers both.
+#[test]
+fn a_row_of_the_loops_answer_covers_the_device_with_the_loop_alone() {
+    use crate::known_gaps::{Expects, KnownGap};
+    let venue = |looped| Venue {
+        device: "llvmpipe (LLVM 23.1.1, 256 bits)".to_owned(),
+        driver: format!(
+            "{} on llvmpipe Mesa 26.2.4",
+            crate::rt_side::runtime_form(looped)
+        ),
+        api: "1.4".to_owned(),
+        lossless_compression: false,
+        host: Some("x86-64 AVX2".to_owned()),
+    };
+    let row = |venue: &str| KnownGap {
+        case: "xr-fetch-planes-draw-half".to_owned(),
+        venue: venue.to_owned(),
+        expects: Expects::Divergent,
+        site: "case/reads".to_owned(),
+        answer: "21678 elements differ (F32)".to_owned(),
+        waiting_on: "the loop's answer".to_owned(),
+    };
+    let looped = row("metal2vulkan-runtime on llvmpipe");
+    assert!(looped.covers_venue(&venue(true)), "{}", venue(true));
+    assert!(!looped.covers_venue(&venue(false)), "{}", venue(false));
+    let device = row("llvmpipe");
+    assert!(device.covers_venue(&venue(true)) && device.covers_venue(&venue(false)));
+}
+
 /// A refused row covers the refusal it names and no other: the same case refused at the same site
 /// for another reason is a new gap, and the row's own refusal is no longer held, so a listed
 /// refusal never stands for a different one.

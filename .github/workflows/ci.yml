@@ -319,13 +319,14 @@ jobs:
           cargo build -p metal2vulkan-conformance --bin conformance
           scripts/lavapipe-image/lavapipe-image replay target/debug/conformance
 
-      # The runtime's device tests again on a device without the attachment feedback loop:
-      # lavapipe through a driver shim that leaves the loop's extension out of its devices'
-      # extension lists (crates/metal2vulkan-devtools/examples/no_feedback_loop_icd.rs), so every
-      # pass renders through render pass objects, from the archive the steps above build.
-      # vulkaninfo is printed first, and the step fails unless it shows llvmpipe without the
-      # extension. The conformance replay is not run here: the ledger's llvmpipe rows hold lavapipe
-      # with the loop, and the shimmed device has its name.
+      # The runtime's device tests and the conformance replay again on a device without the
+      # attachment feedback loop: lavapipe through a driver shim that leaves the loop's extension
+      # out of its devices' extension lists (crates/metal2vulkan-devtools/examples/
+      # no_feedback_loop_icd.rs), so every pass renders through render pass objects and attachment
+      # reads take their copies, from the archive and the conformance build of the steps above.
+      # The replay's venue names the runtime's form without the loop, which the ledger's rows of
+      # answers only the loop gives do not cover (known-gaps-rt.tsv's header). vulkaninfo is
+      # printed first, and the step fails unless it shows llvmpipe without the extension.
       - name: Test the runtime without the attachment feedback loop on the CPU Vulkan ICD (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -341,6 +342,7 @@ jobs:
           grep -q 'deviceName *= llvmpipe' "$out/vulkaninfo-shim.txt"
           ! grep -q VK_EXT_attachment_feedback_loop_layout "$out/vulkaninfo-shim.txt"
           scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
+          scripts/lavapipe-image/lavapipe-image replay "${shim[@]}" target/debug/conformance
 
       # Machine-specific semantic qualification remains explicit. On lavapipe in the image, it
       # executes the owned public cases with the engine, in both robustness legs, against their

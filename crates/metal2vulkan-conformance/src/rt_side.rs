@@ -36,7 +36,7 @@ use crate::empty_command_buffers::{
 use crate::event_orders::Status;
 use crate::transcript::{Negative, Value};
 use ash::vk;
-use metal2vulkan::device::{ApiVersion, DeviceDescription};
+use metal2vulkan::device::{ApiVersion, DeviceDescription, VkFeature};
 use metal2vulkan::metal::PixelFormat;
 use metal2vulkan_runtime as rt;
 use std::cell::RefCell;
@@ -114,7 +114,7 @@ impl RtDevice {
         candidates.sort_by_key(|(rank, _)| *rank);
         let mut refused = Vec::new();
         for (_, physical) in candidates {
-            let venue = venue(&instance, &physical);
+            let named = venue(&instance, &physical, true);
             // SAFETY: the physical device is the instance's, which the runtime made at its
             // floor's version.
             let offered = unsafe {
@@ -124,9 +124,12 @@ impl RtDevice {
                     ApiVersion::from_packed(rt::floor::VERSION),
                 )
             }
-            .map_err(|error| format!("{}: {error}", venue.device))?;
+            .map_err(|error| format!("{}: {error}", named.device))?;
             match rt::Device::new(&physical, rt::DeviceOptions::default()) {
                 Ok(device) => {
+                    let looped = (device.translator().profile().enabled().features)
+                        .contains(&VkFeature::AttachmentFeedbackLoopLayout);
+                    let venue = venue(&instance, &physical, looped);
                     for class in [rt::IndexClass::Texture, rt::IndexClass::Sampler] {
                         let range = class.range();
                         (device.grant_indices(class, range.start, range.end - range.start))
@@ -139,7 +142,7 @@ impl RtDevice {
                         offered,
                     });
                 }
-                Err(why) => refused.push(format!("{}: {why}", venue.device)),
+                Err(why) => refused.push(format!("{}: {why}", named.device)),
             }
         }
         Err(format!(
@@ -282,10 +285,24 @@ impl Indices {
     }
 }
 
-/// The venue of `physical`, a device of `instance`: its name, the runtime and the driver, and the
-/// API version as Vulkan reports them, and the host's vector instruction set for a CPU
+/// The runtime's form on a device, as a venue's description names it before the driver: on a
+/// device whose creation did not enable the attachment feedback loop (the translator profile's
+/// enabled features lack it), the runtime reads attachments through copies and renders every pass
+/// through render pass objects, and a case whose translation needs the loop lacks the feature
+/// there, so the venue says so. A ledger row of an answer only the loop gives names
+/// `metal2vulkan-runtime on <driver>`, which covers the device with the loop and not without it.
+pub(crate) fn runtime_form(looped: bool) -> &'static str {
+    match looped {
+        true => "metal2vulkan-runtime",
+        false => "metal2vulkan-runtime without the attachment feedback loop",
+    }
+}
+
+/// The venue of `physical`, a device of `instance`: its name, the runtime's form
+/// ([`runtime_form`], `looped`: the device takes the attachment feedback loop) and the driver,
+/// and the API version as Vulkan reports them, and the host's vector instruction set for a CPU
 /// implementation.
-fn venue(instance: &rt::Instance, physical: &rt::PhysicalDevice) -> Venue {
+fn venue(instance: &rt::Instance, physical: &rt::PhysicalDevice, looped: bool) -> Venue {
     let (_, raw) = instance.raw();
     let mut driver = vk::PhysicalDeviceDriverProperties::default();
     let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
@@ -303,7 +320,8 @@ fn venue(instance: &rt::Instance, physical: &rt::PhysicalDevice) -> Venue {
     Venue {
         device: text(&properties.device_name),
         driver: format!(
-            "metal2vulkan-runtime on {} {}",
+            "{} on {} {}",
+            runtime_form(looped),
             text(&driver.driver_name),
             text(&driver.driver_info)
         ),
