@@ -87,6 +87,39 @@ pub fn execute_runtime_render(
     })
 }
 
+/// [`execute_runtime_render`] for a test that expects a message of the validation layer: the
+/// layer's log is handed back, `None` where it logged nothing, in place of failing the run, with
+/// whether the device the run opened has the attachment feedback loop (`None` where it opened
+/// none). Device creation enables the loop's extensions (`rt::floor::ATTACHMENT_READ_EXTENSIONS`)
+/// exactly where `rt::floor::Capabilities::feedback_loop` holds; without them the runtime renders
+/// every pass through a render pass object and a framebuffer.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
+pub(crate) fn execute_runtime_render_logged(
+    device_type: DeviceType,
+    case_id: &str,
+    case: &RenderCase,
+    draw: RuntimeDraw<'_>,
+) -> (RunAttempt, Option<bool>, Option<String>) {
+    let mut feedback_loop = None;
+    let (attempt, log) = runtime::validated(|| {
+        runtime::attempt_on(device_type, EXECUTOR, |device, identity, environment| {
+            feedback_loop = Some(rt::floor::ATTACHMENT_READ_EXTENSIONS.iter().all(|&name| {
+                (device.extensions().iter()).any(|enabled| enabled.as_c_str() == name)
+            }));
+            run(
+                device,
+                device_type,
+                case_id,
+                case,
+                &draw,
+                (identity, environment),
+            )
+        })
+    });
+    let attempt = attempt.unwrap_or_else(|error| RunAttempt::of(Err(ExecutorError::Failed(error))));
+    (attempt, feedback_loop, log)
+}
+
 /// Make `case`'s pipeline state on `device`, make and bind what it binds, draw it once, wait,
 /// and read its output back.
 fn run(

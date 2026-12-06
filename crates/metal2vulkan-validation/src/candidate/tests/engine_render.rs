@@ -15,6 +15,7 @@ use crate::case::{
 };
 use crate::check::admission::ExecutorError;
 use base64::Engine as _;
+use metal2vulkan::bind::DrawCall;
 use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
 use std::collections::BTreeMap;
 
@@ -29,51 +30,52 @@ fn run(case: &RenderCase, libraries: RenderLibraries<'_>) -> Result<ComputeRun, 
     }
 }
 
-/// `case` drawn through the runtime (`platform::execute_runtime_render`): the case's own function's
-/// AIR and its companion's as the engine hands them over, its own stage's buffers as the case
-/// holds them, each texture, bound or in an argument buffer, made with its role's usage, and no
-/// float reduction.
+/// `case` drawn through the runtime (`platform::execute_runtime_render`), as [`drawn`] hands it
+/// over.
 #[cfg(target_os = "linux")]
 fn run_on_runtime(
     case: &RenderCase,
     own: &[u8],
     companion: Option<&[u8]>,
 ) -> Result<ComputeRun, ExecutorError> {
+    drawn(case, own, companion, |draw| {
+        platform::execute_runtime_render(crate::gpu::TEST_DEVICE, "engine-render-test", case, draw)
+    })
+    .result
+}
+
+/// What `execute` answers for `case`'s draw through the runtime: the case's own function's AIR and
+/// its companion's as the engine hands them over, its own stage's buffers as the case holds them,
+/// each texture, bound or in an argument buffer, made with its role's usage, and no float
+/// reduction.
+#[cfg(target_os = "linux")]
+fn drawn<T>(
+    case: &RenderCase,
+    own: &[u8],
+    companion: Option<&[u8]>,
+    execute: impl FnOnce(crate::candidate::engine::RuntimeDraw<'_>) -> T,
+) -> T {
     let function = match (case.companion_stage(), &case.fragment) {
         (Some(metal2vulkan::pipeline::Stage::Vertex), Some(fragment)) => fragment,
         _ => &case.vertex,
     };
-    platform::execute_runtime_render(
-        crate::gpu::TEST_DEVICE,
-        "engine-render-test",
-        case,
-        crate::candidate::engine::RuntimeDraw {
-            bitcode: own,
-            companion,
-            linked: &[],
-            buffers: &function.resources.buffers,
-            texture_usages: &function
-                .resources
-                .textures
-                .iter()
-                .map(|(&slot, texture)| {
-                    let usage = crate::check::interface::texture_shader_usage(texture.role, None);
-                    (slot, usage)
-                })
-                .collect(),
-            member_usages: &function
-                .resources
-                .argument_buffer_textures
-                .iter()
-                .map(|(&key, texture)| {
-                    let usage = crate::check::interface::texture_shader_usage(texture.role, None);
-                    (key, usage)
-                })
-                .collect(),
-            reductions: &std::collections::BTreeSet::new(),
-        },
-    )
-    .result
+    let usage = |role| crate::check::interface::texture_shader_usage(role, None);
+    let texture_usages: BTreeMap<_, _> = (function.resources.textures.iter())
+        .map(|(&slot, texture)| (slot, usage(texture.role)))
+        .collect();
+    let member_usages: BTreeMap<_, _> = (function.resources.argument_buffer_textures.iter())
+        .map(|(&key, texture)| (key, usage(texture.role)))
+        .collect();
+    let reductions = std::collections::BTreeSet::new();
+    execute(crate::candidate::engine::RuntimeDraw {
+        bitcode: own,
+        companion,
+        linked: &[],
+        buffers: &function.resources.buffers,
+        texture_usages: &texture_usages,
+        member_usages: &member_usages,
+        reductions: &reductions,
+    })
 }
 
 fn public(name: &str) -> Vec<u8> {
@@ -104,49 +106,124 @@ const QUADRANT: [[f32; 2]; 6] = [
     [0.0, 1.0],
 ];
 
-/// `rt6_layered_vertex` (engine `rt6_layered`) writes index 3, from its buffer, in a pass of
-/// Metal's default length 0, a pass of one layer: Metal renders the triangle into the pass's slice
-/// whatever index the function writes, and `rt6_layered_fragment` reads the index as written, so
-/// the slice holds instance 0's word `1 << 8 | 3` (the conformance case
-/// `layered-render-target-array-length`, recorded on an Apple M3 Max under macOS 27.0.1). The
-/// pipeline stores `Layer` as 0 at or past the length it is pushed (1), a value the Vulkan spec
-/// defines in a framebuffer of one layer. The run is under the validation layer, whose every
-/// message fails the row, and withholds none.
+/// The validation layer's id for its warning of a draw whose pipeline stores `Layer` while the
+/// framebuffer has one layer.
+const LAYER_WRITTEN: &str = "Undefined-Value-Layer-Written";
+
+/// `rt6_layered_vertex` (engine `rt6_layered`) draws the fullscreen triangle once per instance,
+/// instance `i` writing index `layers[i]` from its buffer, and `rt6_layered_fragment` writes
+/// `(i + 1) << 8 | index`, the index as written, into a 1x1 pass of one layer at each length that
+/// makes one:
+/// - length 1 has a recording: the conformance case `layered-render-target-array-length`'s cell
+///   `rtal-1/layered/slice-0`, recorded on an Apple M3 Max under macOS 27.0.1. Instances 0 and 1
+///   write indices 0 and 1, both render the pass's slice, the later over the earlier, and the
+///   slice holds instance 1's word `2 << 8 | 1`.
+/// - length 0, Metal's default, has none: Metal's API validation stops a pass of length 0 whose
+///   vertex function writes the index. Instance 0 writes index 3, past the pass, which renders the
+///   pass's slice, and the slice holds `1 << 8 | 3`.
+///
+/// The pipeline stores `Layer` as 0 at or past the length the draw pushes, 1 at both lengths, a
+/// value the Vulkan spec defines in a framebuffer of one layer. The validation layer checks
+/// whether a pipeline stores to `Layer` at all while the framebuffer has one layer, never the
+/// value stored, and warns ([`LAYER_WRITTEN`]) of each such draw. So on a device without the
+/// attachment feedback loop, where the runtime renders every pass through a framebuffer, the test
+/// expects that message exactly once for the pass's one draw; on a device with the loop, where the
+/// pass is a dynamic rendering with no framebuffer, it expects none. Any other message fails the
+/// test, and so does the expected one's absence: when the layer stops warning of this draw, the
+/// expectation goes.
 #[cfg(target_os = "linux")]
 #[test]
 fn an_index_past_a_one_layer_pass_renders_the_pass_s_slice() {
     let library = llvm_assemble(&metal2vulkan_devtools::engine_dir().join("rt6_layered.ll"))
         .expect("llvm-as on the device lane");
-    let target = BTreeMap::from([(
-        0,
-        ColorTarget {
-            format: TextureFormat::R32Uint,
-            dimensions: [1, 1],
-            samples: 1,
-            bytes: 7u32.to_le_bytes().to_vec(),
-        },
-    )]);
-    let mut case = two_stage_case(
-        "rt6_layered_vertex",
-        "rt6_layered_fragment",
-        Vec::new(),
-        target,
-        3,
-    );
-    assert_eq!(case.render_target_array_length, 0);
-    (case.vertex.resources.buffers).insert(0, 3u32.to_le_bytes().to_vec());
-    let run = run(
-        &case,
-        RenderLibraries {
-            vertex: &library,
-            fragment: Some(&library),
-        },
-    )
-    .unwrap();
-    assert_eq!(run.output, (1u32 << 8 | 3).to_le_bytes());
+    // The length, the index each instance writes, and the word the slice holds.
+    let passes: [(u32, &[u32], u32); 2] = [(1, &[0, 1], 2 << 8 | 1), (0, &[3], 1 << 8 | 3)];
+    for (length, layers, word) in passes {
+        let target = BTreeMap::from([(
+            0,
+            ColorTarget {
+                format: TextureFormat::R32Uint,
+                dimensions: [1, 1],
+                samples: 1,
+                bytes: 7u32.to_le_bytes().to_vec(),
+            },
+        )]);
+        let mut case = two_stage_case(
+            "rt6_layered_vertex",
+            "rt6_layered_fragment",
+            Vec::new(),
+            target,
+            3,
+        );
+        case.render_target_array_length = length;
+        case.draw = DrawCall::Primitives {
+            vertex_start: 0,
+            vertex_count: 3,
+            instance_count: layers.len() as u32,
+            base_instance: 0,
+        };
+        let indices = layers.iter().copied().flat_map(u32::to_le_bytes).collect();
+        (case.vertex.resources.buffers).insert(0, indices);
+        let (attempt, feedback_loop, log) = drawn(&case, &library, Some(&library), |draw| {
+            platform::execute_runtime_render_logged(
+                crate::gpu::TEST_DEVICE,
+                "engine-render-test",
+                &case,
+                draw,
+            )
+        });
+        let log = log.unwrap_or_default();
+        let run = (attempt.result)
+            .unwrap_or_else(|error| panic!("length {length}: {error}\nthe layer's log:\n{log}"));
+        let feedback_loop = feedback_loop.expect("a run that drew opened a device");
+        assert_eq!(run.output, word.to_le_bytes(), "length {length}");
+        let expected = match feedback_loop {
+            true => Vec::new(),
+            false => vec![LAYER_WRITTEN],
+        };
+        assert_eq!(
+            message_ids(&log),
+            expected,
+            "length {length}, feedback loop {feedback_loop}: the layer's log:\n{log}"
+        );
+        println!(
+            "length {length}: feedback loop {feedback_loop}; the layer logged {expected:?}; the \
+             slice holds {word:#06x}"
+        );
+    }
+}
+
+/// The ids of the validation layer's messages in `log` (each a VUID or the layer's own name for
+/// its check): each message begins on a line `Validation <kind>: [ <id> ] ...`. Text before the
+/// first counts as one message more, so nothing in a log goes unasserted.
+fn message_ids(log: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    for line in log.lines().filter(|line| !line.trim().is_empty()) {
+        if line.starts_with("Validation ") {
+            let id = (line.split_once("[ "))
+                .and_then(|(_, rest)| rest.split_once(" ]"))
+                .map_or("(no id)", |(id, _)| id);
+            ids.push(id.to_string());
+        } else if ids.is_empty() {
+            ids.push("(not a message of the layer's)".to_string());
+        }
+    }
+    ids
+}
+
+/// A log's messages are counted by their first lines, and text that begins none is one more.
+#[test]
+fn a_layer_log_s_messages_are_counted_by_their_first_lines() {
+    let log = "Validation Warning: [ Undefined-Value-Layer-Written ] | MessageID = 0x1fc55805 \
+               vkCmdDraw(): Shader stage VK_SHADER_STAGE_VERTEX_BIT writes to Layer\n\
+               \n\
+               Validation Error: [ VUID-x ] | MessageID = 0x1\n\
+               text of the error\n";
+    assert_eq!(message_ids(log), [LAYER_WRITTEN, "VUID-x"]);
+    assert!(message_ids("").is_empty());
     assert_eq!(
-        run.environment["withheld_validation_messages"],
-        serde_json::Value::Null
+        message_ids("something else\nValidation Warning: [ WARNING-x ] y\n"),
+        ["(not a message of the layer's)", "WARNING-x"]
     );
 }
 

@@ -153,9 +153,6 @@ fn run() -> Result<(), ExecutorError> {
             .map(|gap| format!(" held_open_by={}", gap.as_str()))
             .unwrap_or_default()
     );
-    if let Some(withheld) = observation.environment.get("withheld_validation_messages") {
-        println!("withheld validation messages: {withheld}");
-    }
     match observation.status {
         CandidateStatus::Match => Ok(()),
         CandidateStatus::Mismatch => {

@@ -31,6 +31,8 @@ pub use runtime_acceptance::RuntimeKernels;
 pub use runtime_mesh::execute_runtime_mesh;
 pub use runtime_probe::probe_runtime;
 pub use runtime_render::execute_runtime_render;
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
+pub(crate) use runtime_render::execute_runtime_render_logged;
 
 /// Whether the profiles layer can present committed profile `stem` ([`profiles::presentable`]).
 pub fn check_presentable(stem: &str) -> Result<(), String> {
