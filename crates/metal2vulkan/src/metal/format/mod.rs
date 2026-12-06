@@ -2637,6 +2637,47 @@ pub(crate) fn channels(pf: PixelFormat) -> Option<[bool; 4]> {
     Some([color >= 1, color >= 2, color >= 3, alpha])
 }
 
+/// Whether a read of a colour texture of `pf` through `swizzle` reads what a read through each
+/// channel's own does, at every texel, past the texture's extent included: each channel takes
+/// itself, or, where `pf` lacks it, a source that reads the same constant there: `Zero` or a colour
+/// channel `pf` lacks for a red, green or blue it lacks (each reads 0), `One` for an alpha it lacks
+/// (each reads 1), as Metal reads each channel a format lacks at every texel (MSL 4.1 sections
+/// 2.9.1 and 6.13). For `R32Sint` that is red from red, green and blue each from `Zero`, green or
+/// blue, and alpha from `One` or alpha; for a format of four channels, the identity alone. `false`
+/// for any other swizzle of a format of no stated channels (a depth or stencil format, the
+/// placeholders).
+pub fn swizzle_reads_unchanged(pf: PixelFormat, swizzle: TextureSwizzleChannels) -> bool {
+    use crate::metal::TextureSwizzle as S;
+    if swizzle == TextureSwizzleChannels::DEFAULT {
+        return true;
+    }
+    let Some(present) = channels(pf) else {
+        return false;
+    };
+    // What a source reads: the channel it names where `pf` holds it, else the constant 0 (a colour
+    // channel it lacks, or `Zero`) or 1 (an alpha it lacks, or `One`).
+    let read = |source: S| {
+        let channel = match source {
+            S::Zero => return Err(0),
+            S::One => return Err(1),
+            S::Red => 0,
+            S::Green => 1,
+            S::Blue => 2,
+            S::Alpha => 3,
+        };
+        match (present[channel], channel) {
+            (true, _) => Ok(channel),
+            (false, 3) => Err(1),
+            (false, _) => Err(0),
+        }
+    };
+    let own = [S::Red, S::Green, S::Blue, S::Alpha];
+    let taken = [swizzle.red, swizzle.green, swizzle.blue, swizzle.alpha];
+    own.into_iter()
+        .zip(taken)
+        .all(|(own, taken)| read(own) == read(taken))
+}
+
 /// The non-storage format usages a texture created with Metal `usage` needs: `ShaderRead` →
 /// sampled image; `RenderTarget` → color or depth/stencil attachment. Shader writes and atomics go
 /// through [`storage_image_choice`], and filtering is checked against the sampler at plan time.

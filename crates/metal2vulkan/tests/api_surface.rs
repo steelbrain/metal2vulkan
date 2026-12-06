@@ -565,6 +565,7 @@ surface! {
         fn srgb_sibling;
         fn views_without_usage;
         fn views_with_usage;
+        fn swizzle_reads_unchanged;
         fn block_extent;
         enum Footprint N;
         fn footprint;

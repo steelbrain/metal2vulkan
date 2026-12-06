@@ -30,14 +30,15 @@
 //! - what Metal refuses (an offset off the device's alignment, a `bytesPerRow` below the row,
 //!   texels past the buffer, a descriptor of more than one row, level, slice or sample, a swizzle
 //!   with writes) and what the runtime does not build (a texture buffer made other than over a
-//!   buffer, a swizzled one, a view of one, a two-plane format) are each refused typed.
+//!   buffer, one swizzled so its read changes, a view of one as another texture type, a two-plane
+//!   format) are each refused typed. Its views of its own format are `texture_buffer_views`'.
 //!
 //! The device's gauges read zero once each test's device is gone (`each_device`), every texture
 //! buffer's view freed with it. `llvm-as` assembles the functions; without it the tests skip
 //! visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{
         each_device, each_device_in_both_forms, each_device_with, finished,
     };
@@ -60,7 +61,7 @@ mod on_device {
     const SENTINEL: u32 = 0x5a5a_5a5a;
 
     /// `bitcode`'s library, or None where `llvm-as` is missing.
-    fn library(name: &str, bitcode: Result<Vec<u8>, AssembleError>) -> Option<Library> {
+    pub(crate) fn library(name: &str, bitcode: Result<Vec<u8>, AssembleError>) -> Option<Library> {
         match bitcode {
             Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
             Err(AssembleError::Missing(why)) => {
@@ -72,7 +73,7 @@ mod on_device {
     }
 
     /// The kernel `name`'s state.
-    fn state(device: &Device, library: &Library, name: &str) -> ComputePipelineState {
+    pub(crate) fn state(device: &Device, library: &Library, name: &str) -> ComputePipelineState {
         let function = library.function(name).expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
@@ -281,7 +282,9 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
 "#;
 
     /// Device options whose translator reads the device's description as `edit` leaves it.
-    fn described(edit: fn(DeviceDescription) -> DeviceDescription) -> impl Fn() -> DeviceOptions {
+    pub(crate) fn described(
+        edit: fn(DeviceDescription) -> DeviceDescription,
+    ) -> impl Fn() -> DeviceOptions {
         move || DeviceOptions {
             described: Some(edit),
             ..DeviceOptions::default()
@@ -291,7 +294,7 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
     /// As a device that reads and writes no storage texel buffer without a format answers, as the
     /// UHD Graphics 630's Windows driver does: no format's buffer features hold
     /// `STORAGE_READ_WITHOUT_FORMAT` or `STORAGE_WRITE_WITHOUT_FORMAT`.
-    fn no_formatless_texel_buffers(mut d: DeviceDescription) -> DeviceDescription {
+    pub(crate) fn no_formatless_texel_buffers(mut d: DeviceDescription) -> DeviceDescription {
         use metal2vulkan::vk::FormatFeatureFlags2 as F;
         for properties in d.formats.formats.values_mut() {
             properties.buffer = (properties.buffer)
@@ -789,7 +792,8 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
                 refused(data.new_texture(&levels, Some(1), 0, 16)),
                 Error::Refused(Refusal::TextureLevelCount { levels: 2, max: 1 })
             ));
-            // A swizzle: refused with writes as Metal refuses it, not built with reads.
+            // A swizzle: refused with writes as Metal refuses it, not built with reads where it
+            // changes the format's read (red from green, which `R32Uint` reads as 0).
             let mut swizzled = d;
             swizzled.swizzle = TextureSwizzleChannels {
                 red: TextureSwizzle::Green,
@@ -798,8 +802,9 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
             assert!(matches!(
                 refused(data.new_texture(&swizzled, Some(1), 0, 16)),
                 Error::Unsupported(Gap::TextureBufferSwizzle {
-                    pixel_format: PixelFormat::R32Uint
-                })
+                    pixel_format: PixelFormat::R32Uint,
+                    swizzle,
+                }) if swizzle == swizzled.swizzle
             ));
             swizzled.usage = TextureUsage::SHADER_WRITE;
             assert!(matches!(
@@ -813,13 +818,13 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
                     pixel_format: PixelFormat::RGB10A82PXR10
                 }))
             ));
-            // A view of one.
+            // A view of one as another texture type.
             let texels = (data.new_texture(&d, Some(1), 0, 16))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             assert!(matches!(
                 texels.new_texture_view(
                     PixelFormat::R32Uint,
-                    TextureType::TextureBuffer,
+                    TextureType::Type1D,
                     0..1,
                     0..1,
                     Some(2)

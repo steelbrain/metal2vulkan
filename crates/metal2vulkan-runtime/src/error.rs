@@ -8,8 +8,8 @@ use crate::memory::{BlockId, MemoryClass};
 use crate::OverCause;
 use ash::vk;
 use metal2vulkan::metal::{
-    PixelFormat, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureType,
-    TextureUsage,
+    PixelFormat, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureSwizzleChannels,
+    TextureType, TextureUsage,
 };
 use metal2vulkan::pipeline::{Stage, StageSource};
 use std::{fmt, io};
@@ -1464,14 +1464,20 @@ pub enum Gap {
     ///
     /// Basis: ours (no replay stream dispatches such a kernel indirectly).
     IndirectPrivateArena,
-    /// A texture buffer (`MTLTextureTypeTextureBuffer`) with a swizzle other than each channel's
-    /// own ([`Buffer::new_texture`](crate::Buffer::new_texture)), which Metal applies to its reads.
+    /// A texture buffer (`MTLTextureTypeTextureBuffer`) made with a swizzle
+    /// ([`Buffer::new_texture`](crate::Buffer::new_texture)), or a view of one made with one
+    /// ([`Texture::new_texture_view_with_swizzle`](crate::Texture::new_texture_view_with_swizzle)),
+    /// that changes its format's read, which Metal applies to every read, past the texture
+    /// buffer's width included. A swizzle that leaves the read unchanged is built
+    /// (`metal::format::swizzle_reads_unchanged`).
     ///
-    /// Basis: ours (a texel buffer view has no component mapping, and a texture's resource ID
-    /// carries no swizzle to the shader; no recorded stream makes one).
+    /// Basis: ours (a texel buffer view has no component mapping, and a texture buffer's resource
+    /// ID carries no swizzle to the shader).
     TextureBufferSwizzle {
         /// The texture buffer's pixel format.
         pixel_format: PixelFormat,
+        /// The swizzle asked for: the descriptor's, or the view's.
+        swizzle: TextureSwizzleChannels,
     },
     /// A texture of a pixel format the runtime makes no image of on this device for the
     /// descriptor's usage: the device's format query lacks the format or one of the usages, or
@@ -2424,8 +2430,9 @@ pub enum TextureViewKind {
     CubeOfArray,
     /// Some of the slices of a texture that is not a 1D or 2D array: a 2D multisample array's.
     Slices,
-    /// A view of a texture buffer: its texels are its buffer's bytes, read through a buffer view
-    /// that takes no other format, type or swizzle.
+    /// A view of a texture buffer in another pixel format or texture type: its texels are its
+    /// buffer's bytes, read through a buffer view of its own format. A view of its own format as
+    /// a texture buffer is built ([`Texture::new_texture_view`](crate::Texture::new_texture_view)).
     TextureBuffer,
     /// A view shaders read or a pass renders, of a format Metal holds in two planes
     /// (`RGB10A8_2P_XR10`, whose alpha Metal holds in its second plane) or of a texture of one:
@@ -3584,10 +3591,16 @@ impl fmt::Display for Gap {
                 f,
                 "a grid of {threads_per_grid:?} threads in threadgroups of {threads_per_threadgroup:?} ends in partial threadgroups, which this kernel's variant does not run"
             ),
-            Gap::TextureBufferSwizzle { pixel_format } => write!(
-                f,
-                "a swizzled texture buffer of {pixel_format:?} is not built"
-            ),
+            Gap::TextureBufferSwizzle {
+                pixel_format,
+                swizzle,
+            } => {
+                let [r, g, b, a] = [swizzle.red, swizzle.green, swizzle.blue, swizzle.alpha];
+                write!(
+                    f,
+                    "a texture buffer of {pixel_format:?} read through the swizzle ({r:?}, {g:?}, {b:?}, {a:?}), which changes its read, is not built"
+                )
+            }
             Gap::TextureFormat { pixel_format } => write!(
                 f,
                 "no texture of {pixel_format:?} is made on this device for the usage"
@@ -3707,6 +3720,11 @@ impl fmt::Display for Gap {
                 kind: TextureViewKind::SecondPlane,
             } => f.write_str(
                 "a texture view shaders read or a pass renders, of a format Metal holds in two planes (RGB10A8_2P_XR10) or of a texture of one, is not built: the runtime holds the second plane of a texture's own alone",
+            ),
+            Gap::TextureView {
+                kind: TextureViewKind::TextureBuffer,
+            } => f.write_str(
+                "a view of a texture buffer in another pixel format or texture type is not built: its texels are read through a buffer view of its own format",
             ),
             Gap::TextureView { kind } => write!(f, "a texture view that changes {kind:?} is not built"),
             Gap::RenderPass { kind } => write!(f, "a render pass with {kind:?} is not built"),

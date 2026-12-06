@@ -205,6 +205,7 @@ pub mod tessellation_crossings;
 pub mod tessellation_rendered;
 pub mod tessellation_sweeps;
 pub mod texel_swizzles;
+pub mod texel_views;
 pub mod texture_accesses;
 pub mod texture_buffer_fills;
 pub mod texture_buffer_tails;
@@ -641,6 +642,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     ));
     cases.extend(norm_storage_writes::NormStorageWrites::all());
     cases.extend(texel_swizzles::all());
+    cases.extend(texel_views::all());
     for case in swizzled_storage::all() {
         cases.push(Box::new(case));
     }

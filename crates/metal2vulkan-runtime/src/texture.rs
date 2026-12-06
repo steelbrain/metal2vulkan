@@ -5466,9 +5466,14 @@ impl TextureInner {
     }
 
     /// The swizzle its texels are sampled and read through: a view's over its parent's, else its
-    /// descriptor's.
+    /// descriptor's; a texture buffer's, and a view of one's, each channel's own, as its swizzle
+    /// leaves its format's read unchanged (`texel_swizzle`).
     fn reads(&self) -> TextureSwizzleChannels {
-        (self.view.as_ref()).map_or(self.descriptor.swizzle, |view| view.reads)
+        match (&self.view, &self.body) {
+            (Some(view), _) => view.reads,
+            (None, Body::Texels(_)) => TextureSwizzleChannels::DEFAULT,
+            (None, Body::Image(_)) => self.descriptor.swizzle,
+        }
     }
 
     /// A layout change of the texture's levels `levels`, counted from its first, over each of its
@@ -5573,6 +5578,14 @@ impl Texture {
     /// [`Device::new_texture`] takes it; its usage, storage mode, sample count and swizzle are the
     /// texture's.
     ///
+    /// Of a texture buffer (`MTLTextureTypeTextureBuffer`, [`Buffer::new_texture`]), Metal makes a
+    /// view of its own pixel format as a texture buffer, its one level and slice (an Apple M3 Max
+    /// under macOS 27.0.1), and so does this: a second texture buffer over the same bytes, in the
+    /// form the texture buffer holds them (its format's own buffer view, or words where the device
+    /// holds the format so), its own buffer view at `index`, its resource ID's word the texture
+    /// buffer's; nothing is copied, and its uses take the bytes' buffer in the encoders' hazard
+    /// sets as the texture buffer's do. Apple documents no other cast of a texture buffer.
+    ///
     /// Err: [`Refusal::MemorylessView`] for a texture of `Memoryless` storage, of which Metal
     /// makes no view; [`Refusal::TextureViewRange`] for an empty range of levels or slices or one
     /// past the texture's, [`Refusal::TextureViewSlices`] for a slice count the view's type does not take,
@@ -5581,7 +5594,8 @@ impl Texture {
     /// held in the texture image's own Vulkan format, its component mapping alone another (an
     /// `A8Unorm` view of an `R8Unorm` texture), which Metal's validation stops and is made, as
     /// plain Metal makes it;
-    /// [`Gap::TextureView`] for another kind Metal makes, naming it;
+    /// [`Gap::TextureView`] for another kind Metal makes, naming it, and of a texture buffer
+    /// [`TextureViewKind::TextureBuffer`] for one of another pixel format or texture type;
     /// [`Refusal::TextureIndex`], [`Refusal::IndicesNotGranted`] as [`Device::new_texture`];
     /// [`Error::Vulkan`] where a view cannot be made.
     pub fn new_texture_view(
@@ -5612,8 +5626,19 @@ impl Texture {
     /// slot that reads through the storage element, `access::read_write`, would read them
     /// unswizzled: a draw or dispatch that binds the view there is [`Gap::SwizzledReadWrite`].
     ///
+    /// A view of a texture buffer reads through `swizzle` in place of the texture buffer's own, as
+    /// Metal's does (an Apple M3 Max and an M4: a view's swizzle replaces its parent's on every
+    /// read, past the width included). A buffer view maps no swizzle, so the view is built for a
+    /// swizzle that leaves the format's read unchanged at every texel: each channel from itself, or
+    /// from a source that reads the same constant where the format lacks the channel (for
+    /// `R32Sint`, red from red, green and blue each from zero, green or blue, alpha from one or
+    /// alpha; for a format of four channels, the identity alone,
+    /// `metal::format::swizzle_reads_unchanged`). Such a view reads as the texture buffer does
+    /// through either element, so a slot reading through its storage element takes it.
+    ///
     /// Err: as [`Texture::new_texture_view`]; [`Gap::TextureFormat`] for a swizzle source this
-    /// crate does not know.
+    /// crate does not know; of a texture buffer, [`Gap::TextureBufferSwizzle`] for a swizzle that
+    /// changes its format's read, naming it.
     pub fn new_texture_view_with_swizzle(
         &self,
         pixel_format: PixelFormat,
@@ -5646,9 +5671,6 @@ impl Texture {
         if p.storage_mode == StorageMode::Memoryless {
             return Err(Error::Refused(Refusal::MemorylessView));
         }
-        if let Body::Texels(_) = inner.body {
-            return gap(TextureViewKind::TextureBuffer);
-        }
         if inner.planes.is_some() {
             return Err(Error::Unsupported(Gap::YCbCrPlanes {
                 pixel_format: p.pixel_format,
@@ -5668,6 +5690,9 @@ impl Texture {
                 slice: slices.start,
                 slice_count,
             }));
+        }
+        if let Body::Texels(_) = inner.body {
+            return self.texel_view(pixel_format, texture_type, swizzle, index);
         }
         // Metal casts no 4:2:2 texture to a view.
         if matches!(p.pixel_format, PixelFormat::GBGR422 | PixelFormat::BGRG422) {
@@ -5927,6 +5952,51 @@ impl Texture {
             inner: Arc::new(view),
             device: self.device.clone(),
         })
+    }
+
+    /// The view [`Texture::view`] makes of a texture buffer, its one level and slice in range: of
+    /// its own pixel format as a texture buffer, read through `swizzle` where the call states one,
+    /// else through this one's, at `index`. It is a second texture buffer over the same bytes, in
+    /// the form this one holds them (the format's own buffer view or words,
+    /// `metal::format::texel_buffer_form`), keeping their buffer as this one does: a buffer view,
+    /// an index and an id of its own, its word this one's, its usage and storage mode this one's;
+    /// nothing is copied.
+    ///
+    /// Err: [`Refusal::TextureViewFormat`] for a pixel format Metal views it in under no usage;
+    /// [`Gap::TextureView`] of [`TextureViewKind::TextureBuffer`] for another pixel format or
+    /// texture type; [`Gap::TextureBufferSwizzle`] for a swizzle that changes its format's read
+    /// ([`texel_swizzle`]); as [`Buffer::new_texture`] of its descriptor, but for the swizzle's
+    /// refusal with writes, which Metal makes of a texture's own descriptor alone.
+    fn texel_view(
+        &self,
+        pixel_format: PixelFormat,
+        texture_type: TextureType,
+        swizzle: Option<TextureSwizzleChannels>,
+        index: Option<u32>,
+    ) -> Result<Texture, Error> {
+        let inner = &self.inner;
+        let p = &inner.descriptor;
+        if !formats::views_with_usage(p.pixel_format, pixel_format) {
+            return Err(Error::Refused(Refusal::TextureViewFormat {
+                texture: p.pixel_format,
+                view: pixel_format,
+            }));
+        }
+        let other = pixel_format != p.pixel_format || texture_type != TextureType::TextureBuffer;
+        let Some(named) = inner.named.as_ref().filter(|_| !other) else {
+            return Err(Error::Unsupported(Gap::TextureView {
+                kind: TextureViewKind::TextureBuffer,
+            }));
+        };
+        let swizzle = swizzle.unwrap_or(p.swizzle);
+        texel_swizzle(p.pixel_format, swizzle)?;
+        let d = TextureDescriptor { swizzle, ..*p };
+        let place = named.places[0];
+        let bytes = Buffer::of(Arc::clone(&named.buffer), self.device.clone());
+        let at = (place.offset, place.bytes_per_row);
+        let heaps = inner.heap.is_some();
+        let usage = usage_taken(p);
+        (self.device).texel_texture(&d, usage, Reach::Index(index), &bytes, at, heaps)
     }
 
     /// No Metal counterpart: the runtime's part of `CAMetalLayer`'s `nextDrawable`, for a
@@ -7740,9 +7810,10 @@ impl Buffer {
     /// its format without a format. Its uses take the buffer's id in the encoders' hazard sets.
     /// Its offset is a multiple of [`Device::minimum_texture_buffer_alignment`], and its
     /// `bytesPerRow`, which no texel reads past its one row, is at least that row. Its storage
-    /// mode is the buffer's. A view of it ([`Texture::new_texture_view`]) is
-    /// [`Gap::TextureView`] of [`TextureViewKind::TextureBuffer`]; a pass that renders into it is
-    /// a gap too, while [`Texture::replace_region`] and [`Texture::get_bytes`] write and read its
+    /// mode is the buffer's. Made with a swizzle, it reads through it where the swizzle leaves its
+    /// format's read unchanged (`metal::format::swizzle_reads_unchanged`), as a texture buffer
+    /// without one; a view of it of its own pixel format as a texture buffer is a second one over
+    /// the same bytes ([`Texture::new_texture_view`]). A pass that renders into it is a gap, while [`Texture::replace_region`] and [`Texture::get_bytes`] write and read its
     /// bytes in the buffer, and a blit's copy between it and a buffer or another texture copies
     /// them as bytes of the buffer
     /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer),
@@ -7765,8 +7836,8 @@ impl Buffer {
     /// buffer; [`Refusal::TextureIndex`] and [`Refusal::IndicesNotGranted`] as
     /// [`Device::new_texture`]; [`Limit::TextureSize`] for a width past the device's
     /// `maxTexelBufferElements`; [`Gap::TextureFormat`] as
-    /// [`Device::minimum_texture_buffer_alignment`]; [`Gap::TextureBufferSwizzle`];
-    /// [`Gap::TextureOverBuffer`] where its first texel in the bytes shaders reach is off the
+    /// [`Device::minimum_texture_buffer_alignment`]; [`Gap::TextureBufferSwizzle`] for a swizzle
+    /// that changes its format's read; [`Gap::TextureOverBuffer`] where its first texel in the bytes shaders reach is off the
     /// alignment, the buffer's own place there being off it; [`Error::Vulkan`] where the view
     /// cannot be made.
     pub fn new_texture(
@@ -8057,7 +8128,9 @@ impl Buffer {
     ) -> Result<Texture, Error> {
         let d = self.over_descriptor(descriptor);
         if d.texture_type == TextureType::TextureBuffer {
-            return (self.device()).texel_texture(&d, reach, self, offset, bytes_per_row, false);
+            let usage = texel_shape(&d)?;
+            let at = (offset, bytes_per_row);
+            return (self.device()).texel_texture(&d, usage, reach, self, at, false);
         }
         let over = Source::Over(self, offset, bytes_per_row, unplaced);
         self.device().texture(&d, reach, over, fence)
@@ -8175,7 +8248,7 @@ fn texel_form(core: &Core, pf: PixelFormat, usage: TextureUsage) -> Result<Texel
 /// [`Refusal::TextureArrayLength`], [`Refusal::TextureSampleCount`],
 /// [`Refusal::TextureLevelCount`] and [`Refusal::TextureSwizzleWithWrites`] for any other,
 /// [`Refusal::ChromaPairs`] for a 4:2:2 format;
-/// [`Gap::TextureBufferSwizzle`] for a swizzle of a texture buffer shaders only read.
+/// [`Gap::TextureBufferSwizzle`] for a swizzle that changes its format's read ([`texel_swizzle`]).
 fn texel_shape(d: &TextureDescriptor) -> Result<TextureUsage, Error> {
     let refused = |refusal| Err(Error::Refused(refusal));
     // Metal makes a 4:2:2 texture of the 2D type alone.
@@ -8208,16 +8281,31 @@ fn texel_shape(d: &TextureDescriptor) -> Result<TextureUsage, Error> {
         });
     }
     let usage = usage_taken(d);
-    if d.swizzle != TextureSwizzleChannels::DEFAULT {
-        if usage.intersects(TextureUsage::SHADER_WRITE | TextureUsage::RENDER_TARGET) {
-            return refused(Refusal::TextureSwizzleWithWrites);
-        }
-        // Metal applies it to the reads, which no buffer view maps and no resource ID carries.
-        return Err(Error::Unsupported(Gap::TextureBufferSwizzle {
-            pixel_format: d.pixel_format,
-        }));
+    if d.swizzle != TextureSwizzleChannels::DEFAULT
+        && usage.intersects(TextureUsage::SHADER_WRITE | TextureUsage::RENDER_TARGET)
+    {
+        return refused(Refusal::TextureSwizzleWithWrites);
     }
+    texel_swizzle(d.pixel_format, d.swizzle)?;
     Ok(usage)
+}
+
+/// Checks the swizzle a texture buffer of `pixel_format` is read through, made with it
+/// ([`Buffer::new_texture`]) or viewed through it ([`Texture::new_texture_view_with_swizzle`]):
+/// one that leaves the format's read unchanged at every texel, past the width included
+/// (`metal::format::swizzle_reads_unchanged`), is read through the texture buffer's own buffer
+/// view as it is, which maps no swizzle, and its resource ID's word is the unswizzled one.
+///
+/// Err: [`Gap::TextureBufferSwizzle`] for any other, which Metal applies to every read, and
+/// which neither a buffer view nor a texture buffer's resource ID carries.
+fn texel_swizzle(pixel_format: PixelFormat, swizzle: TextureSwizzleChannels) -> Result<(), Error> {
+    match formats::swizzle_reads_unchanged(pixel_format, swizzle) {
+        true => Ok(()),
+        false => Err(Error::Unsupported(Gap::TextureBufferSwizzle {
+            pixel_format,
+            swizzle,
+        })),
+    }
 }
 
 /// The elements of the view of a texture buffer of `d`'s width in `form`: its texels, or where
@@ -8342,27 +8430,28 @@ impl Device {
         }
         let bytes = self.new_heap_buffer(heap, offset, fit.size)?;
         let d = bytes.over_descriptor(descriptor);
-        self.texel_texture(&d, reach, &bytes, 0, fit.size, true)
+        let usage = texel_shape(&d)?;
+        self.texel_texture(&d, usage, reach, &bytes, (0, fit.size), true)
     }
 
-    /// A texture buffer of `descriptor` over `buffer`'s bytes from `offset`, reached as `reach`
-    /// says, as [`Buffer::new_texture`] makes it: one buffer view of the bytes shaders reach.
-    /// Where `heaps` (a heap's own, [`Device::new_heap_texture`]), it takes the buffer's heap and
-    /// placement as its own, and so has no buffer of the consumer's
-    /// ([`TextureBacking::Texture`]).
+    /// A texture buffer of `descriptor` over `buffer`'s bytes from `offset`, rows `bytes_per_row`
+    /// apart, reached as `reach` says, as [`Buffer::new_texture`] makes it: one buffer view of
+    /// the bytes shaders reach. `usage` is the usage its descriptor's checks took
+    /// ([`texel_shape`]), or a view's parent's ([`Texture::new_texture_view`]). Where `heaps` (a
+    /// heap's own, [`Device::new_heap_texture`]), it takes the buffer's heap and placement as its
+    /// own, and so has no buffer of the consumer's ([`TextureBacking::Texture`]).
     fn texel_texture(
         &self,
         descriptor: &TextureDescriptor,
+        usage: TextureUsage,
         reach: Reach,
         buffer: &Buffer,
-        offset: u64,
-        bytes_per_row: u64,
+        (offset, bytes_per_row): (u64, u64),
         heaps: bool,
     ) -> Result<Texture, Error> {
         let d = *descriptor;
         let core = self.core();
         let refused = |refusal| Err(Error::Refused(refusal));
-        let usage = texel_shape(&d)?;
         let index = match reach {
             Reach::Index(index) if reached(d.pixel_format, usage) != index.is_some() => {
                 return refused(Refusal::TextureIndex { index });

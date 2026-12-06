@@ -39,11 +39,11 @@ Its limits, measured rather than asserted:
 | share of the reachable exercised | 87% |
 | of those exercised, no case reaching it loosens anything | 345 |
 | of those exercised, a case reaching it loosens some site | 221 |
-| case modules | 201 |
+| case modules | 202 |
 | committed recordings | 1392 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 9270 |
+| ledger rows (a case whose gap is recorded) | 9272 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -507,7 +507,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 201 |
+| case modules | 202 |
 | committed recordings | 1392 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
@@ -707,6 +707,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `tessellation_rendered` | 1 | 1 | every field | 122 |
 | `tessellation_sweeps` | 7 | 7 | every field | 108 |
 | `texel_swizzles` | 6 | 6 | every field | 39 |
+| `texel_views` | 0 | 0 | every field | 0 |
 | `texture_accesses` | 1 | 1 | every field | 20 |
 | `texture_buffer_fills` | 3 | 0 | every field | 0 |
 | `texture_buffer_tails` | 1 | 1 | every field | 48 |
@@ -5217,13 +5218,15 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `tessellation-partition-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
 | `tessellation-partition-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
 | `tessellation-partition-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `texel-swizzles-r32float` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer with a swizzle other than each channel's own (`Gap::TextureBufferSwiz… |
-| `texel-swizzles-r32uint` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer with a swizzle other than each channel's own (`Gap::TextureBufferSwiz… |
-| `texel-swizzles-rg32float` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer with a swizzle other than each channel's own (`Gap::TextureBufferSwiz… |
-| `texel-swizzles-rgba16uint` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer with a swizzle other than each channel's own (`Gap::TextureBufferSwiz… |
-| `texel-swizzles-rgba8unorm` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer with a swizzle other than each channel's own (`Gap::TextureBufferSwiz… |
+| `texel-swizzles-r32float` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer made with a swizzle that changes its format's read (`Gap::TextureBuff… |
+| `texel-swizzles-r32uint` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer made with a swizzle that changes its format's read (`Gap::TextureBuff… |
+| `texel-swizzles-rg32float` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer made with a swizzle that changes its format's read (`Gap::TextureBuff… |
+| `texel-swizzles-rgba16uint` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer made with a swizzle that changes its format's read (`Gap::TextureBuff… |
+| `texel-swizzles-rgba8unorm` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer made with a swizzle that changes its format's read (`Gap::TextureBuff… |
 | `texel-swizzles-rgba8unorm` | The device's own answer (rule 1): a read of an 8-bit unorm texture buffer, each `float` channel doubled: lavapipe converts an 8-bit code by the reciprocal produ… |
-| `texel-swizzles-views` | refused: a known gap of the runtime (its README, Known gaps of textures): a view of a texture buffer (`Gap::TextureView` of `TextureViewKind::TextureBuffer`); n… |
+| `texel-swizzles-views` | refused: a known gap of the runtime (its README, Known gaps of textures): a view of a texture buffer through a swizzle that changes its format's read (`Gap::Tex… |
+| `texel-views-r32sint` | refused: a known gap of the runtime (its README, Known gaps of textures): a view of a texture buffer through a swizzle that changes its format's read (`Gap::Tex… |
+| `texel-views-rgba8sint` | refused: a known gap of the runtime (its README, Known gaps of textures): a view of a texture buffer through a swizzle that changes its format's read (`Gap::Tex… |
 | `texture-fills-170` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_R11Unorm with the usage the case asks, so rt makes no such te… |
 | `texture-fills-178` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_RGBA8 with the usage the case asks, so rt makes no such textu… |
 | `texture-fills-180` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8 with the usage the case asks, so rt makes no such textu… |
