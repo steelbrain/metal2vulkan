@@ -203,7 +203,20 @@ with its category and quote `examples/api_preview.rs` verbatim in its `rust` blo
   `examples/api_preview.rs` for the translator's API, the runtime's README and rustdoc for the
   runtime, `docs/HOWTO.md` for integration, `docs/ARCHITECTURE.md` for the translator's stages,
   `README.md` for the command line.
-- `CHANGELOG.md` lists releases in a few lines each; add to the top, unreleased version.
+- `CHANGELOG.md` lists the crates' Cargo versions in a few lines each; add to the top, unreleased
+  version.
+
+## Releases
+
+`.github/workflows/release.yml` runs every Monday at 08:00 UTC on master's head. It tags that
+commit with its project version, `YYYY-MM-DD.abcdef0` (`scripts/project-version`: the commit's
+committer date in UTC and the first seven characters of its sha), and makes a GitHub release of the
+tag whose notes GitHub generates from the previous weekly tag, the latest tag of that form
+reachable from the head's parent. A head that already has its release gets nothing. The workflow
+builds no binary, publishes nothing to a registry and leaves the crates' Cargo versions as they
+are. A push that changes the workflow or the version script runs it without publishing: it prints
+master's head, its version, the notes' range and the release command it would run, and creates
+nothing.
 
 ## License
 

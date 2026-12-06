@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# The project version of a commit: its committer date in UTC and the first seven characters of its
+# sha, `YYYY-MM-DD.abcdef0` (2026-12-05.a791df3). It is a property of the commit, not of the day it
+# is built or released, so every clone gives one commit the same version.
+#
+#   scripts/project-version [REV]
+#
+# REV is any revision of the repository in the current directory (default HEAD). The weekly release
+# (.github/workflows/release.yml) names its git tag and its GitHub release by this version.
+set -euo pipefail
+
+if [ $# -gt 1 ]; then
+  echo "usage: scripts/project-version [REV]" >&2
+  exit 2
+fi
+rev=${1:-HEAD}
+if ! commit=$(git rev-parse --verify --quiet "$rev^{commit}"); then
+  echo "project-version: $rev names no commit" >&2
+  exit 2
+fi
+date=$(TZ=UTC0 git show --no-patch --format=%cd --date=format-local:%Y-%m-%d "$commit")
+echo "$date.${commit:0:7}"

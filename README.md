@@ -47,6 +47,11 @@ metal2vulkan = { git = "https://github.com/steelbrain/metal2vulkan", rev = "<sha
 metal2vulkan-runtime = { git = "https://github.com/steelbrain/metal2vulkan", rev = "<sha>" }
 ```
 
+The weekly releases on [GitHub](https://github.com/steelbrain/metal2vulkan/releases) are tagged
+with the project version of their commit, `YYYY-MM-DD.abcdef0`: its committer date in UTC and the
+first seven characters of its sha (`scripts/project-version`), usable as `tag = "<version>"`; the
+crates' Cargo version, which `metal2vulkan --version` prints, does not follow it.
+
 Features of `metal2vulkan`, none needed by the library:
 
 - `serde`: serialization of the API's plain-data values.

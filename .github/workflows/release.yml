@@ -1,0 +1,65 @@
+name: Release
+
+# The weekly release. Every Monday at 08:00 UTC, master's head gets a git tag named by its project
+# version (scripts/project-version: the commit's committer date in UTC and its sha's first seven
+# characters, 2026-12-05.a791df3) and a GitHub release of that tag, whose notes GitHub generates
+# from the previous weekly tag: the latest tag of the version form reachable from master's head's
+# parent. With no earlier weekly, GitHub starts the notes at its default (the latest earlier
+# release). It builds and attaches nothing, and changes no crate's Cargo version. When master's
+# head already has its release, the run creates nothing.
+#
+# A push that changes this file or the version script runs the same steps, its reads included,
+# without publishing: it prints master's head, its version, the notes' range and the command it
+# would run, and creates nothing.
+
+on:
+  schedule:
+    - cron: "0 8 * * 1"
+  push:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/project-version
+
+permissions:
+  contents: write
+
+jobs:
+  weekly:
+    runs-on: ubuntu-26.04
+    steps:
+      # Every branch and tag: master's head and the weekly tags it reaches.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tag and release master's head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          head=$(git rev-parse --verify "origin/master^{commit}")
+          version=$(scripts/project-version "$head")
+          weekly='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'
+          previous=$(git describe --tags --abbrev=0 --match "$weekly" "$head^" 2>/dev/null || true)
+          echo "master's head: $head"
+          echo "version: $version"
+          if [ -n "$previous" ]; then
+            echo "notes: $previous..$version ($(git rev-list --count "$previous..$head") commits)"
+          else
+            echo "notes: no earlier weekly; GitHub's default start"
+          fi
+          releases=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          if grep -qxF "$version" <<<"$releases"; then
+            echo "release $version exists: nothing to create"
+            exit 0
+          fi
+          create=(gh release create "$version" --target "$head" --title "$version" --generate-notes)
+          if [ -n "$previous" ]; then
+            create+=(--notes-start-tag "$previous")
+          fi
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            "${create[@]}"
+          else
+            echo "no-publish ($GITHUB_EVENT_NAME): would run: ${create[*]}"
+          fi
