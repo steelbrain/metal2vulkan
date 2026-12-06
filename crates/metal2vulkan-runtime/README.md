@@ -6112,7 +6112,13 @@ cache is answered compile-required on both.
   pipeline content's `VkPipeline`s are made against a render pass object in place of dynamic
   rendering, so a pipeline cache a device without the loop wrote before holds none of them.
   Each pass makes a framebuffer as it begins and frees it as its command buffer retires, CPU work
-  a dynamic rendering does not do.
+  a dynamic rendering does not do. Encoding through render pass objects costs more on the
+  encoding thread, measured on lavapipe in a release build through a device without the loop
+  against dynamic rendering: a pass of a clear and a draw took 19,541 instructions against
+  14,332 (+36%), and a pass with an own-pixel read 33,807 against 26,035 (+30%). Most of it is
+  the driver's render pass begin and end, 1,957 and 1,132 instructions against dynamic
+  rendering's 262 and 175. Lavapipe emulates render passes on dynamic rendering, so a driver
+  that implements them may cost otherwise; the UHD 630's figure is unmeasured.
 
 - A draw under a viewport depth range past `[0, 1]` that its depth attachment or fragment
   function reads draws through its state's depth range twin (`set_viewport`, above), whose
