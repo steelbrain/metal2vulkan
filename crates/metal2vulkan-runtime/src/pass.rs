@@ -4,12 +4,14 @@
 //!
 //! Each attachment is one level and slice of its texture, viewed through an image view of that
 //! level and layer with the identity swizzle, which the texture keeps. Its load actions are
-//! Vulkan's of the same name: `Load`, `Clear` and `DontCare`. Every store action the runtime builds
-//! stores: a pass may end its rendering before the encoder ends and begin it again, loading what it
-//! stored (a memory barrier after a draw that wrote memory, or a copy a draw needs first), so a
-//! `DontCare` store keeps the texels too, one of the outcomes Metal allows. An `Unknown` one, which
-//! the encoder sets later, stores too, as Vulkan fixes the store as the rendering begins: on a
-//! tile-based device that stores a target Metal would have discarded.
+//! Vulkan's of the same name: `Load`, `Clear` and `DontCare`; a `Clear` of a unorm, snorm or sRGB
+//! attachment stores the device's conversion of the clear colour
+//! ([`PrecisionNote::DeviceColorConversion`], [`RenderPassDescriptor::precision_notes`]). Every
+//! store action the runtime builds stores: a pass may end its rendering before the encoder ends and
+//! begin it again, loading what it stored (a memory barrier after a draw that wrote memory, or a
+//! copy a draw needs first), so a `DontCare` store keeps the texels too, one of the outcomes Metal
+//! allows. An `Unknown` one, which the encoder sets later, stores too, as Vulkan fixes the store as
+//! the rendering begins: on a tile-based device that stores a target Metal would have discarded.
 //!
 //! A texture of a format the device samples but does not render, whose word's integer format it
 //! renders (`metal::format::WordAttachment`: `RGB9E5Float`, a packed 16-bit format, or an 8-bit
@@ -461,25 +463,45 @@ pub struct RenderPassDescriptor {
 }
 
 impl RenderPassDescriptor {
-    /// No Metal counterpart: the static notes of the pass, each once, sorted, decided by the
-    /// descriptor alone: [`PrecisionNote::DeviceRoundedResolve`] where a color attachment's store
-    /// action resolves (or is `Unknown` with a resolve texture), as Vulkan's `AVERAGE` leaves the
-    /// average's rounding, and an sRGB format's conversion, to the device. Empty where no color
-    /// attachment resolves: a depth or stencil resolve keeps one sample's value, or the least or
-    /// greatest, exactly.
+    /// No Metal counterpart: the static notes of the pass's clears and color resolves, each once,
+    /// sorted, decided by the descriptor alone, never by a clear's colour.
+    /// [`PrecisionNote::DeviceColorConversion`] where a color attachment whose texture (or view)
+    /// has a unorm, snorm or sRGB format (`metal::format::normalized_color`) loads by `Clear`:
+    /// the device converts the clear colour's `float` to the stored code, which Vulkan lets be
+    /// either code nearest the value and, for an sRGB channel, the device's own encoding, where
+    /// Metal stores its own clear's code (an sRGB channel's through its twelve-bit table); and a
+    /// target rendered through its 8-bit sRGB word stores the codes of the sRGB transfer in
+    /// `f64`. Metal's codes for such a clear are unmeasured.
+    /// [`PrecisionNote::DeviceRoundedResolve`] where a color attachment's store action resolves
+    /// (or is `Unknown` with a resolve texture), as Vulkan's `AVERAGE` leaves the average's
+    /// rounding, and an sRGB format's conversion, to the device. Empty where neither holds: an
+    /// integer clear's code is the runtime's own (truncated and saturated), a 32-bit float clear
+    /// stores the `float`, and a depth or stencil resolve keeps one sample's value, or the least or
+    /// greatest. A clear of a half-float or small-float channel, and of a `Depth16Unorm` depth,
+    /// which the device converts too, carry no note yet (the runtime's known gaps of render
+    /// encoders).
     pub fn precision_notes(&self) -> Vec<PrecisionNote> {
-        let resolves = |c: &RenderPassColorAttachmentDescriptor| {
-            c.texture.is_some()
-                && matches!(
-                    resolving(c.store_action, c.resolve_texture.is_some()),
-                    Ok(true)
-                )
+        let attached = || (self.color_attachments.iter()).filter(|c| c.texture.is_some());
+        let clears = |c: &RenderPassColorAttachmentDescriptor| {
+            c.load_action == LoadAction::Clear
+                && (c.texture.as_ref())
+                    .is_some_and(|t| formats::normalized_color(t.descriptor().pixel_format))
         };
-        let resolved = self.color_attachments.iter().any(resolves);
-        (resolved
-            .then_some(PrecisionNote::DeviceRoundedResolve)
-            .into_iter())
-        .collect()
+        let resolves = |c: &RenderPassColorAttachmentDescriptor| {
+            matches!(
+                resolving(c.store_action, c.resolve_texture.is_some()),
+                Ok(true)
+            )
+        };
+        let mut notes = Vec::new();
+        if attached().any(clears) {
+            notes.push(PrecisionNote::DeviceColorConversion);
+        }
+        if attached().any(resolves) {
+            notes.push(PrecisionNote::DeviceRoundedResolve);
+        }
+        notes.sort();
+        notes
     }
 }
 
@@ -1438,8 +1460,8 @@ fn target(
 /// word of the codes the clear stores. A packed 16-bit format's and `RGB9E5Float`'s are Metal's
 /// own clear, its colour through `float` (`WordAttachment::output_word`); an 8-bit sRGB format's
 /// are the sRGB transfer of each channel ([`srgb_code`]), where Metal's clear takes its
-/// twelve-bit table ([`PrecisionNote::DeviceColorConversion`], which the texture carries:
-/// `Texture::precision_note`).
+/// twelve-bit table ([`PrecisionNote::DeviceColorConversion`], which the pass carries:
+/// [`RenderPassDescriptor::precision_notes`]).
 pub(crate) fn word_clear(word: WordAttachment, color: ClearColor) -> vk::ClearColorValue {
     let rgba = [color.red, color.green, color.blue, color.alpha].map(|c| c as f32);
     let word = match word.output_word(rgba) {

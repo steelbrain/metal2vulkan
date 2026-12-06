@@ -1000,7 +1000,8 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   own image: the fragment function writes the bytes of the device's sRGB encode
   (`DevicePackConversion`), and a pass clears it to the codes of the sRGB transfer of the clear's
   channels in `f64`, where Metal's clear encodes through its twelve-bit table
-  (`DeviceColorConversion`, which the runtime's texture announces). A device that holds no image
+  (`DeviceColorConversion`, which the runtime's render pass announces for every clear of a unorm,
+  snorm or sRGB attachment). A device that holds no image
   of the format (the RTX 5080 holds `R8G8_SRGB` in none, only a sampled texture in its UNORM twin)
   compiles the pipeline, and the runtime makes no such render target (`Gap::TextureFormat`). A
   partial mask, and a blend of one other than one and zero, are refused as the device lacking the
@@ -1720,8 +1721,9 @@ the translated module, the pixel format, the descriptor or the state, on every d
 - `SamplerState::precision_note`: `SwizzledOpaqueBlackBorder` where an address mode reads an
   opaque-black border;
 - `DepthStencilState::precision_note`: `DepthDenormals` where the state tests or writes depth;
-- `RenderPassDescriptor::precision_notes`: `DeviceRoundedResolve` where a color attachment
-  resolves;
+- `RenderPassDescriptor::precision_notes`: `DeviceColorConversion` where a color attachment of a
+  unorm, snorm or sRGB format loads by `Clear`, and `DeviceRoundedResolve` where a color
+  attachment resolves;
 - `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE` (`DeviceFilteredMipmaps`, of `generate_mipmaps`),
   `RenderCommandEncoder::DEPTH_BIAS_NOTE` (`DeviceDepthBias`, of a draw of triangles under a depth
   bias), `RenderCommandEncoder::DEPTH_RANGE_NOTE` (`DeviceArithmetic`, of every draw through a depth
@@ -2304,6 +2306,19 @@ category, and says what makes an operation carry the note and what may differ. E
   (Mesa 26.2.6) on the Radeon 780M, 36,884 of 65,536 words apart for a `half` converted from a
   `float` and 31,621 for a `half` the function loads, with fast math and without it; a `float`
   output stores Metal's word at all 65,536.
+  Also a render pass's `Clear` of a color attachment of a unorm, snorm or sRGB format, a view in
+  one included (`metal::format::normalized_color`; the runtime's
+  `RenderPassDescriptor::precision_notes`, decided by the descriptor, never by the colour): the
+  device converts the clear colour's `float`, which Vulkan lets store either code nearest the
+  value (`convertFloatToUint`, `convertFloatToInt`, "Implementations should round to nearest")
+  and treats as linear for an sRGB format, encoding it by the device's own transfer; a target
+  rendered through its 8-bit sRGB word stores the codes of the sRGB transfer in `f64`. Metal's
+  clear codes are unmeasured: its rule at a tie between two codes, on each of its clear routes (an
+  extended-range target's clear stores another code at a tie on one of them,
+  `metal::format::extended_unorm_clear`), and its sRGB clear's codes through its twelve-bit table.
+  Two clears of the same kind carry no note yet and stay known gaps: a `Depth16Unorm` depth clear,
+  which Vulkan converts the same way, and a clear of a half-float or small-float channel, which
+  the device narrows from `f32` by its own rounding.
 - `metal2vulkan-degrade-device-interpolation` (precision). `PrecisionNote::DeviceInterpolation`: A
   fragment function reads a varying the device interpolates (`center_perspective`, `centroid`,
   `sample` or `no_perspective`, not `flat`), on every device. Vulkan states no precision for

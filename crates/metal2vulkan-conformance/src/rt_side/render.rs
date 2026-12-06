@@ -231,7 +231,12 @@ impl RtSide<'_> {
         let mut refused = Vec::with_capacity(work.len());
         for piece in work {
             let answered = match piece {
-                RenderWork::Pass(pass) => self.encode_pass(&command_buffer, pass),
+                RenderWork::Pass(pass) => {
+                    let mut notes = Vec::new();
+                    let encoded = self.encode_pass(&command_buffer, pass, &mut notes);
+                    self.encoder_notes.extend(notes);
+                    encoded
+                }
                 RenderWork::ReadTexture {
                     texture,
                     into,
@@ -386,8 +391,14 @@ impl RtSide<'_> {
     }
 
     /// One render pass of `pass` encoded into `command_buffer`: its encoder ended with the steps
-    /// before the first that was refused, which is the answer.
-    fn encode_pass(&self, command_buffer: &rt::CommandBuffer, pass: &RenderPass) -> Answer<()> {
+    /// before the first that was refused, which is the answer. Once its encoder is made, the
+    /// pass's static notes (`RenderPassDescriptor::precision_notes`) go into `notes`.
+    fn encode_pass(
+        &self,
+        command_buffer: &rt::CommandBuffer,
+        pass: &RenderPass,
+        notes: &mut Vec<rt::PrecisionNote>,
+    ) -> Answer<()> {
         let mut descriptor = rt::RenderPassDescriptor::default();
         if let Some(size) = pass.size {
             descriptor.render_target_width = size[0];
@@ -460,6 +471,7 @@ impl RtSide<'_> {
             .map(|p| rt::SamplePosition::new(p.x, p.y))
             .collect();
         let mut encoder = (command_buffer.render_command_encoder(&descriptor)).map_err(of_rt)?;
+        notes.extend(descriptor.precision_notes());
         let encoded = (pass.steps.iter()).try_for_each(|step| self.step(&mut encoder, step));
         encoder.end_encoding();
         encoded

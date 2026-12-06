@@ -213,6 +213,7 @@ impl RtSide<'_> {
         color.texture = Some(target.clone());
         color.load_action = rt::LoadAction::Clear;
         let mut encoder = (reader.render_command_encoder(&pass)).map_err(of_rt)?;
+        self.encoder_notes.extend(pass.precision_notes());
         encoder.set_render_pipeline_state(&state).map_err(of_rt)?;
         (encoder.set_vertex_buffer(Some(&positions), 0, 0)).map_err(of_rt)?;
         (encoder.set_vertex_buffer(Some(managed), 0, 1)).map_err(of_rt)?;

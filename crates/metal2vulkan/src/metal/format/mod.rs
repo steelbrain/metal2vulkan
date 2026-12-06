@@ -2411,6 +2411,28 @@ pub(crate) fn write_conversion(pf: PixelFormat) -> Option<WriteConversion> {
     Some(WriteConversion::Rules(rules))
 }
 
+/// Whether a color attachment of `pf` has a unorm, snorm or sRGB channel ([`write_conversion`]'s
+/// `Unorm`, `HalfUnorm`, `Snorm` or `Srgb` rule): one whose stored code a render pass's clear
+/// takes from the device's conversion of the clear colour's `float`, which Vulkan lets be either
+/// code nearest the value (`convertFloatToUint`, `convertFloatToInt`), and, for an sRGB channel,
+/// the device's own encoding. `false` for a float, integer, extended-range, YCbCr, depth or
+/// stencil format, and for one that is no color attachment.
+pub fn normalized_color(pf: PixelFormat) -> bool {
+    let normalized = |rule: &ChannelWrite| {
+        matches!(
+            rule,
+            ChannelWrite::Unorm { .. }
+                | ChannelWrite::HalfUnorm { .. }
+                | ChannelWrite::Snorm { .. }
+                | ChannelWrite::Srgb
+        )
+    };
+    matches!(
+        write_conversion(pf),
+        Some(WriteConversion::Rules(rules)) if rules.iter().flatten().any(normalized)
+    )
+}
+
 /// Whether an out-of-bounds `read` of a texture (or texture buffer) of `pf` reads alpha 1 rather
 /// than 0: whether `pf` has no alpha component. Metal reads a zero texel out of bounds, each
 /// component the format has 0 and each it lacks at its default, 0 for red, green, and blue and 1

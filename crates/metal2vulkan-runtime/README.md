@@ -2574,8 +2574,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   (Metal's unknown usage among them) takes the two flags, sampled or not, and their cost on its
   sampled reads is unmeasured on every device. An `R8Unorm_sRGB` clear stores the 8-bit codes of the sRGB transfer of each channel in
   `f64`, where Metal's clear encodes through its twelve-bit table: the two may store different
-  codes, unmeasured (`PrecisionNote::DeviceColorConversion`, which `Texture::precision_note`
-  announces for such a target). On such a device these stay refused, each by its typed cause:
+  codes, unmeasured (`PrecisionNote::DeviceColorConversion`, which
+  `RenderPassDescriptor::precision_notes` announces for a pass that clears such a target). On such a device these stay refused, each by its typed cause:
   - a multisampled texture of such a format, and so its resolve: `Gap::TextureFormat` (the
     device's image of a format without the colour attachment feature takes one sample alone);
   - an `RG8Unorm_sRGB` render target on a device that holds no `R8G8_SRGB` image (it holds a
@@ -6441,6 +6441,14 @@ cache is answered compile-required on both.
   resolve of the samples the attachment held there. The same pass under `Clear` resolved the clear
   value into the whole 600 by 600 resolve texture, where here it reaches the band alone, as with the
   whole-level clear above.
+- A `Clear` load of a colour attachment of a unorm, snorm or sRGB format stores the device's
+  conversion of the clear colour's `float`: Vulkan lets it store either code nearest the value
+  and encodes an sRGB channel by the device's own transfer, where Metal stores its own clear's
+  code, which is unmeasured, at a tie between two codes and through its twelve-bit sRGB table
+  (`PrecisionNote::DeviceColorConversion`, which `RenderPassDescriptor::precision_notes` announces
+  for such a pass, decided by its descriptor). Two clears of the same kind carry no note yet: a
+  `Depth16Unorm` depth clear, which Vulkan converts the same way, and a clear of a half-float or
+  small-float colour channel, which the device narrows from `f32` by its own rounding.
 - A `DontCare` store action stores (`VK_ATTACHMENT_STORE_OP_STORE`), as `Store` does, and so
   does an `Unknown` one. Vulkan fixes a rendering's store operation as the rendering begins, and
   a pass may become several renderings: it ends its rendering before the encoder ends and begins

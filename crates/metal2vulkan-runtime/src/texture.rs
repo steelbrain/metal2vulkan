@@ -6141,23 +6141,11 @@ impl Texture {
     /// ([`Buffer::new_ycbcr_texture`], [`PrecisionNote::PlaneSampleConversion`]: a linear sample
     /// is the device's sample of each plane, converted; reads and nearest samples are Metal's
     /// texels exactly); `None` for any
-    /// other format, but the one below. Decided by the pixel format alone, on every device: a view
-    /// answers by its own format, and its blocks' bytes, copies and sizes are Metal's either way.
-    ///
-    /// Before those, [`PrecisionNote::DeviceColorConversion`] for an 8-bit sRGB render target (or a
-    /// view of one) the device renders through its word (`metal::format::WordAttachment`, decided
-    /// by the device's format query at its making): a render pass's `Clear` of it stores the code of the
-    /// sRGB transfer of the clear colour's channel (through `float`, NaN 0, clamped to `[0, 1]`,
-    /// times 255 rounded to nearest even), where Metal's clear encodes the channel times 4095,
-    /// rounded, through its twelve-bit table, which this does not hold: the two may store
-    /// different codes (unmeasured).
+    /// other format. Decided by the pixel format alone, on every device: a view answers by its own
+    /// format, and its blocks' bytes, copies and sizes are Metal's either way. A render pass's
+    /// clear of the texture carries its own note
+    /// ([`RenderPassDescriptor::precision_notes`](crate::RenderPassDescriptor::precision_notes)).
     pub fn precision_note(&self) -> Option<PrecisionNote> {
-        if matches!(
-            self.inner.attachment_word,
-            Some(WordAttachment::Srgb8 { .. })
-        ) {
-            return Some(PrecisionNote::DeviceColorConversion);
-        }
         let pixel_format = self.inner.descriptor.pixel_format;
         if matches!(pixel_format, PixelFormat::GBGR422 | PixelFormat::BGRG422) {
             return Some(PrecisionNote::BicubicFilterArithmetic);

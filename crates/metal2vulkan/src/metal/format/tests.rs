@@ -2801,6 +2801,39 @@ fn the_srgb_straggler_is_held_for_copies_alone_and_keeps_its_footprint() {
 /// one asserted here. That is the measurement, not a restatement of the rule: a red of
 /// `0.0333404541` is half 0.033325195, whose product with 15 is 0.49988, which stores 0, while the
 /// exact product 0.50011 would store 1.
+/// A color attachment whose clear the device converts into a unorm, snorm or sRGB code is
+/// `normalized_color`: the 8-, 10- and 16-bit unorm formats, the packed ones, `A8Unorm`, the snorm
+/// formats and the sRGB ones. A float, integer, extended-range or depth format is not.
+#[test]
+fn normalized_colors_are_the_unorm_snorm_and_srgb_attachments() {
+    use PixelFormat as P;
+    for pf in [
+        P::RGBA8Unorm,
+        P::BGRA8Unorm,
+        P::RGBA8UnormSRGB,
+        P::R8UnormSRGB,
+        P::RGBA16Unorm,
+        P::RGB10A2Unorm,
+        P::B5G6R5Unorm,
+        P::A8Unorm,
+        P::RG8Snorm,
+    ] {
+        assert!(normalized_color(pf), "{pf:?}");
+    }
+    for pf in [
+        P::RGBA16Float,
+        P::RGBA32Float,
+        P::RG11B10Float,
+        P::RGB9E5Float,
+        P::RGBA8Uint,
+        P::BGR10XR,
+        P::Depth16Unorm,
+        P::Depth32Float,
+    ] {
+        assert!(!normalized_color(pf), "{pf:?}");
+    }
+}
+
 #[test]
 fn the_packed_four_bit_straggler_converts_writes_through_a_half() {
     use super::word::half_unorm_code;

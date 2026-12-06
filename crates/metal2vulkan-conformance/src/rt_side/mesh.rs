@@ -104,6 +104,7 @@ impl RtSide<'_> {
         }
         let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;
         let mut encoder = (command_buffer.render_command_encoder(&pass)).map_err(of_rt)?;
+        self.encoder_notes.extend(pass.precision_notes());
         let refused: Vec<Option<Failure>> = (steps.iter())
             .map(|step| self.mesh_step(&mut encoder, step).err())
             .collect();
