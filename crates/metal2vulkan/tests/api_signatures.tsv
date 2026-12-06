@@ -6234,7 +6234,7 @@ method	metal2vulkan-runtime::DeviceExtension::new	pub fn new(name: &CStr) -> Dev
 method	metal2vulkan-runtime::DeviceExtension::with_features	pub fn with_features<T>(name: &CStr, wanted: T, needs: fn(&T) -> bool) -> DeviceExtension where T: vk::ExtendsPhysicalDeviceFeatures2 + vk::ExtendsDeviceCreateInfo + Copy + Default + Send + Sync + 'static,
 method	metal2vulkan-runtime::Error::basis	pub fn basis(&self) -> Option<RefusalBasis>
 method	metal2vulkan-runtime::Event::device	pub fn device(&self) -> &Device
-method	metal2vulkan-runtime::Event::restore_signaled_value	pub fn restore_signaled_value(&self, value: u64) -> Result<(), Error>
+method	metal2vulkan-runtime::Event::restore_signaled_value	pub fn restore_signaled_value(&self, value: u64)
 method	metal2vulkan-runtime::Event::signaled_value	pub fn signaled_value(&self) -> u64
 method	metal2vulkan-runtime::FunctionDescriptor::needs_specialization	pub fn needs_specialization(&self, budget: &Budget, entries: &StageEntries) -> Result<bool, Error>
 method	metal2vulkan-runtime::FunctionDescriptor::new	pub fn new(function: Function) -> FunctionDescriptor

@@ -167,51 +167,10 @@ impl Event {
 
 impl Event {
     /// No Metal counterpart (`MTLEvent` has no `signaledValue`, which `MTLSharedEvent` adds):
-    /// the event's value, the higher of the value of the signal its semaphore's count reached and
-    /// the floor, as [`SharedEvent::signaled_value`] reads it.
+    /// the event's value, read as [`SharedEvent::signaled_value`] reads it, for a consumer that
+    /// keeps it across a process's end ([`restore_signaled_value`](Self::restore_signaled_value)).
     pub fn signaled_value(&self) -> u64 {
         let inner = &self.inner;
-        let state = lock(&inner.state);
-        let floor = state.observed.max(state.floor);
-        inner
-            .reached(&state, None)
-            .map_or(floor, |reached| reached.max(floor))
-    }
-
-    /// No Metal counterpart (`MTLEvent` takes no value from the host): sets a new event's value
-    /// to `value`, an earlier event's [`signaled_value`](Self::signaled_value), signalling its
-    /// semaphore to it from the host (`vkSignalSemaphore`) and raising the floor; 0 changes
-    /// nothing.
-    ///
-    /// Err: [`Error::Vulkan`] where `vkSignalSemaphore` fails.
-    pub fn restore_signaled_value(&self, value: u64) -> Result<(), Error> {
-        if value == 0 {
-            return Ok(());
-        }
-        let inner = &self.inner;
-        let info = vk::SemaphoreSignalInfo::default()
-            .semaphore(inner.semaphore)
-            .value(value);
-        // SAFETY: `semaphore` is a live timeline semaphore on `inner.core.device`.
-        unsafe { inner.core.device.signal_semaphore(&info) }
-            .map_err(Error::vulkan("vkSignalSemaphore"))?;
-        let mut state = lock(&inner.state);
-        state.floor = state.floor.max(value);
-        state.observed = state.observed.max(value);
-        inner.changed.notify_all();
-        Ok(())
-    }
-}
-
-impl SharedEvent {
-    /// `signaledValue`: the higher of the value of the signal the semaphore's count reached and the
-    /// host's floor, that count being one a host wait confirmed: a counter read finds it, and a
-    /// wait with a timeout of 0 confirms it where it is above the count last confirmed. Where the
-    /// value rose since the host last saw it, the Shared memory command buffers in flight may
-    /// write is flushed and invalidated first (`crate::coherence`), so the host reads what the GPU
-    /// wrote before its signal.
-    pub fn signaled_value(&self) -> u64 {
-        let inner = &self.event.inner;
         let (signalled, floor) = {
             let state = lock(&inner.state);
             // A lost device answers with what was seen before the loss.
@@ -226,11 +185,16 @@ impl SharedEvent {
         signalled.max(floor)
     }
 
-    /// `setSignaledValue:`: raises the host's floor to `value`; a value not above it changes
-    /// nothing. The semaphore is never signalled from the host. Segments the submit thread holds
-    /// and host waits that the new value meets go on, and listeners it reaches run.
-    pub fn set_signaled_value(&self, value: u64) {
-        let inner = &self.event.inner;
+    /// No Metal counterpart (`MTLEvent` takes no value from the host; `MTLSharedEvent`'s
+    /// `setSignaledValue:` is the nearest, and does the same): raises the event's value to
+    /// `value`, an earlier event's [`signaled_value`](Self::signaled_value), as the host's floor.
+    /// A value not above the floor changes nothing. The semaphore is never signalled from the
+    /// host: it counts the event's GPU signals, not their values (the module doc), so a GPU
+    /// signal above `value` is the semaphore's next count, and one at or below it is left out,
+    /// as after a host's set. A command buffer that waits for `value` or below goes at once, and
+    /// a host wait it meets ends.
+    pub fn restore_signaled_value(&self, value: u64) {
+        let inner = &self.inner;
         let reached = {
             let mut state = lock(&inner.state);
             if value <= state.floor {
@@ -245,6 +209,25 @@ impl SharedEvent {
         if reached {
             core.done.fire(core, Arc::clone(inner));
         }
+    }
+}
+
+impl SharedEvent {
+    /// `signaledValue`: the higher of the value of the signal the semaphore's count reached and the
+    /// host's floor, that count being one a host wait confirmed: a counter read finds it, and a
+    /// wait with a timeout of 0 confirms it where it is above the count last confirmed. Where the
+    /// value rose since the host last saw it, the Shared memory command buffers in flight may
+    /// write is flushed and invalidated first (`crate::coherence`), so the host reads what the GPU
+    /// wrote before its signal.
+    pub fn signaled_value(&self) -> u64 {
+        self.event.signaled_value()
+    }
+
+    /// `setSignaledValue:`: raises the host's floor to `value`; a value not above it changes
+    /// nothing. The semaphore is never signalled from the host. Segments the submit thread holds
+    /// and host waits that the new value meets go on, and listeners it reaches run.
+    pub fn set_signaled_value(&self, value: u64) {
+        self.event.restore_signaled_value(value);
     }
 
     /// `waitUntilSignaledValue:timeoutMS:`: true once [`signaled_value`](Self::signaled_value)
