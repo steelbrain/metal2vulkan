@@ -136,13 +136,15 @@ use crate::texture::{StorageGap, Texture, TextureInner, TextureObject};
 use crate::visibility::Results;
 use ash::vk;
 use metal2vulkan::bind::alpha_test_code;
-use metal2vulkan::metal::format::{integer_channels_word, BICUBIC_TEXELS_UNBOUND};
+use metal2vulkan::metal::format::{integer_channels_word, FormatEmulation, BICUBIC_TEXELS_UNBOUND};
 use metal2vulkan::metal::state::{self, input_assembly, DepthStencilDescriptor};
 use metal2vulkan::metal::{
     CullMode, DepthClipMode, IndexType, PrimitiveType, TessellationControlPointIndexType,
     TriangleFillMode, Winding,
 };
-use metal2vulkan::pipeline::{PrecisionNote, Stage};
+use metal2vulkan::pipeline::{
+    in_place_word, PrecisionNote, Stage, INPUT_ATTACHMENT_SET, IN_PLACE, IN_PLACE_COLORS,
+};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 
@@ -506,6 +508,26 @@ struct AttachmentReads {
     shadow_reads: Vec<ShadowRead>,
     /// Their slots: function and slot.
     shadow_slots: Vec<(usize, u32)>,
+    /// Without the feedback loop: what the draw reads in place, through the input attachments.
+    in_place: InPlace,
+}
+
+/// What a draw reads in place, on a device without the feedback loop: of colours the pass renders
+/// as their own input attachments (`crate::render_pass::own_input`), through those inputs, with
+/// nothing copied (`metal2vulkan::pipeline::IN_PLACE`).
+#[derive(Default, PartialEq, Eq)]
+struct InPlace {
+    /// Each slot of the fragment function of `Draws::in_place_textures` whose texture is such a
+    /// colour's, with the colour.
+    slots: Vec<(u32, u32)>,
+    /// The colours of `Draws::in_place_colors` that are such colours.
+    colors: Vec<u32>,
+}
+
+impl InPlace {
+    fn reads(&self) -> bool {
+        !self.slots.is_empty() || !self.colors.is_empty()
+    }
 }
 
 /// A texture through which a draw reads an attachment of its pass from the image's shadow, and
@@ -946,6 +968,17 @@ pub struct RenderCommandEncoder {
     shadowed: Vec<Shadowed>,
     /// The texture slots of the draw being recorded that read a shadow: function and slot.
     shadow_slots: Vec<(usize, u32)>,
+    /// What the draw being recorded reads in place, without the feedback loop
+    /// ([`AttachmentReads`]'s `in_place`).
+    in_place: InPlace,
+    /// Draws since the pass's last in-pass barrier that Metal orders before a later draw's read
+    /// (a memory barrier after them, or a colour read): the next draw that reads in place records
+    /// that barrier first ([`Metrics::in_pass_barriers`](crate::Metrics::in_pass_barriers)).
+    in_place_owed: bool,
+    /// The pass's set 3, the input attachments, written at its first draw that reads in place.
+    inputs: Option<vk::DescriptorSet>,
+    /// Set 3 is bound in the pass's command buffer, and no bind since may have left it unbound.
+    inputs_bound: bool,
     /// What a draw of the pipeline state reaches of the bound resources.
     facts: Facts,
     /// The `use_resource` declarations.
@@ -1043,6 +1076,10 @@ impl CommandBuffer {
                     moved: Vec::new(),
                     shadowed: Vec::new(),
                     shadow_slots: Vec::new(),
+                    in_place: InPlace::default(),
+                    in_place_owed: false,
+                    inputs: None,
+                    inputs_bound: false,
                     facts: Facts::default(),
                     declared: Declarations::default(),
                     push: Vec::new(),
@@ -2453,12 +2490,104 @@ impl RenderCommandEncoder {
             for shadowed in &mut self.shadowed {
                 shadowed.barrier();
             }
+            self.in_place_owed = true;
         }
         if self.wrote {
             return self.ordered();
         }
         self.owed |= self.drew && !self.moved.is_empty();
         Ok(())
+    }
+
+    /// Whether the pass renders through a render pass object of the own inputs form
+    /// (`crate::render_pass::Begun::inputs`), on a device without the feedback loop: its draws
+    /// take their contents' `VkPipeline`s of that form and read its colours in place. False on a
+    /// device with the loop, which renders dynamically, and for a pass of the no inputs form.
+    fn own_inputs(&self) -> bool {
+        (self.pass.objects.as_ref()).is_some_and(|objects| objects.inputs())
+    }
+
+    /// A draw that reads no attachment, or none in place or through a shadow: its push bytes name
+    /// every texture's own element.
+    fn clear_attachment_reads(&mut self) {
+        if !self.shadow_slots.is_empty() || self.in_place.reads() {
+            self.shadow_slots.clear();
+            self.in_place = InPlace::default();
+            self.push_filled = false;
+        }
+    }
+
+    /// Before a draw whose pipeline takes set 3 (`Draws::inputs`): the pass's set 3 written where
+    /// it is not yet. Every such draw binds it, whether or not its reads go in place, as its
+    /// fragment function uses the set statically (`VUID-vkCmdDraw-None-08600`).
+    ///
+    /// Err: [`Error::Vulkan`] where the device makes no pool for set 3.
+    fn inputs_written(&mut self) -> Result<(), Error> {
+        let core = &*self.core;
+        let building = (self.building.as_mut())
+            .expect("an encoder holds its command buffer's recording until it ends");
+        if self.inputs.is_none() {
+            let set = building.input_set(core)?;
+            // Binding `c` the view of colour `c` where the pass renders it as its own input, in
+            // the general layout it renders it in; the others stay unwritten, as no read takes
+            // them (a partially bound binding).
+            let infos: Vec<(u32, [vk::DescriptorImageInfo; 1])> = (self.pass.colors.iter())
+                .take(IN_PLACE_COLORS as usize)
+                .enumerate()
+                .filter_map(|(color, t)| {
+                    let t = t.as_ref().filter(|t| crate::render_pass::own_input(t))?;
+                    let info = vk::DescriptorImageInfo::default()
+                        .image_view(t.attachment.view)
+                        .image_layout(vk::ImageLayout::GENERAL);
+                    Some((color as u32, [info]))
+                })
+                .collect();
+            let writes: Vec<vk::WriteDescriptorSet> = (infos.iter())
+                .map(|(color, info)| {
+                    vk::WriteDescriptorSet::default()
+                        .dst_set(set)
+                        .dst_binding(*color)
+                        .descriptor_type(vk::DescriptorType::INPUT_ATTACHMENT)
+                        .image_info(info)
+                })
+                .collect();
+            // SAFETY: the set is the command buffer's, which no pending work names; each view is
+            // a colour attachment's of the pass, which the command buffer keeps until it retires.
+            unsafe { core.device.update_descriptor_sets(&writes, &[]) };
+            self.inputs = Some(set);
+            self.inputs_bound = false;
+        }
+        Ok(())
+    }
+
+    /// Before a draw that reads in place (`self.in_place`): where draws Metal orders before this
+    /// one's reads came since the last (`in_place_owed`), one barrier inside the subpass from the
+    /// colour attachments' writes to the input attachments' reads, by region, which the subpass's
+    /// dependency on itself allows (`crate::render_pass`): Vulkan orders an earlier draw's writes
+    /// before a later draw's input reads of the same pixel by it. Counted in
+    /// [`Metrics::attachment_in_place_reads`](crate::Metrics::attachment_in_place_reads).
+    fn in_place_ordered(&mut self) {
+        let core = &*self.core;
+        let building = (self.building.as_mut())
+            .expect("an encoder holds its command buffer's recording until it ends");
+        if self.in_place_owed {
+            let barrier = [vk::MemoryBarrier2::default()
+                .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
+                .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
+                .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)
+                .dst_access_mask(vk::AccessFlags2::INPUT_ATTACHMENT_READ)];
+            let dependency = vk::DependencyInfo::default()
+                .dependency_flags(vk::DependencyFlags::BY_REGION)
+                .memory_barriers(&barrier);
+            // SAFETY: the command buffer is inside the pass's subpass, whose render pass object
+            // has the dependency of the subpass on itself with these scopes, by region
+            // (`VUID-vkCmdPipelineBarrier2-None-07889`).
+            unsafe { core.device.cmd_pipeline_barrier2(self.command, &dependency) };
+            building.count(Metric::OtherBarriers);
+            building.count(Metric::InPassBarriers);
+            self.in_place_owed = false;
+        }
+        building.count(Metric::AttachmentInPlaceReads);
     }
 
     /// The pass writes memory outside its draws, a copy of a texture over a buffer or of a
@@ -2474,7 +2603,7 @@ impl RenderCommandEncoder {
     /// Ends the rendering, records one global memory barrier and begins the rendering again: the
     /// encoder's draws so far are ordered before its later ones.
     fn ordered(&mut self) -> Result<(), Error> {
-        (self.drew, self.owed) = (false, false);
+        (self.drew, self.owed, self.in_place_owed) = (false, false, false);
         self.interrupt(|building, _| {
             let command = building.ordered_command()?;
             building.barrier(command, Reach::Commands, Metric::OtherBarriers);
@@ -3516,7 +3645,7 @@ impl RenderCommandEncoder {
         // one pays the barrier a memory barrier owes, through the feedback loop, and without it
         // copies again what it reads of what the earlier draws left out of date in the shadow.
         if !draws.fetched.is_empty() && self.drew {
-            self.owed = true;
+            (self.owed, self.in_place_owed) = (true, true);
             let fetched: Vec<u32> = (draws.fetched.iter())
                 .filter_map(|&color| self.pass.colors.get(color as usize)?.as_ref())
                 .map(|target| target.texture.hazard_id())
@@ -3600,10 +3729,14 @@ impl RenderCommandEncoder {
         if words {
             self.core.counters.ran_twin();
         }
-        let pipeline = compiled.pipeline(topology, self.raster, words)?;
+        // The content's `VkPipeline` of its pass's form (`crate::render_pass`): a pass of the no
+        // inputs form binds no set 3, its pipeline reading every attachment by the copy form.
+        let own_inputs = self.own_inputs();
+        let pipeline = compiled.pipeline(topology, self.raster, words, own_inputs)?;
         let discards = compiled.discards();
         let writes_memory = draws.writes_memory;
         let planes = draws.planes;
+        let inputs = draws.inputs && own_inputs;
         let building = (self.building.as_ref())
             .expect("an encoder holds its command buffer's recording until it ends");
         // An execution's shape and its preprocess region, before anything is recorded.
@@ -3666,12 +3799,12 @@ impl RenderCommandEncoder {
                 self.draw_reaches(reads, index, overs, commands)?
             }
             false => {
-                if !self.shadow_slots.is_empty() {
-                    self.shadow_slots.clear();
-                    self.push_filled = false;
-                }
+                self.clear_attachment_reads();
                 self.overs_after(commands);
             }
+        }
+        if inputs {
+            self.inputs_written()?;
         }
         // What the draw renders of each image a draw of the pass reads through its shadow, the
         // bounds of the scissors it records (none where it hides its points), and whether it may
@@ -3742,7 +3875,9 @@ impl RenderCommandEncoder {
             let point = vk::PipelineBindPoint::GRAPHICS;
             // SAFETY: the command buffer is the current segment's, recording inside the pass's
             // rendering.
-            unsafe { building.bind_planes(&self.core, self.command, point) }?;
+            if unsafe { building.bind_planes(&self.core, self.command, point) }? {
+                self.inputs_bound = false;
+            }
         }
         // A mesh draw's push bytes and blocks hold its own counts and regions: each fills them.
         if !self.push_filled || commands || mesh {
@@ -3769,7 +3904,7 @@ impl RenderCommandEncoder {
                         (near as f32).to_bits(),
                         ((far - near) as f32).to_bits(),
                     ],
-                    (&self.moved, &self.shadow_slots, &self.pass),
+                    (&self.moved, &self.shadow_slots, &self.in_place, &self.pass),
                     state,
                 );
                 // An execution's commands bind their own slots, which go unchecked, and read their
@@ -3845,6 +3980,23 @@ impl RenderCommandEncoder {
                     &[core.arrays.set()],
                     &[],
                 );
+                self.inputs_bound = false;
+            }
+            // Set 3 after sets 1 and 2, whose binds may leave it unbound, for every pipeline
+            // that takes it, with the device's layout of those pipelines, whose sets 0 to 2 and
+            // push range are those of the device's other layouts (`Core::inputs_layout`).
+            if let (true, false, Some(set), Some(layout)) =
+                (inputs, self.inputs_bound, self.inputs, core.inputs_layout)
+            {
+                core.device.cmd_bind_descriptor_sets(
+                    command,
+                    vk::PipelineBindPoint::GRAPHICS,
+                    layout,
+                    INPUT_ATTACHMENT_SET,
+                    &[set],
+                    &[],
+                );
+                self.inputs_bound = true;
             }
             if bind {
                 core.device
@@ -4200,7 +4352,7 @@ impl RenderCommandEncoder {
                 .texture(slot)
                 .is_some_and(|t| t.held_as_words())
         });
-        let pipeline = compiled.pipeline(topology, self.raster, words)?;
+        let pipeline = compiled.pipeline(topology, self.raster, words, self.own_inputs())?;
         let shape = indirect.shape(
             &self.core,
             (&**compiled, pipeline),
@@ -4275,6 +4427,7 @@ impl RenderCommandEncoder {
             moves: Vec::new(),
             shadow_reads: Vec::new(),
             shadow_slots: Vec::new(),
+            in_place: InPlace::default(),
         };
         for &(table, slot, access) in &draws.textures {
             let Some(texture) = tables[table].texture(slot) else {
@@ -4301,6 +4454,10 @@ impl RenderCommandEncoder {
             let moved = (self.moved.iter()).any(|m| m.hazard == hazard)
                 || (found.moves.iter()).any(|m| m.moved.hazard == hazard);
             if !reaches && !moved {
+                continue;
+            }
+            if let Some(color) = self.in_place_color(draws, (table, slot, access), texture) {
+                found.in_place.slots.push((slot, color));
                 continue;
             }
             let readable = texture.attachment_reads()
@@ -4366,6 +4523,19 @@ impl RenderCommandEncoder {
             else {
                 return fetched();
             };
+            // Without the loop, a colour the pass renders as its own input attachment, which the
+            // function reads through that input where its word says so, is read in place: where
+            // its image holds the format itself, so the input, an attachment view, reads what the
+            // element reads (or its alpha in red, which the read moves to alpha).
+            let held = target.texture.emulation();
+            if self.own_inputs()
+                && draws.in_place_colors.binary_search(&color).is_ok()
+                && crate::render_pass::own_input(target)
+                && matches!(held, FormatEmulation::Direct | FormatEmulation::AlphaInRed)
+            {
+                found.in_place.colors.push(color);
+                continue;
+            }
             let texture = &target.texture;
             let a = &target.attachment;
             let hazard = texture.hazard_id();
@@ -4429,6 +4599,52 @@ impl RenderCommandEncoder {
         Ok(found)
     }
 
+    /// The colour of the pass a texture slot of `draws` reads in place, on a device without the
+    /// feedback loop: a slot of the fragment function it reads only at its own pixel, through
+    /// the input attachment of the colour its word names where the word says so
+    /// (`Draws::in_place_textures`), that does not write, bound to a texture whose image, first
+    /// level and layer, format held as itself (`FormatEmulation::Direct`, so its sampled view's
+    /// components are an attachment view's), identity components, 2D type and single sample are
+    /// those of a
+    /// colour below `IN_PLACE_COLORS` that the pass renders as its own input attachment
+    /// (`crate::render_pass::own_input`), and as no other attachment. Such a slot's every texel
+    /// read is a fetch at level 0 of its fragment's own pixel, which is that attachment's texel at
+    /// the pixel (`docs/RESOURCE-ID.md`). `None` for any other.
+    fn in_place_color(
+        &self,
+        draws: &Draws,
+        (table, slot, access): (usize, u32, Access),
+        texture: &Arc<TextureInner>,
+    ) -> Option<u32> {
+        if table != FRAGMENT
+            || access.writes()
+            || draws.in_place_textures.binary_search(&slot).is_err()
+        {
+            return None;
+        }
+        let hazard = texture.hazard_id();
+        let mut shared = (self.pass.targets()).filter(|t| t.texture.hazard_id() == hazard);
+        let target = shared.next()?;
+        if shared.next().is_some() {
+            return None;
+        }
+        let color = (self.pass.colors.iter().take(IN_PLACE_COLORS as usize))
+            .position(|t| t.as_ref().is_some_and(|t| std::ptr::eq(t, target)))?;
+        let a = &target.attachment;
+        let d = texture.descriptor();
+        let same = self.own_inputs()
+            && crate::render_pass::own_input(target)
+            && !texture.texels()
+            && texture.image() == a.image
+            && texture.base() == [a.level, a.layer]
+            && texture.format() == a.format
+            && texture.emulation() == FormatEmulation::Direct
+            && !texture.swizzled()
+            && d.texture_type == crate::TextureType::Type2D
+            && d.sample_count == 1;
+        same.then_some(color as u32)
+    }
+
     /// The part of a draw that each draw that reaches an attachment of its pass through a texture,
     /// a Managed buffer's device copy or a texture over one, or, with `overs`, binds a texture
     /// over a buffer in an image of its own, reaches memory outside its resources or reads while
@@ -4464,19 +4680,18 @@ impl RenderCommandEncoder {
                     self.shadow_copies(&found.shadow_reads)?;
                 }
                 self.shadow_slots = found.shadow_slots;
+                self.in_place = found.in_place;
                 self.push_filled = false;
                 if found.reads {
                     (self.building.as_mut())
                         .expect("an encoder holds its command buffer's recording until it ends")
                         .count(Metric::AttachmentLoopReads);
                 }
-            }
-            None => {
-                if !self.shadow_slots.is_empty() {
-                    self.shadow_slots.clear();
-                    self.push_filled = false;
+                if self.in_place.reads() {
+                    self.in_place_ordered();
                 }
             }
+            None => self.clear_attachment_reads(),
         }
         let Some(state) = &self.pipeline else {
             return Err(Error::Refused(Refusal::NoPipeline));
@@ -5137,7 +5352,8 @@ fn executed_topology(buffer: &IndirectCommandBuffer) -> (vk::PrimitiveTopology, 
 /// image the pass `moved` to the feedback layout reads through its second element in that layout,
 /// and one in `shadow_slots`, which reads a shadow, through its second element, the shadow's; a
 /// colour attachment of `pass` the fragment function reads is read through its texture's second
-/// element; the alpha test's code and the encoder's viewport count are the encoder's; a patch
+/// element; a slot or colour of `in_place` reads its colour's input attachment, its word's bit 31
+/// set; the alpha test's code and the encoder's viewport count are the encoder's; a patch
 /// draw's addresses are those of its tessellation factors, its patch indices and its control-point
 /// indices, `[factors, patches, control_points]`, each 0 where it has none.
 fn fill_push(
@@ -5148,7 +5364,7 @@ fn fill_push(
         [u64; 3],
     ),
     [alpha_test, viewports, near, span]: [u32; 4],
-    (moved, shadow_slots, pass): (&[Moved], &[(usize, u32)], &Pass),
+    (moved, shadow_slots, in_place, pass): (&[Moved], &[(usize, u32)], &InPlace, &Pass),
     state: &RenderPipelineState,
 ) {
     let draws = &state.inner.compiled.draws;
@@ -5176,6 +5392,16 @@ fn fill_push(
             FieldValue::ZeroAddress => bytes[at..at + 8].copy_from_slice(&zero.to_le_bytes()),
             FieldValue::TextureId(slot) => {
                 let id = (tables.texture(slot)).map_or(0, |t| {
+                    // An in-place slot's word: bit 31, its colour, and its own element's index,
+                    // which its queries read (`docs/RESOURCE-ID.md`).
+                    let place = (table == FRAGMENT)
+                        .then(|| in_place.slots.iter().find(|&&(at, _)| at == slot))
+                        .flatten();
+                    if let Some(&(_, color)) = place {
+                        let mut id = t.gpu_resource_id();
+                        id.index = in_place_word(id.index, color);
+                        return id.to_bits();
+                    }
                     let second = (moved.iter()).any(|m| m.hazard == t.hazard_id())
                         || shadow_slots.contains(&(table, slot));
                     match second {
@@ -5229,11 +5455,14 @@ fn fill_push(
                 bytes[at..at + 4].copy_from_slice(&alpha_test.to_le_bytes());
             }
             // The pass's attachment's texture's second element, which the draw's attachment reads
-            // checked (`attachment_reads`).
+            // checked (`attachment_reads`), or, where it reads the colour in place, bit 31.
             FieldValue::FetchedColor(color) => {
-                let index = (pass.colors.get(color as usize))
-                    .and_then(Option::as_ref)
-                    .map_or(0, |target| target.texture.second_resource_id().index);
+                let index = match in_place.colors.contains(&color) {
+                    true => IN_PLACE,
+                    false => (pass.colors.get(color as usize))
+                        .and_then(Option::as_ref)
+                        .map_or(0, |target| target.texture.second_resource_id().index),
+                };
                 bytes[at..at + 4].copy_from_slice(&index.to_le_bytes());
             }
             // The pass's attachment's texture's own index, whose set-2 element is its alpha

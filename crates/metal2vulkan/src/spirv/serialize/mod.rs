@@ -1065,6 +1065,11 @@ impl Ser<'_> {
                                 Symbol::DescriptorSet(*slot),
                             )?;
                             w.reloc_decorate(id, Decoration::Binding, Symbol::Binding(*slot))?;
+                            // An input attachment reads the render pass's input of its colour.
+                            if let ResourceKind::InputAttachment(color) = slot.kind {
+                                let index = Decoration::InputAttachmentIndex;
+                                self.decorate(w, id, index, &[color])?;
+                            }
                             // Two Metal buffer slots may be bound to the same memory, so every
                             // writable view of a Metal buffer is `Aliased`.
                             if slot.kind == ResourceKind::Buffer

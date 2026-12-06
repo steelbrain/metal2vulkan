@@ -411,10 +411,29 @@ pub(crate) fn identity_id(
         return Err(cx.fail(format!("texture slot {index} is not planned")));
     };
     let id = cx.push_field(fb, crate::pipeline::sym::PushField::SlotGuestBase(slot))?;
-    Ok((
-        fb.composite_extract(id, &[0])?,
-        fb.composite_extract(id, &[1])?,
-    ))
+    let low = fb.composite_extract(id, &[0])?;
+    // An in-place slot's low word holds its element's index in its low bits
+    // (`fragment::input::INDEX_MASK`), beside the in-place bit and color its texel read tests.
+    let low = match cx.plan.families.texture.in_place.contains_key(&index) {
+        true => {
+            let mask = fb.u32_const(crate::lower::fragment::input::INDEX_MASK)?;
+            let mask = fb.module().const_value(mask)?;
+            fb.binary(BinOp::BitwiseAnd, low, mask)?
+        }
+        false => low,
+    };
+    Ok((low, fb.composite_extract(id, &[1])?))
+}
+
+/// Under the identity domains, in-place texture slot `index`'s low word as pushed
+/// (`TexturePlan::in_place`): its element's index, and where bit 31 is set the color whose input
+/// attachment its texel read reads (`fragment::input`).
+fn in_place_word(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, index: u32) -> BResult<SValue> {
+    let Some(slot) = cx.plan.families.texture.slots.get(&index).map(|s| s.slot) else {
+        return Err(cx.fail(format!("texture slot {index} is not planned")));
+    };
+    let id = cx.push_field(fb, crate::pipeline::sym::PushField::SlotGuestBase(slot))?;
+    fb.composite_extract(id, &[0])
 }
 
 /// Under the identity domains, texture slot `index`'s word alone ([`identity_id`]'s high word).
@@ -1624,7 +1643,11 @@ fn unchecked_in_range(
     Ok(ok)
 }
 
-fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BResult<ReadTexel> {
+fn read_texel<'c>(
+    cx: &mut EmitCx<'c>,
+    fb: &mut FunctionBuilder<'_>,
+    r: &Read,
+) -> BResult<ReadTexel> {
     // A two-plane 3D texture's read takes its first texel ([`planes_volume`]).
     let volume = decl_of(cx, &r.image).is_some_and(|d| planes_volume(&d));
     // A storage read's level is its level views'; a sampled read's, its `Lod`.
@@ -1751,9 +1774,22 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
     } else {
         texel_memory(cx, fb, &r.image, r.coherent)?
     };
-    let texel = match sampled {
-        true => fb.fetch(img, coord, &ops)?,
-        false => fb.read(img, coord, &ops, mem)?,
+    // An own-pixel slot's fetch reads the pass's input attachment where its word says so
+    // (`fragment::input`), the element's texel elsewhere.
+    let in_place = match r.image {
+        ImageRef::Slot(index) if sampled => {
+            (cx.plan.families.texture.in_place.get(&index)).map(|colors| (index, colors.clone()))
+        }
+        _ => None,
+    };
+    let texel = match (sampled, in_place) {
+        (true, Some((index, colors))) => {
+            let word = in_place_word(cx, fb, index)?;
+            let fetch = move |fb: &mut FunctionBuilder<'_>| fb.fetch(img, coord, &ops);
+            crate::lower::fragment::input::slot_texel(cx, fb, (word, &colors), fetch)?
+        }
+        (true, None) => fb.fetch(img, coord, &ops)?,
+        (false, _) => fb.read(img, coord, &ops, mem)?,
     };
     // A 4:2:2 texture's texel: its bytes decoded as Metal reads them, where the function decodes
     // its texture (`super::chroma`).

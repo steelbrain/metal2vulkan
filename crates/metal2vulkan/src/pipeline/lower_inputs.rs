@@ -800,6 +800,28 @@ pub struct LoweringInputs {
     /// such image through a handle (`StageInterface::handle_float_images`) compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub two_plane_handles: bool,
+    /// The colour attachments a fragment function's render pass object takes as input attachments
+    /// of their own index (`VariantKey::input_attachments`), each with the numeric class its image
+    /// reads as: those below [`IN_PLACE_COLORS`](crate::pipeline::IN_PLACE_COLORS) whose image is
+    /// of the pixel format's own class (no word attachment, no extended-range format held raw, no
+    /// format of two planes). Under it:
+    ///
+    /// - a `[[color(n)]]` read of such a colour through a 2D element (not one of
+    ///   [`arrayed_fetches`](Self::arrayed_fetches)) tests bit 31 of its pushed word
+    ///   (`PushField::FetchedColor`): set, it reads colour `n`'s input attachment, at the
+    ///   invocation's sample in a multisampled pipeline; clear, its element as without it;
+    /// - a texture slot the function reads only at the fragment's own pixel
+    ///   (`StageInterface::own_pixel_textures`), of a class such a colour has, tests bit 31 of
+    ///   its resource ID's low word: set, each texel read reads the input attachment of the colour
+    ///   bits 24-26 name; set or clear, the slot's element is at the word's bits 0-23
+    ///   (`docs/RESOURCE-ID.md`, the in-place word).
+    ///
+    /// The interface names both (`StageInterface::in_place_colors`,
+    /// `StageInterface::in_place_textures`), and each colour it reads so is binding `c` of
+    /// [`INPUT_ATTACHMENT_SET`](crate::pipeline::INPUT_ATTACHMENT_SET), of input attachment index
+    /// `c`. Any other stage, and a colour past the bound, ignores it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub input_attachments: BTreeMap<u32, SampledType>,
 }
 
 /// How a fragment function writes a color attachment of `BGR10_XR` or `BGRA10_XR`

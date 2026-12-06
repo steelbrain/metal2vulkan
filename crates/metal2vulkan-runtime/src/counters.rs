@@ -350,6 +350,10 @@ pub(crate) enum Metric {
     TextureClearBarriers,
     /// [`Metrics::attachment_loop_reads`].
     AttachmentLoopReads,
+    /// [`Metrics::attachment_in_place_reads`].
+    AttachmentInPlaceReads,
+    /// [`Metrics::in_pass_barriers`].
+    InPassBarriers,
     /// [`Metrics::unslotted_attachment_reads`].
     UnslottedAttachmentReads,
     /// [`Metrics::sparse_binds`].
@@ -460,6 +464,8 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::ExportedBlocksAddressed,
     Metric::TextureClearBarriers,
     Metric::AttachmentLoopReads,
+    Metric::AttachmentInPlaceReads,
+    Metric::InPassBarriers,
     Metric::UnslottedAttachmentReads,
     Metric::SparseBinds,
     Metric::Resolves,
@@ -606,6 +612,8 @@ pub(crate) enum Gauge {
     OcclusionPools,
     /// [`Gauges::buffer_set_pools`].
     BufferSetPools,
+    /// [`Gauges::input_set_pools`].
+    InputSetPools,
     /// [`Gauges::second_plane_sets`].
     SecondPlaneSets,
     /// [`Gauges::imports`].
@@ -965,6 +973,8 @@ struct Atomics {
     plane_copies_out: AtomicU64,
     plane_copy_out_bytes: AtomicU64,
     attachment_loop_reads: AtomicU64,
+    attachment_in_place_reads: AtomicU64,
+    in_pass_barriers: AtomicU64,
     unslotted_attachment_reads: AtomicU64,
     allocations_freed: AtomicU64,
     submissions_during_frees: AtomicU64,
@@ -1085,6 +1095,7 @@ struct Atomics {
     timestamp_pools: AtomicU64,
     occlusion_pools: AtomicU64,
     buffer_set_pools: AtomicU64,
+    input_set_pools: AtomicU64,
     second_plane_sets: AtomicU64,
     imports: AtomicU64,
     exports: AtomicU64,
@@ -1243,6 +1254,8 @@ impl Counters {
             Metric::ExportedBlocksAddressed => &a.exported_blocks_addressed,
             Metric::TextureClearBarriers => &a.texture_clear_barriers,
             Metric::AttachmentLoopReads => &a.attachment_loop_reads,
+            Metric::AttachmentInPlaceReads => &a.attachment_in_place_reads,
+            Metric::InPassBarriers => &a.in_pass_barriers,
             Metric::UnslottedAttachmentReads => &a.unslotted_attachment_reads,
             Metric::SparseBinds => &a.sparse_binds,
             Metric::Resolves => &a.resolves,
@@ -2109,6 +2122,7 @@ impl Counters {
             Gauge::TimestampPools => &a.timestamp_pools,
             Gauge::OcclusionPools => &a.occlusion_pools,
             Gauge::BufferSetPools => &a.buffer_set_pools,
+            Gauge::InputSetPools => &a.input_set_pools,
             Gauge::SecondPlaneSets => &a.second_plane_sets,
             Gauge::Imports => &a.imports,
             Gauge::Exports => &a.exports,
@@ -2451,6 +2465,8 @@ impl Counters {
             plane_copies_out: a.plane_copies_out.load(Relaxed),
             plane_copy_out_bytes: a.plane_copy_out_bytes.load(Relaxed),
             attachment_loop_reads: a.attachment_loop_reads.load(Relaxed),
+            attachment_in_place_reads: a.attachment_in_place_reads.load(Relaxed),
+            in_pass_barriers: a.in_pass_barriers.load(Relaxed),
             unslotted_attachment_reads: a.unslotted_attachment_reads.load(Relaxed),
             allocations_freed: a.allocations_freed.load(Relaxed),
             submissions_during_frees: a.submissions_during_frees.load(Relaxed),
@@ -2603,6 +2619,7 @@ impl Counters {
             timestamp_pools: a.timestamp_pools.load(Relaxed),
             occlusion_pools: a.occlusion_pools.load(Relaxed),
             buffer_set_pools: a.buffer_set_pools.load(Relaxed),
+            input_set_pools: a.input_set_pools.load(Relaxed),
             second_plane_sets: a.second_plane_sets.load(Relaxed),
             imports: a.imports.load(Relaxed),
             exports: a.exports.load(Relaxed),
@@ -2845,7 +2862,9 @@ pub struct Metrics {
     /// feedback layout, one at a draw that reads an attachment after a memory barrier owed to it,
     /// and two around the copies a draw that reads an attachment makes into its image's shadow
     /// ([`attachment_read_copies`](Self::attachment_read_copies)), or the clear of the shadow
-    /// that stands for a copy of what its pass cleared. Any other draw takes none. The hand-overs
+    /// that stands for a copy of what its pass cleared, and one inside its subpass before a draw
+    /// that reads a colour attachment in place after draws Metal orders before it
+    /// ([`in_pass_barriers`](Self::in_pass_barriers)). Any other draw takes none. The hand-overs
     /// of memory another API shares are the runtime's own command buffers' barriers
     /// ([`external_acquires`](Self::external_acquires),
     /// [`external_releases`](Self::external_releases)). An upload
@@ -2925,9 +2944,10 @@ pub struct Metrics {
     /// read's shadow copies or the clear of its shadow, an execution count's, heap textures'
     /// moves), the two around each side of the copies between a texture over a buffer and its
     /// image of its own in a command buffer, heap textures' moves before a command or ahead of a
-    /// segment, each release of a block or a surface to another API, and the move of a pass's
+    /// segment, each release of a block or a surface to another API, the move of a pass's
     /// plane stand-ins to the attachment layout after their copies in
-    /// ([`plane_copies_in`](Self::plane_copies_in)).
+    /// ([`plane_copies_in`](Self::plane_copies_in)), and the in-pass barriers of in-place reads
+    /// ([`in_pass_barriers`](Self::in_pass_barriers)).
     pub other_barriers: u64,
     /// Bytes the runtime copied for a call: `replace_region` and `get_bytes` staging, the copies
     /// between a texture over a buffer and its image of its own
@@ -3479,6 +3499,21 @@ pub struct Metrics {
     /// such a draw reads the image's shadow instead, its copies in
     /// [`attachment_read_copies`](Self::attachment_read_copies).
     pub attachment_loop_reads: u64,
+    /// Draws that read a colour attachment of their own pass in place, on a device without the
+    /// attachment feedback loop: a fragment function's colour read (`[[color(n)]]`) or a texture
+    /// argument read only at the fragment's own pixel, of a colour the pass renders as its own
+    /// input attachment, through that input attachment (`crate::render_pass`), with nothing
+    /// copied. A count, no bytes. A read of such a draw after an earlier draw of the pass that
+    /// Metal orders before it waits on an in-pass barrier
+    /// ([`in_pass_barriers`](Self::in_pass_barriers)). Metal records no barrier for such a draw.
+    pub attachment_in_place_reads: u64,
+    /// Of [`other_barriers`](Self::other_barriers), those recorded inside a render pass's subpass
+    /// before a draw that reads a colour attachment in place
+    /// ([`attachment_in_place_reads`](Self::attachment_in_place_reads)) after earlier draws of
+    /// the pass that Metal orders before it (a memory barrier between them, or a colour read): one
+    /// by-region barrier from the colour writes to the input attachment reads, which the subpass's
+    /// dependency on itself allows.
+    pub in_pass_barriers: u64,
     /// Draws whose functions may read a texture beyond their slots (an argument buffer's
     /// texture, a resource ID) while a [`use_resource`](crate::RenderCommandEncoder::use_resource)
     /// read or a [`use_heap`](crate::RenderCommandEncoder::use_heap) of the encoder covers a
@@ -4383,6 +4418,13 @@ pub struct Gauges {
     /// it retires. A pool is free once every set taken from it is back; at most 16 are kept free
     /// besides the one sets are handed out from, and the rest destroyed.
     pub buffer_set_pools: u64,
+    /// The device's pools of sets of set 3, the input attachments, each of 256 sets, on a device
+    /// without the attachment feedback loop (`Metrics::attachment_in_place_reads`): command
+    /// buffers share them as they share set 0's ([`buffer_set_pools`](Self::buffer_set_pools)),
+    /// each taking one set for each pass whose draws read a colour attachment in place and giving
+    /// them back as it retires; at most 16 are kept free besides the one sets are handed out from,
+    /// and the rest destroyed.
+    pub input_set_pools: u64,
     /// Set 2, the second-plane array, where it is made: 1 from the first texture of a format
     /// Metal holds in two planes to the device's drop, 0 before (`DeviceProfile::second_planes`
     /// in the translator). Its descriptors take memory only once it is made.

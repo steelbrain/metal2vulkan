@@ -42,6 +42,11 @@
 //! also the pools their sets are of. A set is written only while no pending work names it, by the
 //! one command buffer that holds it.
 //!
+//! A device without the attachment feedback loop shares sets of set 3, the input attachments, the
+//! same way ([`Kind::Inputs`], [`Gauge::InputSetPools`]): a pass whose draws read a colour
+//! attachment in place takes one from its command buffer's runs and writes it once, with the views
+//! of the colours it renders as their own inputs (`crate::render_pass`).
+//!
 //! The device's one lock over its pools ([`SetPools`]) orders what Vulkan synchronizes on a pool:
 //! a pool's making and its sets' allocation, a run's take and give-back, and a pool's destruction,
 //! once it has left the lock's lists. A set's write (`vkUpdateDescriptorSets`, synchronized on its
@@ -52,6 +57,7 @@ use crate::device::{lock, Core};
 use crate::error::Error;
 use ash::vk;
 use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
+use metal2vulkan::pipeline::IN_PLACE_COLORS;
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// The sets of a pool.
@@ -71,7 +77,44 @@ pub(crate) type Descriptor = (vk::Buffer, u64, u64);
 /// The null descriptor of a binding nothing is bound to.
 pub(crate) const NULL: Descriptor = (vk::Buffer::null(), 0, vk::WHOLE_SIZE);
 
-/// A pool, its sets, each of set 0's layout, and how many of them are handed out.
+/// What a device's set pools hold.
+#[derive(Clone, Copy)]
+pub(crate) enum Kind {
+    /// Set 0: a kernel's storage buffers ([`KERNEL_BUFFER_BINDINGS`]), counted in
+    /// [`Gauge::BufferSetPools`].
+    Buffers,
+    /// Set 3: a pass's input attachments ([`IN_PLACE_COLORS`]), counted in
+    /// [`Gauge::InputSetPools`].
+    Inputs,
+}
+
+impl Kind {
+    /// Each set's descriptors, their type and count, and its layout on `core`.
+    fn of(self, core: &Core) -> (vk::DescriptorType, u32, vk::DescriptorSetLayout) {
+        match self {
+            Kind::Buffers => (
+                vk::DescriptorType::STORAGE_BUFFER,
+                KERNEL_BUFFER_BINDINGS,
+                core.arrays.buffer_layout(),
+            ),
+            Kind::Inputs => (
+                vk::DescriptorType::INPUT_ATTACHMENT,
+                IN_PLACE_COLORS,
+                (core.arrays.inputs_layout()).expect("a device that takes input sets has set 3"),
+            ),
+        }
+    }
+
+    /// The gauge that counts its pools.
+    fn gauge(self) -> Gauge {
+        match self {
+            Kind::Buffers => Gauge::BufferSetPools,
+            Kind::Inputs => Gauge::InputSetPools,
+        }
+    }
+}
+
+/// A pool, its sets, each of its kind's layout, and how many of them are handed out.
 struct Pool {
     pool: vk::DescriptorPool,
     sets: Arc<[vk::DescriptorSet]>,
@@ -81,9 +124,10 @@ struct Pool {
     held: u32,
 }
 
-/// The device's set pools, behind one lock. Every pool alive is counted
-/// ([`Gauge::BufferSetPools`]).
+/// The device's set pools of one kind, behind one lock. Every pool alive is counted in its
+/// kind's gauge.
 pub(crate) struct SetPools {
+    kind: Kind,
     pools: Mutex<Pools>,
 }
 
@@ -104,8 +148,9 @@ struct Taken {
 }
 
 impl SetPools {
-    pub(crate) fn new() -> SetPools {
+    pub(crate) fn new(kind: Kind) -> SetPools {
         SetPools {
+            kind,
             pools: Mutex::new(Pools::default()),
         }
     }
@@ -125,7 +170,7 @@ impl SetPools {
         {
             let next = match pools.free.pop() {
                 Some(pool) => pool,
-                None => make(core)?,
+                None => make(core, self.kind)?,
             };
             // A pool whose every set is handed out has some held: one whose last set came back
             // started again at its first.
@@ -182,7 +227,7 @@ impl SetPools {
             // SAFETY: no pending work names the pool or its sets, and no list holds it; destroying
             // it frees them.
             unsafe { core.device.destroy_descriptor_pool(pool, None) };
-            core.counters.fall(Gauge::BufferSetPools);
+            core.counters.fall(self.kind.gauge());
         }
     }
 
@@ -195,18 +240,19 @@ impl SetPools {
         for pool in all {
             // SAFETY: the device is idle, and no call reads the pool.
             unsafe { device.destroy_descriptor_pool(pool.pool, None) };
-            counters.fall(Gauge::BufferSetPools);
+            counters.fall(self.kind.gauge());
         }
     }
 }
 
-/// A new pool, its [`POOL_SETS`] sets allocated, none handed out.
+/// A new pool of `kind`, its [`POOL_SETS`] sets allocated, none handed out.
 ///
 /// Err: [`Error::Vulkan`] where the device makes none.
-fn make(core: &Core) -> Result<Pool, Error> {
+fn make(core: &Core, kind: Kind) -> Result<Pool, Error> {
+    let (ty, count, layout) = kind.of(core);
     let sizes = [vk::DescriptorPoolSize {
-        ty: vk::DescriptorType::STORAGE_BUFFER,
-        descriptor_count: POOL_SETS * KERNEL_BUFFER_BINDINGS,
+        ty,
+        descriptor_count: POOL_SETS * count,
     }];
     let info = vk::DescriptorPoolCreateInfo::default()
         .max_sets(POOL_SETS)
@@ -214,14 +260,14 @@ fn make(core: &Core) -> Result<Pool, Error> {
     // SAFETY: the info is complete.
     let pool = unsafe { core.device.create_descriptor_pool(&info, None) }
         .map_err(Error::vulkan("vkCreateDescriptorPool"))?;
-    let layouts = [core.arrays.buffer_layout(); POOL_SETS as usize];
+    let layouts = [layout; POOL_SETS as usize];
     let info = vk::DescriptorSetAllocateInfo::default()
         .descriptor_pool(pool)
         .set_layouts(&layouts);
-    // SAFETY: the pool is new, under the pools' lock, sized for its sets of set 0's layout.
+    // SAFETY: the pool is new, under the pools' lock, sized for its sets of the layout.
     match unsafe { core.device.allocate_descriptor_sets(&info) } {
         Ok(sets) => {
-            core.counters.rise(Gauge::BufferSetPools);
+            core.counters.rise(kind.gauge());
             Ok(Pool {
                 pool,
                 sets: sets.into(),
@@ -240,7 +286,7 @@ fn make(core: &Core) -> Result<Pool, Error> {
     }
 }
 
-/// A command buffer's sets of set 0: what it took of each pool, in order, and the sets of its
+/// A command buffer's sets of one kind: what it took of each pool, in order, and the sets of its
 /// last run it has not used, `next..end` of the last pool's.
 #[derive(Default)]
 pub(crate) struct Sets {
@@ -256,10 +302,14 @@ impl Sets {
     /// every set; the run as long as all it took before, at least 1 and at most [`RUN_SETS`].
     ///
     /// Err: [`Error::Vulkan`] where the device makes no pool.
-    pub(crate) fn take(&mut self, core: &Core) -> Result<vk::DescriptorSet, Error> {
+    pub(crate) fn take(
+        &mut self,
+        core: &Core,
+        pools: &SetPools,
+    ) -> Result<vk::DescriptorSet, Error> {
         if self.next == self.end {
             let want = self.count.clamp(1, RUN_SETS);
-            let (sets, first, count) = core.buffer_sets.take(core, want)?;
+            let (sets, first, count) = pools.take(core, want)?;
             (self.next, self.end) = (first, first + count);
             self.count += count;
             match self.taken.last_mut() {
@@ -273,9 +323,10 @@ impl Sets {
         Ok(set)
     }
 
-    /// As its command buffer retires, or drops uncommitted: gives every set back to the device.
-    pub(crate) fn give_back(self, core: &Core) {
-        core.buffer_sets.give_back(core, self.taken);
+    /// As its command buffer retires, or drops uncommitted: gives every set back to `pools`, the
+    /// device's pools it took them from.
+    pub(crate) fn give_back(self, core: &Core, pools: &SetPools) {
+        pools.give_back(core, self.taken);
     }
 }
 
@@ -315,7 +366,7 @@ impl Held {
             Some(_) if self.bound => return Ok(false),
             Some(set) => (set, false),
             None => {
-                let set = sets.take(core)?;
+                let set = sets.take(core, &core.buffer_sets)?;
                 let mut infos =
                     [vk::DescriptorBufferInfo::default(); KERNEL_BUFFER_BINDINGS as usize];
                 for (info, &(buffer, offset, range)) in infos.iter_mut().zip(descriptors) {

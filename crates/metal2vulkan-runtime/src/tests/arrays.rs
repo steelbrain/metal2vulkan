@@ -272,7 +272,9 @@ mod on_device {
             // SAFETY: the device is live and made at the floor.
             let buffers = core.translator.profile().binds_kernel_buffers();
             let planes = core.translator.profile().second_planes();
-            let second = unsafe { Arrays::new(&core.device, &counters, (buffers, planes)) }
+            let inputs = !core.feedback_loop;
+            let made = (buffers, planes, inputs);
+            let second = unsafe { Arrays::new(&core.device, &counters, made) }
                 .unwrap_or_else(|error| panic!("{name}: a second set 1: {error}"));
             let micros = start.elapsed().as_micros();
             assert_eq!(counters.gauges().device_samplers, 4, "{name}");

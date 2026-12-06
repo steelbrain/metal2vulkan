@@ -2,8 +2,10 @@
 //! triangle over the whole target, each reading the colour under it and writing a function of
 //! it, which Metal orders draw after draw, so the target holds that function applied N times.
 //! The fetch reads the attachment's texture at the fragment's own pixel: through the attachment
-//! feedback loop, one barrier before each fetching draw after the first, or through the image's
-//! shadow, one copy before each. Both forms are counted.
+//! feedback loop, one barrier before each fetching draw after the first; on a device without it,
+//! in place through the attachment's input attachment, one in-pass barrier before each, where
+//! the image takes the input attachment usage; or through the image's shadow, one copy before
+//! each. Every form is counted.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -59,8 +61,47 @@ mod on_device {
     struct Counted {
         barriers: u64,
         loop_reads: u64,
+        in_place_reads: u64,
         copies: u64,
         copy_bytes: u64,
+    }
+
+    /// How a fetching draw reads its attachment.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Form {
+        /// Through the attachment feedback loop.
+        Loop,
+        /// In place, through the attachment's input attachment.
+        InPlace,
+        /// Through a copy into the image's shadow.
+        Copy,
+    }
+
+    impl Form {
+        fn name(self) -> &'static str {
+            match self {
+                Form::Loop => "the feedback loop",
+                Form::InPlace => "the input attachment, in place",
+                Form::Copy => "copies into the shadow",
+            }
+        }
+    }
+
+    /// The form of a fetch of a target whose image takes the feedback usage (`looped`), or, on a
+    /// device without the loop, the input attachment usage, where the read may go in place
+    /// (`inputs`).
+    fn form(looped: bool, inputs: bool) -> Form {
+        match (looped, inputs) {
+            (true, _) => Form::Loop,
+            (false, true) => Form::InPlace,
+            (false, false) => Form::Copy,
+        }
+    }
+
+    /// Whether a fetch of `color` on `device` reads in place where the function's read may: the
+    /// device has no feedback loop and its image takes the input attachment usage.
+    fn inputs(device: &Device, color: &Texture) -> bool {
+        !device.core().feedback_loop && color.takes_input()
     }
 
     /// A pass over `color`, cleared to `clear`, of `draws` draws of the triangle over the whole
@@ -122,35 +163,51 @@ mod on_device {
         let counted = Counted {
             barriers: after.barriers - before.barriers,
             loop_reads: after.attachment_loop_reads - before.attachment_loop_reads,
+            in_place_reads: after.attachment_in_place_reads - before.attachment_in_place_reads,
             copies: after.attachment_read_copies - before.attachment_read_copies,
             copy_bytes: after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
         };
         (drew, counted)
     }
 
-    /// What a pass of `draws` fetching draws counts beyond a pass of one, through the loop
-    /// (`looped`) or through copies of `texel` bytes a texel, and the loop reads it counts itself.
-    fn more(looped: bool, draws: u32, texel: u64) -> (Counted, u64) {
+    /// What a pass of `draws` fetching draws counts beyond a pass of one, in `form`, copies of
+    /// `texel` bytes a texel, and the loop reads it counts itself.
+    fn more(form: Form, draws: u32, texel: u64) -> (Counted, u64) {
         let later = u64::from(draws - 1);
         let bytes = u64::from(SIDE * SIDE) * texel;
-        match looped {
+        let none = Counted {
+            barriers: 0,
+            loop_reads: 0,
+            in_place_reads: 0,
+            copies: 0,
+            copy_bytes: 0,
+        };
+        match form {
             // One barrier before each fetching draw after the first; every draw through the loop.
-            true => (
+            Form::Loop => (
                 Counted {
                     barriers: later,
                     loop_reads: later,
-                    copies: 0,
-                    copy_bytes: 0,
+                    ..none
                 },
                 u64::from(draws),
             ),
+            // One in-pass barrier before each fetching draw after the first; every draw in place.
+            Form::InPlace => (
+                Counted {
+                    barriers: later,
+                    in_place_reads: later,
+                    ..none
+                },
+                0,
+            ),
             // One copy of the whole target before each, between two barriers of its own.
-            false => (
+            Form::Copy => (
                 Counted {
                     barriers: 2 * later,
-                    loop_reads: 0,
                     copies: later,
                     copy_bytes: later * bytes,
+                    ..none
                 },
                 0,
             ),
@@ -201,6 +258,7 @@ mod on_device {
         Counted {
             barriers: a.barriers - b.barriers,
             loop_reads: a.loop_reads - b.loop_reads,
+            in_place_reads: a.in_place_reads - b.in_place_reads,
             copies: a.copies - b.copies,
             copy_bytes: a.copy_bytes - b.copy_bytes,
         }
@@ -234,8 +292,10 @@ mod on_device {
                 alpha: 1.0,
             };
             let mut counts = Vec::new();
+            let mut reads = false;
             for (at, &draws) in DRAWS.iter().enumerate() {
                 let color = readable(&device, PixelFormat::RGBA32Uint, 1, 4096 + at as u32);
+                reads = inputs(&device, &color);
                 let (drew, counted) =
                     pass_of((name, &device, &queue), &state, &color, clear, draws);
                 drew.unwrap_or_else(|error| panic!("{name}: {draws} draws: {error}"));
@@ -253,7 +313,8 @@ mod on_device {
                 counts.push(counted);
             }
             let draws = DRAWS[1];
-            let (want, loop_reads) = more(looped, draws, 16);
+            let form = form(looped, reads);
+            let (want, loop_reads) = more(form, draws, 16);
             assert_eq!(
                 less(counts[1], counts[0]),
                 want,
@@ -264,14 +325,8 @@ mod on_device {
                 "{name}: {draws} draws through the loop"
             );
             println!(
-                "{name}: {draws} fetching draws exact through {}: {:?} against one draw's {:?}",
-                if looped {
-                    "the feedback loop"
-                } else {
-                    "copies into the shadow"
-                },
-                counts[1],
-                counts[0],
+                "{name}: {draws} fetching draws exact, {form:?}: {:?} against one draw's {:?}",
+                counts[1], counts[0],
             );
         });
     }
@@ -383,7 +438,8 @@ mod on_device {
             );
             assert_eq!(entries(), 1, "{name}: the map holds its cap");
             let draws = DRAWS[1];
-            let (want, loop_reads) = more(looped, draws, 16);
+            // An arrayed fetch reads no input attachment.
+            let (want, loop_reads) = more(form(looped, false), draws, 16);
             assert_eq!(
                 less(counts[1], counts[0]),
                 want,
@@ -459,7 +515,8 @@ mod on_device {
     /// A target over a Shared buffer laid in place, a linear image on the buffer's memory, is
     /// fetched as a texture of an image of its own is: `exf_fetch_count` over N draws, exact in the
     /// buffer at its pitch, through the feedback loop where its linear image took the feedback
-    /// usage, else through its shadow, counted as on a texture of its own image. The `RGBA32Uint`
+    /// usage, in place where, on a device without the loop, it took the input attachment usage,
+    /// else through its shadow, counted as on a texture of its own image. The `RGBA32Uint`
     /// target is `SIDE` a side, its rows the texels rounded up to the device's linear alignment
     /// answer; each device prints whether it lies in place and its form.
     #[test]
@@ -489,7 +546,7 @@ mod on_device {
             let pitch = row.next_multiple_of(answer);
             let rows = u64::from(SIDE) * pitch;
             let mut counts = Vec::new();
-            let (mut looped, mut in_place) = (false, false);
+            let (mut looped, mut in_place, mut reads) = (false, false, false);
             for (at, &draws) in DRAWS.iter().enumerate() {
                 let block = (device.take_block(MemoryClass::Shared, AT + rows))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -506,6 +563,7 @@ mod on_device {
                 let color = (buffer.new_texture(&t, Some(4096 + at as u32), 0, pitch))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 (looped, in_place) = (color.looped(), color.copied_over().is_none());
+                reads = inputs(&device, &color);
                 let (drew, counted) =
                     pass_of((name, &device, &queue), &state, &color, clear, draws);
                 drew.unwrap_or_else(|error| panic!("{name}: {draws} draws: {error}"));
@@ -526,7 +584,7 @@ mod on_device {
                 (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             }
             let draws = DRAWS[1];
-            let (want, loop_reads) = more(looped, draws, 16);
+            let (want, loop_reads) = more(form(looped, reads), draws, 16);
             assert_eq!(
                 less(counts[1], counts[0]),
                 want,
@@ -547,10 +605,7 @@ mod on_device {
                     true => "in place",
                     false => "copied",
                 },
-                match looped {
-                    true => "the feedback loop",
-                    false => "copies into the shadow",
-                },
+                form(looped, reads).name(),
                 counts[1],
                 counts[0],
             );
@@ -560,8 +615,9 @@ mod on_device {
     /// A surface plane fetched as a texture of an image of its own is: for each handle the device
     /// exports and each format the compositor's fetches carry (`RGBA16Float`, `BGRA8Unorm` and
     /// `RGBA8Unorm`), a one-plane surface of a shader-read render target, whose image takes the
-    /// feedback usage where the device has the loop and the handle's query offers it (printed
-    /// with its form and pitch). On the `RGBA16Float` plane, `fetch_ordered` halves the colour
+    /// feedback usage where the device has the loop and the handle's query offers it, or the input
+    /// attachment usage where the device has no loop and the query offers that (printed with its
+    /// form and pitch). On the `RGBA16Float` plane, `fetch_ordered` halves the colour
     /// under it in each of N draws over a target cleared to `(1, 0.5, 0.25, 1)`: every texel
     /// `2^-N` of it, exact in `half`, through the loop or the plane's shadow, counted as on a
     /// texture of its own image.
@@ -614,17 +670,17 @@ mod on_device {
                     // the loop; in the copy form the plane is a texture over a buffer.
                     let in_place = export.form == SurfaceForm::InPlace;
                     let looped = plane.looped();
-                    let readable = plane.attachment_reads();
+                    let reads = inputs(&device, plane);
+                    let readable = plane.attachment_reads() || reads;
                     println!(
                         "fetch-surface: {label}: form {:?}, pitch {}, the feedback usage in place \
                          {}, read through {}",
                         export.form,
                         export.planes[0].row_pitch,
                         in_place && looped,
-                        match (readable, looped) {
-                            (false, _) => "nothing (refused)",
-                            (true, true) => "the feedback loop",
-                            (true, false) => "its shadow",
+                        match readable {
+                            false => "nothing (refused)",
+                            true => form(looped, reads).name(),
                         },
                     );
                     if format != PixelFormat::RGBA16Float {
@@ -679,7 +735,7 @@ mod on_device {
                         continue;
                     }
                     let draws = DRAWS[1];
-                    let (want, loop_reads) = more(looped, draws, 8);
+                    let (want, loop_reads) = more(form(looped, reads), draws, 8);
                     assert_eq!(
                         less(counts[1], counts[0]),
                         want,
@@ -755,7 +811,7 @@ mod on_device {
                 alpha: 1.0,
             };
             let mut counts = Vec::new();
-            let mut looped = false;
+            let (mut looped, mut reads) = (false, false);
             for (&draws, index) in DRAWS.iter().zip(4096..) {
                 let mut t = TextureDescriptor::new(
                     TextureType::Type2D,
@@ -769,7 +825,8 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 assert_eq!(color.gpu_resource_id().index, index, "{name}: its index");
                 looped = color.looped();
-                let readable = color.attachment_reads();
+                reads = inputs(&device, &color);
+                let readable = color.attachment_reads() || reads;
                 if feedback && offered {
                     assert!(looped, "{name}: the image takes the feedback usage");
                 }
@@ -803,7 +860,7 @@ mod on_device {
                 counts.push(counted);
             }
             let draws = DRAWS[1];
-            let (want, loop_reads) = more(looped, draws, 16);
+            let (want, loop_reads) = more(form(looped, reads), draws, 16);
             assert_eq!(
                 less(counts[1], counts[0]),
                 want,
@@ -816,11 +873,7 @@ mod on_device {
             println!(
                 "fetch-render-target: {name}: {draws} fetching draws exact through {}: {:?} \
                  against one draw's {:?}",
-                if looped {
-                    "the feedback loop"
-                } else {
-                    "copies into the shadow"
-                },
+                form(looped, reads).name(),
                 counts[1],
                 counts[0],
             );
@@ -899,7 +952,7 @@ mod on_device {
             for (what, usage) in usages {
                 let label = format!("{name}: {what}");
                 let mut counts = Vec::new();
-                let mut looped = false;
+                let (mut looped, mut reads) = (false, false);
                 let mut readable = false;
                 for &draws in &DRAWS {
                     let mut t = TextureDescriptor::new(
@@ -918,7 +971,8 @@ mod on_device {
                         "{label}: the image has a storage view, its home general"
                     );
                     looped = color.looped();
-                    readable = color.attachment_reads();
+                    reads = inputs(&device, &color);
+                    readable = color.attachment_reads() || reads;
                     if feedback && offered {
                         // Through the loop where the query offers the feedback usage beside the
                         // storage usage (an unknown usage's image also lists its view formats).
@@ -966,7 +1020,7 @@ mod on_device {
                     continue;
                 }
                 let draws = DRAWS[1];
-                let (want, loop_reads) = more(looped, draws, 16);
+                let (want, loop_reads) = more(form(looped, reads), draws, 16);
                 assert_eq!(
                     less(counts[1], counts[0]),
                     want,
@@ -979,11 +1033,7 @@ mod on_device {
                 println!(
                     "fetch-storage: {label}: {draws} fetching draws exact through {}: {:?} \
                      against one draw's {:?}",
-                    if looped {
-                        "the feedback loop"
-                    } else {
-                        "copies into the shadow"
-                    },
+                    form(looped, reads).name(),
                     counts[1],
                     counts[0],
                 );

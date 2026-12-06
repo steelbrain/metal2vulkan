@@ -5974,7 +5974,8 @@ cache is answered compile-required on both.
   and its pipelines take no flag (Known gaps of render encoders, below). Each draw that reads an
   attachment through the loop, through a texture or by a fetch (below), counts in
   `Metrics::attachment_loop_reads`, its barriers in `Metrics::barriers`.
-- Through a copy, on a device without the feedback loop, and for a surface plane or a texture in
+- Through a copy, on a device without the feedback loop where the read is not in place (below),
+  and for a surface plane or a texture in
   place over a buffer whose image took no feedback usage, a Direct3D 11 plane's on every device
   (Exported surfaces; Memory blocks and buffers), the draw reads the image's shadow: an image of the same
   format, extent, levels and layers, made at the first draw that reads the image and freed with it
@@ -6015,8 +6016,9 @@ cache is answered compile-required on both.
   reads it at its first draw and again after a memory barrier copies twice.
 - A fragment function's read of a colour attachment (`[[color(n)]]`, framebuffer fetch) reads the
   attachment's texture at the fragment's own pixel, through its second element, whose index the
-  draw pushes (`PushField::FetchedColor`): in the feedback layout, or through the image's shadow,
-  copied at the draw's scissor a pixel wider each way, as above. Metal orders the read after every
+  draw pushes (`PushField::FetchedColor`): in the feedback layout, in place through its input
+  attachment (below), or through the image's shadow, copied at the draw's scissor a pixel wider
+  each way, as above. Metal orders the read after every
   earlier fragment of the pass at the pixel, with no barrier from the program, so a fetching draw
   after a draw of the pass pays the barrier `memory_barrier` owes (the rendering ends, one global
   barrier, and it begins again), and through a copy copies what it reads into the shadow again: a
@@ -6049,6 +6051,32 @@ cache is answered compile-required on both.
   command buffer frees as it retires (`Gauges::framebuffers`): a framebuffer that names no view
   (imageless) states each attachment image's format list, which a drawable's swapchain may make
   its images without.
+- In place, on a device without the feedback loop: a draw reads a colour attachment at the
+  fragment's own pixel through the subpass's input attachment of that colour, with nothing
+  copied, where the colour is below 4, the pass renders it as its own input (its view takes the
+  input attachment usage, not a stand-in), and the read is a fragment function's colour read
+  (`[[color(n)]]`) of the attachment's numeric class whose image holds its format itself (or an
+  `A8Unorm`'s alpha in red, which the read moves to alpha), or a texture slot the fragment
+  function reads only at its own pixel, does not write, and binds a texture whose image, first
+  level and layer, format held as itself, identity components, 2D type and single sample are the
+  attachment's, which the pass renders as no other attachment. Such a pipeline's fragment function reads set 3, the input
+  attachments, through the device's layout of them, the translator's in-place variant
+  (`VariantKey::input_attachments`, which the runtime asks for every render content on such a
+  device), and each read tests the word the draw pushes (`docs/RESOURCE-ID.md`, "In-place reads"),
+  so one pipeline serves the draws whose texture is the attachment and those whose is not, and no
+  draw makes a pipeline. A pass whose draws read in place writes one set 3, with the views of the
+  colours it renders as their own inputs, taken from its command buffer's runs of the device's
+  shared pools of 256 sets and given back as it retires (`Gauges::input_set_pools`, at most 16
+  pools kept free). What Metal orders before such a read, draws of the pass before a memory
+  barrier or before a colour read, one barrier inside the subpass orders, by region, before the
+  draw: the subpass's dependency on itself, from colour attachment writes to input attachment
+  reads (`Metrics::in_pass_barriers`, of `Metrics::other_barriers`); the rendering does not end.
+  Each draw that reads so counts in `Metrics::attachment_in_place_reads`. Any other read of an
+  attachment of the pass takes the copy form above: a slot read beyond the fragment's own pixel,
+  of a view of another format, level, layer or components, of a format its image holds otherwise
+  (`BGRA10_XR`'s red and blue exchanged, `BGR10_XR`'s alpha read as one, a channel order a view
+  rearranges), of an array, cube, 3D or multisample texture, through a stand-in, or of a colour
+  from 4 on.
 - `memory_barrier` after a draw of the encoder that wrote memory ends the rendering, records one
   barrier and begins the rendering again, loading what it stored. After draws that only rendered,
   in a pass that moved an image to the feedback layout, the barrier is owed to the next draw that
@@ -6057,7 +6085,8 @@ cache is answered compile-required on both.
   everything before the pass is ordered before it, and a move orders everything before it.
   On a device without the feedback loop it records nothing either, and after draws every shadow
   holds nothing from then: the next draw that reads an attachment copies what it reads again,
-  after what the earlier draws rendered. A draw that needs a copy first, of a texture over a
+  after what the earlier draws rendered, and the next draw that reads one in place records the
+  in-pass barrier first (above). A draw that needs a copy first, of a texture over a
   buffer in an image of its own or over a
   Managed buffer's device copy, records it the same way, between the rendering's end and its new
   beginning. Each such end and new beginning inside one encoder counts in
@@ -6103,6 +6132,10 @@ cache is answered compile-required on both.
   the driver's render pass begin and end, 1,957 and 1,132 instructions against dynamic
   rendering's 262 and 175. Lavapipe emulates render passes on dynamic rendering, so a driver
   that implements them may cost otherwise; the UHD 630's figure is unmeasured.
+  A draw that reads a colour attachment in place after draws of
+  the pass Metal orders before it records one by-region barrier inside the subpass
+  (`Metrics::in_pass_barriers`), and each fragment read that may go in place tests the word its
+  draw pushed; a pass whose draws read in place writes one set 3 (`Gauges::input_set_pools`).
 
 - A draw under a viewport depth range past `[0, 1]` that its depth attachment or fragment
   function reads draws through its state's depth range twin (`set_viewport`, above), whose
@@ -6536,7 +6569,8 @@ cache is answered compile-required on both.
   pipeline took it, cost no time measured there or on RADV.
 - On a device that does not report `attachmentFeedbackLoopLayout` (expected of the UHD 630
   among the lab's, Windows driver 101.2145: no public report of that card on Windows lists
-  `VK_EXT_attachment_feedback_loop_layout`), a draw reads an attachment through a copy into the image's shadow, which Metal does not make: at
+  `VK_EXT_attachment_feedback_loop_layout`), a draw reads an attachment it cannot read in place
+  (Render encoders) through a copy into the image's shadow, which Metal does not make: at
   the pass's first draw that reads the image, at the first after a memory barrier after draws, of
   what it reads of what those draws rendered (of all it reads where one may have written the
   image other than as its attachment), and where a draw reads what the shadow does not hold, the

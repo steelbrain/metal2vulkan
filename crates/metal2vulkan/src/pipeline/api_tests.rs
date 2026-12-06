@@ -34,6 +34,8 @@ fn stage_module_bytes_are_little_endian_words() {
         strategies: StrategyCensus::default(),
         rounded_colors: Vec::new(),
         own_pixel_textures: Vec::new(),
+        in_place_colors: Vec::new(),
+        in_place_textures: Vec::new(),
         private_bytes: 0,
         stats: ModuleStats::default(),
     };
@@ -118,6 +120,7 @@ mod serde_round_trips {
             private_list: true,
             region_viewports: true,
             depth_range_fold: true,
+            input_attachments: true,
         });
         round_trip(&SpecializationKey {
             data: vec![1, 0, 0, 0],
@@ -280,6 +283,7 @@ mod serde_round_trips {
             chroma_handles: true,
             two_plane_slots: BTreeSet::from([slot(Stage::Fragment, SlotClass::Texture, 3)]),
             two_plane_handles: true,
+            input_attachments: BTreeMap::from([(0, SampledType::Float), (2, SampledType::Uint)]),
         });
     }
 

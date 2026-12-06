@@ -262,6 +262,35 @@ its whole levels and `q` its fraction, the level is `L + 1` where `q` is above o
 The LOD clamps themselves, `lodAverage` and the anisotropy's degree are not in the word: the
 Vulkan sampler applies them.
 
+## In-place reads
+
+On a device without the attachment feedback loop, a fragment function may read a colour
+attachment of its own pass at its own pixel through the attachment's input attachment (set 3,
+[API.md](API.md) section 5), with nothing copied. The consumer says which reads do, per draw, in
+the words it pushes; a guest's resource ID never holds these bits, and the translator reads them
+only from the push:
+
+- A texture slot the fragment function reads only at its own pixel
+  (`StageInterface::in_place_textures`): the low word of the slot's pushed ID is
+
+  ```text
+  word = IN_PLACE | color << 24 | index      IN_PLACE = 1 << 31
+  ```
+
+  with `color` the colour attachment (0 to 3, below `IN_PLACE_COLORS`) whose input the slot's
+  texel reads read, and `index` the texture's own index, which the slot's size, level and
+  sample-count queries still read (bits 0 to 23). A consumer pushes it only for a texture whose
+  image, first level and layer, format (held as itself, so its view's components are the
+  attachment view's), identity components, 2D type and single sample are the attachment's, of a colour the pass renders as its own input attachment: every texel read of
+  such a slot is a fetch at level 0 of its pixel, which is then the attachment's texel there.
+  With bit 31 clear the word is the plain index, as everywhere else.
+- A colour read (`[[color(n)]]`, `StageInterface::in_place_colors`): its pushed word
+  (`PushField::FetchedColor`) is `IN_PLACE` alone, and the read takes colour `n`'s input; with bit
+  31 clear the word is the element it reads, as without it.
+
+`metal2vulkan::pipeline::in_place_word` computes the slot's word, and the test vectors below hold
+it for the least, a middle and the greatest index and each colour.
+
 ## Test vectors
 
 [`crates/metal2vulkan/tests/resource_words.tsv`](../crates/metal2vulkan/tests/resource_words.tsv)
@@ -271,7 +300,8 @@ pixel format, a width and a usage (`MTLTextureUsage`'s raw value); a sampler lin
 `MTLSamplerDescriptor` field above, with `lodMinClamp` and `lodMaxClamp` as the float's IEEE-754
 bits; a `ycbcr` line a two-plane YCbCr texture's pixel format, its four swizzle sources, its
 surface's range (0 video, 1 full) and matrix (0 BT.601, 1 BT.709, 2 BT.2020), one line for each
-range and matrix. Words are hexadecimal.
+range and matrix; an `inplace` line an index and a colour, with the low word of an in-place
+slot's ID (In-place reads, above). Words are hexadecimal.
 
 The translator's tests (`tests/resource_words.rs`) recompute every line's word and hold the file
 equal to what the word functions generate, so a changed word changes the file. A guest's own

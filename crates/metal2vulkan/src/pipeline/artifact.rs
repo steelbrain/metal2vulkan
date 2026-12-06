@@ -77,7 +77,12 @@ fn stage_footprint(stage: &StageModule) -> u64 {
         + vector_bytes::<u32>(stage.spirv.len())
         + vector_bytes::<SpecConstant>(stage.specialization.constants.capacity())
         + vector_bytes::<PrecisionNote>(stage.precision_notes.capacity())
-        + vector_bytes::<u32>(stage.rounded_colors.capacity() + stage.own_pixel_textures.capacity())
+        + vector_bytes::<u32>(
+            stage.rounded_colors.capacity()
+                + stage.own_pixel_textures.capacity()
+                + stage.in_place_colors.capacity()
+                + stage.in_place_textures.capacity(),
+        )
 }
 
 /// A compiled compute pipeline.
@@ -145,6 +150,12 @@ pub struct StageModule {
     /// rectangle bounding its scissors, a pixel wider each way for its helper invocations, on a
     /// framebuffer below `2^24` pixels a side. Empty for every other stage.
     pub own_pixel_textures: Vec<u32>,
+    /// The colour attachments this fragment stage reads in place where the pushed word says so,
+    /// sorted (`StageInterface::in_place_colors`). Empty for every other stage.
+    pub in_place_colors: Vec<u32>,
+    /// The own-pixel texture slots this fragment stage reads in place where the slot's in-place
+    /// word says so, sorted (`StageInterface::in_place_textures`). Empty for every other stage.
+    pub in_place_textures: Vec<u32>,
     /// The private memory a thread of the stage keeps, in bytes
     /// (`StageInterface::private_bytes`): what `PrecisionNote::FunctionStorageAssumed`'s
     /// announcement names. 0 for a stage the link makes itself.

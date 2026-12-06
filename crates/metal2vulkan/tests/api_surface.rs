@@ -309,6 +309,11 @@ surface! {
         fn heap_sampler_capacity;
         fn heap_unused_while_pending;
         const SECOND_PLANE_SET;
+        const INPUT_ATTACHMENT_SET;
+        const IN_PLACE_COLORS;
+        const IN_PLACE;
+        const IN_PLACE_COLOR_SHIFT;
+        fn in_place_word;
         fn arena_bytes;
         fn region_bytes;
         fn nonuniform_region_bytes;

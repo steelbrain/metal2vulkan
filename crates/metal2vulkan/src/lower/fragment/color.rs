@@ -88,6 +88,7 @@ use crate::pipeline::lower_inputs::{ExtendedUnormColor, StorageImageClass};
 use crate::pipeline::sym::{
     ImageAccess, ImageDim, ImageHandleClass, PushField, SampledType, Stage, StorageFormatClass,
 };
+use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
@@ -224,6 +225,20 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
         cx.push.insert(PushField::FetchedColor { color, texels });
         cx.families.fragment.fetch_coord = Some(stage_io::frag_coord(cx));
         cx.facts.insert(RuntimeFact::FramebufferFetch { color });
+    }
+    // Read in place where the render pass takes the color as its input attachment: a 2D
+    // element's read of the input's class (`fragment::input`). An alpha-plane read takes its
+    // element, which the attachment feedback loop alone holds at home.
+    let class = cx.families.fragment.texture_fetches.get(&color).copied();
+    if let (Some(class), Some(&input)) = (class, cx.inputs.input_attachments.get(&color)) {
+        if !class.arrayed && !plane && class.sampled_type == input {
+            let alpha_in_red = cx.inputs.alpha_in_red_colors.contains(&color);
+            cx.families
+                .fragment
+                .in_place_colors
+                .insert(color, alpha_in_red);
+            cx.families.fragment.inputs.insert(color, input);
+        }
     }
     // The alpha plane's element, of the second-plane array the texture family declares.
     if plane {
@@ -481,9 +496,11 @@ fn plane_alpha(
 }
 
 /// The texel of color `color`, as its element reads it: at the calling fragment's own texel, at
-/// the invocation's sample for a per-sample function.
-pub(super) fn input_texel(
-    cx: &mut EmitCx<'_>,
+/// the invocation's sample for a per-sample function; for a color read in place
+/// (`FragmentPlan::in_place_colors`), its input attachment's where its pushed word's bit 31 is set
+/// (`fragment::input`).
+pub(super) fn input_texel<'c>(
+    cx: &mut EmitCx<'c>,
     fb: &mut FunctionBuilder<'_>,
     color: u32,
 ) -> BResult<SValue> {
@@ -497,7 +514,18 @@ pub(super) fn input_texel(
     else {
         return Err(cx.fail(format!("fetched color {color} is not planned")));
     };
-    pushed_texel(cx, fb, color, class)
+    let Some(&alpha_in_red) = cx.plan.families.fragment.in_place_colors.get(&color) else {
+        return pushed_texel(cx, fb, color, class);
+    };
+    let texels = class.sampled_type;
+    let word = cx.push_field(fb, PushField::FetchedColor { color, texels })?;
+    let signed = texels == SampledType::Sint;
+    let pushed: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+        Ok(ArmEnd::FallThrough(vec![pushed_texel(
+            cx, fb, color, class,
+        )?]))
+    });
+    super::input::color_texel(cx, fb, (color, word), (alpha_in_red, signed), pushed)
 }
 
 /// The texel of color `color` read through the sampled-texture array's element the consumer pushes

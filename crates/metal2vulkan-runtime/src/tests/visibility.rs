@@ -32,6 +32,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, readable, run, state, target, Buffers, BLUE,
     };
+    use crate::texture::TextureObject;
     use crate::{
         Buffer, ColorAttachmentDescriptor, DrawKind, Error, FunctionDescriptor, Gap, IndexClass,
         PixelFormat, PrimitiveType, Refusal, RenderCommandEncoder, RenderPipelineDescriptor,
@@ -485,7 +486,9 @@ mod on_device {
     /// While a mode's query counts the draws, a draw that reads its pass's attachment through a
     /// texture, which ends the rendering first (a move to the feedback layout, or a copy into the
     /// attachment's shadow), is refused and counted; after the next mode set it draws, ending the
-    /// rendering before its query begins.
+    /// rendering before its query begins. A read in place, on a device without the loop whose
+    /// target takes the input usage, ends nothing, so it draws while the query counts, and its
+    /// samples count in that query's word.
     #[test]
     fn every_device_refuses_an_attachment_read_while_a_mode_counts() {
         let Some(library) = examples() else {
@@ -502,6 +505,7 @@ mod on_device {
             let (positions, colors) = triangles(&device, &mut buffers);
             let visibility = buffers.of(&device, &[0xaa; 16]);
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
+            let in_place = !device.core().feedback_loop && color.takes_input();
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
             let before = counters.metrics().visibility_interrupts_refused;
@@ -522,7 +526,10 @@ mod on_device {
             let read = |e: &mut RenderCommandEncoder| {
                 text(e.draw_primitives(PrimitiveType::Triangle, WHOLE, 3, 1, 0))
             };
-            let want = gap(DrawKind::VisibilityResultInterrupt);
+            let want = match in_place {
+                true => text(Ok(())),
+                false => gap(DrawKind::VisibilityResultInterrupt),
+            };
             assert_eq!(read(&mut e), want, "{name}: a read while the query counts");
             ok(e.set_visibility_result_mode(counting, 8));
             assert_eq!(
@@ -533,10 +540,18 @@ mod on_device {
             e.end_encoding();
             run(name, &command_buffer);
             let refusals = counters.metrics().visibility_interrupts_refused - before;
-            let (count, words_want) = (1, [64, 64]);
+            let (count, words_want) = match in_place {
+                true => (0, [128, 64]),
+                false => (1, [64, 64]),
+            };
             assert_eq!(refusals, count, "{name}: the refusals counted");
             assert_eq!(words(&visibility, 2), words_want, "{name}: the words");
-            println!("{name}: an attachment read refused while a mode counted, run before one");
+            match in_place {
+                true => println!("{name}: an attachment read in place while a mode counted"),
+                false => println!(
+                    "{name}: an attachment read refused while a mode counted, run before one"
+                ),
+            }
         });
     }
 }

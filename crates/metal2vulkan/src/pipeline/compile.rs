@@ -2495,6 +2495,13 @@ pub(crate) fn fragment_inputs(
         crate::pipeline::color_writes::extended_unorm_colors(d.color_attachments);
     out.word_colors =
         crate::pipeline::color_writes::word_colors(d.color_attachments, d.alpha_to_coverage, p);
+    if v.input_attachments {
+        out.input_attachments = crate::pipeline::color_writes::input_attachments(
+            d.color_attachments,
+            d.alpha_to_coverage,
+            p,
+        );
+    }
     out.rotated_colors = crate::pipeline::color_writes::rotated_colors(d.color_attachments, p);
     out.alpha_in_red_colors =
         crate::pipeline::color_writes::alpha_in_red_colors(d.color_attachments, p);
@@ -3027,6 +3034,7 @@ fn lower_bounded<K>(
             held,
         },
         entry_weight,
+        own_pixel,
     ) = stage_bound::emit(r, p, bounds, m)?;
     let function_tables = spec.function_tables.clone();
     let reaches_command_buffers = spec.may_encode_indirect_commands();
@@ -3056,9 +3064,9 @@ fn lower_bounded<K>(
     if writes_memory && plan.facts.contains(&RuntimeFact::StencilBitDraws) {
         return Err(crate::lower::stage_io::stencil_export_refused());
     }
-    // A fragment function's texture slots read only at the fragment's own pixel.
-    let own_pixel_textures =
-        crate::spirv::requirements::own_pixel_textures(&module, &plan.push.fields, m)?;
+    // A fragment function's texture slots read only at the fragment's own pixel, as the module
+    // emitted without in-place reads proved them (`stage_bound::emit`).
+    let own_pixel_textures = own_pixel.unwrap_or_default();
     // A `half` rounded through `OpQuantizeToF16` (`QuantizeForm::Device`): the module records the
     // native note on every profile, a result below the smallest normal half the device's.
     let mut precision = plan.precision.clone();
@@ -3397,6 +3405,8 @@ fn stage_interface(
         unbound_storage_textures: unbound.storage_textures,
         numbered_samplers,
         own_pixel_textures,
+        in_place_colors: (plan.families.fragment.in_place_colors.keys().copied()).collect(),
+        in_place_textures: (plan.families.texture.in_place.keys().copied()).collect(),
         private_bytes: plan.private_bytes,
         handle_float_images: plan.families.access.heap_extended,
     }

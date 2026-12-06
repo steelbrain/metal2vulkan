@@ -207,6 +207,10 @@ pub enum ResourceKind {
     /// A tile function's color attachment of this color index, as a storage image the
     /// function's tile staging loads and stores.
     TileAttachment(u32),
+    /// A fragment function's input attachment of this colour index, the colour attachment its
+    /// render pass object takes as the input attachment of the same index
+    /// (`LoweringInputs::input_attachments`): binding `c` of `pipeline::INPUT_ATTACHMENT_SET`.
+    InputAttachment(u32),
 }
 
 /// What a bound acceleration structure holds: the binder binds a top-level structure, so a

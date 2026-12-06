@@ -102,7 +102,7 @@ const ENABLES: u32 = 3;
 /// version is a miss and removed, so a fix of ours to a helper that ended asks the helper again.
 /// Bump it with every change to that code that changes what the helper does; a driver's fix needs
 /// none, as the stage key holds the driver's header.
-pub(crate) const HELPER_VERSION: u32 = 4;
+pub(crate) const HELPER_VERSION: u32 = 5;
 
 /// The format of a [`StageBreach::Time`] entry's record after its byte: this version, the count of
 /// the device lives that met it and the last of them ([`Timed`]). A time entry of another format,
@@ -719,7 +719,7 @@ unsafe fn compile(core: &Core, request: &Request) -> Result<(Vec<u8>, u64), vk::
     }
     let mut info = vk::ComputePipelineCreateInfo::default()
         .stage(stage)
-        .layout(core.pipeline_layout(request.planes));
+        .layout(core.pipeline_layout((request.planes, false)));
     // As the device makes the pipeline (`crate::pipeline::kernel_robustness`).
     let mut robustness = crate::pipeline::kernel_robustness(core);
     if let Some(robustness) = &mut robustness {

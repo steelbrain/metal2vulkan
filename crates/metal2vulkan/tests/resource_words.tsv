@@ -2,9 +2,11 @@
 # texture	pixelFormat	swizzleRed	swizzleGreen	swizzleBlue	swizzleAlpha	word
 # ycbcr	pixelFormat	swizzleRed	swizzleGreen	swizzleBlue	swizzleAlpha	range	matrix	word
 # texturebuffer	pixelFormat	width	usage	word
+# inplace	index	color	word
 # sampler	minFilter	magFilter	mipFilter	sAddressMode	tAddressMode	rAddressMode	borderColor	normalizedCoordinates	lodMinClamp	lodMaxClamp	lodAverage	maxAnisotropy	compareFunction	reductionMode	word
 # lodMinClamp and lodMaxClamp are a float's IEEE-754 bits; booleans are 0 or 1; words are hex.
 # A ycbcr line is a two-plane YCbCr texture over its surface: range 0 video, 1 full; matrix 0 BT.601, 1 BT.709, 2 BT.2020.
+# An inplace line is a low word: the one a consumer pushes for a slot that reads a colour attachment in place.
 texture	1	2	3	4	5	0x00010800
 texture	10	2	3	4	5	0x000a1e04
 texture	11	2	3	4	5	0x000b1e04
@@ -1305,3 +1307,19 @@ ycbcr	542	2	3	4	5	0	2	0x021e9f24
 ycbcr	542	2	3	4	5	1	0	0x021e3f24
 ycbcr	542	2	3	4	5	1	1	0x021e7f24
 ycbcr	542	2	3	4	5	1	2	0x021ebf24
+inplace	0	0	0x80000000
+inplace	0	1	0x81000000
+inplace	0	2	0x82000000
+inplace	0	3	0x83000000
+inplace	1	0	0x80000001
+inplace	1	1	0x81000001
+inplace	1	2	0x82000001
+inplace	1	3	0x83000001
+inplace	4096	0	0x80001000
+inplace	4096	1	0x81001000
+inplace	4096	2	0x82001000
+inplace	4096	3	0x83001000
+inplace	65535	0	0x8000ffff
+inplace	65535	1	0x8100ffff
+inplace	65535	2	0x8200ffff
+inplace	65535	3	0x8300ffff

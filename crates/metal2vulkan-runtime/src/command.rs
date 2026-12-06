@@ -385,6 +385,9 @@ pub(crate) struct Gpu {
     /// The sets of set 0 its dispatches bound their kernels' storage buffers through, taken in
     /// runs from the device's shared pools and given back as it retires (`crate::bound`).
     pub(crate) sets: crate::bound::Sets,
+    /// The sets of set 3 its passes read their colour attachments in place through, taken
+    /// likewise (`crate::bound`, `crate::render_pass`).
+    pub(crate) input_sets: crate::bound::Sets,
     /// What it holds of Shared memory, where the device's Shared type is not host-coherent:
     /// what its commands may write and, from its commit, what they reach (`crate::coherence`),
     /// boxed from its make. `None` where the type is host-coherent: one pointer, as each hand-off
@@ -530,6 +533,7 @@ impl CommandBuffer {
                             render_passes: Vec::new(),
                             queries: Queries::default(),
                             sets: crate::bound::Sets::default(),
+                            input_sets: crate::bound::Sets::default(),
                             coherence,
                         },
                         handlers: Handlers {
@@ -1587,6 +1591,8 @@ impl Building {
     /// binds of sets 0 and 1 and the pushes recorded with the one layout, and keeps those across
     /// it.
     ///
+    /// Whether it bound set 2 now, which may leave a higher set bound before it unbound.
+    ///
     /// Err: [`Error::Vulkan`] where the device makes no pool or set for it.
     ///
     /// # Safety
@@ -1597,10 +1603,10 @@ impl Building {
         core: &Core,
         command: vk::CommandBuffer,
         point: vk::PipelineBindPoint,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         let at = usize::from(point == vk::PipelineBindPoint::GRAPHICS);
         if self.planes[at] {
-            return Ok(());
+            return Ok(false);
         }
         // SAFETY: the device is the set's.
         let set = unsafe { core.arrays.plane_set_made(&core.device, &core.counters) }?;
@@ -1608,7 +1614,7 @@ impl Building {
         // layout (`crate::pipeline::reads_second_planes`), which the device makes exactly where
         // set 2 has a layout.
         let (Some(layout), Some(set)) = (core.planes_layout, set) else {
-            return Ok(());
+            return Ok(false);
         };
         // SAFETY: by the caller; the layout and set 2 are the device's, set 2 of that layout and
         // update-after-bind.
@@ -1616,7 +1622,15 @@ impl Building {
             (core.device).cmd_bind_descriptor_sets(command, point, layout, 2, &[set], &[]);
         }
         self.planes[at] = true;
-        Ok(())
+        Ok(true)
+    }
+
+    /// The next set of set 3, the input attachments, of the command buffer's runs from the
+    /// device's pools (`crate::bound`), which it keeps until it retires: no pending work names it.
+    ///
+    /// Err: [`Error::Vulkan`] where the device makes no pool.
+    pub(crate) fn input_set(&mut self, core: &Core) -> Result<vk::DescriptorSet, Error> {
+        self.gpu.input_sets.take(core, &core.input_sets)
     }
 
     /// Binds a set of set 0 whose first bindings hold `descriptors` into `command`, the current
@@ -2250,6 +2264,7 @@ pub(crate) fn retire(
         render_passes,
         queries,
         sets,
+        input_sets,
         coherence: _,
     } = gpu;
     if let Some(recorder) = recorder {
@@ -2258,7 +2273,8 @@ pub(crate) fn retire(
     ring.give_back(core);
     drop((segments, blocks, images, fences, executed, render_passes));
     queries.give_back(core);
-    sets.give_back(core);
+    sets.give_back(core, &core.buffer_sets);
+    input_sets.give_back(core, &core.input_sets);
     kept.clear();
     if let Some(pair) = stamps {
         times::reset(&core.device, pair.pool, pair.first, written);
@@ -2325,6 +2341,7 @@ impl Drop for CbInner {
                 ring,
                 queries,
                 sets,
+                input_sets,
                 ..
             } = gpu;
             if let Some(recorder) = recorder {
@@ -2335,7 +2352,8 @@ impl Drop for CbInner {
                 core.stamps.give_back(pair);
             }
             queries.give_back(core);
-            sets.give_back(core);
+            sets.give_back(core, &core.buffer_sets);
+            input_sets.give_back(core, &core.input_sets);
             kept.clear();
             self.queue.release(kept);
         }

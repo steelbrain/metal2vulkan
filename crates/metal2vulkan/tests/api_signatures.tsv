@@ -416,6 +416,10 @@ const	metal2vulkan::metal::vertex::MAX_VERTEX_ALIGNMENT	pub const MAX_VERTEX_ALI
 const	metal2vulkan::pipeline::COMPILED_STAGE_WEIGHT	pub const COMPILED_STAGE_WEIGHT: u64
 const	metal2vulkan::pipeline::DEEP_THREADGROUP	pub const DEEP_THREADGROUP: u32
 const	metal2vulkan::pipeline::GRID_TILE_THREADS	pub const GRID_TILE_THREADS: u32
+const	metal2vulkan::pipeline::INPUT_ATTACHMENT_SET	pub const INPUT_ATTACHMENT_SET: u32
+const	metal2vulkan::pipeline::IN_PLACE	pub const IN_PLACE: u32
+const	metal2vulkan::pipeline::IN_PLACE_COLORS	pub const IN_PLACE_COLORS: u32
+const	metal2vulkan::pipeline::IN_PLACE_COLOR_SHIFT	pub const IN_PLACE_COLOR_SHIFT: u32
 const	metal2vulkan::pipeline::NONUNIFORM	pub const NONUNIFORM: u32
 const	metal2vulkan::pipeline::SECOND_PLANE_SET	pub const SECOND_PLANE_SET: u32
 const	metal2vulkan::pipeline::SEQ_CST_FENCE_WORD	pub const SEQ_CST_FENCE_WORD: u64
@@ -481,6 +485,10 @@ const-value	metal2vulkan::metal::vertex::MAX_VERTEX_ALIGNMENT	4
 const-value	metal2vulkan::pipeline::COMPILED_STAGE_WEIGHT	39_014
 const-value	metal2vulkan::pipeline::DEEP_THREADGROUP	64
 const-value	metal2vulkan::pipeline::GRID_TILE_THREADS	256
+const-value	metal2vulkan::pipeline::INPUT_ATTACHMENT_SET	3
+const-value	metal2vulkan::pipeline::IN_PLACE	1 <<31
+const-value	metal2vulkan::pipeline::IN_PLACE_COLORS	4
+const-value	metal2vulkan::pipeline::IN_PLACE_COLOR_SHIFT	24
 const-value	metal2vulkan::pipeline::NONUNIFORM	1
 const-value	metal2vulkan::pipeline::SECOND_PLANE_SET	2
 const-value	metal2vulkan::pipeline::SEQ_CST_FENCE_WORD	256
@@ -1394,6 +1402,7 @@ field	metal2vulkan-runtime::Gauges.handles_out	pub handles_out: u64
 field	metal2vulkan-runtime::Gauges.import_bytes	pub import_bytes: u64
 field	metal2vulkan-runtime::Gauges.imports	pub imports: u64
 field	metal2vulkan-runtime::Gauges.indirect_command_buffers	pub indirect_command_buffers: u64
+field	metal2vulkan-runtime::Gauges.input_set_pools	pub input_set_pools: u64
 field	metal2vulkan-runtime::Gauges.kernel_entries	pub kernel_entries: u64
 field	metal2vulkan-runtime::Gauges.kernel_variants	pub kernel_variants: u64
 field	metal2vulkan-runtime::Gauges.kernels	pub kernels: u64
@@ -1501,6 +1510,7 @@ field	metal2vulkan-runtime::Metrics.allocation_map_refusals	pub allocation_map_r
 field	metal2vulkan-runtime::Metrics.allocations_freed	pub allocations_freed: u64
 field	metal2vulkan-runtime::Metrics.allocations_mapped	pub allocations_mapped: u64
 field	metal2vulkan-runtime::Metrics.allocations_mapped_on_takes	pub allocations_mapped_on_takes: u64
+field	metal2vulkan-runtime::Metrics.attachment_in_place_reads	pub attachment_in_place_reads: u64
 field	metal2vulkan-runtime::Metrics.attachment_loop_reads	pub attachment_loop_reads: u64
 field	metal2vulkan-runtime::Metrics.attachment_read_copies	pub attachment_read_copies: u64
 field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes	pub attachment_read_copy_bytes: u64
@@ -1599,6 +1609,7 @@ field	metal2vulkan-runtime::Metrics.idle_reuses_by_age	pub idle_reuses_by_age: [
 field	metal2vulkan-runtime::Metrics.image_binds	pub image_binds: Timed
 field	metal2vulkan-runtime::Metrics.image_creates	pub image_creates: Timed
 field	metal2vulkan-runtime::Metrics.image_view_creates	pub image_view_creates: Timed
+field	metal2vulkan-runtime::Metrics.in_pass_barriers	pub in_pass_barriers: u64
 field	metal2vulkan-runtime::Metrics.kernel_makes_dropped	pub kernel_makes_dropped: u64
 field	metal2vulkan-runtime::Metrics.level_field_commands	pub level_field_commands: u64
 field	metal2vulkan-runtime::Metrics.long_take_zero_writes	pub long_take_zero_writes: Timed
@@ -2130,6 +2141,7 @@ field	metal2vulkan::cache::VariantKey.emulated_simdgroups	pub emulated_simdgroup
 field	metal2vulkan::cache::VariantKey.extended_range	pub extended_range: BTreeMap<SlotRef, crate::metal::format::ExtendedRange>
 field	metal2vulkan::cache::VariantKey.flat_grid	pub flat_grid: bool
 field	metal2vulkan::cache::VariantKey.folded_groups	pub folded_groups: bool
+field	metal2vulkan::cache::VariantKey.input_attachments	pub input_attachments: bool
 field	metal2vulkan::cache::VariantKey.kept_imageblock_bytes	pub kept_imageblock_bytes: Option<u32>
 field	metal2vulkan::cache::VariantKey.line_band	pub line_band: Option<crate::pipeline::BandPrimitive>
 field	metal2vulkan::cache::VariantKey.merged_draws	pub merged_draws: bool
@@ -2636,6 +2648,7 @@ field	metal2vulkan::pipeline::LoweringInputs.extended_unorm_colors	pub extended_
 field	metal2vulkan::pipeline::LoweringInputs.flat_grid	pub flat_grid: bool
 field	metal2vulkan::pipeline::LoweringInputs.folded_groups	pub folded_groups: bool
 field	metal2vulkan::pipeline::LoweringInputs.indirect_range	pub indirect_range: bool
+field	metal2vulkan::pipeline::LoweringInputs.input_attachments	pub input_attachments: BTreeMap<u32, SampledType>
 field	metal2vulkan::pipeline::LoweringInputs.instanced_attributes	pub instanced_attributes: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.kept_imageblock_bytes	pub kept_imageblock_bytes: Option<u32>
 field	metal2vulkan::pipeline::LoweringInputs.max_call_stack_depth	pub max_call_stack_depth: Option<u32>
@@ -2821,6 +2834,8 @@ field	metal2vulkan::pipeline::StageInputLayoutDescriptor.step_function	pub step_
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.step_rate	pub step_rate: u32
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.stride	pub stride: Option<u32>
 field	metal2vulkan::pipeline::StageModule.entry_point	pub entry_point: String
+field	metal2vulkan::pipeline::StageModule.in_place_colors	pub in_place_colors: Vec<u32>
+field	metal2vulkan::pipeline::StageModule.in_place_textures	pub in_place_textures: Vec<u32>
 field	metal2vulkan::pipeline::StageModule.own_pixel_textures	pub own_pixel_textures: Vec<u32>
 field	metal2vulkan::pipeline::StageModule.precision_notes	pub precision_notes: Vec<PrecisionNote>
 field	metal2vulkan::pipeline::StageModule.private_bytes	pub private_bytes: u64
@@ -3053,6 +3068,7 @@ fn	metal2vulkan::pipeline::arena_bytes	pub fn arena_bytes(arena: Option<u32>, re
 fn	metal2vulkan::pipeline::grid_tile	pub fn grid_tile(threads: [u32; 3]) -> [u32; 3]
 fn	metal2vulkan::pipeline::heap_sampler_capacity	pub fn heap_sampler_capacity(p: &DeviceProfile) -> u32
 fn	metal2vulkan::pipeline::heap_unused_while_pending	pub fn heap_unused_while_pending(p: &DeviceProfile) -> bool
+fn	metal2vulkan::pipeline::in_place_word	pub const fn in_place_word(index: u32, color: u32) -> u32
 fn	metal2vulkan::pipeline::nonuniform_region_bytes	pub fn nonuniform_region_bytes(base: [u32; 3], threads: [u32; 3], l: [u32; 3]) -> Option<[u8; 32]>
 fn	metal2vulkan::pipeline::own_draw	pub fn own_draw(write: SampleWrite, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
 fn	metal2vulkan::pipeline::own_kernel	pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>, Error>
@@ -10163,6 +10179,7 @@ variant	metal2vulkan::pipeline::BandPrimitive::Triangles	Triangles
 variant	metal2vulkan::pipeline::BindingSource::AccelerationStructure	AccelerationStructure { slot: SlotRef, level: AccelerationStructureLevel }
 variant	metal2vulkan::pipeline::BindingSource::Buffer	Buffer(SlotRef)
 variant	metal2vulkan::pipeline::BindingSource::IdentityArray	IdentityArray
+variant	metal2vulkan::pipeline::BindingSource::InputAttachment	InputAttachment(u32)
 variant	metal2vulkan::pipeline::BindingSource::Synthetic	Synthetic { stage: Stage, binding: SyntheticBinding }
 variant	metal2vulkan::pipeline::BindingSource::TileAttachment	TileAttachment(u32)
 variant	metal2vulkan::pipeline::BufferForm::Descriptor	Descriptor
@@ -10362,6 +10379,7 @@ variant	metal2vulkan::pipeline::Reconvergence::ImplementationDefined	Implementat
 variant	metal2vulkan::pipeline::ResourceKind::AccelerationStructure	AccelerationStructure(AccelerationStructureLevel)
 variant	metal2vulkan::pipeline::ResourceKind::Buffer	Buffer
 variant	metal2vulkan::pipeline::ResourceKind::Heap	Heap(HandleClass)
+variant	metal2vulkan::pipeline::ResourceKind::InputAttachment	InputAttachment(u32)
 variant	metal2vulkan::pipeline::ResourceKind::Synthetic	Synthetic(SyntheticBinding)
 variant	metal2vulkan::pipeline::ResourceKind::TileAttachment	TileAttachment(u32)
 variant	metal2vulkan::pipeline::RuntimeFact::AccelerationStructureInstanceCount	AccelerationStructureInstanceCount { slot: SlotRef }

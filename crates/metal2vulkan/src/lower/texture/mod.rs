@@ -811,6 +811,12 @@ impl TextureStrategy {
 pub struct TexturePlan {
     /// Every texture slot the function uses, by slot index.
     pub slots: BTreeMap<u32, SlotPlan>,
+    /// The texture slots a fragment function reads only at the fragment's own pixel that it
+    /// reads in place where its resource ID's low word says so (`LoweringInputs::input_attachments`,
+    /// `fragment::input`), by slot index: the colors whose input attachments the word may name,
+    /// those of the slot's numeric class. Set before emission, from the own-pixel proof of the
+    /// module emitted without it (`pipeline::compile::stage_bound`).
+    pub in_place: BTreeMap<u32, Vec<u32>>,
     /// Texture calls whose `{T, i8}` status word is observed, by how (`status::observed`):
     /// computed on the first query while selecting.
     pub status_read: Option<BTreeMap<InstId, StatusUse>>,
@@ -869,6 +875,9 @@ pub struct Declared {
     pub planes: Option<GlobalId>,
     /// The arrays and routines of the texture buffers held as words (`words`).
     pub words: words::WordsDecl,
+    /// The input attachment of each color the function reads in place, by color
+    /// (`FragmentPlan::inputs`, `fragment::input`).
+    pub inputs: BTreeMap<u32, GlobalId>,
 }
 
 /// Declare the set-1 heap arrays the plan's texture slots, sampled classes, fetched colour
@@ -919,6 +928,11 @@ pub fn declare(
             e.insert(heap_array(mb, plan.stage, i.class, i.image)?);
         }
     }
+    // And each color's input attachment the function reads in place (`fragment::input`), of a
+    // multisampled pipeline's samples where it reads its colors at its sample.
+    let inputs = &plan.families.fragment.inputs;
+    let multisampled = plan.families.fragment.fetch_sample.is_some();
+    d.inputs = crate::lower::fragment::input::declare(mb, inputs, multisampled)?;
     // And each class a fetched color attachment is read through (`fragment::color`'s
     // `PushField::FetchedColor`).
     for &class in plan.families.fragment.texture_fetches.values() {

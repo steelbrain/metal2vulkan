@@ -139,6 +139,8 @@ const STAGE_MODULE: &[(&str, Verdict)] = &[
         Fact("what the rounding costs, which the module pays"),
     ),
     ("own_pixel_textures", Applied),
+    ("in_place_colors", Applied),
+    ("in_place_textures", Applied),
     (
         "private_bytes",
         Fact("the bytes FunctionStorageAssumed's announcement may name"),

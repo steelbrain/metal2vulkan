@@ -2,7 +2,10 @@
 //! (`crate::render_pass`), on the host.
 //!
 //! - A pipeline's object takes each colour attachment, by index, and second planes past them; an
-//!   absent colour is none. Its subpass takes no input attachment.
+//!   absent colour is none.
+//! - Of the own inputs form, its subpass takes each colour below `IN_PLACE_COLORS` but a second
+//!   plane as the input attachment of its index, that colour attachment itself; of the no inputs
+//!   form, none.
 //! - One depth and stencil attachment, of the depth format where it is set, else the stencil's.
 //! - The begin again loads every attachment but a resolve's.
 //! - The device keeps the last 64 objects: past them the least recently used goes.
@@ -16,9 +19,10 @@ const D: vk::Format = vk::Format::D32_SFLOAT_S8_UINT;
 const NONE: vk::Format = vk::Format::UNDEFINED;
 const FOUR: vk::SampleCountFlags = vk::SampleCountFlags::TYPE_4;
 
-fn form(colors: &[vk::Format], depth: vk::Format, stencil: vk::Format) -> Form {
+fn form(colors: &[vk::Format], planes: usize, depth: vk::Format, stencil: vk::Format) -> Form {
     Form {
         colors: colors.to_vec(),
+        planes,
         depth,
         stencil,
         samples: FOUR,
@@ -27,17 +31,44 @@ fn form(colors: &[vk::Format], depth: vk::Format, stencil: vk::Format) -> Form {
 
 #[test]
 fn colours_by_index_and_one_depth_and_stencil_attachment() {
-    let [colors, resolves, depth_stencil] = Shape::of(&form(&[A, NONE, B], D, D)).references();
+    for inputs in [false, true] {
+        let ([colors, resolves, depth_stencil], _) =
+            Shape::of(&form(&[A, NONE, B], 0, D, D), inputs).references();
+        let each = |f: vk::Format| Some((f, FOUR));
+        assert!(colors == [each(A), None, each(B)]);
+        assert!(resolves.is_empty());
+        assert!(depth_stencil == [each(D)]);
+    }
+}
+
+#[test]
+fn the_own_inputs_form_takes_each_colour_below_four_as_its_own_input() {
     let each = |f: vk::Format| Some((f, FOUR));
-    assert!(colors == [each(A), None, each(B)]);
-    assert!(resolves.is_empty());
-    assert!(depth_stencil == [each(D)]);
+    // Five colours and a second plane: the inputs are the first four colours, absent ones none.
+    let colors = [A, NONE, B, A, B, vk::Format::R8_UNORM];
+    let own = Shape::of(&form(&colors, 1, D, D), true);
+    let (_, inputs) = own.references();
+    assert!(inputs == Some(vec![each(A), None, each(B), each(A)]));
+    assert!(own.inputs_are_colors());
+    // Two colours and a plane: the plane is no input.
+    let (_, inputs) =
+        Shape::of(&form(&[A, B, vk::Format::R8_UNORM], 1, NONE, NONE), true).references();
+    assert!(inputs == Some(vec![each(A), each(B)]));
+    // No colour: no input, the form still its own.
+    let (_, inputs) = Shape::of(&form(&[], 0, D, NONE), true).references();
+    assert!(inputs == Some(Vec::new()));
+}
+
+#[test]
+fn the_no_inputs_form_takes_no_input() {
+    let (_, inputs) = Shape::of(&form(&[A, B], 0, D, D), false).references();
+    assert!(inputs.is_none());
 }
 
 #[test]
 fn second_planes_are_colours_past_metal_s() {
-    let [colors, _, depth_stencil] =
-        Shape::of(&form(&[A, vk::Format::R8_UNORM], NONE, NONE)).references();
+    let ([colors, _, depth_stencil], _) =
+        Shape::of(&form(&[A, vk::Format::R8_UNORM], 1, NONE, NONE), false).references();
     assert!(colors == [Some((A, FOUR)), Some((vk::Format::R8_UNORM, FOUR))]);
     assert!(depth_stencil == [None]);
 }
@@ -45,22 +76,24 @@ fn second_planes_are_colours_past_metal_s() {
 #[test]
 fn one_depth_and_stencil_attachment() {
     let stencil = vk::Format::S8_UINT;
-    let [_, _, only] = Shape::of(&form(&[], NONE, stencil)).references();
+    let ([_, _, only], _) = Shape::of(&form(&[], 0, NONE, stencil), false).references();
     assert!(only == [Some((stencil, FOUR))]);
-    let [_, _, depth] = Shape::of(&form(&[], D, NONE)).references();
+    let ([_, _, depth], _) = Shape::of(&form(&[], 0, D, NONE), false).references();
     assert!(depth == [Some((D, FOUR))]);
 }
 
 #[test]
 fn the_begin_again_loads_everything() {
-    let shape = Shape::of(&form(&[A, B], D, D));
-    let load = vk::AttachmentLoadOp::LOAD;
-    assert!(shape
-        .resumed()
-        .loads()
-        .iter()
-        .all(|&ops| ops == (load, load)));
-    assert!(shape.resumed() == shape.resumed().resumed());
+    for inputs in [false, true] {
+        let shape = Shape::of(&form(&[A, B], 0, D, D), inputs);
+        let load = vk::AttachmentLoadOp::LOAD;
+        assert!(shape
+            .resumed()
+            .loads()
+            .iter()
+            .all(|&ops| ops == (load, load)));
+        assert!(shape.resumed() == shape.resumed().resumed());
+    }
 }
 
 #[test]

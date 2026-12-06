@@ -84,6 +84,10 @@ pub enum BindingSource {
     },
     /// A tile function's color attachment of this color index, bound as a storage image.
     TileAttachment(u32),
+    /// The input attachment of this colour index: the render pass object's input attachment `c`,
+    /// colour attachment `c` of the pass, through the view the pass renders
+    /// (`VariantKey::input_attachments`).
+    InputAttachment(u32),
 }
 
 /// One push-constant range of a [`PipelineLayout`]: a stage's fixed window (vertex `[0, 64)`,

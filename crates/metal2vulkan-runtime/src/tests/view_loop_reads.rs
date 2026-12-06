@@ -5,15 +5,18 @@
 //! the draw reads it in the feedback layout, through the pass's attachment view of the view's
 //! format, which Vulkan asks to carry the feedback usage, an attachment usage, and the sampled or
 //! input attachment usage (`VUID-VkRenderingAttachmentInfo-imageView-10780`); on one without it,
-//! through the image's shadow.
+//! in place, through the pass's input attachment of the view, as the view is both the texture and
+//! the attachment and its read is the fragment's own pixel, where the image takes the input
+//! usage, else through the image's shadow.
 //!
 //! Under a device cfg, on every device of the cfg's kind: a pass that clears the view to black
 //! draws, reading it at its own pixel, then blue over it, then, after a memory barrier, each pixel
 //! read plus green. Both reading draws read through the loop where the device has it
-//! (`Metrics::attachment_loop_reads` grows by 2, nothing copied), else through the shadow, whose
-//! image keeps the texture's format: the view's clear colour does not stand for the shadow's
-//! first copy, so each reading draw copies (`Metrics::attachment_read_copies` grows by 2), and
-//! every texel is blue plus green. The Khronos
+//! (`Metrics::attachment_loop_reads` grows by 2, nothing copied), else in place
+//! (`Metrics::attachment_in_place_reads` grows by 2, nothing copied), else through the shadow,
+//! whose image keeps the texture's format: the view's clear colour does not stand for the
+//! shadow's first copy, so each reading draw copies (`Metrics::attachment_read_copies` grows by
+//! 2), and every texel is blue plus green. The Khronos
 //! validation layer, under which every device test runs, reports an attachment view in the
 //! feedback layout made without the sampled usage.
 //!
@@ -111,14 +114,18 @@ mod on_device {
             let after = counters.metrics();
             let loop_reads = after.attachment_loop_reads - before.attachment_loop_reads;
             let copies = after.attachment_read_copies - before.attachment_read_copies;
-            let form = match (loop_reads, copies) {
-                (2, 0) => "the feedback loop",
-                (0, 2) => "its shadow",
-                counts => panic!("{name}: loop reads and copies {counts:?}"),
+            let in_place = after.attachment_in_place_reads - before.attachment_in_place_reads;
+            let form = match (loop_reads, in_place, copies) {
+                (2, 0, 0) => "the feedback loop",
+                (0, 2, 0) => "its input attachment",
+                (0, 0, 2) => "its shadow",
+                counts => panic!("{name}: loop, in-place reads and copies {counts:?}"),
             };
-            assert!(
-                looped || copies == 2,
-                "{name}: a device without the loop reads through the shadow"
+            assert_eq!(
+                in_place == 2,
+                !looped && texture.takes_input(),
+                "{name}: a device without the loop reads in place where the image takes the input \
+                 usage, else through the shadow"
             );
             assert_eq!(
                 view.looped(),
@@ -137,7 +144,7 @@ mod on_device {
             println!(
                 "view_loop_reads: {name}: an RGBA8Unorm_sRGB view of an RGBA8Unorm target read \
                  through {form} (the device has the loop: {looped}; loop reads {loop_reads}, \
-                 copies {copies}); every texel blue read plus green"
+                 in place {in_place}, copies {copies}); every texel blue read plus green"
             );
             drop((view, texture, command_buffer, queue));
         });

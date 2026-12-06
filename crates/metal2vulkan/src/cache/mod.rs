@@ -70,7 +70,7 @@ pub const SEMANTICS_VERSION: u32 = 2416;
 /// re-typed in an encoded type, its `codec` body or its `envelope`. A variant removed while its tag
 /// stays unused needs no bump: an entry holding it fails to decode, which is a miss. The commit that
 /// bumps it says what changed; this comment keeps no history.
-pub const ARTIFACT_FORMAT_VERSION: u32 = 623;
+pub const ARTIFACT_FORMAT_VERSION: u32 = 624;
 
 /// The version of what this crate gives a runtime for the runs of a compiled pipeline, beside the
 /// compile: the device a run opens and what it enables, the Vulkan and Metal vocabularies a runtime
@@ -93,7 +93,7 @@ pub const ARTIFACT_FORMAT_VERSION: u32 = 623;
 /// changes no behaviour, and then updates that hash alone with the commit saying why, or changes
 /// behaviour and also bumps this version. The commit that bumps it says what changed; this comment
 /// keeps no history.
-pub const RUNTIME_VERSION: u32 = 2594;
+pub const RUNTIME_VERSION: u32 = 2595;
 
 /// Writes a digest as lowercase hex.
 pub(crate) fn write_hex(f: &mut fmt::Formatter<'_>, name: &str, hash: &Hash256) -> fmt::Result {
@@ -280,6 +280,13 @@ pub struct VariantKey {
     /// past `[0, 1]` runs.
     #[cfg_attr(feature = "serde", serde(default))]
     pub depth_range_fold: bool,
+    /// The render pipeline is made against a render pass object whose one subpass takes each
+    /// colour attachment below [`IN_PLACE_COLORS`](crate::pipeline::IN_PLACE_COLORS) as the
+    /// input attachment of its own index too (`LoweringInputs::input_attachments`): its fragment
+    /// function reads such an attachment at the fragment's own pixel through that input where
+    /// the consumer's pushed word says so (`docs/API.md` section 5).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub input_attachments: bool,
 }
 
 impl VariantKey {
@@ -312,6 +319,7 @@ impl VariantKey {
             && !self.private_list
             && !self.region_viewports
             && !self.depth_range_fold
+            && !self.input_attachments
     }
 
     /// The lowering inputs of the function of `stage` under this key: its storage-image choices,

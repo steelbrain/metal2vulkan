@@ -1,0 +1,271 @@
+//! A draw that reads, through a texture, the colour target its own pass renders, an image of its
+//! own: through the attachment feedback loop where the device has it; on a device without it, at
+//! the fragment's own pixel through the target's input attachment, in place, where the texture is
+//! the target itself and the pass is of the own inputs form (`crate::render_pass`), and through a
+//! copy into the image's shadow where the read is not at the fragment's own pixel or the pass is
+//! of the no inputs form, as a pass is where another of its colours takes no input attachment
+//! usage. Every form leaves the texels Metal leaves.
+//!
+//! `examples/runtime_examples`' `own_pixel_fragment` reads its texture at the fragment's own
+//! pixel, `first_texel_fragment` at the first texel, and `colored_fragment` writes the vertices'
+//! colour. `llvm-as` assembles them; without it the test skips visibly.
+
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod on_device {
+    use crate::tests::blit::on_device::settled;
+    use crate::tests::command::on_device::each_device;
+    use crate::tests::draw::on_device::{
+        descriptor, examples, floats, read, readable, run, state, Buffers, BLUE, SIDE,
+    };
+    use crate::texture::TextureObject;
+    use crate::{
+        ColorAttachmentDescriptor, Error, IndexClass, LoadAction, MemoryClass, PixelFormat,
+        PrimitiveType, RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor,
+        TextureType, TextureUsage,
+    };
+    use metal2vulkan::metal::ColorWriteMask;
+
+    /// Every texel at the pass's end: blue read through the texture, plus green.
+    const READ_PLUS_GREEN: [u8; 4] = [0, 255, 255, 255];
+
+    /// A pass over a shader-read `RGBA8Unorm` render target, cleared to black, draws reading the
+    /// target through a texture (at the fragment's own pixel, or at its first texel), then blue
+    /// over it, then, after a memory barrier, each pixel read plus green: every texel is then blue
+    /// plus green, on every device. With the loop both reading draws read through it. Without
+    /// it, where the target's image takes the input attachment usage, the own-pixel reads go in
+    /// place: `Metrics::attachment_in_place_reads` grows by 2, the read after the barrier waits
+    /// on one in-pass barrier (`Metrics::in_pass_barriers` 1), and nothing is copied; the
+    /// first-texel reads go through the shadow (the first draw clears it, the one after the
+    /// barrier copies the target into it: one copy) and read nothing in place. In every form the
+    /// draws make no pipeline and wait on none (`Metrics::pipelines_created`,
+    /// `Metrics::first_use_waits`): the states' pipelines, made before the pass, serve the read in
+    /// place and not. Each device prints its form.
+    #[test]
+    fn every_device_reads_its_own_target_in_place_where_the_read_is_its_pixels() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
+        let first = descriptor(&library, "first_texel_fragment", PixelFormat::RGBA8Unorm);
+        each_device("in_place_reads", |name, _, device| {
+            let looped = device.core().feedback_loop;
+            (device.grant_indices(IndexClass::Texture, 4096, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let plain = state(name, &device, &plain);
+            let mut buffers = Buffers::new(&device);
+            // Three triangles over the whole target, their colours none, blue and green.
+            let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+            let positions = buffers.of(&device, &floats(&[whole; 3].concat()));
+            let colors: Vec<f32> = [[0.0; 4], BLUE, [0.0, 1.0, 0.0, 0.0]]
+                .iter()
+                .flat_map(|c| [*c; 3].concat())
+                .collect();
+            let colors = buffers.of(&device, &floats(&colors));
+            let queue = device.new_command_queue(4).expect("a queue");
+            for (case, (reading, index, own_pixel)) in [
+                ("own pixel", (&own, 4096, true)),
+                ("first texel", (&first, 4097, false)),
+            ] {
+                let reading = state(name, &device, reading);
+                let color = readable(&device, PixelFormat::RGBA8Unorm, 1, index);
+                let inputs = !looped && color.takes_input();
+                // The upload that moves the new target to its home layout, in a submission apart.
+                let upload = queue.command_buffer().expect("a command buffer");
+                (upload.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
+                run(name, &upload);
+                let counters = device.counters();
+                settled(&device);
+                let before = counters.metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut pass = RenderPassDescriptor::default();
+                let c = &mut pass.color_attachments[0];
+                c.texture = Some(color.clone());
+                c.load_action = LoadAction::Clear;
+                c.store_action = StoreAction::Store;
+                let mut encoder = (command_buffer.render_command_encoder(&pass))
+                    .unwrap_or_else(|error| panic!("{name} {case}: {error}"));
+                let draw = |result: Result<(), Error>| {
+                    result.unwrap_or_else(|e| panic!("{name} {case}: {e}"))
+                };
+                draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                draw(encoder.set_fragment_texture(Some(&color), 0));
+                draw(encoder.set_render_pipeline_state(&reading));
+                // The pass's first read of its target: the clear's black, and none added.
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                // Blue over every pixel, then the barrier, then each pixel read plus green.
+                draw(encoder.set_render_pipeline_state(&plain));
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                draw(encoder.memory_barrier());
+                draw(encoder.set_render_pipeline_state(&reading));
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let after = counters.metrics();
+                let counted = [
+                    after.attachment_loop_reads - before.attachment_loop_reads,
+                    after.attachment_in_place_reads - before.attachment_in_place_reads,
+                    after.in_pass_barriers - before.in_pass_barriers,
+                    after.attachment_read_copies - before.attachment_read_copies,
+                    after.pipelines_created - before.pipelines_created,
+                    after.first_use_waits - before.first_use_waits,
+                ];
+                let (form, want) = match (looped, inputs && own_pixel) {
+                    (true, _) => ("the feedback loop", [2, 0, 0, 0, 0, 0]),
+                    (false, true) => ("the input attachment, in place", [0, 2, 1, 0, 0, 0]),
+                    (false, false) => ("its shadow", [0, 0, 0, 1, 0, 0]),
+                };
+                assert_eq!(
+                    counted, want,
+                    "{name} {case}: loop reads, in-place reads, in-pass barriers, copies, \
+                     pipelines made and first-use waits through {form}"
+                );
+                let texels = READ_PLUS_GREEN.repeat((SIDE * SIDE) as usize);
+                assert_eq!(read(&color, 4), texels, "{name} {case}: every texel");
+                println!(
+                    "in_place_reads: {name} {case}: input usage {inputs}, read through {form} \
+                     (loop reads, in-place reads, in-pass barriers, copies, pipelines made, \
+                     first-use waits {counted:?}); every texel blue read plus green"
+                );
+            }
+        });
+    }
+
+    /// A pass of two `RGBA8Unorm` colours of one sample: colour 0 a render target whose image
+    /// takes the input attachment usage where the device's query gives it, colour 1 a texture over
+    /// a Shared buffer laid in place as a linear image whose linear query refuses that usage (the
+    /// tests' stand-in, `Core::linear_inputs_refused`), so it takes none. Its draws are those of
+    /// `every_device_reads_its_own_target_in_place_where_the_read_is_its_pixels`'s own-pixel case,
+    /// colour 1 written by none (its write mask none). With the loop both reading draws read
+    /// through it. Without it the pass is of the no inputs form, as colour 1 is not its own input
+    /// (`crate::render_pass::own_inputs`), though colour 0 takes the input usage: its draws take
+    /// their states' pipelines of that form, made with the states (no pipeline made, no first-use
+    /// wait), and read colour 0 through its shadow (one copy), nothing in place and no in-pass
+    /// barrier. Every texel of colour 0 is the one the in-place form leaves. Each device prints
+    /// its form.
+    #[test]
+    fn every_device_reads_by_copy_in_a_pass_whose_other_colour_takes_no_input() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let second = |mut d: crate::RenderPipelineDescriptor| {
+            let mut c = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
+            c.write_mask = ColorWriteMask::NONE;
+            d.color_attachments[1] = Some(c);
+            d
+        };
+        let plain = second(descriptor(
+            &library,
+            "colored_fragment",
+            PixelFormat::RGBA8Unorm,
+        ));
+        let own = second(descriptor(
+            &library,
+            "own_pixel_fragment",
+            PixelFormat::RGBA8Unorm,
+        ));
+        each_device("mixed_inputs", |name, _, device| {
+            let core = device.core();
+            let looped = core.feedback_loop;
+            (core.linear_inputs_refused).store(true, std::sync::atomic::Ordering::Relaxed);
+            (device.grant_indices(IndexClass::Texture, 4096, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let plain = state(name, &device, &plain);
+            let reading = state(name, &device, &own);
+            let mut buffers = Buffers::new(&device);
+            let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+            let positions = buffers.of(&device, &floats(&[whole; 3].concat()));
+            let colors: Vec<f32> = [[0.0; 4], BLUE, [0.0, 1.0, 0.0, 0.0]]
+                .iter()
+                .flat_map(|c| [*c; 3].concat())
+                .collect();
+            let colors = buffers.of(&device, &floats(&colors));
+            let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
+            // Colour 1: its rows at a pitch of the device's linear alignment, and room past them
+            // for a linear image's own padding, at an offset in the block that is a multiple of
+            // every answer and memory alignment, as `over_reads` lays its target.
+            let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let pitch = (u64::from(SIDE) * 4).next_multiple_of(answer.max(1));
+            let (at, bytes) = (65_536, u64::from(SIDE) * pitch + 65_536);
+            let block = (device.take_block(MemoryClass::Shared, at + bytes))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffer = (device.new_buffer(block.id, at, bytes, None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut t =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
+            t.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            t.storage_mode = StorageMode::Shared;
+            let other = (buffer.new_texture(&t, Some(4097), 0, pitch))
+                .unwrap_or_else(|error| panic!("{name}: colour 1: {error}"));
+            let mixed = !looped && color.takes_input() && !other.takes_input();
+            if !looped && !mixed {
+                println!(
+                    "{name}: colour 0 input usage {}, colour 1 laid in a copy {}, its input \
+                     usage {}: no mixed pass",
+                    color.takes_input(),
+                    other.copied_over().is_some(),
+                    other.takes_input()
+                );
+                return;
+            }
+            let queue = device.new_command_queue(4).expect("a queue");
+            let upload = queue.command_buffer().expect("a command buffer");
+            (upload.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
+            run(name, &upload);
+            let counters = device.counters();
+            settled(&device);
+            let before = counters.metrics();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut pass = RenderPassDescriptor::default();
+            for (c, texture) in pass.color_attachments.iter_mut().zip([&color, &other]) {
+                c.texture = Some(texture.clone());
+                c.load_action = LoadAction::Clear;
+                c.store_action = StoreAction::Store;
+            }
+            let mut encoder = (command_buffer.render_command_encoder(&pass))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            draw(encoder.set_fragment_texture(Some(&color), 0));
+            draw(encoder.set_render_pipeline_state(&reading));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            draw(encoder.set_render_pipeline_state(&plain));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+            draw(encoder.memory_barrier());
+            draw(encoder.set_render_pipeline_state(&reading));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let after = counters.metrics();
+            let counted = [
+                after.attachment_loop_reads - before.attachment_loop_reads,
+                after.attachment_in_place_reads - before.attachment_in_place_reads,
+                after.in_pass_barriers - before.in_pass_barriers,
+                after.attachment_read_copies - before.attachment_read_copies,
+                after.pipelines_created - before.pipelines_created,
+                after.first_use_waits - before.first_use_waits,
+            ];
+            let (form, want) = match looped {
+                true => ("the feedback loop", [2, 0, 0, 0, 0, 0]),
+                false => ("the no inputs form, its shadow", [0, 0, 0, 1, 0, 0]),
+            };
+            assert_eq!(
+                counted, want,
+                "{name}: loop reads, in-place reads, in-pass barriers, copies, pipelines made and \
+                 first-use waits through {form}"
+            );
+            let texels = READ_PLUS_GREEN.repeat((SIDE * SIDE) as usize);
+            assert_eq!(read(&color, 4), texels, "{name}: every texel of colour 0");
+            println!(
+                "mixed_inputs: {name}: colour 0 input usage {}, colour 1 {}, read through {form} \
+                 {counted:?}; every texel of colour 0 blue read plus green",
+                color.takes_input(),
+                other.takes_input()
+            );
+            drop((command_buffer, upload, queue, pass, other, buffer, block));
+        });
+    }
+}

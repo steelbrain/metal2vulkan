@@ -1407,11 +1407,26 @@ for dependency in &pipeline.dependencies {
 - A layout whose stages read a second plane has set `pipeline::SECOND_PLANE_SET` (2), the
   second-plane array: binding 0, sampled images, element `i` the view of the second plane of the
   texture at resource ID `i` whose format Metal holds in two planes, a null descriptor elsewhere.
-  Every other layout ends at set 1, and the consumer allocates set 2 only once a texture of a
-  two-plane format lives. Beside set 1 it needs 262,144 update-after-bind sampled images a stage
+  Every other layout ends at set 1, but one with set 3 (below), which holds set 2 empty, and the
+  consumer allocates set 2 only once a texture of a two-plane format lives. Beside set 1 it
+  needs 262,144 update-after-bind sampled images a stage
   and a set (the runtime's floor holds 196,608), with the per-stage resources and the
   descriptors in all pools that go with them (`DeviceProfile::second_planes`); a device below
   that is refused such a layout and maps no texture of a two-plane format.
+- A layout whose fragment function reads a colour attachment in place has set
+  `pipeline::INPUT_ATTACHMENT_SET` (3), the input attachments: binding `c` the input attachment
+  of colour attachment `c`, of input attachment index `c`, for each colour below
+  `pipeline::IN_PLACE_COLORS` (4) the function may read in place, at the fragment stage. Only a
+  variant made under `VariantKey::input_attachments` declares it, for a render pipeline made
+  against a render pass object whose one subpass takes each colour attachment below
+  `IN_PLACE_COLORS` as the input attachment of its own index too, in the general layout, with a
+  by-region dependency of the subpass on itself; set 2 is then present, empty where its stages
+  read no second plane. Which reads take it is the consumer's, per draw, through the words it
+  pushes (`StageInterface::in_place_colors`, `StageInterface::in_place_textures`,
+  [RESOURCE-ID.md](RESOURCE-ID.md), "In-place reads"); a draw's reads after earlier draws of the
+  subpass need the consumer's barrier of that self-dependency between them, and the overlapping
+  fragments of one draw are unordered (`PrecisionNote::UnorderedFetchWithinDraw`). A variant
+  without the key, and one whose fragment function reads nothing in place, has no set 3.
 - A heap texture sampled through one of several constexpr samplers, the one a sampler handle names
   at run time (a table of constexpr samplers read at a computed index), samples once through the
   set-1 sampler array of the use, at the index the consumer pushes for the candidate the handle

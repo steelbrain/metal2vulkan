@@ -82,6 +82,7 @@ fn record_of(n: u32) -> (String, Vec<u8>) {
     let lowerings = Lowerings {
         vertex: Some(digest(n + 1_000)),
         fragment: Some(digest(n + 2_000)),
+        bare: None,
     };
     (
         Caches::record_file(&digest(n)),
@@ -179,6 +180,7 @@ fn a_record_reads_only_as_its_own_content_s() {
     let lowerings = Lowerings {
         vertex: Some(digest(8)),
         fragment: None,
+        bare: Some(digest(10)),
     };
     let bytes = record_bytes(&content, &lowerings);
     assert_eq!(bytes.len(), RECORD_LEN);
@@ -207,6 +209,7 @@ fn a_record_reads_only_as_its_own_content_s() {
         Some(Lowerings {
             vertex: Some(digest(8)),
             fragment: Some([0; 32]),
+            bare: Some(digest(10)),
         }),
         "the fragment's tag at 81"
     );

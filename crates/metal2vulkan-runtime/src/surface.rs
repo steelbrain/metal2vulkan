@@ -336,6 +336,12 @@ pub(crate) struct PlanePlan {
     /// attachment feedback loop: its image takes the feedback usage where the handle's query
     /// offers it with the rest ([`Query::plane`]), else a draw reads it through its shadow.
     pub(crate) looped: bool,
+    /// A pass renders the plane on a device without the attachment feedback loop: its image takes
+    /// the input attachment usage where the handle's query offers it with the rest and its
+    /// tiling's features hold the colour attachment ([`Query::plane`]), so a render pass object's
+    /// subpass of the own inputs form takes it as its own input attachment (`crate::render_pass`);
+    /// else a pass that attaches it takes the no inputs form.
+    pub(crate) inputs: bool,
     pub(crate) view_formats: Vec<vk::Format>,
     pub(crate) texel: u64,
 }
@@ -538,6 +544,16 @@ impl Query<'_> {
         if plan.looped && self.external(plan.format, looped, &list).is_some_and(keeps) {
             return Ok(PlaneImage {
                 usage: looped,
+                list,
+                linear: alone,
+            });
+        }
+        let inputs = offered | vk::ImageUsageFlags::INPUT_ATTACHMENT;
+        let rendered = offered.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) && !alone;
+        let keeps = |features| tiling_verdict(at, inputs, features).is_ok();
+        if plan.inputs && rendered && self.external(plan.format, inputs, &list).is_some_and(keeps) {
+            return Ok(PlaneImage {
+                usage: inputs,
                 list,
                 linear: alone,
             });
@@ -963,10 +979,11 @@ impl Device {
                     | SurfaceCopy::Usage { .. }
                     | SurfaceCopy::NoModifier)
         );
-        if !laid && plans.iter().any(|plan| plan.looped) {
+        if !laid && plans.iter().any(|plan| plan.looped || plan.inputs) {
             let plain: Vec<PlanePlan> = (plans.iter())
                 .map(|plan| PlanePlan {
                     looped: false,
+                    inputs: false,
                     ..plan.clone()
                 })
                 .collect();

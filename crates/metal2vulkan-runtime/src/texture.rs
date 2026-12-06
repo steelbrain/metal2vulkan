@@ -492,6 +492,16 @@ pub(crate) struct Attachment {
     pub(crate) linear: bool,
     /// The image is 3D: a barrier names its one layer ([`barrier_layers`]).
     pub(crate) volume: bool,
+    /// The usage the view takes: its image's as made, or its own where it is of another format.
+    pub(crate) view_usage: vk::ImageUsageFlags,
+}
+
+impl Attachment {
+    /// The view takes the input attachment usage: a render pass object's subpass takes it as its
+    /// own input attachment (`crate::render_pass`).
+    pub(crate) fn input(&self) -> bool {
+        (self.view_usage).contains(vk::ImageUsageFlags::INPUT_ATTACHMENT)
+    }
 }
 
 /// A texture's bytes in a buffer, which [`Texture::replace_region`] and [`Texture::get_bytes`]
@@ -628,6 +638,9 @@ pub(crate) struct Image {
     format: vk::Format,
     usage: vk::ImageUsageFlags,
     view_formats: Vec<vk::Format>,
+    /// The usage the image was made with, which its views of its own format take: where `usage`
+    /// is its plan's, a linear image in place over a buffer was made with its plan's linear usage.
+    made_usage: vk::ImageUsageFlags,
     /// The image is cube-compatible ([`Plan`]'s `cube`), so a cube view takes six of its layers.
     cube: bool,
     /// Of a surface plane's `LINEAR` image whose format renders only through
@@ -1298,6 +1311,7 @@ impl Image {
             format: plan.image_format(),
             usage: plan.usage,
             view_formats: plan.view_formats.clone(),
+            made_usage: plan.image_usage(),
             cube: plan.cube,
             stand_ins: None,
             first: vk::ImageLayout::UNDEFINED,
@@ -1973,6 +1987,18 @@ impl Device {
             unsafe { made.destroy(core) };
         }
         let (sampled, storage) = views?;
+        // Without the loop, a colour render target whose swapchain gives its images the input
+        // attachment usage is its own input in a render pass object's subpass, at home in the
+        // general layout, the one such a pass renders it in (`crate::render_pass`).
+        let inputs = !core.feedback_loop
+            && plan.aspects == vk::ImageAspectFlags::COLOR
+            && (swapchain.image_usage).contains(
+                vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::INPUT_ATTACHMENT,
+            );
+        let home = match plan.home {
+            vk::ImageLayout::ATTACHMENT_OPTIMAL if inputs => vk::ImageLayout::GENERAL,
+            home => home,
+        };
         core.counters.rise(Gauge::Textures);
         let image = Arc::new(Image {
             core: Arc::clone(core),
@@ -1981,7 +2007,7 @@ impl Device {
             bytes: 0,
             sampled,
             storage,
-            home: plan.home,
+            home,
             attachment_reads: false,
             shadowing: None,
             shadow: false,
@@ -1990,6 +2016,7 @@ impl Device {
             format: plan.format,
             usage: swapchain.image_usage,
             view_formats: Vec::new(),
+            made_usage: swapchain.image_usage,
             cube: false,
             stand_ins: None,
             first: vk::ImageLayout::UNDEFINED,
@@ -2009,7 +2036,7 @@ impl Device {
         // views as `image` drops.
         let index = match index {
             Some(index) => {
-                let sampled = sampled.map(|view| (view, plan.home));
+                let sampled = sampled.map(|view| (view, home));
                 // SAFETY: the texture's views are live; its image is in its home layout whenever
                 // work uses it, from the upload after each acquire to its present.
                 let owner = unsafe {
@@ -2415,13 +2442,21 @@ impl Device {
             aspects: plan.aspects,
             format: plan.image_format(),
             // A linear image in place takes the attachment usage for its resolves where they stay
-            // within reach.
+            // within reach, and the input attachment usage where its query took it
+            // (`Plan::linear_usage`).
             usage: match (laid_over, resolved) {
-                (true, true) => plan.usage | vk::ImageUsageFlags::COLOR_ATTACHMENT,
-                (true, false) => plan.usage,
+                (true, true) => linear_input_usage(
+                    plan.usage | vk::ImageUsageFlags::COLOR_ATTACHMENT,
+                    plan.linear_inputs,
+                ),
+                (true, false) => linear_input_usage(plan.usage, plan.linear_inputs),
                 (false, _) => plan.image_usage(),
             },
             view_formats: plan.view_formats.clone(),
+            made_usage: match laid_over {
+                true => plan.linear_usage(),
+                false => plan.image_usage(),
+            },
             cube: plan.cube,
             stand_ins: None,
             first,
@@ -2716,6 +2751,15 @@ struct Plan {
     /// ([`check_over`]). Where the image with them does not lie as the texture's bytes do, it is
     /// made without them, in place, and a draw reads it through its shadow.
     linear_loop: bool,
+    /// The linear image of a texture in place over a buffer takes the input attachment usage too,
+    /// so that a render pass object's subpass of the own inputs form takes it as its own input
+    /// attachment (`crate::render_pass`), as it takes an optimal image that has it: on a device
+    /// without the loop, where the plan renders a colour format, the device's linear tiling
+    /// features hold the colour attachment and its image format query makes the linear image with
+    /// it at the texture's extent ([`check_over`]). Where the image with it does not lie as the
+    /// texture's bytes do, it is made without it, in place, and a pass that attaches it below
+    /// `IN_PLACE_COLORS` takes the no inputs form.
+    linear_inputs: bool,
     /// The second plane of a texture a pass renders, `RGB10A8_2P_XR10`'s alpha plane, is at home
     /// in the attachment feedback layout and sampled there through its set-2 element
     /// ([`Plan::second_plane`]), so that a draw's `[[color(n)]]` read of the attachment reads its
@@ -2740,9 +2784,13 @@ impl Plan {
     /// usage, and without the sampled usage where shaders do not read the texture, as a colour
     /// render target takes it for attachment reads alone, but where a draw reads it through the
     /// attachment feedback loop (`linear_loop`), which takes both; with the colour attachment
-    /// usage where a pass resolves into it (`linear_resolves`).
+    /// usage where a pass resolves into it (`linear_resolves`); with the input attachment usage
+    /// where its query takes it (`linear_inputs`), else a pass that attaches it takes the no
+    /// inputs form (`crate::render_pass`).
     fn linear_usage(&self) -> vk::ImageUsageFlags {
-        let mut usage = self.usage & !vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+        let mut usage = self.usage
+            & !(vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT
+                | vk::ImageUsageFlags::INPUT_ATTACHMENT);
         if !self.read {
             usage &= !vk::ImageUsageFlags::SAMPLED;
         }
@@ -2752,6 +2800,9 @@ impl Plan {
         if self.linear_loop {
             usage |=
                 vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+        }
+        if self.linear_inputs {
+            usage |= vk::ImageUsageFlags::INPUT_ATTACHMENT;
         }
         usage
     }
@@ -2798,6 +2849,7 @@ impl Plan {
             resolves: false,
             linear_resolves: false,
             linear_loop: false,
+            linear_inputs: false,
             view_formats: self.view_formats.clone(),
             ..*self
         }
@@ -2813,6 +2865,7 @@ impl Plan {
             attachment_reads: false,
             linear_resolves: false,
             linear_loop: false,
+            linear_inputs: false,
             ..self.unextended()
         }
     }
@@ -2865,6 +2918,7 @@ impl Plan {
             resolves: false,
             linear_resolves: false,
             linear_loop: false,
+            linear_inputs: false,
             ..*self
         }
     }
@@ -3156,6 +3210,16 @@ fn check_over(
         plan.linear_loop = true;
         plan.linear_loop = fits(linear_extent(core, shape, plan, laid.handle()));
     }
+    // In place, on a device without the loop, its linear image takes the input attachment usage
+    // where it renders a colour format, its tiling's features hold the colour attachment and the
+    // query makes the image with it, so a render pass object's subpass takes it as its own input
+    // attachment (`Plan::linear_inputs`); else a pass that attaches it takes the no inputs form.
+    let renders = plan.aspects == vk::ImageAspectFlags::COLOR
+        && plan.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
+    if !spilled && extent && features && !core.feedback_loop && renders && attached {
+        plan.linear_inputs = true;
+        plan.linear_inputs = fits(linear_extent(core, shape, plan, laid.handle()));
+    }
     Ok(if spilled {
         Err(OverCause::Spilled)
     } else if !extent {
@@ -3314,6 +3378,12 @@ fn linear_extent(
     // The device tests' stand-in for a device whose linear query makes the plain image alone.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     if plan.extended && (core.extended_linear_refused).load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    // The device tests' stand-in for a device whose linear query refuses the input usage.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if plan.linear_inputs && (core.linear_inputs_refused).load(std::sync::atomic::Ordering::Relaxed)
+    {
         return None;
     }
     let mut list = plan.format_list();
@@ -3736,6 +3806,25 @@ fn planned(
             properties = core.image_format_properties(&info.usage(image_usage));
         }
     }
+    // Without the loop, a pass whose colours are each their own input renders through a render
+    // pass object whose one subpass takes each as its input attachment too (`crate::render_pass`,
+    // the own inputs form): a colour render target's image takes the input attachment usage where
+    // its query makes the image with it, at home in the general layout, the one such a pass
+    // renders it in, in place of the attachment layout. Else a pass that attaches it takes the no
+    // inputs form.
+    let input = vk::ImageUsageFlags::INPUT_ATTACHMENT;
+    let inputs = !core.feedback_loop
+        && properties.is_some()
+        && plan.aspects == vk::ImageAspectFlags::COLOR
+        && image_usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
+        && plan.supported.contains(input)
+        && takes(&core.image_format_properties(&info.usage(image_usage | input)));
+    if inputs {
+        image_usage |= input;
+        if plan.home == vk::ImageLayout::ATTACHMENT_OPTIMAL {
+            plan.home = vk::ImageLayout::GENERAL;
+        }
+    }
     let properties = properties.ok_or_else(|| gap(TextureFormatCause::ImageQuery))?;
     size_within(shape.extent, shape.layers, &properties)?;
     if !d.sample_count.is_power_of_two() || !properties.sample_counts.contains(plan.samples) {
@@ -3977,8 +4066,12 @@ fn form(core: &Core, d: &TextureDescriptor, usage: TextureUsage) -> Result<Plan,
             supported |= flag;
         }
     }
+    // A format that renders takes the feedback usage, and the input attachment usage, which
+    // Vulkan gives a view of a format with the colour attachment feature
+    // (`VUID-VkImageViewCreateInfo-usage-08932`).
     if supported.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) {
-        supported |= vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+        supported |= vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT
+            | vk::ImageUsageFlags::INPUT_ATTACHMENT;
     }
     let mut image_usage = vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST;
     if read {
@@ -4046,6 +4139,7 @@ fn form(core: &Core, d: &TextureDescriptor, usage: TextureUsage) -> Result<Plan,
         resolves: false,
         linear_resolves: false,
         linear_loop: false,
+        linear_inputs: false,
         plane_loop: false,
     })
 }
@@ -4312,6 +4406,7 @@ fn second_plane(
         format,
         usage: plan.usage,
         view_formats: Vec::new(),
+        made_usage: plan.image_usage(),
         cube: false,
         stand_ins: None,
         first: vk::ImageLayout::UNDEFINED,
@@ -4326,16 +4421,27 @@ fn second_plane(
     Ok(plane)
 }
 
+/// `usage` with the input attachment usage where a linear image in place took it (`inputs`,
+/// `Plan::linear_inputs`), and without it else.
+fn linear_input_usage(usage: vk::ImageUsageFlags, inputs: bool) -> vk::ImageUsageFlags {
+    match inputs {
+        true => usage | vk::ImageUsageFlags::INPUT_ATTACHMENT,
+        false => usage & !vk::ImageUsageFlags::INPUT_ATTACHMENT,
+    }
+}
+
 /// Makes `attempt` of `plan`, and where its linear image in place does not lie as the texture's
-/// bytes do with the feedback usage (`Plan::linear_loop`), of the plan without it, as a draw then
-/// reads the texture through its shadow.
+/// bytes do with the feedback usage (`Plan::linear_loop`) or, on a device without the loop, the
+/// input attachment usage (`Plan::linear_inputs`), of the plan without it, as a draw then reads
+/// the texture through its shadow, or a pass that attaches it takes the no inputs form.
 fn without_loop_where_unfit<T>(
     plan: &mut Plan,
     mut attempt: impl FnMut(&Plan) -> Result<T, Unmade>,
 ) -> Result<T, Unmade> {
     let made = attempt(plan);
-    if matches!(made, Err(Unmade::Unfit(_))) && plan.linear_loop {
+    if matches!(made, Err(Unmade::Unfit(_))) && (plan.linear_loop || plan.linear_inputs) {
         plan.linear_loop = false;
+        plan.linear_inputs = false;
         return attempt(plan);
     }
     made
@@ -6611,6 +6717,15 @@ pub(crate) trait TextureObject {
         self.object().image_of().is_some_and(|image| image.looped())
     }
 
+    /// Whether its image takes the input attachment usage: on a device without the feedback
+    /// loop, a pass renders its own-format view as its own input attachment
+    /// (`crate::render_pass::own_input`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    fn takes_input(&self) -> bool {
+        (self.object().image_of())
+            .is_some_and(|image| image.usage.contains(vk::ImageUsageFlags::INPUT_ATTACHMENT))
+    }
+
     /// Its element of set 1's sampled-image array: its index, where it holds one, still owns it
     /// and its image has a sampled view. The runtime's own kernel reads a multisample texture's
     /// samples through it (`crate::blit`'s sample copies), its image at home.
@@ -6942,6 +7057,7 @@ pub(crate) trait TextureObject {
             word: None,
             samples: vk::SampleCountFlags::TYPE_1,
             linear: false,
+            view_usage: plan.image_usage(),
         };
         let texel = u64::from(unit.bytes);
         let copy = ResolveCopy {
@@ -7087,9 +7203,12 @@ pub(crate) trait TextureObject {
         let renders =
             vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT;
         let looped = vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+        // It keeps the input attachment usage too, where the image takes it: a render pass
+        // object's subpass takes it as its own input (`crate::render_pass`).
+        let inputs = renders | vk::ImageUsageFlags::INPUT_ATTACHMENT;
         let attachment_usage = |usage: vk::ImageUsageFlags| match usage.contains(looped) {
-            true => usage & (renders | looped | vk::ImageUsageFlags::SAMPLED),
-            false => usage & renders,
+            true => usage & (inputs | looped | vk::ImageUsageFlags::SAMPLED),
+            false => usage & inputs,
         };
         // A texture that renders through its word is viewed as the word's format, its image's
         // own, with the image's attachment usage, and the feedback and sampled usages where the
@@ -7178,6 +7297,7 @@ pub(crate) trait TextureObject {
             word,
             samples: vk::SampleCountFlags::from_raw(d.sample_count),
             linear: image.stand_ins.is_some(),
+            view_usage: usage.unwrap_or(image.made_usage),
         })
     }
 
@@ -7259,6 +7379,7 @@ pub(crate) trait TextureObject {
             word: None,
             linear: false,
             volume: false,
+            view_usage: plane.made_usage,
             ..*attachment
         }))
     }
@@ -8851,6 +8972,9 @@ impl Device {
             format: plan.format,
             usage: plan.linear_usage(),
             looped: plan.reads_attachments() && self.core().feedback_loop,
+            inputs: !self.core().feedback_loop
+                && plan.aspects == vk::ImageAspectFlags::COLOR
+                && plan.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT),
             view_formats: plan.view_formats.clone(),
             texel,
         })
@@ -8954,6 +9078,7 @@ impl Device {
             aspects: plan.aspects,
             format: made.format,
             usage: made.usage,
+            made_usage: made.usage,
             view_formats: made.view_formats,
             cube: false,
             stand_ins: made.linear_attachment.then(Box::default),

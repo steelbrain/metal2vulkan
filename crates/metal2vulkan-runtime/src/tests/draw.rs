@@ -3584,8 +3584,11 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// the pass's first such draw, the pass's first draw, clears the image's shadow to the pass's
     /// clear colour, and the one after the memory barrier copies what it reads into the shadow,
     /// each between two barriers of their own, and the memory barrier records nothing. Either way
-    /// the rendering ends and begins again twice (`Metrics::rendering_interrupts`); the
-    /// copies, their bytes and the live shadows are printed.
+    /// the rendering ends and begins again twice (`Metrics::rendering_interrupts`). In place, on a
+    /// device without the loop whose target takes the input usage, the read at the fragment's own
+    /// pixel goes through the pass's input attachment: nothing ends the rendering or is copied,
+    /// and the memory barrier's one barrier is inside the subpass. The copies, their bytes and the
+    /// live shadows are printed.
     #[test]
     fn every_device_reads_its_attachment_through_a_texture_after_a_memory_barrier() {
         let Some(library) = examples() else {
@@ -3614,6 +3617,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             {
                 let reading = state(name, &device, reading);
                 let color = readable(&device, PixelFormat::RGBA8Unorm, 1, index);
+                let in_place = !looped && case == "own pixel" && color.takes_input();
                 // The upload that moves the new target to its home layout, in a submission apart.
                 let upload = queue.command_buffer().expect("a command buffer");
                 (upload.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
@@ -3648,10 +3652,12 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 // around the copy, the segment's end, and the upload's two, which the submission
                 // records ahead of the pass: the one that moves the new shadow home, from
                 // undefined to shader-read-only, where the copies' barriers take it from, and the
-                // upload's end.
-                let barriers = match looped {
-                    true => 5,
-                    false => 9,
+                // upload's end. In place: the pass's two, the memory barrier's inside the subpass,
+                // the segment's end.
+                let barriers = match (looped, in_place) {
+                    (true, _) => 5,
+                    (false, true) => 4,
+                    (false, false) => 9,
                 };
                 assert_eq!(
                     (
@@ -3678,17 +3684,23 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     .zip(causes(&before))
                     .map(|(after, before)| after - before)
                     .collect();
-                let expected = match looped {
-                    true => [1, 1, 0, 0, 1, 0, 2],
-                    false => [1, 1, 0, 0, 1, 2, 4],
+                let expected = match (looped, in_place) {
+                    (true, _) => [1, 1, 0, 0, 1, 0, 2],
+                    (false, true) => [1, 1, 0, 0, 1, 0, 1],
+                    (false, false) => [1, 1, 0, 0, 1, 2, 4],
                 };
                 assert_eq!(grown, expected, "{name} {case}: barriers by cause");
+                assert_eq!(
+                    after.in_pass_barriers - before.in_pass_barriers,
+                    u64::from(in_place),
+                    "{name} {case}: barriers inside the subpass"
+                );
                 // The rendering ended and began again twice inside the one pass: through the
                 // loop, around the move and around the memory barrier's barrier; through a copy,
-                // around the shadow's clear and around its copy.
+                // around the shadow's clear and around its copy. In place, never.
                 assert_eq!(
                     after.rendering_interrupts - before.rendering_interrupts,
-                    2,
+                    if in_place { 0 } else { 2 },
                     "{name} {case}: renderings ended and begun again in the encoder"
                 );
                 // The whole target, after the memory barrier: its own pixels under a scissor over
@@ -3699,7 +3711,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
                     after.bytes_copied - before.bytes_copied,
                 );
-                let want = match looped {
+                let want = match looped || in_place {
                     true => (0, 0, 0),
                     false => (1, bytes, bytes),
                 };
@@ -3709,14 +3721,20 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 );
                 assert_eq!(
                     shadows.shadows > 0,
-                    !looped,
+                    !looped && !in_place,
                     "{name} {case}: the target's shadow, live with it"
                 );
-                // Through the loop, both reading draws count; through a copy, neither.
+                // Through the loop, both reading draws count; in place, both count as such;
+                // through a copy, neither.
                 assert_eq!(
                     after.attachment_loop_reads - before.attachment_loop_reads,
                     if looped { 2 } else { 0 },
                     "{name} {case}: draws that read an attachment through the loop"
+                );
+                assert_eq!(
+                    after.attachment_in_place_reads - before.attachment_in_place_reads,
+                    if in_place { 2 } else { 0 },
+                    "{name} {case}: draws that read an attachment in place"
                 );
                 println!(
                     "{name} {case}: attachment_read_copies {}, attachment_read_copy_bytes {}; \
@@ -3736,8 +3754,9 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                      another, through the feedback loop"
                 ),
                 false => println!(
-                    "{name}: an attachment read after a memory barrier, at its own pixel and at \
-                     another, through copies into its shadow"
+                    "{name}: an attachment read after a memory barrier, at its own pixel (in place \
+                     where the target takes the input usage) and at another, through copies into \
+                     its shadow"
                 ),
             }
         });
@@ -3971,7 +3990,9 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// copy, on a device without the feedback loop, a clear of the image's shadow to the pass's
     /// clear colour stands for the copy, which no copy counts, and every pixel reads the clear
     /// colour; after one draw of the pass, of a pipeline that reads no texture, the reading draw
-    /// copies the whole target. Through the feedback loop, neither copies.
+    /// copies the whole target. Through the feedback loop, neither copies; nor in place, on a
+    /// device without the loop whose target takes the input usage, where the read is the pass's
+    /// input attachment and no shadow is made.
     #[test]
     fn every_device_reads_its_cleared_attachment_at_its_pass_first_draw() {
         let Some(library) = examples() else {
@@ -3997,6 +4018,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             let colors = buffers.of(&device, &floats(&colors));
             let queue = device.new_command_queue(4).expect("a queue");
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
+            let in_place = !looped && color.takes_input();
             let counters = device.counters();
             for (case, drawn) in [("no draw before", false), ("one draw before", true)] {
                 settled(&device);
@@ -4025,7 +4047,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     after.attachment_read_copies - before.attachment_read_copies,
                     after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
                 );
-                let want = match (looped, drawn) {
+                let want = match (looped || in_place, drawn) {
                     (false, true) => (1, u64::from(SIDE * SIDE * 4)),
                     _ => (0, 0),
                 };
@@ -4035,8 +4057,13 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 );
                 assert_eq!(
                     counters.gauges().shadows > 0,
-                    !looped,
+                    !looped && !in_place,
                     "{name} {case}: the target's shadow"
+                );
+                assert_eq!(
+                    after.attachment_in_place_reads - before.attachment_in_place_reads,
+                    u64::from(in_place),
+                    "{name} {case}: the draw's read in place"
                 );
                 println!(
                     "{name} {case}: attachment_read_copies {}, attachment_read_copy_bytes {}",

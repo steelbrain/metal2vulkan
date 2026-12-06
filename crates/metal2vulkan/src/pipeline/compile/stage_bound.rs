@@ -48,6 +48,8 @@ use crate::library::KernelFacts;
 use crate::lower::emit::Emitted;
 use crate::lower::select::Plan;
 use crate::lower::simd::WidestPin;
+use crate::pipeline::sym::Stage;
+use std::collections::BTreeMap;
 
 /// The heaviest entry weight ([`ModuleStats::entry_weight`]) of a kernel measured to compile within
 /// 512 MiB of its creating process's resident growth on every driver measured (the module docs'
@@ -72,23 +74,47 @@ impl StageBounds {
     };
 }
 
-/// `r`'s function planned and emitted with its repeated regions rolled, with its bound weight:
-/// where only the widest mode's pin's emulation passed `bounds`, planned again keeping the pin and
-/// the lighter of the two modules taken (the module docs).
+/// `r`'s function planned and emitted with its repeated regions rolled, with its bound weight and,
+/// for a fragment function, the texture slots it reads only at the fragment's own pixel
+/// (`spirv::requirements::own_pixel_textures`; `None` for any other stage): where only the widest
+/// mode's pin's emulation passed `bounds`, planned again keeping the pin and the lighter of the two
+/// modules taken (the module docs); and where the fragment function's render pass takes input
+/// attachments (`LoweringInputs::input_attachments`) and its module reads such slots of a class an
+/// input has, planned again reading them in place ([`in_place`]).
 pub(super) fn emit(
     r: &Request<'_>,
     p: &DeviceProfile,
     bounds: StageBounds,
     m: &mut Meter,
-) -> Result<(Planned, Emitted, u64), Error> {
+) -> Result<(Planned, Emitted, u64, Option<Vec<u32>>), Error> {
     let analyzed = analyze_one(r, p, m)?;
-    let weighed = made(&analyzed, p, WidestPin::Weighed, m)?;
+    let weighed = made(&analyzed, p, WidestPin::Weighed, &BTreeMap::new(), m)?;
+    if weighed.plan.stage == Stage::Fragment {
+        let own = crate::spirv::requirements::own_pixel_textures(
+            &weighed.emitted.module,
+            &weighed.plan.push.fields,
+            m,
+        )?;
+        let reads = in_place(&analyzed.inputs, &weighed.plan, &own);
+        if reads.is_empty() {
+            let (planned, emitted, weight) = weighed.planned(analyzed);
+            return Ok((planned, emitted, weight, Some(own)));
+        }
+        // The module emitted without the in-place reads goes, and what it holds of the ledger.
+        let held = weighed.held;
+        drop(weighed);
+        m.release(usize::try_from(held).unwrap_or(usize::MAX));
+        let read = made(&analyzed, p, WidestPin::Weighed, &reads, m)?;
+        let (planned, emitted, weight) = read.planned(analyzed);
+        return Ok((planned, emitted, weight, Some(own)));
+    }
     if weighed.weight <= bounds.compiled || !weighed.plan.families.simd.widest_pin {
-        return Ok(weighed.planned(analyzed));
+        let (planned, emitted, weight) = weighed.planned(analyzed);
+        return Ok((planned, emitted, weight, None));
     }
     // Past the bound only as the pin's emulation: the plan keeping the pin, both held.
     let emulated = weighed;
-    let pinned = made(&analyzed, p, WidestPin::Kept, m)?;
+    let pinned = made(&analyzed, p, WidestPin::Kept, &BTreeMap::new(), m)?;
     let (on, off) = if pinned.weight < emulated.weight {
         (pinned, emulated)
     } else {
@@ -98,7 +124,40 @@ pub(super) fn emit(
     let held = off.held;
     drop(off);
     m.release(usize::try_from(held).unwrap_or(usize::MAX));
-    Ok(on.planned(analyzed))
+    let (planned, emitted, weight) = on.planned(analyzed);
+    Ok((planned, emitted, weight, None))
+}
+
+/// The texture slots of `own` (those the fragment function `plan` planned reads only at the
+/// fragment's own pixel) it reads in place under `inputs`' input attachments
+/// (`TexturePlan::in_place`), each with the colors of its numeric class among them: none in a
+/// multisampled pipeline, whose attachments no single-sampled slot's texture is.
+fn in_place(
+    inputs: &crate::pipeline::LoweringInputs,
+    plan: &Plan,
+    own: &[u32],
+) -> BTreeMap<u32, Vec<u32>> {
+    use crate::lower::texture::TexelClass;
+    use crate::pipeline::sym::SampledType;
+    if inputs.input_attachments.is_empty() || inputs.multisampled {
+        return BTreeMap::new();
+    }
+    (own.iter())
+        .filter_map(|&index| {
+            let decl = plan.families.texture.slots.get(&index)?.decl?;
+            let class = match decl.texel {
+                TexelClass::Float => SampledType::Float,
+                TexelClass::Sint => SampledType::Sint,
+                TexelClass::Uint => SampledType::Uint,
+                _ => return None,
+            };
+            let colors: Vec<u32> = (inputs.input_attachments.iter())
+                .filter(|&(_, &c)| c == class)
+                .map(|(&color, _)| color)
+                .collect();
+            (!colors.is_empty()).then_some((index, colors))
+        })
+        .collect()
 }
 
 /// One plan of an analyzed kernel, its module, the module's bound weight, and what the plan and
@@ -121,16 +180,27 @@ impl Made {
     }
 }
 
-/// `analyzed` planned keeping the widest mode's pin or weighing it as `widest` says, emitted with
-/// its repeated regions rolled, and weighed.
+/// `analyzed` planned keeping the widest mode's pin or weighing it as `widest` says, reading the
+/// own-pixel texture slots of `reads` in place through their colors' input attachments
+/// ([`in_place`]), emitted with its repeated regions rolled, and weighed.
 fn made(
     analyzed: &Analyzed,
     p: &DeviceProfile,
     widest: WidestPin,
+    reads: &BTreeMap<u32, Vec<u32>>,
     m: &mut Meter,
 ) -> Result<Made, Error> {
     let before = m.ledger();
-    let (plan, kernel) = analyzed.select(p, widest, m)?;
+    let (mut plan, kernel) = analyzed.select(p, widest, m)?;
+    // The own-pixel slots read in place, and the inputs of their colors.
+    for (&index, colors) in reads {
+        for &color in colors {
+            if let Some(&class) = analyzed.inputs.input_attachments.get(&color) {
+                plan.families.fragment.inputs.insert(color, class);
+            }
+        }
+        plan.families.texture.in_place.insert(index, colors.clone());
+    }
     let mut emitted = m.weighted(crate::pipeline::compile::weights::EMIT, |m| {
         crate::lower::emit::emit_module(&analyzed.spec, &plan, m)
     })?;

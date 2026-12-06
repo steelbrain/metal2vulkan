@@ -3,17 +3,32 @@
 //! Such a device (`Core::feedback_loop` false) renders every pass through a core render pass
 //! object of one subpass (`vkCmdBeginRenderPass2`), with a framebuffer of its views, in place of
 //! dynamic rendering, and makes every render pipeline against a render pass object of its
-//! attachments' formats and samples ([`RenderPasses::compat`]). The subpass takes no input
-//! attachment: an attachment read takes the copy form (`crate::render_encoder`).
+//! attachments' formats and samples ([`RenderPasses::compat`]), in one of two forms:
 //!
-//! So the form of a render pass object a pipeline is made against is a function of the
-//! attachments' formats and samples alone, which the pipeline state knows ([`Form`]): one
-//! `VkPipeline` serves every pass of those formats, by Vulkan's render pass compatibility (Vulkan
-//! 1.4, section 8.3), which compares the attachment references' formats and samples, and ignores
-//! the attachments' layouts, their load and store operations and, of one subpass, its resolves.
-//! Both objects lay the colours, the second planes and the depth and stencil attachment first, in
-//! the same order, so they are otherwise identical, as that section asks; a pass's resolves come
-//! after them, which render passes of one subpass may differ in.
+//! - Own inputs: the subpass takes each colour attachment below
+//!   [`IN_PLACE_COLORS`](metal2vulkan::pipeline::IN_PLACE_COLORS), but a second plane, as the
+//!   input attachment of the same index too, in the general layout, the one Vulkan leaves a colour
+//!   and input attachment of one subpass (`VUID-VkSubpassDescription2-layout-02528`), and depends
+//!   on itself, from colour attachment writes to input attachment reads, by region, so a barrier
+//!   may be recorded inside it. A pass takes it where each colour it attaches below that bound is
+//!   its own input ([`own_input`]): its view takes the input attachment usage and the pass renders
+//!   it in place. A draw of it reads such a colour at its own pixel in place
+//!   (`crate::render_encoder`).
+//! - No inputs: the subpass takes no input attachment and has no dependency. Every other pass
+//!   takes it, and a draw of it reads an attachment through the copy form.
+//!
+//! Each render pipeline content makes its `VkPipeline`s against both forms' objects of its
+//! formats (`crate::render`), and a draw takes the one of its pass's form ([`Begun::inputs`]). So
+//! the object a pipeline is made against is a function of the attachments' formats and samples and
+//! of the form alone, which the pipeline state knows ([`Form`]): one `VkPipeline` of each form
+//! serves every pass of those formats, by Vulkan's render pass compatibility (Vulkan 1.4, section
+//! 8.3), which compares the attachment references' formats and samples, and ignores the
+//! attachments' layouts, their load and store operations and, of one subpass, its resolves. The
+//! pass's object and the pipeline's lay the colours, the second planes and the depth and stencil
+//! attachment first, in the same order, with the same input references and dependency, so they
+//! are otherwise identical, as that section asks; a pass's resolves come after them, which render
+//! passes of one subpass may differ in. Each input reference names its colour attachment itself,
+//! so the input attachments of both alias the same colour slots.
 //!
 //! A pass's begin names its own render pass object, of its attachments' load and store operations,
 //! layouts and resolves, and, where the encoder ends its rendering early and begins it again, that
@@ -35,6 +50,7 @@ use crate::error::Error;
 use crate::pass::{Pass, Target};
 use crate::reaper::{Free, Job};
 use ash::vk;
+use metal2vulkan::pipeline::IN_PLACE_COLORS;
 use std::sync::{Arc, Mutex, Weak};
 
 /// The most render pass objects the device keeps for its recent passes.
@@ -47,6 +63,8 @@ pub(crate) struct Form {
     /// Each colour attachment's format by index, `UNDEFINED` for none, and past them the second
     /// planes of the colours Metal holds in two planes.
     pub(crate) colors: Vec<vk::Format>,
+    /// How many of `colors`' last entries are second planes, which are no input attachments.
+    pub(crate) planes: usize,
     /// The depth and the stencil attachment's formats, `UNDEFINED` for none: one attachment of
     /// the format, where both are set.
     pub(crate) depth: vk::Format,
@@ -95,6 +113,10 @@ pub(crate) struct Shape {
     /// Each colour attachment's, by index, then each second plane's; `None` for an index the pass
     /// does not attach.
     colors: Vec<Option<u32>>,
+    /// Of the own inputs form, each input attachment's, by its `InputAttachmentIndex`: its colour
+    /// attachment's. `None` for the no inputs form, whose subpass takes none and has no
+    /// dependency.
+    inputs: Option<Vec<Option<u32>>>,
     /// Each colour attachment's resolve, as `colors`; empty where none resolves.
     resolves: Vec<Option<u32>>,
     depth_stencil: Option<u32>,
@@ -103,24 +125,26 @@ pub(crate) struct Shape {
 }
 
 impl Shape {
-    /// The form a pipeline of `form` is made against: its attachments loaded and stored, in the
-    /// attachment layout.
-    pub(crate) fn of(form: &Form) -> Shape {
+    /// The object a pipeline of `form` is made against, of the own inputs form where `inputs`,
+    /// else of the no inputs form: its attachments loaded and stored, the colours of the own
+    /// inputs form in the general layout, and the rest in the attachment layout.
+    pub(crate) fn of(form: &Form, inputs: bool) -> Shape {
         let mut attachments = Vec::new();
         let ops = (vk::AttachmentLoadOp::LOAD, vk::AttachmentStoreOp::STORE);
+        let layout = match inputs {
+            true => vk::ImageLayout::GENERAL,
+            false => vk::ImageLayout::ATTACHMENT_OPTIMAL,
+        };
         let colors: Vec<Option<u32>> = (form.colors.iter())
             .map(|&format| {
                 (format != vk::Format::UNDEFINED).then(|| {
-                    attachments.push(Described::color(
-                        format,
-                        form.samples,
-                        ops,
-                        vk::ImageLayout::ATTACHMENT_OPTIMAL,
-                    ));
+                    attachments.push(Described::color(format, form.samples, ops, layout));
                     attachments.len() as u32 - 1
                 })
             })
             .collect();
+        let metal = form.colors.len() - form.planes;
+        let inputs = inputs.then(|| colors[..metal.min(IN_PLACE_COLORS as usize)].to_vec());
         let format = match form.depth {
             vk::Format::UNDEFINED => form.stencil,
             depth => depth,
@@ -140,6 +164,7 @@ impl Shape {
         Shape {
             attachments,
             colors,
+            inputs,
             resolves: Vec::new(),
             depth_stencil,
             depth_stencil_resolve: None,
@@ -194,6 +219,9 @@ impl Shape {
         let colors: Vec<_> = (self.colors.iter())
             .map(|&at| reference(at, general, none))
             .collect();
+        let inputs: Vec<_> = (self.inputs.iter().flatten())
+            .map(|&at| reference(at, general, vk::ImageAspectFlags::COLOR))
+            .collect();
         let resolves: Vec<_> = (self.resolves.iter())
             .map(|&at| reference(at, general, none))
             .collect();
@@ -205,7 +233,8 @@ impl Shape {
         let mut resolve = vk::SubpassDescriptionDepthStencilResolve::default();
         let mut subpass = vk::SubpassDescription2::default()
             .pipeline_bind_point(vk::PipelineBindPoint::GRAPHICS)
-            .color_attachments(&colors);
+            .color_attachments(&colors)
+            .input_attachments(&inputs);
         if !resolves.is_empty() {
             subpass = subpass.resolve_attachments(&resolves);
         }
@@ -221,11 +250,29 @@ impl Shape {
                 .depth_stencil_resolve_attachment(resolved);
             subpass = subpass.push_next(&mut resolve);
         }
+        // The own inputs form's one dependency, of the subpass on itself: a barrier recorded
+        // inside it orders its colour attachment writes before its input attachment reads, by
+        // region (`VUID-VkSubpassDependency2-srcSubpass-06810`).
+        let dependency = vk::SubpassDependency2::default()
+            .src_subpass(0)
+            .dst_subpass(0)
+            .src_stage_mask(vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT)
+            .dst_stage_mask(vk::PipelineStageFlags::FRAGMENT_SHADER)
+            .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
+            .dst_access_mask(vk::AccessFlags::INPUT_ATTACHMENT_READ)
+            .dependency_flags(vk::DependencyFlags::BY_REGION);
         let subpasses = [subpass];
+        let dependencies = match self.inputs {
+            Some(_) => vec![dependency],
+            None => Vec::new(),
+        };
         let info = vk::RenderPassCreateInfo2::default()
             .attachments(&attachments)
-            .subpasses(&subpasses);
-        // SAFETY: the info is valid: each attachment's layout suits each reference to it.
+            .subpasses(&subpasses)
+            .dependencies(&dependencies);
+        // SAFETY: the info is valid: each attachment's layout suits each reference to it, a colour
+        // attachment that is an input attachment too in the general layout, and the dependency
+        // is of the subpass on itself, in framebuffer-space stages, by region.
         let pass = unsafe { core.device.create_render_pass2(&info, None) }
             .map_err(Error::vulkan("vkCreateRenderPass2"))?;
         core.counters.rise(Gauge::RenderPasses);
@@ -338,9 +385,9 @@ impl Keeps {
 
 /// The render pass objects a device without the feedback loop keeps.
 pub(crate) struct RenderPasses {
-    /// The render pass objects pipelines are made against, by form, held by the pipeline
-    /// contents made against each.
-    compat: Mutex<Vec<(Form, Weak<Object>)>>,
+    /// The render pass objects pipelines are made against, by form and whether they are of the
+    /// own inputs form, held by the pipeline contents made against each.
+    compat: Mutex<Vec<((Form, bool), Weak<Object>)>>,
     kept: Mutex<Keeps>,
 }
 
@@ -354,21 +401,27 @@ impl RenderPasses {
         }
     }
 
-    /// The render pass object a render pipeline of `form` is made against: the one the device
-    /// holds of the form while a pipeline content holds it, else a new one.
+    /// The render pass object a render pipeline of `form` is made against, of the own inputs
+    /// form where `inputs`, else of the no inputs form: the one the device holds of them while a
+    /// pipeline content holds it, else a new one.
     ///
     /// Err: [`Error::Vulkan`] where it cannot be made.
-    pub(crate) fn compat(&self, core: &Arc<Core>, form: &Form) -> Result<Arc<Object>, Error> {
+    pub(crate) fn compat(
+        &self,
+        core: &Arc<Core>,
+        form: &Form,
+        inputs: bool,
+    ) -> Result<Arc<Object>, Error> {
         let mut compat = lock(&self.compat);
         if let Some(held) = (compat.iter())
-            .find(|(f, _)| f == form)
+            .find(|((f, i), _)| f == form && *i == inputs)
             .and_then(|(_, o)| o.upgrade())
         {
             return Ok(held);
         }
         compat.retain(|(_, object)| object.strong_count() > 0);
-        let made = Shape::of(form).make(core)?;
-        compat.push((form.clone(), Arc::downgrade(&made)));
+        let made = Shape::of(form, inputs).make(core)?;
+        compat.push(((form.clone(), inputs), Arc::downgrade(&made)));
         Ok(made)
     }
 
@@ -381,11 +434,14 @@ impl RenderPasses {
 }
 
 /// What a render pass object's subpass references, each by its attachment's format and samples,
-/// `None` for none: its colour attachments, its resolves and its depth and stencil attachment.
-/// Two objects are compatible where these are equal but for the resolves of one subpass (Vulkan's
-/// render pass compatibility).
+/// `None` for none: its colour attachments, its input attachments (`None` for the no inputs
+/// form's), its resolves and its depth and stencil attachment. Two objects are compatible where
+/// these are equal but for the resolves of one subpass (Vulkan's render pass compatibility).
 #[cfg(test)]
-pub(crate) type References = [Vec<Option<(vk::Format, vk::SampleCountFlags)>>; 3];
+pub(crate) type References = (
+    [Vec<Option<(vk::Format, vk::SampleCountFlags)>>; 3],
+    Option<Vec<Option<(vk::Format, vk::SampleCountFlags)>>>,
+);
 
 #[cfg(test)]
 impl Shape {
@@ -396,11 +452,19 @@ impl Shape {
                 (a.format, a.samples)
             })
         };
-        [
-            self.colors.iter().map(of).collect(),
-            self.resolves.iter().map(of).collect(),
-            vec![of(&self.depth_stencil)],
-        ]
+        (
+            [
+                self.colors.iter().map(of).collect(),
+                self.resolves.iter().map(of).collect(),
+                vec![of(&self.depth_stencil)],
+            ],
+            (self.inputs.as_ref()).map(|inputs| inputs.iter().map(of).collect()),
+        )
+    }
+
+    /// Whether each input reference names its colour attachment of the same index.
+    pub(crate) fn inputs_are_colors(&self) -> bool {
+        (self.inputs.iter().flatten().enumerate()).all(|(at, input)| self.colors[at] == *input)
     }
 
     /// Each attachment's load and its stencil load.
@@ -411,12 +475,30 @@ impl Shape {
     }
 }
 
+/// Whether `t`, a colour attachment below [`IN_PLACE_COLORS`], is its subpass's own input
+/// attachment in a pass of the own inputs form: its view takes the input attachment usage, and the
+/// pass renders it in place, not through a stand-in.
+pub(crate) fn own_input(t: &Target) -> bool {
+    t.stand_in.is_none()
+        && t.attachment.aspects == vk::ImageAspectFlags::COLOR
+        && t.attachment.input()
+}
+
+/// Whether `pass` renders through the own inputs form: each colour attachment it attaches below
+/// [`IN_PLACE_COLORS`] is its own input ([`own_input`]).
+pub(crate) fn own_inputs(pass: &Pass) -> bool {
+    (pass.colors.iter().take(IN_PLACE_COLORS as usize))
+        .flatten()
+        .all(own_input)
+}
+
 /// What a pass's begins name: its render pass object, and the twin that loads every attachment;
-/// its framebuffer; and its clear values, by attachment. A command buffer keeps what it holds
-/// until it retires ([`Begun::held`]).
+/// its framebuffer; its clear values, by attachment; and its form. A command buffer keeps what it
+/// holds until it retires ([`Begun::held`]).
 pub(crate) struct Begun {
     held: Arc<BegunHeld>,
     clears: Vec<vk::ClearValue>,
+    inputs: bool,
 }
 
 /// The objects of a pass's begins that its command buffer keeps.
@@ -430,6 +512,13 @@ impl Begun {
     /// The objects its command buffer keeps until it retires.
     pub(crate) fn held(&self) -> &Arc<BegunHeld> {
         &self.held
+    }
+
+    /// Whether the pass renders through the own inputs form ([`own_inputs`]): its draws take
+    /// their contents' `VkPipeline`s of that form, and read its colours below
+    /// [`IN_PLACE_COLORS`] in place; else of the no inputs form, reading by the copy form.
+    pub(crate) fn inputs(&self) -> bool {
+        self.inputs
     }
 
     /// Records `vkCmdBeginRenderPass2` of `pass` into `command`; `resumed`, again after the
@@ -610,10 +699,15 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass) -> Result<Begun, Error> {
             stencil_resolve.map_or(vk::ResolveModeFlags::NONE, |r| r.mode),
         )
     });
+    // Of the own inputs form, each colour attachment below the bound is its own input.
+    let inputs = own_inputs(pass);
+    let bound = metal.min(IN_PLACE_COLORS as usize);
+    let input_refs = inputs.then(|| colors[..bound].to_vec());
     let mut kept = lock(&passes.kept);
     let shape = Shape {
         attachments: laid.iter().map(|l| l.described).collect(),
         colors,
+        inputs: input_refs,
         resolves,
         depth_stencil,
         depth_stencil_resolve,
@@ -634,6 +728,7 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass) -> Result<Begun, Error> {
             framebuffer,
         }),
         clears: laid.iter().map(|l| l.clear).collect(),
+        inputs,
     })
 }
 

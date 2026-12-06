@@ -18,6 +18,10 @@
 //!   a stage declares a variable of its descriptor type's binding, `PARTIALLY_BOUND |
 //!   UPDATE_AFTER_BIND | UPDATE_UNUSED_WHILE_PENDING` in an `UPDATE_AFTER_BIND_POOL` set, so one
 //!   heap set serves every command buffer.
+//! - **Input attachments.** Set 3 exists exactly when the fragment stage reads an input attachment
+//!   (`ResourceKind::InputAttachment`, `VariantKey::input_attachments`): binding `c` colour `c`'s,
+//!   of input attachment index `c` ([`INPUT_ATTACHMENT_SET`]). Set 2 is then the second-plane
+//!   array, or empty where no stage reads one.
 //! - **Specialization ids** are numbered densely in [`SpecKey`] order over the pipeline; a key two
 //!   stages declare gets one id.
 //! - **Locations** ([`varyings`]) from each stage's stage-IO contract: attributes densely by index,
@@ -648,6 +652,7 @@ fn binding_source(slot: ResourceSlot) -> BindingSource {
             level,
         },
         ResourceKind::TileAttachment(color) => BindingSource::TileAttachment(color),
+        ResourceKind::InputAttachment(color) => BindingSource::InputAttachment(color),
     }
 }
 
@@ -729,8 +734,9 @@ struct HeapDecl {
     slots: Vec<ResourceSlot>,
 }
 
-/// Number every binding symbol densely in set 0, every heap array in set 1 and the second-plane
-/// array in set 2, build the layout, and check the pipeline-wide limits.
+/// Number every binding symbol densely in set 0, every heap array in set 1, the second-plane
+/// array in set 2 and each input attachment in set 3, build the layout, and check the
+/// pipeline-wide limits.
 fn layout(
     ifaces: &[&StageInterface],
     table: &mut LinkTable,
@@ -739,6 +745,7 @@ fn layout(
     let mut decls: BTreeMap<ResourceSlot, (StageDescriptor, vk::ShaderStageFlags)> =
         BTreeMap::new();
     let mut heap: BTreeMap<HandleClass, HeapDecl> = BTreeMap::new();
+    let mut inputs: BTreeMap<u32, ResourceSlot> = BTreeMap::new();
     for i in ifaces {
         for d in &i.descriptors {
             if d.slot.stage != i.stage {
@@ -774,6 +781,19 @@ fn layout(
                 }
                 e.stages |= i.vk_stage().flags();
                 e.slots.push(d.slot);
+                continue;
+            }
+            if let ResourceKind::InputAttachment(color) = d.slot.kind {
+                let one = d.ty == vk::DescriptorType::INPUT_ATTACHMENT && d.count == 1;
+                if !one || i.stage != Stage::Fragment || inputs.insert(color, d.slot).is_some() {
+                    return Err(Error::Internal(InternalError::new(
+                        InternalKind::Invariant,
+                        format!(
+                            "input attachment {:?} declared twice or as {:?}",
+                            d.slot, d.ty
+                        ),
+                    )));
+                }
                 continue;
             }
             let stage = i.vk_stage().flags();
@@ -817,10 +837,21 @@ fn layout(
             "a second-plane array without set 1's arrays".to_owned(),
         )));
     }
+    let input_set = input_attachment_set(&inputs, table);
+    if input_set.is_some() && heap_set.is_none() {
+        return Err(Error::Internal(InternalError::new(
+            InternalKind::Invariant,
+            "input attachments without set 1's arrays".to_owned(),
+        )));
+    }
     let limits = &p.fields().limits;
-    // One set, two with the heap, three with the second planes: `maxBoundDescriptorSets` is at
+    // One set, two with the heap, three with the second planes, four with the input attachments
+    // (set 2 then held empty where no stage reads a second plane): `maxBoundDescriptorSets` is at
     // least 4 on every Vulkan device; checked anyway.
-    let sets = 1 + u32::from(heap_set.is_some()) + u32::from(planes_set.is_some());
+    let sets = match input_set.is_some() {
+        true => INPUT_ATTACHMENT_SET + 1,
+        false => 1 + u32::from(heap_set.is_some()) + u32::from(planes_set.is_some()),
+    };
     if sets > limits.max_bound_descriptor_sets {
         return Err(limit_error(
             VkLimit::MaxBoundDescriptorSets,
@@ -854,7 +885,16 @@ fn layout(
         flags: vk::DescriptorSetLayoutCreateFlags::empty(),
     }];
     sets.extend(heap_set);
+    let planes_set = match (planes_set, input_set.is_some()) {
+        (None, true) => Some(DescriptorSetLayout {
+            set: SECOND_PLANE_SET,
+            bindings: Vec::new(),
+            flags: vk::DescriptorSetLayoutCreateFlags::empty(),
+        }),
+        (planes, _) => planes,
+    };
     sets.extend(planes_set);
+    sets.extend(input_set);
     Ok(PipelineLayout {
         sets,
         push_constants,
@@ -889,6 +929,70 @@ pub(crate) const IDENTITY_SAMPLER_DESCRIPTORS: u32 = 3 * 2 * IDENTITY_SAMPLERS;
 /// two planes, a null descriptor elsewhere. Only a layout whose stages read a second plane
 /// (`HandleClass::SecondPlane`) has it, after set 1; every other layout ends at set 1.
 pub const SECOND_PLANE_SET: u32 = 2;
+
+/// The set of a fragment function's input attachments, where its render pipeline is made against
+/// a render pass object that takes its colour attachments as input attachments too
+/// (`VariantKey::input_attachments`): binding `c` colour `c`'s input attachment, of input
+/// attachment index `c`, below [`IN_PLACE_COLORS`]. Only a layout whose fragment function reads
+/// one has it, after set 2, which such a layout holds empty where its stages read no second
+/// plane.
+pub const INPUT_ATTACHMENT_SET: u32 = 3;
+
+/// The colour attachments a render pass object takes as input attachments of their own index
+/// (`VariantKey::input_attachments`): colours 0 to 3. Four is Vulkan's least
+/// `maxPerStageDescriptorInputAttachments` and `maxDescriptorSetInputAttachments`, so every device
+/// holds them and no limit decides it; a colour past them is read as without the input.
+pub const IN_PLACE_COLORS: u32 = 4;
+
+/// Bit 31 of a word a consumer pushes for an in-place read (`StageInterface::in_place_colors`,
+/// `StageInterface::in_place_textures`): set, the read takes the input attachment of its colour
+/// (`docs/RESOURCE-ID.md`, "In-place reads"); clear, the element the word names, as without it.
+pub const IN_PLACE: u32 = 1 << 31;
+
+/// Where an in-place texture slot's word holds the colour whose input attachment it reads: bits 24
+/// to 26, below [`IN_PLACE`]. Bits 0 to 23 still hold the slot's element's index, which its size,
+/// level and sample-count queries read (`docs/RESOURCE-ID.md`).
+pub const IN_PLACE_COLOR_SHIFT: u32 = 24;
+
+/// The low word of an in-place texture slot's resource ID, which a consumer pushes for a slot of
+/// `StageInterface::in_place_textures` whose texture reads colour `color`'s input attachment in
+/// place: [`IN_PLACE`], `color` at [`IN_PLACE_COLOR_SHIFT`], and the texture's own `index` below
+/// them, which the slot's queries read (`docs/RESOURCE-ID.md`, "In-place reads"). A guest's
+/// resource ID never holds it.
+pub const fn in_place_word(index: u32, color: u32) -> u32 {
+    IN_PLACE | color << IN_PLACE_COLOR_SHIFT | index
+}
+
+/// Set 3, the input attachments ([`INPUT_ATTACHMENT_SET`]), where the fragment stage reads one
+/// (`ResourceKind::InputAttachment`): binding `c` colour `c`'s input attachment, one descriptor of
+/// the fragment stage, partially bound, since a consumer writes only those its render pass takes.
+fn input_attachment_set(
+    inputs: &BTreeMap<u32, ResourceSlot>,
+    table: &mut LinkTable,
+) -> Option<DescriptorSetLayout> {
+    if inputs.is_empty() {
+        return None;
+    }
+    let bindings = (inputs.iter())
+        .map(|(&color, slot)| {
+            table.bindings.insert(*slot, (INPUT_ATTACHMENT_SET, color));
+            DescriptorBinding {
+                binding: color,
+                ty: vk::DescriptorType::INPUT_ATTACHMENT,
+                count: 1,
+                stages: vk::ShaderStageFlags::FRAGMENT,
+                source: BindingSource::InputAttachment(color),
+                flags: vk::DescriptorBindingFlags::PARTIALLY_BOUND,
+                variables: 0,
+            }
+        })
+        .collect();
+    Some(DescriptorSetLayout {
+        set: INPUT_ATTACHMENT_SET,
+        bindings,
+        flags: vk::DescriptorSetLayoutCreateFlags::empty(),
+    })
+}
 
 /// Each sampler array of the identity domains' set 1: bindings 2, 3 and 4, one element per index a
 /// sampler's resource ID may hold (`docs/RESOURCE-ID.md`). An argument buffer's sampler index not

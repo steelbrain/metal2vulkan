@@ -388,6 +388,18 @@ pub struct StageInterface {
     /// its helper invocations, clamped as the coordinate is. Empty for every other stage.
     #[cfg_attr(feature = "serde", serde(default))]
     pub own_pixel_textures: Vec<u32>,
+    /// A fragment function's colour attachments whose `[[color(n)]]` reads take the input
+    /// attachment of their colour where bit 31 of the pushed word is set
+    /// (`LoweringInputs::input_attachments`), sorted. Empty for every other stage.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub in_place_colors: Vec<u32>,
+    /// A fragment function's texture slots read only at the fragment's own pixel
+    /// ([`own_pixel_textures`](Self::own_pixel_textures)) whose texel reads take the input
+    /// attachment of the colour their resource ID's in-place word names
+    /// (`LoweringInputs::input_attachments`, `docs/RESOURCE-ID.md`), sorted. Empty for every other
+    /// stage.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub in_place_textures: Vec<u32>,
     /// The private memory a thread of the function keeps, in bytes: its `thread` variables and
     /// arrays a run-time index reaches, its call stacks, and the constants it holds per thread so
     /// (`ProfileFields::function_storage` holds it). What

@@ -347,6 +347,12 @@ pub(crate) struct Core {
     /// in device test builds alone, and so does its read ([`Core::image_format_properties`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) extended_attachment_refused: AtomicBool,
+    /// For the device tests: the linear image query of a texture over a buffer refuses the input
+    /// attachment usage (`texture::Plan`'s `linear_inputs`), as a device whose linear tiling
+    /// query makes the image without it does. It exists in device test builds alone, and so does
+    /// its read (`texture::linear_extent`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) linear_inputs_refused: AtomicBool,
     /// The private arena's last block (`crate::arena`).
     pub(crate) arena: crate::arena::Last,
     /// For the device tests: nanoseconds added to the host time of each calibration read, as a
@@ -394,6 +400,10 @@ pub(crate) struct Core {
     pub(crate) occlusion: OcclusionPools,
     /// The pools command buffers take their sets of set 0 from (`crate::bound`).
     pub(crate) buffer_sets: crate::bound::SetPools,
+    /// The pools command buffers take their passes' sets of set 3, the input attachments, from,
+    /// on a device without the attachment feedback loop (`crate::bound`); none are made on
+    /// another.
+    pub(crate) input_sets: crate::bound::SetPools,
     /// The one pipeline layout of every pipeline: the empty set 0, set 1, and the push window
     /// over every stage, the translator's `DeviceProfile::push_window` bytes.
     pub(crate) layout: vk::PipelineLayout,
@@ -403,6 +413,15 @@ pub(crate) struct Core {
     /// set or push recorded with either layout serves a pipeline of the other, set 2 aside.
     /// `None` where the device holds no set 2 layout (`Arrays`), which makes no such texture.
     pub(crate) planes_layout: Option<vk::PipelineLayout>,
+    /// The pipeline layout of every render pipeline whose fragment function reads an input
+    /// attachment (set 3, `pipeline::INPUT_ATTACHMENT_SET` in the translator): [`layout`]'s sets
+    /// and push range with set 2 (the second-plane array's layout where the device holds it, else
+    /// an empty one) and set 3 after them, so a set or push recorded with another of the device's
+    /// layouts serves a pipeline of it. `None` on a device with the attachment feedback loop,
+    /// which reads its attachments through it (`crate::render_pass`).
+    ///
+    /// [`layout`]: Self::layout
+    pub(crate) inputs_layout: Option<vk::PipelineLayout>,
     /// Set 1: the texture and sampler arrays, and the grants of their indices.
     pub(crate) arrays: Arrays,
     /// The sampler states' device samplers, shared by create info.
@@ -800,11 +819,21 @@ impl Device {
         // whether the device's limits hold set 2, the second-plane array.
         let buffers = translator.profile().binds_kernel_buffers();
         let planes = translator.profile().second_planes();
+        // A device without the attachment feedback loop reads a colour attachment at the
+        // fragment's own pixel through its input attachment, set 3 (`crate::render_pass`).
+        let inputs = !capabilities.feedback_loop;
         // SAFETY: the device was made from `raw` with `capabilities.features`, the family is its
         // queues' family, its push limit holds the window, and its limits the second-plane array
         // where `planes`.
-        let made = unsafe { objects(&device, &capabilities, &counters, (window, buffers, planes)) };
-        let (memory_types, done, arrays, (layout, planes_layout)) = match made {
+        let made = unsafe {
+            objects(
+                &device,
+                &capabilities,
+                &counters,
+                (window, buffers, planes, inputs),
+            )
+        };
+        let (memory_types, done, arrays, (layout, planes_layout, inputs_layout)) = match made {
             Ok(made) => made,
             Err(error) => {
                 // SAFETY: nothing made from the device is left.
@@ -978,6 +1007,7 @@ impl Device {
             extended_linear_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             extended_attachment_refused: AtomicBool::new(false),
+            linear_inputs_refused: AtomicBool::new(false),
             arena: Mutex::new(Weak::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             calibration_lateness: std::sync::atomic::AtomicU64::new(0),
@@ -1002,9 +1032,11 @@ impl Device {
             reaper,
             stamps: StampPools::new(),
             occlusion: OcclusionPools::new(),
-            buffer_sets: crate::bound::SetPools::new(),
+            buffer_sets: crate::bound::SetPools::new(crate::bound::Kind::Buffers),
+            input_sets: crate::bound::SetPools::new(crate::bound::Kind::Inputs),
             layout,
             planes_layout,
+            inputs_layout,
             arrays,
             samplers: Mutex::new(SamplerTable::new(sampler_cap)),
             constexprs: Mutex::new(HashMap::new()),
@@ -1745,11 +1777,13 @@ unsafe fn consumer_features(
 }
 
 /// The memory types the floor chooses on a new device, the completion thread's semaphores, set 1's
-/// arrays (with set 2's layout where `planes`) and the pipeline layouts: the one of every pipeline,
-/// whose one push range is `window` bytes and whose set 0 holds a kernel's storage buffers where
-/// `buffers` (`crate::arrays::buffer_bindings`), and, where the device holds set 2's layout, the
-/// same sets and push range with set 2 after them, of the pipelines whose functions read a second
-/// plane ([`Core::planes_layout`]).
+/// arrays (with set 2's layout where `planes`, and set 3's where `inputs`) and the pipeline
+/// layouts: the one of every pipeline, whose one push range is `window` bytes and whose set 0
+/// holds a kernel's storage buffers where `buffers` (`crate::arrays::buffer_bindings`); where the
+/// device holds set 2's layout, the same sets and push range with set 2 after them, of the
+/// pipelines whose functions read a second plane ([`Core::planes_layout`]); and where `inputs`,
+/// the same with sets 2 and 3 after them, of the pipelines whose fragment function reads an input
+/// attachment ([`Core::inputs_layout`]).
 ///
 /// # Safety
 ///
@@ -1759,7 +1793,7 @@ unsafe fn objects(
     device: &ash::Device,
     capabilities: &floor::Capabilities,
     counters: &Counters,
-    (window, buffers, planes): (u32, bool, bool),
+    (window, buffers, planes, inputs): (u32, bool, bool, bool),
 ) -> Result<(floor::MemoryTypes, Done, Arrays, Layouts), Error> {
     // SAFETY: the caller's contract.
     let memory_types =
@@ -1767,7 +1801,7 @@ unsafe fn objects(
     // SAFETY: the device is live.
     let made = unsafe { Done::new(device) }.and_then(|mut done| {
         // SAFETY: the device is live, with the floor's features.
-        let arrays = match unsafe { Arrays::new(device, counters, (buffers, planes)) } {
+        let arrays = match unsafe { Arrays::new(device, counters, (buffers, planes, inputs)) } {
             Ok(arrays) => arrays,
             Err(error) => {
                 // SAFETY: the completion objects are unused.
@@ -1785,23 +1819,43 @@ unsafe fn objects(
                 .set_layouts(sets)
                 .push_constant_ranges(&push);
             // SAFETY: the device is live, it holds `window` bytes of push constants (the caller's
-            // contract), the floor holds set 1's update-after-bind descriptors in one stage, and
-            // the device's limits hold set 2's beside them where it has set 2's layout.
+            // contract), the floor holds set 1's update-after-bind descriptors in one stage, the
+            // device's limits hold set 2's beside them where it has set 2's layout, and Vulkan's
+            // least limits set 3's four input attachments and its four sets.
             unsafe { device.create_pipeline_layout(&info, None) }
         };
-        let layouts = layout_of(&arrays.set_layouts()).and_then(|layout| {
-            let Some(sets) = arrays.planes_set_layouts() else {
-                return Ok((layout, None));
-            };
-            match layout_of(&sets) {
-                Ok(planes) => Ok((layout, Some(planes))),
+        // Each layout of the sets each takes, the second and third where the device holds their
+        // sets; each made is destroyed where a later one fails.
+        let sets: [Option<Vec<vk::DescriptorSetLayout>>; 3] = [
+            Some(arrays.set_layouts().to_vec()),
+            arrays.planes_set_layouts().map(|sets| sets.to_vec()),
+            arrays.inputs_set_layouts().map(|sets| sets.to_vec()),
+        ];
+        let mut made: Vec<Option<vk::PipelineLayout>> = Vec::new();
+        let mut failed = None;
+        for sets in &sets {
+            match sets.as_deref().map(layout_of).transpose() {
+                Ok(layout) => made.push(layout),
                 Err(result) => {
-                    // SAFETY: the layout is unused.
-                    unsafe { device.destroy_pipeline_layout(layout, None) };
-                    Err(result)
+                    failed = Some(result);
+                    break;
                 }
             }
-        });
+        }
+        let layouts = match failed {
+            None => Ok((
+                made[0].expect("the layout of every pipeline"),
+                made[1],
+                made[2],
+            )),
+            Some(result) => {
+                for layout in made.into_iter().flatten() {
+                    // SAFETY: the layout is unused.
+                    unsafe { device.destroy_pipeline_layout(layout, None) };
+                }
+                Err(result)
+            }
+        };
         match layouts {
             Ok(layouts) => Ok((done, arrays, layouts)),
             Err(result) => {
@@ -1821,9 +1875,14 @@ unsafe fn objects(
     Ok((memory_types, done, arrays, layouts))
 }
 
-/// The device's pipeline layouts ([`objects`]): the one of every pipeline, and the one of the
-/// pipelines whose functions read a second plane, where the device holds set 2's layout.
-type Layouts = (vk::PipelineLayout, Option<vk::PipelineLayout>);
+/// The device's pipeline layouts ([`objects`]): the one of every pipeline, the one of the
+/// pipelines whose functions read a second plane, where the device holds set 2's layout, and the
+/// one of the pipelines whose fragment function reads an input attachment, where it holds set 3's.
+type Layouts = (
+    vk::PipelineLayout,
+    Option<vk::PipelineLayout>,
+    Option<vk::PipelineLayout>,
+);
 
 /// The device's limits a dispatch or a render encoder's state is checked against.
 pub(crate) struct EncoderLimits {
@@ -1845,12 +1904,13 @@ pub(crate) struct EncoderLimits {
 }
 
 impl Core {
-    /// The layout of a pipeline that reads set 2 where `planes` ([`Core::planes_layout`], which a
-    /// pipeline that reads it is made only beside: `crate::pipeline::reads_second_planes`), else
-    /// the one layout of every pipeline.
-    pub(crate) fn pipeline_layout(&self, planes: bool) -> vk::PipelineLayout {
-        match (planes, self.planes_layout) {
-            (true, Some(layout)) => layout,
+    /// The layout of a pipeline that reads set 3 where `inputs` ([`Core::inputs_layout`], which a
+    /// pipeline that reads it is made only beside: `crate::pipeline::reads_input_attachments`),
+    /// else of one that reads set 2 where `planes` ([`Core::planes_layout`], likewise:
+    /// `crate::pipeline::reads_second_planes`), else the one layout of every pipeline.
+    pub(crate) fn pipeline_layout(&self, (planes, inputs): (bool, bool)) -> vk::PipelineLayout {
+        match (inputs, self.inputs_layout, planes, self.planes_layout) {
+            (true, Some(layout), _, _) | (_, _, true, Some(layout)) => layout,
             _ => self.layout,
         }
     }
@@ -2096,6 +2156,7 @@ impl Drop for Core {
         self.stamps.destroy(&self.device, &self.counters);
         self.occlusion.destroy(&self.device, &self.counters);
         self.buffer_sets.destroy(&self.device, &self.counters);
+        self.input_sets.destroy(&self.device, &self.counters);
         // SAFETY: the device is idle, and nothing records any more.
         unsafe { self.own.destroy(self) };
         // SAFETY: the device is idle; nothing reads the ring.
@@ -2104,7 +2165,10 @@ impl Drop for Core {
         // SAFETY: the device is idle, and nothing made from it is left but these objects.
         let zero_source = unsafe {
             self.device.destroy_pipeline_layout(self.layout, None);
-            if let Some(layout) = self.planes_layout {
+            for layout in [self.planes_layout, self.inputs_layout]
+                .into_iter()
+                .flatten()
+            {
                 self.device.destroy_pipeline_layout(layout, None);
             }
             self.arrays.destroy(&self.device, &self.counters);

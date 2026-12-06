@@ -86,7 +86,8 @@ use metal2vulkan::pipeline::{
     ComputePipeline, ComputePipelineDescriptor, DescriptorSetLayout, FunctionDescriptor,
     KernelVariant, LinkedFunctions, LoweringInputs, NumberedSampler, PrecisionNote, PushField,
     PushLoc, RuntimeFact, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey, Stage,
-    StageEntries, StageSource, TextureAccess, TextureSlot, GRID_TILE_THREADS, SECOND_PLANE_SET,
+    StageEntries, StageSource, TextureAccess, TextureSlot, GRID_TILE_THREADS, INPUT_ATTACHMENT_SET,
+    IN_PLACE_COLORS, SECOND_PLANE_SET,
 };
 use metal2vulkan::Budget;
 use std::collections::BTreeSet;
@@ -2236,8 +2237,13 @@ pub(crate) fn kernel_robustness(
 
 /// Whether `set` of a pipeline's layout is the device's: set 1 the device's texture and sampler
 /// arrays (those of them its functions read), set 2 the second-plane array
-/// ([`SECOND_PLANE_SET`], `crate::arrays`), any other set empty. A pipeline with set 2 is made
-/// with the device's second layout ([`reads_second_planes`], `Core::planes_layout`).
+/// ([`SECOND_PLANE_SET`], `crate::arrays`), set 3 the input attachments, binding `c` colour `c`'s
+/// below [`IN_PLACE_COLORS`] ([`INPUT_ATTACHMENT_SET`]), any other set empty. A pipeline with set
+/// 2 is made with the device's second layout ([`reads_second_planes`], `Core::planes_layout`), and
+/// one with set 3 with its layout of the input attachments ([`reads_input_attachments`],
+/// `Core::inputs_layout`), which only a device without the attachment feedback loop holds: a
+/// content of a pipeline whose fragment function reads one is lowered only there
+/// (`VariantKey::input_attachments`).
 pub(crate) fn of_the_device(set: &DescriptorSetLayout) -> bool {
     match set.set {
         1 => set.bindings.iter().all(|binding| {
@@ -2251,8 +2257,23 @@ pub(crate) fn of_the_device(set: &DescriptorSetLayout) -> bool {
                 && (binding.binding, ty, binding.count)
                     == (0, vk::DescriptorType::SAMPLED_IMAGE, crate::floor::TEXTURES)
         }),
+        INPUT_ATTACHMENT_SET => set.bindings.iter().all(|binding| {
+            let ty: vk::DescriptorType = binding.ty.into();
+            binding.source == BindingSource::InputAttachment(binding.binding)
+                && binding.binding < IN_PLACE_COLORS
+                && (ty, binding.count) == (vk::DescriptorType::INPUT_ATTACHMENT, 1)
+        }),
         _ => set.bindings.is_empty(),
     }
+}
+
+/// Whether a pipeline of `sets` reads set 3, the input attachments, which only a fragment function
+/// lowered under `VariantKey::input_attachments` declares, where it reads a colour attachment at
+/// its own pixel (`StageInterface::in_place_colors`, `StageInterface::in_place_textures`): such a
+/// pipeline is made with the device's layout of them (`Core::inputs_layout`), and a draw of it
+/// binds its pass's set 3 first (`crate::render_pass`).
+pub(crate) fn reads_input_attachments(sets: &[DescriptorSetLayout]) -> bool {
+    (sets.iter()).any(|set| set.set == INPUT_ATTACHMENT_SET && !set.bindings.is_empty())
 }
 
 /// Whether a pipeline of `sets` reads set 2, the second-plane array, which only a function lowered
@@ -3196,7 +3217,7 @@ impl Kernel {
                 let mut info = vk::ComputePipelineCreateInfo::default()
                     .flags(flags)
                     .stage(stage)
-                    .layout(core.pipeline_layout(self.interface.planes));
+                    .layout(core.pipeline_layout((self.interface.planes, false)));
                 let mut robustness = kernel_robustness(core);
                 if let Some(robustness) = &mut robustness {
                     info = info.push_next(robustness);

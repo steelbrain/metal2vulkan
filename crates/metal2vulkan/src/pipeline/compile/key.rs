@@ -471,6 +471,12 @@ pub fn function_key(
     if inputs.two_plane_handles {
         h.bytes(b"two-plane-handles");
     }
+    // Appended only when set, as `signed_color_attachments`: a fragment function whose render pass
+    // takes no input attachment keeps its key.
+    if !inputs.input_attachments.is_empty() {
+        h.bytes(b"input-attachments")
+            .bytes(format!("{:?}", inputs.input_attachments).as_bytes());
+    }
     // Appended only when present, so a stage that links nothing keeps its key: the tag's length
     // prefix keeps the encoding unambiguous.
     if !linked.is_empty() {

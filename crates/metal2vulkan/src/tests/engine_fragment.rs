@@ -1475,3 +1475,62 @@ fn a_fragment_functions_derivatives_are_fine() {
     }
     assert!(compiled >= 10, "{compiled} profiles compiled it");
 }
+
+/// The `SubpassData` images module `words` declares (`OpTypeImage` of that dimension).
+fn subpass_images(words: &[u32]) -> usize {
+    let (mut i, mut n) = (5, 0);
+    while i < words.len() {
+        let (len, opcode) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
+        assert!(len > 0 && i + len <= words.len(), "malformed module");
+        let dim = words.get(i + 3).copied();
+        n += usize::from(opcode == crate::spv::Op::TypeImage as u32 && dim == Some(6));
+        i += len;
+    }
+    n
+}
+
+/// A fragment function's colour read (`exf_fetch_count`'s `[[color(0)]]` of an `RGBA32Uint`
+/// attachment) and a texture slot it reads only at its own pixel (`tob_read`'s slot 0, beside a
+/// `BGRA8Unorm` colour 0), lowered for a render pass object whose colours are their own input
+/// attachments (`LoweringInputs::input_attachments`, which `VariantKey::input_attachments` asks):
+/// each reads colour 0's input where its word says so, so the interface names it
+/// (`StageInterface::in_place_colors`, `in_place_textures`), the module declares one `SubpassData`
+/// image and links and validates under `spirv-val`. Lowered without the inputs, neither names it
+/// and the module declares none.
+#[test]
+fn own_pixel_reads_take_their_colours_input_where_the_word_says_so() {
+    let (Some(fetch), Some(tob)) = (fixture("exf_fetch_count"), fixture("tob_renders")) else {
+        return;
+    };
+    for stem in ["lavapipe", "runtime-floor", "intel-irisxe-anv"] {
+        let p = profile(stem).expect("profile");
+        for (bc, entry, pf, colors, slots) in [
+            (
+                &fetch,
+                "exf_fetch_count",
+                PixelFormat::RGBA32Uint,
+                &[0u32][..],
+                &[][..],
+            ),
+            (&tob, "tob_read", PixelFormat::BGRA8Unorm, &[], &[0]),
+        ] {
+            let what = format!("{stem}: {entry}");
+            let attachments = vec![Some(ColorAttachmentDescriptor::new(pf))];
+            let plain = fetch_inputs(&attachments, &p);
+            let mut inputs = fetch_inputs(&attachments, &p);
+            inputs.input_attachments =
+                crate::pipeline::color_writes::input_attachments(&attachments, false, &p);
+            assert_eq!(inputs.input_attachments.len(), 1, "{what}");
+            let a = compile_with(bc, entry, &p, &inputs).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(a.interface.in_place_colors, colors, "{what}");
+            assert_eq!(a.interface.in_place_textures, slots, "{what}");
+            let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(subpass_images(&words), 1, "{what}: one input");
+            let b = compile_with(bc, entry, &p, &plain).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert!(b.interface.in_place_colors.is_empty(), "{what}: plain");
+            assert!(b.interface.in_place_textures.is_empty(), "{what}: plain");
+            let (_, words) = link_and_validate(&b, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(subpass_images(&words), 0, "{what}: plain");
+        }
+    }
+}

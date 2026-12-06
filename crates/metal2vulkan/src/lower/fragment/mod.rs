@@ -44,6 +44,7 @@ mod color;
 mod coverage;
 mod discard;
 pub(crate) mod fetch;
+pub(crate) mod input;
 mod interpolate;
 mod logic;
 mod rog;
@@ -157,6 +158,16 @@ pub struct FragmentPlan {
     /// plane (`RGB10A8_2P_XR10`), through the second-plane array's element the consumer pushes
     /// for each (`PushField::FetchedPlane`), whose array the texture family declares.
     pub plane_fetches: BTreeSet<u32>,
+    /// The colors of `texture_fetches` the function reads in place through their input
+    /// attachments where bit 31 of the pushed word is set (`LoweringInputs::input_attachments`,
+    /// `color`), each with whether its image holds an `A8Unorm` attachment's alpha in red
+    /// (`LoweringInputs::alpha_in_red_colors`), which the read moves to alpha itself, as the
+    /// element's view's components do.
+    pub in_place_colors: BTreeMap<u32, bool>,
+    /// Every input attachment the function declares, by color, with its image's numeric class:
+    /// those of `in_place_colors` and those its in-place texture slots may read
+    /// (`TexturePlan::in_place`), whose variables the texture family declares (`input`).
+    pub inputs: BTreeMap<u32, crate::pipeline::sym::SampledType>,
     /// The function is in a raster order group: its body runs inside this interlock mode's
     /// critical section, called from the entry [`wrap_entry`] builds.
     pub interlock: Option<ExecMode>,
