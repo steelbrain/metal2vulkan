@@ -4,6 +4,7 @@ use crate::arrays::IndexClass;
 use crate::export::ExportHandle;
 use crate::floor::BelowFloor;
 use crate::import::ImportHandle;
+use crate::indirect::IndirectCommandType;
 use crate::memory::{BlockId, MemoryClass};
 use crate::OverCause;
 use ash::vk;
@@ -1957,7 +1958,10 @@ pub enum IndirectCommandsKind {
     /// found draws both kinds in command order at a bounded cost: two executions over the same
     /// records reorder the commands, an execution of each command costs two a command, and indices
     /// counting up from 0 hold only as many vertices as a bound buffer of them.
-    CommandTypes,
+    CommandTypes {
+        /// The descriptor's `commandTypes`, Metal's bits.
+        types: IndirectCommandType,
+    },
     /// Patch draws (`MTLIndirectCommandTypeDrawPatches`) or indexed patch draws
     /// (`MTLIndirectCommandTypeDrawIndexedPatches`) on a device whose
     /// `supportedIndirectCommandsShaderStages` lacks the tessellation control or evaluation stage,
@@ -3601,6 +3605,10 @@ impl fmt::Display for Refusal {
 impl fmt::Display for Gap {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            // The command types stay out of the text, which the conformance ledger's rows record.
+            Gap::IndirectCommandBuffers {
+                kind: IndirectCommandsKind::CommandTypes { .. },
+            } => f.write_str("indirect command buffers of CommandTypes are not built"),
             Gap::IndirectCommandBuffers { kind } => {
                 write!(f, "indirect command buffers of {kind:?} are not built")
             }

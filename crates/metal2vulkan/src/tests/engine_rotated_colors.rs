@@ -316,8 +316,7 @@ fn argb8_attachments_take_the_output_mask_and_blend_rotated() {
         match dev.compile_render_pipeline(&d, &Budget::standard()) {
             Err(Error::Unsupported(u)) => {
                 // The refusal names the attachment's pixel format.
-                let named = format!("{u:?}").contains("ARGB8Unorm");
-                assert!(named, "{stem}: {u:?}");
+                assert_eq!(u.attachment_format, Some(PixelFormat::ARGB8Unorm), "{stem}");
                 assert_eq!(
                     (u.feature, u.needs),
                     (Feature::Format, Needs::NotImplemented)

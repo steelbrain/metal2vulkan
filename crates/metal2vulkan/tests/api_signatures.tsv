@@ -2422,6 +2422,7 @@ field	metal2vulkan::error::InputError.at	pub at: Location
 field	metal2vulkan::error::InputError.kind	pub kind: InputErrorKind
 field	metal2vulkan::error::InternalError.detail	pub detail: String
 field	metal2vulkan::error::InternalError.kind	pub kind: InternalKind
+field	metal2vulkan::error::Unsupported.attachment_format	pub attachment_format: Option<PixelFormat>
 field	metal2vulkan::error::Unsupported.cause	pub cause: Option<Cause>
 field	metal2vulkan::error::Unsupported.feature	pub feature: Feature
 field	metal2vulkan::error::Unsupported.location	pub location: Option<Location>
@@ -8704,7 +8705,7 @@ variant	metal2vulkan-runtime::IndexClass::Texture	Texture
 variant	metal2vulkan-runtime::IndirectCommandsKind::BindCount	BindCount
 variant	metal2vulkan-runtime::IndirectCommandsKind::Capacity	Capacity
 variant	metal2vulkan-runtime::IndirectCommandsKind::CommandPipelines	CommandPipelines
-variant	metal2vulkan-runtime::IndirectCommandsKind::CommandTypes	CommandTypes
+variant	metal2vulkan-runtime::IndirectCommandsKind::CommandTypes	CommandTypes { types: IndirectCommandType }
 variant	metal2vulkan-runtime::IndirectCommandsKind::ComputeCommands	ComputeCommands
 variant	metal2vulkan-runtime::IndirectCommandsKind::DrawInput	DrawInput
 variant	metal2vulkan-runtime::IndirectCommandsKind::Extension	Extension

@@ -1002,7 +1002,7 @@ impl Device {
             IndirectCommandType::DRAW_INDEXED => CommandDraw::Indexed,
             IndirectCommandType::DRAW_PATCHES => CommandDraw::Patches,
             IndirectCommandType::DRAW_INDEXED_PATCHES => CommandDraw::IndexedPatches,
-            _ => return refuse(IndirectCommandsKind::CommandTypes),
+            types => return refuse(IndirectCommandsKind::CommandTypes { types }),
         };
         if draw.patches() && !indirect.limits.tessellation_stages {
             return refuse(IndirectCommandsKind::TessellationStages);

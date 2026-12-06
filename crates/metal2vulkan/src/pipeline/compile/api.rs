@@ -27,12 +27,13 @@ use crate::cache::VariantKey;
 use crate::device::requirements::{Requirements, VkExtension, VkFeature, VkLimit};
 use crate::device::{mechanism, Device, DeviceProfile};
 use crate::error::{
-    ComputePipelineProblem, DescriptorError, Error, Feature, InternalError, InternalKind,
-    MeshPipelineProblem, MetalAnswer, RuntimeInput, Unsupported,
+    Attachment, ComputePipelineProblem, DescriptorError, Error, Feature, InternalError,
+    InternalKind, MeshPipelineProblem, MetalAnswer, RuntimeInput, Unsupported,
 };
 use crate::library::{CompiledFunction, FunctionArtifact, FunctionCompileKey};
 use crate::lower::select::LowerInputs;
 use crate::lower::simd::workgroup::arena_bytes;
+use crate::metal::PixelFormat;
 use crate::pipeline::artifact::{
     ComputePipeline, ComputePipelineMetalInfo, PrecisionNote, RenderPipeline, RuntimeDependency,
     StageModule,
@@ -45,8 +46,8 @@ use crate::pipeline::compile::{
     NO_PRIMITIVE_VARYINGS, NO_WIDENED_VARYINGS,
 };
 use crate::pipeline::descriptor::{
-    ComputePipelineDescriptor, FunctionDescriptor, MeshPipelineDescriptor,
-    RenderPipelineDescriptor, StageSource, TileRenderPipelineDescriptor,
+    ColorAttachmentDescriptor, ComputePipelineDescriptor, FunctionDescriptor,
+    MeshPipelineDescriptor, RenderPipelineDescriptor, StageSource, TileRenderPipelineDescriptor,
 };
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::graphics::GraphicsState;
@@ -469,7 +470,11 @@ impl Device {
         d: &RenderPipelineDescriptor,
         b: &Budget,
     ) -> Result<RenderPipeline, Error> {
-        guarded(|| self.render_pipeline(d, &VariantKey::new(), &mut Meter::new(b)))
+        guarded(|| self.render_pipeline(d, &VariantKey::new(), &mut Meter::new(b))).map_err(|e| {
+            e.naming_attachment_format(|a| {
+                attachment_format(&d.color_attachments, d.depth_format, d.stencil_format, a)
+            })
+        })
     }
 
     /// Compile the mesh render pipeline `d` under budget `b`: its object function (when it has one)
@@ -494,7 +499,11 @@ impl Device {
         d: &MeshPipelineDescriptor,
         b: &Budget,
     ) -> Result<RenderPipeline, Error> {
-        guarded(|| self.mesh_pipeline(d, &VariantKey::new(), &mut Meter::new(b)))
+        guarded(|| self.mesh_pipeline(d, &VariantKey::new(), &mut Meter::new(b))).map_err(|e| {
+            e.naming_attachment_format(|a| {
+                attachment_format(&d.color_attachments, d.depth_format, d.stencil_format, a)
+            })
+        })
     }
 
     /// [`Device::compile_mesh_pipeline`] of `d` under the variant `v` (`VariantKey::new()` there),
@@ -1050,6 +1059,24 @@ impl Device {
             support_indirect_command_buffers: icb,
             metal_max_total_threads_per_threadgroup: metal,
         }
+    }
+}
+
+/// The pixel format of attachment `a` of a render or mesh pipeline of `colors`, `depth` and
+/// `stencil`: what a refusal tied to it names ([`Unsupported::naming_attachment_format`]).
+fn attachment_format(
+    colors: &[Option<ColorAttachmentDescriptor>],
+    depth: Option<PixelFormat>,
+    stencil: Option<PixelFormat>,
+    a: Attachment,
+) -> Option<PixelFormat> {
+    match a {
+        Attachment::Color(index) => (colors.get(index as usize))
+            .and_then(Option::as_ref)
+            .map(|c| c.pixel_format),
+        Attachment::Depth => depth,
+        Attachment::Stencil => stencil,
+        _ => None,
     }
 }
 

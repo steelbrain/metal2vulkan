@@ -337,9 +337,12 @@ mod on_device {
             ] {
                 let mut d = descriptor(1, 0);
                 d.command_types = types;
-                let refused = device.new_indirect_command_buffer(&d, N).err();
-                let named = format!("{refused:?}").contains(&format!("{types:?}"));
-                assert!(named, "{name}: {types:?}: {refused:?}");
+                match device.new_indirect_command_buffer(&d, N).err() {
+                    Some(Error::Unsupported(Gap::IndirectCommandBuffers {
+                        kind: IndirectCommandsKind::CommandTypes { types: named },
+                    })) if named == types => {}
+                    other => panic!("{name}: {types:?}: {other:?}"),
+                }
             }
             println!("{name}: a refusal of command types names them");
         });
@@ -717,8 +720,8 @@ mod on_device {
             both.command_types = IndirectCommandType::DRAW | IndirectCommandType::DRAW_INDEXED;
             match device.new_indirect_command_buffer(&both, N).err() {
                 Some(Error::Unsupported(Gap::IndirectCommandBuffers {
-                    kind: IndirectCommandsKind::CommandTypes,
-                })) => {}
+                    kind: IndirectCommandsKind::CommandTypes { types },
+                })) if types == both.command_types => {}
                 Some(Error::Unsupported(Gap::IndirectCommandBuffers {
                     kind: IndirectCommandsKind::Extension,
                 })) if device.core().indirect.is_none() => {}
@@ -994,8 +997,8 @@ mod on_device {
             both.command_types = kind | other;
             match device.new_indirect_command_buffer(&both, N).err() {
                 Some(Error::Unsupported(Gap::IndirectCommandBuffers {
-                    kind: IndirectCommandsKind::CommandTypes,
-                })) => {}
+                    kind: IndirectCommandsKind::CommandTypes { types },
+                })) if types == both.command_types => {}
                 Some(Error::Unsupported(Gap::IndirectCommandBuffers {
                     kind: IndirectCommandsKind::Extension,
                 })) if device.core().indirect.is_none() => {}

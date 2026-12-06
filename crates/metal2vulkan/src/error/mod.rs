@@ -56,6 +56,7 @@ use crate::air::error::{MissingInput, RequestError};
 use crate::device::requirements::{
     ApiVersion, FormatUsage, VkExtension, VkFeature, VkLimit, VkProperty,
 };
+use crate::metal::PixelFormat;
 use crate::pipeline::sym::{SlotRef, SpecKey, Stage};
 use crate::vk;
 
@@ -93,6 +94,19 @@ pub enum Retry {
 }
 
 impl Error {
+    /// A refusal ([`Error::Unsupported`]) naming the pixel format of the render pipeline
+    /// attachment it is tied to ([`Unsupported::naming_attachment_format`]); any other error as
+    /// it is.
+    pub(crate) fn naming_attachment_format(
+        self,
+        format: impl Fn(Attachment) -> Option<PixelFormat>,
+    ) -> Error {
+        match self {
+            Error::Unsupported(u) => Error::Unsupported(u.naming_attachment_format(format)),
+            other => other,
+        }
+    }
+
     /// A refusal ([`Error::Unsupported`]) tied to render pipeline attachment `attachment`
     /// ([`Unsupported::at_attachment`]); any other error as it is.
     pub(crate) fn at_attachment(self, attachment: Attachment) -> Error {
@@ -216,6 +230,7 @@ impl From<crate::air::error::Unsupported> for Unsupported {
             location,
             symbol,
             cause,
+            attachment_format: None,
         }
     }
 }
@@ -342,6 +357,11 @@ pub struct Unsupported {
     /// translator met, named by its shape, type or address space, never by the input's names.
     /// `None` for a feature of one cause.
     pub cause: Option<Cause>,
+    /// The pixel format of the render pipeline attachment the refusal is tied to (its location's
+    /// attachment), for diagnostics only: a render or mesh pipeline's compile names it as it
+    /// returns the refusal. It stays out of the text, which the conformance ledger's rows record.
+    /// `None` for a refusal tied to no attachment, or to one of no format.
+    pub attachment_format: Option<PixelFormat>,
 }
 
 impl Unsupported {
@@ -353,6 +373,7 @@ impl Unsupported {
             location: None,
             symbol: None,
             cause: None,
+            attachment_format: None,
         }
     }
 
@@ -364,6 +385,7 @@ impl Unsupported {
             location: None,
             symbol: None,
             cause: None,
+            attachment_format: None,
         }
     }
 
@@ -375,6 +397,7 @@ impl Unsupported {
             location: None,
             symbol: None,
             cause: None,
+            attachment_format: None,
         }
     }
 
@@ -418,6 +441,20 @@ impl Unsupported {
             None => at,
         };
         self.at(at)
+    }
+
+    /// Name the pixel format of the render pipeline attachment the refusal is tied to, as
+    /// `format` answers for that attachment (diagnostics only). A refusal tied to no attachment,
+    /// or already naming its format, keeps what it has.
+    pub(crate) fn naming_attachment_format(
+        mut self,
+        format: impl Fn(Attachment) -> Option<PixelFormat>,
+    ) -> Unsupported {
+        if self.attachment_format.is_none() {
+            let attachment = self.location.as_ref().and_then(Location::attachment);
+            self.attachment_format = attachment.and_then(format);
+        }
+        self
     }
 
     /// Name the symbol the refused construct names (diagnostics only).
