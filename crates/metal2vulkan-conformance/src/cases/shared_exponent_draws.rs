@@ -161,8 +161,8 @@ fn near_tie(t: f32, step: f32, pick: u64) -> f32 {
 ///   (green negative one time in sixteen);
 /// - the largest channel beside a tie of its mantissa under a shared exponent of 2 to 31 (a
 ///   mantissa of 256 to 511, plus one half), the other two beside ties under the same exponent;
-/// - every channel beside a tie under the shared exponent 0, where the word's step is `half`'s
-///   smallest, `2^-24`;
+/// - every channel beside a tie of mantissas 0 to 510 under the shared exponent 0, where the
+///   word's step is `half`'s smallest, `2^-24` (every value below `2^-15`);
 /// - the largest channel beside the tie at 511.5, whose rounding up carries into the exponent.
 pub fn converted_values() -> Vec<[f32; 4]> {
     let mut state: u64 = 0x2545_F491_4F6C_DD1D;
@@ -203,9 +203,9 @@ pub fn converted_values() -> Vec<[f32; 4]> {
             _ => {
                 let unit = 2f32.powi(-24);
                 let tie = |k: u64, pick: u64| near_tie((k as f32 + 0.5) * unit, unit, pick);
-                let red = tie(next() % 512, next());
-                let green = tie(next() % 512, next());
-                [red, green, tie(next() % 512, next()), 1.0]
+                let red = tie(next() % 511, next());
+                let green = tie(next() % 511, next());
+                [red, green, tie(next() % 511, next()), 1.0]
             }
         };
         out.push(texel);
