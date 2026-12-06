@@ -2337,6 +2337,8 @@ fn select_query(
             level_zero(cx, ops)?;
             None
         }
+        // No other query reads a level. An array-size query's, which its alternate form states,
+        // would not change the answer: the array length is the same at every level.
         _ => None,
     };
     let volume = shape.dim == ImageDim::D3

@@ -144,7 +144,9 @@ pub enum Query {
     Height,
     /// `get_depth`: a 3D texture's depth in texels, of a level.
     Depth,
-    /// `get_array_size`: the number of array layers.
+    /// `get_array_size`: the number of array layers. A non-multisampled array's query may be
+    /// declared with a trailing level operand; the length is the same at every level, so the level
+    /// does not change the answer.
     ArraySize,
     /// `get_num_mip_levels`: the number of mip levels.
     NumMipLevels,
@@ -1064,7 +1066,8 @@ impl Texture {
                 // A multisampled texture and a texture buffer have one level: their size queries
                 // take none (`texture_buffer::get_width()`). An array-size query of a
                 // non-multisampled array may also be declared with a trailing `i32` level operand
-                // (`Form::Alternate`).
+                // (`Form::Alternate`). The array length is the same at every level, so that operand
+                // does not change the query's answer.
                 let per_level = matches!(q, Query::Width | Query::Height | Query::Depth)
                     || (q == Query::ArraySize && self.form == Form::Alternate);
                 let levels = !shape.ms && shape.dim != ImageDim::Buffer;

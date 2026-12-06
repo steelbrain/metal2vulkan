@@ -4,9 +4,10 @@
 //! - Of a non-multisampled array (a 1D, 2D or cube array, sampled or read-write, and a depth 2D
 //!   or cube array), on every committed profile the query compiles to the module of the same kernel
 //!   with the query declared without the operand, word for word, or meets the same typed outcome
-//!   (a runtime input the profile needs, or a capability it lacks). Every module links and passes
+//!   (a runtime input the profile needs, or a capability it lacks), whatever level the call passes
+//!   (the constant 0, the constant 9, or a value the kernel loads). Every module links and passes
 //!   L3 (`G-val`), and each size query in it is at the constant level 0 (`OpImageQuerySizeLod`) or
-//!   of a storage view (`OpImageQuerySize`).
+//!   of a storage view (`OpImageQuerySize`): the operand's value reaches no query.
 //! - Of a multisampled array, which has one level, the operand is no form of the query: decode
 //!   refuses the call `InvalidInput` (`DeclaredSignatureMismatch`, naming the declaration and the
 //!   function that calls it), on every profile.
@@ -128,12 +129,26 @@ const WITHOUT: Level = Level {
     what: "without a level",
 };
 
-/// The levels a call passes.
-const LEVELS: [Level; 1] = [Level {
-    decl: ", i32",
-    call: ", i32 0",
-    what: "at level 0",
-}];
+/// The levels a call passes: the constant 0, another constant, and a value the kernel loads. The
+/// array length is the same at every level, so each compiles alike: no instruction reads the
+/// operand.
+const LEVELS: [Level; 3] = [
+    Level {
+        decl: ", i32",
+        call: ", i32 0",
+        what: "at level 0",
+    },
+    Level {
+        decl: ", i32",
+        call: ", i32 9",
+        what: "at level 9",
+    },
+    Level {
+        decl: ", i32",
+        call: ", i32 %l",
+        what: "at a loaded level",
+    },
+];
 
 fn assemble((name, ty, access): (&str, &str, &str), level: &Level) -> Option<Vec<u8>> {
     let text = KERNEL
