@@ -13,7 +13,8 @@
 //! 128 bytes a kernel of 4 buffers (104 bytes) pushes them all; ones of 12 and 30 push 6
 //! addresses, and the other 6 and 24, the zero range's and the bounds go to a block. Each kernel
 //! with a block writes one block a dispatch, whose new address each dispatch pushes. All answer
-//! the fold of their inputs.
+//! the fold of their inputs, and each counts the same with every slot set again before each
+//! dispatch to the buffer and offset it holds.
 //!
 //! On a device whose translator binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`)
 //! the same kernels push no address and no check: each buffer is a view of set 0 whose bind
@@ -136,7 +137,32 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
                 let window = device.translator().profile().push_window();
                 println!("{name}: {test}: the push window is {window} bytes");
                 for case in cases(window) {
-                    wide(name, &device, window, case);
+                    wide(name, &device, window, case, false);
+                }
+            });
+        }
+    }
+
+    /// Setting every slot again to the buffer and offset it holds before each dispatch costs
+    /// nothing: the encoder keeps the facts its last dispatch found, and in either window each
+    /// kernel's ring writes, pushes and pushes held, and on a device that binds kernel buffers its
+    /// sets written and held, are those of the same dispatches with the slots set once (Metal's
+    /// `setBuffer:offset:atIndex:` of what the slot holds).
+    #[test]
+    fn every_device_pushes_nothing_more_for_a_slot_set_again_to_what_it_holds() {
+        if let Err(AssembleError::Missing(why)) = llvm_assemble_text(&kernel(2)) {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        let arms: [(&str, Options); 2] = [
+            ("push_window_rebound", DeviceOptions::default),
+            ("push_window_128_rebound", push_window_128),
+        ];
+        for (test, options) in arms {
+            each_device_with(test, options, |name, _, device| {
+                let window = device.translator().profile().push_window();
+                for case in cases(window) {
+                    wide(name, &device, window, case, true);
                 }
             });
         }
@@ -147,8 +173,9 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
     /// dispatches are as the case gives, and it answers the fold of its inputs. On a device that
     /// binds kernel buffers, each buffer is a view with no address and no check, its blocks a
     /// dispatch and pushes as its bind offsets in the block give, and its sets as the module's
-    /// doc says.
-    fn wide(name: &str, device: &crate::Device, window: u32, case: Case) {
+    /// doc says. With `rebound`, every slot is set again to the buffer and offset it holds before
+    /// each dispatch, and all of that holds the same.
+    fn wide(name: &str, device: &crate::Device, window: u32, case: Case, rebound: bool) {
         let (buffers, (addresses, checks), blocks, pushes) = case;
         let binds = device.translator().profile().binds_kernel_buffers();
         let bitcode = llvm_assemble_text(&kernel(buffers)).expect("wide");
@@ -158,7 +185,7 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
             FunctionDescriptor::new(function),
         ));
         let len = u64::from(THREADS * 4);
-        let what = format!("{name}, window {window}, {buffers} buffers");
+        let what = format!("{name}, window {window}, {buffers} buffers, rebound {rebound}");
         let state = device
             .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
             .unwrap_or_else(|error| panic!("{what}: {error}"));
@@ -234,7 +261,19 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
                 .set_buffer(Some(buffer), 0, k as u32)
                 .expect("a buffer");
         }
-        for _ in 0..DISPATCHES {
+        for at in 0..DISPATCHES {
+            if rebound {
+                for (k, buffer) in bound.iter().enumerate() {
+                    encoder
+                        .set_buffer(Some(buffer), 0, k as u32)
+                        .expect("a buffer");
+                }
+                assert!(
+                    at == 0 || encoder.facts_held(),
+                    "{what}: slots set again to what they hold leave the encoder the facts its \
+                     last dispatch found"
+                );
+            }
             encoder
                 .dispatch_threads([THREADS, 1, 1], [THREADS, 1, 1])
                 .expect("a dispatch");

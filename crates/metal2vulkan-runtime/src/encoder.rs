@@ -2198,6 +2198,12 @@ impl ComputeCommandEncoder {
     pub(crate) fn blocked(&self) -> &[u8] {
         &self.parameters.block
     }
+
+    /// Whether the encoder holds the facts its last dispatch found for its next one: it does where
+    /// each setter since set the value it replaced, which `tests::push_window` reads.
+    pub(crate) fn facts_held(&self) -> bool {
+        self.facts.aligned
+    }
 }
 
 /// A dispatch's parameters: the push window's bytes, the ring block's with where its address
