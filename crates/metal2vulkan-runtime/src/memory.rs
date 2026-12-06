@@ -1565,8 +1565,10 @@ impl Pool {
                     && a.opaque_buffer_address == cap.opaque_buffer_address
                     && a.opaque_memory_address == cap.opaque_memory_address
                     && a.len == cap.alloc_len
-                    && a.free.take_at(cap.offset, cap.len)
             })?;
+            if !allocation.free.take_at(cap.offset, cap.len) {
+                return None;
+            }
             allocation.live += 1;
             allocation.placed += cap.len;
             allocation.ahead = false;
