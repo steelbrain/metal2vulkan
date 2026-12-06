@@ -6761,18 +6761,24 @@ pass's end orders its writes before every later command.
 
 ### Known gaps of indirect command buffers
 
-- A buffer of plain and indexed draws, executed with a state that is not post-tessellation, runs
-  each command as a part of its own through each kind's layout, the plain draws' then the indexed
-  draws': two `vkCmdExecuteGeneratedCommandsEXT` a command where Metal runs one execution, each
-  with the command pushed before it and its own preprocess in the execution's region, of which only
-  the command's own kind draws (the other reads a count of 0). A command layout takes one draw
-  token (`VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11100`), and two executions over
-  the whole range would draw every plain command before every indexed one. So such an execution of
-  N commands pays 2N execute calls' GPU time (about 28 us a call on an RTX 3090 and 4.0 on an RX
-  7900 XTX, below) and their recording. Its two shapes (each kind's, of one command) are kept
-  among the device's 256, and its region, like every execution's, belongs to the command buffer
-  that records it and goes back to the device's pool when that completes. Buffers of one kind, and
-  patch draws of either kind with a post-tessellation state, run one execution a part.
+- A buffer whose `commandTypes` holds both `MTLIndirectCommandTypeDraw` and
+  `MTLIndirectCommandTypeDrawIndexed`, executed with a render pipeline state without tessellation,
+  costs two executions a command, where Metal runs one execution for the whole range: an
+  `executeCommandsInBuffer:withRange:` over 16 such commands took 177,091 user-space CPU
+  instructions to encode, about 5,500 an execution, against 9,360 over 16 commands of a buffer of
+  indexed draws alone, about 19 times as many (release build, RX 7900 XTX, medians of 3 runs of
+  `every_device_counts_an_execution_s_instructions`). No other buffer pays it: a buffer of one draw
+  type, and patch draws of either type with a post-tessellation state, run one execution a part.
+  Such a buffer runs each command as a part of its own through each kind's layout, the plain
+  draws' then the indexed draws': two `vkCmdExecuteGeneratedCommandsEXT` a command, each with the
+  command pushed before it and its own preprocess in the execution's region, of which only the
+  command's own kind draws (the other reads a count of 0). A command layout takes one draw token
+  (`VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11100`), and two executions over the whole
+  range would draw every plain command before every indexed one. So such an execution of N
+  commands also pays 2N execute calls' GPU time (about 28 us a call on an RTX 3090 and 4.0 on an RX
+  7900 XTX, below). Its two shapes (each kind's, of one command) are kept among the device's 256,
+  and its region, like every execution's, belongs to the command buffer that records it and goes
+  back to the device's pool when that completes.
 - An execution over a range a buffer holds runs its parts from command 0: each part wholly before
   the range's location runs no command but costs its execution (below), and the part that holds
   the location runs its commands before it, at most a part's less one, each costing its vertex
