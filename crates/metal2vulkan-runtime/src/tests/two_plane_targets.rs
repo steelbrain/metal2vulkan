@@ -10,8 +10,11 @@
 //!   Metal's blend of the clamped output over the clear (`PrecisionNote::ExtendedRangeBlend`), its
 //!   two top bits zeros, and in each alpha plane, within one step, Metal's blend of the alpha byte,
 //!   the source read from attachment 1, which holds the varying as the function wrote it;
-//! - a view of a target that renders is refused, `Gap::TextureView` of `SecondPlane`: it would
-//!   take a view of the plane of its own;
+//! - a view of a target in its own format, through no swizzle, at an index of its own, reads the
+//!   target's alpha plane (its bytes through a kernel's read are the target's) and renders it: the
+//!   draw below renders colour 0 through the view, and the target holds the blend; a view through
+//!   a swizzle other than each channel from itself is `Gap::TwoPlaneUse` of `TwoPlaneGap::Swizzle`,
+//!   as a texture of the format through one is;
 //! - in a heap of a Private block, a target placed at the range's start and an `RGBA8Unorm` texture
 //!   placed at the target's size and alignment answer
 //!   ([`Device::heap_texture_size_and_align`](crate::Device::heap_texture_size_and_align)) are
@@ -34,7 +37,8 @@ mod on_device {
         BufferLayout, ClearColor, ColorAttachmentDescriptor, ComputePipelineDescriptor, Device,
         DispatchType, FunctionDescriptor, HeapRange, IndexClass, Library, LoadAction, MemoryClass,
         PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor, StageSource,
-        StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        StorageMode, Texture, TextureDescriptor, TexturePlace, TextureSwizzle,
+        TextureSwizzleChannels, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::format::ExtendedRange;
     use metal2vulkan::metal::BlendFactor;
@@ -208,7 +212,7 @@ mod on_device {
         let cleared = codes(CLEAR.map(|v| through_half(v as f32)));
         each_device("two-plane targets", |name, _, device| {
             let state = state(name, &device, &d);
-            let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 4))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let targets = [target(&device, 1), target(&device, 2)];
             let usage = TextureUsage::RENDER_TARGET;
@@ -243,21 +247,40 @@ mod on_device {
                     );
                 }
             }
-            // A view that renders would take a view of the plane of its own.
-            let view = targets[0].new_texture_view(TWO, TextureType::Type2D, 0..1, 0..1, None);
+            // A view of target 0 in its format reads the target's alpha plane.
+            let view = (targets[0].new_texture_view(TWO, TextureType::Type2D, 0..1, 0..1, Some(3)))
+                .unwrap_or_else(|e| panic!("{name}: a view of a two-plane target: {e}"));
+            let through = plane_bytes(name, &device, &reads, &view);
+            let (_, alpha) = cleared;
+            assert!(
+                through.iter().all(|&byte| u32::from(byte) == alpha),
+                "{name}: the view's alpha plane: {through:?}, the clear's {alpha}"
+            );
+            // Through a swizzle other than each channel from itself, it is the format's gap.
+            let mut swizzle = TextureSwizzleChannels::DEFAULT;
+            swizzle.alpha = TextureSwizzle::Red;
+            let swizzled = (targets[0]).new_texture_view_with_swizzle(
+                TWO,
+                TextureType::Type2D,
+                0..1,
+                0..1,
+                swizzle,
+                Some(4),
+            );
             assert!(
                 matches!(
-                    view,
-                    Err(crate::Error::Unsupported(crate::Gap::TextureView {
-                        kind: crate::TextureViewKind::SecondPlane
+                    swizzled,
+                    Err(crate::Error::Unsupported(crate::Gap::TwoPlaneUse {
+                        cause: crate::TwoPlaneGap::Swizzle
                     }))
                 ),
-                "{name}: a view of a two-plane target: {:?}",
-                view.map(|_| ())
+                "{name}: a swizzled view of a two-plane target: {:?}",
+                swizzled.map(|_| ())
             );
-            // A draw over the clear.
+            // A draw over the clear, colour 0 rendered through the view.
+            let through_view = [Some(&view), Some(&source), Some(&targets[1])];
             let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = (command_buffer.render_command_encoder(&pass(&colors, None)))
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&through_view, None)))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let draw = |r: Result<(), crate::Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
             draw(encoder.set_render_pipeline_state(&state));
@@ -301,7 +324,7 @@ mod on_device {
     /// `TwoPlaneGap::Swizzle`; a swizzled render target is Metal's own refusal, before the plane's.
     #[test]
     fn every_device_refuses_a_read_two_plane_texture_of_another_type_or_swizzle() {
-        use crate::{Gap, Refusal, TextureSwizzle, TextureSwizzleChannels, TwoPlaneGap};
+        use crate::{Gap, Refusal, TwoPlaneGap};
         each_device("two-plane refusals", |name, _, device| {
             let refused = |d: &TextureDescriptor, want: Gap| {
                 let gap = |r: &Result<(), crate::Error>| matches!(r, Err(crate::Error::Unsupported(g)) if *g == want);
