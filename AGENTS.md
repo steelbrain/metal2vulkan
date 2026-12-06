@@ -68,12 +68,9 @@ order, and a lower one never overrides a higher one.
    elsewhere an optimal image of its own in device memory, its heap range left unused, whose
    device memory beside the heap's block is recorded as a known gap), the attachment feedback
    loop (a device without it renders every pass through a render pass object of one subpass that
-   takes each colour attachment below 4 as the input attachment of its own index too, in the
-   general layout, with a by-region dependency of the subpass on itself, and makes every render
-   pipeline against the render pass object of its attachments' formats and samples; a colour
-   attachment whose image takes no input attachment usage takes an inert input of its format and
-   samples in its place; the general layout's cost, the inert inputs' memory and the render pass
-   objects' encoding cost are recorded as a known gap; such a device, and on every device a
+   takes no input attachment, and makes every render pipeline against the render pass object of
+   its attachments' formats and samples; the render pass objects' encoding cost is recorded as a
+   known gap; such a device, and on every device a
    Direct3D 11 plane, whose image takes only its texture's bind-flag usage, reads a render target
    through a counted copy of that target, recorded as a known gap), run-time texel
    offsets (a device with the maintenance8 feature takes a run-time texel offset as the sampling
