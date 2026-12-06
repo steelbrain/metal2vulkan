@@ -2556,8 +2556,12 @@ category, and says what makes an operation carry the note and what may differ. E
   apart): Apple's GPU draws a triangle
   that extends past the viewport as pieces whose shared edges cross pixels, and such a pixel's
   fragments can run once per piece, each reading that piece's coverage, where the device hands the
-  pixel's fragment its coverage by the whole primitive (lavapipe by its own pieces). A centroid
-  varying is read at the centroid of the whole coverage there.
+  pixel's fragment its coverage by the whole primitive, or by pieces of its own: lavapipe's clipper
+  draws the clipped polygon as a fan of triangles, so a pixel a seam of the fan crosses runs once
+  per piece, each reading its piece's share where Metal can read the whole coverage once (a
+  full-screen triangle into a target of one pixel at four samples reads 2 of the 4 bits in each of
+  two runs on lavapipe (Mesa 26.2.4), all 4 in one run on an M3 Max). A centroid varying is read
+  at the centroid of the whole coverage there.
 - `metal2vulkan-degrade-looped-sample-outputs` (precision). `PrecisionNote::LoopedSampleOutputs`: A
   fragment function that reads `[[sample_mask]]`, runs once per covered sample on Metal and writes
   an output runs once per pixel in a multisampled pipeline, its body once per covered sample, on

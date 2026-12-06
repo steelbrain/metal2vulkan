@@ -1070,11 +1070,15 @@ pub enum PrecisionNote {
     /// Apple's GPU draws a triangle that extends past the viewport as pieces whose shared edges
     /// cross pixels, and such a pixel's fragments can run once per piece, each reading that
     /// piece's coverage (on an M3 Max and an M4), where the device hands the pixel's fragment its
-    /// coverage by the whole primitive (lavapipe by its own pieces). Where Metal splits a pixel,
-    /// the function reads the whole coverage once instead of each piece's, and a centroid varying
-    /// at the centroid of the whole coverage instead of a piece's; no Vulkan mechanism follows
-    /// Apple's clipper. A function that runs per sample reads a centroid varying at its sample,
-    /// which no split moves.
+    /// coverage by the whole primitive, or by pieces of its own: lavapipe's clipper draws the
+    /// clipped polygon as a fan of triangles, so a pixel a seam of the fan crosses runs once per
+    /// piece, each reading its piece's share where Metal can read the whole coverage once (a
+    /// full-screen triangle into a target of one pixel at four samples reads 2 of the 4 bits in
+    /// each of two runs on lavapipe (Mesa 26.2.4), all 4 in one run on an M3 Max). Where Metal
+    /// splits a pixel, the function reads the whole coverage once instead of each piece's, and a
+    /// centroid varying at the centroid of the whole coverage instead of a piece's; no Vulkan
+    /// mechanism follows Apple's clipper. A function that runs per sample reads a centroid varying
+    /// at its sample, which no split moves.
     ///
     /// Validation derives no tolerance and no explanation from it: C3 names it as the answer gap
     /// of a case that meets it (`ClippedPrimitiveSplit`).
