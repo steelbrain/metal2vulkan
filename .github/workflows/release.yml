@@ -2,7 +2,7 @@ name: Release
 
 # The weekly release. Every Monday at 08:00 UTC, master's head gets a git tag named by its project
 # version (scripts/project-version: the commit's committer date in UTC and its sha's first seven
-# characters, 2026-12-05.a791df3) and a GitHub release of that tag, whose notes GitHub generates
+# characters, 2026-12-06.a791df3) and a GitHub release of that tag, whose notes GitHub generates
 # from the previous weekly tag: the latest tag of the version form reachable from master's head's
 # parent. With no earlier weekly, GitHub starts the notes at its default (the latest earlier
 # release). It builds and attaches nothing, and changes no crate's Cargo version. When master's

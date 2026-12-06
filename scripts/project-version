@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The project version of a commit: its committer date in UTC and the first seven characters of its
-# sha, `YYYY-MM-DD.abcdef0` (2026-12-05.a791df3). It is a property of the commit, not of the day it
+# sha, `YYYY-MM-DD.abcdef0` (2026-12-06.a791df3). It is a property of the commit, not of the day it
 # is built or released, so every clone gives one commit the same version.
 #
 #   scripts/project-version [REV]
