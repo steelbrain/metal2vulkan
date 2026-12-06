@@ -153,14 +153,14 @@ fn half_words(cx: &SelectCx<'_>, field: u32) -> HalfWords {
     for inst in body.insts.values() {
         inst.kind.for_each_value(|v| {
             if let AirValue::Inst(d) = v {
-                if let Some(n) = uses.get_mut(d.index()) {
+                if let Some(n) = uses.get_mut(d.raw() as usize) {
                     *n = n.saturating_add(1);
                 }
             }
         });
     }
     let once = |v: AirValue| match v {
-        AirValue::Inst(d) => uses.get(d.index()) == Some(&1),
+        AirValue::Inst(d) => uses.get(d.raw() as usize) == Some(&1),
         _ => false,
     };
     let mut words = HalfWords {
