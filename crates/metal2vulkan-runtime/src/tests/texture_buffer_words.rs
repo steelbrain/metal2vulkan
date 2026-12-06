@@ -26,7 +26,8 @@
 //! Its `tb_word_formats_args` then reads the read one and writes the written one again, through an
 //! argument buffer's handles, under the same checks. The dispatch through slots runs the kernel's
 //! words twin (`pipeline::Twins`) exactly where the device holds the format as words; the one
-//! through handles runs it there too.
+//! through handles runs it there too. A kernel that reaches no texture buffer makes no twin and
+//! runs none, while a texture buffer held as words lives on the device.
 //!
 //! Texture buffers made both to be read and to be written run at each of those slots on every
 //! device, held as words wherever their format's own view reads none without a format; ones made
@@ -841,6 +842,70 @@ mod on_device {
                 }
             }
             assert!(failed.is_empty(), "{name}: formats that differ: {failed:?}");
+        });
+    }
+
+    /// A kernel that reaches no texture buffer (`vwp_words`, over two buffers) declares no words
+    /// constant, so its state and its dispatch make its plain `VkPipeline`s and no words twin, and
+    /// its dispatch runs no twin, though a texture buffer held as words lives on the device, where
+    /// the device holds some format so: a twin is the cost of a stage that reaches a texture
+    /// buffer alone.
+    #[test]
+    fn every_device_makes_and_runs_no_twin_for_a_kernel_that_reaches_no_texture_buffer() {
+        use metal2vulkan_devtools::vector_word_phases::{FIXTURE, WORDS};
+        let library = match llvm_assemble(&engine_dir().join(format!("{FIXTURE}.ll"))) {
+            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("{FIXTURE}: {error:?}"),
+        };
+        each_device("texture buffer words, no twin", |name, _, device| {
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let block = (device.take_block(MemoryClass::Shared, 24 << 10)).expect("a block");
+            let place = |at| (device.new_buffer(block.id, at, 8192, Some(0))).expect("a buffer");
+            let (src, dst, data) = (place(0), place(8192), place(16384));
+            let read = TextureUsage::SHADER_READ;
+            let format = (formats::WORD_FORMATS.iter().copied())
+                .find(|&format| held_as_words(&device, format, read));
+            let held = format.map(|format| {
+                let mut d = TextureDescriptor::new(TextureType::TextureBuffer, format, 4, 1);
+                d.usage = read;
+                (data.new_texture(&d, Some(1), 0, 256))
+                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"))
+            });
+            let counters = device.counters();
+            let words = counters.gauges().word_texture_buffers;
+            assert_eq!(words > 0, held.is_some(), "{name}: {words} held as words");
+            let (before, twins) = (counters.metrics(), device.core().counters.twin_runs());
+            let function = library.function(WORDS).expect("the kernel");
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            let state = (device.new_compute_pipeline_state(&descriptor, |s| Ok(vec![0; s.len()])))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            (dispatch(&device, &state, &[], &[&src, &dst], None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let after = counters.metrics();
+            let made = after.pipelines_created - before.pipelines_created;
+            assert!(
+                made > 0,
+                "{name}: the kernel's pipeline made before its dispatch"
+            );
+            assert_eq!(
+                (
+                    after.word_pipelines_created - before.word_pipelines_created,
+                    device.core().counters.twin_runs() - twins,
+                ),
+                (0, 0),
+                "{name}: words twins made beside {made} pipelines, and dispatches that ran a \
+                 twin, with {format:?} held as words"
+            );
+            println!("{name}: {made} pipelines and no twin, with {format:?} held as words");
+            drop((state, held, src, dst, data));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 
