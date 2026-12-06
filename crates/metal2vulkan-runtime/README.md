@@ -6154,7 +6154,13 @@ cache is answered compile-required on both.
   and a content whose fragment function reads a colour in place is translated twice, the second
   time for the no inputs form: the second make and translation are compile time at each first
   boot (both kept in the device's caches, so a later boot reads them), and the second pipeline's
-  memory lasts as long as the content; the UHD 630's first-boot cost is unmeasured. A draw that
+  memory lasts as long as the content. A state's two `VkPipeline`s are made one after the other,
+  on the thread that makes the state. On the UHD 630 under Intel's Windows driver, two boots with
+  every cache empty, against the same boots through render pass objects of one form that take no
+  input attachment, made about 1.7 times the pipelines (484 and 448 against 286 and 281), took 45
+  to 75% longer in pipeline creation (46.8 and 38.1 s against 26.9 and 26.3 s, summed over the
+  creating threads), and the program's longest wait for a call grew to 0.89 and 1.23 s from about
+  0.4 s; the time to the desktop did not change. A draw that
   reads a colour attachment in place after draws of the pass Metal orders before it records one
   by-region barrier inside the subpass (`Metrics::in_pass_barriers`), and each fragment read that
   may go in place tests the word its draw pushed; a pass whose draws read in place writes one
