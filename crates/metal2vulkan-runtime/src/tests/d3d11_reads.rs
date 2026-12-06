@@ -41,7 +41,9 @@
 //! form's: on every device, and on a device with the loop beside it, its control. A pass that
 //! clears the plane reads it at its own pixel under one scissor (the shadow's clear), draws a
 //! colour inside it, reads at its own pixel under another scissor apart (the last copy), and,
-//! after a barrier, reads under the first scissor again plus a second colour.
+//! after a barrier, reads under the first scissor again plus a second colour. After a draw over
+//! the whole level and a barrier, two reads at the fragment's own pixel inside one area copy it
+//! once: the copy brought it up to date though the rest of the level stays out of date.
 //!
 //! `examples/runtime_examples`' `own_pixel_fragment` reads the attachment at the fragment's own
 //! pixel, `first_texel_fragment` at its first texel, and `colored_fragment` writes the vertices'
@@ -680,6 +682,105 @@ mod on_device {
                 drop((view, texture, command_buffer, read));
             }
             drop((out, positions, colors, queue));
+        });
+    }
+
+    /// Two reads at the fragment's own pixel inside one area, after a draw rendered the whole
+    /// level and a memory barrier, copy that area once: the luma plane (`R8Unorm`, 16 × 8), made of
+    /// the usage its bind flags give, reads through its shadow on every device. A pass that loads
+    /// it reads it at its own pixel under `[2, 6) × [1, 3)` (the pass's first copy,
+    /// `[1, 7) × [0, 4)`, 24 bytes), draws a colour over the whole level, and, after a memory
+    /// barrier, reads it twice at its own pixel under `[9, 13) × [4, 6)`: the first read copies
+    /// `[8, 14) × [3, 7)`, 24 bytes after the barrier, and the second, before any other barrier,
+    /// nothing. Two copies, 48 bytes, all at the fragment's own pixel.
+    #[test]
+    fn every_device_copies_two_own_pixel_reads_of_one_area_after_a_whole_level_draw_once() {
+        let Some(library) = examples() else {
+            return;
+        };
+        each_device("d3d11_partial_reads", |name, _, device| {
+            let plane = &PLANES[0];
+            (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut buffers = Buffers::new(&device);
+            // Four triangles over the whole plane, of one colour.
+            let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+            let positions = buffers.of(&device, &floats(&[whole; 4].concat()));
+            let colors = buffers.of(&device, &floats(&[[0.25f32; 4]; 12].concat()));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let made = |fragment| state(name, &device, &descriptor(&library, fragment, plane.view));
+            let (plain, own) = (made("colored_fragment"), made("own_pixel_fragment"));
+            let texture = plane_texture(name, &device, &queue, plane, BOUND);
+            let view =
+                (texture.new_texture_view(plane.view, TextureType::Type2D, 0..1, 0..1, Some(4096)))
+                    .unwrap_or_else(|error| panic!("{name}: the view: {error}"));
+            let counters = device.counters();
+            settled(&device);
+            let before = counters.metrics();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut pass = RenderPassDescriptor::default();
+            let c = &mut pass.color_attachments[0];
+            c.texture = Some(view.clone());
+            c.load_action = LoadAction::Load;
+            c.store_action = StoreAction::Store;
+            let mut encoder = (command_buffer.render_command_encoder(&pass))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let scissor = |x, y, width, height| ScissorRect {
+                x,
+                y,
+                width,
+                height,
+            };
+            draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            draw(encoder.set_fragment_texture(Some(&view), 0));
+            encoder.set_scissor_rect(scissor(2, 1, 4, 2));
+            draw(encoder.set_render_pipeline_state(&own));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            encoder.set_scissor_rect(scissor(0, 0, 16, 8));
+            draw(encoder.set_render_pipeline_state(&plain));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+            draw(encoder.memory_barrier());
+            encoder.set_scissor_rect(scissor(9, 4, 4, 2));
+            draw(encoder.set_render_pipeline_state(&own));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 9, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let after = counters.metrics();
+            let grown = |field: fn(&Metrics) -> u64| field(&after) - field(&before);
+            let parted = [
+                ("copies", grown(|m| m.attachment_read_copies)),
+                ("bytes", grown(|m| m.attachment_read_copy_bytes)),
+                (
+                    "own pixel",
+                    grown(|m| m.attachment_read_copy_bytes_own_pixel),
+                ),
+                (
+                    "whole texture",
+                    grown(|m| m.attachment_read_copy_bytes_whole_texture),
+                ),
+                (
+                    "first in pass",
+                    grown(|m| m.attachment_read_copy_bytes_first_in_pass),
+                ),
+                (
+                    "after barrier",
+                    grown(|m| m.attachment_read_copy_bytes_after_barrier),
+                ),
+                (
+                    "beyond held",
+                    grown(|m| m.attachment_read_copy_bytes_beyond_held),
+                ),
+            ];
+            println!("d3d11_partial_reads: {name}: {parted:?}");
+            assert_eq!(
+                parted.map(|(_, grown)| grown),
+                [2, 48, 48, 0, 24, 24, 0],
+                "{name}: the copies into the shadow and their bytes, parted: {parted:?}"
+            );
+            drop((view, texture, command_buffer, queue));
         });
     }
 }

@@ -8,14 +8,16 @@
 //!   wider read copies only the band that is new where that is one area, else all of it.
 //! - After a memory barrier, a read copies what it reads of what the draws before the barrier
 //!   rendered after the shadow's copy there, the copy that is not the last included; a draw
-//!   after the barrier leaves what it renders for the next one. Where a draw may have written the
+//!   after the barrier leaves what it renders for the next one; a read inside what a copy since
+//!   the barrier brought up to date copies nothing. Where a draw may have written the
 //!   image other than as its attachment, the barrier leaves the shadow holding nothing.
 //! - Past eight rendered areas, the one area bounding them stands for them; a level the draws do
 //!   not render stays up to date.
 //! - A draw's copies share no texel (one `vkCmdCopyImage`'s regions): where two would, the area
 //!   bounding both stands for them.
 //! - A frame recorded from a browser, windowed, copies what each barrier left out of date: its
-//!   bytes.
+//!   bytes, its reads whole and at the fragment's own pixel, each second read of a barrier's
+//!   interval copying nothing.
 //! - A held area that covers another drops it, and past eight the oldest goes.
 //! - A copy's barriers move each subresource once, the rendered level and layer apart from the
 //!   rest.
@@ -241,6 +243,33 @@ fn a_barrier_leaves_out_of_date_what_was_rendered_after_each_copy_not_the_last_a
     assert_eq!(plan(&mut held, &[b]), vec![rect([8, 12], [4, 8])]);
 }
 
+/// After a draw renders the whole level and a memory barrier, a read of part of it copies that
+/// part, and a second read inside it, before the next barrier, copies nothing, a draw between
+/// them notwithstanding: the copy brought that part up to date, though what is out of date, the
+/// level less it, is no one area. A read of another part copies that part.
+#[test]
+fn after_a_barrier_a_read_inside_what_a_copy_brought_up_to_date_copies_nothing() {
+    let mut held = Held::default();
+    let level = rect([0, 64], [0, 64]);
+    let (first, inside, other) = (
+        rect([8, 24], [8, 24]),
+        rect([10, 20], [10, 20]),
+        rect([40, 56], [40, 56]),
+    );
+    assert_eq!(
+        plan(&mut held, &[rect([0, 4], [0, 4])]),
+        vec![rect([0, 4], [0, 4])]
+    );
+    held.drew(level);
+    held.barrier();
+    assert_eq!(plan(&mut held, &[first]), vec![first]);
+    held.drew(inside);
+    assert_eq!(plan(&mut held, &[first]), Vec::<Area>::new());
+    assert_eq!(plan(&mut held, &[inside]), Vec::<Area>::new());
+    assert_eq!(plan(&mut held, &[other]), vec![other]);
+    assert_eq!(plan(&mut held, &[first, other]), Vec::<Area>::new());
+}
+
 #[test]
 fn a_draw_that_may_write_the_image_leaves_the_shadow_holding_nothing_at_the_barrier() {
     let mut held = Held::default();
@@ -302,18 +331,20 @@ fn a_level_the_draws_do_not_render_stays_up_to_date() {
     assert_eq!(plan(&mut held, &levels), vec![rect([0, 8], [0, 8])]);
 }
 
-#[test]
-fn a_recorded_frame_copies_what_each_barrier_left_out_of_date() {
-    // A steady frame recorded from a browser, windowed, on a 2880 x 1620 target of 4-byte
-    // texels: one pass, whose reading draws read the whole level, two after each memory barrier
-    // (the first copies, the second reads what the first left), each under the scissor below,
-    // as (x, y, width, height). The first copy is the pass's; each after a barrier is what the
-    // reading draws before it rendered. The form that forgot all at a barrier copied the whole
-    // level each time, 7 x 18,662,400 = 130,636,800 bytes.
+/// A steady frame recorded from a browser, windowed, on a 2880 x 1620 target of 4-byte texels:
+/// one pass, whose reading draws read twice after each memory barrier (the first copies, the
+/// second reads what the first left), each under the scissor below, as (x, y, width, height). The
+/// draws before the pass's first read render while the shadow holds nothing. Each reading draw
+/// reads the whole level, or, where `own`, at the fragment's own pixel: its scissor a pixel wider
+/// each way ([`own_pixel`]). The copies of each first read, and of each second.
+fn recorded_frame(own: bool) -> (Vec<Vec<Planned>>, Vec<Vec<Planned>>) {
     let xywh = |x: u32, y: u32, width: u32, height: u32| rect([x, x + width], [y, y + height]);
     let level = xywh(0, 0, 2880, 1620);
+    let read = |scissor: Area| match own {
+        true => (own_pixel(0, 0, [2880, 1620], [scissor.x, scissor.y]), true),
+        false => (level, false),
+    };
     let mut held = Held::default();
-    // The draws before the pass's first read render while the shadow holds nothing.
     for drawn in [level, xywh(264, 182, 28, 28), xywh(503, 306, 1874, 1054)] {
         held.drew(drawn);
     }
@@ -326,35 +357,75 @@ fn a_recorded_frame_copies_what_each_barrier_left_out_of_date() {
         xywh(502, 306, 1876, 1054),
         xywh(240, 160, 2400, 1200),
     ];
-    let mut copies = Vec::new();
+    let (mut first, mut second) = (Vec::new(), Vec::new());
     for (at, &scissor) in scissors.iter().enumerate() {
         if at > 0 {
             held.barrier();
         }
-        copies.push(held.plan(&[(level, false)]));
+        first.push(held.plan(&[read(scissor)]));
         held.drew(scissor);
-        assert_eq!(
-            held.plan(&[(level, false)]),
-            Vec::new(),
-            "the copy {at}'s second read"
-        );
+        second.push(held.plan(&[read(scissor)]));
         held.drew(scissor);
     }
+    (first, second)
+}
+
+/// Each copy's bytes, of 4-byte texels.
+fn frame_bytes(copies: &[Vec<Planned>]) -> Vec<u64> {
+    (copies.iter())
+        .map(|each| each.iter().map(|c| c.area.texels() * 4).sum::<u64>())
+        .collect()
+}
+
+/// The recorded frame ([`recorded_frame`]) read whole: the first copy is the pass's; each after a
+/// barrier is what the reading draws before it rendered, and each second read copies nothing. The
+/// form that forgot all at a barrier copied the whole level each time, 7 x 18,662,400 =
+/// 130,636,800 bytes.
+#[test]
+fn a_recorded_frame_copies_what_each_barrier_left_out_of_date() {
+    let (copies, second) = recorded_frame(false);
+    assert_eq!(frame_bytes(&second), [0; 7], "the second reads");
+    let level = rect([0, 2880], [0, 1620]);
     let mut want = vec![vec![copy(level, Moment::FirstInPass)]];
     want.extend(
-        scissors[..6]
-            .iter()
-            .map(|&s| vec![copy(s, Moment::AfterBarrier)]),
+        [
+            rect([262, 384], [180, 212]),
+            rect([310, 386], [180, 212]),
+            level,
+            rect([502, 2378], [306, 1360]),
+            rect([240, 2640], [160, 224]),
+            rect([502, 2378], [306, 1360]),
+        ]
+        .map(|s| vec![copy(s, Moment::AfterBarrier)]),
     );
     assert_eq!(copies, want);
-    let bytes: Vec<u64> = (copies.iter())
-        .map(|each| each.iter().map(|c| c.area.texels() * 4).sum::<u64>())
-        .collect();
+    let bytes = frame_bytes(&copies);
     assert_eq!(
         bytes,
         [18_662_400, 15_616, 9_728, 18_662_400, 7_909_216, 614_400, 7_909_216]
     );
     assert_eq!(bytes.iter().sum::<u64>(), 53_782_976);
+}
+
+/// The recorded frame ([`recorded_frame`]) read at the fragment's own pixel, as its fragment
+/// function reads it: the pass's first copy is the first scissor a pixel wider, and each after a
+/// barrier what the read reaches of what the draws before it rendered, the third the whole level,
+/// whose scissor it is. Each second read copies nothing, though the barrier before it left the
+/// whole level out of date (draw 2 rendered it) and the first read refreshed only its part.
+#[test]
+fn a_recorded_frame_read_at_the_fragments_own_pixel_copies_each_read_once() {
+    let (copies, second) = recorded_frame(true);
+    assert_eq!(frame_bytes(&second), [0; 7], "the second reads");
+    assert!(
+        copies.iter().flatten().all(|c| c.own_pixel),
+        "every copy at the fragment's own pixel: {copies:?}"
+    );
+    let bytes = frame_bytes(&copies);
+    assert_eq!(
+        bytes,
+        [16_864, 9_872, 18_662_400, 7_932_672, 634_128, 7_932_672, 11_548_816]
+    );
+    assert_eq!(bytes.iter().sum::<u64>(), 46_737_424);
 }
 
 #[test]
