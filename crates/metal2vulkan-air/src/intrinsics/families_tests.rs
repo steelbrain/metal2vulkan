@@ -321,7 +321,7 @@ const OBSERVED: &[(&str, &str)] = &[
         "air.calculate_unclamped_lod_texture_cube_array",
         "f32 (p1, p2, v3f32, i32)",
     ),
-    // Reads: the current form, the legacy form, and 16-bit coordinates.
+    // Reads: the current form, the alternate form, and 16-bit coordinates.
     (
         "air.read_texture_2d.v4f32",
         "{v4f32} (p1, p2, v2i32, v2i32, i32, i32)",
@@ -1280,11 +1280,11 @@ fn read_forms_are_chosen_by_the_declaration() {
         "air.read_texture_2d.v4f32",
         "{v4f32} (p1, p2, v2i32, v2i32, i32, i32)",
     );
-    let legacy = declared_air("air.read_texture_2d.v4f32", "{v4f32} (p1, v2i32, i32, i32)");
-    let (AirIntrinsic::Texture(c), AirIntrinsic::Texture(l)) = (current, legacy) else {
-        panic!("{current:?} {legacy:?}");
+    let alternate = declared_air("air.read_texture_2d.v4f32", "{v4f32} (p1, v2i32, i32, i32)");
+    let (AirIntrinsic::Texture(c), AirIntrinsic::Texture(l)) = (current, alternate) else {
+        panic!("{current:?} {alternate:?}");
     };
-    assert_eq!((c.form, l.form), (Form::Current, Form::Legacy));
+    assert_eq!((c.form, l.form), (Form::Current, Form::Alternate));
     let roles = |t: Texture| t.layout().positions().map(|(r, _)| r).collect::<Vec<_>>();
     use TexRole as R;
     assert_eq!(
@@ -1304,7 +1304,7 @@ fn read_forms_are_chosen_by_the_declaration() {
 /// Every AIR up to 2.1 states no residency status on a sample, gather, or read: the result is the
 /// texel alone rather than `{T, i8}`, and a sample carries no min-LOD-clamp position. AIR 2.2
 /// added both in one step. The declaration picks the form, as it does a read's or an atomic's
-/// operand positions, so one case covers the range; a read of such a module has the legacy
+/// operand positions, so one case covers the range; a read of such a module has the alternate
 /// operand form as well.
 #[test]
 fn the_older_forms_without_a_residency_status_are_chosen_by_the_declaration() {
@@ -1376,7 +1376,7 @@ fn the_older_forms_without_a_residency_status_are_chosen_by_the_declaration() {
             "air.gather_compare_depth_2d.f32",
             "v4f32 (p1, p2, i32, v2f32, f32, i1, v2i32, i32)",
         ),
-        // Reads: AIR 2.1 writes the legacy operand form (no sampler, no offset) and no status.
+        // Reads: AIR 2.1 writes the alternate operand form (no sampler, no offset) and no status.
         ("air.read_texture_2d.v4f32", "v4f32 (p1, v2i32, i32, i32)"),
         ("air.read_texture_2d.u.v4i32", "v4i32 (p1, v2i32, i32, i32)"),
         ("air.read_texture_2d.v4f16", "v4f16 (p1, v2i32, i32, i32)"),
@@ -1406,9 +1406,9 @@ fn the_older_forms_without_a_residency_status_are_chosen_by_the_declaration() {
         assert!(!t.status, "{name}");
         assert!(!roles(t).contains(&R::MinLodClamp), "{name}");
     }
-    // A read of such a module has the legacy operand positions too.
+    // A read of such a module has the alternate operand positions too.
     let read = texture("air.read_texture_2d.v4f32", "v4f32 (p1, v2i32, i32, i32)");
-    assert_eq!(read.form, Form::Legacy);
+    assert_eq!(read.form, Form::Alternate);
     assert_eq!(roles(read), [R::Texture, R::Coord, R::Lod, R::Access]);
     // The sample's immediates are read at the shifted positions: the LOD mode is still the
     // position before the value, and the access qualifier the last.
@@ -1614,10 +1614,10 @@ fn the_oldest_forms_state_no_status_no_clamp_and_no_access_qualifier() {
         assert!(!t.states_access, "{name} {decl}: an access qualifier");
         assert!(!roles.contains(&R::MinLodClamp), "{name} {decl}: a clamp");
         assert!(!roles.contains(&R::Access), "{name} {decl}: a qualifier");
-        // A read of such a module takes the legacy operand positions as well: the sampler and
+        // A read of such a module takes the alternate operand positions as well: the sampler and
         // the offset arrived at AIR 2.8, later than either of the other two.
         if t.op == TexOp::Read {
-            assert_eq!(t.form, Form::Legacy, "{name} {decl}");
+            assert_eq!(t.form, Form::Alternate, "{name} {decl}");
             assert!(!roles.contains(&R::Sampler), "{name} {decl}: a sampler");
             assert!(!roles.contains(&R::Offset), "{name} {decl}: an offset");
         }
@@ -1707,13 +1707,16 @@ fn atomic_forms_are_chosen_by_the_declaration() {
     };
     let fetch = "air.atomic_fetch_add_explicit_texture_2d.u.v4i32";
     let current = texture(fetch, "v4i32 (p1, v2i32, v2i32, v4i32, i32, i32)");
-    let legacy = texture(fetch, "v4i32 (p1, v2i32, v4i32, i32, i32)");
-    assert_eq!((current.form, legacy.form), (Form::Current, Form::Legacy));
+    let alternate = texture(fetch, "v4i32 (p1, v2i32, v4i32, i32, i32)");
     assert_eq!(
-        roles(legacy),
+        (current.form, alternate.form),
+        (Form::Current, Form::Alternate)
+    );
+    assert_eq!(
+        roles(alternate),
         [R::Texture, R::Coord, R::Value, R::Order, R::Access]
     );
-    let legacy_cases = [
+    let alternate_cases = [
         (
             "air.atomic_fetch_xor_explicit_texture_2d.s.v4i32",
             "v4i32 (p1, v2i32, v4i32, i32, i32)",
@@ -1747,9 +1750,9 @@ fn atomic_forms_are_chosen_by_the_declaration() {
             "v4i32 (p1, v2i16, v4i32, i32, i32)",
         ),
     ];
-    for (name, decl) in legacy_cases {
+    for (name, decl) in alternate_cases {
         let t = texture(name, decl);
-        assert_eq!(t.form, Form::Legacy, "{name}");
+        assert_eq!(t.form, Form::Alternate, "{name}");
         assert!(!roles(t).contains(&R::Offset), "{name}");
     }
     // One form where the shape has no offset: a 1D atomic declared with one more position is not
@@ -1765,31 +1768,34 @@ fn atomic_forms_are_chosen_by_the_declaration() {
     ));
 }
 
+/// An array-size query's two forms, of a non-multisampled array: declared without a level, and
+/// with a trailing `i32` level operand. A multisampled array has one level: its query declared with
+/// the operand matches no form (`DeclClass::Mismatch`).
 #[test]
-fn array_size_query_accepts_optional_lod_form() {
+fn array_size_query_forms_are_chosen_by_the_declaration() {
     use TexRole as R;
     let roles = |t: Texture| t.layout().positions().map(|(r, _)| r).collect::<Vec<_>>();
     let texture = |name: &str, decl: &str| match declared_air(name, decl) {
         AirIntrinsic::Texture(t) => t,
         other => panic!("{name}: {other:?}"),
     };
-    let mipmapped_arrays = [
+    let arrays = [
         "air.get_array_size_texture_1d_array",
         "air.get_array_size_texture_2d_array",
         "air.get_array_size_texture_cube_array",
         "air.get_array_size_depth_2d_array",
         "air.get_array_size_depth_cube_array",
     ];
-    for name in mipmapped_arrays {
+    for name in arrays {
         let current = texture(name, "i32 (p1)");
-        let legacy = texture(name, "i32 (p1, i32)");
+        let alternate = texture(name, "i32 (p1, i32)");
         assert_eq!(
-            (current.form, legacy.form),
-            (Form::Current, Form::Legacy),
+            (current.form, alternate.form),
+            (Form::Current, Form::Alternate),
             "{name}"
         );
         assert_eq!(roles(current), vec![R::Texture], "{name}");
-        assert_eq!(roles(legacy), vec![R::Texture, R::Lod], "{name}");
+        assert_eq!(roles(alternate), vec![R::Texture, R::Lod], "{name}");
     }
     let ms_arrays = [
         "air.get_array_size_texture_2d_ms_array",
@@ -2143,8 +2149,9 @@ fn texture_grammar_admits_only_observed_shapes() {
 /// The declaration is what chooses a texture operation's operand form, over the whole grammar.
 ///
 /// Each name's forms are a chain ([`Texture::alternative`]) walked newest first: the current
-/// form, then a read's or a 2D or 3D atomic's legacy operand positions, then the form that states
-/// no residency status, then the one that states no trailing access qualifier. The emitter added
+/// form, then the alternate operand positions of a read, a 2D or 3D atomic or an array-size query
+/// of a non-multisampled array, then the form that states no residency status, then the one that
+/// states no trailing access qualifier. The emitter added
 /// them in the opposite order and each shape implies the ones before it -- AIR 2.8's sampler and
 /// offset only ever appear with AIR 2.2's status, which only ever appears with AIR 2.0's
 /// qualifier -- so the chain is exactly the set of shapes some emitter wrote, and the chain's
@@ -2181,11 +2188,11 @@ fn every_texture_form_is_recovered_from_its_own_declaration() {
                     chains += 1;
                     let chain: Vec<Texture> =
                         std::iter::successors(Some(first), |t| t.alternative()).collect();
-                    // The chain is exactly the axes this operation has: its current form, a
-                    // read's or a 2D or 3D atomic's legacy operand positions, a residency status
-                    // where the result carries one, and the trailing access qualifier where the
-                    // layout states one.
-                    let legacy = match first.op {
+                    // The chain is exactly the axes this operation has: its current form, the
+                    // alternate operand positions of a read, a 2D or 3D atomic or an array-size
+                    // query of a non-multisampled array, a residency status where the result
+                    // carries one, and the trailing access qualifier where the layout states one.
+                    let alternate = match first.op {
                         TexOp::Read => true,
                         TexOp::Atomic(_) => {
                             matches!(first.image.dim, ImageDim::D2 | ImageDim::D3)
@@ -2202,7 +2209,7 @@ fn every_texture_form_is_recovered_from_its_own_declaration() {
                             | TexOp::Gather { .. }
                             | TexOp::Read
                     );
-                    let axes = usize::from(legacy)
+                    let axes = usize::from(alternate)
                         + usize::from(status)
                         + usize::from(first.layout().index(TexRole::Access).is_some());
                     assert_eq!(

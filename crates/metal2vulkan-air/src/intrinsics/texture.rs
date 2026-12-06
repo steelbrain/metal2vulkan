@@ -14,7 +14,7 @@
 //!   [not cube: i1 offset?, offset], [texture: i32 component], i32 access)`; a comparison
 //!   gather (`gather_compare`) names its depth texel `f32` and returns four of them.
 //! - **read**, current form `{T, i8} (tex, smp, [depth: i32], coord, [cube: face], [array: layer],
-//!   [2d/3d, not ms: offset], ms ? sample : lod, i32 access)`; the **legacy** form omits the
+//!   [2d/3d, not ms: offset], ms ? sample : lod, i32 access)`; the **alternate** form omits the
 //!   sampler and offset positions. A texture buffer has no level: `(tex, [smp], coord,
 //!   i32 access)`.
 //! - a sample, gather, or read **states a residency status** ([`Texture::status`]) from AIR 2.2
@@ -49,10 +49,13 @@
 //!   `void (tex, T value, coord, [layer], [offset], i32 order, i32 access)`; and
 //!   `compare_exchange_weak` `i1 (tex, coord, [layer], [offset], ptr expected, T desired,
 //!   i32 order, i32 failure order, i32 access)`, whose `expected` is a thread pointer to a `T`.
-//!   The **legacy** form of a 2D or 3D one (a `ulong` one's too) omits the offset position: the
+//!   The **alternate** form of a 2D or 3D one (a `ulong` one's too) omits the offset position: the
 //!   AIR macOS 26.6's Metal on x86-64 hands its device for a library whose own declarations
 //!   pass the offset.
-//! - queries, null checks, fences, LOD queries, and the imageblock slice write as documented on
+//! - **query** `i32 (tex, [lod])`: a width, height or depth query states an `i32` level where the
+//!   texture is neither multisampled nor a buffer, and an array-size query of a non-multisampled
+//!   array states one in its **alternate** form only.
+//! - null checks, fences, LOD queries, and the imageblock slice write as documented on
 //!   [`TexOp`].
 //!
 //! `.i16` makes every integer coordinate-like position (coordinate, offset, layer, face, lod,
@@ -187,7 +190,7 @@ pub enum TexOp {
         /// The call's offset-present immediate: whether the offset applies (`false` for a cube).
         offset: bool,
     },
-    /// `read`: one texel at integer coordinates, in the current or the legacy form.
+    /// `read`: one texel at integer coordinates, in the current or the alternate form.
     Read,
     /// `write`: stores one texel at integer coordinates.
     Write,
@@ -226,17 +229,19 @@ pub struct Texel {
     pub sign: Option<Sign>,
 }
 
-/// The two operand forms of a texture read, a 2D or 3D texture atomic, or a mipmapped array-size
-/// query.
+/// The two operand forms a name may be declared with, where it has two: a texture read, a 2D or
+/// 3D texture atomic, and an array-size query of a non-multisampled array. The declaration's
+/// function type chooses the form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Form {
-    /// The current form (a read's with a sampler and, where the shape has one, an offset
-    /// position; an atomic's with its offset position; an array-size query's without a level).
+    /// The form `Texture::parse` returns: a read's with a sampler and, where the shape has one, an
+    /// offset position; an atomic's with its offset position; an array-size query's without a
+    /// level operand.
     Current,
-    /// The older form: a read's without the sampler and offset positions, an atomic's without
-    /// the offset position, or an array-size query's with a trailing `i32` level operand as
-    /// emitted by Apple's OpenGL-on-Metal compiler.
-    Legacy,
+    /// The other form, which `Texture::alternative` reaches first: a read's without the sampler
+    /// and offset positions; an atomic's without the offset position; an array-size query's with a
+    /// trailing `i32` level operand.
+    Alternate,
 }
 
 /// A decoded texture operation.
@@ -250,8 +255,8 @@ pub struct Texture {
     pub texel: Option<Texel>,
     /// `.i16`: 16-bit integer coordinates, offsets, layers, faces, levels, and sample indices.
     pub coord16: bool,
-    /// The operand form: a read's or a 2D or 3D atomic's current or legacy form; `Current` for
-    /// every other operation.
+    /// The operand form: a read's, a 2D or 3D atomic's, or an array-size query's of a
+    /// non-multisampled array, current or alternate; `Current` for every other operation.
     pub form: Form,
     /// Whether a sample, gather, or read states a residency status: its result is `{T, i8}` (the
     /// texel and Metal's residency byte) and a sample carries a min-LOD-clamp operand. AIR 2.2
@@ -692,8 +697,9 @@ fn num(elem: Elem, lanes: u32) -> Operand {
 }
 
 impl Texture {
-    /// Parse the part of a name after `air.`. Returns the current-form template; a read and a 2D
-    /// or 3D atomic also have a [`Form::Legacy`] alternative ([`Texture::alternative`]).
+    /// Parse the part of a name after `air.`. Returns the current-form template; a read, a 2D or
+    /// 3D atomic and an array-size query of a non-multisampled array also have a
+    /// [`Form::Alternate`] alternative ([`Texture::alternative`]).
     pub(super) fn parse(rest: &str) -> Option<Texture> {
         let (head, tail) = match rest.split_once('.') {
             Some((h, t)) => (h, Some(t)),
@@ -781,12 +787,14 @@ impl Texture {
         (t.valid() && ulong_stem == ulong_atomic).then_some(t)
     }
 
-    /// The next declaration of the same name a module may have, searched in order: a read's, or
-    /// a 2D or 3D atomic's, legacy operand form; then, for an operation whose result carries a
-    /// residency status, the AIR 2.1 form that states none; then the pre-AIR-2.0 form, which
-    /// states no trailing access qualifier. A read has all four (AIR 2.8's sampler and offset,
-    /// AIR 2.2's status, AIR 2.1's bare texel, and AIR 1.x's absent qualifier); a sample or
-    /// gather has the status and qualifier axes, and an atomic the operand and qualifier axes.
+    /// The next declaration of the same name a module may have, searched in order: the alternate
+    /// operand form of a read, a 2D or 3D atomic, or an array-size query of a non-multisampled
+    /// array; then, for an operation whose result carries a residency status, the AIR 2.1 form
+    /// that states none; then the pre-AIR-2.0 form, which states no trailing access qualifier. A
+    /// read has all four (AIR 2.8's sampler and offset, AIR 2.2's status, AIR 2.1's bare texel, and
+    /// AIR 1.x's absent qualifier); a sample or gather has the status and qualifier axes, an
+    /// atomic the operand and qualifier axes, and an array-size query of a non-multisampled array
+    /// the operand axis alone.
     ///
     /// The chain is a list and not the product of the axes because each position implies the ones
     /// the emitter added before it: a read's sampler and offset appear only with the status, and
@@ -797,15 +805,15 @@ impl Texture {
     /// `families_tests::every_texture_form_is_recovered_from_its_own_declaration` holds over the
     /// grammar.
     pub(super) fn alternative(self) -> Option<Texture> {
-        let legacy = match self.op {
+        let alternate = match self.op {
             TexOp::Read => true,
             TexOp::Atomic(_) => matches!(self.image.dim, ImageDim::D2 | ImageDim::D3),
             TexOp::Query(Query::ArraySize) => !self.image.ms && self.image.dim != ImageDim::Buffer,
             _ => false,
         };
-        if legacy && self.form == Form::Current {
+        if alternate && self.form == Form::Current {
             return Some(Texture {
-                form: Form::Legacy,
+                form: Form::Alternate,
                 ..self
             });
         }
@@ -817,7 +825,7 @@ impl Texture {
         }
         // The pre-AIR-2.0 form of the same declaration: no trailing access-qualifier immediate.
         // Reached only where the layout states one, so an operation that never carried it has no
-        // such form; the earlier axes are exhausted first, so a read reaches its legacy operand
+        // such form; the earlier axes are exhausted first, so a read reaches its alternate operand
         // form and its bare-texel form before this one.
         (self.states_access && self.layout().index(TexRole::Access).is_some()).then_some(Texture {
             states_access: false,
@@ -1054,10 +1062,11 @@ impl Texture {
             TexOp::Query(q) => {
                 l.push(R::Texture, tex);
                 // A multisampled texture and a texture buffer have one level: their size queries
-                // take none (`texture_buffer::get_width()`). Apple's OpenGL-on-Metal compiler also
-                // emits `get_array_size` with a trailing `i32` level operand (`Form::Legacy`).
+                // take none (`texture_buffer::get_width()`). An array-size query of a
+                // non-multisampled array may also be declared with a trailing `i32` level operand
+                // (`Form::Alternate`).
                 let per_level = matches!(q, Query::Width | Query::Height | Query::Depth)
-                    || (q == Query::ArraySize && self.form == Form::Legacy);
+                    || (q == Query::ArraySize && self.form == Form::Alternate);
                 let levels = !shape.ms && shape.dim != ImageDim::Buffer;
                 l.push_if(per_level && levels, R::Lod, i32s);
             }
