@@ -935,7 +935,7 @@ fn metals_link_errors_are_metals_and_the_flagged_count_is_ours() {
             Stage::Fragment,
             stage_io(vec![input], vec![color(0, 0, f4)]),
         );
-        let refused = link(&[vs, &fs], &render(), &p).err().expect("refused");
+        let refused = link(&[vs, &fs], &render(), &p).expect_err("refused");
         refused.basis()
     };
     let flat = Some(Interpolation::Flat);
