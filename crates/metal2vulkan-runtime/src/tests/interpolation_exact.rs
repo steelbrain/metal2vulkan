@@ -12,17 +12,24 @@
 //! interpolation), and each divergent function draws the reference's value wherever it reads and
 //! what it leaves elsewhere, to the same tolerance.
 //!
+//! The same triangle over a target of one pixel, whose quad holds the covered invocation and three
+//! helpers, reads at each sample index of four and at the offset, one sample a pixel and four, in
+//! control flow the helpers do not run: a loop over `[[sample_mask]]` (a helper's is empty) by its
+//! computed sample index, a branch on `simd_is_helper_thread()`, and after a `discard_fragment` that
+//! the helpers take. Each read is the geometry's value at its position, as the same read in flow the
+//! whole quad runs is.
+//!
 //! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, pass, read, run, state, target, Buffers, SIDE,
+        descriptor, examples, floats, pass, run, state, Buffers, SIDE,
     };
     use crate::{
-        CullMode, Device, Error, Library, PixelFormat, PrimitiveType, StageSource, StorageMode,
-        StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
+        CullMode, Device, Error, Library, PixelFormat, PrimitiveType, Region, StageSource,
+        StorageMode, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
@@ -154,6 +161,45 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         format!("define <4 x float> @{name}(<4 x float> %0, ptr addrspace(1) readonly captures(none) %1) local_unnamed_addr #0 {{\n{body}}}\n\n")
     }
 
+    /// The reads of a pixel alone in its quad: at each sample index of four, and at the offset.
+    const ALONE_READS: [&str; 5] = ["0", "1", "2", "3", "offset"];
+
+    /// The flows of a pixel alone in its quad ([`alone`]).
+    const ALONE_FLOWS: [&str; 4] = ["whole", "mask", "helper", "discard"];
+
+    /// The function `name` of the read `read` (a sample index, or "offset": the offset
+    /// (0.25, 0.25)) in `flow`, for a pixel whose quad holds three helpers: "whole", flow the whole
+    /// quad runs; "mask", a loop over `[[sample_mask]]` (a helper's is empty) reading at the
+    /// iteration's computed sample index, keeping the read where that index is the read's (the
+    /// offset read where it is 0); "helper", a branch the helpers skip on
+    /// `simd_is_helper_thread()`; "discard", after a `discard_fragment` taken past the pixel,
+    /// where the helpers are.
+    fn alone(name: &str, read: &str, flow: &str) -> String {
+        let (at, keep) = match read {
+            "offset" => (read_at("offset", ""), "0"),
+            i => (read_at("sample", i), i),
+        };
+        let body = match flow {
+            "whole" => format!("  %v = {at}\n  ret <4 x float> %v\n"),
+            "mask" => {
+                let at = match read {
+                    "offset" => at,
+                    _ => read_at("sample", "%i"),
+                };
+                format!(
+                    "  br label %head\n\nhead:\n  %m = phi i32 [ %2, %entry ], [ %rest, %body ]\n  %acc = phi <4 x float> [ zeroinitializer, %entry ], [ %next, %body ]\n  %none = icmp eq i32 %m, 0\n  br i1 %none, label %exit, label %body\n\nbody:\n  %i = tail call i32 @llvm.cttz.i32(i32 %m, i1 true)\n  %less = add i32 %m, -1\n  %rest = and i32 %m, %less\n  %v = {at}\n  %keep = icmp eq i32 %i, {keep}\n  %next = select i1 %keep, <4 x float> %v, <4 x float> %acc\n  br label %head\n\nexit:\n  ret <4 x float> %acc\n"
+                )
+            }
+            "helper" => format!(
+                "  %h = tail call i1 @air.simd_is_helper_thread()\n  br i1 %h, label %done, label %read\n\nread:\n  %v = {at}\n  br label %done\n\ndone:\n  %out = phi <4 x float> [ %v, %read ], [ zeroinitializer, %entry ]\n  ret <4 x float> %out\n"
+            ),
+            _ => format!(
+                "  %x = extractelement <4 x float> %0, i64 0\n  %y = extractelement <4 x float> %0, i64 1\n  %right = fcmp ogt float %x, 1.000000e+00\n  %below = fcmp ogt float %y, 1.000000e+00\n  %past = or i1 %right, %below\n  br i1 %past, label %kill, label %live\n\nkill:\n  tail call void @air.discard_fragment()\n  br label %live\n\nlive:\n  %v = {at}\n  ret <4 x float> %v\n"
+            ),
+        };
+        format!("define <4 x float> @{name}(<4 x float> %0, ptr addrspace(1) readonly captures(none) %1, i32 %2) local_unnamed_addr #0 {{\nentry:\n{body}}}\n\n")
+    }
+
     fn library() -> Option<Library> {
         let mut text = String::from(HEADER);
         let mut defined = Vec::new();
@@ -161,7 +207,7 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
             for flow in ["uniform", "branch", "loop", "discard"] {
                 let name = format!("{kind}_{flow}");
                 text.push_str(&single(&name, kind, flow));
-                defined.push(name);
+                defined.push((name, "!11"));
             }
         }
         for (name, flow) in [
@@ -172,8 +218,19 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
             ("four_reference_loop", "reference_loop"),
         ] {
             text.push_str(&four(name, flow));
-            defined.push(name.to_string());
+            defined.push((name.to_string(), "!11"));
         }
+        for flow in ALONE_FLOWS {
+            for read in ALONE_READS {
+                let name = format!("alone_{flow}_{read}");
+                text.push_str(&alone(&name, read, flow));
+                defined.push((name, "!23"));
+            }
+        }
+        text.push_str("declare i32 @llvm.cttz.i32(i32, i1 immarg)\n");
+        text.push_str("declare i1 @air.simd_is_helper_thread() local_unnamed_addr #1\n\n");
+        text.push_str("!23 = !{!12, !13, !24}\n");
+        text.push_str("!24 = !{i32 2, !\"air.sample_mask_in\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"mask\"}\n");
         text.push_str("!air.fragment = !{");
         text.push_str(
             &defined
@@ -184,8 +241,8 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
                 .join(", "),
         );
         text.push_str("}\n");
-        for (i, name) in defined.iter().enumerate() {
-            text.push_str(&format!("!{} = !{{ptr @{name}, !10, !11}}\n", 30 + i));
+        for (i, (name, inputs)) in defined.iter().enumerate() {
+            text.push_str(&format!("!{} = !{{ptr @{name}, !10, {inputs}}}\n", 30 + i));
         }
         match llvm_assemble_text(&text) {
             Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the fragment library")),
@@ -197,14 +254,14 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         }
     }
 
-    /// The texels of a draw of `function`: a full-screen triangle of three colours, one sample a
-    /// pixel or four resolved.
+    /// The texels of a draw of `function` into a target `side` a side: a full-screen triangle of
+    /// three colours, one sample a pixel or four resolved.
     fn draw(
         name: &str,
         device: &Device,
         (examples, fragments): (&Library, &Library),
         function: &str,
-        samples: u32,
+        (side, samples): (u32, u32),
     ) -> Vec<f32> {
         let mut d = descriptor(examples, "colored_fragment", PixelFormat::RGBA32Float);
         d.fragment = Some(StageSource::Function(crate::FunctionDescriptor::new(
@@ -222,17 +279,19 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
                 0.0, 0.0, 1.0, 1.0,
             ]),
         );
-        let resolved = target(
-            device,
-            PixelFormat::RGBA32Float,
-            TextureUsage::RENDER_TARGET,
-        );
+        let resolved = {
+            let mut td =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA32Float, side, side);
+            td.usage = TextureUsage::RENDER_TARGET;
+            td.storage_mode = StorageMode::Shared;
+            (device.new_texture_for_views(&td)).expect("a target")
+        };
         let multisampled: Option<Texture> = (samples > 1).then(|| {
             let mut td = TextureDescriptor::new(
                 TextureType::Type2DMultisample,
                 PixelFormat::RGBA32Float,
-                SIDE,
-                SIDE,
+                side,
+                side,
             );
             td.sample_count = samples;
             td.usage = TextureUsage::RENDER_TARGET;
@@ -261,7 +320,16 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
         encoder.end_encoding();
         run(name, &command_buffer);
-        read(&resolved, 16)
+        let row = 16 * side as usize;
+        let image = row * side as usize;
+        let mut bytes = vec![0; image];
+        let region = Region {
+            origin: [0; 3],
+            size: [side, side, 1],
+        };
+        (resolved.get_bytes(&mut bytes, row as u64, image as u64, region, 0, 0))
+            .expect("get_bytes");
+        bytes
             .as_chunks::<4>()
             .0
             .iter()
@@ -272,8 +340,8 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
     /// The colour the geometry gives pixel `(x, y)` at `(dx, dy)` pixels from its centre (Metal's
     /// offset (0.25, 0.25) is measured from the pixel's corner, so it is (-0.25, -0.25)): the
     /// barycentric weights of the triangle's three corners.
-    fn geometry(x: u32, y: u32, (dx, dy): (f32, f32)) -> [f32; 4] {
-        let side = SIDE as f32;
+    fn geometry(side: u32, x: u32, y: u32, (dx, dy): (f32, f32)) -> [f32; 4] {
+        let side = side as f32;
         let (px, py) = (x as f32 + 0.5 + dx, y as f32 + 0.5 + dy);
         let w1 = px / (2.0 * side);
         let w2 = (side - py) / (2.0 * side);
@@ -312,13 +380,13 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         each_device("interpolation_exact", |name, _, device| {
             let both = (&examples, &fragments);
             for (kind, at) in [("offset", (-0.25, -0.25)), ("sample", (0.0, 0.0))] {
-                let reference = draw(name, &device, both, &format!("{kind}_uniform"), 1);
+                let reference = draw(name, &device, both, &format!("{kind}_uniform"), (SIDE, 1));
                 assert_texels(&format!("{name}: {kind}_uniform"), &reference, |x, y| {
-                    geometry(x, y, at)
+                    geometry(SIDE, x, y, at)
                 });
                 let value = |x, y| texel(&reference, x, y);
                 let odd = |x: u32| x % 2 == 1;
-                let got = draw(name, &device, both, &format!("{kind}_branch"), 1);
+                let got = draw(name, &device, both, &format!("{kind}_branch"), (SIDE, 1));
                 assert_texels(&format!("{name}: {kind}_branch"), &got, |x, y| {
                     if odd(x) {
                         value(x, y)
@@ -326,12 +394,12 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
                         [0.0; 4]
                     }
                 });
-                let got = draw(name, &device, both, &format!("{kind}_loop"), 1);
+                let got = draw(name, &device, both, &format!("{kind}_loop"), (SIDE, 1));
                 assert_texels(&format!("{name}: {kind}_loop"), &got, |x, y| {
                     let k = 0.25 * (x % 4) as f32;
                     value(x, y).map(|c| k * c)
                 });
-                let got = draw(name, &device, both, &format!("{kind}_discard"), 1);
+                let got = draw(name, &device, both, &format!("{kind}_discard"), (SIDE, 1));
                 assert_texels(&format!("{name}: {kind}_discard"), &got, |x, y| {
                     if odd(x) {
                         CLEARED
@@ -352,10 +420,10 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         };
         each_device("interpolation_exact_samples", |name, _, device| {
             let both = (&examples, &fragments);
-            let reference = draw(name, &device, both, "four_uniform", 4);
+            let reference = draw(name, &device, both, "four_uniform", (SIDE, 4));
             let value = |x, y| texel(&reference, x, y);
             let odd = |x: u32| x % 2 == 1;
-            let got = draw(name, &device, both, "four_branch", 4);
+            let got = draw(name, &device, both, "four_branch", (SIDE, 4));
             assert_texels(&format!("{name}: four_branch"), &got, |x, y| {
                 if odd(x) {
                     value(x, y)
@@ -363,7 +431,7 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
                     [0.0; 4]
                 }
             });
-            let got = draw(name, &device, both, "four_discard", 4);
+            let got = draw(name, &device, both, "four_discard", (SIDE, 4));
             assert_texels(&format!("{name}: four_discard"), &got, |x, y| {
                 if odd(x) {
                     CLEARED
@@ -371,11 +439,62 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
                     value(x, y)
                 }
             });
-            let reference_loop = draw(name, &device, both, "four_reference_loop", 4);
-            let got = draw(name, &device, both, "four_loop", 4);
+            let reference_loop = draw(name, &device, both, "four_reference_loop", (SIDE, 4));
+            let got = draw(name, &device, both, "four_loop", (SIDE, 4));
             assert_texels(&format!("{name}: four_loop"), &got, |x, y| {
                 texel(&reference_loop, x, y)
             });
+        });
+    }
+
+    /// In a target of one pixel, whose quad holds the covered invocation and three helpers, a read
+    /// at each sample index and at the offset, one sample a pixel and four, is the geometry's value
+    /// at its position in a loop over the sample mask, in a branch the helpers skip and after a
+    /// discard they take, as in flow the whole quad runs. A device's every wrong read is named,
+    /// with its value, before the test fails.
+    #[test]
+    fn interpolation_in_a_pixel_alone_in_its_quad_reads_the_same_wherever_the_lane_is() {
+        let (Some(examples), Some(fragments)) = (examples(), library()) else {
+            return;
+        };
+        each_device("interpolation_alone", |name, _, device| {
+            let both = (&examples, &fragments);
+            let mut wrong = Vec::new();
+            let mut checked = 0;
+            for samples in [1, 4] {
+                for read in ALONE_READS {
+                    // The distance from the pixel's centre: Metal's (and Vulkan's standard)
+                    // positions of one and of four samples, and the offset (0.25, 0.25) from the
+                    // pixel's corner.
+                    let at = match (samples, read) {
+                        (_, "offset") => (-0.25, -0.25),
+                        (1, "0") => (0.0, 0.0),
+                        (1, _) => continue,
+                        (_, "0") => (-0.125, -0.375),
+                        (_, "1") => (0.375, -0.125),
+                        (_, "2") => (-0.375, 0.125),
+                        _ => (0.125, 0.375),
+                    };
+                    let want = geometry(1, 0, 0, at);
+                    for flow in ALONE_FLOWS {
+                        let function = format!("alone_{flow}_{read}");
+                        let texels = draw(name, &device, both, &function, (1, samples));
+                        let got = texel(&texels, 0, 0);
+                        checked += 1;
+                        if !close(got, want) {
+                            wrong.push(format!(
+                                "{function} at {samples} samples: {got:?}, want {want:?}"
+                            ));
+                        }
+                    }
+                }
+            }
+            assert_eq!(checked, 28, "{name}");
+            println!(
+                "{name}: {checked} reads in a pixel alone in its quad, {} wrong",
+                wrong.len()
+            );
+            assert!(wrong.is_empty(), "{name}: {}", wrong.join("; "));
         });
     }
 }
