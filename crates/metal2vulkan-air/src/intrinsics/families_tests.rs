@@ -1783,7 +1783,11 @@ fn array_size_query_accepts_optional_lod_form() {
     for name in mipmapped_arrays {
         let current = texture(name, "i32 (p1)");
         let legacy = texture(name, "i32 (p1, i32)");
-        assert_eq!((current.form, legacy.form), (Form::Current, Form::Legacy), "{name}");
+        assert_eq!(
+            (current.form, legacy.form),
+            (Form::Current, Form::Legacy),
+            "{name}"
+        );
         assert_eq!(roles(current), vec![R::Texture], "{name}");
         assert_eq!(roles(legacy), vec![R::Texture, R::Lod], "{name}");
     }
