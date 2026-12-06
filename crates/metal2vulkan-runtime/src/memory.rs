@@ -2604,13 +2604,17 @@ fn make_allocation_ex(
         allocation.address += core.placed_past;
     }
     if core.capture_replay {
-        // SAFETY: `bufferDeviceAddress` is enabled (the floor's), the device has one physical
+        // SAFETY: `bufferDeviceAddress` (the floor's) and `bufferDeviceAddressCaptureReplay`
+        // (`core.capture_replay`) are enabled, the buffer was created above with
+        // `DEVICE_ADDRESS_CAPTURE_REPLAY` under the same gate, the device has one physical
         // device, and the buffer is bound (`VUID-vkGetBufferOpaqueCaptureAddress-None-03326`,
-        // `-device-03327`, `VUID-VkBufferDeviceAddressInfo-buffer-02601`).
+        // `-pInfo-10725`, `-device-03327`, `VUID-VkBufferDeviceAddressInfo-buffer-02601`).
         allocation.opaque_buffer_address = unsafe { device.get_buffer_opaque_capture_address(&of) };
         let mof = vk::DeviceMemoryOpaqueCaptureAddressInfo::default().memory(memory);
-        // SAFETY: as above, and the memory was allocated with `DEVICE_ADDRESS`
-        // (`VUID-VkDeviceMemoryOpaqueCaptureAddressInfo-memory-03336`).
+        // SAFETY: as above, and the memory was allocated above with `DEVICE_ADDRESS` and, under
+        // the same gate, `DEVICE_ADDRESS_CAPTURE_REPLAY`
+        // (`VUID-vkGetDeviceMemoryOpaqueCaptureAddress-None-03334`, `-pInfo-10727`,
+        // `VUID-VkDeviceMemoryOpaqueCaptureAddressInfo-memory-03336`).
         allocation.opaque_memory_address =
             unsafe { device.get_device_memory_opaque_capture_address(&mof) };
     }
