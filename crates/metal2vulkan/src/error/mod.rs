@@ -802,16 +802,19 @@ pub enum Feature {
     /// Metal's pull-model interpolation at a sample or an offset (`interpolate_at_sample`,
     /// `interpolate_at_offset`) outside the fragment function's first block, or after a
     /// `discard_fragment` in it, where some of the quad's invocations may have left the control
-    /// flow: not lowered, on any device. A device's `InterpolateAtSample` and `InterpolateAtOffset`
-    /// may read the quad's other invocations, and RADV's read values that are not the input's
-    /// there, measured on the Radeon RX 7900 XTX (RADV NAVI31, Mesa 26.2.6; jobs m3-max-91029
-    /// and m3-max-91032): in full quads of an
-    /// 8x8 target, a read in a branch the odd columns take or in a loop whose trip count differs
-    /// by column (the runtime's `interpolation_exact` tests: `four_branch` read `[0.0, 0.469, 0.0]`
-    /// where `[0.4375, 0.469, 0.094]` is the colour), and in a 1x1 target, whose quad holds three
+    /// flow, in a form not lowered, on any device: at a run-time offset, in a function that loops
+    /// over its covered samples, or at a run-time sample index of an interpolant that is not a
+    /// whole variable. A device's `InterpolateAtSample` and `InterpolateAtOffset` may read the
+    /// quad's other invocations, and RADV's read values that are not the input's there, measured
+    /// on the Radeon RX 7900 XTX (RADV NAVI31, Mesa 26.2.6; jobs m3-max-91029 and m3-max-91032):
+    /// in full quads of an 8x8 target, a read in a branch the odd columns take or in a loop whose
+    /// trip count differs by column (`four_branch` read `[0.0, 0.469, 0.0]` where
+    /// `[0.4375, 0.469, 0.094]` is the colour), and in a 1x1 target, whose quad holds three
     /// helpers, a read in a loop over `[[sample_mask]]` or a branch the helpers skip (values to
-    /// `1e34`). So the shape is a gap rather than any device's answer. The same reads in the first
-    /// block, before any discard, are lowered.
+    /// `1e34`). So such a read is made in the function's first block, where every invocation of
+    /// the quad runs: at a constant sample or offset there, at a run-time sample index at every
+    /// sample of the pipeline there, the site taking its sample's; an operand the first block
+    /// cannot have is this gap.
     DivergentInterpolation,
     /// The pixel's coverage (`[[sample_mask]]` read) in a fragment function that runs once per
     /// sample: Metal hands every invocation the whole pixel's coverage, while a Vulkan invocation

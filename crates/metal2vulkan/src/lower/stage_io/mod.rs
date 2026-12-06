@@ -467,6 +467,12 @@ pub struct StageIoPlan {
     /// (`ModuleBuilder::offsets_from_seven_sixteenths`) and requires that property in place of
     /// `VkProperty::InterpolateAtOffsetCentered`.
     pub offsets_from_seven_sixteenths: bool,
+    /// By object, the interpolants a fragment function reads at a run-time sample index where
+    /// some of the quad may have left, and the most samples a pipeline of the device may have:
+    /// the entry reads each at every sample into its `Private` array
+    /// ([`read_interpolants_at_every_sample`]), and each such read takes its element
+    /// ([`interpolate_at_every_sample`]).
+    pub every_sample: BTreeMap<usize, u32>,
     /// A vertex function compiled in the de-indexed or private list form reads its vertex from
     /// the draw's indices ([`CapturedIndex`]): planned where the function reads it
     /// (`[[vertex_id]]`, a per-vertex attribute, `[[base_vertex]]` or the primitive ID).
@@ -630,7 +636,9 @@ pub struct Declared {
     pub globals: Vec<GlobalId>,
     /// By object, the `Private` array a sample-qualified varying of a function looping over its
     /// covered samples is read into at every sample before the loop, where the driver's
-    /// interpolation needs the whole quad ([`read_at_every_sample`]).
+    /// interpolation needs the whole quad ([`read_at_every_sample`]), or an interpolant read at a
+    /// run-time sample index where some of the quad may have left is read into at the entry
+    /// ([`read_interpolants_at_every_sample`]).
     pub at_samples: BTreeMap<usize, GlobalId>,
 }
 
@@ -1743,6 +1751,106 @@ pub fn read_at_every_sample(
     Ok(())
 }
 
+/// Read each interpolant a fragment function reads at a run-time sample index where some of the
+/// quad may have left ([`StageIoPlan::every_sample`]) into its array ([`Declared::at_samples`])
+/// at every sample, in the function's first block before any instruction of the body, where every
+/// invocation of the quad runs, on every device: a device's interpolation at a sample may read the
+/// quad's other invocations (RADV's are not the input's where some have left). Sample `k` is read
+/// by the constant `k`, for `k` from 0 to the most samples a pipeline of the device may have less
+/// one, each `k` but 0 under `SampleCount > k`, the pipeline's count, so a pipeline reads its own
+/// samples alone.
+pub fn read_interpolants_at_every_sample(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+) -> BResult<()> {
+    use crate::spirv::ir::GlslOp;
+    let every: Vec<(usize, u32)> = (cx.plan.families.stage_io.every_sample.iter())
+        .map(|(&object, &n)| (object, n))
+        .collect();
+    if every.is_empty() {
+        return Ok(());
+    }
+    let u32_ = fb.module().ty(SType::Int {
+        width: 32,
+        signed: false,
+    })?;
+    let count = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
+    let count = fb.module().const_value(count)?;
+    for (object, n) in every {
+        let Some(array) = cx.decl.stage_io.at_samples.get(&object).copied() else {
+            return Err(cx.fail(format!("interpolant {object} has no array of its samples")));
+        };
+        let var = global(cx, object)?;
+        let var = fb.module().global_value(var)?;
+        let array = fb.module().global_value(array)?;
+        for k in 0..n {
+            let at = fb.u32_const(k)?;
+            let at = fb.module().const_value(at)?;
+            let read = move |fb: &mut FunctionBuilder<'_>| -> BResult<()> {
+                let x = fb.glsl(GlslOp::InterpolateAtSample, &[var, at])?;
+                let element = fb.access_chain(array, &[at])?;
+                fb.store(element, x, MemAccess::default())
+            };
+            if k == 0 {
+                read(fb)?;
+                continue;
+            }
+            let has = fb.binary(BinOp::UGreaterThan, count, at)?;
+            fb.if_(
+                &mut (),
+                has,
+                Box::new(move |fb: &mut FunctionBuilder<'_>, _: &mut ()| {
+                    read(fb)?;
+                    Ok(ArmEnd::FallThrough(Vec::new()))
+                }),
+                None,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// The value interpolation function `read`, at a run-time sample index where some of the quad may
+/// have left, returns, in its lowered representation: element `index & (n - 1)` of the
+/// interpolant's array, `n` the pipeline's sample count, which the entry filled at every sample
+/// ([`read_interpolants_at_every_sample`]).
+pub fn interpolate_at_every_sample(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    read: &InterpolantRead,
+) -> BResult<SValue> {
+    let planned = (cx.plan.families.stage_io.params.iter())
+        .find(|p| p.param == read.param)
+        .map(|p| p.source);
+    let (Some(Source::Interpolant { link, .. }), InterpolantAt::Sample(index)) = (planned, read.at)
+    else {
+        return Err(cx.fail(format!(
+            "parameter {} is read at every sample but no interpolant read at a sample",
+            read.param
+        )));
+    };
+    let Some(array) = cx.decl.stage_io.at_samples.get(&link.object).copied() else {
+        return Err(cx.fail(format!(
+            "interpolant {} has no array of its samples",
+            link.object
+        )));
+    };
+    let i = cx.operand(fb, index)?;
+    let u32_ = fb.module().ty(SType::Int {
+        width: 32,
+        signed: false,
+    })?;
+    let count = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
+    let count = fb.module().const_value(count)?;
+    let one = crate::memory::leaf::k32(fb, 1)?;
+    let mask = fb.binary(BinOp::ISub, count, one)?;
+    let s = fb.binary(BinOp::BitwiseAnd, i, mask)?;
+    let array = fb.module().global_value(array)?;
+    let element = fb.access_chain(array, &[s])?;
+    let x = fb.load(element, MemAccess::default())?;
+    to_lowered(cx, fb, &link, x)
+}
+
 /// `[[amplification_count]]` into an integer of `form`: the `SpecKey::AmplificationCount`
 /// specialization constant, default 1 (Metal's count without amplification), which the binder sets
 /// to the encoder's count. The count is at most 8 (Metal's largest), so a `ushort` holds it; the
@@ -2772,7 +2880,11 @@ pub fn declare(
                         len: *components,
                     })?
                 };
-                if let (Some(n), true) = (before_loop, read_before_loop.contains(&i)) {
+                let at_every_sample = match (before_loop, read_before_loop.contains(&i)) {
+                    (Some(n), true) => Some(n),
+                    _ => sp.every_sample.get(&i).copied(),
+                };
+                if let Some(n) = at_every_sample {
                     let u32_ = mb.ty(SType::Int {
                         width: 32,
                         signed: false,

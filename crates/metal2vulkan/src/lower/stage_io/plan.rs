@@ -7,7 +7,7 @@ use crate::air::abi::{
     AbiInt, Builtin, DepthQualifier, Interpolation as AirInterp, OutputBinding, OutputRole,
     ParamBinding, ParamRole, PatchInput, Sampling as AirSampling, Stage as AirStage, Varying,
 };
-use crate::air::intrinsics::{AirIntrinsic, Fragment as AirFragment, InterpolateAt};
+use crate::air::intrinsics::{AirIntrinsic, InterpolateAt};
 use crate::air::ir::{ArgIdx, Callee, InstKind, Type, TypeId as AirTypeId, Value};
 use crate::device::requirements::{VkExtension, VkFeature, VkLimit, VkProperty};
 use crate::error::{
@@ -526,9 +526,9 @@ fn interpolant(cx: &mut SelectCx<'_>, b: &ParamBinding, v: &Varying) -> Result<(
 /// return, the interpolant's: every use of the parameter must be the interpolant operand of an
 /// `air.interpolate_*` call, all of one result type. Any other use (a `select` or `phi` choosing
 /// the interpolant at run time, a store, a call, another operand) is not lowered
-/// (`Feature::PullModelInterpolation`). A sample or offset read outside the function's first
-/// block, or after a discard there, where some of the quad's invocations may have left the control
-/// flow, is not lowered on any device (`Feature::DivergentInterpolation`).
+/// (`Feature::PullModelInterpolation`). Where a read at a sample or an offset lies, and so whether
+/// it is made at the entry or refused (`Feature::DivergentInterpolation`), is the fragment
+/// family's (`lower::fragment`'s `interpolate`).
 pub(super) fn interpolant_reads(
     cx: &SelectCx<'_>,
     param: u32,
@@ -536,24 +536,15 @@ pub(super) fn interpolant_reads(
     let arg = Value::Arg(ArgIdx::new(param));
     let refused =
         || -> Error { Unsupported::not_implemented(Feature::PullModelInterpolation).into() };
-    let first_block_end = cx.body.blocks.values().next().map(|b| b.end);
-    let mut discarded = false;
     let mut reads = BTreeSet::new();
     let mut ty = None;
-    for (id, inst) in cx.body.insts.iter() {
+    for inst in cx.body.insts.values() {
         let read = match &inst.kind {
             InstKind::Call(call) => match &call.callee {
                 Callee::Air {
                     op: AirIntrinsic::Interpolate(i),
                     ..
                 } => Some((i, call.args.first() == Some(&arg))),
-                Callee::Air {
-                    op: AirIntrinsic::Fragment(AirFragment::Discard),
-                    ..
-                } => {
-                    discarded |= first_block_end.is_some_and(|end| id < end);
-                    None
-                }
                 _ => None,
             },
             _ => None,
@@ -568,11 +559,6 @@ pub(super) fn interpolant_reads(
         };
         if uses != 1 {
             return Err(refused());
-        }
-        if matches!(i.at, InterpolateAt::Sample | InterpolateAt::Offset)
-            && (discarded || first_block_end.is_none_or(|end| id >= end))
-        {
-            return Err(Unsupported::not_implemented(Feature::DivergentInterpolation).into());
         }
         if ty.is_some_and(|t| t != inst.ty) {
             return Err(refused());

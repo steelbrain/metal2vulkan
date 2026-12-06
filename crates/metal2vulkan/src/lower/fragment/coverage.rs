@@ -229,7 +229,7 @@ pub(super) fn plan(cx: &mut SelectCx<'_>) -> Result<(), Error> {
 
 /// The most samples a pipeline of a device with `limits` may rasterize: the largest of the
 /// framebuffer sample counts it supports, with attachments of any kind or none.
-fn most_samples(limits: &crate::device::Limits) -> u32 {
+pub(super) fn most_samples(limits: &crate::device::Limits) -> u32 {
     let counts = [
         limits.framebuffer_color_sample_counts,
         limits.framebuffer_integer_color_sample_counts,

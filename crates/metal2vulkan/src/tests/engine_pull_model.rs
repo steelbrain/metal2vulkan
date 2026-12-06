@@ -17,8 +17,8 @@
 //! - A function that reads a perspective interpolant at a sample or an offset records
 //!   `PrecisionNote::ExtrapolatedInterpolation` on every profile, and no other does.
 //! - A centroid read of a multisampled pixel compiles on every profile whose reads it needs.
-//! - An offset read past the first block (`pm_offset_after_discard`, behind a branch to a discard)
-//!   is not lowered on any profile, `NotImplemented(DivergentInterpolation)`.
+//! - An offset read at a run-time offset past the first block (`pm_offset_after_discard`, behind a
+//!   branch to a discard) is not lowered on any profile, `NotImplemented(DivergentInterpolation)`.
 //! - An interpolant chosen at run time (a `select` of two) is not lowered,
 //!   `NotImplemented(PullModelInterpolation)`.
 //!
@@ -91,8 +91,8 @@ fn an_interpolant_chosen_at_run_time_is_not_lowered() {
 }
 
 /// An offset read past the function's first block (`pm_offset_after_discard`, whose reads follow a
-/// branch to a discard), where some of the quad's invocations may have left, is not lowered on
-/// any profile, before what the reads need is asked: `NotImplemented(DivergentInterpolation)`.
+/// branch to a discard), where some of the quad's invocations may have left, at a run-time offset
+/// (loaded from a buffer), is not lowered on any profile: `NotImplemented(DivergentInterpolation)`.
 /// Every profile refuses it so at one sample, and at four samples where it rasterizes four, so a
 /// profile that compiles it or refuses it otherwise fails the count.
 #[test]
