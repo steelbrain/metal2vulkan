@@ -117,11 +117,10 @@
 //! a compressed format samples its decoded twin through an `R8G8B8A8_SRGB` view of the twin's
 //! codes (`bind::AstcDecode`, `bind::PvrtcDecode`, `bind::EtcDecode`), its own decode again.
 //!
-//! A device that cannot sample an 8-bit sRGB format holds a sampled texture of it as the format's
-//! UNORM twin (`metal::format::srgb_raw_twin`: `R8Unorm_sRGB` and
-//! `RG8Unorm_sRGB` on lavapipe, `RG8Unorm_sRGB` on ANV and NVIDIA among the committed profiles),
-//! whose views read the codes as `c / 255`. The translator builds no decode of a sampled texture
-//! held so.
+//! A device that cannot sample an 8-bit sRGB format (`R8Unorm_sRGB` and `RG8Unorm_sRGB` on
+//! lavapipe, `RG8Unorm_sRGB` on ANV and NVIDIA among the committed profiles) holds no sampled
+//! texture of it: the format's image is of its own Vulkan format, and its UNORM twin
+//! (`metal::format::srgb_raw_twin`) is only a storage view's format.
 //!
 //! **Depth formats**. A depth texture has no `half` result, and no linear filter is emulated on
 //! one, so its class is read by a read, plain gather or sample of one texel with a `float` result

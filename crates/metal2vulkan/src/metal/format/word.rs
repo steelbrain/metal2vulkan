@@ -2,9 +2,9 @@
 //!
 //! A device may hold a format's image, and sample it, but not render into it: the RTX 5080 has
 //! `R5G5B5A1_UNORM_PACK16` and `R4G4B4A4_UNORM_PACK16` images without `COLOR_ATTACHMENT`, and
-//! `R8_SRGB` and `E5B9G9R9_UFLOAT_PACK32` without it (`R8G8_SRGB` it holds no image of: the runtime
-//! holds a sampled texture of it in its UNORM twin, and refuses a render target of it, having no
-//! image of its own format to view as the word). A single-sample render target of such a format
+//! `R8_SRGB` and `E5B9G9R9_UFLOAT_PACK32` without it (`R8G8_SRGB` it holds no image of, so the
+//! runtime makes no texture of `RG8Unorm_sRGB` there and no word serves its attachment,
+//! [`WordAttachment::of`]). A single-sample render target of such a format
 //! is held in an image of its own format, made mutable, with extended usage, listing the word's
 //! format, and its attachment is a view of the same bits as the unsigned integer format of its word
 //! ([`WordAttachment::word_format`], of the format's compatibility class), which every Vulkan
@@ -123,19 +123,16 @@ impl WordAttachment {
     }
 
     /// How profile `p`'s device renders an attachment of `pf` through a word view: `Some` where
-    /// `pf` has a word layout ([`layout`](Self::layout)), the device holds the texture (it samples
-    /// `pf`'s own Vulkan format, or an 8-bit sRGB format's UNORM twin, in which the runtime holds
-    /// it, `srgb_raw_twin`) but does not render `pf`'s format, and renders the word's format.
-    /// `None` where it renders `pf` itself, or does not hold it.
+    /// `pf` has a word layout ([`layout`](Self::layout)), the device samples `pf`'s own Vulkan
+    /// format, the one format a texture rendered through its word is held in (the word's view
+    /// reads its texels directly), but does not render it, and renders the word's format. `None`
+    /// where it renders `pf` itself, or does not sample its own format: an 8-bit sRGB format whose
+    /// own format the device does not sample is held in no other, its UNORM twin
+    /// ([`srgb_raw_twin`](super::srgb_raw_twin)) being only a storage view's format.
     pub fn of(pf: PixelFormat, p: &DeviceProfile) -> Option<WordAttachment> {
         let word = WordAttachment::layout(pf)?;
         let direct = super::direct_format(pf)?;
-        let twin = super::srgb_raw_twin(pf).and_then(super::direct_format);
-        let held = [Some(direct), twin]
-            .into_iter()
-            .flatten()
-            .any(|f| p.supports_format(f, FormatUsage::SampledImage));
-        (held
+        (p.supports_format(direct, FormatUsage::SampledImage)
             && !p.supports_format(direct, FormatUsage::ColorAttachment)
             && p.supports_format(word.word_format(), FormatUsage::ColorAttachment))
         .then_some(word)
@@ -400,13 +397,16 @@ mod tests {
             );
             assert_eq!(WordAttachment::of(pf, &lavapipe), None, "{pf:?}");
         }
-        // The 5080 renders neither `R8_SRGB` nor `R8G8_SRGB` (it holds the latter in its twin).
+        // The 5080 samples `R8_SRGB` and does not render it. It samples no `R8G8_SRGB`, and
+        // lavapipe neither format, so neither holds the texture to render through its word: the
+        // UNORM twins they sample hold no texture of the sRGB format.
+        assert_eq!(
+            WordAttachment::of(PixelFormat::R8UnormSRGB, &nvidia),
+            WordAttachment::layout(PixelFormat::R8UnormSRGB)
+        );
+        assert_eq!(WordAttachment::of(PixelFormat::RG8UnormSRGB, &nvidia), None);
         for pf in [PixelFormat::R8UnormSRGB, PixelFormat::RG8UnormSRGB] {
-            assert_eq!(
-                WordAttachment::of(pf, &nvidia),
-                WordAttachment::layout(pf),
-                "{pf:?}"
-            );
+            assert_eq!(WordAttachment::of(pf, &lavapipe), None, "{pf:?}");
         }
         // The 5080 samples `E5B9G9R9_UFLOAT_PACK32` and does not render it; RADV renders it.
         assert_eq!(

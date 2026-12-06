@@ -94,7 +94,6 @@ mod on_device {
         RenderPassDescriptor, RenderPipelineDescriptor, StageSource, StorageMode, Texture,
         TextureDescriptor, TextureFormatCause, TexturePlace, TextureType, TextureUsage,
     };
-    use metal2vulkan::device::FormatUsage;
     use metal2vulkan::error::Feature;
     use metal2vulkan::metal::format::{direct_format, WordAttachment};
     use metal2vulkan::metal::{BlendFactor, ColorWriteMask};
@@ -211,8 +210,6 @@ mod on_device {
         index: u32,
     ) -> Option<(Texture, Option<WordAttachment>)> {
         let profile = device.core().translator.profile();
-        let own = direct_format(pf).expect("a word format's own Vulkan format");
-        let sampled = profile.supports_format(own, FormatUsage::SampledImage);
         let queried = WordAttachment::of(pf, profile);
         let mut d = TextureDescriptor::new(TextureType::Type2D, pf, SIDE, SIDE);
         d.usage = TARGET;
@@ -223,7 +220,7 @@ mod on_device {
                 pixel_format,
                 cause,
             })) if pixel_format == pf => {
-                match queried.filter(|_| sampled) {
+                match queried {
                     Some(word) => refused(name, device, pf, word, cause),
                     None => println!("word targets: {name}: {pf:?}: Gap::TextureFormat({cause:?})"),
                 }

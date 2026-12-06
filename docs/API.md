@@ -995,16 +995,16 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   of its channels are refused as the device lacking the format; a color input of one is
   `NotImplemented(Format)`.
 - An 8-bit sRGB attachment of one or two channels (`R8Unorm_sRGB`, `RG8Unorm_sRGB`) the device
-  does not render (the RTX 5080: it renders neither `R8_SRGB` nor `R8G8_SRGB`) renders through an
-  `R8_UINT` or `R16_UINT` view of its texture the same way, where the device holds the format's
-  own image: the fragment function writes the bytes of the device's sRGB encode
+  does not render renders through an `R8_UINT` or `R16_UINT` view of its texture the same way,
+  where the device samples the format's own image (the RTX 5080 samples `R8_SRGB` and does not
+  render it): the fragment function writes the bytes of the device's sRGB encode
   (`DevicePackConversion`), and a pass clears it to the codes of the sRGB transfer of the clear's
   channels in `f64`, where Metal's clear encodes through its twelve-bit table
   (`DeviceColorConversion`, which the runtime's render pass announces for every clear of a unorm,
-  snorm or sRGB attachment). A device that holds no image
-  of the format (the RTX 5080 holds `R8G8_SRGB` in none, only a sampled texture in its UNORM twin)
-  compiles the pipeline, and the runtime makes no such render target (`Gap::TextureFormat`). A
-  partial mask, and a blend of one other than one and zero, are refused as the device lacking the
+  snorm or sRGB attachment). Where the device does not sample the format's
+  own image (the RTX 5080's `R8G8_SRGB`, lavapipe's `R8_SRGB` and `R8G8_SRGB`), no word serves it:
+  the runtime makes no texture of the format (`Gap::TextureFormat`), and a pipeline into such an
+  attachment is refused as the device lacking the format. A partial mask, and a blend of one other than one and zero, are refused as the device lacking the
   format; a color input of one is `NotImplemented(Format)`.
 - An `RGB9E5Float` attachment the device does not render (the RTX 5080) renders through an
   `R32_UINT` view of its texture: the fragment function writes Metal's word of a `float` output

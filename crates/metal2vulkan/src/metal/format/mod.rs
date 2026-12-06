@@ -1742,10 +1742,10 @@ fn candidates(pf: PixelFormat) -> Result<(vk::ImageAspectFlags, &'static [Candid
 /// The UNORM format of an 8-bit sRGB format (`R8Unorm_sRGB`, `RG8Unorm_sRGB`, `RGBA8Unorm_sRGB`,
 /// `BGRA8Unorm_sRGB`, `RGBX8Unorm_sRGB`; a BC, PVRTC, ETC2 or EAC sRGB format's unorm form, the
 /// same blocks): the same channels and bits, its texels the sRGB format's codes read as `c / 255`.
-/// A device that cannot sample the sRGB format holds a sampled texture of it in this format
-/// (`texel_format::srgb_twin_on`), and a pipeline reads the codes through its view and decodes
-/// them by the MSL transfer through the device's `Pow`, having no sRGB view to decode them. `None`
-/// for any other format.
+/// It is the format of an 8-bit sRGB texture's storage view, as Vulkan stores no sRGB format
+/// through a storage image (`StorageImageClass::SrgbEncode`); the texture's image is of the sRGB
+/// format itself, so a device that does not sample that format holds no sampled texture of it.
+/// `None` for any other format.
 pub fn srgb_raw_twin(pf: PixelFormat) -> Option<PixelFormat> {
     use PixelFormat as P;
     Some(match pf {
