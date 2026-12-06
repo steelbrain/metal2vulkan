@@ -7,6 +7,8 @@
 //! - a rotated attachment's second output whose factor takes a lane the first output lacks is
 //!   `RotatedFactorLane`;
 //! - a `bool` vertex attribute is `InterfaceType`;
+//! - a kernel's built-in a vertex function reads through a program-scope variable is
+//!   `ForeignBuiltin`;
 //! - a fragment function's `[[position]]` read at the centroid is `BuiltinInterpolation`.
 //!
 //! `llvm-as` assembles each; a missing tool skips visibly. No GPU is used.
@@ -145,6 +147,36 @@ fn a_bool_attribute_is_interface_type() {
         "vs",
         compile(&bc, "vs", &p),
         StageIoCause::InterfaceType,
+        None,
+    );
+}
+
+/// A vertex function that reads a kernel's built-in through a program-scope variable
+/// (`air.get_global_id`, `[[thread_position_in_grid]]`) takes it as a parameter of that builtin,
+/// which a vertex stage has none of: `ForeignBuiltin`.
+#[test]
+fn a_kernel_builtin_read_in_a_vertex_function_is_foreign_builtin() {
+    let text = "target triple = \"air64-apple-macosx14.0.0\"\n\
+         declare i32 @air.get_global_id.i32(i32)\n\
+         define <4 x float> @vs() {\n\
+         \x20 %g = call i32 @air.get_global_id.i32(i32 0)\n\
+         \x20 %x = uitofp i32 %g to float\n\
+         \x20 %p = insertelement <4 x float> <float 0.0, float 0.0, float 0.0, float 1.0>, float %x, i32 0\n\
+         \x20 ret <4 x float> %p\n\
+         }\n\
+         !air.vertex = !{!0}\n\
+         !0 = !{ptr @vs, !1, !3}\n\
+         !1 = !{!2}\n\
+         !2 = !{!\"air.position\", !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"position\"}\n\
+         !3 = !{}\n";
+    let Some(bc) = assemble(text) else {
+        return;
+    };
+    let p = profile("lavapipe").expect("profile");
+    assert_cause(
+        "vs",
+        compile(&bc, "vs", &p),
+        StageIoCause::ForeignBuiltin,
         None,
     );
 }

@@ -663,7 +663,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
         }
         (ParamRole::VertexInput { location }, Stage::Vertex) => {
             let AbiInt::Const(index) = location.index else {
-                return Err(refuse(StageIoCause::UnfixedIndex));
+                return Err(cx.invariant("an attribute location canonicalization left unresolved"));
             };
             let entry = cx
                 .inputs
@@ -2247,7 +2247,7 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             if !dropped.is_empty() || !unattached.is_empty() || !cx.inputs.zeroed_colors.is_empty()
             {
                 let AbiInt::Const(color) = attachment else {
-                    return Err(refuse(StageIoCause::UnfixedIndex));
+                    return Err(cx.invariant("an attachment canonicalization left unresolved"));
                 };
                 if dropped.contains(color) || cx.inputs.zeroed_colors.contains_key(color) {
                     continue;
@@ -2897,7 +2897,7 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
             attachment, index, ..
         } if !vertex => {
             let AbiInt::Const(attachment) = *attachment else {
-                return Err(refuse(StageIoCause::UnfixedIndex));
+                return Err(cx.invariant("an attachment canonicalization left unresolved"));
             };
             let index = *index;
             if index > 1 {

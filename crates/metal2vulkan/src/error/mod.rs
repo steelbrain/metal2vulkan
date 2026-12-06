@@ -1440,9 +1440,9 @@ pub enum PartialThreadgroupsCause {
 }
 
 /// The structure a stage input or output the translator does not lower met
-/// (`Feature::Lowering(LowerFamily::StageIo)`, [`Needs::NotImplemented`]): the stage it is in, the
-/// type it is read or written as, the qualifier it is read under, its index, or the lowering input
-/// it is compiled under. Refusals that meet the same structure name the same cause, wherever the
+/// (`Feature::Lowering(LowerFamily::StageIo)`, [`Needs::NotImplemented`]): the builtin it reads,
+/// the type it is read or written as, the qualifier it is read under, its key, or the lowering
+/// input it is compiled under. Refusals that meet the same structure name the same cause, wherever the
 /// translator meets it.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1468,8 +1468,9 @@ pub enum StageIoCause {
     /// Two declarations of one interface key in one direction that differ: two inputs, or two
     /// outputs, of one user key, attribute or colour, of another type or interpolation.
     DuplicateKey,
-    /// A builtin parameter of a vertex or fragment function that its stage has none of: a fragment
-    /// builtin in a vertex function, or a vertex or compute builtin in a fragment function.
+    /// A builtin parameter of a vertex or fragment function that its stage has none of: a kernel's
+    /// built-in a program-scope variable declares (Metal 3.1), read in a vertex or fragment
+    /// function, which canonicalization makes a parameter of that builtin.
     ForeignBuiltin,
     /// A stage input or output of a type the interface holds no form for: a `bool` attribute,
     /// colour or builtin, a `double`, or any other value but a scalar or 2 to 4 lane vector of
@@ -1488,14 +1489,6 @@ pub enum StageIoCause {
     /// (`LoweringInputs::rotated_factors`) whose factor takes a lane of a channel the first output
     /// does not have.
     RotatedFactorLane,
-    /// A stage interface in a function whose stage has none of its kind: a kernel, object or mesh
-    /// function that returns stage outputs (a mesh function's outputs are its mesh's), or that
-    /// takes a vertex, fragment or patch input.
-    Stage,
-    /// An attribute or colour attachment index the metadata states as a global's value that is not
-    /// a constant at lowering: a vertex input's or a kernel stage input's attribute, or a colour
-    /// output's attachment.
-    UnfixedIndex,
     /// A colour the function writes zero to because its pipeline lacks the attachment
     /// (`LoweringInputs::zeroed_colors`), of a pixel format with no colour class: a 64-bit format
     /// read as one `ulong`, or no colour format.

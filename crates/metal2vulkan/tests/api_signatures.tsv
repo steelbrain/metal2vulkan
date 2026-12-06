@@ -10015,8 +10015,6 @@ variant	metal2vulkan::error::StageIoCause::InterfaceType	InterfaceType
 variant	metal2vulkan::error::StageIoCause::NarrowSignedColor	NarrowSignedColor
 variant	metal2vulkan::error::StageIoCause::PulledWindow	PulledWindow
 variant	metal2vulkan::error::StageIoCause::RotatedFactorLane	RotatedFactorLane
-variant	metal2vulkan::error::StageIoCause::Stage	Stage
-variant	metal2vulkan::error::StageIoCause::UnfixedIndex	UnfixedIndex
 variant	metal2vulkan::error::StageIoCause::ZeroedColorFormat	ZeroedColorFormat
 variant	metal2vulkan::error::StageIoCause::ZeroedColorInput	ZeroedColorInput
 variant	metal2vulkan::error::TessellationCause::AttributeStep	AttributeStep

@@ -642,7 +642,10 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         // An object or mesh function returns nothing; a mesh function's outputs are its mesh
         // handle's.
         Stage::Kernel | Stage::Object | Stage::Mesh if cx.entry.ep.outputs.is_empty() => Ok(()),
-        Stage::Kernel | Stage::Object | Stage::Mesh => Err(refuse(StageIoCause::Stage)),
+        // The AIR ABI refuses an output of these stages (`AbiError::SignatureMismatch`).
+        Stage::Kernel | Stage::Object | Stage::Mesh => {
+            Err(cx.invariant("an output of a kernel, object or mesh function"))
+        }
         Stage::Vertex | Stage::Fragment => plan::entry(cx),
     }
 }
@@ -666,7 +669,11 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
             ParamRole::Builtin(Builtin::AmplificationId | Builtin::AmplificationCount),
             Stage::Mesh,
         ) => plan::param(cx, b),
-        (_, Stage::Kernel | Stage::Object | Stage::Mesh) => Err(refuse(StageIoCause::Stage)),
+        // Their other builtins are `lower::dispatch`'s, and the AIR ABI refuses a vertex, fragment
+        // or patch input in them (`AbiError::UnknownKey`).
+        (_, Stage::Kernel | Stage::Object | Stage::Mesh) => Err(cx.invariant(
+            "a stage input or builtin of a kernel, object or mesh function routed to stage IO",
+        )),
         _ => plan::param(cx, b),
     }
 }

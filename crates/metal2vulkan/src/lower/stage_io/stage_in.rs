@@ -76,7 +76,7 @@ fn read_region(cx: &mut SelectCx<'_>) {
 /// Plan the used kernel `[[stage_in]]` parameter `b` of attribute location `location`.
 pub(super) fn param(cx: &mut SelectCx<'_>, b: &ParamBinding, location: &Slot) -> Result<(), Error> {
     let AbiInt::Const(attribute) = location.index else {
-        return Err(refuse(StageIoCause::UnfixedIndex));
+        return Err(cx.invariant("a stage-in location canonicalization left unresolved"));
     };
     let Some(d) = cx.inputs.stage_input.as_ref() else {
         return Err(Error::NeedsInput(RuntimeInput::StageInputDescriptor {
