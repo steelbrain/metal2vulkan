@@ -735,6 +735,49 @@ fn half_simd_sums_and_products_are_metals_trees() {
     }
 }
 
+/// On NVIDIA's Linux profile, the `Direct` tier at 32 lanes, a simdgroup sum is the device's own
+/// reduction: `simd_sum_k`'s `uint` and `float` sums are one `OpGroupNonUniformIAdd` and one
+/// `OpGroupNonUniformFAdd`, each a `Reduce`, and nothing clustered; `simd_half_sum_k`'s `half` sum
+/// is Metal's tree ([`half_simd_sums_and_products_are_metals_trees`]), five `ClusteredReduce`
+/// rounds of `OpGroupNonUniformFAdd` and no `Reduce`.
+#[test]
+fn nvidia_s_simd_sums_take_their_reductions_counted() {
+    const IADD: u32 = 349;
+    const FADD: u32 = 350;
+    const REDUCE: u32 = 0;
+    const CLUSTERED_REDUCE: u32 = 3;
+    let Some(bc) = assemble("simd_ops") else {
+        return;
+    };
+    let nvidia = profile("nvidia-rtx50-linux").expect("profile");
+    // Each group add of a kernel's module, by its opcode and its group operation.
+    let adds = |kernel: &str| -> BTreeMap<(u32, u32), usize> {
+        let a = compile(&bc, kernel, &nvidia).unwrap_or_else(|e| panic!("{kernel}: {e}"));
+        link_and_validate(&a, &nvidia).unwrap_or_else(|e| panic!("{kernel}: L3: {e}"));
+        let words = &a.module.words;
+        let mut adds = BTreeMap::new();
+        let mut at = 5;
+        while let Some(&w) = words.get(at) {
+            let (len, op) = ((w >> 16) as usize, w & 0xFFFF);
+            if matches!(op, IADD | FADD) {
+                *adds.entry((op, words[at + 4])).or_insert(0) += 1;
+            }
+            at += len.max(1);
+        }
+        adds
+    };
+    assert_eq!(
+        adds("simd_sum_k"),
+        BTreeMap::from([((IADD, REDUCE), 1), ((FADD, REDUCE), 1)]),
+        "simd_sum_k: (opcode, group operation) counts"
+    );
+    assert_eq!(
+        adds("simd_half_sum_k"),
+        BTreeMap::from([((FADD, CLUSTERED_REDUCE), 5)]),
+        "simd_half_sum_k: (opcode, group operation) counts"
+    );
+}
+
 /// `gsm2_vertex_quad_permutes`' quad broadcasts and shuffle-xors by a constant lane or mask in
 /// vertex functions are shuffles through the ballot of the live lanes on every committed profile,
 /// since a vertex quad may lack a lane past the draw's vertex count: each function compiles,
