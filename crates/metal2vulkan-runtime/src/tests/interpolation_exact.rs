@@ -200,6 +200,11 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         format!("define <4 x float> @{name}(<4 x float> %0, ptr addrspace(1) readonly captures(none) %1, i32 %2) local_unnamed_addr #0 {{\nentry:\n{body}}}\n\n")
     }
 
+    /// The control of the mask loop: the count of `[[sample_mask]]`'s bits, in each colour
+    /// channel, which is the pipeline's sample count where the invocation sees the whole pixel's
+    /// coverage, as Metal's does.
+    const COVERAGE: &str = "define <4 x float> @alone_coverage(<4 x float> %0, ptr addrspace(1) readonly captures(none) %1, i32 %2) local_unnamed_addr #0 {\nentry:\n  %n = tail call i32 @llvm.ctpop.i32(i32 %2)\n  %f = uitofp i32 %n to float\n  %a = insertelement <4 x float> <float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 1.000000e+00>, float %f, i64 0\n  %b = insertelement <4 x float> %a, float %f, i64 1\n  %c = insertelement <4 x float> %b, float %f, i64 2\n  ret <4 x float> %c\n}\n\n";
+
     fn library() -> Option<Library> {
         let mut text = String::from(HEADER);
         let mut defined = Vec::new();
@@ -227,7 +232,10 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
                 defined.push((name, "!23"));
             }
         }
+        text.push_str(COVERAGE);
+        defined.push(("alone_coverage".to_string(), "!23"));
         text.push_str("declare i32 @llvm.cttz.i32(i32, i1 immarg)\n");
+        text.push_str("declare i32 @llvm.ctpop.i32(i32)\n");
         text.push_str("declare i1 @air.simd_is_helper_thread() local_unnamed_addr #1\n\n");
         text.push_str("!23 = !{!12, !13, !24}\n");
         text.push_str("!24 = !{i32 2, !\"air.sample_mask_in\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"mask\"}\n");
@@ -359,13 +367,25 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         a.iter().zip(b).all(|(a, b)| (a - b).abs() <= TOLERANCE)
     }
 
-    fn assert_texels(what: &str, got: &[f32], want: impl Fn(u32, u32) -> [f32; 4]) {
+    /// `what`'s texels that are not `want`'s to the tolerance: how many, and the first, or None.
+    fn wrong_texels(
+        what: &str,
+        got: &[f32],
+        want: impl Fn(u32, u32) -> [f32; 4],
+    ) -> Option<String> {
+        let mut first = None;
+        let mut count = 0;
         for y in 0..SIDE {
             for x in 0..SIDE {
                 let (g, w) = (texel(got, x, y), want(x, y));
-                assert!(close(g, w), "{what}: pixel ({x}, {y}): {g:?}, want {w:?}");
+                if !close(g, w) {
+                    count += 1;
+                    first.get_or_insert(format!("pixel ({x}, {y}): {g:?}, want {w:?}"));
+                }
             }
         }
+        let all = SIDE * SIDE;
+        first.map(|first| format!("{what}: {count} of {all} texels wrong, first {first}"))
     }
 
     const CLEARED: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
@@ -379,35 +399,39 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         };
         each_device("interpolation_exact", |name, _, device| {
             let both = (&examples, &fragments);
+            let mut wrong = Vec::new();
             for (kind, at) in [("offset", (-0.25, -0.25)), ("sample", (0.0, 0.0))] {
                 let reference = draw(name, &device, both, &format!("{kind}_uniform"), (SIDE, 1));
-                assert_texels(&format!("{name}: {kind}_uniform"), &reference, |x, y| {
-                    geometry(SIDE, x, y, at)
-                });
+                wrong.extend(wrong_texels(
+                    &format!("{kind}_uniform"),
+                    &reference,
+                    |x, y| geometry(SIDE, x, y, at),
+                ));
                 let value = |x, y| texel(&reference, x, y);
                 let odd = |x: u32| x % 2 == 1;
                 let got = draw(name, &device, both, &format!("{kind}_branch"), (SIDE, 1));
-                assert_texels(&format!("{name}: {kind}_branch"), &got, |x, y| {
+                wrong.extend(wrong_texels(&format!("{kind}_branch"), &got, |x, y| {
                     if odd(x) {
                         value(x, y)
                     } else {
                         [0.0; 4]
                     }
-                });
+                }));
                 let got = draw(name, &device, both, &format!("{kind}_loop"), (SIDE, 1));
-                assert_texels(&format!("{name}: {kind}_loop"), &got, |x, y| {
+                wrong.extend(wrong_texels(&format!("{kind}_loop"), &got, |x, y| {
                     let k = 0.25 * (x % 4) as f32;
                     value(x, y).map(|c| k * c)
-                });
+                }));
                 let got = draw(name, &device, both, &format!("{kind}_discard"), (SIDE, 1));
-                assert_texels(&format!("{name}: {kind}_discard"), &got, |x, y| {
+                wrong.extend(wrong_texels(&format!("{kind}_discard"), &got, |x, y| {
                     if odd(x) {
                         CLEARED
                     } else {
                         value(x, y)
                     }
-                });
+                }));
             }
+            assert!(wrong.is_empty(), "{name}: {}", wrong.join("; "));
         });
     }
 
@@ -420,37 +444,40 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         };
         each_device("interpolation_exact_samples", |name, _, device| {
             let both = (&examples, &fragments);
+            let mut wrong = Vec::new();
             let reference = draw(name, &device, both, "four_uniform", (SIDE, 4));
             let value = |x, y| texel(&reference, x, y);
             let odd = |x: u32| x % 2 == 1;
             let got = draw(name, &device, both, "four_branch", (SIDE, 4));
-            assert_texels(&format!("{name}: four_branch"), &got, |x, y| {
+            wrong.extend(wrong_texels("four_branch", &got, |x, y| {
                 if odd(x) {
                     value(x, y)
                 } else {
                     [0.0; 4]
                 }
-            });
+            }));
             let got = draw(name, &device, both, "four_discard", (SIDE, 4));
-            assert_texels(&format!("{name}: four_discard"), &got, |x, y| {
+            wrong.extend(wrong_texels("four_discard", &got, |x, y| {
                 if odd(x) {
                     CLEARED
                 } else {
                     value(x, y)
                 }
-            });
+            }));
             let reference_loop = draw(name, &device, both, "four_reference_loop", (SIDE, 4));
             let got = draw(name, &device, both, "four_loop", (SIDE, 4));
-            assert_texels(&format!("{name}: four_loop"), &got, |x, y| {
+            wrong.extend(wrong_texels("four_loop", &got, |x, y| {
                 texel(&reference_loop, x, y)
-            });
+            }));
+            assert!(wrong.is_empty(), "{name}: {}", wrong.join("; "));
         });
     }
 
     /// In a target of one pixel, whose quad holds the covered invocation and three helpers, a read
     /// at each sample index and at the offset, one sample a pixel and four, is the geometry's value
     /// at its position in a loop over the sample mask, in a branch the helpers skip and after a
-    /// discard they take, as in flow the whole quad runs. A device's every wrong read is named,
+    /// discard they take, as in flow the whole quad runs. A control reads the sample mask's bits,
+    /// which the mask loop takes as the pixel's coverage. A device's every wrong read is named,
     /// with its value, before the test fails.
     #[test]
     fn interpolation_in_a_pixel_alone_in_its_quad_reads_the_same_wherever_the_lane_is() {
@@ -462,6 +489,14 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
             let mut wrong = Vec::new();
             let mut checked = 0;
             for samples in [1, 4] {
+                let n = samples as f32;
+                let texels = draw(name, &device, both, "alone_coverage", (1, samples));
+                let got = texel(&texels, 0, 0);
+                if !close(got, [n, n, n, 1.0]) {
+                    wrong.push(format!(
+                        "alone_coverage at {samples} samples, the mask's bits: {got:?}, want {n}"
+                    ));
+                }
                 for read in ALONE_READS {
                     // The distance from the pixel's centre: Metal's (and Vulkan's standard)
                     // positions of one and of four samples, and the offset (0.25, 0.25) from the
