@@ -796,18 +796,8 @@ pub enum Feature {
     /// lowered: an interpolant read other than as the interpolant of one of its functions (chosen
     /// at run time, stored or passed on), or one a mesh function writes per primitive. On a device
     /// without `sampleRateShading` (which the `InterpolationFunction` capability needs), refused as
-    /// needing it. A read at a sample or an offset where some of the quad may have left is
-    /// [`Feature::DivergentInterpolation`].
+    /// needing it.
     PullModelInterpolation,
-    /// Metal's pull-model interpolation at a sample or an offset (`interpolate_at_sample`,
-    /// `interpolate_at_offset`) outside the fragment function's first block, or after a
-    /// `discard_fragment` in it, where some of the quad's invocations may have left the control
-    /// flow: not lowered, on any device. A device's `InterpolateAtSample` and `InterpolateAtOffset`
-    /// may read the quad's other invocations, and RADV's read garbage where those have left (in a
-    /// 1x1 framebuffer, whose quad holds three helper invocations), so the shape is a gap rather
-    /// than any device's answer. The same reads in the first block, before any discard, are
-    /// lowered.
-    DivergentInterpolation,
     /// The pixel's coverage (`[[sample_mask]]` read) in a fragment function that runs once per
     /// sample: Metal hands every invocation the whole pixel's coverage, while a Vulkan invocation
     /// under sample shading sees only the bits of the samples it shades, and nothing gathers a
