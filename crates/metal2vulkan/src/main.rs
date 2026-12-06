@@ -78,6 +78,7 @@ options:
   --emit-meta FILE         write the pipeline's interface, layout, dependencies, and stages as JSON
   --no-spirv-val           skip spirv-val (by default it runs when found)
   -h, --help               show this help
+  -V, --version            show the crate's version
 "#;
 
 /// The options that name a descriptor file, and the name of its copy in a repro bundle.
@@ -737,6 +738,10 @@ fn parse_args(args: &[String]) -> Args {
             "-h" | "--help" => {
                 print!("{HELP}");
                 print!("{}", metal2vulkan::env_vars::help_text());
+                process::exit(0);
+            }
+            "-V" | "--version" => {
+                println!("metal2vulkan {}", env!("CARGO_PKG_VERSION"));
                 process::exit(0);
             }
             "--no-spirv-val" => {

@@ -288,6 +288,25 @@ fn the_binary_prints_its_help() {
     assert!(scratch.names().is_empty());
 }
 
+/// The built binary prints the crate's Cargo version and nothing else: the project version (the
+/// weekly release's tag, `scripts/project-version`) is not built in.
+#[test]
+fn the_binary_prints_its_version() {
+    let scratch = Scratch::new();
+    for flag in ["--version", "-V"] {
+        let result = cli(&scratch, &[os(flag)], &[]);
+        assert_eq!(result.status.code(), Some(0), "{}", text(&result.stderr));
+        assert_eq!(
+            text(&result.stdout),
+            format!("metal2vulkan {}\n", env!("CARGO_PKG_VERSION"))
+        );
+        assert_eq!(text(&result.stderr), "");
+    }
+    let help = text(&cli(&scratch, &[os("--help")], &[]).stdout);
+    assert!(help.contains("-V, --version"), "{help}");
+    assert!(scratch.names().is_empty());
+}
+
 #[test]
 fn usage_errors_are_fallbacks_without_a_bundle() {
     let scratch = Scratch::new();
