@@ -8,10 +8,10 @@ name: Release
 # release). It builds and attaches nothing, and changes no crate's Cargo version. When master's
 # head already has its release, the run creates nothing.
 #
-# A push to a branch that changes this file or the version script runs the same steps, its reads
-# included, without publishing: it prints master's head, its version, the notes' range and the
-# command it would run, and creates nothing. Branches are named so that a tag push, for which
-# GitHub evaluates no path filter, runs nothing.
+# Only a scheduled run on master publishes. A push to a branch that changes this file or the
+# version script runs the same steps, its reads included, without publishing: it prints master's
+# head, its version, the notes' range and the command it would run, and creates nothing. Branches
+# are named so that a tag push, for which GitHub evaluates no path filter, runs nothing.
 
 on:
   schedule:
@@ -28,11 +28,14 @@ permissions:
 jobs:
   weekly:
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     steps:
-      # Every branch and tag: master's head and the weekly tags it reaches.
-      - uses: actions/checkout@v4
+      # Every branch and tag: master's head and the weekly tags it reaches. The token stays out of
+      # the clone's git config; `gh` takes it from GH_TOKEN.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Tag and release master's head
         env:
@@ -60,8 +63,8 @@ jobs:
           if [ -n "$previous" ]; then
             create+=(--notes-start-tag "$previous")
           fi
-          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$GITHUB_REF" = refs/heads/master ]; then
             "${create[@]}"
           else
-            echo "no-publish ($GITHUB_EVENT_NAME): would run: ${create[*]}"
+            echo "no-publish ($GITHUB_EVENT_NAME on $GITHUB_REF): would run: ${create[*]}"
           fi
