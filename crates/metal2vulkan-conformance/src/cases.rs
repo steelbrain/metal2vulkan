@@ -222,6 +222,7 @@ pub mod topology_classes;
 pub mod two_plane_copies;
 pub mod two_plane_heap_blits;
 pub mod two_plane_samples;
+pub mod unmatched_varyings;
 pub mod vector_word_phases;
 pub mod vertex_attribute_strides;
 pub mod vertex_constant_step;
@@ -375,6 +376,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
         cases.push(Box::new(case));
     }
     for case in wide_int_attributes::all() {
+        cases.push(Box::new(case));
+    }
+    for case in unmatched_varyings::all() {
         cases.push(Box::new(case));
     }
     for case in vertex_formats::all() {
