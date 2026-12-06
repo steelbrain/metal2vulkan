@@ -383,11 +383,19 @@ impl Keeps {
     }
 }
 
+/// A render pass object pipelines are made against: of `form`, of the own inputs form where
+/// `inputs`, else of the no inputs form.
+struct Compat {
+    form: Form,
+    inputs: bool,
+    object: Weak<Object>,
+}
+
 /// The render pass objects a device without the feedback loop keeps.
 pub(crate) struct RenderPasses {
-    /// The render pass objects pipelines are made against, by form and whether they are of the
-    /// own inputs form, held by the pipeline contents made against each.
-    compat: Mutex<Vec<((Form, bool), Weak<Object>)>>,
+    /// The render pass objects pipelines are made against, held by the pipeline contents made
+    /// against each.
+    compat: Mutex<Vec<Compat>>,
     kept: Mutex<Keeps>,
 }
 
@@ -414,14 +422,18 @@ impl RenderPasses {
     ) -> Result<Arc<Object>, Error> {
         let mut compat = lock(&self.compat);
         if let Some(held) = (compat.iter())
-            .find(|((f, i), _)| f == form && *i == inputs)
-            .and_then(|(_, o)| o.upgrade())
+            .find(|c| c.form == *form && c.inputs == inputs)
+            .and_then(|c| c.object.upgrade())
         {
             return Ok(held);
         }
-        compat.retain(|(_, object)| object.strong_count() > 0);
+        compat.retain(|c| c.object.strong_count() > 0);
         let made = Shape::of(form, inputs).make(core)?;
-        compat.push(((form.clone(), inputs), Arc::downgrade(&made)));
+        compat.push(Compat {
+            form: form.clone(),
+            inputs,
+            object: Arc::downgrade(&made),
+        });
         Ok(made)
     }
 
