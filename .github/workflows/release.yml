@@ -8,14 +8,16 @@ name: Release
 # release). It builds and attaches nothing, and changes no crate's Cargo version. When master's
 # head already has its release, the run creates nothing.
 #
-# A push that changes this file or the version script runs the same steps, its reads included,
-# without publishing: it prints master's head, its version, the notes' range and the command it
-# would run, and creates nothing.
+# A push to a branch that changes this file or the version script runs the same steps, its reads
+# included, without publishing: it prints master's head, its version, the notes' range and the
+# command it would run, and creates nothing. Branches are named so that a tag push, for which
+# GitHub evaluates no path filter, runs nothing.
 
 on:
   schedule:
     - cron: "0 8 * * 1"
   push:
+    branches: ["**"]
     paths:
       - .github/workflows/release.yml
       - scripts/project-version
