@@ -100,7 +100,8 @@ mod on_device {
     /// holds no render pass object, framebuffer or inert input; one without it renders each pass
     /// through a render pass object and a framebuffer of the pass's views, which its command
     /// buffer holds until it retires, and a colour target whose image takes the input attachment
-    /// usage is its own input, so no inert input is made.
+    /// usage is its own input, so no inert input is made. At the device's drop every one of those
+    /// gauges reads zero.
     #[test]
     fn every_device_renders_through_render_pass_objects_only_without_the_loop() {
         let Some(library) = examples() else {
@@ -158,9 +159,32 @@ mod on_device {
             run(name, &command_buffer);
             assert_eq!(read(&color, 4), texels(|_, _| BLUE), "{name}");
             drop(command_buffer);
+            // A pass's framebuffer lives while its command buffer does, and no longer.
             within("the framebuffer's free", || {
                 counters.gauges().framebuffers == 0
             });
+            // The render pass objects the device keeps, and its inert inputs, go with it.
+            drop((drawn, buffers, positions, colors, color, queue));
+            drop(device);
+            let dropped = counters.gauges();
+            for (kind, value) in [
+                ("render_passes", dropped.render_passes),
+                ("framebuffers", dropped.framebuffers),
+                ("inert_inputs", dropped.inert_inputs),
+                ("inert_input_bytes", dropped.inert_input_bytes),
+            ] {
+                println!("M2V-MATRIX gauge render_pass_objects/{kind}@drop {value}");
+            }
+            assert_eq!(
+                (
+                    dropped.render_passes,
+                    dropped.framebuffers,
+                    dropped.inert_inputs,
+                    dropped.inert_input_bytes
+                ),
+                (0, 0, 0, 0),
+                "{name}: the render pass objects' gauges at the device's drop"
+            );
         });
     }
 }
