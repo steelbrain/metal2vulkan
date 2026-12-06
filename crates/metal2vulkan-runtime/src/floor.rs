@@ -1178,11 +1178,6 @@ pub struct Capabilities {
     /// loop, the feedback layout its image moves to and the colour flag the pipelines of a state
     /// whose functions can read a texture take.
     pub feedback_loop: bool,
-    /// False on every device: device creation does not enable `bufferDeviceAddressCaptureReplay`,
-    /// so no allocation of the pool carries a capture-replay flag and no block of the pool is
-    /// taken again at its device address (`Device::take_block_replayed` refuses). The crate's
-    /// README, "Known gaps of memory blocks", states why.
-    pub buffer_device_address_capture_replay: bool,
     /// The features device creation enables: every one the floor requires, each of the optional,
     /// step-rate, min-LOD, fill-mode, alpha-to-one, quad-control, pixel-interlock, linear-attachment
     /// and fault-report ones the device reports, the attachment-read ones where
@@ -1624,7 +1619,6 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
         texel_offset_operand: features.maintenance8.maintenance8 == vk::TRUE,
         attachment_reads,
         feedback_loop,
-        buffer_device_address_capture_replay: false,
         features,
         extensions: DEVICE_EXTENSIONS
             .iter()

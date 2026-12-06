@@ -59,18 +59,6 @@ impl Block {
         Block { claim }
     }
 
-    /// No Metal counterpart: what [`Device::take_block_replayed`](crate::Device::take_block_replayed)
-    /// on a later device of the same physical device and driver needs to take this block again at
-    /// its device address ([`BlockCaptureInfo`](crate::BlockCaptureInfo)). `None` on every
-    /// device: device creation does not enable `bufferDeviceAddressCaptureReplay`
-    /// ([`Device::buffer_device_address_capture_replay`](crate::Device::buffer_device_address_capture_replay)).
-    pub fn capture_info(&self) -> Option<memory::BlockCaptureInfo> {
-        let (core, block) = self.held().ok()?;
-        (core.capture_replay)
-            .then(|| core.pool.capture_info(&block.memory))
-            .flatten()
-    }
-
     /// Whether the block is of `core`'s device.
     pub(crate) fn is_of(&self, core: &Arc<Core>) -> bool {
         Weak::as_ptr(&self.claim.core) == Arc::as_ptr(core)

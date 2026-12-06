@@ -568,12 +568,9 @@ known gaps below).
 ### Replaying a block's address
 
 A device address a guest holds outlives nothing on a Mac: Metal gives no way to ask for a
-buffer's `gpuAddress` again in a later process. rt takes no block of the pool again at its device
-address on any device: device creation does not enable Vulkan's
-`bufferDeviceAddressCaptureReplay`, so no allocation carries a capture-replay flag,
-`Device::buffer_device_address_capture_replay` answers false, `Block::capture_info` answers
-`None`, and `Device::take_block_replayed` returns `Limit::NoCaptureReplay` (the known gaps of
-memory blocks below say why).
+buffer's `gpuAddress` again in a later process. Nor does rt: it takes no block of the pool again
+at its device address in a later process, and device creation does not enable Vulkan's
+`bufferDeviceAddressCaptureReplay` (the known gaps of memory blocks below say why).
 
 - `Device::wait_idle(timeout)` is the wait before a consumer reads its blocks out: true once
   every command buffer committed is no longer in flight and every upload recorded has completed
@@ -1787,18 +1784,18 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   except the 780M's first in a process. `Metrics::long_take_zero_writes` counts the zeroing of takes
   past the 16 MiB unit. The runtime does not use `VK_EXT_zero_initialize_device_memory`: under RADV
   (Mesa 26.2.6) an RX 7900 XTX's memory allocated with its flag read other processes' bytes.
-- Capture and replay of a block's address (Replaying a block's address) are refused on every
-  device (`Limit::NoCaptureReplay`), and no allocation carries a capture-replay flag: the flags
-  expose a fault whose cause is not yet shown. With the pool's memory allocated with
+- rt takes no block of the pool again at its device address in a later process (Replaying a
+  block's address), and no allocation carries a capture-replay flag: the flags expose a fault
+  whose cause is not yet shown. With the pool's memory allocated with
   `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT`, the conformance case
-  fresh-texture-over-buffer-private copied out of a texture in place over a new Private buffer,
-  after a fill of that buffer, bytes other than the fill. In the one such read dumped whole, bytes
-  64 to 127 of each 256-byte row were the fill and the other 192 were not; the fill and the
-  image's bind were at the same offset of the same allocation, at the image's required alignment.
-  On an RTX 2080 (NVIDIA 620.70.06), over whole runs of the conformance replay, the case did so in
-  1 of 6 runs with both capture-replay flags (the memory's and the buffer's), in 4 of 6 with the
-  memory's flag alone, and in none of 6 with neither. An RTX 3090 (NVIDIA 620.70.06) did so too;
-  an RTX 5080 (NVIDIA 615.71.09) did not.
+  fresh-texture-over-buffer-private filled a new Private buffer and copied out of a texture in
+  place over it. In the reads dumped whole, the buffer's view of the filled range read the fill in
+  all 16384 bytes; the linear image bound at the same offset of the same allocation, with the
+  layout the driver reported (offset 0, row pitch 256), read the fill only in bytes 64 to 127 of
+  each 256-byte row. On an RTX 2080 (NVIDIA 620.70.06), over whole runs of the conformance replay,
+  the image's read was not the fill in 1 of 6 runs with both capture-replay flags (the memory's
+  and the buffer's), in 4 of 6 with the memory's flag alone, and in none of 6 with neither. An RTX
+  3090 (NVIDIA 620.70.06) showed it too; an RTX 5080 (NVIDIA 615.71.09) did not.
 
 ## Set 1 and index grants
 

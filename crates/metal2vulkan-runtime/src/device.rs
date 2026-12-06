@@ -276,11 +276,6 @@ pub(crate) struct Core {
     /// pipeline of a state whose functions can read a texture, which takes the loop's colour flag
     /// at the state's make (`crate::render::Draws::reads_textures`).
     pub(crate) feedback_loop: bool,
-    /// Whether device creation enabled `bufferDeviceAddressCaptureReplay`
-    /// (`floor::Capabilities::buffer_device_address_capture_replay`): false on every device, so no
-    /// allocation of the pool is made with the capture-replay flags, a block answers no capture
-    /// (`Block::capture_info`) and `Device::take_block_replayed` refuses.
-    pub(crate) capture_replay: bool,
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
     pub(crate) fault: Option<ash::ext::device_fault::Device>,
@@ -948,7 +943,6 @@ impl Device {
             ticks,
             calibrated,
             feedback_loop: capabilities.feedback_loop,
-            capture_replay: capabilities.buffer_device_address_capture_replay,
             fault,
             mesh,
             indirect,
@@ -1269,15 +1263,6 @@ impl Device {
         complete::lose(&self.shared.core, loss);
     }
 
-    /// No Metal counterpart: whether device creation enabled Vulkan's
-    /// `bufferDeviceAddressCaptureReplay`: false on every device. Device creation does not enable
-    /// it, so no allocation of the pool carries a capture-replay flag, [`Block::capture_info`]
-    /// answers `None` and [`Device::take_block_replayed`] refuses; the crate's README, "Known gaps
-    /// of memory blocks", states why.
-    pub fn buffer_device_address_capture_replay(&self) -> bool {
-        self.shared.core.capture_replay
-    }
-
     /// No Metal counterpart: waits, up to `timeout`, until every command buffer committed is no
     /// longer in flight (each completed on the GPU, its writes to Shared memory the host's, or
     /// ended without running) and every upload recorded (a buffer's zeroing, a texture's bytes, a
@@ -1318,34 +1303,6 @@ impl Device {
             }),
             None => Ok(idle),
         }
-    }
-
-    /// No Metal counterpart: takes a block of the pool at the device address of `capture`, a
-    /// block's [`Block::capture_info`] on an earlier device of the same physical device and
-    /// driver, as [`Device::take_block`] takes one: the allocation it is a range of is made
-    /// again with Vulkan's capture-replay addresses (`VkBufferOpaqueCaptureAddressCreateInfo`,
-    /// `VkMemoryOpaqueCaptureAddressAllocateInfo`) where no allocation of this device holds it.
-    /// The block it answers has the capture's device address, or the call fails.
-    ///
-    /// Err: [`Limit::NoCaptureReplay`](crate::Limit::NoCaptureReplay) on every device, as
-    /// [`buffer_device_address_capture_replay`](Self::buffer_device_address_capture_replay) is
-    /// false on every device; [`Refusal::ReplayRange`] where the capture's block is no block of the pool;
-    /// [`Error::Vulkan`] with `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` where the device cannot
-    /// make the allocation at the capture's addresses (another allocation of the device holds
-    /// them), and [`Limit::ReplayAddress`](crate::Limit::ReplayAddress) where it made it
-    /// elsewhere; what [`Device::take_block`] returns besides; [`Error::Quiesced`].
-    pub fn take_block_replayed(&self, capture: memory::BlockCaptureInfo) -> Result<Block, Error> {
-        let core = &self.shared.core;
-        if core.closed() {
-            return Err(Error::Quiesced);
-        }
-        if !core.capture_replay {
-            return Err(Error::Limit(crate::Limit::NoCaptureReplay));
-        }
-        let memory = (core.pool).take_replayed(core, capture, Site::take(capture.class))?;
-        let info = memory.info();
-        let block = memory::Block::new(memory, Arc::clone(core));
-        Ok(Block::claim(core, info, block))
     }
 
     /// No Metal counterpart: takes a block of `class` memory of `len` bytes rounded up to 64 KiB

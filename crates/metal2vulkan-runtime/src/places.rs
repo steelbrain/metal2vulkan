@@ -248,34 +248,6 @@ impl Ranges {
         Some(at)
     }
 
-    /// Takes the range `at..at + len` where it lies wholly in one free range: true; false,
-    /// changing nothing, where it does not.
-    pub(crate) fn take_at(&mut self, at: u64, len: u64) -> bool {
-        let Some(stop) = at.checked_add(len) else {
-            return false;
-        };
-        let Some(index) = self
-            .free
-            .iter()
-            .position(|&(start, end)| start <= at && stop <= end)
-        else {
-            return false;
-        };
-        let (start, end) = self.free[index];
-        match (start < at, stop < end) {
-            (false, false) => {
-                self.free.remove(index);
-            }
-            (true, false) => self.free[index] = (start, at),
-            (false, true) => self.free[index] = (stop, end),
-            (true, true) => {
-                self.free[index] = (start, at);
-                self.free.insert(index + 1, (stop, end));
-            }
-        }
-        true
-    }
-
     /// Frees `offset..offset + len`, taken before, joining it to the free ranges beside it.
     pub(crate) fn give(&mut self, offset: u64, len: u64) {
         let end = offset + len;

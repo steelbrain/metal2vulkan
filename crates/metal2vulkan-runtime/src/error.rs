@@ -323,22 +323,6 @@ pub enum Refusal {
     /// Basis: ours (an event's semaphore, a buffer's block, a texture's image, a pipeline and a
     /// block belong to the `VkDevice` that made them).
     OtherDevice,
-    /// A replay ([`Device::take_block_replayed`](crate::Device::take_block_replayed)) of a capture
-    /// whose block is no block of the pool: of no bytes, past its allocation's end, below its
-    /// device address, or at an offset or of a length off the pool's granule (64 KiB, or the
-    /// device's `bufferImageGranularity` where that is larger). Metal has no counterpart: Metal
-    /// takes no buffer at an address.
-    ///
-    /// Basis: ours (a block of the pool lies in its allocation, at a multiple of the granule, as
-    /// [`Block::capture_info`](crate::Block::capture_info) reads it).
-    ReplayRange {
-        /// The capture's offset of the block in its allocation.
-        offset: u64,
-        /// The capture's length of the block.
-        len: u64,
-        /// The capture's length of the allocation.
-        alloc_len: u64,
-    },
     /// A queue that may hold no command buffer
     /// ([`Device::new_command_queue`](crate::Device::new_command_queue) with a count of 0).
     ///
@@ -2984,33 +2968,6 @@ pub enum Limit {
         /// The counts the device makes, one bit each (`VkSampleCountFlags`).
         counts: u32,
     },
-    /// A replay of a block's address
-    /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed)), on every device:
-    /// device creation does not enable `bufferDeviceAddressCaptureReplay`
-    /// ([`Device::buffer_device_address_capture_replay`](crate::Device::buffer_device_address_capture_replay)
-    /// is false), so nothing is made. Metal has no counterpart: Metal takes no buffer at an
-    /// address.
-    ///
-    /// Basis: ours (the capture-replay flags expose a fault whose cause is not yet shown: with
-    /// them, a texture in place over a new Private buffer read bytes other than a fill of that
-    /// buffer on an RTX 2080 and an RTX 3090; the crate's README, "Known gaps of memory blocks").
-    NoCaptureReplay,
-    /// A replay of a block's address
-    /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed)) whose allocation the
-    /// device made at another device address than the capture's: the runtime freed it, and hands
-    /// out none of its blocks. Vulkan's capture-replay addresses are opaque, and a device that
-    /// takes them gives the buffer the address it had where it returns success; one that cannot
-    /// returns `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` instead ([`Error::Vulkan`]). Metal has no
-    /// counterpart: Metal takes no buffer at an address.
-    ///
-    /// Basis: device (the address `vkGetBufferDeviceAddress` gives the replayed allocation's
-    /// buffer).
-    ReplayAddress {
-        /// The device address of the capture's allocation.
-        wanted: u64,
-        /// The device address the device gave the allocation made for it.
-        address: u64,
-    },
 }
 
 impl Error {
@@ -3217,15 +3174,6 @@ impl fmt::Display for Refusal {
                 "this wait, in a handler or a listener, waits for what its own thread does next",
             ),
             Refusal::OtherDevice => f.write_str("the object is another device's"),
-            Refusal::ReplayRange {
-                offset,
-                len,
-                alloc_len,
-            } => write!(
-                f,
-                "a block of {len} bytes at {offset} in an allocation of {alloc_len} bytes is no \
-                 block of the pool"
-            ),
             Refusal::NoCommandBuffers => {
                 f.write_str("a command queue must hold at least one command buffer")
             }
@@ -3904,13 +3852,6 @@ impl fmt::Display for Limit {
             } => write!(
                 f,
                 "a sample count of {sample_count} is not among the device's ({counts:#x})"
-            ),
-            Limit::NoCaptureReplay => f.write_str(
-                "the runtime enables no bufferDeviceAddressCaptureReplay, which a replay needs",
-            ),
-            Limit::ReplayAddress { wanted, address } => write!(
-                f,
-                "the device made the replayed allocation at {address:#x}, not at {wanted:#x}"
             ),
         }
     }
