@@ -21,3 +21,15 @@ libc.workspace = true
 # The scratch locks' file identity on Windows (`scratch.rs`'s `same_file`).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+# The device tests' driver shim (`examples/no_feedback_loop_icd.rs`): Vulkan's types, and the
+# real driver's library loaded through dlopen.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+ash.workspace = true
+libc.workspace = true
+
+# A Vulkan driver for the loader: the driver `M2V_SHIM_DRIVER` names, without the attachment
+# feedback loop's extension, the venue of a device without it (CI's lavapipe leg of that name).
+[[example]]
+name = "no_feedback_loop_icd"
+crate-type = ["cdylib"]
