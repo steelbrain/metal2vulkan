@@ -16,7 +16,8 @@
 //!   stores each output's word, an 8-bit sRGB format's codes within one of the transfer's;
 //! - a kernel's read of each texel through the texture (`fpv_swizzled_reads`' `fpv_swz_read`)
 //!   answers the stored word's value in the format's own: each field's code the one whose value
-//!   lies nearest, `RGB9E5Float`'s channels exactly;
+//!   lies nearest, within the device's texel conversion (`DeviceTexelConversion`), `RGB9E5Float`'s
+//!   channels exactly;
 //! - a draw that reads the target at its own pixel (`examples/runtime_examples`'
 //!   `own_pixel_fragment`) plus blue stores the word of that sum, reading it through the
 //!   attachment feedback loop or through the image's shadow (`Metrics::attachment_loop_reads`,
@@ -213,9 +214,10 @@ mod on_device {
     }
 
     /// Whether a read `got` of a texel through the texture answers the word `w` of `word`: each
-    /// field's code is the one whose value lies nearest the read (within a hundredth of a code of
-    /// a UNORM field's), `RGB9E5Float`'s channels its value exactly; a channel the format lacks 0,
-    /// alpha 1.
+    /// field's code is the one whose value lies nearest the read, a UNORM field's within 0.18 of
+    /// its code, the bound `PrecisionNote::DeviceTexelConversion` records for a device that widens
+    /// a 5- or 6-bit channel by replicating its bits (NVIDIA's reads code 1 of 31 as `8 / 255`);
+    /// `RGB9E5Float`'s channels its value exactly; a channel the format lacks 0, alpha 1.
     fn reads_as(word: WordAttachment, w: u32, got: [f32; 4]) -> bool {
         let fields = word.fields();
         let want = decoded(word, w);
@@ -235,7 +237,7 @@ mod on_device {
                 (WordAttachment::Rgb9e5, _) | (_, None) => got[c] == want[c],
                 (_, Some(f)) => {
                     let max = f64::from((1u32 << f.bits) - 1);
-                    (g * max - f64::from(code(w, f))).abs() < 0.01
+                    (g * max - f64::from(code(w, f))).abs() <= 0.18
                 }
             }
         })
