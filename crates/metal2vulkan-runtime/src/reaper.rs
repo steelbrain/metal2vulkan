@@ -90,6 +90,8 @@ pub(crate) enum Free {
         image: vk::Image,
         backing: Backing,
         bytes: u64,
+        /// The gauge of the cause it was made for (`crate::render_pass::InertCause`).
+        cause: Gauge,
     },
     /// A dropped image's shadow (`crate::shadow`), its image and memory of `bytes`, freed as a
     /// texture's are; the shadow gauges fall with it.
@@ -301,6 +303,7 @@ pub(crate) fn free(core: &Core, object: Free) {
             image,
             backing,
             bytes,
+            cause,
         } => {
             // SAFETY: no pending work uses them: every command buffer that began a pass through
             // the view held its image until it retired.
@@ -310,6 +313,7 @@ pub(crate) fn free(core: &Core, object: Free) {
                 free_backing(core, backing);
             }
             core.counters.fall(Gauge::InertInputs);
+            core.counters.fall(cause);
             core.counters.fall_by(Gauge::InertInputBytes, bytes);
         }
         Free::Shadow {

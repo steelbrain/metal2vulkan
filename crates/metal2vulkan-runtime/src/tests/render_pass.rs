@@ -195,9 +195,10 @@ mod on_device {
     /// On a device without the loop, a pass whose colour target's image takes no input
     /// attachment usage, a texture over a Shared buffer laid in place as a linear image, gives
     /// that colour an inert input: one image of its format and samples at the pass's reach, which
-    /// the device keeps while a render pass object it keeps names them. At the device's drop the
-    /// inert input gauges read zero. A device with the loop, or one that lays the target in a
-    /// copy, makes none; each device prints which.
+    /// the device keeps while a render pass object it keeps names them, counted under the linear
+    /// cause (`Gauges::inert_inputs_linear`) and no other. At the device's drop the inert input
+    /// gauges, each cause's among them, read zero. A device with the loop, or one that lays the
+    /// target in a copy, makes none; each device prints which.
     #[test]
     fn every_device_frees_its_inert_inputs_at_its_drop() {
         let Some(library) = examples() else {
@@ -243,8 +244,11 @@ mod on_device {
             encoder.end_encoding();
             let encoded = counters.gauges();
             println!(
-                "{name}: loop {looped}, in place {in_place}: inert inputs {}, their bytes {}",
-                encoded.inert_inputs, encoded.inert_input_bytes
+                "{name}: loop {looped}, in place {in_place}: inert inputs {}, their bytes {}, by \
+                 cause {:?}",
+                encoded.inert_inputs,
+                encoded.inert_input_bytes,
+                causes(&encoded)
             );
             match (looped, in_place) {
                 (false, true) => {
@@ -252,6 +256,18 @@ mod on_device {
                     assert!(
                         encoded.inert_input_bytes >= 8 * pitch,
                         "{name}: an inert input holds the pass's reach"
+                    );
+                    assert_eq!(
+                        causes(&encoded),
+                        [
+                            ("direct3d11_planes", 0),
+                            ("drawables", 0),
+                            ("linear", 1),
+                            ("stand_ins", 0),
+                            ("two_planes", 0),
+                            ("format_refused", 0)
+                        ],
+                        "{name}: the inert input's cause, a linear image in place"
                     );
                 }
                 (true, _) => assert_eq!(
@@ -274,11 +290,30 @@ mod on_device {
             ] {
                 println!("M2V-MATRIX gauge inert_inputs/{kind}@drop {value}");
             }
+            for (cause, value) in causes(&dropped) {
+                println!("M2V-MATRIX gauge inert_inputs/inert_inputs_{cause}@drop {value}");
+            }
             assert_eq!(
                 (dropped.inert_inputs, dropped.inert_input_bytes),
                 (0, 0),
                 "{name}: the inert input gauges at the device's drop"
             );
+            assert!(
+                causes(&dropped).iter().all(|(_, value)| *value == 0),
+                "{name}: each cause's inert input gauge at the device's drop"
+            );
         });
+    }
+
+    /// The inert input gauges by cause.
+    fn causes(g: &crate::Gauges) -> [(&'static str, u64); 6] {
+        [
+            ("direct3d11_planes", g.inert_inputs_direct3d11_planes),
+            ("drawables", g.inert_inputs_drawables),
+            ("linear", g.inert_inputs_linear),
+            ("stand_ins", g.inert_inputs_stand_ins),
+            ("two_planes", g.inert_inputs_two_planes),
+            ("format_refused", g.inert_inputs_format_refused),
+        ]
     }
 }

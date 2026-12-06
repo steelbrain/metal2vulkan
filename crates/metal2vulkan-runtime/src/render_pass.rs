@@ -41,7 +41,7 @@ use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::pass::{Pass, Target};
 use crate::reaper::{Free, Job};
-use crate::texture::Image;
+use crate::texture::{Image, TextureObject};
 use ash::vk;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -381,6 +381,49 @@ impl<K: PartialEq, V: Clone> Kept<K, V> {
     }
 }
 
+/// Why a colour attachment's input attachment is an inert input: what keeps the input attachment
+/// usage from the attachment's own view ([`own_input`]). Each inert input counts in the gauge of
+/// the cause of the attachment whose pass made it ([`InertCause::gauge`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum InertCause {
+    /// A Direct3D 11 texture's plane, whose image takes its texture's bind-flag usage alone.
+    Direct3D11Plane,
+    /// A drawable whose swapchain the consumer made without the input attachment usage.
+    Drawable,
+    /// A linear image rendered in place: a texture over a buffer laid in its bytes, or a surface
+    /// plane, whose linear usage takes no input attachment usage.
+    LinearInPlace,
+    /// A plane the pass renders through its stand-in.
+    StandIn,
+    /// A plane of a two-plane image, which takes no input attachment usage.
+    TwoPlanes,
+    /// Any other attachment: its format's image query refuses the input attachment usage beside
+    /// the image's other usages, or its view's format has no colour attachment feature.
+    FormatRefused,
+}
+
+impl InertCause {
+    /// The cause of `t`, a colour attachment that is not its subpass's own input.
+    fn of(t: &Target) -> InertCause {
+        match t.stand_in {
+            Some(_) => InertCause::StandIn,
+            None => t.texture.inert_cause(),
+        }
+    }
+
+    /// Its gauge ([`Gauges`](crate::Gauges)' `inert_inputs_*`).
+    pub(crate) fn gauge(self) -> Gauge {
+        match self {
+            InertCause::Direct3D11Plane => Gauge::InertInputsDirect3D11Planes,
+            InertCause::Drawable => Gauge::InertInputsDrawables,
+            InertCause::LinearInPlace => Gauge::InertInputsLinear,
+            InertCause::StandIn => Gauge::InertInputsStandIns,
+            InertCause::TwoPlanes => Gauge::InertInputsTwoPlanes,
+            InertCause::FormatRefused => Gauge::InertInputsFormatRefused,
+        }
+    }
+}
+
 /// An inert input the device holds: its format, samples, extent and layers.
 struct Inert {
     format: vk::Format,
@@ -417,17 +460,16 @@ impl Keeps {
     }
 
     /// The inert input of `format` and `samples` that holds `extent` and `layers`: the one the
-    /// device holds where it is that large, else a new one at the largest of both, which takes its
-    /// place. The old one stays while a pass in flight holds it.
+    /// device holds where it is that large, else a new one at the largest of both, made for
+    /// `cause`, which takes its place. The old one stays while a pass in flight holds it.
     ///
     /// Err: as [`crate::texture::inert`].
     fn inert(
         &mut self,
         core: &Arc<Core>,
-        format: vk::Format,
-        samples: vk::SampleCountFlags,
-        extent: [u32; 2],
-        layers: u32,
+        (format, samples): (vk::Format, vk::SampleCountFlags),
+        (extent, layers): ([u32; 2], u32),
+        cause: InertCause,
     ) -> Result<Arc<Image>, Error> {
         let held = (self.inert.iter()).position(|i| i.format == format && i.samples == samples);
         let (mut extent, mut layers) = (extent, layers);
@@ -440,7 +482,7 @@ impl Keeps {
             layers = layers.max(i.layers);
             self.inert.swap_remove(at);
         }
-        let image = crate::texture::inert(core, format, samples, extent, layers)?;
+        let image = crate::texture::inert(core, (format, samples), extent, layers, cause)?;
         self.inert.push(Inert {
             format,
             samples,
@@ -763,7 +805,12 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass) -> Result<Begun, Error> {
             Some(t) if own_input(t) => colors[index],
             Some(t) => {
                 let a = &t.attachment;
-                let image = kept.inert(core, a.format, a.samples, pass.reach, pass.layers)?;
+                let image = kept.inert(
+                    core,
+                    (a.format, a.samples),
+                    (pass.reach, pass.layers),
+                    InertCause::of(t),
+                )?;
                 let (view, _, _) = image.inert_view().expect("an inert input has its view");
                 inert.push(image);
                 Some(push(Laid {

@@ -6094,12 +6094,19 @@ cache is answered compile-required on both.
 - On a device without the attachment feedback loop, every pass renders through a render pass
   object (Render encoders): a colour attachment whose image takes no input attachment usage (a
   Direct3D 11 plane, a drawable whose swapchain's images take none, a surface plane or a texture
-  over a buffer rendered in place through a linear image, a plane's stand-in) takes an inert input
-  in its place, an image of its format and samples of the input attachment usage alone, which
-  nothing reads or writes, at the largest extent and layers a pass asked of it: about 18.7 MB for
-  a 2880 x 1620 BGRA8 drawable (`Gauges::inert_inputs` and `inert_input_bytes`). The device makes
-  at most one of each format and sample count at a time, and frees it once no render pass object
-  it keeps and no pass in flight names it. Every colour attachment that is its own input renders in the
+  over a buffer rendered in place through a linear image, a plane's stand-in, a plane of a
+  two-plane image, an image whose format's query refuses the input usage beside its others) takes
+  an inert input in its place, an image of its format and samples of the input attachment usage
+  alone, which nothing reads or writes, at the largest extent and layers a pass asked of it: about
+  18.7 MB for a 2880 x 1620 BGRA8 drawable (`Gauges::inert_inputs` and `inert_input_bytes`, and
+  by the cause of the attachment whose pass made each, `inert_inputs_direct3d11_planes`,
+  `inert_inputs_drawables`, `inert_inputs_linear`, `inert_inputs_stand_ins`,
+  `inert_inputs_two_planes` and `inert_inputs_format_refused`). The device holds at most one of
+  each format and sample count that one of the last 64 render pass objects its passes began
+  names, each at most its largest attachment of that format and samples, and an older one only
+  while a pass in flight holds it; it frees one once no render pass object it keeps and no pass in
+  flight names it. On one frame of a 1200 x 527 window on the UHD 630, five inert inputs held
+  41.1 MiB. Every colour attachment that is its own input renders in the
   general layout, which costs GPU time against the attachment layout: 64 draws over a 512 x 512
   `RGBA16Float` target nothing reads took 2.24% more on the UHD 630. Each render
   pipeline content's `VkPipeline`s are made against a render pass object in place of dynamic

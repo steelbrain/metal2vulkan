@@ -598,6 +598,18 @@ pub(crate) enum Gauge {
     InertInputs,
     /// [`Gauges::inert_input_bytes`].
     InertInputBytes,
+    /// [`Gauges::inert_inputs_direct3d11_planes`].
+    InertInputsDirect3D11Planes,
+    /// [`Gauges::inert_inputs_drawables`].
+    InertInputsDrawables,
+    /// [`Gauges::inert_inputs_linear`].
+    InertInputsLinear,
+    /// [`Gauges::inert_inputs_stand_ins`].
+    InertInputsStandIns,
+    /// [`Gauges::inert_inputs_two_planes`].
+    InertInputsTwoPlanes,
+    /// [`Gauges::inert_inputs_format_refused`].
+    InertInputsFormatRefused,
     /// [`Gauges::plane_stand_ins`].
     PlaneStandIns,
     /// [`Gauges::plane_stand_in_bytes`].
@@ -1085,6 +1097,12 @@ struct Atomics {
     framebuffers: AtomicU64,
     inert_inputs: AtomicU64,
     inert_input_bytes: AtomicU64,
+    inert_inputs_direct3d11_planes: AtomicU64,
+    inert_inputs_drawables: AtomicU64,
+    inert_inputs_linear: AtomicU64,
+    inert_inputs_stand_ins: AtomicU64,
+    inert_inputs_two_planes: AtomicU64,
+    inert_inputs_format_refused: AtomicU64,
     plane_stand_ins: AtomicU64,
     plane_stand_in_bytes: AtomicU64,
     textures_copied_over: AtomicU64,
@@ -2111,6 +2129,12 @@ impl Counters {
             Gauge::Framebuffers => &a.framebuffers,
             Gauge::InertInputs => &a.inert_inputs,
             Gauge::InertInputBytes => &a.inert_input_bytes,
+            Gauge::InertInputsDirect3D11Planes => &a.inert_inputs_direct3d11_planes,
+            Gauge::InertInputsDrawables => &a.inert_inputs_drawables,
+            Gauge::InertInputsLinear => &a.inert_inputs_linear,
+            Gauge::InertInputsStandIns => &a.inert_inputs_stand_ins,
+            Gauge::InertInputsTwoPlanes => &a.inert_inputs_two_planes,
+            Gauge::InertInputsFormatRefused => &a.inert_inputs_format_refused,
             Gauge::PlaneStandIns => &a.plane_stand_ins,
             Gauge::PlaneStandInBytes => &a.plane_stand_in_bytes,
             Gauge::TexturesCopiedOver => &a.textures_copied_over,
@@ -2607,6 +2631,12 @@ impl Counters {
             framebuffers: a.framebuffers.load(Relaxed),
             inert_inputs: a.inert_inputs.load(Relaxed),
             inert_input_bytes: a.inert_input_bytes.load(Relaxed),
+            inert_inputs_direct3d11_planes: a.inert_inputs_direct3d11_planes.load(Relaxed),
+            inert_inputs_drawables: a.inert_inputs_drawables.load(Relaxed),
+            inert_inputs_linear: a.inert_inputs_linear.load(Relaxed),
+            inert_inputs_stand_ins: a.inert_inputs_stand_ins.load(Relaxed),
+            inert_inputs_two_planes: a.inert_inputs_two_planes.load(Relaxed),
+            inert_inputs_format_refused: a.inert_inputs_format_refused.load(Relaxed),
             plane_stand_ins: a.plane_stand_ins.load(Relaxed),
             plane_stand_in_bytes: a.plane_stand_in_bytes.load(Relaxed),
             textures_copied_over: a.textures_copied_over.load(Relaxed),
@@ -4367,14 +4397,31 @@ pub struct Gauges {
     pub framebuffers: u64,
     /// Inert inputs, on a device without the attachment feedback loop: one image for each
     /// format and sample count of a colour attachment whose image takes no input attachment
-    /// usage (a Direct3D 11 plane, a drawable whose swapchain's images take none, a surface plane
-    /// rendered in place, a stand-in), which a render pass object's subpass takes as that
-    /// attachment's input attachment; made at the first such pass, at the largest extent and
-    /// layers a pass of it asked for, and freed once no render pass object the device keeps names
-    /// it and no pass in flight uses it. 0 on a device with the loop.
+    /// usage, which a render pass object's subpass takes as that attachment's input attachment;
+    /// made at the first such pass, at the largest extent and layers a pass of it asked for, and
+    /// freed once no render pass object the device keeps names it and no pass in flight uses it.
+    /// 0 on a device with the loop. The six `inert_inputs_*` gauges below part them by the cause
+    /// of the attachment whose pass made each, and sum to it.
     pub inert_inputs: u64,
     /// The bytes of the inert inputs' memory.
     pub inert_input_bytes: u64,
+    /// Inert inputs made for a Direct3D 11 texture's plane, whose image takes its texture's
+    /// bind-flag usage alone.
+    pub inert_inputs_direct3d11_planes: u64,
+    /// Inert inputs made for a drawable whose swapchain the consumer made without
+    /// `VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT`.
+    pub inert_inputs_drawables: u64,
+    /// Inert inputs made for a linear image rendered in place: a texture over a buffer, or a
+    /// surface plane, whose linear image takes no input attachment usage.
+    pub inert_inputs_linear: u64,
+    /// Inert inputs made for a plane a pass renders through its stand-in.
+    pub inert_inputs_stand_ins: u64,
+    /// Inert inputs made for a plane of a two-plane image, which takes no input attachment usage.
+    pub inert_inputs_two_planes: u64,
+    /// Inert inputs made for any other attachment: its format's image query refuses the input
+    /// attachment usage beside the image's other usages, or its view's format has no colour
+    /// attachment feature.
+    pub inert_inputs_format_refused: u64,
     /// Plane stand-ins: optimal images a pass that mixes a surface plane whose `LINEAR` tiling
     /// renders only through `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` with another
     /// attachment renders or resolves into in the plane's place, at most one for each format of

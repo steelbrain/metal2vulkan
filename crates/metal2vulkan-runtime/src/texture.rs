@@ -59,6 +59,7 @@ use crate::memory::{self, Block, BlockId, MemoryClass, Own};
 use crate::over::Span;
 use crate::places::Place;
 use crate::reaper::{Free, Job};
+use crate::render_pass::InertCause;
 use crate::shadow::{self, Area};
 use crate::staging::Stage;
 use crate::submit::Held;
@@ -681,10 +682,10 @@ pub(crate) struct Image {
     /// as a color attachment of its own ([`TextureObject::plane_attachment`]). `None` for every
     /// other image.
     plane: Option<Arc<Image>>,
-    /// An inert input's attachment view (`crate::render_pass`): the image is no texture's, and
-    /// its drop frees the view with it and lowers the inert input gauges. `None` for every other
-    /// image.
-    inert: Option<vk::ImageView>,
+    /// An inert input's attachment view (`crate::render_pass`), and the cause of the attachment
+    /// whose pass made it: the image is no texture's, and its drop frees the view with it and
+    /// lowers the inert input gauges, its cause's among them. `None` for every other image.
+    inert: Option<(vk::ImageView, InertCause)>,
     /// What holds the memory the image lies in, where it is not the image's own, while anything
     /// holds the image.
     _under: Option<Under>,
@@ -1334,11 +1335,12 @@ impl Drop for Image {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         let free = match (self.inert, self.shadow) {
-            (Some(view), _) => Free::Inert {
+            (Some((view, cause)), _) => Free::Inert {
                 view,
                 image: self.image,
                 backing: self.backing,
                 bytes: self.bytes,
+                cause: cause.gauge(),
             },
             (None, true) => Free::Shadow {
                 image: self.image,
@@ -1361,17 +1363,18 @@ impl Drop for Image {
 /// attachment whose own image takes no input usage. No shader reads it, and no pass writes it:
 /// each loads it and stores nothing. It is at home in the general layout, moved there from
 /// undefined by the upload of the next commit, ahead of every command buffer committed after this
-/// returns. Counted in the inert input gauges until the reaper frees it.
+/// returns. Counted in the inert input gauges, and in the gauge of `cause`, the cause of the
+/// attachment whose pass asks for it, until the reaper frees it.
 ///
 /// Err: [`Gap::RenderPass`] of [`RenderPassKind::InertInput`] where the device's image format
 /// query does not make such an image; [`Limit::MemoryAllocations`]; [`Error::Vulkan`] where the
 /// image, its memory or its view cannot be made; [`Error::Quiesced`].
 pub(crate) fn inert(
     core: &Arc<Core>,
-    format: vk::Format,
-    samples: vk::SampleCountFlags,
+    (format, samples): (vk::Format, vk::SampleCountFlags),
     [width, height]: [u32; 2],
     layers: u32,
+    cause: InertCause,
 ) -> Result<Arc<Image>, Error> {
     let usage = vk::ImageUsageFlags::INPUT_ATTACHMENT;
     let gap = || {
@@ -1482,6 +1485,7 @@ pub(crate) fn inert(
     let view =
         unsafe { image_view(core, image, kind, format, identity, range, None) }.map_err(discard)?;
     core.counters.rise(Gauge::InertInputs);
+    core.counters.rise(cause.gauge());
     core.counters
         .rise_by(Gauge::InertInputBytes, requirements.size);
     let made = Arc::new(Image {
@@ -1510,7 +1514,7 @@ pub(crate) fn inert(
         imported: None,
         drawable: None,
         plane: None,
-        inert: Some(view),
+        inert: Some((view, cause)),
         _under: None,
     });
     core.work.home(core, &made)?;
@@ -1520,7 +1524,25 @@ pub(crate) fn inert(
 impl Image {
     /// An inert input's view, its image and its bytes ([`inert`]); `None` for any other image.
     pub(crate) fn inert_view(&self) -> Option<(vk::ImageView, vk::Image, u64)> {
-        self.inert.map(|view| (view, self.image, self.bytes))
+        self.inert.map(|(view, _)| (view, self.image, self.bytes))
+    }
+
+    /// Why a colour attachment of this image, which a pass renders in place, not through a
+    /// stand-in, is not its subpass's own input attachment (`crate::render_pass::own_input`):
+    /// what kept the input attachment usage from its view. Asked only of such an attachment.
+    pub(crate) fn inert_cause(&self) -> InertCause {
+        match (&self._under, &self.backing) {
+            (Some(Under::Surface { d3d11: true, .. }), _) => InertCause::Direct3D11Plane,
+            _ if self.drawable.is_some() => InertCause::Drawable,
+            // A surface plane's image, and a texture over a buffer laid in its bytes, are linear
+            // images, whose linear usage takes no input attachment usage (`Plan::linear_usage`).
+            (Some(Under::Surface { .. }), _) | (Some(Under::Buffer { .. }), Backing::InBlock) => {
+                InertCause::LinearInPlace
+            }
+            // An image takes the input usage only of a colour format of one plane.
+            _ if self.aspects != vk::ImageAspectFlags::COLOR => InertCause::TwoPlanes,
+            _ => InertCause::FormatRefused,
+        }
     }
 }
 
@@ -6762,6 +6784,12 @@ pub(crate) trait TextureObject {
     /// Whether `core` is the device this texture was made on.
     fn is_of(&self, core: &Arc<Core>) -> bool {
         Arc::ptr_eq(&self.object().core, core)
+    }
+
+    /// Why its colour attachment, which a pass renders in place, is not its subpass's own input
+    /// attachment ([`Image::inert_cause`]).
+    fn inert_cause(&self) -> InertCause {
+        (self.object().image_of()).map_or(InertCause::FormatRefused, |image| image.inert_cause())
     }
 
     /// Whether shaders reach it through its views alone: its usage reaches shaders and it has no

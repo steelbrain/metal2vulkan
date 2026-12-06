@@ -1126,6 +1126,18 @@ fn named(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
         ("framebuffers", gauges.framebuffers),
         ("inert_inputs", gauges.inert_inputs),
         ("inert_input_bytes", gauges.inert_input_bytes),
+        (
+            "inert_inputs_direct3d11_planes",
+            gauges.inert_inputs_direct3d11_planes,
+        ),
+        ("inert_inputs_drawables", gauges.inert_inputs_drawables),
+        ("inert_inputs_linear", gauges.inert_inputs_linear),
+        ("inert_inputs_stand_ins", gauges.inert_inputs_stand_ins),
+        ("inert_inputs_two_planes", gauges.inert_inputs_two_planes),
+        (
+            "inert_inputs_format_refused",
+            gauges.inert_inputs_format_refused,
+        ),
     ]
 }
 
@@ -3775,6 +3787,18 @@ impl Backend for NewRuntime {
             ("framebuffers", gauges.framebuffers),
             ("inert_inputs", gauges.inert_inputs),
             ("inert_input_bytes", gauges.inert_input_bytes),
+            (
+                "inert_inputs_direct3d11_planes",
+                gauges.inert_inputs_direct3d11_planes,
+            ),
+            ("inert_inputs_drawables", gauges.inert_inputs_drawables),
+            ("inert_inputs_linear", gauges.inert_inputs_linear),
+            ("inert_inputs_stand_ins", gauges.inert_inputs_stand_ins),
+            ("inert_inputs_two_planes", gauges.inert_inputs_two_planes),
+            (
+                "inert_inputs_format_refused",
+                gauges.inert_inputs_format_refused,
+            ),
             ("surface_buffers", gauges.surface_buffers),
             ("indirect_command_buffers", gauges.indirect_command_buffers),
             ("releases_waiting", gauges.releases_waiting),
