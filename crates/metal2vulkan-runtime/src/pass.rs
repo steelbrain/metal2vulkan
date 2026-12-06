@@ -493,13 +493,13 @@ impl RenderPassDescriptor {
                 continue;
             };
             if c.load_action == LoadAction::Clear && texture.normalized_color() {
-                notes.color_conversion = true;
+                notes = notes.with(0);
             }
             if matches!(
                 resolving(c.store_action, c.resolve_texture.is_some()),
                 Ok(true)
             ) {
-                notes.rounded_resolve = true;
+                notes = notes.with(1);
             }
         }
         notes
@@ -509,27 +509,55 @@ impl RenderPassDescriptor {
 /// No Metal counterpart: a render pass's static notes
 /// ([`RenderPassDescriptor::precision_notes`]), each at most once, which iterate in
 /// [`PrecisionNote`]'s order: [`PrecisionNote::DeviceColorConversion`], then
-/// [`PrecisionNote::DeviceRoundedResolve`]. A value of two flags, copied and iterated with nothing
-/// allocated; empty where the pass carries neither.
+/// [`PrecisionNote::DeviceRoundedResolve`] ([`PassNotesIter`]). A bit set, copied and iterated
+/// with nothing allocated; empty where the pass carries neither.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct PassNotes {
-    color_conversion: bool,
-    rounded_resolve: bool,
+    /// Bit `i` set where the pass carries `PASS_NOTES[i]`.
+    bits: u8,
+}
+
+/// The notes a [`PassNotes`] holds, by bit, in [`PrecisionNote`]'s order.
+const PASS_NOTES: [PrecisionNote; 2] = [
+    PrecisionNote::DeviceColorConversion,
+    PrecisionNote::DeviceRoundedResolve,
+];
+
+impl PassNotes {
+    /// The set with `PASS_NOTES[at]` added.
+    fn with(self, at: usize) -> PassNotes {
+        PassNotes {
+            bits: self.bits | 1 << at,
+        }
+    }
 }
 
 impl IntoIterator for PassNotes {
     type Item = PrecisionNote;
-    type IntoIter = std::iter::Flatten<std::array::IntoIter<Option<PrecisionNote>, 2>>;
+    type IntoIter = PassNotesIter;
 
-    fn into_iter(self) -> Self::IntoIter {
-        let color = self.color_conversion;
-        let resolve = self.rounded_resolve;
-        [
-            color.then_some(PrecisionNote::DeviceColorConversion),
-            resolve.then_some(PrecisionNote::DeviceRoundedResolve),
-        ]
-        .into_iter()
-        .flatten()
+    fn into_iter(self) -> PassNotesIter {
+        PassNotesIter { bits: self.bits }
+    }
+}
+
+/// No Metal counterpart: the notes of a [`PassNotes`] not yet taken, in [`PrecisionNote`]'s
+/// order.
+#[derive(Clone, Debug)]
+pub struct PassNotesIter {
+    bits: u8,
+}
+
+impl Iterator for PassNotesIter {
+    type Item = PrecisionNote;
+
+    fn next(&mut self) -> Option<PrecisionNote> {
+        if self.bits == 0 {
+            return None;
+        }
+        let at = self.bits.trailing_zeros() as usize;
+        self.bits &= self.bits - 1;
+        Some(PASS_NOTES[at])
     }
 }
 

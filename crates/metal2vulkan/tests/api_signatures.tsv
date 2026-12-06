@@ -7093,6 +7093,7 @@ struct	metal2vulkan-runtime::MeshPipelineDescriptor	#[derive(Clone, Debug, Parti
 struct	metal2vulkan-runtime::Metrics	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct Metrics
 struct	metal2vulkan-runtime::OverCopyKind	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct OverCopyKind
 struct	metal2vulkan-runtime::PassNotes	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct PassNotes
+struct	metal2vulkan-runtime::PassNotesIter	#[derive(Clone, Debug)] pub struct PassNotesIter
 struct	metal2vulkan-runtime::PatchIndexBuffers	#[derive(Clone, Copy)] pub struct PatchIndexBuffers<'a>
 struct	metal2vulkan-runtime::PhysicalDevice	#[derive(Clone)] pub struct PhysicalDevice
 struct	metal2vulkan-runtime::PixelFormatInfo	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct PixelFormatInfo
@@ -7376,6 +7377,7 @@ trait-impl	metal2vulkan-runtime::IndirectCommandType impl std::ops::BitOr	impl s
 trait-impl	metal2vulkan-runtime::Limit impl fmt::Display	impl fmt::Display for Limit
 trait-impl	metal2vulkan-runtime::LinkedFunction impl From<Function>	impl From<Function> for LinkedFunction
 trait-impl	metal2vulkan-runtime::PassNotes impl IntoIterator	impl IntoIterator for PassNotes
+trait-impl	metal2vulkan-runtime::PassNotesIter impl Iterator	impl Iterator for PassNotesIter
 trait-impl	metal2vulkan-runtime::RangeKind impl fmt::Display	impl fmt::Display for RangeKind
 trait-impl	metal2vulkan-runtime::RecentCommandBuffer impl fmt::Display	impl fmt::Display for RecentCommandBuffer
 trait-impl	metal2vulkan-runtime::Refusal impl fmt::Display	impl fmt::Display for Refusal
