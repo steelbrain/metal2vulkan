@@ -792,6 +792,8 @@ mod on_device {
         each_device(label, |name, _, device| {
             (device.core().extended_attachment_refused)
                 .store(true, std::sync::atomic::Ordering::Relaxed);
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
             let profile = device.core().translator.profile();
             let queue = device.new_command_queue(4).expect("a queue");
             for (pf, unit) in FORMATS {
