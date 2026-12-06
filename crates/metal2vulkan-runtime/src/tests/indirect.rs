@@ -882,7 +882,7 @@ mod on_device {
                 };
                 let mut buffers = Buffers::new(&device);
                 let arguments = buffers.of(&device, &commands.gpu_resource_id().to_le_bytes());
-                let marks = buffers.of(&device, &words(&[MARK, MARK + 1, MARK + 2]));
+                let mark_words = buffers.of(&device, &words(&[MARK, MARK + 1, MARK + 2]));
                 let tints = buffers.of(&device, &words(&[TINT, TINT + 1, TINT + 2]));
                 let frame = buffers.of(&device, &floats(&[8.0, 8.0, 0.0, 0.0]));
                 // Command `i` as a plain draw: vertices `6i` to `6i + 5`, base instance `i`; as an
@@ -906,11 +906,11 @@ mod on_device {
                 let plain_xy = buffers.of(&device, &floats(&plain_xy));
                 let indexed_xy = buffers.of(&device, &floats(&indexed_xy));
                 let indices = buffers.of(&device, &indices);
-                let as_plain = [&arguments, &plain_draws, &marks, &frame, &plain_xy];
+                let as_plain = [&arguments, &plain_draws, &mark_words, &frame, &plain_xy];
                 let as_indexed = [
                     &arguments,
                     &indexed_draws,
-                    &marks,
+                    &mark_words,
                     &frame,
                     &indexed_xy,
                     &tints,
@@ -925,7 +925,7 @@ mod on_device {
                     dispatch(name, &device, kernel, &commands, bound, threads);
                 }
                 let direct = |e: &mut RenderCommandEncoder, i: u32| {
-                    ok(name, e.set_vertex_buffer(Some(&marks), 4 * u64::from(i), 0));
+                    ok(name, e.set_vertex_buffer(Some(&mark_words), 4 * u64::from(i), 0));
                     ok(name, e.set_vertex_buffer(Some(&frame), 0, 1));
                     ok(
                         name,
