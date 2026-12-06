@@ -290,6 +290,11 @@ pub(crate) struct TextureInner {
     /// in two planes, which only the functions the runtime lowers for it read
     /// ([`TextureObject::two_plane`], [`Gauge::TwoPlaneTextures`]).
     two_plane: bool,
+    /// Whether its pixel format, a view's own, has a unorm, snorm or sRGB channel
+    /// (`metal::format::normalized_color`), decided at its making: a render pass's `Clear` of it
+    /// carries [`PrecisionNote::DeviceColorConversion`]
+    /// ([`RenderPassDescriptor::precision_notes`](crate::RenderPassDescriptor::precision_notes)).
+    normalized_color: bool,
     /// What a two-plane YCbCr texture holds beside its luma plane ([`Buffer::new_ycbcr_texture`]);
     /// `None` for any other texture.
     planes: Option<Box<Planes>>,
@@ -2024,6 +2029,7 @@ impl Device {
         if plan.emulation == FormatEmulation::ChromaPairs {
             core.counters.rise(Gauge::ChromaTextures);
         }
+        let normalized_color = formats::normalized_color(d.pixel_format);
         let inner = TextureInner {
             core: Arc::clone(core),
             descriptor: d,
@@ -2046,6 +2052,7 @@ impl Device {
             shadow: None,
             levels: Mutex::new(None),
             two_plane: false,
+            normalized_color,
             planes: None,
         };
         Ok(Texture {
@@ -2494,6 +2501,7 @@ impl Device {
             Some(answered) => (answered.descriptor, answered.word, Some(answered.planes)),
             None => (d, plan.word, None),
         };
+        let normalized_color = formats::normalized_color(descriptor.pixel_format);
         let inner = TextureInner {
             core: Arc::clone(core),
             descriptor,
@@ -2516,6 +2524,7 @@ impl Device {
             shadow,
             levels: Mutex::new(None),
             two_plane,
+            normalized_color,
             planes,
         };
         // Over a buffer of no device copy, the commands track what they write while it lives
@@ -6003,6 +6012,7 @@ impl Texture {
                 form: named.form,
             }
         });
+        let normalized_color = formats::normalized_color(d.pixel_format);
         let view = TextureInner {
             core: Arc::clone(&inner.core),
             descriptor: TextureDescriptor {
@@ -6035,6 +6045,7 @@ impl Texture {
             shadow,
             levels: Mutex::new(None),
             two_plane: false,
+            normalized_color,
             planes: None,
         };
         Ok(Texture {
@@ -6157,6 +6168,12 @@ impl Texture {
     /// for a view made with a swizzle other than the identity and for every view of such a view.
     pub fn descriptor(&self) -> &TextureDescriptor {
         TextureObject::descriptor(self)
+    }
+
+    /// Whether its pixel format, a view's own, has a unorm, snorm or sRGB channel, as decided at
+    /// its making (`TextureInner::normalized_color`).
+    pub(crate) fn normalized_color(&self) -> bool {
+        self.inner.normalized_color
     }
 
     /// No Metal counterpart: the static note of a read, sample or gather of its texels, where its
@@ -8667,6 +8684,7 @@ impl Device {
             }],
             form: Form::InPlace,
         };
+        let normalized_color = formats::normalized_color(d.pixel_format);
         let inner = TextureInner {
             core: Arc::clone(core),
             descriptor: d,
@@ -8703,6 +8721,7 @@ impl Device {
             shadow: None,
             levels: Mutex::new(None),
             two_plane: false,
+            normalized_color,
             planes: None,
         };
         if form.words.is_some() {
@@ -8982,6 +9001,7 @@ impl Device {
         if plan.emulation == FormatEmulation::ChromaPairs {
             core.counters.rise(Gauge::ChromaTextures);
         }
+        let normalized_color = formats::normalized_color(d.pixel_format);
         let inner = TextureInner {
             core: Arc::clone(core),
             descriptor: d,
@@ -9004,6 +9024,7 @@ impl Device {
             shadow,
             levels: Mutex::new(None),
             two_plane: false,
+            normalized_color,
             planes: None,
         };
         let texture = Texture {

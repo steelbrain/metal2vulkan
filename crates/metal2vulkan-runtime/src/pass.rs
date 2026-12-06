@@ -468,9 +468,11 @@ pub struct RenderPassDescriptor {
 
 impl RenderPassDescriptor {
     /// No Metal counterpart: the static notes of the pass's clears and color resolves, each once,
-    /// sorted, decided by the descriptor alone, never by a clear's colour.
+    /// in [`PrecisionNote`]'s order, decided by the descriptor alone, never by a clear's colour,
+    /// and returned by value, with nothing allocated ([`PassNotes`]).
     /// [`PrecisionNote::DeviceColorConversion`] where a color attachment whose texture (or view)
-    /// has a unorm, snorm or sRGB format (`metal::format::normalized_color`) loads by `Clear`:
+    /// has a unorm, snorm or sRGB format (`metal::format::normalized_color`, which each texture
+    /// and view answers once, at its making) loads by `Clear`:
     /// the device converts the clear colour's `float` to the stored code, which Vulkan lets be
     /// either code nearest the value and, for an sRGB channel, the device's own encoding, where
     /// Metal stores its own clear's code (an sRGB channel's through its twelve-bit table); and a
@@ -484,28 +486,50 @@ impl RenderPassDescriptor {
     /// greatest. A clear of a half-float or small-float channel, and of a `Depth16Unorm` depth,
     /// which the device converts too, carry no note yet (the runtime's known gaps of render
     /// encoders).
-    pub fn precision_notes(&self) -> Vec<PrecisionNote> {
-        let attached = || (self.color_attachments.iter()).filter(|c| c.texture.is_some());
-        let clears = |c: &RenderPassColorAttachmentDescriptor| {
-            c.load_action == LoadAction::Clear
-                && (c.texture.as_ref())
-                    .is_some_and(|t| formats::normalized_color(t.descriptor().pixel_format))
-        };
-        let resolves = |c: &RenderPassColorAttachmentDescriptor| {
-            matches!(
+    pub fn precision_notes(&self) -> PassNotes {
+        let mut notes = PassNotes::default();
+        for c in &self.color_attachments {
+            let Some(texture) = &c.texture else {
+                continue;
+            };
+            if c.load_action == LoadAction::Clear && texture.normalized_color() {
+                notes.color_conversion = true;
+            }
+            if matches!(
                 resolving(c.store_action, c.resolve_texture.is_some()),
                 Ok(true)
-            )
-        };
-        let mut notes = Vec::new();
-        if attached().any(clears) {
-            notes.push(PrecisionNote::DeviceColorConversion);
+            ) {
+                notes.rounded_resolve = true;
+            }
         }
-        if attached().any(resolves) {
-            notes.push(PrecisionNote::DeviceRoundedResolve);
-        }
-        notes.sort();
         notes
+    }
+}
+
+/// No Metal counterpart: a render pass's static notes
+/// ([`RenderPassDescriptor::precision_notes`]), each at most once, which iterate in
+/// [`PrecisionNote`]'s order: [`PrecisionNote::DeviceColorConversion`], then
+/// [`PrecisionNote::DeviceRoundedResolve`]. A value of two flags, copied and iterated with nothing
+/// allocated; empty where the pass carries neither.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct PassNotes {
+    color_conversion: bool,
+    rounded_resolve: bool,
+}
+
+impl IntoIterator for PassNotes {
+    type Item = PrecisionNote;
+    type IntoIter = std::iter::Flatten<std::array::IntoIter<Option<PrecisionNote>, 2>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        let color = self.color_conversion;
+        let resolve = self.rounded_resolve;
+        [
+            color.then_some(PrecisionNote::DeviceColorConversion),
+            resolve.then_some(PrecisionNote::DeviceRoundedResolve),
+        ]
+        .into_iter()
+        .flatten()
     }
 }
 

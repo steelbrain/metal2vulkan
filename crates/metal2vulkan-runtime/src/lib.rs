@@ -160,8 +160,8 @@ pub use metal2vulkan::pipeline::{
 pub use metal2vulkan::pipeline::{FunctionHandle, LinkedFunction};
 pub use pass::{
     ClearColor, LoadAction, MultisampleDepthResolveFilter, MultisampleStencilResolveFilter,
-    RenderPassColorAttachmentDescriptor, RenderPassDepthAttachmentDescriptor, RenderPassDescriptor,
-    RenderPassStencilAttachmentDescriptor, StoreAction, VisibilityResultType,
+    PassNotes, RenderPassColorAttachmentDescriptor, RenderPassDepthAttachmentDescriptor,
+    RenderPassDescriptor, RenderPassStencilAttachmentDescriptor, StoreAction, VisibilityResultType,
     MAX_COLOR_ATTACHMENTS,
 };
 pub use pipeline::{ComputePipelineState, DispatchVariant};

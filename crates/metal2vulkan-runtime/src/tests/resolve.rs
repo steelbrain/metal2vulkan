@@ -288,7 +288,7 @@ mod on_device {
             // The pass clears its `RGBA8Unorm` samples: the clear's note alone.
             let clear = PrecisionNote::DeviceColorConversion;
             assert_eq!(
-                p.precision_notes(),
+                p.precision_notes().into_iter().collect::<Vec<_>>(),
                 [clear],
                 "{name}: a pass that resolves nothing"
             );
@@ -298,7 +298,7 @@ mod on_device {
             c.resolve_level = 1;
             c.resolve_slice = 1;
             assert_eq!(
-                p.precision_notes(),
+                p.precision_notes().into_iter().collect::<Vec<_>>(),
                 [clear, PrecisionNote::DeviceRoundedResolve],
                 "{name}: the resolve's note beside the clear's"
             );

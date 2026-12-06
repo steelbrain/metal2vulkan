@@ -721,7 +721,7 @@ mod on_device {
                     .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
                 encoder.end_encoding();
                 run(name, &command_buffer);
-                p.precision_notes()
+                p.precision_notes().into_iter().collect::<Vec<_>>()
             };
             let clear = [PrecisionNote::DeviceColorConversion];
             let none: [PrecisionNote; 0] = [];

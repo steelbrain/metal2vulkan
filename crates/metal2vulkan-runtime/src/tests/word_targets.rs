@@ -441,7 +441,9 @@ mod on_device {
                 // texture carries none of it.
                 if matches!(word, WordAttachment::Srgb8 { .. }) {
                     assert_eq!(
-                        pass(&target, Some(CLEARS[0])).precision_notes(),
+                        (pass(&target, Some(CLEARS[0])).precision_notes())
+                            .into_iter()
+                            .collect::<Vec<_>>(),
                         [PrecisionNote::DeviceColorConversion],
                         "{what}: the clear's note"
                     );

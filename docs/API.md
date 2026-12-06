@@ -1721,9 +1721,9 @@ the translated module, the pixel format, the descriptor or the state, on every d
 - `SamplerState::precision_note`: `SwizzledOpaqueBlackBorder` where an address mode reads an
   opaque-black border;
 - `DepthStencilState::precision_note`: `DepthDenormals` where the state tests or writes depth;
-- `RenderPassDescriptor::precision_notes`: `DeviceColorConversion` where a color attachment of a
-  unorm, snorm or sRGB format loads by `Clear`, and `DeviceRoundedResolve` where a color
-  attachment resolves;
+- `RenderPassDescriptor::precision_notes` (a `PassNotes` value, which allocates nothing):
+  `DeviceColorConversion` where a color attachment of a unorm, snorm or sRGB format loads by
+  `Clear`, and `DeviceRoundedResolve` where a color attachment resolves;
 - `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE` (`DeviceFilteredMipmaps`, of `generate_mipmaps`),
   `RenderCommandEncoder::DEPTH_BIAS_NOTE` (`DeviceDepthBias`, of a draw of triangles under a depth
   bias), `RenderCommandEncoder::DEPTH_RANGE_NOTE` (`DeviceArithmetic`, of every draw through a depth
