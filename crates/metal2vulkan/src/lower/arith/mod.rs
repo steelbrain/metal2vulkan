@@ -678,6 +678,11 @@ pub struct ArithPlan {
     /// The `half` additions, subtractions and products held at `float` precision, unrounded,
     /// between a chain's roundings on a device without `shaderFloat16` ([`half_chain`]).
     pub held_at_float: BTreeSet<InstId>,
+    /// The conversions of a `float` to `half` (`fptrunc`, or `air.convert` naming no rounding)
+    /// held as the `float` they convert, unrounded: each one whose only use is a color output an
+    /// `RGB9E5Float` word attachment stores, whose word Metal rounds from that `float`
+    /// (`stage_io::word_color`). Selected as a copy of the `float`.
+    pub float_held_conversions: BTreeSet<InstId>,
     /// Whether the module defines precise `fmod`'s routine ([`declare`]): a call takes Metal's
     /// precise `fmod` on `float` or `half` lanes ([`libm::uses`]), recorded at selection.
     pub fmod: bool,
@@ -1341,6 +1346,9 @@ fn select_in(
                 form: f,
             }
         }
+        // A conversion to `half` whose only use is an output that rounds the `float` itself is
+        // that `float` ([`ArithPlan::float_held_conversions`]).
+        InstKind::Cast { .. } if cx.families.arith.float_held_conversions.contains(&at) => S::Copy,
         InstKind::Cast { op, v } => select_cast(cx, *op, *v, inst, chunk)?,
         InstKind::Select { .. } => S::Select,
         InstKind::Freeze(v) => match cx.constant(*v) {
@@ -1735,6 +1743,13 @@ fn select_call(
         } => {
             fast = m.precision == Precision::Fast;
             air_math(m.f)?
+        }
+        Callee::Air {
+            op: AirIntrinsic::Convert(_),
+            ..
+        } if cx.families.arith.float_held_conversions.contains(&at) => {
+            check_operands(cx, &call.args)?;
+            return Ok(ArithStrategy::Copy);
         }
         Callee::Air {
             op: AirIntrinsic::Convert(c),

@@ -34,7 +34,12 @@
 //! NaN 0), the shared exponent from the largest, and every mantissa truncated (the rule of its
 //! kernel writes). Its store of a `half` output rounds the mantissas half up, raising the exponent
 //! where the largest reaches 512, from the `float` the `half` was converted from (Metal's compiler
-//! folds the conversion into the store): that store is not built.
+//! folds the conversion into the store), and from the `half` itself where the function loads it,
+//! with fast math and without it alike (the conformance cases `shared-exponent-draw-converted`,
+//! `-loaded` and their `-safe` twins on an Apple M3 Max under macOS 27.0.1: every word of 65,536
+//! draws each; the rounding of the converted `half` instead differs at 29,601 of them, and
+//! `shared-exponent-draw-float`'s `float` outputs truncate at every one). The fragment function's
+//! encode stores that word (`lower::stage_io::word_color`).
 //!
 //! A blend of factors one and zero, added, stores the same (Metal's draws through it matched too).
 //! The device blends no such view, resolves none, and reads none as the format's input attachment:

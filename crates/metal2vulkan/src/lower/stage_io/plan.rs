@@ -2155,13 +2155,18 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             refuse_bfloat_color(cx.entry, ty)?;
             // A `half` output to an attachment the pipeline has: Metal may carry its last
             // operation at `float` precision into the blend and the format's conversion, where
-            // the function rounds it to `half` first (`arith::output_precision`).
+            // the function rounds it to `half` first (`arith::output_precision`); not where it
+            // stores the word Metal's store rounds from the `float` its conversion reads.
             if let OutputRole::RenderTarget {
                 attachment: AbiInt::Const(color),
+                index,
                 ..
             } = o.role
             {
-                if half_color(cx.entry, ty) && !unattached.contains(&color) {
+                if half_color(cx.entry, ty)
+                    && !unattached.contains(&color)
+                    && !super::word_color::stores_metals_word(cx, color, (index, o.field))
+                {
                     crate::lower::arith::output_precision::note_half_output(cx, color);
                 }
                 // A `float` output of a module without fast math: the pipeline decides by the
@@ -2928,7 +2933,7 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
             let io = color_type(cx, attachment, f)?;
             // An extended-range attachment's raw texel, through a variable of its raw components,
             // and a word attachment's word; the interface keeps the Metal output's type.
-            let declared = match super::word_color::plan(cx, attachment, index, f)? {
+            let declared = match super::word_color::plan(cx, attachment, (index, o.field), f)? {
                 Some(word) => word,
                 None => match super::extended_color::plan(cx, attachment, index, f)? {
                     Some(raw) => raw,

@@ -981,10 +981,13 @@ pub enum PrecisionNote {
     /// (`air.compile.fast_math_disable`) and that attachment blends, factors one and zero
     /// included, with some channel written (`StageIo::half_blend_colors`, which the pipeline's
     /// stage reads), or its module names no math mode (under fast math the pipeline's stage records
-    /// [`PrecisionNote::HalfOutputFastMathBlend`] instead). Without fast math Metal stores the
-    /// `half` the function returns (a `half4` output and a `float4` of its `half` store alike under
-    /// every blend and format), so an unblended attachment stores Metal's value and records
-    /// nothing. For a module naming no math mode Metal may hand the output's last operation to the
+    /// [`PrecisionNote::HalfOutputFastMathBlend`] instead); or, in any math mode, the attachment is
+    /// an `RGB9E5Float` word attachment (`metal::format::WordAttachment::Rgb9e5`) and the output's
+    /// `half` reaches a conversion of a `float` the module does not hold unrounded (through a phi,
+    /// a select, a lane's move, or a conversion read elsewhere too; `lower::stage_io::word_color`).
+    /// Without fast math Metal stores the `half` the function returns (a `half4` output and a
+    /// `float4` of its `half` store alike under every blend and format but `RGB9E5Float`, below),
+    /// so an unblended attachment stores Metal's value and records nothing. For a module naming no math mode Metal may hand the output's last operation to the
     /// attachment at `float` precision, as it does under fast math: on an Apple M4 (macOS 27.0.1) a
     /// `half` product reaches the blend unrounded, the blend's result alone rounded to the format
     /// (`h(s·t + d)`, where the function here rounds the output to `half` first, `h(h(s·t) + d)`;
@@ -1015,6 +1018,16 @@ pub enum PrecisionNote {
     /// outputs). The pipeline blends the output by the device's blend, whose answer for those
     /// texels is the device's own,
     /// where a `float` output would otherwise store as written.
+    ///
+    /// And: into `RGB9E5Float` Metal's store rounds each mantissa half up from the `float` the
+    /// output's `half` was converted from, with fast math and without it (`metal::format::word`).
+    /// Where the device renders the format through its word, the module holds a conversion that
+    /// nothing but the output reads as that `float` and stores Metal's word; where the output's
+    /// `half` reaches a conversion otherwise, the word rounds the `half`, one code apart from
+    /// Metal's in a channel whose `float` lies within half a `half` step of a tie of its mantissa
+    /// (at the largest channel's tie of 511.5, the exponent and every mantissa). Of the 65,536
+    /// words of the conformance case `shared-exponent-draw-converted`, whose `float`s sit beside
+    /// those ties, the `half`'s rounding gives 29,601 apart from Metal's.
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review, deferred until an exact path exists.

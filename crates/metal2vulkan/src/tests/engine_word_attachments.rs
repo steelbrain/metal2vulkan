@@ -16,8 +16,11 @@
 //!   the format there, and on lavapipe, which renders neither `R8_SRGB` nor `R8G8_SRGB`: the
 //!   merge of the word into the texel over an ordered read of the attachment is not built.
 //! - `RGB9E5Float`, which the 5080 samples and does not render, takes a `float` output's word
-//!   through `R32_UINT`; a `half` output is `NotImplemented(Format)`, and a partial mask or a
-//!   blend the device's lack of the format.
+//!   through `R32_UINT`, and a `half` output's: where the output is a conversion of a `float` that
+//!   nothing else reads, from that `float` with no conversion in the module and no precision note;
+//!   where a conversion reaches it otherwise, from the `half`, with `HalfOutputPrecision`; a
+//!   loaded `half` from itself with no note. A partial mask or a blend is the device's lack of the
+//!   format.
 //! - A fragment compiled without the pipeline's attachments does not link
 //!   (`NeedsInput(ColorWrites)`).
 //!
@@ -293,9 +296,10 @@ fn srgb_word_attachments_neither_merge_nor_blend() {
     }
 }
 
-/// An `RGB9E5Float` attachment on the 5080's device renders a `float` output through an
-/// `R32_UINT` view and no conversion note; a `half` output is `NotImplemented(Format)`, and
-/// a mask of some of its channels, or a blend, the device's lack of the format (the module docs).
+/// An `RGB9E5Float` attachment on the 5080's device renders a `float` output, and a `half` output
+/// the function loads, through an `R32_UINT` view and no conversion note (`HalfOutputPrecision`
+/// neither); a mask of some of its channels, or a blend, is the device's lack of the format (the
+/// module docs).
 #[test]
 fn an_rgb9e5_attachment_takes_a_float_outputs_word() {
     let Some(bc) = fixture() else {
@@ -332,31 +336,115 @@ fn an_rgb9e5_attachment_takes_a_float_outputs_word() {
                 assert!(lacks_attachment(&e), "{what}: {e}");
                 continue;
             }
-            if half {
-                let e = made.expect_err(&what);
-                assert!(
-                    matches!(&e, Error::Unsupported(u) if u.feature == Feature::Format && u.needs == Needs::NotImplemented),
-                    "{what}: {e}"
-                );
-                continue;
-            }
             let pipe = made.unwrap_or_else(|e| panic!("{what}: {e}"));
             let a = pipe.graphics.color_attachments[0].expect("attachment");
             assert_eq!(a.format, vk::Format::R32_UINT, "{what}");
             assert_eq!(a.write_mask, vk::ColorComponentFlags::R, "{what}");
             assert!(a.blend.is_none(), "{what}");
             for s in &pipe.stages {
-                assert!(
-                    !s.precision_notes
-                        .contains(&PrecisionNote::DeviceColorConversion),
-                    "{what}: {:?}",
-                    s.precision_notes
-                );
+                for note in [
+                    PrecisionNote::DeviceColorConversion,
+                    PrecisionNote::HalfOutputPrecision,
+                ] {
+                    assert!(
+                        !s.precision_notes.contains(&note),
+                        "{what} (half {half}): {:?}",
+                        s.precision_notes
+                    );
+                }
                 check_words_valid(&s.spirv, &pipe.requirements, dev.profile())
                     .unwrap_or_else(|e| panic!("{what}: L3: {e}"));
             }
         }
     }
+}
+
+/// The fixtures `half_word_outputs/half_word_outputs` (fast math), `half_word_outputs_safe`
+/// (without it) and `half_word_shapes`, assembled.
+fn half_word_fixture(name: &str) -> Option<Vec<u8>> {
+    let path = crate::pipeline::testing::fixtures_dir()
+        .join("half_word_outputs")
+        .join(format!("{name}.ll"));
+    match llvm_assemble(&path) {
+        Ok(b) => Some(b),
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            None
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}.ll: {why}"),
+    }
+}
+
+/// A `half` output to an `RGB9E5Float` attachment on the 5080's device: where the output, or the
+/// one member of the returned struct, is a conversion of a `float` that nothing else reads, in a
+/// module with fast math and in one without, the module holds the conversion as its `float` (no
+/// `OpFConvert` is left) and records neither `HalfOutputPrecision` nor
+/// `HalfOutputFastMathBlend`; where the conversion's lanes are moved into the output, or the
+/// conversion is also stored, it keeps the conversion and records `HalfOutputPrecision` (the
+/// module docs). Every module passes L3.
+#[test]
+fn an_rgb9e5_attachment_rounds_a_converted_half_outputs_float() {
+    let dev = device("nvidia-rtx5080-laptop");
+    let mut checked = 0;
+    for (fixture, vertex, fragment, folded) in [
+        ("half_word_outputs", "hwo_vertex", "hwo_converted", true),
+        (
+            "half_word_outputs_safe",
+            "hws_vertex",
+            "hws_converted",
+            true,
+        ),
+        ("half_word_shapes", "hwp_vertex", "hwp_member", true),
+        ("half_word_shapes", "hwp_vertex", "hwp_gathered", false),
+        ("half_word_shapes", "hwp_vertex", "hwp_shared", false),
+    ] {
+        let Some(bc) = half_word_fixture(fixture) else {
+            return;
+        };
+        let library = Library::from_air(&bc).expect("library");
+        let function = |name: &str| {
+            StageSource::Function(FunctionDescriptor::new(
+                library.function(name).expect("function"),
+            ))
+        };
+        let what = format!("{fixture} {fragment}");
+        let mut d = RenderPipelineDescriptor::new(function(vertex));
+        d.fragment = Some(function(fragment));
+        d.color_attachments[0] =
+            pipeline_of(PixelFormat::RGB9E5Float, ColorWriteMask::ALL, false).color_attachments[0];
+        let pipe = dev
+            .compile_render_pipeline(&d, &Budget::standard())
+            .unwrap_or_else(|e| panic!("{what}: {e}"));
+        let a = pipe.graphics.color_attachments[0].expect("attachment");
+        assert_eq!(a.format, vk::Format::R32_UINT, "{what}");
+        let notes: Vec<PrecisionNote> = pipe
+            .stages
+            .iter()
+            .flat_map(|s| s.precision_notes.iter().copied())
+            .collect();
+        let converts = pipe
+            .stages
+            .iter()
+            .any(|s| spirv_dis(&s.spirv).contains("OpFConvert"));
+        assert_eq!(
+            notes.contains(&PrecisionNote::HalfOutputPrecision),
+            !folded,
+            "{what}: {notes:?}"
+        );
+        assert_eq!(converts, !folded, "{what}");
+        if folded {
+            assert!(
+                !notes.contains(&PrecisionNote::HalfOutputFastMathBlend),
+                "{what}: {notes:?}"
+            );
+        }
+        for s in &pipe.stages {
+            check_words_valid(&s.spirv, &pipe.requirements, dev.profile())
+                .unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 5);
 }
 
 /// A blended word attachment compiled without the pipeline's fetch state is refused as the

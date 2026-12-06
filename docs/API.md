@@ -1003,10 +1003,14 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
 - An `RGB9E5Float` attachment the device does not render (the RTX 5080) renders through an
   `R32_UINT` view of its texture: the fragment function writes Metal's word of a `float` output
   (each channel clamped to `[0, 65408]`, a NaN 0, the exponent of the largest, every mantissa
-  truncated), and a pass clears it to the word of Metal's clear. Exact. A `half` output to one
-  is `NotImplemented(Format)` (Metal rounds the `float` the `half` was converted from, half up);
-  a blend, or a mask of some of its channels, is refused as the device lacking the format; a
-  color input of one is `NotImplemented(Format)`.
+  truncated), and a pass clears it to the word of Metal's clear. Exact. Of a `half` output it
+  writes the word whose mantissas are rounded half up, the exponent raised where the largest
+  reaches 512, from the `float` a conversion to that `half` reads where nothing else reads the
+  conversion (Metal's store rounds that `float`, with fast math and without it), and from the
+  `half` otherwise: exact, but where the `half` reaches a conversion through a phi, a select, a
+  lane's move, or a conversion read elsewhere too (`half-output-precision`). A blend, or a mask of
+  some of its channels, is refused as the device lacking the format; a color input of one is
+  `NotImplemented(Format)`.
 - A multisampled texture of one of these formats, on a device that samples the format but
   renders it at no count (the RTX 5080), is held in its word's format (`R8_UINT`, `R16_UINT` or
   `R32_UINT`) wherever the device renders that format at the texture's count:
@@ -2482,7 +2486,14 @@ category, and says what makes an operation carry the note and what may differ. E
   (`air.compile.fast_math_disable`) and that attachment blends, factors one and zero included, with
   some channel written (`StageIo::half_blend_colors`, which the pipeline's stage reads), or its
   module names no math mode (under fast math the pipeline's stage records
-  `PrecisionNote::HalfOutputFastMathBlend` instead).
+  `PrecisionNote::HalfOutputFastMathBlend` instead); or, in any math mode, the attachment is an
+  `RGB9E5Float` word attachment and the output's `half` reaches a conversion of a `float` the
+  module does not hold unrounded (through a phi, a select, a lane's move, or a conversion read
+  elsewhere too). Metal's `RGB9E5Float` store rounds each mantissa half up from the `float` the
+  `half` was converted from; the word of the `half` is one code apart in a channel whose `float`
+  lies within half a `half` step of a tie of its mantissa (at the largest channel's tie of 511.5,
+  the exponent and every mantissa). A conversion that nothing but the output reads is held as its
+  `float`, and its word is Metal's.
 - `metal2vulkan-degrade-device-point-size` (precision). `PrecisionNote::DevicePointSize`: A vertex
   function writes `[[point_size]]`, or a mesh function that outputs points `set_point_size`, on a
   device whose `pointSizeRange` ends below Metal's largest point, 511 pixels

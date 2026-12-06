@@ -470,6 +470,64 @@ fn word_attachments_store_metals_words() {
     }
 }
 
+/// The `RGB9E5Float` word of `rgb` with each mantissa rounded half up, computed in `f64`: each
+/// channel clamped to `[0, 65408]` (a NaN, a negative value and `-0` 0), the exponent
+/// `max(floor(log2 m), -16) + 16` of the largest clamped channel `m`, raised by one where `m`'s
+/// mantissa rounds to 512, and each mantissa the channel times `2^(24 - e)` plus one half, toward
+/// zero.
+fn rgb9e5_rounded_word(rgb: [f32; 3]) -> u32 {
+    let clamped = rgb.map(|x| match x.is_nan() || x.is_sign_negative() {
+        true => 0.0,
+        false => f64::from(x.min(65408.0)),
+    });
+    let largest = clamped.iter().copied().fold(0.0, f64::max);
+    let e = ((largest as f32).to_bits() >> 23).max(111) - 111;
+    let mantissa = |x: f64, e: u32| (x * 2f64.powi(24 - e as i32) + 0.5).floor() as u32;
+    let e = e + u32::from(mantissa(largest, e) >= 512);
+    clamped
+        .iter()
+        .enumerate()
+        .map(|(c, &x)| mantissa(x, e).min(511) << (9 * c))
+        .fold(e << 27, |w, m| w | m)
+}
+
+/// `RGB9E5Float`'s word of a `half` output (`stage_io::word_color::encode`), its lanes the
+/// `half`s held widened: each mantissa rounded half up from the lane's value, the exponent raised
+/// where the largest reaches 512 ([`rgb9e5_rounded_word`]), Metal's store of a `half` the function
+/// loads (the conformance cases `shared-exponent-draw-loaded` and `-safe`: every word of 65,536
+/// draws on an Apple M3 Max under macOS 27.0.1). Every `half` in red, with two other `half`s
+/// beside it, at four lanes and three.
+#[test]
+fn rgb9e5_words_of_half_outputs_round_half_up() {
+    use crate::metal::format::WordAttachment;
+    let lane = |r: u64, l: u64| match l {
+        0 => r,
+        1 => (r * 7 + 3) & 0xffff,
+        2 => (r * 13 + 5) & 0xffff,
+        _ => 0x3c00,
+    };
+    for lanes in [4u8, 3] {
+        let h = vec(float(16), lanes);
+        let cases: Vec<Case> = (0u64..0x10000)
+            .map(|r| vec![(0..u64::from(lanes)).map(|l| lane(r, l)).collect()])
+            .collect();
+        check_accept(
+            &format!("RGB9E5Float word of a half output of {lanes} lanes"),
+            &[h],
+            int(32),
+            &|fb, x| {
+                crate::lower::stage_io::word_color::encode(fb, WordAttachment::Rgb9e5, (h, x[0]))
+            },
+            &cases,
+            &|c| {
+                let rgb = [0, 1, 2].map(|l| f16_to_f64(c[0][l] as u16) as f32);
+                Some(vec![u64::from(rgb9e5_rounded_word(rgb))])
+            },
+            &|g, w| g == w,
+        );
+    }
+}
+
 /// SplitMix64, the generator of the conformance crate's probe `texture_write_rounding_storage`.
 struct SplitMix(u64);
 
