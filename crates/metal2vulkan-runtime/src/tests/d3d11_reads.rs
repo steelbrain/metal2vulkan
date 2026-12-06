@@ -555,8 +555,8 @@ mod on_device {
                 ],
                 false => vec![("the bind flags' usage", BOUND)],
             };
-            let mut index = 4096;
-            for &(form, usage) in &forms {
+            // An index for each form's view, from the first granted.
+            for (&(form, usage), index) in forms.iter().zip(4096..) {
                 let case = format!("{name}: {form} {:#x}", usage.as_raw());
                 let texture = plane_texture(name, &device, &queue, plane, usage);
                 let view = (texture.new_texture_view(
@@ -567,7 +567,6 @@ mod on_device {
                     Some(index),
                 ))
                 .unwrap_or_else(|error| panic!("{case}: the view: {error}"));
-                index += 1;
                 let counters = device.counters();
                 settled(&device);
                 let before = counters.metrics();
