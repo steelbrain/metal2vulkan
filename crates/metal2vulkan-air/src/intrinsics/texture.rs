@@ -226,14 +226,16 @@ pub struct Texel {
     pub sign: Option<Sign>,
 }
 
-/// The two operand forms of a texture read or a 2D or 3D texture atomic.
+/// The two operand forms of a texture read, a 2D or 3D texture atomic, or a mipmapped array-size
+/// query.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Form {
     /// The current form (a read's with a sampler and, where the shape has one, an offset
-    /// position; an atomic's with its offset position).
+    /// position; an atomic's with its offset position; an array-size query's without a level).
     Current,
     /// The older form: a read's without the sampler and offset positions, an atomic's without
-    /// the offset position.
+    /// the offset position, or an array-size query's with a trailing `i32` level operand as
+    /// emitted by Apple's OpenGL-on-Metal compiler.
     Legacy,
 }
 
@@ -798,6 +800,7 @@ impl Texture {
         let legacy = match self.op {
             TexOp::Read => true,
             TexOp::Atomic(_) => matches!(self.image.dim, ImageDim::D2 | ImageDim::D3),
+            TexOp::Query(Query::ArraySize) => !self.image.ms && self.image.dim != ImageDim::Buffer,
             _ => false,
         };
         if legacy && self.form == Form::Current {
@@ -1051,8 +1054,10 @@ impl Texture {
             TexOp::Query(q) => {
                 l.push(R::Texture, tex);
                 // A multisampled texture and a texture buffer have one level: their size queries
-                // take none (`texture_buffer::get_width()`).
-                let per_level = matches!(q, Query::Width | Query::Height | Query::Depth);
+                // take none (`texture_buffer::get_width()`). Apple's OpenGL-on-Metal compiler also
+                // emits `get_array_size` with a trailing `i32` level operand (`Form::Legacy`).
+                let per_level = matches!(q, Query::Width | Query::Height | Query::Depth)
+                    || (q == Query::ArraySize && self.form == Form::Legacy);
                 let levels = !shape.ms && shape.dim != ImageDim::Buffer;
                 l.push_if(per_level && levels, R::Lod, i32s);
             }

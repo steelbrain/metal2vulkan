@@ -1766,6 +1766,42 @@ fn atomic_forms_are_chosen_by_the_declaration() {
 }
 
 #[test]
+fn array_size_query_accepts_optional_lod_form() {
+    use TexRole as R;
+    let roles = |t: Texture| t.layout().positions().map(|(r, _)| r).collect::<Vec<_>>();
+    let texture = |name: &str, decl: &str| match declared_air(name, decl) {
+        AirIntrinsic::Texture(t) => t,
+        other => panic!("{name}: {other:?}"),
+    };
+    let mipmapped_arrays = [
+        "air.get_array_size_texture_1d_array",
+        "air.get_array_size_texture_2d_array",
+        "air.get_array_size_texture_cube_array",
+        "air.get_array_size_depth_2d_array",
+        "air.get_array_size_depth_cube_array",
+    ];
+    for name in mipmapped_arrays {
+        let current = texture(name, "i32 (p1)");
+        let legacy = texture(name, "i32 (p1, i32)");
+        assert_eq!((current.form, legacy.form), (Form::Current, Form::Legacy), "{name}");
+        assert_eq!(roles(current), vec![R::Texture], "{name}");
+        assert_eq!(roles(legacy), vec![R::Texture, R::Lod], "{name}");
+    }
+    let ms_arrays = [
+        "air.get_array_size_texture_2d_ms_array",
+        "air.get_array_size_depth_2d_ms_array",
+    ];
+    for name in ms_arrays {
+        let current = texture(name, "i32 (p1)");
+        assert_eq!(current.form, Form::Current, "{name}");
+        assert!(
+            matches!(declared(name, "i32 (p1, i32)"), DeclClass::Mismatch),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn texture_layouts_name_every_position() {
     use TexRole as R;
     let roles = |name: &str| {
@@ -2149,6 +2185,9 @@ fn every_texture_form_is_recovered_from_its_own_declaration() {
                         TexOp::Read => true,
                         TexOp::Atomic(_) => {
                             matches!(first.image.dim, ImageDim::D2 | ImageDim::D3)
+                        }
+                        TexOp::Query(Query::ArraySize) => {
+                            !first.image.ms && first.image.dim != ImageDim::Buffer
                         }
                         _ => false,
                     };
