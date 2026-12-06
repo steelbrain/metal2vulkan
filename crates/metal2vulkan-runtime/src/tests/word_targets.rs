@@ -815,10 +815,12 @@ mod on_device {
             let core = device.core();
             for (pf, _) in FORMATS {
                 let word = WordAttachment::layout(pf).expect("a word format's word");
-                let own: vk::Format = direct_format(pf)
-                    .expect("a word format's own Vulkan format")
-                    .into();
-                let word_format: vk::Format = word.word_format().into();
+                let (own_named, word_named) = (
+                    direct_format(pf).expect("a word format's own Vulkan format"),
+                    word.word_format(),
+                );
+                let (own, word_format): (vk::Format, vk::Format) =
+                    (own_named.into(), word_named.into());
                 let formats = [word_format, own];
                 let usage = vk::ImageUsageFlags::TRANSFER_SRC
                     | vk::ImageUsageFlags::TRANSFER_DST
@@ -836,7 +838,7 @@ mod on_device {
                 let sampled =
                     (core.format_features(own).1).contains(vk::FormatFeatureFlags2::SAMPLED_IMAGE);
                 let made = match queried {
-                    Some(_) => word_image(device, word_format, own, usage, sampled),
+                    Some(_) => word_image(&device, word_format, own, usage, sampled),
                     None => "not made, as the query says no".to_string(),
                 };
                 let query = match queried {
@@ -844,7 +846,7 @@ mod on_device {
                     None => "no".to_string(),
                 };
                 println!(
-                    "word images: {name}: {pf:?}: {word_format:?} image listing {own:?}: query \
+                    "word images: {name}: {pf:?}: {word_named:?} image listing {own_named:?}: query \
                      {query}; own format sampled {}; {made}",
                     match sampled {
                         true => "yes",
