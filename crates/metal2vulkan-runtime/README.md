@@ -4061,8 +4061,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   nothing. Refused (`Refusal::MipmapFormat`), as Apple defines mipmaps of colour-renderable,
   filterable formats alone: a depth or stencil, compressed, YCbCr or integer format. Not built
   (`Gap::MipmapFilter`): an image the device's blits do not filter linearly (its format query),
-  one that holds its pixel format through a conversion (extended-range, YCbCr), and a view in
-  another format than its image's.
+  one that holds its pixel format through a conversion (extended-range, YCbCr), a view in
+  another format than its image's, and a render target held through a word view, whose image is
+  of the word's unsigned integer format (`WordAttachment::of`).
 - The slice-and-level and whole-texture forms of `copyFromTexture`,
   `synchronizeTexture:slice:level:` (no recorded stream calls it), and the other blit commands
   are not built yet.
