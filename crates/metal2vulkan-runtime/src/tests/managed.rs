@@ -16,8 +16,9 @@
 //! a blit's copy source or destination, a fill, a copy into or out of a texture, a synchronize, and
 //! a command that names a texture over the buffer), and a reach by address alone takes nothing; a
 //! commit looks up only the Managed buffers with a device copy its encoders name, once each; a
-//! buffer no encoder names keeps the bytes taken last, and a range named narrower than a later
-//! write is taken with its own bytes alone. A commit with nothing for the GPU that names the buffer
+//! buffer no encoder names keeps the bytes taken last, a range named narrower than a later
+//! write is taken with its own bytes alone, and a commit that names the buffer with no range named
+//! since its last copy-in records none. A commit with nothing for the GPU that names the buffer
 //! (a declaration alone, or one dispatch of a kernel without effects) takes the ranges named before
 //! it: with a device copy its one submission is the copy-in, it completes after it, it counts in
 //! no stage histogram past its scheduling, and the next commit captures nothing; one with no
@@ -837,6 +838,62 @@ pub(crate) mod on_device {
             drop((
                 elsewhere, reader, queue, managed, zero, other, out, scratch, arena,
             ));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A commit that names a Managed buffer records a copy-in only for a range named since the
+    /// buffer's last one, in either form: after the first range is taken, three commits of a
+    /// kernel that reads the buffer, with no range named, record no runtime command buffer and
+    /// capture no byte; with one range of 16 bytes named, the next records exactly one runtime
+    /// command buffer, the copy-in, of those 16 bytes where the device keeps a copy, and none
+    /// where it does not.
+    #[test]
+    fn every_device_records_a_copy_in_only_for_a_range_named_since_the_last() {
+        each_device_in_both_forms("managed copy-in per range", |name, _, device| {
+            let copied = u64::from(!device.core().unified_memory());
+            let counters = device.counters();
+            let mut arena = Arena::new(&device);
+            let (zero, out) = (arena.buffer(), arena.buffer());
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let managed = (new_managed(&device, cpu.id, 0, 256, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = add(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            // The runtime command buffers and the bytes captured of one commit that names the
+            // buffer.
+            let commit = || {
+                let before = counters.metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                kernel(&command_buffer, &state, [&managed, &zero, &out]);
+                command_buffer.commit().expect("a commit");
+                finished("the kernel", &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}");
+                let after = counters.metrics();
+                (
+                    after.runtime_command_buffers - before.runtime_command_buffers,
+                    after.managed_bytes_captured - before.managed_bytes_captured,
+                )
+            };
+            write(&managed, 0, &[0xA5; 256]);
+            (managed.did_modify_range(0, 256)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(commit().1, 256 * copied, "{name}: the first range taken");
+            for round in 0..3 {
+                assert_eq!(
+                    commit(),
+                    (0, 0),
+                    "{name}: commit {round} with no range named: runtime command buffers, bytes"
+                );
+            }
+            write(&managed, 16, &[0x5A; 16]);
+            (managed.did_modify_range(16, 16)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(
+                commit(),
+                (copied, 16 * copied),
+                "{name}: one range named: runtime command buffers, bytes"
+            );
+            drop((queue, state, managed, zero, out, arena));
             (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
