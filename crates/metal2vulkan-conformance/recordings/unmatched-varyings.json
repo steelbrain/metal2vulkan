@@ -1,0 +1,556 @@
+{
+  "format": 1,
+  "case": "unmatched-varyings",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "unmatched_varyings/unmatched_varyings.ll",
+      "entry": "uv_vertex",
+      "source_sha256": "3329d5c394d720e3f23baff9bdd08a17ebe7aa6bab43b437b732a510ecf05f1a"
+    },
+    {
+      "fixture": "unmatched_varyings/unmatched_varyings.air.ll",
+      "entry": "uv_vertex",
+      "source_sha256": "440156f8b5d02d48801f43cc500909a9b4769dbf9934ec8021a9e7a7c48ebff1"
+    },
+    {
+      "fixture": "unmatched_varyings/unmatched_varyings.ll",
+      "entry": "uv_float4",
+      "source_sha256": "3329d5c394d720e3f23baff9bdd08a17ebe7aa6bab43b437b732a510ecf05f1a"
+    },
+    {
+      "fixture": "unmatched_varyings/unmatched_varyings.air.ll",
+      "entry": "uv_float4",
+      "source_sha256": "440156f8b5d02d48801f43cc500909a9b4769dbf9934ec8021a9e7a7c48ebff1"
+    },
+    {
+      "fixture": "unmatched_varyings/unmatched_varyings.ll",
+      "entry": "uv_int4",
+      "source_sha256": "3329d5c394d720e3f23baff9bdd08a17ebe7aa6bab43b437b732a510ecf05f1a"
+    },
+    {
+      "fixture": "unmatched_varyings/unmatched_varyings.air.ll",
+      "entry": "uv_int4",
+      "source_sha256": "440156f8b5d02d48801f43cc500909a9b4769dbf9934ec8021a9e7a7c48ebff1"
+    },
+    {
+      "fixture": "unmatched_varyings/unmatched_varyings.ll",
+      "entry": "uv_half4",
+      "source_sha256": "3329d5c394d720e3f23baff9bdd08a17ebe7aa6bab43b437b732a510ecf05f1a"
+    },
+    {
+      "fixture": "unmatched_varyings/unmatched_varyings.air.ll",
+      "entry": "uv_half4",
+      "source_sha256": "440156f8b5d02d48801f43cc500909a9b4769dbf9934ec8021a9e7a7c48ebff1"
+    },
+    {
+      "fixture": "unmatched_varyings/unmatched_varyings.ll",
+      "entry": "uv_float2",
+      "source_sha256": "3329d5c394d720e3f23baff9bdd08a17ebe7aa6bab43b437b732a510ecf05f1a"
+    },
+    {
+      "fixture": "unmatched_varyings/unmatched_varyings.air.ll",
+      "entry": "uv_float2",
+      "source_sha256": "440156f8b5d02d48801f43cc500909a9b4769dbf9934ec8021a9e7a7c48ebff1"
+    },
+    {
+      "fixture": "unmatched_varyings/unmatched_varyings.ll",
+      "entry": "uv_unwritten",
+      "source_sha256": "3329d5c394d720e3f23baff9bdd08a17ebe7aa6bab43b437b732a510ecf05f1a"
+    },
+    {
+      "fixture": "unmatched_varyings/unmatched_varyings.air.ll",
+      "entry": "uv_unwritten",
+      "source_sha256": "440156f8b5d02d48801f43cc500909a9b4769dbf9934ec8021a9e7a7c48ebff1"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3329d5c394d720e3f23baff9bdd08a17ebe7aa6bab43b437b732a510ecf05f1a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "440156f8b5d02d48801f43cc500909a9b4769dbf9934ec8021a9e7a7c48ebff1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e7a73ce675e9540e88662bd6a5d0996142830dc0e3258a9917aad39aa19aaf02"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipelines",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d83e72f8a653aec4a29e54f623fb523bc795ddcebd70efe5044306372b03fca0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "clear",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e8613f5a5bc9f9feeda32a8e7c80b69dd4878e47b6a91723fb15eb84236b6a2b"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "float4/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "int4/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Err",
+                        "payload": {
+                          "variant": {
+                            "name": "NewRenderPipelineState",
+                            "payload": {
+                              "lines": [
+                                "Fragment input(s) `user(locn0)` mismatching vertex shader output type(s) or not written by vertex shader"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "half4/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Err",
+                        "payload": {
+                          "variant": {
+                            "name": "NewRenderPipelineState",
+                            "payload": {
+                              "lines": [
+                                "Fragment input(s) `user(locn0)` mismatching vertex shader output type(s) or not written by vertex shader"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "float2/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Err",
+                        "payload": {
+                          "variant": {
+                            "name": "NewRenderPipelineState",
+                            "payload": {
+                              "lines": [
+                                "Fragment input(s) `user(locn0)` mismatching vertex shader output type(s) or not written by vertex shader"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "unwritten/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Err",
+                        "payload": {
+                          "variant": {
+                            "name": "NewRenderPipelineState",
+                            "payload": {
+                              "lines": [
+                                "Fragment input(s) `user(locn1)` mismatching vertex shader output type(s) or not written by vertex shader"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "float4",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPwAAgD4AAAA/AABAPwAAgD8AAIA+AAAAPwAAQD8AAIA/AACAPgAAAD8AAEA/AACAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  4,
+                                  4,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 4,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "int4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Err",
+                        "payload": {
+                          "variant": {
+                            "name": "NewRenderPipelineState",
+                            "payload": {
+                              "lines": [
+                                "Fragment input(s) `user(locn0)` mismatching vertex shader output type(s) or not written by vertex shader"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "half4",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Err",
+                        "payload": {
+                          "variant": {
+                            "name": "NewRenderPipelineState",
+                            "payload": {
+                              "lines": [
+                                "Fragment input(s) `user(locn0)` mismatching vertex shader output type(s) or not written by vertex shader"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "float2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Err",
+                        "payload": {
+                          "variant": {
+                            "name": "NewRenderPipelineState",
+                            "payload": {
+                              "lines": [
+                                "Fragment input(s) `user(locn0)` mismatching vertex shader output type(s) or not written by vertex shader"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "unwritten",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Err",
+                        "payload": {
+                          "variant": {
+                            "name": "NewRenderPipelineState",
+                            "payload": {
+                              "lines": [
+                                "Fragment input(s) `user(locn1)` mismatching vertex shader output type(s) or not written by vertex shader"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 5.54",
+      "instrument": 289,
+      "times": {
+        "case": "unmatched-varyings",
+        "calls": 10,
+        "in_calls": 39906459,
+        "on_cpu": 1955709,
+        "blocked": 37955333,
+        "elsewhere": 8600167,
+        "spend": 48506626,
+        "spend_least": 47213123,
+        "spend_most": 78715836,
+        "per_call": [
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 26716417,
+            "on_cpu": 750250,
+            "blocked": 25907126,
+            "wall_least": 26126125,
+            "wall_most": 27526958,
+            "wall_total": 26716417,
+            "on_cpu_total": 750250,
+            "blocked_total": 25907126
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 8000,
+            "on_cpu": 8166,
+            "blocked": 0,
+            "wall_least": 7417,
+            "wall_most": 9333,
+            "wall_total": 8000,
+            "on_cpu_total": 8166,
+            "blocked_total": 0
+          },
+          {
+            "call": "render",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 8784500,
+            "on_cpu": 373833,
+            "blocked": 8428417,
+            "wall_least": 8700750,
+            "wall_most": 10085625,
+            "wall_total": 8784500,
+            "on_cpu_total": 373833,
+            "blocked_total": 8428417
+          },
+          {
+            "call": "render_pipeline",
+            "least_calls": 5,
+            "most_calls": 5,
+            "wall": 780541,
+            "on_cpu": 134917,
+            "blocked": 639375,
+            "wall_least": 681333,
+            "wall_most": 1018125,
+            "wall_total": 3882791,
+            "on_cpu_total": 725959,
+            "blocked_total": 3173083
+          },
+          {
+            "call": "target",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 59917,
+            "on_cpu": 60209,
+            "blocked": 0,
+            "wall_least": 56375,
+            "wall_most": 87584,
+            "wall_total": 59917,
+            "on_cpu_total": 60209,
+            "blocked_total": 0
+          },
+          {
+            "call": "zeroed_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 10167,
+            "on_cpu": 10333,
+            "blocked": 0,
+            "wall_least": 9375,
+            "wall_most": 21209,
+            "wall_total": 10167,
+            "on_cpu_total": 10333,
+            "blocked_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}
