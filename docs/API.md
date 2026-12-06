@@ -2246,8 +2246,9 @@ category, and says what makes an operation carry the note and what may differ. E
   whose conversion the device makes, on every device: a normalized, sRGB or small float channel,
   an attachment that blends with factors other than one and zero
   (`ChannelWrite::Device`), the alpha of attachment 0 under alpha-to-coverage, a format whose
-  conversion Metal was not measured with (the packed 16-bit unorm formats, `A8Unorm`, the packed
-  floats). Near a tie between two codes the device may store the other one: the RTX 5080 Laptop
+  conversion Metal was not measured with (the packed 16-bit unorm formats, `A8Unorm`), an
+  `RGB9E5Float` attachment the device renders itself, whose shared exponent no channel rule
+  states. Near a tie between two codes the device may store the other one: the RTX 5080 Laptop
   GPU (NVIDIA 615.71.09) stores 0.5 in an 8-bit unorm channel as `0x7f`, and the lower code of
   every input up to two `f32` steps above a tie, where Metal stores `0x80` and rounds the exact
   product to nearest, a tie up; ANV, RADV and lavapipe round the `f32` product with ties to even.
@@ -2283,7 +2284,20 @@ category, and says what makes an operation carry the note and what may differ. E
   where the source passes 65504, and 7 where the half's alpha weighs a destination far larger than
   the source. Another device
   is not bounded past one code (an NVIDIA RTX 5080 Laptop GPU's blend into an 8-bit sRGB attachment
-  stored up to 11 codes from Metal's).
+  stored up to 11 codes from Metal's). A `half` output into an `RGB9E5Float` attachment the device
+  renders itself reaches the device widened to `float`, exactly, and the device stores its word with
+  every mantissa truncated under the largest channel's exponent, Metal's rule for a `float` output,
+  where Metal's word of a `half` output rounds each mantissa half up, raising the exponent where the
+  largest reaches 512, from the `float` a conversion to that `half` read, or from the `half` the
+  function loads. The device's word is one code below Metal's in a channel whose part below the last
+  mantissa bit is at least one half (from a converted `half`, also where the `half`'s own rounding
+  moved it), and apart in the exponent and every mantissa where Metal's largest mantissa rounds up to
+  512: the conformance cases `shared-exponent-draw-*` against plain Metal on an Apple M3 Max under
+  macOS 27.0.1, on KosmicKrisp (Mesa 26.3.1) on that M3 Max and RADV (Mesa 26.2.6) on the Radeon
+  780M, 36,884 of 65,536 words apart for a `half` converted from a `float` and 31,621 for a `half`
+  the function loads, with fast math and without it; a `float` output stores Metal's word at all
+  65,536. That the device truncates is read from the count and the largest difference on both, and
+  the first differing word on RADV, each the truncated word's, not word by word.
 - `metal2vulkan-degrade-device-interpolation` (precision). `PrecisionNote::DeviceInterpolation`: A
   fragment function reads a varying the device interpolates (`center_perspective`, `centroid`,
   `sample` or `no_perspective`, not `flat`), on every device. Vulkan states no precision for

@@ -774,7 +774,8 @@ pub enum PrecisionNote {
     /// where it is not measured to make Metal's: a normalized, sRGB or small float channel the
     /// attachment stores as written, an attachment that blends with factors other than one and zero (`ChannelWrite::Device`), the alpha of
     /// attachment 0 under alpha-to-coverage, a format whose conversion Metal was not measured with
-    /// (the packed 16-bit unorm formats, `A8Unorm`, the packed floats). (A `bfloat` output is
+    /// (the packed 16-bit unorm formats, `A8Unorm`), an `RGB9E5Float` attachment the device renders
+    /// itself, whose shared exponent no channel rule states. (A `bfloat` output is
     /// refused, as Metal's compiler rejects one.) Near a tie between two codes the device may store
     /// the other one. Metal rounds a normalized channel's exact product with its maximum code to
     /// nearest, its one exact tie (0.5 in an 8-bit channel, 127.5) up, encodes sRGB through its
@@ -790,6 +791,23 @@ pub enum PrecisionNote {
     /// channel's as 0, a blended snorm channel's as -1.0's code). A 32-bit float attachment that so blends
     /// stores the device's blend arithmetic (NVIDIA's 615.71.09 one `f32` ulp from Metal's in some
     /// source-over sums, a NaN as `0x7fffffff` where Metal stores `0x7fc00000`).
+    ///
+    /// A `half` output into an `RGB9E5Float` attachment the device renders itself reaches the
+    /// device widened to `float`, exactly, and the device stores its word with every mantissa
+    /// truncated under the largest channel's exponent, Metal's rule for a `float` output. Metal's
+    /// word of a `half` output rounds each mantissa half up, raising the exponent where the
+    /// largest reaches 512, from the `float` a conversion to that `half` read, or from the `half`
+    /// the function loads (`metal::format::word`'s docs). The device's word is one code below
+    /// Metal's in a channel whose part below the last mantissa bit is at least one half (from a
+    /// converted `half`, also where the `half`'s own rounding moved it), and apart in the exponent
+    /// and every mantissa where Metal's largest mantissa rounds up to 512. Measured by the
+    /// conformance cases `shared-exponent-draw-*` against plain Metal on an Apple M3 Max under
+    /// macOS 27.0.1, on KosmicKrisp (Mesa 26.3.1) on that M3 Max and RADV (Mesa 26.2.6) on the
+    /// Radeon 780M: 36,884 of 65,536 words apart for a `half` converted from a `float`, 31,621 of
+    /// 65,536 for a `half` the function loads, with fast math and without it; a `float` output
+    /// stores Metal's word at all 65,536. That the device truncates is read from the count and the
+    /// largest difference on both, and the first differing word on RADV, each the truncated
+    /// word's, not word by word.
     ///
     /// The recorded bound past one code, measured on lavapipe (LLVM 21.1.8) against the conformance
     /// suite's recordings of plain Metal on an Apple M3 Max under macOS 27.0.1: a blend into an

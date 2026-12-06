@@ -2340,9 +2340,11 @@ pub(crate) enum WriteConversion {
 /// `half` first explains none of those legs: an `ABGR4Unorm` or `BGRA4Unorm` red of 0.0333404541
 /// stores 0, not 1. The only ties these five formats reach round the same to nearest even and away
 /// from zero, so this measurement does not separate the two; `A1BGR5Unorm`'s 1-bit alpha of 0.5,
-/// which stores 0, is what does. `RGB9E5Float` was measured only with equal
-/// channels: its conversion stays unmeasured. `ARGB8Unorm` converts as `RGBA8Unorm` and stores the
-/// codes rotated. `None` for a format that is no color attachment.
+/// which stores 0, is what does. `RGB9E5Float` takes no channel rule, its channels sharing one
+/// exponent: Metal's word is measured (`word`'s module docs), and an attachment the device renders
+/// itself stores the device's conversion of the output (`Unmeasured`), which truncates a `half`
+/// output Metal rounds (`PrecisionNote::DeviceColorConversion`). `ARGB8Unorm` converts as
+/// `RGBA8Unorm` and stores the codes rotated. `None` for a format that is no color attachment.
 pub(crate) fn write_conversion(pf: PixelFormat) -> Option<WriteConversion> {
     use ChannelWrite as C;
     use PixelFormat as P;
