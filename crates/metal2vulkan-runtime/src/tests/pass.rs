@@ -765,12 +765,14 @@ mod on_device {
                 clear,
                 "{name}: {what}"
             );
+            // A view a pass renders takes an index (`Refusal::TextureIndex`).
+            let _grant = (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
             let srgb = (unorm.new_texture_view(
                 PixelFormat::RGBA8UnormSRGB,
                 TextureType::Type2D,
                 0..1,
                 0..1,
-                None,
+                Some(4096),
             ))
             .unwrap_or_else(|e| panic!("{name}: an sRGB view: {e}"));
             let what = "an RGBA8Unorm_sRGB view of RGBA8Unorm";
