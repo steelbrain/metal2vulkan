@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1395 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 9272 |
+| ledger rows (a case whose gap is recorded) | 9280 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -11392,4 +11392,12 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-planes-pair-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `unmatched-varyings` | Nothing: both sides refuse the pipeline, and only the error's type differs. The vertex function writes a `float4` at `user(locn0)` and the fragment function rea… |
+| `unmatched-varyings` | Nothing: both sides refuse the pipeline, and only the error's type differs. The vertex function writes a `float4` at `user(locn0)` and the fragment function rea… |
+| `unmatched-varyings` | Nothing: both sides refuse the pipeline, and only the error's type differs. The vertex function writes a `float4` at `user(locn0)` and the fragment function rea… |
+| `unmatched-varyings` | Nothing: both sides refuse the pipeline, and only the error's type differs. The vertex function writes a `float4` at `user(locn0)` and the fragment function rea… |
+| `unmatched-varyings` | Nothing: both sides refuse the pipeline, and only the error's type differs. The vertex function writes a `float4` at `user(locn0)` and the fragment function rea… |
+| `unmatched-varyings` | Nothing: both sides refuse the pipeline, and only the error's type differs. The vertex function writes a `float4` at `user(locn0)` and the fragment function rea… |
+| `unmatched-varyings` | Nothing: both sides refuse the pipeline, and only the error's type differs. The vertex function writes a `float4` at `user(locn0)` and the fragment function rea… |
+| `unmatched-varyings` | Nothing: both sides refuse the pipeline, and only the error's type differs. The vertex function writes a `float4` at `user(locn0)` and the fragment function rea… |
 
