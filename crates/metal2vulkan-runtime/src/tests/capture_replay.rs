@@ -1,6 +1,9 @@
 //! A block's address taken again on a later device ([`Device::take_block_replayed`],
 //! [`Block::capture_info`](crate::Block::capture_info)), under a device cfg, on every device of the
-//! cfg's kind: a replay that cannot land at its capture's address fails with
+//! cfg's kind: on a device that reports `bufferDeviceAddressCaptureReplay`, blocks of both classes
+//! captured on one device are taken again at their device addresses on the next device of the same
+//! physical device, after the first is torn down; a replay that cannot land at its capture's
+//! address fails with
 //! `Limit::ReplayAddress`, leaves the block-maker thread making allocations ahead of need again and
 //! frees what it made; a replay frees the idle allocations whose device addresses its own takes,
 //! of either class, and no other; a capture whose block is no block of the pool is refused
@@ -372,6 +375,110 @@ mod on_device {
             println!(
                 "capture_replay: {name}: an event restored at 10 read 10, then 11 after a GPU \
                  signal"
+            );
+        }
+    }
+
+    /// On a device that reports `bufferDeviceAddressCaptureReplay`: blocks of both classes, at
+    /// offsets past their allocations' first byte and in a long allocation of their own, captured
+    /// on one device, are taken again on the next device of the same physical device, once the
+    /// first is torn down and in the reverse order, each at its capture's device address, class,
+    /// length and offset; a take after them lands, and the block-maker thread makes ahead again.
+    /// A device without the feature answers no capture (the refusal test checks it) and is named
+    /// and passed over.
+    #[test]
+    fn every_device_with_capture_replay_takes_captured_blocks_again_at_their_addresses() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let first = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            if !first.buffer_device_address_capture_replay() {
+                println!(
+                    "capture_replay: {name}: no bufferDeviceAddressCaptureReplay, no replay across \
+                     devices"
+                );
+                continue;
+            }
+            let takes = [
+                (MemoryClass::Shared, 1 << 20),
+                (MemoryClass::Shared, 3 << 20),
+                (MemoryClass::Private, 1 << 20),
+                (MemoryClass::Private, 2 << 20),
+                (MemoryClass::Shared, 20 << 20),
+            ];
+            let blocks: Vec<crate::Block> = (takes.iter())
+                .map(|&(class, len)| {
+                    (first.take_block(class, len))
+                        .unwrap_or_else(|error| panic!("{name}: a {class:?} block: {error}"))
+                })
+                .collect();
+            let captures: Vec<BlockCaptureInfo> = (blocks.iter())
+                .map(|block| {
+                    let capture = (block.capture_info())
+                        .unwrap_or_else(|| panic!("{name}: block {:?}'s capture", block.id));
+                    assert_eq!(
+                        (Some(capture.gpu_address), capture.offset, capture.len),
+                        (block.gpu_address, block.offset, block.len),
+                        "{name}: the capture of block {:?}",
+                        block.id
+                    );
+                    capture
+                })
+                .collect();
+            assert!(
+                captures.iter().any(|capture| capture.offset > 0),
+                "{name}: no block past its allocation's first byte: {captures:?}"
+            );
+            let first_counters = first.counters();
+            drop(blocks);
+            drop(first);
+            assert_eq!(
+                first_counters.gauges(),
+                Gauges::default(),
+                "{name}: the first device's gauges after its teardown"
+            );
+            let second = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: the second device: {error}"));
+            let counters = second.counters();
+            let replayed: Vec<crate::Block> = (captures.iter().rev())
+                .map(|&capture| {
+                    let block = (second.take_block_replayed(capture)).unwrap_or_else(|error| {
+                        panic!("{name}: the replay of {capture:?}: {error}")
+                    });
+                    assert_eq!(
+                        (block.gpu_address, block.class, block.len, block.offset),
+                        (
+                            Some(capture.gpu_address),
+                            capture.class,
+                            capture.len,
+                            capture.offset
+                        ),
+                        "{name}: the replayed block of {capture:?}"
+                    );
+                    block
+                })
+                .collect();
+            let after = (second.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: a take after the replays: {error}"));
+            wait_until(name, "a Shared unit made ahead after the replays", || {
+                second.core().pool.stocked(MemoryClass::Shared)
+            });
+            println!(
+                "capture_replay: {name}: bufferDeviceAddressCaptureReplay true; {} blocks taken \
+                 again at their device addresses on a second device: {:?}",
+                replayed.len(),
+                (captures.iter())
+                    .map(|capture| (capture.class, capture.gpu_address, capture.offset))
+                    .collect::<Vec<_>>()
+            );
+            drop((replayed, after));
+            drop(second);
+            assert_eq!(
+                counters.gauges(),
+                Gauges::default(),
+                "{name}: gauges after teardown"
             );
         }
     }
