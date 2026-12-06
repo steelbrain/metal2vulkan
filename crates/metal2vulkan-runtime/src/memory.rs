@@ -922,9 +922,9 @@ struct State {
     /// The internal the block-maker thread took up and is making ([`run`]).
     making: Option<Internal>,
     stop: bool,
-    /// A replay ([`Pool::take_replayed`]) is making its allocation: the block-maker thread makes
-    /// none ahead of need meanwhile.
-    replaying: bool,
+    /// The replays ([`Pool::take_replayed`]) past their first look for their allocation: the
+    /// block-maker thread makes none ahead of need while one runs ([`Replaying`]).
+    replays: usize,
     /// The block-maker thread is making an allocation ahead of need, off the lock.
     making_ahead: bool,
     next_id: u32,
@@ -1056,7 +1056,7 @@ impl Pool {
                 asked: [true; INTERNALS],
                 making: None,
                 stop: false,
-                replaying: false,
+                replays: 0,
                 making_ahead: false,
                 next_id: 1,
                 next_allocation: 1,
@@ -1547,7 +1547,9 @@ impl Pool {
 
     /// Takes block `cap` of the pool again at its device address: a free range of the allocation
     /// of this device that holds that address, where there is one; else of an allocation made
-    /// with `cap`'s opaque capture addresses, counted at `site`.
+    /// with `cap`'s opaque capture addresses, counted at `site`. The block's number is taken
+    /// first, so nothing after it numbers again. From the miss on, the block-maker thread makes
+    /// nothing ahead of need until the replay ends, however it ends ([`Replaying`]).
     pub(crate) fn take_replayed(
         &self,
         core: &Core,
@@ -1555,109 +1557,71 @@ impl Pool {
         site: Site,
     ) -> Result<Memory, Error> {
         let index = cap.class.index();
-        // 1. Check if the parent allocation is already present (e.g. another sub-block restored it,
-        //    or a pre-stocked idle reserve landed at the exact same address!).
-        {
+        let want_base = cap.gpu_address.saturating_sub(cap.offset);
+        // The allocation this device already holds at the capture's address, a free range of it.
+        let carve_held = |state: &mut State| {
+            let allocation = (state.allocations[index].iter_mut()).find(|a| {
+                a.address == want_base
+                    && a.opaque_buffer_address == cap.opaque_buffer_address
+                    && a.opaque_memory_address == cap.opaque_memory_address
+                    && a.len == cap.alloc_len
+                    && a.free.take_at(cap.offset, cap.len)
+            })?;
+            allocation.live += 1;
+            allocation.placed += cap.len;
+            allocation.ahead = false;
+            Some(allocation.carve(cap.offset))
+        };
+        let id = {
             let mut state = self.lock();
             if state.stop {
                 return Err(Error::Quiesced);
             }
             let id = number(&mut state)?;
-            let want_base = cap.gpu_address.saturating_sub(cap.offset);
-            if let Some(alloc) = state.allocations[index].iter_mut().find(|a| {
-                a.address == want_base
-                    && a.opaque_buffer_address == cap.opaque_buffer_address
-                    && a.opaque_memory_address == cap.opaque_memory_address
-                    && a.len == cap.alloc_len
-            }) {
-                if alloc.free.take_at(cap.offset, cap.len) {
-                    let carve = alloc.carve(cap.offset);
-                    alloc.live += 1;
-                    alloc.placed += cap.len;
-                    alloc.ahead = false;
-                    self.counters.rise_by(cap.class.placed_gauge(), cap.len);
-                    self.settle(&mut state, cap.class);
-                    self.changed.notify_all();
-                    return Ok(carve.block(id, cap.class, cap.len));
-                }
+            if let Some(carve) = carve_held(&mut state) {
+                self.counters.rise_by(cap.class.placed_gauge(), cap.len);
+                self.settle(&mut state, cap.class);
+                self.changed.notify_all();
+                return Ok(carve.block(id, cap.class, cap.len));
             }
-        }
-        // 2. Pause block-maker ahead allocations, wait for any in-flight ahead make,
-        //    and purge idle reserve slabs so none collide with the target opaque VA!
-        let idle_allocs: Vec<Allocation> = {
+            state.replays += 1;
+            id
+        };
+        let _replaying = Replaying(self);
+        // Wait out a make ahead of need begun before the replay: it may have landed at the
+        // capture's address. Then purge idle allocations, so none collides with it.
+        let idle: Vec<Allocation> = {
             let mut state = self.lock();
-            state.replaying = true;
             while state.making_ahead {
                 state = self.wait(state);
             }
-            // Re-check if an ahead allocation that just finished landed at the exact target VA!
-            let want_base = cap.gpu_address.saturating_sub(cap.offset);
-            let hit = state.allocations[index].iter_mut().find_map(|a| {
-                if a.address == want_base
-                    && a.opaque_buffer_address == cap.opaque_buffer_address
-                    && a.opaque_memory_address == cap.opaque_memory_address
-                    && a.len == cap.alloc_len
-                    && a.free.take_at(cap.offset, cap.len)
-                {
-                    let carve = a.carve(cap.offset);
-                    a.live += 1;
-                    a.placed += cap.len;
-                    a.ahead = false;
-                    Some(carve)
-                } else {
-                    None
-                }
-            });
-            if let Some(carve) = hit {
-                let id = number(&mut state)?;
-                state.replaying = false;
+            if let Some(carve) = carve_held(&mut state) {
                 self.counters.rise_by(cap.class.placed_gauge(), cap.len);
                 self.settle(&mut state, cap.class);
                 self.changed.notify_all();
                 return Ok(carve.block(id, cap.class, cap.len));
             }
             let mut drained = Vec::new();
-            for c in MemoryClass::ALL {
-                let ci = c.index();
-                let mut kept = Vec::new();
-                for a in state.allocations[ci].drain(..) {
-                    if a.live == 0 {
-                        drained.push(a);
-                    } else {
-                        kept.push(a);
-                    }
-                }
-                state.allocations[ci] = kept;
-                self.settle(&mut state, c);
+            for class in MemoryClass::ALL {
+                let allocations = &mut state.allocations[class.index()];
+                drained.extend(allocations.extract_if(.., |allocation| allocation.live == 0));
+                self.settle(&mut state, class);
             }
             drained
         };
-        for a in idle_allocs {
-            free_idle(core, a);
+        for allocation in idle {
+            free_idle(core, allocation);
         }
-        // 3. Allocate at the exact captured opaque buffer + memory addresses.
-        let alloc_res = make_allocation_ex(
+        let allocation = make_allocation_ex(
             core,
             cap.class,
             cap.alloc_len,
             Some(site),
             Some((cap.opaque_buffer_address, cap.opaque_memory_address)),
-        );
-        let mut allocation = match alloc_res {
-            Ok(a) => a,
-            Err(e) => {
-                let mut state = self.lock();
-                state.replaying = false;
-                self.changed.notify_all();
-                return Err(e);
-            }
-        };
-        let mapped = self.map(&allocation, cap.class, true);
+        )?;
+        let (mut allocation, mapped) = self.map_made(core, allocation, cap.class, true);
         if !mapped {
             free_allocation(core, allocation);
-            let mut state = self.lock();
-            state.replaying = false;
-            self.changed.notify_all();
             return Err(Error::Limit(Limit::AllocationNotMapped {
                 class: cap.class,
                 len: cap.alloc_len,
@@ -1665,13 +1629,11 @@ impl Pool {
         }
         let ok = allocation.free.take_at(cap.offset, cap.len);
         debug_assert!(ok, "fresh allocation must contain captured block range");
-        let mut state = self.lock();
-        let id = number(&mut state)?;
         let memory = allocation.carve(cap.offset).block(id, cap.class, cap.len);
         allocation.live = 1;
         allocation.placed = cap.len;
+        let mut state = self.lock();
         state.allocations[index].push(allocation);
-        state.replaying = false;
         self.counters.rise_by(cap.class.placed_gauge(), cap.len);
         self.settle(&mut state, cap.class);
         self.changed.notify_all();
@@ -2102,12 +2064,10 @@ pub(crate) fn run(core: Arc<Core>) {
             state = pool.lock();
             continue;
         }
-        let wanted = (!state.replaying)
-            .then(|| {
-                (MemoryClass::ALL.into_iter())
-                    .find(|&class| !state.failed[class.index()] && !state.whole(class))
-            })
-            .flatten();
+        // None while a replay runs: what it makes may land at the address the replay asks for.
+        let wanted = (MemoryClass::ALL.into_iter()).find(|&class| {
+            state.replays == 0 && !state.failed[class.index()] && !state.whole(class)
+        });
         if let Some(class) = wanted {
             state.making_ahead = true;
             drop(state);
@@ -2203,6 +2163,19 @@ pub(crate) fn run(core: Arc<Core>) {
             Some(timeout) => pool.wait_for(state, timeout),
             None => pool.wait(state),
         };
+    }
+}
+
+/// A replay past its first look for its allocation ([`Pool::take_replayed`]), counted in
+/// [`State::replays`] as it began: its drop, at every exit of the replay, a `?` or a panic
+/// among them, takes it out again and wakes the block-maker thread, which makes ahead of need
+/// again once no replay runs.
+struct Replaying<'a>(&'a Pool);
+
+impl Drop for Replaying<'_> {
+    fn drop(&mut self) {
+        self.0.lock().replays -= 1;
+        self.0.changed.notify_all();
     }
 }
 
