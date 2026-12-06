@@ -6167,7 +6167,11 @@ cache is answered compile-required on both.
   set 3 (`Gauges::input_set_pools`). A pass with a colour below 4 that is not its own input (a
   drawable whose swapchain's images take no input attachment usage, a linear image whose query
   refused it, a Direct3D 11 plane, a stand-in) takes the no inputs form, so its draws read every
-  attachment by the copy form, its colours that take the input usage among them.
+  attachment by the copy form, its colours that take the input usage among them. A colour below 4
+  whose image takes the input attachment usage renders in the general layout, not the attachment
+  layout, in passes of both forms: on the UHD 630 the measured result is a gain (more presents a
+  second, no own-pixel copies), and on any other device without the loop that layout's cost is
+  unmeasured.
 
 - A draw under a viewport depth range past `[0, 1]` that its depth attachment or fragment
   function reads draws through its state's depth range twin (`set_viewport`, above), whose
