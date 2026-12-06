@@ -96,7 +96,7 @@ mod on_device {
     };
     use crate::texture::TextureObject;
     use crate::{
-        Error, MemoryClass, PixelFormat, PrimitiveType, StorageMode, TextureDescriptor,
+        Error, IndexClass, MemoryClass, PixelFormat, PrimitiveType, StorageMode, TextureDescriptor,
         TextureType, TextureUsage,
     };
 
@@ -214,18 +214,22 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let width = u32::try_from((answer / 4).max(8)).expect("a width");
             let pitch = u64::from(width) * 4;
-            // The rows, and room past them for a linear image's own padding.
-            let bytes = 8 * pitch + 65_536;
-            let block = (device.take_block(MemoryClass::Shared, bytes))
+            (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let buffer = (device.new_buffer(block.id, 0, bytes, None))
+            // The rows, and room past them for a linear image's own padding, at an offset in the
+            // block that is a multiple of every answer and memory alignment, as `over_reads` lays
+            // its target.
+            let (at, bytes) = (65_536, 8 * pitch + 65_536);
+            let block = (device.take_block(MemoryClass::Shared, at + bytes))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffer = (device.new_buffer(block.id, at, bytes, None))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut t =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, width, 8);
-            t.usage = TextureUsage::RENDER_TARGET;
+            t.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
             t.storage_mode = StorageMode::Shared;
-            let color = (buffer.new_texture(&t, None, 0, pitch))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let color = (buffer.new_texture(&t, Some(4096), 0, pitch))
+                .unwrap_or_else(|error| panic!("{name}: the target: {error}"));
             let in_place = color.copied_over().is_none();
             let queue = device.new_command_queue(4).expect("a queue");
             let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
