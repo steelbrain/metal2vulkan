@@ -1932,14 +1932,15 @@ category, and says what makes an operation carry the note and what may differ. E
   `precise::cos` of a NaN answer `0` on the Apple M3 Max through MoltenVK 1.4.2, where Metal answers
   the NaN).
 - `metal2vulkan-degrade-reduction-order` (precision). `PrecisionNote::ReductionOrder`: A float
-  reduction's association order can differ from Metal's: a `float` or `double` simdgroup sum or
-  product takes the pairwise tree of the lanes Metal's `half` one takes, on every route, every float
-  simdgroup prefix sum or product adds block totals in five rounds on every route, and the
-  multiply-adds of simdgroup matrices take the device's order. A `half` simdgroup sum or product
-  does not record it: every route computes Metal's tree with `half` rounding at each step, the order
-  measured on an Apple M3 Max over all 32 lanes and over masks of them. Metal's order for a `half`
-  prefix sum is not measured: it matches none of the `float` sum rounded once per lane, a lane-order
-  chain of `half` additions, or a Hillis-Steele scan of them.
+  reduction's association order can differ from Metal's. A `float` or `double` simdgroup sum or
+  product takes a pairwise tree of the lanes on every route, the order measured for Metal's `half`
+  one; Metal's order for `float` is not measured. Every float simdgroup prefix sum or product adds
+  block totals in five rounds on every route, and the multiply-adds of simdgroup matrices take the
+  device's order. A `half` simdgroup sum or product does not record it: every route computes Metal's
+  tree with `half` rounding at each step, the order measured on an Apple M3 Max over all 32 lanes
+  and over masks of them. Metal's order for a `half` prefix sum is not measured: it matches none of
+  the `float` sum rounded once per lane, a lane-order chain of `half` additions, or a Hillis-Steele
+  scan of them.
 - `metal2vulkan-degrade-device-denormals` (precision). `PrecisionNote::DeviceDenormals`: `float`
   denormals follow the device. Metal's answer at the denormal boundary is per operation (an Apple
   M3 Max): it flushes before rounding on some (a product, a fused multiply-add, `dot` and `mix`
