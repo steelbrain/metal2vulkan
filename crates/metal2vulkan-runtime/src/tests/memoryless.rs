@@ -384,7 +384,7 @@ mod on_device {
             samples.sample_count = 4;
             samples.usage = TextureUsage::RENDER_TARGET;
             samples.storage_mode = StorageMode::Private;
-            let samples = (device.new_texture(&samples, None))
+            let samples = (device.new_texture_for_views(&samples))
                 .unwrap_or_else(|error| panic!("{name}: the 4-sample target: {error}"));
             for (what, storage_mode, fails) in [
                 (
@@ -402,7 +402,7 @@ mod on_device {
                     TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
                 d.usage = TextureUsage::RENDER_TARGET;
                 d.storage_mode = storage_mode;
-                let resolved = (device.new_texture(&d, None))
+                let resolved = (device.new_texture_for_views(&d))
                     .unwrap_or_else(|error| panic!("{name}: {what}: the resolve texture: {error}"));
                 let mut descriptor = crate::RenderPassDescriptor::default();
                 let c = &mut descriptor.color_attachments[0];
