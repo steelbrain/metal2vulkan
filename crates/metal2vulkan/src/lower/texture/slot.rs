@@ -155,8 +155,9 @@ pub struct SlotPlan {
     /// resource ID's word gives (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`): a read the shader checks,
     /// or a level-view read under any check, past the bound level count.
     pub oob_alpha: bool,
-    /// The device is left both an out-of-bounds store and an out-of-bounds load of the slot, so
-    /// its variable is decorated `Volatile`; set by [`finish`].
+    /// The device is left both an out-of-bounds store and an out-of-bounds load of the set-1 array
+    /// the slot's class indexes, through any slot or group of any of its classes (`array_of`),
+    /// so its variable is decorated `Volatile`; set by [`finish`].
     pub volatile: bool,
     /// An access of the slot places a texel offset by Metal's rule on an axis that may repeat or
     /// mirror (`sampler::position::offset_dropped`), which reads a view's parent's base-level size:
@@ -265,8 +266,9 @@ pub struct HeapPlan {
     /// The `R32ui` / `R32i` class and declaration a texture atomic on the group goes through, set
     /// by [`finish`]: [`HeapPlan::class`] itself where that is the group's `R32` class.
     pub atomic: Option<(ImageHandleClass, ImageDecl)>,
-    /// Some group of its heap class is left out-of-bounds stores and some out-of-bounds loads
-    /// by the device, so the class's array is decorated `Volatile`; set by [`finish`].
+    /// Some group or slot of its set-1 array, through any of the array's classes (`array_of`),
+    /// is left out-of-bounds stores and some out-of-bounds loads by the device, so the group's
+    /// variables (its class's and its `R32` class's) are decorated `Volatile`; set by [`finish`].
     pub volatile: bool,
 }
 
@@ -645,6 +647,23 @@ fn forwards(cx: &SelectCx<'_>, uses: &Uses, buffer: bool) -> bool {
     let store = (uses.write && !write_guard(cx, buffer)) || atomic;
     let load = (uses.read && read_check(cx, buffer) == ReadCheck::Device) || atomic;
     store && load
+}
+
+/// The set-1 array whose elements class `class`'s variables index, named by its class without a
+/// format: `class` with a storage format (`R32ui` / `R32i`, a texture atomic's at a slot or through
+/// a handle, `Rg32ui` a `ulong` slot's) as the formatless class of its shape and numeric type.
+/// Every storage-image class is a variable of set 1's one storage-image binding, and every storage
+/// texel-buffer class of its one storage texel-buffer binding (`pipeline::link`'s identity set),
+/// whose element at an index is the one texture there in its own view. A view's type and numeric
+/// type must be its class's, so the classes of one shape and numeric type are the ones whose
+/// accesses may meet at an element: a load through one may meet a store through another there.
+/// These are the arrays [`forwards`] decides `Volatile`.
+fn array_of(class: ImageHandleClass) -> ImageHandleClass {
+    let format = match class.format {
+        StorageFormatClass::Format(_) => StorageFormatClass::Unknown,
+        other => other,
+    };
+    ImageHandleClass { format, ..class }
 }
 
 /// A write from a vertex or fragment function needs the stage's store feature.
@@ -1219,46 +1238,42 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if let Some(needs) = input {
         return Err(needs);
     }
-    // The groups of one heap class index one array: a load through any of them may meet a store
-    // through any other at the same element. A group's member is the same element of its `R32`
-    // class's array, so the group's accesses count in both.
-    let mut class_uses: std::collections::BTreeMap<ImageHandleClass, Uses> = Default::default();
-    for (group, (class, _), atomic) in &heap {
+    // The groups of one set-1 array (`array_of`) index it: a load through any of them may meet a
+    // store through any other at the same element, whichever of the array's classes each goes
+    // through (a group's atomic its `R32` class, its reads and writes the formatless one).
+    let mut array_uses: std::collections::BTreeMap<ImageHandleClass, Uses> = Default::default();
+    for (group, (class, _), _) in &heap {
         if let Some(h) = cx.families.texture.heap.get(group) {
-            for class in std::iter::once(class).chain(atomic.as_ref().map(|(c, _)| c)) {
-                let u = class_uses.entry(*class).or_default();
-                u.read |= h.uses.read;
-                u.write |= h.uses.write;
-                u.atomic |= h.uses.atomic;
-            }
+            let u = array_uses.entry(array_of(*class)).or_default();
+            u.read |= h.uses.read;
+            u.write |= h.uses.write;
+            u.atomic |= h.uses.atomic;
         }
     }
     // A slot's texture is an element of its class's array too, so a load through a slot may meet
-    // a store through any slot or group of its class.
-    let mut shared = class_uses;
+    // a store through any slot or group of that array.
     for (index, d) in &decls {
         let (Some(class), Some(s)) = (identity_class(d), cx.families.texture.slots.get(index))
         else {
             continue;
         };
-        let u = shared.entry(class).or_default();
+        let u = array_uses.entry(array_of(class)).or_default();
         u.read |= s.uses.read;
         u.write |= s.uses.write;
         u.atomic |= s.uses.atomic;
     }
-    let volatile_classes: Vec<ImageHandleClass> = shared
+    let volatile_arrays: Vec<ImageHandleClass> = array_uses
         .iter()
-        .filter(|(class, u)| forwards(cx, u, class.dim == SymDim::Buffer))
-        .map(|(class, _)| *class)
+        .filter(|(array, u)| forwards(cx, u, array.dim == SymDim::Buffer))
+        .map(|(array, _)| *array)
         .collect();
+    let in_volatile_array = |class: ImageHandleClass| volatile_arrays.contains(&array_of(class));
     for (group, (class, decl), atomic) in heap {
         if let Some(h) = cx.families.texture.heap.get_mut(&group) {
             h.class = Some(class);
             h.decl = Some(decl);
             h.atomic = atomic;
-            h.volatile = std::iter::once(class)
-                .chain(atomic.map(|(c, _)| c))
-                .any(|c| volatile_classes.contains(&c));
+            h.volatile = in_volatile_array(class);
         }
     }
     for (index, d) in decls {
@@ -1278,7 +1293,7 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         if srgb && written {
             cx.precision.insert(PrecisionNote::DevicePackConversion);
         }
-        let volatile = identity_class(&d).is_some_and(|c| volatile_classes.contains(&c));
+        let volatile = identity_class(&d).is_some_and(in_volatile_array);
         if let Some(s) = cx.families.texture.slots.get_mut(&index) {
             s.decl = Some(d);
             s.volatile = volatile;
