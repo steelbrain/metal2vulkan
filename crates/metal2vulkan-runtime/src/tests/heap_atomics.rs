@@ -537,9 +537,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d_array.u.v4i32(ptr ad
                         };
                         let (formatless, r32) = image_formats(&pipeline);
                         let want = (rw, true);
-                        if (formatless, r32) != want
-                            && shape.texture_type != TextureType::TextureBuffer
-                        {
+                        if (formatless, r32) != want {
                             wrong.push(format!(
                                 "{name}: {kernel}: formatless/R32 classes {:?}, want {want:?}",
                                 (formatless, r32)
