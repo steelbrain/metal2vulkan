@@ -39,6 +39,11 @@ fn features(description: &DeviceDescription, format: vk::Format) -> (F2, F2) {
     })
 }
 
+/// `formats` as the registry names them.
+fn names(formats: &[vk::Format]) -> Vec<metal2vulkan::vk::Format> {
+    formats.iter().map(|&format| format.into()).collect()
+}
+
 #[test]
 fn a_listed_format_whose_linear_tiling_lacks_the_atomic_is_not_kept() {
     let (description, profile) = profile("lavapipe");
@@ -51,7 +56,7 @@ fn a_listed_format_whose_linear_tiling_lacks_the_atomic_is_not_kept() {
     assert!(
         plan.view_formats.contains(&vk::Format::R32_UINT) && !plan.extended,
         "lists {:?}, extended {}",
-        plan.view_formats,
+        names(&plan.view_formats),
         plan.extended
     );
     let held = |format| features(&description, format);

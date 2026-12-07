@@ -123,6 +123,23 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
 !6 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
 
+    /// `format` as the registry names it.
+    fn named(format: vk::Format) -> metal2vulkan::vk::Format {
+        format.into()
+    }
+
+    /// `losses` as the registry names them: each format, and the features it lacks.
+    fn lacks(
+        losses: &[(vk::Format, vk::FormatFeatureFlags2)],
+    ) -> Vec<(
+        metal2vulkan::vk::Format,
+        metal2vulkan::vk::FormatFeatureFlags2,
+    )> {
+        (losses.iter())
+            .map(|&(format, lost)| (named(format), lost.into()))
+            .collect()
+    }
+
     /// The start value of texel `i`.
     fn start(i: u32) -> u32 {
         0xf000_0000 | (i.wrapping_mul(0x0101_0101) >> 4)
@@ -298,11 +315,15 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
             .collect();
         assert!(
             listed.contains(&vk::Format::R32_UINT) && listed.contains(&vk::Format::R32_SINT),
-            "{name}: the image lists {listed:?}"
+            "{name}: the image lists {:?}",
+            (listed.iter())
+                .map(|&format| named(format))
+                .collect::<Vec<_>>()
         );
         assert!(
             cause.is_some() || losses.is_empty(),
-            "{name}: in place, its linear tiling lacks {losses:?}"
+            "{name}: in place, its linear tiling lacks {:?}",
+            lacks(&losses)
         );
         let view = (texture.new_texture_view(
             PixelFormat::R32Uint,
@@ -363,7 +384,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
                 (found.losses.iter()).any(|&(format, lost)| format == vk::Format::R32_UINT
                     && lost.contains(vk::FormatFeatureFlags2::STORAGE_IMAGE_ATOMIC)),
                 "{name}: the losses {:?}",
-                found.losses
+                lacks(&found.losses)
             );
             assert!(
                 found.linear_features > before,
@@ -392,7 +413,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
                     found.linear_features
                 ),
                 Some(cause) => {
-                    let missing: Vec<String> = (found.losses.iter())
+                    let missing: Vec<String> = (lacks(&found.losses).into_iter())
                         .map(|(format, lost)| {
                             let bits = format!("{lost:?}").replace(" | ", ",");
                             format!("{format:?}:{bits}")
