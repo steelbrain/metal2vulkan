@@ -4773,18 +4773,28 @@ cache is answered compile-required on both.
   explicit imageblock argument that constant gates, and whose body still reaches the imageblock,
   carries the translator's `Unsupported{Imageblocks}` with `ImageblockCause::Missing`. What Metal
   computes from such a constant is undefined (docs/API.md, "Function constants").
-- A `half` simdgroup sum or product is Metal's tree of rounded `half` operations on every device,
-  where the device's reduction of the `float` values rounded once, which it replaces, was faster and
-  not Metal's answer. The tree has four forms, chosen by two queries: the SIMD-group operations
-  query gives a subgroup tier one clustered reduction (`OpGroupNonUniformFAdd` or
-  `OpGroupNonUniformFMul`, `ClusteredReduce`) for each of the tree's five rounds, and the emulated
-  tier its workgroup tree; the 16-bit floats query holds either at 16 bits where the module computes
-  `half` under the 16-bit float controls, and in `float` rounded to `half` each round elsewhere. The
-  forms are those fastest on the slowest GPU measured, an Iris Xe. For a kernel of two `simd_sum` of
-  `half4`, on the subgroup tier at 16 bits, GPU time at the 50th percentile over three alternated
-  rounds against the reduction it replaced: an Iris Xe (ANV) 1274.5-1317.9 us against 825.7-880.9 us
-  (+54.0% between the medians), an RTX 2080 805.0-808.3 us against 660.1-665.0 us (+21.9%), and an
-  RX 7900 XTX (RADV) 7525.8-7538.0 us against 7474.9-7478.9 us (+0.7%).
+- A simdgroup sum, product, prefix sum or prefix product is a tree of shuffles with ordinary
+  arithmetic on every device, never the device's subgroup arithmetic: a kernel with a subgroup
+  addition inside a loop nest never finished on an RTX 5080 Laptop (NVIDIA 615.71.09), where the
+  same kernel with the tree did, and no Vulkan query tells such a device apart. In each of five
+  rounds a lane reads the partial of the other block of its aligned lanes, by a shuffle-xor where
+  every lane of the SIMD group takes part and else by an indexed shuffle of that block's first lane
+  found by a ballot, and combines it with its own, each `float` round an operation of its own. A
+  `half` sum or product is Metal's tree of rounded `half` operations: held at 16 bits where the
+  module computes `half` under the 16-bit float controls (the 16-bit floats query), and in `float`
+  rounded to `half` each round elsewhere; the emulated tier keeps its workgroup tree. Where the
+  device's reduction was faster the tree costs GPU time, most where part of the SIMD group takes
+  part: the device's reduction fills the lanes that do not with the identity, and a shader cannot
+  read them. GPU time at the 50th percentile over three alternated rounds against the reduction it
+  replaced, for the harness's `simd_fsum` (16 `float` sums a thread, half of them with part of the
+  SIMD group taking part) and `simd_fscan` (16 inclusive and exclusive prefix sums a thread, the
+  same way): an Iris Xe (ANV, Mesa 26.2.6) 2906.8-2907.1 us against 2512.5-2512.8 us (+15.7% between
+  the medians) and 3711.3-3711.6 us against 2512.0-2513.5 us (+47.7%), a Radeon 780M (RADV, Mesa
+  26.2.6) 892.6-893.9 us against 857.7-859.9 us (+4.1%) and 1040.4-1046.0 us against 858.2-859.0 us
+  (+21.4%), an RX 7900 XTX (RADV, Mesa 26.2.6) 164.9-165.6 us against 153.8-154.4 us (+6.9%) and
+  174.1-174.7 us against 154.0-155.0 us (+12.7%), and an RTX 3090 (NVIDIA 620.70.06) 132.1-133.5 us
+  against 164.2-165.6 us (-19.5%) and 151.5-153.6 us against 170.9-172.1 us (-11.4%). The harness's
+  integer `simd_reduce` is within 1.4% on the four.
 - A kernel's four word stores at consecutive words of one 16-byte block are one 16-byte store where
   the invocation's address is a multiple of 16, and stay four word stores elsewhere. Into a Shared
   buffer on an RTX 3090 (NVIDIA 620.70.06), a kernel storing rows of 27,728 floats bound 8 bytes
