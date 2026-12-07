@@ -3089,8 +3089,12 @@ attributes #1 = { convergent nounwind willreturn }
                 let StageSource::Function(function) = &descriptor.kernel else {
                     unreachable!("a fixture's kernel is a function");
                 };
+                // The state's own inputs: constant-space slots through uniform buffers where the
+                // device binds them so (`Core::constant_views`), as the state sets them.
+                let mut inputs = descriptor.lowering_inputs();
+                inputs.uniform_constant_buffers = second.core().constant_views;
                 let plain = translator
-                    .kernel_inputs_read(function, &descriptor.lowering_inputs(), &budget, &entries)
+                    .kernel_inputs_read(function, &inputs, &budget, &entries)
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 for variant in KernelVariant::ALL {
                     let inputs = plain.kernel_variant(variant);
