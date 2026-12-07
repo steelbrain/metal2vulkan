@@ -10,13 +10,18 @@
 //! `*-xf20` cases ask the same of `YCBCR10_420_2P` over a full-range `xf20` surface of their own
 //! (`TEN_BIT`), each code in the high ten bits of a 16-bit word, which the runtime holds as an
 //! `R16Unorm` luma plane and an `RG16Unorm` chroma plane; the byte surfaces' cases do not take it.
+//! The `*-x420` cases ask the same of it over a video-range `x420` surface of BT.2020 (`X420`),
+//! as a decoder's surface of a BT.2020 picture is: video range moves luma code 64 to black and 940
+//! to white (chroma 512 plus or minus 448), and BT.2020's coefficients change which converted
+//! texels clamp, so the full-range BT.601 surface's bound says nothing of it.
 //!
 //! Each surface is 12 by 6 texels of noise codes, or for [`GRADIENT`] of a smooth gradient, each
 //! plane's rows 64 bytes apart. The
 //! runtime takes a buffer standing for the surface and the range and matrix a consumer states
-//! beside it (`PlaneTexture::conversion`: full range, BT.601, which a `420f` or `444f` surface
-//! with no matrix attachment carries); the Metal side lays a real IOSurface out as the buffer is
-//! (`metal_surface.rs`).
+//! beside it (`PlaneTexture::conversion`, each case's own: full range and BT.601, which a `420f`,
+//! `444f` or `xf20` surface with no matrix attachment carries, and for the `*-x420` cases video
+//! range and BT.2020); the Metal side lays a real IOSurface out as the buffer is, and attaches
+//! BT.2020 to the `x420` one as its `IOSurfaceYCbCrMatrix` (`metal_surface.rs`).
 //!
 //! - [`READS`] reads every texel through `fpv_swz_read`. Metal's texel is a code or a step of
 //!   `1 / 2048`, which the runtime answers exactly, so the reads compare bit for bit.
@@ -91,9 +96,15 @@ const SURFACES: [Surface; 3] = [
 /// The 10-bit surface the `*-xf20` cases read alone.
 const TEN_BIT: [Surface; 1] = [(*b"xf20", PixelFormat::YCBCR104202P, 10)];
 
-/// The range and matrix a consumer states beside each surface: a full-range OSType's, with no
-/// matrix attachment, which Metal reads as BT.601.
-const CONVERSION: (YCbCrRange, YCbCrMatrix) = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+/// The video-range 10-bit surface the `*-x420` cases read alone.
+const X420: [Surface; 1] = [(*b"x420", PixelFormat::YCBCR104202P, 11)];
+
+/// A range and matrix a consumer states beside a surface.
+type Conversion = (YCbCrRange, YCbCrMatrix);
+
+/// A full-range OSType's, with no matrix attachment, which Metal reads as BT.601: the byte
+/// surfaces', the `xf20` surface's and the handle case's.
+const FULL_BT601: Conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
 
 /// Positions a third of a texel apart on each axis, from a texel before the texture to a texel
 /// past it.
@@ -120,13 +131,14 @@ enum Content {
 }
 
 /// One case: the reads, or the samples or a component's gathers (`gather`, its index from `x`)
-/// through one sampler state, over surfaces of one content.
+/// through one sampler state, over surfaces of one content, each of the case's range and matrix.
 pub struct YCbCrPlaneSamples {
     name: &'static str,
     sampler: Option<SamplerSpec>,
     content: Content,
     gather: Option<usize>,
     surfaces: &'static [Surface],
+    conversion: Conversion,
 }
 
 /// Every case of the family.
@@ -198,6 +210,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             content: Content::Noise,
             gather: Some(component),
             surfaces: &SURFACES,
+            conversion: FULL_BT601,
         }) as Box<dyn Case>
     });
     // The 10-bit surface's reads and samples, under the byte surfaces' states, by names of their
@@ -221,8 +234,32 @@ pub fn all() -> Vec<Box<dyn Case>> {
                 content,
                 gather: None,
                 surfaces: &TEN_BIT,
+                conversion: FULL_BT601,
             }) as Box<dyn Case>
         });
+    // The same over the video-range BT.2020 surface.
+    let x420_names = [
+        "ycbcr-plane-reads-x420",
+        "ycbcr-plane-samples-x420-nearest",
+        "ycbcr-plane-samples-x420-edge",
+        "ycbcr-plane-samples-x420-zero",
+        "ycbcr-plane-samples-x420-black",
+        "ycbcr-plane-samples-x420-white",
+        "ycbcr-plane-samples-x420-repeat",
+        "ycbcr-plane-samples-x420-gradient",
+    ];
+    let x420 = (noise.into_iter().chain([gradient])).zip(x420_names).map(
+        |((_, sampler, content), name)| {
+            Box::new(YCbCrPlaneSamples {
+                name,
+                sampler,
+                content,
+                gather: None,
+                surfaces: &X420,
+                conversion: (YCbCrRange::Video, YCbCrMatrix::Bt2020),
+            }) as Box<dyn Case>
+        },
+    );
     noise
         .into_iter()
         .chain([gradient])
@@ -233,11 +270,13 @@ pub fn all() -> Vec<Box<dyn Case>> {
                 content,
                 gather: None,
                 surfaces: &SURFACES,
+                conversion: FULL_BT601,
             }) as Box<dyn Case>
         })
         .chain(gathers)
         .chain([Box::new(PlaneHandleGather) as Box<dyn Case>])
         .chain(ten_bit)
+        .chain(x420)
         .collect()
 }
 
@@ -330,13 +369,13 @@ fn surface_bytes(format: PixelFormat, seed: u64, content: Content) -> Vec<u8> {
     bytes
 }
 
-/// The words the input fingerprint takes of [`CONVERSION`].
-fn conversion_words() -> [u8; 2] {
-    let range = match CONVERSION.0 {
+/// The words the input fingerprint takes of a case's `conversion`.
+fn conversion_words(conversion: Conversion) -> [u8; 2] {
+    let range = match conversion.0 {
         YCbCrRange::Video => 0,
         _ => 1,
     };
-    let matrix = match CONVERSION.1 {
+    let matrix = match conversion.1 {
         YCbCrMatrix::Bt601 => 0,
         YCbCrMatrix::Bt709 => 1,
         _ => 2,
@@ -464,7 +503,7 @@ impl Case for YCbCrPlaneSamples {
                 name: "air-typed:kernel".to_owned(),
                 digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
             },
-            Input::bytes("conversion", &conversion_words()),
+            Input::bytes("conversion", &conversion_words(self.conversion)),
         ];
         for &(ostype, format, seed) in self.surfaces {
             let name = format!("{format:?}");
@@ -533,7 +572,7 @@ impl Case for YCbCrPlaneSamples {
                         size: [W as u32, H as u32],
                         plane: 0,
                         planes: [(0, ROW), (CHROMA_AT, ROW)],
-                        conversion: Some(CONVERSION),
+                        conversion: Some(self.conversion),
                     },
                 ),
             )?;
@@ -665,7 +704,7 @@ impl Case for PlaneHandleGather {
                 name: "air-typed:kernel".to_owned(),
                 digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
             },
-            Input::bytes("conversion", &conversion_words()),
+            Input::bytes("conversion", &conversion_words(FULL_BT601)),
             Input::bytes(format!("ostype:{name}"), &ostype),
             Input::bytes(format!("format:{name}"), &format.as_raw().to_le_bytes()),
             Input::bytes(
@@ -709,7 +748,7 @@ impl Case for PlaneHandleGather {
                     size: [W as u32, H as u32],
                     plane: 0,
                     planes: [(0, ROW), (CHROMA_AT, ROW)],
-                    conversion: Some(CONVERSION),
+                    conversion: Some(FULL_BT601),
                 },
             ),
         )?;
@@ -776,14 +815,17 @@ mod tests {
     /// state's over a gradient, gathers of each component under the edge state and of `x` under
     /// clamp to zero, the white border and repeat, and the gather through a handle, each a distinct
     /// input, over surfaces of the three formats the runtime holds as byte planes, whose rows hold
-    /// their codes; and the reads and the eight samples' cases again over the 10-bit surface alone,
-    /// whose rows hold its 16-bit words, the byte surfaces' bytes as they were.
+    /// their codes; and the reads and the eight samples' cases again over each 10-bit surface
+    /// alone, full range and video range, whose rows hold its 16-bit words, the byte surfaces'
+    /// bytes as they were.
     #[test]
-    fn the_cases_ask_six_states_over_three_byte_surfaces_and_one_ten_bit_one() {
+    fn the_cases_ask_six_states_over_three_byte_surfaces_and_two_ten_bit_ones() {
         let cases = all();
-        assert_eq!(cases.len(), 24);
+        assert_eq!(cases.len(), 32);
         let ten_bit = cases.iter().filter(|c| c.name().contains("-xf20")).count();
         assert_eq!(ten_bit, 8);
+        let x420 = cases.iter().filter(|c| c.name().contains("-x420")).count();
+        assert_eq!(x420, 8);
         let mut samplers = std::collections::BTreeSet::new();
         let mut inputs = std::collections::BTreeSet::new();
         for case in &cases {
@@ -794,6 +836,23 @@ mod tests {
             }
         }
         assert_eq!(samplers.len(), 7);
+        // The `*-x420` cases state video range and BT.2020, every other case full range and
+        // BT.601, as the words it always stated.
+        let stated = |words: [u8; 2]| Input::bytes("conversion", &words).digest;
+        for case in &cases {
+            let ins = case.inputs().expect("inputs");
+            let conversion = ins.iter().find(|i| i.name == "conversion");
+            let words = match case.name().contains("-x420") {
+                true => [0, 2],
+                false => [1, 0],
+            };
+            assert_eq!(
+                conversion.map(|i| &i.digest),
+                Some(&stated(words)),
+                "{}",
+                case.name()
+            );
+        }
         for (_, format, seed) in SURFACES {
             let planes = metal2vulkan::metal::format::plane_formats(format);
             assert_eq!(
@@ -807,7 +866,7 @@ mod tests {
                 assert_eq!(surface_bytes(format, seed, content).len(), length(format));
             }
         }
-        for (_, format, seed) in TEN_BIT {
+        for (_, format, seed) in TEN_BIT.into_iter().chain(X420) {
             let planes = metal2vulkan::metal::format::plane_formats(format);
             assert_eq!(
                 planes,

@@ -3074,9 +3074,10 @@ pub struct PlaneTexture {
     /// The range and matrix of a two-plane YCbCr texture's conversion as a consumer states them
     /// beside the surface (`Buffer::new_ycbcr_texture`): the range the surface's OSType names and
     /// the matrix its `IOSurfaceYCbCrMatrix` names, none read as BT.601, which is what Metal reads
-    /// when it makes the texture, so the Metal side takes them from the surface it lays out.
-    /// `None` where the case states none: the runtime side then makes no texture of a two-plane
-    /// YCbCr format over a surface.
+    /// when it makes the texture. The Metal side takes the range from the surface's OSType and
+    /// attaches the matrix to the surface it lays out, BT.601 as none. `None` where the case
+    /// states none: the runtime side then makes no texture of a two-plane YCbCr format over a
+    /// surface, and the Metal side's surface carries no matrix.
     pub conversion: Option<(
         metal2vulkan::metal::format::YCbCrRange,
         metal2vulkan::metal::format::YCbCrMatrix,
