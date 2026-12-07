@@ -504,6 +504,7 @@ fn the_cases_own_function_links_and_its_libraries_follow_the_stages() {
             function: linking(&kernel.entry),
             threads_per_threadgroup: kernel.dispatch.threads_per_group(),
             stage_input: None,
+            grid: super::variants::KernelGrid::Whole,
         }
     );
     assert_eq!(given, expected_libraries(&[&case]));

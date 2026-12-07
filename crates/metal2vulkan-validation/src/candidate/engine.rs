@@ -91,6 +91,8 @@ pub mod resources;
 pub(crate) mod tests;
 pub mod variants;
 
+use variants::KernelGrid;
+
 /// The executor ABI of engine candidate observations. Every recorded candidate row, the
 /// authored compile census and the C3 records key on it, so a bump makes every recorded row stale.
 ///
@@ -1084,11 +1086,11 @@ fn linking(
     }
 }
 
-/// The compile request for `case`'s kernel from `library` as the runtime compiles it for the
-/// case's dispatch (`PipelineRequest::Kernel`, its threadgroup size, under the case's
-/// stage-input descriptor), linking the functions of `linked`, and its libraries in
-/// [`PipelineRequest::libraries`] order (`library`, then each of `linked`'s): the authored compile
-/// census's.
+/// The compile request for `case`'s kernel from `library` as the runtime compiles it for a whole
+/// grid of the case's dispatch's threadgroups (`PipelineRequest::Kernel` of `KernelGrid::Whole`,
+/// its threadgroup size, under the case's stage-input descriptor), linking the functions of
+/// `linked`, and its libraries in [`PipelineRequest::libraries`] order (`library`, then each of
+/// `linked`'s): the authored compile census's.
 pub fn kernel_request<'a>(
     library: &RowSource<'a>,
     linked: &[LinkedModule],
@@ -1098,6 +1100,7 @@ pub fn kernel_request<'a>(
         function: linking(&case.entry, &case.constants, linked),
         threads_per_threadgroup: case.dispatch.threads_per_group(),
         stage_input: case.stage_input.clone(),
+        grid: KernelGrid::Whole,
     };
     (request, with_linked(&[library], linked))
 }
@@ -1434,6 +1437,46 @@ impl CaseCompile<'_> {
                 (result, attempt.measured)
             }
         }
+    }
+
+    /// For a kernel, compile in `worker` for `device` its partial-threadgroups variant: the module
+    /// the runtime makes with every state of a kernel from a function (`Compiled::of` in
+    /// `metal2vulkan-runtime`), which runs a `dispatchThreads` grid that is not a whole number of
+    /// threadgroups, and every dispatch of a kernel that does not observe its threadgroup
+    /// partition. It is the request of [`CaseCompile::compile`] over `KernelGrid::Ragged`, so on
+    /// emulated simdgroups where the case's threadgroup ends in a partial simdgroup of the
+    /// variant (the module the runtime lowers at the first such dispatch), recorded in `artifact`
+    /// as [`CaseCompile::compile`] records the case's own. `None` for a draw, which has no such
+    /// variant.
+    pub fn compile_partial_threadgroups(
+        &self,
+        worker: &CompileWorker,
+        device: &WorkerDevice,
+        artifact: &mut artifact::CaseArtifact,
+    ) -> Option<(Result<(), CompileFailure>, Option<crate::worker::Measured>)> {
+        let PlannedPipeline::Compute { request, libraries } = &self.pipeline else {
+            return None;
+        };
+        let PipelineRequest::Kernel {
+            function,
+            threads_per_threadgroup,
+            stage_input,
+            ..
+        } = request
+        else {
+            return None;
+        };
+        let ragged = PipelineRequest::Kernel {
+            function: function.clone(),
+            threads_per_threadgroup: *threads_per_threadgroup,
+            stage_input: stage_input.clone(),
+            grid: KernelGrid::Ragged,
+        };
+        let attempt = compute_attempt(worker, device, libraries, &ragged);
+        let result = attempt.result.and_then(|pipeline| {
+            (artifact.record(pipeline.content_digest())).map_err(CompileFailure::Artifact)
+        });
+        Some((result, attempt.measured))
     }
 }
 

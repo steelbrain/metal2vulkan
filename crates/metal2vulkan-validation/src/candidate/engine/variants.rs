@@ -1,8 +1,10 @@
 //! The kernel a case's dispatch runs, compiled as the runtime compiles it.
 //!
-//! A threadgroup with a partial simdgroup, which the kernel's flattened simd tier cannot run, runs
-//! on its emulated-simdgroups variant ([`compile_kernel`]), as the runtime's encoder chooses the
-//! module a dispatch runs. The authored compile census compiles a kernel so
+//! A grid that is a whole number of threadgroups runs on the kernel's plain module, and a
+//! `dispatchThreads` grid that is not runs on its partial-threadgroups variant ([`KernelGrid`]);
+//! a threadgroup with a partial simdgroup, which that module's flattened simd tier cannot run,
+//! runs on the module's emulated-simdgroups form ([`compile_kernel`]), as the runtime's encoder
+//! chooses the module a dispatch runs. The authored compile census compiles a kernel so
 //! (`acceptance::PipelineRequest::Kernel`), and a render or mesh pipeline as
 //! `Device::compile_render_pipeline` and `Device::compile_mesh_pipeline` compile it. Everything here
 //! is device-free.
@@ -14,19 +16,48 @@ use metal2vulkan::pipeline::{
     RuntimeFact, StageInputDescriptor, StageSource,
 };
 use metal2vulkan::Budget;
+use serde::{Deserialize, Serialize};
+
+/// The grid of a kernel's dispatch, which chooses the module it runs: the runtime's state makes
+/// both with the kernel (`metal2vulkan-runtime`'s `Compiled::of`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum KernelGrid {
+    /// A whole number of threadgroups: the plain module (`KernelVariant::Plain`), or its
+    /// emulated-simdgroups variant (`KernelVariant::EmulatedSimdgroups`).
+    Whole,
+    /// A `dispatchThreads` grid that is not a whole number of threadgroups: the
+    /// partial-threadgroups variant (`KernelVariant::PartialThreadgroups`), or that variant on
+    /// emulated simdgroups (`KernelVariant::EmulatedPartialThreadgroups`).
+    Ragged,
+}
+
+impl KernelGrid {
+    /// The variant this grid runs at a threadgroup of whole simdgroups, and the one it runs at a
+    /// threadgroup that ends in a partial simdgroup its flattened simd tier cannot run.
+    fn variants(self) -> (KernelVariant, KernelVariant) {
+        match self {
+            KernelGrid::Whole => (KernelVariant::Plain, KernelVariant::EmulatedSimdgroups),
+            KernelGrid::Ragged => (
+                KernelVariant::PartialThreadgroups,
+                KernelVariant::EmulatedPartialThreadgroups,
+            ),
+        }
+    }
+}
 
 /// Compile `function` into a compute pipeline for `device` under `budget` as the runtime compiles
-/// it for a dispatch of threadgroups of `threads_per_threadgroup`, under the stage-input
-/// descriptor `stage_input` where the kernel has one: its plain module (`LoweringInputs::new`
-/// with that descriptor), or its emulated-simdgroups variant
-/// (`KernelVariant::EmulatedSimdgroups`) where the threadgroup's threads are not a multiple of a
-/// `RuntimeFact::LocalSizeConstraint` the plain module states (a partial simdgroup its
-/// flattened simd tier cannot run), as the runtime's encoder chooses the module a dispatch runs.
+/// it for a dispatch over a `grid` of threadgroups of `threads_per_threadgroup`, under the
+/// stage-input descriptor `stage_input` where the kernel has one (`LoweringInputs::new` with that
+/// descriptor): the grid's module ([`KernelGrid`]), or that module's emulated-simdgroups form
+/// where the threadgroup's threads are not a multiple of a `RuntimeFact::LocalSizeConstraint` the
+/// module states (a partial simdgroup its flattened simd tier cannot run), as the runtime's
+/// encoder chooses the module a dispatch runs.
 pub fn compile_kernel(
     device: &Device,
     function: &FunctionDescriptor,
     threads_per_threadgroup: [u32; 3],
     stage_input: Option<&StageInputDescriptor>,
+    grid: KernelGrid,
     budget: &Budget,
 ) -> Result<ComputePipeline, Error> {
     let compile = |inputs: &LoweringInputs| {
@@ -36,7 +67,8 @@ pub fn compile_kernel(
     };
     let mut plain = LoweringInputs::new();
     plain.stage_input = stage_input.cloned();
-    let pipeline = compile(&plain)?;
+    let (whole_groups, emulated) = grid.variants();
+    let pipeline = compile(&plain.kernel_variant(whole_groups))?;
     let threads = threads_per_threadgroup
         .iter()
         .map(|&axis| u64::from(axis))
@@ -46,7 +78,7 @@ pub fn compile_kernel(
             if !threads.is_multiple_of(u64::from(multiple.max(1))))
     });
     if partial {
-        compile(&plain.kernel_variant(KernelVariant::EmulatedSimdgroups))
+        compile(&plain.kernel_variant(emulated))
     } else {
         Ok(pipeline)
     }
@@ -64,11 +96,13 @@ mod tests {
         Device::from_queries(description).unwrap()
     }
 
-    /// A dispatch whose threadgroup has a partial simdgroup runs the kernel's emulated-simdgroups
-    /// variant on a device whose subgroups run whole simdgroups (moltenvk-m3); a full threadgroup
-    /// runs the plain module.
+    /// A dispatch whose threadgroup has a partial simdgroup runs the emulated form of its grid's
+    /// module on a device whose subgroups run whole simdgroups (moltenvk-m3): the
+    /// emulated-simdgroups variant for a whole grid, the partial-threadgroups variant on emulated
+    /// simdgroups for a ragged one; a full threadgroup runs the plain module and the
+    /// partial-threadgroups variant. The four modules differ.
     #[test]
-    fn a_partial_simdgroup_dispatch_compiles_the_emulated_variant() {
+    fn a_partial_simdgroup_dispatch_compiles_the_emulated_form_of_its_grids_module() {
         use metal2vulkan::library::Library;
         use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 
@@ -84,22 +118,36 @@ mod tests {
         let library = Library::from_air(&bitcode).unwrap();
         let function = FunctionDescriptor::new(library.function("simd_sum_k").unwrap());
         let budget = Budget::standard();
-        let under = |inputs: &LoweringInputs| {
-            let compiled = device.compile_function(&function, inputs, &budget).unwrap();
+        let under = |variant: KernelVariant| {
+            let inputs = LoweringInputs::new().kernel_variant(variant);
+            let compiled = device
+                .compile_function(&function, &inputs, &budget)
+                .unwrap();
             let descriptor = ComputePipelineDescriptor::new(StageSource::Compiled(compiled));
             device
                 .compile_compute_pipeline(&descriptor, &budget)
                 .unwrap()
         };
-        let plain = under(&LoweringInputs::new());
-        let emulated =
-            under(&LoweringInputs::new().kernel_variant(KernelVariant::EmulatedSimdgroups));
-        assert_ne!(plain, emulated);
-        for n in [1, 4, 16] {
-            let kernel = compile_kernel(&device, &function, [n, 1, 1], None, &budget).unwrap();
-            assert_eq!(kernel, emulated, "{n}");
+        let modules = KernelVariant::ALL.map(under);
+        for (i, a) in modules.iter().enumerate() {
+            for b in &modules[i + 1..] {
+                assert_ne!(a, b);
+            }
         }
-        let kernel = compile_kernel(&device, &function, [32, 1, 1], None, &budget).unwrap();
-        assert_eq!(kernel, plain);
+        for grid in [KernelGrid::Whole, KernelGrid::Ragged] {
+            let (whole_groups, emulated) = grid.variants();
+            let module = |variant: KernelVariant| {
+                let at = KernelVariant::ALL.iter().position(|&v| v == variant);
+                &modules[at.unwrap()]
+            };
+            for n in [1, 4, 16] {
+                let kernel =
+                    compile_kernel(&device, &function, [n, 1, 1], None, grid, &budget).unwrap();
+                assert_eq!(&kernel, module(emulated), "{grid:?} {n}");
+            }
+            let kernel =
+                compile_kernel(&device, &function, [32, 1, 1], None, grid, &budget).unwrap();
+            assert_eq!(&kernel, module(whole_groups), "{grid:?}");
+        }
     }
 }

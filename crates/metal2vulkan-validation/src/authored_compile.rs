@@ -11,11 +11,18 @@
 //! - **The request.** A case is admitted and prepared by the executor's own device-free half
 //!   (`engine::prepare_compile`: its run's preparation, except that an object or mesh case whose
 //!   function declares threadgroup memory, whose state the runtime refuses at its creation, is
-//!   prepared to compile it), and the one
-//!   pipeline a run compiles before it reads device output, the case's own, comes from
-//!   `engine::case_compile`, compiled as the runtime compiles it: a kernel for its dispatch's
-//!   threadgroup size, a draw through no binding plan's variant. It compiles in a compile worker (the 20-s and 500-MiB per-attempt
-//!   ceilings, a process-group kill).
+//!   prepared to compile it), and the one pipeline a run compiles before it reads device output,
+//!   the case's own, comes from `engine::case_compile`, compiled as the runtime compiles it: a
+//!   kernel for its dispatch's threadgroup size, a draw through no binding plan's variant. A
+//!   kernel case also compiles its partial-threadgroups variant
+//!   (`CaseCompile::compile_partial_threadgroups`), which the runtime makes with every kernel's
+//!   state, whatever the case dispatches, and runs for a `dispatchThreads` grid that is not a
+//!   whole number of threadgroups (every dispatch of a kernel that does not observe its
+//!   threadgroup partition): on emulated simdgroups where the case's threadgroup ends in a partial
+//!   simdgroup of the variant, as the runtime chooses. Its outcome is a row of its own
+//!   ([`Form::PartialThreadgroups`]), so a refused variant never changes the case's own cell.
+//!   Each compile runs in a compile worker (the 20-s and 500-MiB per-attempt ceilings, a
+//!   process-group kill).
 //! - **The bounds.** Each case is admitted, prepared, and compiled in its own case worker
 //!   ([`CaseWorkers`]) under the 500-MiB ceiling, so the census's process holds only the
 //!   committed cases and their cells; `jobs` cases run at once, each case's compiles one at a time.
@@ -28,23 +35,25 @@
 //!   policy as every census row is. A device run compiles for the opened device, restricted to
 //!   what the executor enables, which is the same set.
 //! - **The baseline.** The committed expectation file ([`EXPECTATIONS`] under the corpus root):
-//!   one line per case, its cell on each profile ([`Cell`]): `compiled` or the executor's
-//!   stable refusal label (`NotSupported::outcome`).
-//!   A run fails on any failure (an internal error, a worker stop, a case that does not check or
-//!   map) and on any difference from the file: a compiled case refused, a refusal label changed,
-//!   a refused case compiled, a new case, a removed case. `--bless` rewrites the file and prints the same differences; it never writes a
+//!   one line per case, and one more per kernel case for its partial-threadgroups variant
+//!   ([`Row`]), each with its cell on each profile ([`Cell`]): `compiled` or the executor's
+//!   stable refusal label (`NotSupported::outcome`). A run fails on any failure (an internal
+//!   error, a worker stop, a case that does not check or map) and on any difference from the
+//!   file: a compiled row refused, a refusal label changed, a refused row compiled, a new row, a
+//!   removed row. `--bless` rewrites the file and prints the same differences; it never writes a
 //!   failure. `--bless-additions` ([`Mode::BlessAdditions`], what each train's gate runs) fails as
-//!   a check does on any failure and on any changed cell of a case and profile the file
-//!   already holds, and otherwise writes the file with new cases and every C3 venue's missing
-//!   profiles added and removed cases dropped: a new case has no baseline to flip from, and a
-//!   removed case cannot regress.
-//! - **The cache.** A table of the index holds each case's cell on each profile under the
-//!   census key ([`profile_key`]): the plain census's per-profile key (the product sources,
-//!   `SEMANTICS_VERSION`, the profile's stem and fingerprint, the tools), the executor's ABI
-//!   (which covers how it builds requests), and [`AUTHORED_COMPILE_CENSUS_VERSION`]. A case's id
-//!   is content-addressed over its manifest (its AIR, linked modules, and templates by hash), so
-//!   selection reads only the committed case shards and the table: a warm rerun admits, reads,
-//!   and compiles nothing. Failures are never cached.
+//!   a check does on any failure and on any changed cell of a row and profile the file already
+//!   holds, and otherwise writes the file with new rows and every C3 venue's missing profiles
+//!   added and removed rows dropped: a new row has no baseline to flip from, and a removed row
+//!   cannot regress.
+//! - **The cache.** A table of the index holds each case's cell on each profile, with its
+//!   partial-threadgroups variant's, under the census key ([`profile_key`]): the plain census's
+//!   per-profile key (the product sources, `SEMANTICS_VERSION`, the profile's stem and
+//!   fingerprint, the tools), the executor's ABI (which covers how it builds requests), and
+//!   [`AUTHORED_COMPILE_CENSUS_VERSION`]. A case's id is content-addressed over its manifest (its
+//!   AIR, linked modules, and templates by hash), so selection reads only the committed case
+//!   shards and the table: a warm rerun admits, reads, and compiles nothing. Failures are never
+//!   cached.
 
 use crate::candidate::engine::artifact::CaseArtifact;
 use crate::candidate::engine::{
@@ -102,7 +111,10 @@ mod tests;
 /// 11: a case that binds a texture of a format with no bicubic treatment at a slot its function
 ///    samples through a bicubic constexpr sampler is refused as `bicubic_texels`, where it
 ///    compiled.
-pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 11;
+/// 12: a kernel case also compiles its partial-threadgroups variant
+///    (`CaseCompile::compile_partial_threadgroups`), recorded on a row of its own
+///    ([`Form::PartialThreadgroups`]), and a recorded cell holds the variant's outcome and digest.
+pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 12;
 
 /// The expectation file's name under the corpus root (`validation/corpus`).
 pub const EXPECTATIONS: &str = "authored-compile.tsv";
@@ -313,6 +325,75 @@ impl Cell {
     }
 }
 
+/// What a row of the expectation file records of its case.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Form {
+    /// The case's own pipeline, compiled as its run compiles it (`engine::case_compile`).
+    Case,
+    /// A kernel case's partial-threadgroups variant
+    /// (`CaseCompile::compile_partial_threadgroups`), which the runtime makes with the kernel's
+    /// state.
+    PartialThreadgroups,
+}
+
+impl Form {
+    /// What follows the case id in a row of this form: nothing for the case's own.
+    fn suffix(self) -> &'static str {
+        match self {
+            Form::Case => "",
+            Form::PartialThreadgroups => "/partial_threadgroups",
+        }
+    }
+}
+
+/// A row of the expectation file: a committed case, by its id, and the form of it whose cells
+/// the row holds. Rows order by case, the case's own first.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Row {
+    pub case_id: String,
+    pub form: Form,
+}
+
+impl Row {
+    /// The row of case `case_id`'s own pipeline.
+    pub fn case(case_id: impl Into<String>) -> Row {
+        Row {
+            case_id: case_id.into(),
+            form: Form::Case,
+        }
+    }
+
+    /// The row of kernel case `case_id`'s partial-threadgroups variant.
+    pub fn partial_threadgroups(case_id: impl Into<String>) -> Row {
+        Row {
+            case_id: case_id.into(),
+            form: Form::PartialThreadgroups,
+        }
+    }
+
+    /// The row a first field names: a lowercase SHA-256 case id, alone or followed by
+    /// `/partial_threadgroups`.
+    pub fn parse(field: &str) -> Result<Row, String> {
+        let (case_id, form) = match field.split_once('/') {
+            None => (field, Form::Case),
+            Some((case_id, "partial_threadgroups")) => (case_id, Form::PartialThreadgroups),
+            Some(_) => return Err(format!("{field:?} names no row")),
+        };
+        crate::observation::validate_hash("case_id", case_id)?;
+        Ok(Row {
+            case_id: case_id.into(),
+            form,
+        })
+    }
+}
+
+/// The row's first field: the case id, then `/partial_threadgroups` for the variant's row.
+impl std::fmt::Display for Row {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}{}", self.case_id, self.form.suffix())
+    }
+}
+
 /// What kind of failure a cell is: never an outcome, never cached, never blessed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum FailureClass {
@@ -363,6 +444,14 @@ pub struct Cost {
 }
 
 impl Cost {
+    /// Add `other`'s compiles: their time summed, the slowest and the peaks the larger.
+    fn merge(&mut self, other: &Cost) {
+        self.elapsed += other.elapsed;
+        self.slowest = self.slowest.max(other.slowest);
+        self.peak_resident_bytes = self.peak_resident_bytes.max(other.peak_resident_bytes);
+        self.allocator_peak_bytes = self.allocator_peak_bytes.max(other.allocator_peak_bytes);
+    }
+
     fn add(&mut self, measured: Option<&Measured>) {
         let Some(measured) = measured else {
             return;
@@ -385,6 +474,12 @@ pub struct CellResult {
     /// it (`candidate::engine::artifact`): for a case that compiled, `None` otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifact: Option<String>,
+    /// The kernel case's partial-threadgroups variant on the profile, its own result
+    /// ([`Form::PartialThreadgroups`], holding no variant of its own), with its own compiles,
+    /// cost and digest (the variant's, computed as the case's is); `None` for a case with none: a
+    /// draw, or a case decided before its compile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant: Option<Box<CellResult>>,
 }
 
 impl CellResult {
@@ -395,7 +490,14 @@ impl CellResult {
             compiles: 0,
             cost: Cost::default(),
             artifact: None,
+            variant: None,
         }
+    }
+
+    /// The result of each row of the case on the profile, the case's own first.
+    fn rows(&self) -> impl Iterator<Item = (Form, &CellResult)> {
+        std::iter::once((Form::Case, self))
+            .chain((self.variant.as_deref()).map(|variant| (Form::PartialThreadgroups, variant)))
     }
 }
 
@@ -489,9 +591,10 @@ pub struct CaseWorkers {
 
 impl CaseWorkers {
     /// The case worker's wall ceiling on `profiles` profiles: the 20-s ceiling for the case's
-    /// admission, and twice it per profile.
+    /// admission, and twice it for each of a profile's two compiles (the case's own and its
+    /// partial-threadgroups variant).
     pub fn deadline(profiles: usize) -> Duration {
-        crate::worker::DEADLINE * (1 + 2 * profiles as u32)
+        crate::worker::DEADLINE * (1 + 4 * profiles as u32)
     }
 }
 
@@ -622,7 +725,9 @@ pub fn serve_if_requested() {
 }
 
 /// `prepared` compiled on `device`: the pipeline of [`case_compile`], and the digest of what a run
-/// there executes when it compiled, as the executor's run records it.
+/// there executes when it compiled, as the executor's run records it; then, for a kernel, its
+/// partial-threadgroups variant (`CaseCompile::compile_partial_threadgroups`) and its digest,
+/// whatever the case's own compile came to, as the runtime makes the variant with the state.
 pub fn compile_prepared(
     prepared: &PreparedCase,
     worker: &CompileWorker,
@@ -632,19 +737,27 @@ pub fn compile_prepared(
         Ok(planned) => planned,
         Err(error) => return CellResult::decided(executor_outcome(error, FailureClass::Case)),
     };
-    let mut artifact = CaseArtifact::default();
-    let (result, measured) = planned.compile(worker, device, &mut artifact);
-    let mut cell = CellResult {
-        outcome: Ok(CellOutcome::Compiled),
-        compiles: 1,
-        cost: Cost::default(),
-        artifact: None,
+    let compiled = |(result, measured): (Result<(), CompileFailure>, Option<Measured>),
+                    artifact: CaseArtifact| {
+        let mut cell = CellResult {
+            outcome: Ok(CellOutcome::Compiled),
+            compiles: 1,
+            cost: Cost::default(),
+            artifact: None,
+            variant: None,
+        };
+        cell.cost.add(measured.as_ref());
+        match result {
+            Ok(()) => cell.artifact = artifact.sha256(),
+            Err(failure) => cell.outcome = compile_outcome(failure),
+        }
+        cell
     };
-    cell.cost.add(measured.as_ref());
-    match result {
-        Ok(()) => cell.artifact = artifact.sha256(),
-        Err(failure) => cell.outcome = compile_outcome(failure),
-    }
+    let mut artifact = CaseArtifact::default();
+    let mut cell = compiled(planned.compile(worker, device, &mut artifact), artifact);
+    let mut artifact = CaseArtifact::default();
+    cell.variant = (planned.compile_partial_threadgroups(worker, device, &mut artifact))
+        .map(|attempt| Box::new(compiled(attempt, artifact)));
     cell
 }
 
@@ -780,33 +893,35 @@ impl ArtifactBuild {
 }
 
 /// The committed expectations: the build their artifact digests were computed at, the
-/// profiles of the header, and each case's cell on each.
+/// profiles of the header, and each row's cell on each: a case's own, and a kernel case's
+/// partial-threadgroups variant's.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Expectations {
     /// `None` for a file that records no artifact digest.
     pub build: Option<ArtifactBuild>,
     pub profiles: Vec<ProfileStem>,
-    pub cases: BTreeMap<String, Vec<Cell>>,
+    pub cases: BTreeMap<Row, Vec<Cell>>,
 }
 
 impl Expectations {
     const HEADER: &'static str = "case_id";
 
     /// The file's text: its comment, the build line when it has one, the header, and one line per
-    /// case in id order. Every cell is one [`Expectations::parse`] reads back as itself, and a
+    /// row in row order. Every cell is one [`Expectations::parse`] reads back as itself, and a
     /// file with a digest has a build, or this is an error naming it.
     pub fn render(&self) -> Result<String, String> {
         let mut out = String::from(
             "# The authored compile census's expectations: one line per committed authored\n\
-             # case, its id, then its cell on each profile of the header: `compiled`, or the \
-             executor's\n\
-             # stable refusal label. On a C3 venue's profile, a compiled cell is followed by\n\
-             # ` artifact=SHA256`, the digest of what a run of the case executes there, computed \
-             at the\n\
-             # build the `artifacts_at` line names. Written only by `corpus-triage --audit \
-             authored-compile\n\
-             # --bless` or `--bless-additions`; a merge conflict here is resolved by blessing \
-             again at the\n\
+             # case, its id, and one per kernel case's partial-threadgroups variant, its id and\n\
+             # `/partial_threadgroups`; then the row's cell on each profile of the header: \
+             `compiled`,\n\
+             # or the executor's stable refusal label. On a C3 venue's profile, a compiled cell is\n\
+             # followed by ` artifact=SHA256`, the digest of what the row compiles there (on a \
+             case's own\n\
+             # row, what a run of the case executes), computed at the build the `artifacts_at` \
+             line\n\
+             # names. Written only by `corpus-triage --audit authored-compile --bless` or\n\
+             # `--bless-additions`; a merge conflict here is resolved by blessing again at the\n\
              # merged tree, never by taking a side.\n",
         );
         let digests = self
@@ -827,19 +942,19 @@ impl Expectations {
             let _ = write!(out, "\t{}", profile.label());
         }
         out.push('\n');
-        for (case_id, cells) in &self.cases {
+        for (row, cells) in &self.cases {
             if cells.len() != self.profiles.len() {
                 return Err(format!(
-                    "case {case_id} has {} cells for {} profiles",
+                    "row {row} has {} cells for {} profiles",
                     cells.len(),
                     self.profiles.len()
                 ));
             }
-            out.push_str(case_id);
+            let _ = write!(out, "{row}");
             for (cell, profile) in cells.iter().zip(&self.profiles) {
                 let cell = cell
                     .holdable()
-                    .map_err(|why| format!("case {case_id} on {}: {why}", profile.label()))?;
+                    .map_err(|why| format!("row {row} on {}: {why}", profile.label()))?;
                 let _ = write!(out, "\t{}", cell.text());
             }
             out.push('\n');
@@ -849,7 +964,7 @@ impl Expectations {
 
     /// The expectations `text` states: comment lines, the build of its artifact digests (an
     /// `artifacts_at` line, before the header; needed when a cell has a digest), a header naming
-    /// each profile once, and one line per case (a lowercase SHA-256, once) with one cell
+    /// each profile once, and one line per row ([`Row::parse`], once) with one cell
     /// ([`Cell::parse`]) per profile.
     pub fn parse(text: &str) -> Result<Expectations, String> {
         let mut lines = text
@@ -885,8 +1000,7 @@ impl Expectations {
         for (number, line) in lines {
             let at = |why: String| format!("line {}: {why}", number + 1);
             let mut fields = line.split('\t');
-            let case_id = fields.next().unwrap_or_default();
-            crate::observation::validate_hash("case_id", case_id).map_err(at)?;
+            let row = Row::parse(fields.next().unwrap_or_default()).map_err(at)?;
             let cells = fields
                 .map(Cell::parse)
                 .collect::<Result<Vec<_>, _>>()
@@ -901,9 +1015,10 @@ impl Expectations {
             if build.is_none() && cells.iter().any(|cell| cell.artifact.is_some()) {
                 return Err(at("an artifact digest, but no `artifacts_at` line".into()));
             }
-            if cases.insert(case_id.to_string(), cells).is_some() {
-                return Err(at(format!("case {case_id} is listed twice")));
+            if cases.contains_key(&row) {
+                return Err(at(format!("row {row} is listed twice")));
             }
+            cases.insert(row, cells);
         }
         Ok(Expectations {
             build,
@@ -944,7 +1059,8 @@ pub struct CurrentArtifacts {
 }
 
 impl CurrentArtifacts {
-    /// The digests `expectations` records when its build is `build`; none otherwise.
+    /// The digests `expectations` records of each case's own row when its build is `build`;
+    /// none otherwise. A kernel's partial-threadgroups variant is no run's record.
     pub fn of(expectations: &Expectations, build: &ArtifactBuild) -> CurrentArtifacts {
         if expectations.build.as_ref() != Some(build) {
             return CurrentArtifacts::default();
@@ -952,7 +1068,8 @@ impl CurrentArtifacts {
         let by_case = expectations
             .cases
             .iter()
-            .map(|(case_id, cells)| {
+            .filter(|(row, _)| row.form == Form::Case)
+            .map(|(Row { case_id, .. }, cells)| {
                 let digests = expectations
                     .profiles
                     .iter()
@@ -987,14 +1104,15 @@ pub enum Difference {
     AddedProfile(String),
     /// A profile the expectations name that the run did not compile.
     RemovedProfile(String),
-    /// A committed case the expectations do not list.
-    NewCase { case_id: String },
-    /// A case the expectations list that is no longer committed.
-    RemovedCase { case_id: String },
-    /// A case whose cell on a profile changed: its outcome, or, at the build the file's digests
+    /// A row of a committed case the expectations do not list.
+    NewRow { row: Row },
+    /// A row the expectations list that the run has not: its case is no longer committed, or no
+    /// longer has the row's form.
+    RemovedRow { row: Row },
+    /// A row whose cell on a profile changed: its outcome, or, at the build the file's digests
     /// were computed at, its artifact digest.
     Changed {
-        case_id: String,
+        row: Row,
         profile: String,
         was: Cell,
         now: Cell,
@@ -1002,19 +1120,17 @@ pub enum Difference {
 }
 
 impl Difference {
-    /// Whether the difference only adds to the expectations or drops what is gone (a new case, a
-    /// removed case, an added profile), so no cell the file holds changes: what
+    /// Whether the difference only adds to the expectations or drops what is gone (a new row, a
+    /// removed row, an added profile), so no cell the file holds changes: what
     /// [`Mode::BlessAdditions`] writes.
     pub fn is_addition(&self) -> bool {
         matches!(
             self,
-            Difference::NewCase { .. }
-                | Difference::RemovedCase { .. }
-                | Difference::AddedProfile(_)
+            Difference::NewRow { .. } | Difference::RemovedRow { .. } | Difference::AddedProfile(_)
         )
     }
 
-    /// Whether the difference is a regression: a compiled case that is now refused.
+    /// Whether the difference is a regression: a compiled row that is now refused.
     pub fn is_regression(&self) -> bool {
         matches!(
             self,
@@ -1029,10 +1145,10 @@ impl Difference {
         match self {
             Difference::AddedProfile(label) => format!("{prefix}\tadded-profile\t{label}"),
             Difference::RemovedProfile(label) => format!("{prefix}\tremoved-profile\t{label}"),
-            Difference::NewCase { case_id } => format!("{prefix}\tnew-case\t{case_id}"),
-            Difference::RemovedCase { case_id } => format!("{prefix}\tremoved-case\t{case_id}"),
+            Difference::NewRow { row } => format!("{prefix}\tnew-row\t{row}"),
+            Difference::RemovedRow { row } => format!("{prefix}\tremoved-row\t{row}"),
             Difference::Changed {
-                case_id,
+                row,
                 profile,
                 was,
                 now,
@@ -1044,7 +1160,7 @@ impl Difference {
                     _ => "refusal-changed",
                 };
                 format!(
-                    "{prefix}\t{kind}\t{case_id}\tprofile={profile}\twas={}\tnow={}",
+                    "{prefix}\t{kind}\t{row}\tprofile={profile}\twas={}\tnow={}",
                     was.text(),
                     now.text()
                 )
@@ -1059,7 +1175,7 @@ impl Difference {
 pub fn differences(
     expected: &Expectations,
     profiles: &[ProfileStem],
-    cells: &BTreeMap<String, Vec<Cell>>,
+    cells: &BTreeMap<Row, Vec<Cell>>,
     same_build: bool,
 ) -> Vec<Difference> {
     let mut out = Vec::new();
@@ -1081,11 +1197,9 @@ pub fn differences(
             Some((profile.label(), was, now))
         })
         .collect::<Vec<_>>();
-    for (case_id, now_cells) in cells {
-        let Some(was_cells) = expected.cases.get(case_id) else {
-            out.push(Difference::NewCase {
-                case_id: case_id.clone(),
-            });
+    for (row, now_cells) in cells {
+        let Some(was_cells) = expected.cases.get(row) else {
+            out.push(Difference::NewRow { row: row.clone() });
             continue;
         };
         for (label, was, now) in &shared {
@@ -1097,7 +1211,7 @@ pub fn differences(
             };
             if differs {
                 out.push(Difference::Changed {
-                    case_id: case_id.clone(),
+                    row: row.clone(),
                     profile: label.clone(),
                     was: was_cells[*was].clone(),
                     now: now_cells[*now].clone(),
@@ -1105,11 +1219,9 @@ pub fn differences(
             }
         }
     }
-    for case_id in expected.cases.keys() {
-        if !cells.contains_key(case_id) {
-            out.push(Difference::RemovedCase {
-                case_id: case_id.clone(),
-            });
+    for row in expected.cases.keys() {
+        if !cells.contains_key(row) {
+            out.push(Difference::RemovedRow { row: row.clone() });
         }
     }
     out
@@ -1120,7 +1232,7 @@ pub fn differences(
 pub fn moved_artifacts(
     expected: &Expectations,
     profiles: &[ProfileStem],
-    cells: &BTreeMap<String, Vec<Cell>>,
+    cells: &BTreeMap<Row, Vec<Cell>>,
 ) -> usize {
     let shared = profiles
         .iter()
@@ -1131,7 +1243,7 @@ pub fn moved_artifacts(
         .collect::<Vec<_>>();
     cells
         .iter()
-        .filter_map(|(case_id, now_cells)| Some((expected.cases.get(case_id)?, now_cells)))
+        .filter_map(|(row, now_cells)| Some((expected.cases.get(row)?, now_cells)))
         .map(|(was_cells, now_cells)| {
             shared
                 .iter()
@@ -1156,7 +1268,7 @@ pub enum Mode {
     /// Write the file only with additions (`--bless-additions`): the file's profiles plus
     /// [`Options::required`]'s missing ones are compiled, and the run fails, writing nothing, on any
     /// failed cell and on any difference that is not [`Difference::is_addition`]. Otherwise new
-    /// cases and profiles are added, removed cases dropped, and every artifact digest and the
+    /// rows and profiles are added, removed rows dropped, and every artifact digest and the
     /// `artifacts_at` line recorded at this build (digests that moved with the product are no
     /// difference). The file is written only when that changes it.
     BlessAdditions,
@@ -1203,28 +1315,29 @@ pub struct Options<'a> {
     pub artifacts: Vec<ProfileStem>,
 }
 
-/// One cell of a case that is a failure.
+/// One cell of a row that is a failure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Failed {
-    pub case_id: String,
+    pub row: Row,
     pub profile: String,
     pub failure: CellFailure,
 }
 
-/// A cell's measure, for the report's slowest and peaks: of one profile's compiles, or of a
-/// case worker over all of a case's selected profiles (`profile` "*").
+/// A cell's measure, for the report's slowest and peaks: of one row's compiles on one profile
+/// (`row` the row's first field, [`Row`]), or of a case worker over all of a case's rows and
+/// selected profiles (`row` the case id, `profile` "*").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Measure {
-    pub case_id: String,
+    pub row: String,
     pub profile: String,
     pub value: u64,
 }
 
-/// A probe's cell ([`Options::cases`]): its outcome or failure, and what its compiles measured
-/// (`None` when the cache held it).
+/// A probe's cell ([`Options::cases`]): a row's outcome or failure on a profile, and what its
+/// compiles measured (`None` when the cache held it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProbedCell {
-    pub case_id: String,
+    pub row: Row,
     pub profile: String,
     pub outcome: Result<CellOutcome, CellFailure>,
     pub compiled: Option<(usize, Cost)>,
@@ -1238,7 +1351,7 @@ impl ProbedCell {
         };
         let mut line = format!(
             "authored-compile-cell\t{}\tprofile={}\toutcome={outcome}",
-            self.case_id, self.profile
+            self.row, self.profile
         );
         match &self.compiled {
             None => line.push_str("\tcached=true"),
@@ -1269,11 +1382,18 @@ pub struct Report {
     /// Cases admitted and compiled by this run, and their cells.
     pub selected_cases: usize,
     pub selected_cells: usize,
-    /// Compiles run (worker spawns).
+    /// Compiles run (worker spawns), the partial-threadgroups variants' among them.
     pub compiles: usize,
-    /// Cells by outcome, over every case and profile.
+    /// Case cells (each case's own row) by outcome, over every case and profile.
     pub compiled: usize,
     pub refused: usize,
+    /// Rows of kernel cases' partial-threadgroups variants ([`Form::PartialThreadgroups`]), the
+    /// compiles this run ran of them, and their cells by outcome, over every such row and
+    /// profile.
+    pub variant_rows: usize,
+    pub variant_compiles: usize,
+    pub variant_compiled: usize,
+    pub variant_refused: usize,
     pub failures: Vec<Failed>,
     pub differences: Vec<Difference>,
     /// Whether the expectation file's artifact digests are at this build ([`ArtifactBuild`]), and
@@ -1286,8 +1406,8 @@ pub struct Report {
     /// conditions), and whether the run wrote it (it differed).
     pub blessed: bool,
     pub written: bool,
-    /// Of the cells compiled in this run: the slowest single compile, the slowest cell (its
-    /// compiles summed), and the largest worker memory and allocator peak.
+    /// Of the cells compiled in this run, each row's apart: the slowest single compile, the
+    /// slowest cell (its compiles summed), and the largest worker memory and allocator peak.
     pub slowest_compile: Option<Measure>,
     pub slowest_cell: Option<Measure>,
     pub peak_resident: Option<Measure>,
@@ -1301,7 +1421,7 @@ pub struct Report {
     pub slowest_case: Option<Measure>,
     pub peak_case_resident: Option<Measure>,
     pub peak_case_allocator: Option<Measure>,
-    /// A probe's cells, in case and profile order (empty unless [`Options::cases`]).
+    /// A probe's cells, in row and profile order (empty unless [`Options::cases`]).
     pub probed: Vec<ProbedCell>,
     pub wall: Duration,
 }
@@ -1312,13 +1432,13 @@ impl Report {
         self.failures.is_empty() && (self.blessed || self.differences.is_empty())
     }
 
-    fn measure(slot: &mut Option<Measure>, case_id: &str, profile: &str, value: Option<u64>) {
+    fn measure(slot: &mut Option<Measure>, row: &str, profile: &str, value: Option<u64>) {
         let Some(value) = value else {
             return;
         };
         if slot.as_ref().is_none_or(|known| value > known.value) {
             *slot = Some(Measure {
-                case_id: case_id.into(),
+                row: row.into(),
                 profile: profile.into(),
                 value,
             });
@@ -1330,12 +1450,12 @@ impl Report {
         let measure = |name: &str, slot: &Option<Measure>| match slot {
             Some(m) => format!(
                 "\t{name}={}\t{name}_case={}\t{name}_profile={}",
-                m.value, m.case_id, m.profile
+                m.value, m.row, m.profile
             ),
             None => format!("\t{name}=none"),
         };
         let mut summary = format!(
-            "authored-compile-summary\tcases={}\tprofiles={}\tcells={}\tcached_cells={}\tselected_cases={}\tselected_cells={}\tcompiles={}\tcompiled={}\trefused={}\tfailed={}\tdifferences={}\tregressions={}\tartifacts_at_this_build={}\tmoved_artifacts={}\tblessed={}\twritten={}\twall_ms={}",
+            "authored-compile-summary\tcases={}\tprofiles={}\tcells={}\tcached_cells={}\tselected_cases={}\tselected_cells={}\tcompiles={}\tcompiled={}\trefused={}\tvariant_rows={}\tvariant_compiles={}\tvariant_compiled={}\tvariant_refused={}\tfailed={}\tdifferences={}\tregressions={}\tartifacts_at_this_build={}\tmoved_artifacts={}\tblessed={}\twritten={}\twall_ms={}",
             self.cases,
             self.profiles.len(),
             self.cases * self.profiles.len(),
@@ -1345,6 +1465,10 @@ impl Report {
             self.compiles,
             self.compiled,
             self.refused,
+            self.variant_rows,
+            self.variant_compiles,
+            self.variant_compiled,
+            self.variant_refused,
             self.failures.len(),
             self.differences.len(),
             self.differences.iter().filter(|d| d.is_regression()).count(),
@@ -1383,7 +1507,7 @@ impl Report {
         for failed in &self.failures {
             out.push(format!(
                 "authored-compile-failure\t{}\tprofile={}\tclass={}\tkey={}\tdetail={}",
-                failed.case_id,
+                failed.row,
                 failed.profile,
                 failed.failure.class.as_str(),
                 failed.failure.key,
@@ -1408,9 +1532,9 @@ impl Report {
                 })
                 .collect::<Vec<_>>();
             out.push(format!(
-                "authored-compile-additions\tadded_cases={}\tremoved_cases={}\tadded_profiles={}\tchanged_cells={}\tblessed={}\twritten={}",
-                count(|d| matches!(d, Difference::NewCase { .. })),
-                count(|d| matches!(d, Difference::RemovedCase { .. })),
+                "authored-compile-additions\tadded_rows={}\tremoved_rows={}\tadded_profiles={}\tchanged_cells={}\tblessed={}\twritten={}",
+                count(|d| matches!(d, Difference::NewRow { .. })),
+                count(|d| matches!(d, Difference::RemovedRow { .. })),
                 if added_profiles.is_empty() {
                     "none".to_string()
                 } else {
@@ -1425,10 +1549,26 @@ impl Report {
     }
 }
 
-/// One cached cell: its outcome and its artifact digest.
+/// One cached cell: its outcome and its artifact digest, and its case's partial-threadgroups
+/// variant's where the case has one.
 struct Cached {
     outcome: CellOutcome,
     artifact: Option<String>,
+    variant: Option<(CellOutcome, Option<String>)>,
+}
+
+/// Each row's cell on each profile, by row: `None` until the run reaches it.
+type Cells = BTreeMap<Row, Vec<Option<Result<Cell, CellFailure>>>>;
+
+/// The cell of `row` on the profile at `index` in `cells`, the row made with `profiles` empty
+/// cells where it is new.
+fn slot(
+    cells: &mut Cells,
+    row: Row,
+    index: usize,
+    profiles: usize,
+) -> &mut Option<Result<Cell, CellFailure>> {
+    &mut cells.entry(row).or_insert_with(|| vec![None; profiles])[index]
 }
 
 /// Run the census: compile every committed case on every profile whose cell the index does
@@ -1511,7 +1651,7 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
         if let Some(expected) = &mut expected {
             expected
                 .cases
-                .retain(|case_id, _| selected.contains(case_id));
+                .retain(|row, _| selected.contains(&row.case_id));
         }
     }
 
@@ -1528,12 +1668,11 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
         mode: options.mode,
         ..Report::default()
     };
-    let mut cells: BTreeMap<String, Vec<Option<Result<Cell, CellFailure>>>> = BTreeMap::new();
+    let n = profiles.len();
+    let mut cells = Cells::new();
     let mut work = Vec::new();
     for (position, case) in cases.iter().enumerate() {
-        let row = cells
-            .entry(case.case_id.clone())
-            .or_insert_with(|| vec![None; profiles.len()]);
+        let own = Row::case(case.case_id.clone());
         match case.computed_case_id() {
             Ok(computed) if computed == case.case_id => {}
             other => {
@@ -1541,8 +1680,8 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
                     Ok(computed) => format!("the manifest's id is not its content's ({computed})"),
                     Err(error) => error,
                 };
-                for cell in row.iter_mut() {
-                    *cell = Some(Err(CellFailure {
+                for index in 0..n {
+                    *slot(&mut cells, own.clone(), index, n) = Some(Err(CellFailure {
                         class: FailureClass::Case,
                         key: "case_id".into(),
                         detail: detail.clone(),
@@ -1553,25 +1692,30 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
         }
         let mut uncached = Vec::new();
         for (index, profile_cache) in cached.iter().enumerate() {
-            match profile_cache.get(&case.case_id) {
-                Some(hit) => {
-                    row[index] = Some(Ok(Cell::of(
-                        hit.outcome.clone(),
-                        hit.artifact.clone(),
-                        digested[index],
-                    )));
-                    report.cached_cells += 1;
-                    if options.cases.is_some() {
-                        report.probed.push(ProbedCell {
-                            case_id: case.case_id.clone(),
-                            profile: labels[index].clone(),
-                            outcome: Ok(hit.outcome.clone()),
-                            compiled: None,
-                        });
-                    }
+            let Some(hit) = profile_cache.get(&case.case_id) else {
+                uncached.push(index);
+                continue;
+            };
+            let variant = (hit.variant.as_ref())
+                .map(|(outcome, artifact)| (Form::PartialThreadgroups, outcome, artifact));
+            let rows = std::iter::once((Form::Case, &hit.outcome, &hit.artifact)).chain(variant);
+            for (form, outcome, artifact) in rows {
+                let row = Row {
+                    case_id: case.case_id.clone(),
+                    form,
+                };
+                if options.cases.is_some() {
+                    report.probed.push(ProbedCell {
+                        row: row.clone(),
+                        profile: labels[index].clone(),
+                        outcome: Ok(outcome.clone()),
+                        compiled: None,
+                    });
                 }
-                None => uncached.push(index),
+                let cell = Cell::of(outcome.clone(), artifact.clone(), digested[index]);
+                *slot(&mut cells, row, index, n) = Some(Ok(cell));
             }
+            report.cached_cells += 1;
         }
         if !uncached.is_empty() {
             report.selected_cells += uncached.len();
@@ -1636,61 +1780,52 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
                     worker.allocator_peak_bytes,
                 );
             }
-            let row = cells
-                .get_mut(case_id)
-                .ok_or_else(|| format!("case {case_id} has no row"))?;
             for (index, result) in selected.into_iter().zip(results) {
                 let label = &labels[index];
-                report.compiles += result.compiles;
-                if result.compiles > 0 {
-                    Report::measure(
-                        &mut report.slowest_compile,
-                        case_id,
-                        label,
-                        Some(result.cost.slowest.as_millis() as u64),
-                    );
-                    Report::measure(
-                        &mut report.slowest_cell,
-                        case_id,
-                        label,
-                        Some(result.cost.elapsed.as_millis() as u64),
-                    );
-                    Report::measure(
-                        &mut report.peak_resident,
-                        case_id,
-                        label,
-                        result.cost.peak_resident_bytes,
-                    );
-                    Report::measure(
-                        &mut report.peak_allocator,
-                        case_id,
-                        label,
-                        result.cost.allocator_peak_bytes,
-                    );
-                }
-                if options.cases.is_some() {
-                    report.probed.push(ProbedCell {
+                for (form, compiled) in result.rows() {
+                    let row = Row {
                         case_id: case_id.clone(),
-                        profile: label.clone(),
-                        outcome: result.outcome.clone(),
-                        compiled: Some((result.compiles, result.cost)),
+                        form,
+                    };
+                    report.compiles += compiled.compiles;
+                    if form == Form::PartialThreadgroups {
+                        report.variant_compiles += compiled.compiles;
+                    }
+                    if compiled.compiles > 0 {
+                        let measured = row.to_string();
+                        let cost = &compiled.cost;
+                        for (best, value) in [
+                            (
+                                &mut report.slowest_compile,
+                                Some(cost.slowest.as_millis() as u64),
+                            ),
+                            (
+                                &mut report.slowest_cell,
+                                Some(cost.elapsed.as_millis() as u64),
+                            ),
+                            (&mut report.peak_resident, cost.peak_resident_bytes),
+                            (&mut report.peak_allocator, cost.allocator_peak_bytes),
+                        ] {
+                            Report::measure(best, &measured, label, value);
+                        }
+                    }
+                    if options.cases.is_some() {
+                        report.probed.push(ProbedCell {
+                            row: row.clone(),
+                            profile: label.clone(),
+                            outcome: compiled.outcome.clone(),
+                            compiled: Some((compiled.compiles, compiled.cost)),
+                        });
+                    }
+                    let cell = (compiled.outcome.clone()).map(|outcome| {
+                        Cell::of(outcome, compiled.artifact.clone(), digested[index])
                     });
+                    *slot(&mut cells, row, index, n) = Some(cell);
                 }
-                if let Ok(outcome) = &result.outcome {
-                    batch.push(Recorded {
-                        case_id: case_id.clone(),
-                        profile: label.clone(),
-                        key: profiles[index].key.clone(),
-                        outcome: outcome.clone(),
-                        result: result.clone(),
-                    });
+                if let Some(recorded) = Recorded::of(case_id, label, &profiles[index].key, &result)
+                {
+                    batch.push(recorded);
                 }
-                let artifact = result.artifact;
-                row[index] = Some(
-                    result
-                        .outcome
-                        .map(|outcome| Cell::of(outcome, artifact, digested[index])),
-                );
             }
             if batch.len() >= CACHE_BATCH {
                 write_cached(&connection, &batch)?;
@@ -1708,32 +1843,65 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
     )?;
     write_cached(&connection, &batch)?;
 
+    // Where a case's own cell failed, its variant's row has no cell on that profile: the
+    // failure is the case's.
+    let case_failed = cells
+        .iter()
+        .filter(|(row, _)| row.form == Form::Case)
+        .map(|(row, cells)| {
+            let failed = cells.iter().map(|cell| matches!(cell, Some(Err(_))));
+            (row.case_id.clone(), failed.collect::<Vec<_>>())
+        })
+        .collect::<BTreeMap<_, _>>();
     let mut outcomes = BTreeMap::new();
-    for (case_id, row) in cells {
-        let mut outcome_row = Vec::with_capacity(row.len());
-        for (index, cell) in row.into_iter().enumerate() {
-            match cell.ok_or_else(|| format!("case {case_id} has no cell on {}", labels[index]))? {
-                Ok(cell) => {
+    for (row, row_cells) in cells {
+        let variant = row.form == Form::PartialThreadgroups;
+        if variant {
+            report.variant_rows += 1;
+        }
+        let mut outcome_row = Vec::with_capacity(row_cells.len());
+        for (index, cell) in row_cells.into_iter().enumerate() {
+            let failed = |failure| Failed {
+                row: row.clone(),
+                profile: labels[index].clone(),
+                failure,
+            };
+            match cell {
+                Some(Ok(cell)) => {
+                    let counts = match variant {
+                        false => (&mut report.compiled, &mut report.refused),
+                        true => (&mut report.variant_compiled, &mut report.variant_refused),
+                    };
                     match cell.outcome {
-                        CellOutcome::Compiled => report.compiled += 1,
-                        CellOutcome::Refused(_) => report.refused += 1,
+                        CellOutcome::Compiled => *counts.0 += 1,
+                        CellOutcome::Refused(_) => *counts.1 += 1,
                     }
                     outcome_row.push(cell);
                 }
-                Err(failure) => report.failures.push(Failed {
-                    case_id: case_id.clone(),
-                    profile: labels[index].clone(),
-                    failure,
-                }),
+                Some(Err(failure)) => report.failures.push(failed(failure)),
+                None if variant => {
+                    let own_failed =
+                        (case_failed.get(&row.case_id)).is_some_and(|failed| failed[index]);
+                    if !own_failed {
+                        report.failures.push(failed(CellFailure {
+                            class: FailureClass::Tool,
+                            key: "variant_row".into(),
+                            detail: "the case has a partial-threadgroups variant on another \
+                                     profile, and none on this one"
+                                .into(),
+                        }));
+                    }
+                }
+                None => return Err(format!("case {row} has no cell on {}", labels[index])),
             }
         }
         if outcome_row.len() == labels.len() {
-            outcomes.insert(case_id, outcome_row);
+            outcomes.insert(row, outcome_row);
         }
     }
     report.probed.sort_by(|a, b| {
-        (&a.case_id, labels.iter().position(|l| *l == a.profile))
-            .cmp(&(&b.case_id, labels.iter().position(|l| *l == b.profile)))
+        (&a.row, labels.iter().position(|l| *l == a.profile))
+            .cmp(&(&b.row, labels.iter().position(|l| *l == b.profile)))
     });
     // A probe with no expectation file reports its cells and compares nothing.
     report.artifacts_at_this_build = same_build;
@@ -1749,14 +1917,14 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
     if let Some(expected) = &expected {
         report.moved_artifacts = moved_artifacts(expected, &stems, &outcomes);
     }
-    // A case with a failed cell has no row to compare: it is a failure, not a removed case.
+    // A case with a failed cell has no rows to compare: it is a failure, not a removed row.
     let failed = report
         .failures
         .iter()
-        .map(|failed| failed.case_id.clone())
+        .map(|failed| failed.row.case_id.clone())
         .collect::<BTreeSet<_>>();
     report.differences.retain(|difference| {
-        !matches!(difference, Difference::RemovedCase { case_id } if failed.contains(case_id))
+        !matches!(difference, Difference::RemovedRow { row } if failed.contains(&row.case_id))
     });
     let bless = match options.mode {
         Mode::Check => false,
@@ -1786,26 +1954,56 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
     Ok(report)
 }
 
-/// A cell to record.
+/// A cell to record: its case's own outcome and digest, its partial-threadgroups variant's where
+/// it has one, and every compile's measure.
 struct Recorded {
     case_id: String,
     profile: String,
     key: String,
     outcome: CellOutcome,
-    result: CellResult,
+    artifact: Option<String>,
+    variant: Option<(CellOutcome, Option<String>)>,
+    compiles: usize,
+    cost: Cost,
+}
+
+impl Recorded {
+    /// The record of `result`, case `case_id`'s cell on profile `profile` under `key`, when each
+    /// of its rows is an outcome: a failure is never cached.
+    fn of(case_id: &str, profile: &str, key: &str, result: &CellResult) -> Option<Recorded> {
+        let mut recorded = Recorded {
+            case_id: case_id.into(),
+            profile: profile.into(),
+            key: key.into(),
+            outcome: result.outcome.clone().ok()?,
+            artifact: result.artifact.clone(),
+            variant: None,
+            compiles: result.compiles,
+            cost: result.cost,
+        };
+        if let Some(variant) = result.variant.as_deref() {
+            recorded.variant = Some((variant.outcome.clone().ok()?, variant.artifact.clone()));
+            recorded.compiles += variant.compiles;
+            recorded.cost.merge(&variant.cost);
+        }
+        Some(recorded)
+    }
 }
 
 fn open(index: &Path) -> Result<Connection, String> {
     let connection = Connection::open(index)
         .map_err(|error| format!("open index {}: {error}", index.display()))?;
-    // A table of census version 6 or older holds an uncovered count per cell (`host_replayed`);
-    // its cells are under older keys, so none is read, and it is made again.
-    let old = connection
-        .prepare(&format!(
-            "SELECT 1 FROM pragma_table_info('{TABLE}') WHERE name='host_replayed'"
-        ))
-        .and_then(|mut statement| statement.exists([]))
-        .map_err(|error| format!("read the authored compile census table's columns: {error}"))?;
+    // A table of census version 11 or older holds no partial-threadgroups variant's cell
+    // (`variant_outcome`); its cells are under older keys, so none is read, and it is made again.
+    let column = |name: &str| {
+        connection
+            .prepare(&format!(
+                "SELECT 1 FROM pragma_table_info('{TABLE}') WHERE name=?1"
+            ))
+            .and_then(|mut statement| statement.exists(params![name]))
+            .map_err(|error| format!("read the authored compile census table's columns: {error}"))
+    };
+    let old = column("case_id")? && !column("variant_outcome")?;
     if old {
         connection
             .execute_batch(&format!("DROP TABLE {TABLE};"))
@@ -1823,6 +2021,8 @@ fn open(index: &Path) -> Result<Connection, String> {
                peak_resident_bytes INTEGER,
                allocator_peak_bytes INTEGER,
                artifact TEXT,
+               variant_outcome TEXT,
+               variant_artifact TEXT,
                PRIMARY KEY(case_id, profile)
              );"
         ))
@@ -1838,7 +2038,7 @@ fn read_cached(
 ) -> Result<BTreeMap<String, Cached>, String> {
     let mut statement = connection
         .prepare(&format!(
-            "SELECT case_id, outcome, artifact FROM {TABLE} \
+            "SELECT case_id, outcome, artifact, variant_outcome, variant_artifact FROM {TABLE} \
              WHERE profile=?1 AND key=?2"
         ))
         .map_err(|error| format!("prepare the authored compile census selection: {error}"))?;
@@ -1848,18 +2048,25 @@ fn read_cached(
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
             ))
         })
         .map_err(|error| format!("select authored compile census cells: {error}"))?;
     let mut out = BTreeMap::new();
     for row in rows {
-        let (case_id, outcome, artifact) =
+        let (case_id, outcome, artifact, variant_outcome, variant_artifact) =
             row.map_err(|error| format!("read an authored compile census cell: {error}"))?;
+        let variant = match variant_outcome {
+            Some(outcome) => Some((CellOutcome::parse(&outcome)?, variant_artifact)),
+            None => None,
+        };
         out.insert(
             case_id,
             Cached {
                 outcome: CellOutcome::parse(&outcome)?,
                 artifact,
+                variant,
             },
         );
     }
@@ -1879,23 +2086,30 @@ fn write_cached(connection: &Connection, cells: &[Recorded]) -> Result<(), Strin
         let mut statement = transaction
             .prepare(&format!(
                 "INSERT OR REPLACE INTO {TABLE} (case_id, profile, key, outcome, compiles, \
-                 elapsed_ms, peak_resident_bytes, allocator_peak_bytes, artifact) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+                 elapsed_ms, peak_resident_bytes, allocator_peak_bytes, artifact, \
+                 variant_outcome, variant_artifact) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
             ))
             .map_err(|error| format!("prepare an authored compile census write: {error}"))?;
         for cell in cells {
             let to_i64 = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
+            let (variant_outcome, variant_artifact) = match &cell.variant {
+                Some((outcome, artifact)) => (Some(outcome.as_str()), artifact.as_deref()),
+                None => (None, None),
+            };
             statement
                 .execute(params![
                     cell.case_id,
                     cell.profile,
                     cell.key,
                     cell.outcome.as_str(),
-                    to_i64(cell.result.compiles as u64),
-                    to_i64(cell.result.cost.elapsed.as_millis() as u64),
-                    cell.result.cost.peak_resident_bytes.map(to_i64),
-                    cell.result.cost.allocator_peak_bytes.map(to_i64),
-                    cell.result.artifact,
+                    to_i64(cell.compiles as u64),
+                    to_i64(cell.cost.elapsed.as_millis() as u64),
+                    cell.cost.peak_resident_bytes.map(to_i64),
+                    cell.cost.allocator_peak_bytes.map(to_i64),
+                    cell.artifact,
+                    variant_outcome,
+                    variant_artifact,
                 ])
                 .map_err(|error| format!("record an authored compile census cell: {error}"))?;
         }

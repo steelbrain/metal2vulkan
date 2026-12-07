@@ -3419,7 +3419,7 @@ mod tests {
     fn a_venue_record_of_another_build_is_current_while_it_executed_this_builds_artifact() {
         use crate::authored_compile::{
             expectations_path, ArtifactBuild, Cell, CellOutcome, CurrentArtifacts, Expectations,
-            ProfileStem,
+            ProfileStem, Row,
         };
         use crate::candidate::engine::artifact::ExecutedArtifact;
         use crate::coverage::{ExecutedCensus, ExecutionClass};
@@ -3481,7 +3481,7 @@ mod tests {
                 build: Some(build.clone()),
                 profiles: vec![stated.clone()],
                 cases: std::collections::BTreeMap::from([(
-                    case.case_id.clone(),
+                    Row::case(case.case_id.clone()),
                     vec![cell(stated_digest)],
                 )]),
             }

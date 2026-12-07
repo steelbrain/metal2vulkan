@@ -22,11 +22,12 @@ and that line records the crash in place of the seed's records. The sequences la
 seed of the line it compares with in its output.
 
 `authored-compile.tsv` is the authored compile census's expectation file: one line
-per committed case, its outcome on each profile of its header, `compiled` or the executor's
-refusal label. Only `corpus-triage --audit authored-compile` writes it: each train's gate adds new
-cases and venues' profiles and drops removed cases (`--bless-additions`), and a change that
-moves a case's outcome commits the file blessed with it (`--bless`; docs/VALIDATION.md, "Compile
-every committed authored case").
+per committed case, and one per kernel case's partial-threadgroups variant (its case id then
+`/partial_threadgroups`), each with its outcome on each profile of its header, `compiled` or the
+executor's refusal label. Only `corpus-triage --audit authored-compile` writes it: each train's
+gate adds new rows and venues' profiles and drops removed rows (`--bless-additions`), and a change
+that moves a row's outcome commits the file blessed with it (`--bless`; docs/VALIDATION.md,
+"Compile every committed authored case").
 
 Committed cases and observations may reference private AIR. A checkout with no private
 store at all (no `local/`, and no `--private-corpus`) indexes only the rows of its public sources:
