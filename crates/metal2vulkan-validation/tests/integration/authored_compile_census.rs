@@ -255,6 +255,7 @@ fn the_census_records_a_kernels_partial_threadgroups_variant_on_its_own_row() {
     assert_ne!(digest(&own[1]), digest(&variant[1]), "{text}");
 }
 
+/// A compile worker that stops fails the cell it compiles: the case's own, and its variant's.
 #[test]
 fn a_stopped_compile_worker_fails_its_cell() {
     if !llvm_as_available() {
@@ -285,8 +286,24 @@ fn a_stopped_compile_worker_fails_its_cell() {
     )
     .unwrap();
     assert!(!report.passed() && !report.blessed);
-    assert_eq!(report.failures.len(), 1, "{:#?}", report.lines());
-    assert_eq!(report.failures[0].failure.class, FailureClass::WorkerStop);
+    // The kernel case's own compile and its partial-threadgroups variant's each stop, each a
+    // failure of its own row.
+    let case_id = CorpusStore::new(root).read_all_cases().unwrap()[0]
+        .case_id
+        .clone();
+    assert_eq!(
+        report
+            .failures
+            .iter()
+            .map(|failed| (failed.row.clone(), failed.failure.class))
+            .collect::<Vec<_>>(),
+        vec![
+            (Row::case(case_id.clone()), FailureClass::WorkerStop),
+            (Row::partial_threadgroups(case_id), FailureClass::WorkerStop),
+        ],
+        "{:#?}",
+        report.lines()
+    );
     assert!(!expectations.exists());
 }
 
