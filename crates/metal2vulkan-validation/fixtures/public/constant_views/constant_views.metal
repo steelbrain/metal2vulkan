@@ -1,0 +1,64 @@
+// Owned fixture: kernels that read constant-space buffer arguments at constant offsets from the
+// argument's address, at an index known only at run time, and before the argument's address, the
+// shapes that decide whether a device that binds constant-space arguments as uniform buffers
+// (`DeviceProfile::binds_constant_buffers`) reads one through its uniform view. Written for this
+// repository; no third-party source. `scripts/regen-air-fixtures/regen-air-fixtures.sh --dir
+// constant_views` compiles it; no translator sweep reads this directory.
+//
+// - `cv_fields`: eight `uint4` entries of `table`, each at a constant index (0, 1, 2, 3, 67, 1024,
+//   2047 and 4095), folded into one word a thread, from the thread's index:
+//   `folded = (folded ^ e.x ^ e.y) + (e.z ^ e.w)` for each entry in that order. Loop-free.
+// - `cv_taps`: the shape of a convolution along one axis: `taps` weights of `weights` applied to
+//   as many `float4`s of `source` from the thread's index, the weights read at the loop's index
+//   and `taps` at a constant offset.
+// - `cv_mixed`: one argument read at a constant index and at an index made from the thread's.
+// - `cv_before`: one argument read at the entry before its address and at its first.
+#include <metal_stdlib>
+using namespace metal;
+
+static uint fold(uint folded, uint4 e) {
+    return (folded ^ e.x ^ e.y) + (e.z ^ e.w);
+}
+
+kernel void cv_fields(constant uint4 *table [[buffer(0)]],
+                      device uint *destination [[buffer(1)]],
+                      uint index [[thread_position_in_grid]]) {
+    uint folded = index;
+    folded = fold(folded, table[0]);
+    folded = fold(folded, table[1]);
+    folded = fold(folded, table[2]);
+    folded = fold(folded, table[3]);
+    folded = fold(folded, table[67]);
+    folded = fold(folded, table[1024]);
+    folded = fold(folded, table[2047]);
+    folded = fold(folded, table[4095]);
+    destination[index] = folded;
+}
+
+kernel void cv_taps(device const float4 *source [[buffer(0)]],
+                    device float4 *destination [[buffer(1)]],
+                    constant float4 *weights [[buffer(2)]],
+                    constant uint &taps [[buffer(3)]],
+                    uint index [[thread_position_in_grid]]) {
+    float4 sum = 0.0f;
+    for (uint i = 0; i < taps; ++i) {
+        sum += source[index + i] * weights[i];
+    }
+    destination[index] = sum;
+}
+
+kernel void cv_mixed(constant uint4 *table [[buffer(0)]],
+                     device uint *destination [[buffer(1)]],
+                     uint index [[thread_position_in_grid]]) {
+    uint4 head = table[0];
+    uint4 entry = table[(index ^ head.x) & 4095];
+    destination[index] = (head.y ^ entry.x) + (entry.y ^ entry.z ^ entry.w);
+}
+
+kernel void cv_before(constant uint4 *table [[buffer(0)]],
+                      device uint *destination [[buffer(1)]],
+                      uint index [[thread_position_in_grid]]) {
+    uint4 before = table[-1];
+    uint4 first = table[0];
+    destination[index] = fold(index ^ before.x, first);
+}

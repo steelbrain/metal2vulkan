@@ -314,9 +314,10 @@ mod tests {
         }
     }
 
-    /// A kernel that reads a constant-space argument compiles in the form the runtime's state
-    /// lowers it in on the census's device for the profile (`engine::load_device`): its
-    /// constant-space arguments read through uniform buffers
+    /// A kernel that reads a constant-space argument at constant offsets (the constant-view
+    /// fixture's `cv_fields`) compiles in the form the runtime's state lowers it in on the
+    /// census's device for the profile (`engine::load_device`): its constant-space arguments read
+    /// through uniform buffers
     /// (`LoweringInputs::uniform_constant_buffers`) where the profile binds them so
     /// (`DeviceProfile::binds_constant_buffers`: nvidia-rtx50-linux, amd-780m-radv,
     /// intel-irisxe-anv), the table at a uniform binding of set 0 past its storage bindings;
@@ -330,16 +331,19 @@ mod tests {
         use metal2vulkan::vk::DescriptorType;
         use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
 
-        let bitcode = match llvm_assemble(&fixtures_dir().join("harness/workloads.ll")) {
+        let bitcode = match llvm_assemble(&fixtures_dir().join("constant_views/constant_views.ll"))
+        {
             Ok(bitcode) => bitcode,
             Err(AssembleError::Missing(why)) => {
                 eprintln!("SKIPPED: {why}");
                 return;
             }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected workloads.ll: {why}"),
+            Err(AssembleError::Rejected(why)) => {
+                panic!("llvm-as rejected constant_views.ll: {why}")
+            }
         };
         let library = Library::from_air(&bitcode).unwrap();
-        let function = FunctionDescriptor::new(library.function("constant_reads").unwrap());
+        let function = FunctionDescriptor::new(library.function("cv_fields").unwrap());
         let budget = Budget::standard();
         for (stem, uniform) in [
             ("nvidia-rtx50-linux", true),
