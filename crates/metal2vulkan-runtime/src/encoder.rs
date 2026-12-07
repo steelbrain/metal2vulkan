@@ -932,16 +932,15 @@ impl ComputeCommandEncoder {
         // (`crate::bound`), or at the constant copies' with its tail zeroed, which a uniform
         // buffer of set 0 starts at.
         let placed = self.building().write_ring_constant(bytes)?;
-        // A copy whose rounded length passes a uniform range (`storage_constants`) changes the
-        // dispatch's facts.
-        let held = matches!(self.slots[slot], Slot::Bytes(_, length, _)
-            if u64::from(length) <= CHUNK - metal2vulkan::device::CONSTANT_COPY_ALIGNMENT);
-        if !held || bytes.len() as u64 > CHUNK - metal2vulkan::device::CONSTANT_COPY_ALIGNMENT {
-            self.changed();
-        }
-        // Bytes are aligned, of no Managed or Shared buffer: a dispatch's facts change only where
-        // the slot held a buffer.
-        if !matches!(self.slots[slot], Slot::Bytes(..)) {
+        // Bytes are aligned, of no Managed or Shared buffer: a dispatch's facts change where the
+        // slot held a buffer, or as the copy's views change.
+        let changes = match self.slots[slot] {
+            Slot::Bytes(_, held, _) => {
+                Bases::of(&self.core).copy_changes_facts(held, bytes.len() as u64)
+            }
+            _ => true,
+        };
+        if changes {
             self.changed();
         }
         // At most one chunk, 64 KiB.
@@ -2323,13 +2322,13 @@ fn view(slots: &[Slot], slot: u32, bases: Bases, uniform: bool) -> (Descriptor, 
 #[derive(Clone, Copy)]
 pub(crate) struct Bases {
     /// The buffer base alignment (`DeviceProfile::buffer_base_alignment`), the ring's.
-    storage: u64,
+    pub(crate) storage: u64,
     /// The uniform base alignment (`DeviceProfile::uniform_base_alignment`).
-    uniform: u64,
+    pub(crate) uniform: u64,
     /// `maxUniformBufferRange`.
-    range: u64,
+    pub(crate) range: u64,
     /// `robustUniformBufferAccessSizeAlignment`, at least 1.
-    granule: u64,
+    pub(crate) granule: u64,
 }
 
 impl Bases {
@@ -2342,6 +2341,14 @@ impl Bases {
             range: u64::from(limits.max_uniform_buffer_range),
             granule: limits.robust_uniform_buffer_access_size_alignment.max(1),
         }
+    }
+
+    /// A `set_bytes` copy of `length` bytes into a slot that held a copy of `held` bytes changes
+    /// the dispatch's facts: where either copy's length is past a ring chunk less
+    /// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`.
+    pub(crate) fn copy_changes_facts(self, held: u32, length: u64) -> bool {
+        let most = CHUNK - metal2vulkan::device::CONSTANT_COPY_ALIGNMENT;
+        u64::from(held) > most || length > most
     }
 }
 

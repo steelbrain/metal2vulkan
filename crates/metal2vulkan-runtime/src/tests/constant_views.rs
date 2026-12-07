@@ -24,6 +24,52 @@
 //! A device that binds no constant-space argument as a uniform buffer, or whose
 //! `maxUniformBufferRange` is past 256 MiB, is skipped, visibly. `llvm-as` assembles the function;
 //! without it the test skips visibly.
+//!
+//! With no device, on the limits of a device of Vulkan's least `maxUniformBufferRange`, 16384
+//! bytes, a `set_bytes` copy over a copy changes a dispatch's facts (`Bases::copy_changes_facts`)
+//! where a uniform view holds one of the two copies and not the other; on a device whose range is
+//! 64 KiB or more, a uniform view holds every copy, so such a copy changes nothing.
+
+use crate::encoder::Bases;
+
+/// The limits of a device of Vulkan's least `maxUniformBufferRange`.
+const LEAST: Bases = Bases {
+    storage: 64,
+    uniform: 64,
+    range: 16_384,
+    granule: 64,
+};
+
+/// A copy changes the facts where a uniform view holds it and not the slot's old copy, or the
+/// reverse, as `storage_constants` decides at the dispatch: 100 bytes then 20000 bytes at one slot
+/// take the storage variant at the second dispatch, not a uniform descriptor past the range.
+#[test]
+fn a_copy_past_the_uniform_range_changes_the_dispatch_facts() {
+    for (held, length, changes) in [
+        (100, 20_000, true),
+        (20_000, 100, true),
+        (100, 16_384, false),
+        // Rounded up to 64 bytes, 16448: past the range.
+        (100, 16_385, true),
+        (16_385, 65_536, false),
+        (0, 100, false),
+    ] {
+        assert_eq!(
+            LEAST.copy_changes_facts(held, length),
+            changes,
+            "{held} bytes, then {length}"
+        );
+    }
+    for range in [65_536, u64::from(u32::MAX)] {
+        let wide = Bases { range, ..LEAST };
+        for (held, length) in [(0, 65_536), (100, 65_473), (65_536, 100)] {
+            assert!(
+                !wide.copy_changes_facts(held, length),
+                "range {range}: {held} bytes, then {length}"
+            );
+        }
+    }
+}
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
