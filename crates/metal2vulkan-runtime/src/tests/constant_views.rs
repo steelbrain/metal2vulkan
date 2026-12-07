@@ -1,9 +1,12 @@
 //! Constant-space buffer arguments that a device binds as uniform buffers
 //! (`DeviceProfile::binds_constant_buffers`), under a device cfg on every device of the cfg's
 //! kind whose profile binds them so. The constant-view fixture's `cv_fields`
-//! (`constant_views/constant_views`) folds eight `uint4` entries of a 64 KiB table, each at a
-//! constant index, into one word a thread, so the kernel the runtime lowers reads the table
-//! through a uniform view whose descriptor starts at the bind address:
+//! (`constant_views/constant_views`) folds eight `uint4` entries of the first 16 KiB of a table,
+//! each at a constant index, into one word a thread, so the kernel the runtime lowers reads the
+//! table through a uniform view whose descriptor starts at the bind address. Every table but the
+//! first below lies within 64 KiB of its buffer's start, so a uniform range of the device's
+//! (`maxUniformBufferRange`, 64 KiB on some) holds it from the buffer's first byte, the form
+//! before the view started at the bind address:
 //!
 //! - bound at 256 bytes in a buffer that runs past the device's `maxUniformBufferRange` from
 //!   there, so no uniform range holds the binding, the kernel the runtime lowers runs the variant
@@ -91,14 +94,15 @@ mod on_device {
     use metal2vulkan::Budget;
     use metal2vulkan_devtools::fixtures_dir;
 
-    /// The bytes of the table `cv_fields` reads: 4,096 `uint4`s.
-    const TABLE: u64 = 65_536;
+    /// The bytes of the table `cv_fields` reads: 1,024 `uint4`s, Vulkan's least
+    /// `maxUniformBufferRange`.
+    const TABLE: u64 = 16_384;
     /// Threads, one fold each.
     const THREADS: u32 = 1024;
     /// The most `maxUniformBufferRange` a run allocates a buffer past.
     const MOST: u64 = 256 << 20;
     /// The entries `cv_fields` folds, in its order.
-    const FIELDS: [u32; 8] = [0, 1, 2, 3, 67, 1024, 2047, 4095];
+    const FIELDS: [u32; 8] = [0, 1, 2, 3, 67, 256, 511, 1023];
 
     /// The fixture's library, or None where `llvm-as` is missing.
     fn fixture() -> Option<Library> {

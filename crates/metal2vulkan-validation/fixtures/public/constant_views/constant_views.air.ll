@@ -55,7 +55,7 @@ define void @cv_fields(<4 x i32> addrspace(2)* nocapture noundef readonly "air-b
   %50 = extractelement <4 x i32> %44, i64 3
   %51 = xor i32 %49, %50
   %52 = add i32 %48, %51
-  %53 = getelementptr inbounds <4 x i32>, <4 x i32> addrspace(2)* %0, i64 1024
+  %53 = getelementptr inbounds <4 x i32>, <4 x i32> addrspace(2)* %0, i64 256
   %54 = load <4 x i32>, <4 x i32> addrspace(2)* %53, align 16, !tbaa !30, !alias.scope !33, !noalias !36
   %55 = extractelement <4 x i32> %54, i64 0
   %56 = extractelement <4 x i32> %54, i64 1
@@ -65,7 +65,7 @@ define void @cv_fields(<4 x i32> addrspace(2)* nocapture noundef readonly "air-b
   %60 = extractelement <4 x i32> %54, i64 3
   %61 = xor i32 %59, %60
   %62 = add i32 %58, %61
-  %63 = getelementptr inbounds <4 x i32>, <4 x i32> addrspace(2)* %0, i64 2047
+  %63 = getelementptr inbounds <4 x i32>, <4 x i32> addrspace(2)* %0, i64 511
   %64 = load <4 x i32>, <4 x i32> addrspace(2)* %63, align 16, !tbaa !30, !alias.scope !33, !noalias !36
   %65 = extractelement <4 x i32> %64, i64 0
   %66 = extractelement <4 x i32> %64, i64 1
@@ -75,7 +75,7 @@ define void @cv_fields(<4 x i32> addrspace(2)* nocapture noundef readonly "air-b
   %70 = extractelement <4 x i32> %64, i64 3
   %71 = xor i32 %69, %70
   %72 = add i32 %68, %71
-  %73 = getelementptr inbounds <4 x i32>, <4 x i32> addrspace(2)* %0, i64 4095
+  %73 = getelementptr inbounds <4 x i32>, <4 x i32> addrspace(2)* %0, i64 1023
   %74 = load <4 x i32>, <4 x i32> addrspace(2)* %73, align 16, !tbaa !30, !alias.scope !33, !noalias !36
   %75 = extractelement <4 x i32> %74, i64 0
   %76 = extractelement <4 x i32> %74, i64 1

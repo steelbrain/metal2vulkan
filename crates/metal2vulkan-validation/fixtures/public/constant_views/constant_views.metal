@@ -5,9 +5,10 @@
 // repository; no third-party source. `scripts/regen-air-fixtures/regen-air-fixtures.sh --dir
 // constant_views` compiles it; no translator sweep reads this directory.
 //
-// - `cv_fields`: eight `uint4` entries of `table`, each at a constant index (0, 1, 2, 3, 67, 1024,
-//   2047 and 4095), folded into one word a thread, from the thread's index:
-//   `folded = (folded ^ e.x ^ e.y) + (e.z ^ e.w)` for each entry in that order. Loop-free.
+// - `cv_fields`: eight `uint4` entries of `table`, each at a constant index (0, 1, 2, 3, 67, 256,
+//   511 and 1023, all in its first 16 KiB, Vulkan's least `maxUniformBufferRange`), folded into one
+//   word a thread, from the thread's index: `folded = (folded ^ e.x ^ e.y) + (e.z ^ e.w)` for each
+//   entry in that order. Loop-free.
 // - `cv_taps`: the shape of a convolution along one axis: `taps` weights of `weights` applied to
 //   as many `float4`s of `source` from the thread's index, the weights read at the loop's index
 //   and `taps` at a constant offset.
@@ -29,9 +30,9 @@ kernel void cv_fields(constant uint4 *table [[buffer(0)]],
     folded = fold(folded, table[2]);
     folded = fold(folded, table[3]);
     folded = fold(folded, table[67]);
-    folded = fold(folded, table[1024]);
-    folded = fold(folded, table[2047]);
-    folded = fold(folded, table[4095]);
+    folded = fold(folded, table[256]);
+    folded = fold(folded, table[511]);
+    folded = fold(folded, table[1023]);
     destination[index] = folded;
 }
 
