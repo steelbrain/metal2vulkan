@@ -4803,9 +4803,9 @@ cache is answered compile-required on both.
 ### Known gaps of pipeline states
 
 - On an AMD Radeon RX 7900 XTX (RADV, Mesa 26.2.6, Linux 7.3.3), one guest compute kernel whose two
-  small constant-space arguments are read through uniform buffers (Constant views) runs 4.1% slower
-  in GPU time than through storage buffers (147.6 against 141.8 µs a run); its compiled code is the
-  same in both forms but for two scalar instructions fewer in the uniform form, so the cause is
+  small constant-space arguments are read through uniform buffers (Constant views) runs 4.0% slower
+  in GPU time than through storage buffers (7.400 against 7.118 µs a dispatch); its compiled code is
+  the same in both forms but for two scalar instructions fewer in the uniform form, so the cause is
   outside the kernel's code and not identified. The variant a dispatch lowers where no uniform range
   holds a binding (Constant views) is a compile at that dispatch.
 - A state of a kernel whose function was specialized with a required function constant left
@@ -7613,18 +7613,20 @@ buffers and 31 uniform buffers past them (`Capabilities::constant_views`). There
 
 - set 0 has 62 bindings, the 31 storage buffers and a uniform buffer at `31 + place` for each;
   a kernel reads through a uniform buffer each constant-space argument it only reads, in units
-  of 32 bits or wider, with no ordered or atomic access, that is not a visible-function table
+  of 32 bits or wider, with no ordered or atomic access, that is not a visible-function table,
+  and that every access reaches at a constant offset at or past the argument's address
   (`LoweringInputs::uniform_constant_buffers`), and its pipeline takes robust buffer access 2
   for uniform buffers too;
-- a uniform descriptor starts at the buffer's first byte rounded down to the larger of
-  `minUniformBufferOffsetAlignment`, `robustUniformBufferAccessSizeAlignment` and 16, and a
-  `set_bytes` copy lies in the ring at a multiple of 64 bytes, its tail zeroed up to the next
-  multiple of `robustUniformBufferAccessSizeAlignment`;
-- a dispatch that binds such an argument to a buffer whose range passes
-  `maxUniformBufferRange`, to a copy whose rounded length passes it or a ring chunk, or to a
-  buffer in memory whose length is not a multiple of 64 bytes, runs a variant of the kernel that
-  reads that argument through its storage buffer, lowered at that dispatch and counted in
-  `Metrics::translations_at_encode`;
+- a uniform descriptor starts at the argument's address and runs to its buffer's last byte, and
+  the slot pushes no bind offset, so a changed bind offset is a new descriptor; a `set_bytes` copy
+  lies in the ring at a multiple of 64 bytes, its tail zeroed up to the next multiple of
+  `robustUniformBufferAccessSizeAlignment`;
+- a dispatch that binds such an argument at an address that is not a multiple of the larger of
+  `minUniformBufferOffsetAlignment`, `robustUniformBufferAccessSizeAlignment` and 16, to a buffer
+  whose range from that address passes `maxUniformBufferRange`, to a copy whose rounded length
+  passes it or a ring chunk, or to a buffer in memory whose length is not a multiple of 64 bytes,
+  runs a variant of the kernel that reads that argument through its storage buffer, lowered at
+  that dispatch and counted in `Metrics::translations_at_encode`;
 - a kernel the consumer compiled (`StageSource::Compiled`) under the descriptor's lowering inputs
   reads every argument through a storage buffer, and one compiled with
   `LoweringInputs::uniform_constant_buffers` is refused at its state's make
@@ -7636,6 +7638,32 @@ A read past a short binding's end reads zero but within its range rounded up to
 the binding's own block's, never past it, since a view in memory of a length off 64 bytes takes the
 storage variant (docs/API.md section 10). A device where `Core::constant_views` is false reads
 every buffer argument as the section above does.
+
+An argument with an access at an offset the translator does not emit as a constant (a loop's or a
+thread's index, a `select` or phi of pointers, a copy that loops) or at a constant offset before
+its address keeps its storage buffer, on every device: on the Iris Xe, ANV compiles an index into a
+uniform view to more registers, with spills, and a uniform view holds none of the bytes before its
+address. A load the translator makes speculative in the entry block, a `constant` reference read
+behind a bounds branch, is at its constant offset and keeps the uniform view.
+
+Three guest compute kernels whose constant-space arguments are all read at constant offsets
+(kernel 1 reads 5 of them, kernel 2 3, kernel 3 2), in the compute harness's GPU time a dispatch
+(medians of three runs of 40, each of 20 dispatches, alternated with the same kernels read with
+every argument through its storage buffer):
+
+| Device | Kernel | Uniform views | Storage buffers | Difference |
+|---|---|---|---|---|
+| Iris Xe (ANV, Mesa 26.2.6) | 1 | 797.487 µs | 1,244.424 µs | -35.9% |
+| Iris Xe | 2 | 1,792.182 µs | 1,935.049 µs | -7.4% |
+| Iris Xe | 3 | 207.951 µs | 245.271 µs | -15.2% |
+| RTX 3090 (NVIDIA 620.70.06) | 1 | 61.587 µs | 66.630 µs | -7.6% |
+| RTX 3090 | 2 | 88.653 µs | 94.854 µs | -6.5% |
+| RTX 3090 | 3 | 17.419 µs | 19.309 µs | -9.8% |
+| RX 7900 XTX (RADV, Mesa 26.2.6) | 1 | 27.266 µs | 27.532 µs | -1.0% |
+| RX 7900 XTX | 2 | 51.638 µs | 51.998 µs | -0.7% |
+| RX 7900 XTX | 3 | 7.400 µs | 7.118 µs | +4.0% (Known gaps of pipeline states) |
+
+Each kernel's outputs are the same in both forms, and a dispatch writes the same sets in both.
 
 ### Border swizzle
 
