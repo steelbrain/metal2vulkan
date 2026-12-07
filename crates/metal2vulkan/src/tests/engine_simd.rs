@@ -741,11 +741,12 @@ fn half_simd_sums_and_products_are_metals_trees() {
 /// the modules of `simd_sum_k` (a `uint` and a `float` sum), `simd_half_sum_k`, `simd_prefix_k`
 /// (`uint` prefix sums under a branch on the lane) and `simd_float_prefix_k` hold no
 /// `OpGroupNonUniformIAdd`, `FAdd`, `IMul` or `FMul`, and on NVIDIA's Linux profile, the `Direct`
-/// tier at 32 lanes, a sum's rounds are `OpGroupNonUniformShuffle`s, five a sum. `simd_minmax_k`
+/// tier at 32 lanes, a sum's rounds are `OpGroupNonUniformShuffleXor`s by a constant, five a sum.
+/// `simd_minmax_k`
 /// keeps the device's minimum and maximum, which the count reads.
 #[test]
 fn simd_sums_and_scans_emit_no_subgroup_arithmetic() {
-    const SHUFFLE: u32 = 345;
+    const SHUFFLE_XOR: u32 = 346;
     const IADD: u32 = 349;
     const FADD: u32 = 350;
     const IMUL: u32 = 351;
@@ -793,7 +794,12 @@ fn simd_sums_and_scans_emit_no_subgroup_arithmetic() {
     }
     assert!(compiled > 0, "no profile compiled a kernel");
     let nvidia = profile("nvidia-rtx50-linux").expect("profile");
-    let shuffles = |kernel: &str| ops(kernel, &nvidia).expect(kernel).get(&SHUFFLE).copied();
+    let shuffles = |kernel: &str| {
+        ops(kernel, &nvidia)
+            .expect(kernel)
+            .get(&SHUFFLE_XOR)
+            .copied()
+    };
     assert_eq!(shuffles("simd_sum_k"), Some(10), "simd_sum_k: two sums");
     assert_eq!(
         shuffles("simd_half_sum_k"),

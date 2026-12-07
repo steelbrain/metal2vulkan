@@ -733,15 +733,14 @@ fn reduce(
 
 /// A simdgroup sum or product on a subgroup tier ([`shuffle_tree`]), as Metal's tree: in round `d`
 /// (1, 2, 4, 8, 16) each lane reads the partial of the other `d`-lane block of its aligned `2d`
-/// lanes by one shuffle, from that block's first lane that takes part, and combines it with its
-/// own block's partial, which every lane of its block holds. A block with no lane that takes part
-/// leaves the lane's partial as it is, as Metal's tree counts such a lane as the identity. Addition
-/// and multiplication are exactly commutative, so every lane of the `2d` lanes holds the same
-/// partial whichever block it is in. Where every lane of the simdgroup executes the block (no
-/// `live`), the other block's first lane is `(m ^ d) & !(d - 1)`; where the group may be partly live
-/// (`super::partly_live`), it is the lowest set bit of `live`'s ballot of the active lanes in that
-/// block, and a lane takes no read where the block has none. So no shuffle names a lane that does
-/// not take part, and the tree emits no subgroup arithmetic. A narrow float partial is rounded to
+/// lanes by one shuffle ([`other_block`]) and combines it with its own block's partial, which
+/// every lane of its block holds. A block with no lane that takes part leaves the lane's partial
+/// as it is, as Metal's tree counts such a lane as the identity. Addition and multiplication are
+/// exactly commutative, so every lane of the `2d` lanes holds the same partial whichever block it
+/// is in. Where every lane of the simdgroup executes the block (no `live`) the read is a
+/// shuffle-xor by `d`; where the group may be partly live (`super::partly_live`) it reads the
+/// block's first lane that takes part by `live`'s ballot. So no shuffle names a lane that does not
+/// take part, and the tree emits no subgroup arithmetic. A narrow float partial is rounded to
 /// its format each round (for `half`, Metal's tree, [`half_tree`]), and a narrow integer masked to
 /// its width at the end ([`post`]).
 fn tree_fold(
@@ -760,9 +759,7 @@ fn tree_fold(
     let x = pre(fb, g, v)?;
     let mut acc = tree.enter(fb, x)?;
     for d in (0..SIMD_WIDTH.trailing_zeros()).map(|r| 1u32 << r) {
-        let (src, some) = other_block(fb, m, active, d)?;
-        let at = ln.absolute(fb, src)?;
-        let theirs = shuffle(fb, acc, at)?;
+        let (theirs, some) = other_block(fb, ln, m, active, d, acc)?;
         let r = tree.combine(fb, acc, theirs)?;
         acc = match some {
             Some(some) => fb.select(some, r, acc)?,
@@ -1351,9 +1348,7 @@ fn tree_scan(
     let mut total = x;
     let mut prefix = x;
     for d in (0..SIMD_WIDTH.trailing_zeros()).map(|r| 1u32 << r) {
-        let (src, some) = other_block(fb, m, active, d)?;
-        let at = ln.absolute(fb, src)?;
-        let theirs = shuffle(fb, total, at)?;
+        let (theirs, some) = other_block(fb, ln, m, active, d, total)?;
         let upper = bin_k(fb, BinOp::BitwiseAnd, m, d)?;
         let upper = fb.binary(BinOp::INotEqual, upper, zero)?;
         let both = tree.combine(fb, theirs, total)?;
@@ -1378,28 +1373,37 @@ fn tree_scan(
     }
 }
 
-/// The lane [`tree_fold`] and [`tree_scan`] read in round `d` for Metal lane `m`: the first lane
-/// of the other `d`-lane block of its aligned `2d` lanes, `(m ^ d) & !(d - 1)`; where the group may
-/// be partly live (`active`, the ballot's word of the simdgroup), the lowest lane of that block
-/// that takes part, with whether there is one (the lane itself where there is none).
+/// The partial `value` of the other `d`-lane block of Metal lane `m`'s aligned `2d` lanes, as
+/// [`tree_fold`] and [`tree_scan`] read it in round `d`, and where the group may be partly live
+/// whether that block has a lane that takes part. Every lane of a block that takes part holds the
+/// block's partial, so where every lane of the simdgroup executes the block (no `active`) it is
+/// read from lane `m ^ d` by a shuffle-xor by the constant `d`, which keeps inside the 32-lane
+/// cluster; where the group may be partly live (`active`, the ballot's word of the simdgroup) it is
+/// read from the lowest lane of that block that takes part, `(m ^ d) & !(d - 1)` plus the lowest
+/// set bit of its ballot bits, and from the lane itself where the block has none.
 fn other_block(
     fb: &mut FunctionBuilder<'_>,
+    ln: &Lane,
     m: SValue,
     active: Option<SValue>,
     d: u32,
+    value: SValue,
 ) -> BResult<(SValue, Option<SValue>)> {
+    let Some(active) = active else {
+        let mask = k(fb, d)?;
+        return Ok((fb.group_shuffle(ShuffleOp::Xor, value, mask)?, None));
+    };
     let other = bin_k(fb, BinOp::BitwiseXor, m, d)?;
     let start = bin_k(fb, BinOp::BitwiseAnd, other, !(d - 1))?;
-    let Some(active) = active else {
-        return Ok((start, None));
-    };
     let bits = fb.binary(BinOp::ShiftRightLogical, active, start)?;
     let bits = bin_k(fb, BinOp::BitwiseAnd, bits, (1 << d) - 1)?;
     let zero = k(fb, 0)?;
     let some = fb.binary(BinOp::INotEqual, bits, zero)?;
     let low = fb.glsl(GlslOp::FindILsb, &[bits])?;
     let first = fb.binary(BinOp::IAdd, start, low)?;
-    Ok((fb.select(some, first, m)?, Some(some)))
+    let src = fb.select(some, first, m)?;
+    let at = ln.absolute(fb, src)?;
+    Ok((shuffle(fb, value, at)?, Some(some)))
 }
 
 /// A quad prefix sum or product in every subgroup tier: [`lane_scan`] over the quad, Metal's order
