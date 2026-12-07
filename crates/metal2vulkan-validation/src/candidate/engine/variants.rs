@@ -273,10 +273,11 @@ mod tests {
     /// lowers it in on the census's device for the profile (`engine::load_device`): its
     /// constant-space arguments read through uniform buffers
     /// (`LoweringInputs::uniform_constant_buffers`) where the profile binds them so
-    /// (`DeviceProfile::binds_constant_buffers`: gate-lavapipe, nvidia-rtx50-linux,
-    /// amd-780m-radv), the table at a uniform binding of set 0 past its storage bindings; through
-    /// storage buffers where it does not (moltenvk-m3). For either grid the module is one of the
-    /// kernel's variants in that form and none in the other.
+    /// (`DeviceProfile::binds_constant_buffers`: nvidia-rtx50-linux, amd-780m-radv,
+    /// intel-irisxe-anv), the table at a uniform binding of set 0 past its storage bindings;
+    /// through storage buffers where it does not (gate-lavapipe, whose `maxStorageBufferRange`
+    /// binds no buffer argument, and moltenvk-m3, without `robustBufferAccess2`). For either grid
+    /// the module is one of the kernel's variants in that form and none in the other.
     #[test]
     fn a_constant_space_kernel_compiles_the_form_the_runtime_lowers_for_its_profile() {
         use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
@@ -296,9 +297,10 @@ mod tests {
         let function = FunctionDescriptor::new(library.function("constant_reads").unwrap());
         let budget = Budget::standard();
         for (stem, uniform) in [
-            ("gate-lavapipe", true),
             ("nvidia-rtx50-linux", true),
             ("amd-780m-radv", true),
+            ("intel-irisxe-anv", true),
+            ("gate-lavapipe", false),
             ("moltenvk-m3", false),
         ] {
             let device = crate::engine::load_device(stem).unwrap();
