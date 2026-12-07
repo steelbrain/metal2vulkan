@@ -4517,24 +4517,24 @@ The device's drop writes the blob once more where the size changed at all, and s
 before it, so a process that ends with `_exit` after a quiesce keeps what it made (Quiesce and
 exit). No creation waits for a write.
 
-The cache holds at most 256 MiB when the reaper looks, about twice the largest set measured: one
-boot of a compute benchmark makes 1022 pipelines, whose data is 133.6 MB on ANV (Mesa's Intel
-driver, on an Iris Xe), 22.8 MB on NVIDIA's driver and 5.5 MB on RADV; one long recorded session's
-448 pipelines write 62.6 MB of data on KosmicKrisp (the Mac host's driver) and 1.5-11.1 MB on
-NVIDIA's, RADV's and ANV's drivers. One past it is replaced by a fresh, empty cache that creations
-take from then on, and is destroyed once no creation holds it, each replacement counted in
-`Metrics::pipeline_caches_replaced`. The next write replaces the blob with the fresh cache's data,
-so the blob holds at most 256 MiB too, with no second file and no generations; a directory keeps at
-most four blobs, one per kind of device or driver version, so the blobs take at most 1 GiB of disk.
-A write of data past 256 MiB, the teardown's of a cache that grew past it after the reaper's last
-look, is skipped and counted in `Metrics::pipeline_cache_writes_skipped`; the blob keeps what it
-held. A skip counts that data once: the device's drop after the reaper's last write skipped it
-neither reads it again nor counts another skip. Each write is the whole blob. A full cache costs
-host memory from device start: on KosmicKrisp, seeding from a 59.6 MiB blob raised the process's
-footprint by 119.3 MiB before any make, about twice the blob, so a cache at the bound is expected to
-hold about 512 MiB there. `Gauges::pipeline_cache_bytes` is the cache's size at the reaper's last
-look, and is zero once the device is torn down. With no directory the cache is the same, made empty,
-and nothing is written.
+The cache holds at most 256 MiB when the reaper looks, about one and a half times the largest set
+measured: one boot of a compute benchmark makes 1022 pipelines, whose data is 177.1 MB on ANV
+(Mesa's Intel driver, on an Iris Xe), 22.8 MB on NVIDIA's driver and 5.5 MB on RADV; one long
+recorded session's 448 pipelines write 62.6 MB of data on KosmicKrisp (the Mac host's driver) and
+1.5-11.1 MB on NVIDIA's, RADV's and ANV's drivers. One past it is replaced by a fresh, empty cache
+that creations take from then on, and is destroyed once no creation holds it, each replacement
+counted in `Metrics::pipeline_caches_replaced`. The next write replaces the blob with the fresh
+cache's data, so the blob holds at most 256 MiB too, with no second file and no generations; a
+directory keeps at most four blobs, one per kind of device or driver version, so the blobs take at
+most 1 GiB of disk. A write of data past 256 MiB, the teardown's of a cache that grew past it after
+the reaper's last look, is skipped and counted in `Metrics::pipeline_cache_writes_skipped`; the blob
+keeps what it held. A skip counts that data once: the device's drop after the reaper's last write
+skipped it neither reads it again nor counts another skip. Each write is the whole blob. A full
+cache costs host memory from device start: on KosmicKrisp, seeding from a 59.6 MiB blob raised the
+process's footprint by 119.3 MiB before any make, about twice the blob, so a cache at the bound is
+expected to hold about 512 MiB there. `Gauges::pipeline_cache_bytes` is the cache's size at the
+reaper's last look, and is zero once the device is torn down. With no directory the cache is the
+same, made empty, and nothing is written.
 
 **The lowerings** live in two generations, `g<N>/` (young) and `g<N-1>/` (old), each holding at most
 half of `DeviceOptions::pipeline_cache_cap` (128 MiB where it is `None`: half of it is about seven
@@ -4892,8 +4892,8 @@ cache is answered compile-required on both.
   there is the first dispatch's in the same way, uncounted by `failed_finishes`.
 - One very large app's pipelines can pass the pipeline cache's 256 MiB on KosmicKrisp (the Mac
   host's driver), whose blob takes about 140 KB a pipeline against 3-25 KB on NVIDIA's, RADV's and
-  ANV's drivers for the same pipelines, so about 1,900 pipelines fill it there; ANV took about 131
-  KB a pipeline for a compute benchmark's 1022, so about 2,000 of those fill it there. A guest
+  ANV's drivers for the same pipelines, so about 1,900 pipelines fill it there; ANV took about 173
+  KB a pipeline for a compute benchmark's 1022, so about 1,550 of those fill it there. A guest
   boot's set (32.3 MB of blob after one boot on that host) and one long recorded session's 448
   pipelines (62.6 MB) fit. Past the bound the cache is replaced by an empty one, so a launch after
   the replacement makes those pipelines again. On an M3 Max (KosmicKrisp in Mesa 26.3.1), with the

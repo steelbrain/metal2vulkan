@@ -157,12 +157,12 @@ use std::time::{Duration, Instant, SystemTime};
 /// lowerings fill.
 pub(crate) const DEFAULT_CAP: u64 = 128 << 20;
 /// The most bytes of data a device's `VkPipelineCache` holds when the reaper looks before it is
-/// replaced by a fresh one, and so the most its blob holds: 256 MiB, about twice the largest set
-/// measured, the 133.6 MB ANV (Mesa's Intel driver, on an Iris Xe) holds for the 1022 pipelines
-/// of one compute benchmark's boot, against 22.8 MB on NVIDIA's driver and 5.5 MB on RADV for
-/// about as many; and past the 62.6 MB KosmicKrisp (the Mac host's driver) writes for a long
-/// recorded session's 448 pipelines, against 1.5-11.1 MB on NVIDIA's, RADV's and ANV's drivers
-/// for those.
+/// replaced by a fresh one, and so the most its blob holds: 256 MiB, about one and a half times the
+/// largest set measured, the 177.1 MB ANV (Mesa's Intel driver, on an Iris Xe) holds for the 1022
+/// pipelines of one compute benchmark's boot, against 22.8 MB on NVIDIA's driver and 5.5 MB on RADV
+/// for about as many; and past the 62.6 MB KosmicKrisp (the Mac host's driver) writes for a long
+/// recorded session's 448 pipelines, against 1.5-11.1 MB on NVIDIA's, RADV's and ANV's drivers for
+/// those.
 pub(crate) const PIPELINE_CACHE_BOUND: u64 = 256 << 20;
 /// How long pipeline creation stays quiet, no creation running and none ending, before the
 /// reaper looks at the cache: 20 ms, in nanoseconds of [`host_time`].
