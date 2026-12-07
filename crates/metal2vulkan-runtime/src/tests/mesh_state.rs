@@ -606,17 +606,16 @@ mod on_device {
 
     /// An object grid of 4,194,305 threadgroups along `x` is drawn as the device's task limits
     /// decide (`maxTaskWorkGroupCount`, `maxTaskWorkGroupTotalCount`, printed): one draw of its
-    /// counts where it lies within them, counted whole (`Metrics::mesh_object_grids_whole`), and
-    /// in pieces of one multi-draw where it lies past them, counted as such
-    /// (`Metrics::mesh_object_grids_in_pieces`); either way its command buffer completes. Past
-    /// them on every committed device, whose total is 4,194,304 and whose `x` count is at most
-    /// that; within them under AMD's open Linux driver (AMDVLK 2025.Q2.1) on a Radeon 780M (job
-    /// m3-max-91841 counted it whole), whose source sets the task total to
-    /// `maxComputeWorkGroupCount[0]` times `maxComputeWorkGroupInvocations` in 32 bits: a grid
-    /// past that is too long for a test, and the pieces go unrun there. Each object threadgroup
-    /// launches `ctl.x + x` by `ctl.y` mesh threadgroups, and `ctl` is zero, so nothing is drawn
-    /// and the attachments stay clear; the descriptor states one thread for the object stage, so a
-    /// CPU device runs the grid in seconds.
+    /// counts where it lies within them, counted whole (`Metrics::mesh_object_grids_whole`), and in
+    /// pieces of one multi-draw where it lies past them, counted as such
+    /// (`Metrics::mesh_object_grids_in_pieces`); either way its command buffer completes. Past them
+    /// on every committed device, whose total is 4,194,304 and whose `x` count is at most that;
+    /// within them under AMD's open Linux driver (AMDVLK 2025.Q2.1) on a Radeon 780M, which reports
+    /// an `x` count of 4,294,967,295 and a total of 4,294,966,272, that count times its 1,024
+    /// compute invocations in 32 bits (job m3-max-91898): a grid past that is too long for a test,
+    /// and the pieces go unrun there. Each object threadgroup launches `ctl.x + x` by `ctl.y` mesh
+    /// threadgroups, and `ctl` is zero, so nothing is drawn and the attachments stay clear; the
+    /// descriptor states one thread for the object stage, so a CPU device runs the grid in seconds.
     #[test]
     fn an_object_grid_of_4194305_threadgroups_draws_as_the_task_limits_decide() {
         let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
