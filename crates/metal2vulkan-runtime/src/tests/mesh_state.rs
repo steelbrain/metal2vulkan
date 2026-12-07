@@ -277,7 +277,9 @@ mod on_device {
     /// (the fixture's comments), through the launcher without an object function and through the
     /// folded object function with one; an empty grid draws nothing; a threadgroup of no threads or
     /// past Metal's maximum, and a mesh draw of a vertex function's state, are refused before
-    /// anything is recorded.
+    /// anything is recorded. Every draw runs and prints its outcome (its count of each form, then
+    /// its pixels drawn, or how many are wrong and the first few) before a device's wrong draws
+    /// fail the test together.
     #[test]
     fn a_mesh_draw_draws_metal_s_grids() {
         let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
@@ -338,6 +340,8 @@ mod on_device {
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             let queue = device.new_command_queue(4).expect("a queue");
             let mut buffers = Buffers::new(&device);
+            // Each wrong draw's line, failed together once every draw has run.
+            let mut wrong = Vec::new();
             for (object, mesh, cases) in &rows {
                 let mut d = MeshPipelineDescriptor::new(function(&draws, mesh));
                 d.object = object.map(|o| function(&draws, o));
@@ -407,7 +411,13 @@ mod on_device {
                         (false, false) => [1, 0, 0],
                         (true, false) => [0, 1, 0],
                     };
-                    assert_eq!(counted, expected, "{case} {draw:?}: the mesh forms counted");
+                    if counted != expected {
+                        let line = format!(
+                            "{case} {draw:?}: the mesh forms counted {counted:?}, want {expected:?}"
+                        );
+                        println!("mesh_draw: {line}");
+                        wrong.push(line);
+                    }
                     let [a, b] = colors.map(|color| {
                         let texels = read(&color, 16);
                         (texels.as_chunks::<16>().0.iter())
@@ -416,20 +426,39 @@ mod on_device {
                             })
                             .collect::<Vec<[u32; 4]>>()
                     });
+                    let mut pixels = Vec::new();
                     for y in 0..SIDE {
                         for x in 0..SIDE {
                             let at = (y * SIDE + x) as usize;
                             let expected = (want.iter())
                                 .find(|(pixel, _)| *pixel == [x, y])
                                 .map_or([[0; 4]; 2], |(_, words)| *words);
-                            assert_eq!(
-                                [a[at], b[at]],
-                                expected,
-                                "{case} {draw:?}: pixel ({x}, {y})"
-                            );
+                            if [a[at], b[at]] != expected {
+                                pixels.push(format!(
+                                    "({x}, {y}) {:?}, want {expected:?}",
+                                    [a[at], b[at]]
+                                ));
+                            }
                         }
                     }
-                    println!("mesh_draw: {case} {draw:?}: {} pixels drawn", want.len());
+                    if pixels.is_empty() {
+                        println!("mesh_draw: {case} {draw:?}: {} pixels drawn", want.len());
+                    } else {
+                        let line = format!(
+                            "{case} {draw:?}: {} of {} pixels wrong ({} to draw), first {}",
+                            pixels.len(),
+                            SIDE * SIDE,
+                            want.len(),
+                            pixels
+                                .iter()
+                                .take(4)
+                                .cloned()
+                                .collect::<Vec<_>>()
+                                .join("; ")
+                        );
+                        println!("mesh_draw: {line}");
+                        wrong.push(line);
+                    }
                 }
                 // Refused before anything is recorded: a threadgroup of no threads, one past
                 // Metal's maximum (1024 for a function that states none), an indirect draw of a
@@ -496,6 +525,12 @@ mod on_device {
             );
             encoder.end_encoding();
             run(name, &command_buffer);
+            assert!(
+                wrong.is_empty(),
+                "{name}: {} mesh draws wrong: {}",
+                wrong.len(),
+                wrong.join("; ")
+            );
         });
     }
 
