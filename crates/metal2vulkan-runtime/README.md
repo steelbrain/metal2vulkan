@@ -4802,7 +4802,10 @@ cache is answered compile-required on both.
   buffer on an RTX 3090 (NVIDIA 620.70.06), a kernel storing rows of 27,728 floats bound 8 bytes
   past a multiple of 16 takes 4.7 ms at the 50th percentile, against 2.1 ms bound at a multiple of
   16. Two 8-byte stores in place of the four word stores took 21.9 ms there, so the word stores
-  stay. A recorded guest kernel's stream puts about 37% of the bytes it stores in such rows.
+  stay. A recorded guest kernel's stream puts about 37% of the bytes it stores in such rows. On a
+  second RTX 3090 a row of 27,730 floats is bimodal, about 3.6 ms and 25 ms at its 10th and 50th
+  percentiles, where rows of 27,729 and 27,732 floats are steady at 3.3 to 4.2 ms, and one 16-byte
+  store at the word's own offset in place of the four word stores made no difference.
 - A kernel bound below its argument's alignment (an argument of 8 or 16 bytes at a multiple of 4)
   runs a relaxed form of the kernel, whose accesses of that buffer claim 4-byte alignment. A build
   that took that form for every such argument, bound so or not, ran the harness's four `constant_*`
