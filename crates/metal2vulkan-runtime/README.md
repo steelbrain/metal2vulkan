@@ -3081,9 +3081,11 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   (`Metrics::over_copies`, of its cause), an image of the runtime's that the submissions copy the
   surface's bytes into and back, copies Metal does not make. A pass renders both planes as two
   colour attachments. A device whose linear tiling renders neither `A2R10G10B10_UNORM_PACK32` nor
-  `R8_UNORM` (the RTX 3090, driver 620.70.06, which offers only `VK_NV_linear_color_attachment`'s
-  linear rendering) copies both planes of a texture made with `RenderTarget` usage for
-  `LinearFeatures`. A view of such a texture that shaders read or a pass
+  `R8_UNORM` (NVIDIA's 620.70.06 on the RTX 2080 and the RTX 3090, which offers only
+  `VK_NV_linear_color_attachment`'s linear rendering) copies both planes of a texture made with
+  `RenderTarget` usage for `LinearFeatures`: the RTX 2080 counted 10 copies for an 8 x 8 texture
+  that a kernel read, a pass cleared and a draw blended into, where the RX 7900 XTX lays both
+  planes in place and copies nothing. A view of such a texture that shaders read or a pass
   renders is `Gap::TextureView` of `SecondPlane`, and `ShaderWrite` usage is
   `Gap::TextureOverBuffer`.
 - A two-plane surface whose rows are not at the device's linear pitch is copied: the 3840 x 2160
