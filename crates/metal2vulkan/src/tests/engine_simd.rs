@@ -735,46 +735,75 @@ fn half_simd_sums_and_products_are_metals_trees() {
     }
 }
 
-/// On NVIDIA's Linux profile, the `Direct` tier at 32 lanes, a simdgroup sum is the device's own
-/// reduction: `simd_sum_k`'s `uint` and `float` sums are one `OpGroupNonUniformIAdd` and one
-/// `OpGroupNonUniformFAdd`, each a `Reduce`, and nothing clustered; `simd_half_sum_k`'s `half` sum
-/// is Metal's tree ([`half_simd_sums_and_products_are_metals_trees`]), five `ClusteredReduce`
-/// rounds of `OpGroupNonUniformFAdd` and no `Reduce`.
+/// No simdgroup sum, product, prefix sum or prefix product is the device's subgroup arithmetic on
+/// any committed profile (`lower::simd::group::shuffle_tree`): a subgroup addition in a loop nest
+/// can keep a device from ever finishing the dispatch (the RTX 5080 Laptop, NVIDIA 615.71.09). So
+/// the modules of `simd_sum_k` (a `uint` and a `float` sum), `simd_half_sum_k`, `simd_prefix_k`
+/// (`uint` prefix sums under a branch on the lane) and `simd_float_prefix_k` hold no
+/// `OpGroupNonUniformIAdd`, `FAdd`, `IMul` or `FMul`, and on NVIDIA's Linux profile, the `Direct`
+/// tier at 32 lanes, a sum's rounds are `OpGroupNonUniformShuffle`s, five a sum. `simd_minmax_k`
+/// keeps the device's minimum and maximum, which the count reads.
 #[test]
-fn nvidia_s_simd_sums_take_their_reductions_counted() {
+fn simd_sums_and_scans_emit_no_subgroup_arithmetic() {
+    const SHUFFLE: u32 = 345;
     const IADD: u32 = 349;
     const FADD: u32 = 350;
-    const REDUCE: u32 = 0;
-    const CLUSTERED_REDUCE: u32 = 3;
+    const IMUL: u32 = 351;
+    const FMUL: u32 = 352;
     let Some(bc) = assemble("simd_ops") else {
         return;
     };
-    let nvidia = profile("nvidia-rtx50-linux").expect("profile");
-    // Each group add of a kernel's module, by its opcode and its group operation.
-    let adds = |kernel: &str| -> BTreeMap<(u32, u32), usize> {
-        let a = compile(&bc, kernel, &nvidia).unwrap_or_else(|e| panic!("{kernel}: {e}"));
-        link_and_validate(&a, &nvidia).unwrap_or_else(|e| panic!("{kernel}: L3: {e}"));
+    // Each group operation of a kernel's module, by its opcode.
+    let ops = |kernel: &str, p: &DeviceProfile| -> Option<BTreeMap<u32, usize>> {
+        let a = compile(&bc, kernel, p).ok()?;
+        link_and_validate(&a, p).unwrap_or_else(|e| panic!("{kernel}: L3: {e}"));
         let words = &a.module.words;
-        let mut adds = BTreeMap::new();
+        let mut ops = BTreeMap::new();
         let mut at = 5;
         while let Some(&w) = words.get(at) {
             let (len, op) = ((w >> 16) as usize, w & 0xFFFF);
-            if matches!(op, IADD | FADD) {
-                *adds.entry((op, words[at + 4])).or_insert(0) += 1;
+            if (333..=366).contains(&op) {
+                *ops.entry(op).or_insert(0) += 1;
             }
             at += len.max(1);
         }
-        adds
+        Some(ops)
     };
+    let kernels = [
+        "simd_sum_k",
+        "simd_half_sum_k",
+        "simd_prefix_k",
+        "simd_float_prefix_k",
+    ];
+    let mut compiled = 0;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for kernel in kernels {
+            let Some(ops) = ops(kernel, &p) else {
+                continue;
+            };
+            compiled += 1;
+            for op in [IADD, FADD, IMUL, FMUL] {
+                assert_eq!(
+                    ops.get(&op),
+                    None,
+                    "{stem} {kernel}: opcode {op} in {ops:?}"
+                );
+            }
+        }
+    }
+    assert!(compiled > 0, "no profile compiled a kernel");
+    let nvidia = profile("nvidia-rtx50-linux").expect("profile");
+    let shuffles = |kernel: &str| ops(kernel, &nvidia).expect(kernel).get(&SHUFFLE).copied();
+    assert_eq!(shuffles("simd_sum_k"), Some(10), "simd_sum_k: two sums");
     assert_eq!(
-        adds("simd_sum_k"),
-        BTreeMap::from([((IADD, REDUCE), 1), ((FADD, REDUCE), 1)]),
-        "simd_sum_k: (opcode, group operation) counts"
+        shuffles("simd_half_sum_k"),
+        Some(5),
+        "simd_half_sum_k: one sum"
     );
-    assert_eq!(
-        adds("simd_half_sum_k"),
-        BTreeMap::from([((FADD, CLUSTERED_REDUCE), 5)]),
-        "simd_half_sum_k: (opcode, group operation) counts"
+    let minmax = ops("simd_minmax_k", &nvidia).expect("simd_minmax_k");
+    assert!(
+        (353..=358).any(|op| minmax.contains_key(&op)),
+        "simd_minmax_k keeps the device's reductions: {minmax:?}"
     );
 }
 

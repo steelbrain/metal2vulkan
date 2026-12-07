@@ -91,23 +91,28 @@ fn operation_classes_follow_the_tier() {
         ),
         (
             plan(S::Simdgroup, G::Sum, F32, None),
-            OpBits::ARITHMETIC,
-            OpBits::CLUSTERED,
+            OpBits::SHUFFLE,
+            OpBits::SHUFFLE,
         ),
         (
             plan(S::Simdgroup, G::PrefixInclusiveSum, F32, None),
-            OpBits::ARITHMETIC,
+            OpBits::BALLOT.union(OpBits::SHUFFLE),
             OpBits::BALLOT.union(OpBits::SHUFFLE),
         ),
         (
             plan(S::Simdgroup, G::Product, F32, None),
-            OpBits::ARITHMETIC,
-            OpBits::CLUSTERED,
+            OpBits::SHUFFLE,
+            OpBits::SHUFFLE,
         ),
         (
             plan(S::Simdgroup, G::PrefixExclusiveProduct, F32, None),
-            OpBits::ARITHMETIC,
             OpBits::BALLOT.union(OpBits::SHUFFLE),
+            OpBits::BALLOT.union(OpBits::SHUFFLE),
+        ),
+        (
+            plan(S::Simdgroup, G::Max, F32, None),
+            OpBits::ARITHMETIC,
+            OpBits::CLUSTERED,
         ),
         (
             plan(S::Simdgroup, G::ShuffleRotateUp, F32, None),
@@ -252,25 +257,32 @@ fn operation_classes_follow_the_tier() {
     }
 }
 
-/// A `half` simdgroup sum or product is Metal's tree by clustered reductions on the subgroup tiers
-/// (`group::half_fold`): the clustered class in both, and a lane read where its group may be
-/// partly live (its rounds find each block's first active lane by the ballot). A `float` sum, a
-/// `half` prefix sum and a quad's `half` sum stay as they were.
+/// A simdgroup sum or product of every type is a tree of shuffles on the subgroup tiers
+/// (`group::tree_fold`), never the device's subgroup arithmetic: the shuffle class in both, and a
+/// lane read where its group may be partly live (its rounds find each block's first active lane by
+/// the ballot). Only a `half` one rounds each round (`group::half_tree`). A prefix sum reads its
+/// lanes by shuffles under the ballot of the active lanes; a min, max or bitwise reduction keeps
+/// the device's, and a quad's sum is its own tree.
 #[test]
-fn half_sums_and_products_are_clustered_trees() {
-    for op in [G::Sum, G::Product] {
-        let g = plan(S::Simdgroup, op, HALF, None);
-        assert!(super::group::half_tree(&g), "{g:?}");
-        assert_eq!(direct_ops(&g), OpBits::CLUSTERED, "{g:?}");
-        assert_eq!(cluster_ops(&g), OpBits::CLUSTERED, "{g:?}");
-        assert!(super::group::reads_lanes(&g), "{g:?}");
+fn sums_and_products_are_shuffle_trees() {
+    for form in [HALF, F32, LANE_FORM] {
+        for op in [G::Sum, G::Product] {
+            let g = plan(S::Simdgroup, op, form, None);
+            assert!(super::group::shuffle_tree(&g), "{g:?}");
+            assert_eq!(super::group::half_tree(&g), form == HALF, "{g:?}");
+            assert_eq!(direct_ops(&g), OpBits::SHUFFLE, "{g:?}");
+            assert_eq!(cluster_ops(&g), OpBits::SHUFFLE, "{g:?}");
+            assert!(super::group::reads_lanes(&g), "{g:?}");
+        }
     }
     for g in [
-        plan(S::Simdgroup, G::Sum, F32, None),
         plan(S::Simdgroup, G::PrefixInclusiveSum, HALF, None),
+        plan(S::Simdgroup, G::PrefixExclusiveSum, F32, None),
+        plan(S::Simdgroup, G::Min, F32, None),
+        plan(S::Simdgroup, G::Xor, LANE_FORM, None),
         plan(S::Quad, G::Sum, HALF, None),
     ] {
-        assert!(!super::group::half_tree(&g), "{g:?}");
+        assert!(!super::group::shuffle_tree(&g), "{g:?}");
         assert!(!super::group::reads_lanes(&g), "{g:?}");
     }
 }

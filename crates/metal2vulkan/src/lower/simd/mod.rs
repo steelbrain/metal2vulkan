@@ -103,8 +103,8 @@
 //! simdgroup or quad shuffle, shuffle-xor, relative shuffle, rotation, broadcast by lane, or fill,
 //! [`group::reads_lanes`]) where some lane of its group may not take part ([`partly_live`]) takes
 //! the ballot of the lanes executing it and reads a lane whose bit is clear through the calling
-//! lane (a `half` simdgroup sum's or product's rounds are clustered reductions, each block's first
-//! lane found by the ballot, `group::half_tree`), so no shuffle names an invocation outside the
+//! lane (a simdgroup sum's or product's rounds read each block's first lane found by the ballot,
+//! `group::shuffle_tree`), so no shuffle names an invocation outside the
 //! shuffle's tangle: SPIR-V makes such a shuffle's result poison, and a branch or an index that
 //! consumes poison is undefined behavior. What a lane reads in place of one that takes no part is
 //! unspecified: a thread reads only from an active thread (MSL 4.1 section 6.10.2), so the value is
@@ -1239,9 +1239,9 @@ fn select_group(
         // `nsz` on the call, the entry keeps signed zeros, infinities, and NaNs.
         arith::fp_env(cx, call.fmf, form);
     }
-    // A float sum's or product's association order is the device's; Metal's measured order is a
-    // pairwise tree over the lanes for the reductions, which a `half` simdgroup sum or product
-    // takes on every tier (`group::half_tree`). A quad's reads its lanes on every tier in Metal's
+    // A float sum's or product's association order can differ from Metal's: every tier takes
+    // the pairwise tree over the lanes for a simdgroup reduction (`group::shuffle_tree`), Metal's
+    // measured order for a `half` one (`group::half_tree`), and its own order for a prefix sum. A quad's reads its lanes on every tier in Metal's
     // order (measured): a prefix sum or product one by one in lane order, a reduction as
     // `(x0 op x1) op (x2 op x3)`.
     if matches!(arith, Some(GroupArith::FAdd | GroupArith::FMul))
