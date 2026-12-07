@@ -4805,7 +4805,7 @@ cache is answered compile-required on both.
 - On an AMD Radeon RX 7900 XTX (RADV, Mesa 26.2.6, Linux 7.3.3), one guest compute kernel whose two
   small constant-space arguments are read through uniform buffers (Constant views) runs 4.0% slower
   in GPU time than through storage buffers (7.400 against 7.118 µs a dispatch); its compiled code is
-  the same in both forms but for two scalar instructions fewer in the uniform form, so the cause is
+  the same in both forms but for four scalar instructions fewer in the uniform form, so the cause is
   outside the kernel's code and not identified. The variant a dispatch lowers where no uniform range
   holds a binding (Constant views) is a compile at that dispatch.
 - A state of a kernel whose function was specialized with a required function constant left
