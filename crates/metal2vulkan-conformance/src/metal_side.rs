@@ -6756,7 +6756,7 @@ impl Side for MetalSide {
     /// is (`newTextureWithDescriptor:iosurface:plane:`), or over the buffer itself.
     ///
     /// A case's stated matrix other than BT.601 is attached to the surface as its
-    /// `IOSurfaceYCbCrMatrix` ([`crate::metal_surface::Surface::attach_matrix`]); BT.601 is a
+    /// `IOSurfaceYCbCrMatrix` (`metal_surface::Surface::attach_matrix`); BT.601 is a
     /// surface with none, as Metal reads one. The range is the surface's OSType's alone.
     ///
     /// The surface is the only way Metal makes a texture of a two-plane YCbCr format at all: the
