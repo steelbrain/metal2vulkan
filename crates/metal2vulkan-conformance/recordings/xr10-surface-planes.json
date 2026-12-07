@@ -269,5 +269,119 @@
       ],
       "validated": "ran"
     }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 6.59",
+      "instrument": 436,
+      "times": {
+        "case": "xr10-surface-planes",
+        "calls": 9,
+        "in_calls": 30654791,
+        "on_cpu": 1294585,
+        "blocked": 29021417,
+        "elsewhere": 3321625,
+        "spend": 33976416,
+        "spend_least": 33234708,
+        "spend_most": 36409873,
+        "per_call": [
+          {
+            "call": "buffer",
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 8041,
+            "on_cpu": 8250,
+            "blocked": 0,
+            "wall_least": 7625,
+            "wall_most": 10542,
+            "wall_total": 50832,
+            "on_cpu_total": 51583,
+            "blocked_total": 0
+          },
+          {
+            "call": "compute_pipeline",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 115625,
+            "on_cpu": 115875,
+            "blocked": 0,
+            "wall_least": 107250,
+            "wall_most": 999542,
+            "wall_total": 115625,
+            "on_cpu_total": 115875,
+            "blocked_total": 0
+          },
+          {
+            "call": "dispatch_threads",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 141417,
+            "on_cpu": 141667,
+            "blocked": 0,
+            "wall_least": 136834,
+            "wall_most": 319583,
+            "wall_total": 141417,
+            "on_cpu_total": 141667,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 26076625,
+            "on_cpu": 723667,
+            "blocked": 25168041,
+            "wall_least": 25429042,
+            "wall_most": 28168667,
+            "wall_total": 26076625,
+            "on_cpu_total": 723667,
+            "blocked_total": 25168041
+          },
+          {
+            "call": "plane_texture",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 231750,
+            "on_cpu": 232084,
+            "blocked": 0,
+            "wall_least": 212000,
+            "wall_most": 375541,
+            "wall_total": 231750,
+            "on_cpu_total": 232084,
+            "blocked_total": 0
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 5666,
+            "on_cpu": 5875,
+            "blocked": 0,
+            "wall_least": 5291,
+            "wall_most": 8041,
+            "wall_total": 5666,
+            "on_cpu_total": 5875,
+            "blocked_total": 0
+          },
+          {
+            "call": "wait",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 3862042,
+            "on_cpu": 21958,
+            "blocked": 3840583,
+            "wall_least": 3824625,
+            "wall_most": 4135875,
+            "wall_total": 3862042,
+            "on_cpu_total": 21958,
+            "blocked_total": 3840583
+          }
+        ]
+      }
+    }
   ]
 }
