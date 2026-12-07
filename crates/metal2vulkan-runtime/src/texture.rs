@@ -97,8 +97,10 @@ pub enum StorageMode {
     /// across the renderings the encoder ends and begins again inside it, as Metal keeps a
     /// memoryless attachment's contents for its encoder; a `Load` reads what the texture last
     /// held, where Metal's contents are undefined. A heap's is an image of its own as well
-    /// ([`Device::new_heap_texture`]). Metal disallows blits of it
-    /// ([`Refusal::MemorylessBlit`]) and makes no view of it ([`Refusal::MemorylessView`]); the
+    /// ([`Device::new_heap_texture`]). Metal fails a command buffer that blits it, that draws or
+    /// dispatches a function using a texture slot it is bound at, or whose encoder uses it as a
+    /// resource ([`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource):
+    /// the command records nothing), makes no view of it ([`Refusal::MemorylessView`]), and the
     /// CPU reaches it no more than a Private texture ([`Refusal::TextureBytesPrivate`]).
     Memoryless,
 }
@@ -6764,6 +6766,13 @@ pub(crate) trait TextureObject {
     /// Whether `core` is the device this texture was made on.
     fn is_of(&self, core: &Arc<Core>) -> bool {
         Arc::ptr_eq(&self.object().core, core)
+    }
+
+    /// Whether it is of `Memoryless` storage, a command that uses which plain Metal fails its
+    /// command buffer for
+    /// ([`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource)).
+    fn memoryless(&self) -> bool {
+        self.object().descriptor.storage_mode == StorageMode::Memoryless
     }
 
     /// Whether shaders reach it through its views alone: its usage reaches shaders and it has no

@@ -16,7 +16,6 @@ fn each_refusal_enum_answers_its_declared_basis() {
     let cause = StageGap::NoCacheDirectory;
     assert_eq!(Gap::StageSize { weight: 1, cause }.basis(), Device);
     assert_eq!(Gap::IndirectPrivateArena.basis(), Ours);
-    assert_eq!(Refusal::MemorylessBlit.basis(), MetalDocumented);
     assert_eq!(Refusal::MemorylessView.basis(), MetalMeasured);
     assert_eq!(Limit::LodClampVariants { max: 4000 }.basis(), Ours);
     assert_eq!(Limit::LevelElements { max: 4096 }.basis(), Ours);

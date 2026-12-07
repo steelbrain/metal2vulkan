@@ -8921,7 +8921,6 @@ variant	metal2vulkan-runtime::Refusal::ManagedCopyMissing	ManagedCopyMissing
 variant	metal2vulkan-runtime::Refusal::ManagedCopyNotPrivate	ManagedCopyNotPrivate { block: BlockId }
 variant	metal2vulkan-runtime::Refusal::ManagedCopyOnUnified	ManagedCopyOnUnified
 variant	metal2vulkan-runtime::Refusal::ManagedTextureBytes	ManagedTextureBytes { level: u32, slice: u32 }
-variant	metal2vulkan-runtime::Refusal::MemorylessBlit	MemorylessBlit
 variant	metal2vulkan-runtime::Refusal::MemorylessView	MemorylessView
 variant	metal2vulkan-runtime::Refusal::MeshDraw	MeshDraw
 variant	metal2vulkan-runtime::Refusal::MipmapFormat	MipmapFormat { pixel_format: PixelFormat }

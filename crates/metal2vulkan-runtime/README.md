@@ -2037,9 +2037,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   heap of either class it is such an image too, at any offset, past the heap's end included, in
   the heap's use and aliasing nothing there, as plain Metal makes one taking none of its heap
   (`MTLHeap.h` lets a heap of any mode make one; probe `memoryless_load_heap.m` in the
-  conformance crate). Metal disallows its blits (`Refusal::MemorylessBlit`: a copy into or out of it, of
-  any size, and mipmaps of more than one level) and makes no view of it
-  (`Refusal::MemorylessView`). A texture buffer's descriptor is
+  conformance crate). Metal fails a command buffer that blits it (a copy into or out of it, of any
+  size, and mipmaps of more than one level), that draws or dispatches a function using a texture
+  slot it is bound at, or whose encoder uses it as a resource: the call answers `Ok` and records
+  nothing, and the command buffer ends in `CommandBufferError::InvalidResource` (probes
+  `memoryless_uses.m`, `memoryless_more.m` and `memoryless_bind.m` in the conformance crate, an
+  Apple M3 Max, macOS 27.0.1). Metal makes no view of it (`Refusal::MemorylessView`). A texture buffer's descriptor is
   `Refusal::TextureBufferNotOverBuffer` at every make but `Buffer::new_texture` and the heap's
   (`Device::new_heap_texture`, `Device::new_heap_texture_for_views`), which make texture buffers
   (below). A cube array texture's image
@@ -2482,12 +2485,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   (test `memoryless`, `every_device_holds_a_memoryless_texture_in_a_private_texture_s_bytes`).
   A `Load` of one reads what it last held, where Metal's contents are undefined
   (`MTLResource.h`: they do not persist) and an Apple M3 Max reads zeros, in a later render
-  encoder and in its first (probe `memoryless_load_heap.m`). Plain Metal fails a command buffer whose draw or
-  dispatch reads one through a texture slot its function uses, or that uses one as a resource,
-  with `InvalidResource` (probe `memoryless_bind.m` in the conformance crate, an Apple M3 Max,
-  macOS 27.0.1); here that work runs and reads the image. It fails a command buffer that holds a
-  blit of one the same way; here the blit's call is `Refusal::MemorylessBlit`, records nothing,
-  and the rest of the command buffer runs.
+  encoder and in its first (probe `memoryless_load_heap.m`). A command buffer that uses one as
+  Metal fails it for (Textures above) runs the rest of its work: Metal documents nothing of what a
+  failed command buffer ran.
 - Every `float` or `half` sample, gather and read of a sampled colour image maps its lanes as
   `BGR10_XR` and `BGRA10_XR` codes and selects the mapped lanes where its texture's word names one
   of them (docs/API.md), with no branch: on a texture of any other format the read pays the map's
@@ -3899,9 +3899,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   asks a barrier between two aliases' uses to reach every byte they share). A copy so needs no
   hazard tracking and leaves none: a command buffer of one copy has three barriers, the segment's
   end among them. The encoder owes nothing at its end.
-- Refused: a texture of `Memoryless` storage on either side of any blit, of any size, and its
-  mipmaps of more than one level (`Refusal::MemorylessBlit`; `MTLResource.h`: "Blit operations
-  are disallowed"; plain Metal fails the command buffer, Known gaps of textures); textures of two
+- A texture of `Memoryless` storage on either side of any blit, of any size, and its mipmaps of
+  more than one level, record nothing and fail the command buffer with
+  `CommandBufferError::InvalidResource`, as plain Metal fails it (`MTLResource.h`: "Blit
+  operations are disallowed"; Textures above).
+- Refused: textures of two
   pixel formats or two sample counts, which Apple's page for the copy rules out and whose copy the Macs answer apart (`Refusal::TextureCopyMismatch`, whose doc has
   the measured rows), and what Metal's validation refuses, a region outside either texture or off
   its block grid (`Refusal::TextureRegion`), a size past the block the level's edge rounds up to

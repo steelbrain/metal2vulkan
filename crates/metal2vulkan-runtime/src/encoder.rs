@@ -283,6 +283,9 @@ pub struct ComputeCommandEncoder {
     /// The textures bound or declared that are over a buffer in an image of their own
     /// (`crate::over`).
     copied: u32,
+    /// The texture slots that hold a texture of `Memoryless` storage, bit `i` slot `i`: a
+    /// dispatch whose kernel uses one fails its command buffer, as plain Metal's does.
+    memoryless: u128,
     /// The sampler argument table.
     samplers: Vec<Option<Lent<SamplerState>>>,
     /// Threadgroup memory lengths by index, as set.
@@ -541,6 +544,7 @@ impl CommandBuffer {
             slots: vec![Slot::Empty; BUFFER_SLOTS as usize],
             textures: vec![None; TEXTURE_SLOTS as usize],
             copied: 0,
+            memoryless: 0,
             samplers: vec![None; SAMPLER_SLOTS as usize],
             threadgroup_lengths: Vec::new(),
             imageblock: [1, 1],
@@ -700,7 +704,10 @@ impl ComputeCommandEncoder {
     /// [`Refusal::OtherDevice`] for another device's texture; [`Refusal::TextureWithoutIndex`]
     /// for a texture shaders reach through its views alone. A texture whose usage lacks what the
     /// kernel's access at the slot asks binds, as Metal's does, and the dispatch is
-    /// [`Refusal::TextureUsageAtSlot`].
+    /// [`Refusal::TextureUsageAtSlot`]. A texture of `Memoryless` storage binds, and a dispatch
+    /// whose kernel uses its slot answers `Ok`, records nothing and fails the command buffer with
+    /// [`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource), as
+    /// plain Metal's does.
     pub fn set_texture(&mut self, texture: Option<&Texture>, index: u32) -> Result<(), Error> {
         if index >= TEXTURE_SLOTS {
             return Err(Error::Refused(Refusal::TextureArgumentIndex { index }));
@@ -726,6 +733,11 @@ impl ComputeCommandEncoder {
         };
         let held = &mut self.textures[index as usize];
         self.copied = self.copied - over::copied(held.as_deref()) + over::copied(lent.as_deref());
+        let bit = 1u128 << index;
+        self.memoryless = match lent.as_deref().is_some_and(|t| t.memoryless()) {
+            true => self.memoryless | bit,
+            false => self.memoryless & !bit,
+        };
         *held = lent;
         self.changed();
         Ok(())
@@ -984,6 +996,11 @@ impl ComputeCommandEncoder {
     /// ([`use_heap`](Self::use_heap)): a kernel reaches them through an address outside its
     /// slots, which orders against every write since the last barrier.
     ///
+    /// A texture of `Memoryless` storage, of any usage, declares nothing, answers `Ok`, and fails
+    /// the command buffer with
+    /// [`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource), as
+    /// plain Metal's `useResource:` of one does.
+    ///
     /// Err: [`Refusal::OtherDevice`] for another device's resource.
     pub fn use_resource(
         &mut self,
@@ -1009,6 +1026,11 @@ impl ComputeCommandEncoder {
             Resource::Texture(texture) => {
                 if !texture.is_of(building.device.core()) {
                     return Err(Error::Refused(Refusal::OtherDevice));
+                }
+                // A texture of `Memoryless` storage: plain Metal fails the command buffer.
+                if texture.memoryless() {
+                    building.invalid_resource();
+                    return Ok(());
                 }
                 // SAFETY: the encoder's declarations hold the borrow, and they end before its
                 // command buffer commits.
@@ -1248,6 +1270,15 @@ impl ComputeCommandEncoder {
         let inner = &state.compiled;
         let max = inner.whole.interface.max_total_threads;
         size_checked(&inner.whole.interface, size)?;
+        // A kernel that uses a texture slot holding a texture of `Memoryless` storage: plain
+        // Metal fails the command buffer, and the dispatch records nothing.
+        if self.memoryless != 0
+            && (inner.whole.interface.usages.iter())
+                .any(|&(slot, _)| self.memoryless >> slot & 1 == 1)
+        {
+            recording(&mut self.building).invalid_resource();
+            return Ok(());
+        }
         // A kernel that may reach a 4:2:2 texture through a handle runs its content for one while
         // one lives on the device, and so for a texture held in two planes: a change of either
         // decides the content again.

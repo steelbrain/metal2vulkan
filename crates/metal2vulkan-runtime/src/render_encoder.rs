@@ -585,6 +585,9 @@ struct Tables {
     samplers: Vec<Option<Lent<SamplerState>>>,
     /// The textures bound that are over a buffer in an image of their own (`crate::over`).
     copied: u32,
+    /// The texture slots that hold a texture of `Memoryless` storage, bit `i` slot `i`: a draw
+    /// whose function uses one fails its command buffer, as plain Metal's does.
+    memoryless: u128,
 }
 
 impl Tables {
@@ -594,14 +597,21 @@ impl Tables {
             textures: vec![None; TEXTURE_SLOTS as usize],
             samplers: vec![None; SAMPLER_SLOTS as usize],
             copied: 0,
+            memoryless: 0,
         }
     }
 
-    /// Binds `texture` at `slot`, counting it where it is over a buffer in an image of its own.
+    /// Binds `texture` at `slot`, counting it where it is over a buffer in an image of its own,
+    /// and marking the slot where it is of `Memoryless` storage.
     fn set_texture(&mut self, slot: u32, texture: Option<Lent<Texture>>) {
         let held = &mut self.textures[slot as usize];
         self.copied =
             self.copied - over::copied(held.as_deref()) + over::copied(texture.as_deref());
+        let bit = 1u128 << slot;
+        self.memoryless = match texture.as_deref().is_some_and(|t| t.memoryless()) {
+            true => self.memoryless | bit,
+            false => self.memoryless & !bit,
+        };
         *held = texture;
     }
 
@@ -1641,7 +1651,10 @@ impl RenderCommandEncoder {
     /// [`Refusal::OtherDevice`] for another device's texture; [`Refusal::TextureWithoutIndex`]
     /// for a texture shaders reach through its views alone. A texture whose usage lacks what the
     /// function's access at the slot asks binds, as Metal's does, and the draw is
-    /// [`Refusal::TextureUsageAtSlot`].
+    /// [`Refusal::TextureUsageAtSlot`]. A texture of `Memoryless` storage binds, and a draw whose
+    /// function uses its slot answers `Ok`, records nothing and fails the command buffer with
+    /// [`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource), as
+    /// plain Metal's does.
     pub fn set_vertex_texture(
         &mut self,
         texture: Option<&Texture>,
@@ -2841,6 +2854,11 @@ impl RenderCommandEncoder {
     /// An indirect command buffer's records are kept and declare no access, as a heap's block
     /// ([`use_heap`](Self::use_heap)).
     ///
+    /// A texture of `Memoryless` storage, of any usage, declares nothing, answers `Ok`, and fails
+    /// the command buffer with
+    /// [`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource), as
+    /// plain Metal's `useResource:` of one does.
+    ///
     /// Err: [`Refusal::OtherDevice`] for another device's resource.
     pub fn use_resource(
         &mut self,
@@ -2868,6 +2886,11 @@ impl RenderCommandEncoder {
             Resource::Texture(texture) => {
                 if !texture.is_of(building.device.core()) {
                     return Err(Error::Refused(Refusal::OtherDevice));
+                }
+                // A texture of `Memoryless` storage: plain Metal fails the command buffer.
+                if texture.memoryless() {
+                    building.invalid_resource();
+                    return Ok(());
                 }
                 // SAFETY: the encoder's declarations hold the borrow, and they end before its
                 // command buffer commits.
@@ -3571,6 +3594,17 @@ impl RenderCommandEncoder {
             }
         };
         let index_buffer = index.map(|(buffer, ..)| buffer);
+        // A function of the draw's that uses a texture slot holding a texture of `Memoryless`
+        // storage: plain Metal fails the command buffer, and the draw records nothing.
+        if self.tables.iter().any(|t| t.memoryless != 0)
+            && (draws.usages.iter())
+                .any(|&(table, slot, _)| self.tables[table].memoryless >> slot & 1 == 1)
+        {
+            (self.building.as_mut())
+                .expect("an encoder holds its command buffer's recording until it ends")
+                .invalid_resource();
+            return Ok(());
+        }
         if self.dirty_offsets != [0; TABLES] {
             let updated = self.facts.held
                 && self.push_filled

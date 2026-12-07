@@ -60,7 +60,6 @@ impl Refusal {
             Refusal::TextureSampleCount { .. } => RefusalBasis::MetalMeasured,
             Refusal::TextureSwizzleWithWrites => RefusalBasis::MetalMeasured,
             Refusal::TextureBytesPrivate => RefusalBasis::MetalDocumented,
-            Refusal::MemorylessBlit => RefusalBasis::MetalDocumented,
             Refusal::MemorylessView => RefusalBasis::MetalMeasured,
             Refusal::TextureRegion { .. } => RefusalBasis::Ours,
             Refusal::TextureBytesLayout { .. } => RefusalBasis::Ours,
