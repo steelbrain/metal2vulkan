@@ -5683,7 +5683,13 @@ cache is answered compile-required on both.
   a state with an object function, whose task stage is the function's, took 74,560 ns: the cost is a
   task stage's on that driver, not the launcher's. There the 65,535 groups took 1.39 times as long
   at M 256 as at M 4 (221,120 and 159,280 ns; 2.39 ns a group). Each time is the median of nine
-  command buffers. Harvested guest functions declare object and mesh functions. Validation's
+  command buffers. A line or triangle mesh function keeps its indices in workgroup words and writes
+  each primitive's indices whole after its body, as AMD's open driver (AMDVLK 2025.Q2.1) takes a
+  store into one component of an index vector as the whole element. On the RTX 2080 (NVIDIA
+  620.70.06), 65,535 groups of 4 threads of a mesh of one triangle (NP 1) at M 128 take 6.5%
+  longer that way than with component stores (238,864 against 224,320 ns, the medians of eight
+  alternated runs); no guest workload has been measured with it. Harvested guest functions declare
+  object and mesh functions. Validation's
   engine candidate draws its committed object and mesh cases through these calls and compares
   them with Metal's, but for the case whose object function declares threadgroup memory, which
   qualifies on Metal alone (its `mesh_threadgroup_memory` requirement).
