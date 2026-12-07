@@ -37,7 +37,11 @@
 //!   run-time index. Refused, `Feature::DivergentInterpolation`: such a read at a run-time offset,
 //!   in a function that loops over its covered samples, or at a run-time index of an interpolant
 //!   that is not a whole variable. A read in the first block before any discard is made where it
-//!   stands.
+//!   stands. The block that holds the reads made at the entry ends in an `OpBranch` to a new block,
+//!   where the body starts (`fragment::end_entry`): AMD's LLPC sinks a read into the one block
+//!   that uses it where that block follows the read's block alone, and AMDVLK 2025.Q2.1's reads
+//!   moved so are not the input's. That boundary holds against LLPC's pass order, not by a rule of
+//!   the spec.
 //! - `interpolate_at_center` reads the pixel center as a center-sampled varying does, and
 //!   `interpolate_at_sample(0)` at one sample equals it bit for bit, while
 //!   `interpolate_at_offset(0.5, 0.5)` differs from it in the last bits: the center read is the

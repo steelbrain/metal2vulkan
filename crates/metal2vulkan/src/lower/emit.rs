@@ -1687,6 +1687,9 @@ pub fn emit_module(e: &Entry, plan: &Plan, m: &mut Meter) -> Result<Emitted, Err
                 .and_then(|()| tessellation::emit_entry(&mut em.cx, &mut fb))
                 .and_then(|()| fragment::emit_entry(&mut em.cx, &mut fb))
                 .and_then(|()| em.cx.end_hooks(&fb))
+                // The reads where some of the quad may have left end their block: the body
+                // starts in a block of its own (`fragment::end_entry`).
+                .and_then(|()| fragment::end_entry(&em.cx, &mut fb))
                 .map_err(Error::from)
                 .and_then(|()| {
                     held.charge_to(fb.module().footprint(), m)

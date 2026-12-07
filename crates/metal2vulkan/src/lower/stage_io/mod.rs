@@ -1758,7 +1758,8 @@ pub fn read_at_every_sample(
 /// quad's other invocations (RADV's are not the input's where some have left). Sample `k` is read
 /// by the constant `k`, for `k` from 0 to the most samples a pipeline of the device may have less
 /// one, each `k` but 0 under `SampleCount > k`, the pipeline's count, so a pipeline reads its own
-/// samples alone.
+/// samples alone. Sample 0's read ends its block in an `OpBranch` to the block of the first test,
+/// so no read shares a block with a conditional branch ([`crate::lower::fragment::end_entry`]).
 pub fn read_interpolants_at_every_sample(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -1793,6 +1794,9 @@ pub fn read_interpolants_at_every_sample(
             };
             if k == 0 {
                 read(fb)?;
+                if n > 1 {
+                    fb.branch_to_new_block()?;
+                }
                 continue;
             }
             let has = fb.binary(BinOp::UGreaterThan, count, at)?;
