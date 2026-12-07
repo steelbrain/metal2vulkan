@@ -2516,12 +2516,18 @@ category, and says what makes an operation carry the note and what may differ. E
   (`ycbcr-plane-samples-gradient`, a few codes a texel) the largest difference on the cards and
   KosmicKrisp is 0.0074 for `RGB8_420_2P`, 0.00013 for `RGB8_444_2P` and 0.021 for `YCBCR8_444_2P`
   (on lavapipe 0.0083, 0.0027 and 0.0225). At a texel's centre a linear sample is within one code,
-  or `1.022 / 2048`, of Metal's. `YCBCR10_420_2P` over 12 x 6 texels of 10-bit noise codes
-  (`ycbcr-plane-samples-xf20-*`, its own surface) under edge, border and repeat addressing differs
-  by up to 0.2735 on the RX 7900 XTX and 780M, the Iris Xe, the RTX 2080 and 5080 and KosmicKrisp
-  on the M3, and 0.2732 on lavapipe, where the device filters the half-size chroma plane on its
-  own grid; over a smooth gradient (`ycbcr-plane-samples-xf20-gradient`) by up to 0.0211 on each.
-  The conformance ledger holds each venue's differences.
+  or `1.022 / 2048`, of Metal's. `YCBCR10_420_2P`'s bound depends on the surface's range and
+  matrix, which decide the texels whose conversion clamps. Two are recorded, each over 12 x 6
+  texels of 10-bit noise codes under edge, border and repeat addressing and over a smooth gradient
+  (a few codes a texel), where the device filters the half-size chroma plane on its own grid. Full
+  range and BT.601 (an `xf20` surface with no matrix attached, `ycbcr-plane-samples-xf20-*`): up
+  to 0.2735 on the RX 7900 XTX and 780M, the Iris Xe, the RTX 2080 and 5080 and KosmicKrisp on the
+  M3, and 0.2732 on lavapipe; over the gradient up to 0.0211 on each. Video range and BT.2020 (an
+  `x420` surface whose `IOSurfaceYCbCrMatrix` is `ITU_R_2020`, `ycbcr-plane-samples-x420-*`): up
+  to 0.3320 on lavapipe, the RX 7900 XTX and 780M, the Iris Xe, the RTX 3090, 2080 and 5080 and
+  KosmicKrisp on the M3; over the gradient up to 0.0248 on each. No other range and matrix is
+  recorded (video range with BT.601 or BT.709, full range with BT.709 or BT.2020): the cause is the
+  same, and the size is not known. The conformance ledger holds each venue's differences.
 - `metal2vulkan-degrade-linked-sampler-numbering` (precision).
   `PrecisionNote::LinkedSamplerNumbering`: The sampler resource IDs a pipeline state takes for the
   constexpr samplers of the visible functions its stage links may be other than Metal's: two or more
