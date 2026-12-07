@@ -118,7 +118,12 @@ mod tests;
 /// 12: a kernel case also compiles its partial-threadgroups variant
 ///    (`CaseCompile::compile_partial_threadgroups`), recorded on a row of its own
 ///    ([`Form::PartialThreadgroups`]), and a recorded cell holds the variant's outcome and digest.
-pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 12;
+/// 13: a kernel's pipeline descriptor carries its stage-input descriptor, so a stage-input kernel
+///    case compiles where it was refused as `needs_input:StageInputDescriptor`; a kernel that does
+///    not observe its threadgroup partition compiles its partial-threadgroups variant, which the
+///    runtime runs alone, on its case row too (`variants::compile_kernel`), where that row
+///    compiled the plain module the runtime never makes for it.
+pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 13;
 
 /// The expectation file's name under the corpus root (`validation/corpus`).
 pub const EXPECTATIONS: &str = "authored-compile.tsv";
