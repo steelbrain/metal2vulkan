@@ -150,4 +150,74 @@ mod tests {
             assert_eq!(&kernel, module(whole_groups), "{grid:?}");
         }
     }
+
+    /// A kernel that does not observe its threadgroup partition runs its partial-threadgroups
+    /// variant alone, as the runtime's state makes it (`Compiled::of` in
+    /// `metal2vulkan-runtime`): every direct dispatch, of a whole grid or a ragged one, runs that
+    /// variant in its grid's tiles (`RuntimeFact::GridTiles`), an image-only kernel's in square
+    /// workgroups, and the state never makes the plain module. So the case's own row (a whole
+    /// grid) and its variant row (a ragged one) both compile that variant, at every threadgroup
+    /// size, on a device whose subgroups run whole simdgroups (moltenvk-m3) and one that does not
+    /// (runtime-floor); the plain module differs from it.
+    #[test]
+    fn a_kernel_that_does_not_observe_its_partition_compiles_its_variant_for_every_grid() {
+        use metal2vulkan::library::Library;
+        use metal2vulkan::pipeline::StageEntries;
+        use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+
+        // A kernel that stores to device memory, and an image-only one.
+        for (fixture, entry) in [
+            ("a4_index_word.ll", "a4_index_word"),
+            ("a4_select_write.ll", "a4_select_write"),
+        ] {
+            let bitcode = match llvm_assemble(&engine_dir().join(fixture)) {
+                Ok(bitcode) => bitcode,
+                Err(AssembleError::Missing(why)) => {
+                    eprintln!("SKIPPED: {why}");
+                    return;
+                }
+                Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {fixture}: {why}"),
+            };
+            let library = Library::from_air(&bitcode).unwrap();
+            let function = FunctionDescriptor::new(library.function(entry).unwrap());
+            let budget = Budget::standard();
+            for stem in ["moltenvk-m3", "runtime-floor"] {
+                let device = device(stem);
+                let partial =
+                    LoweringInputs::new().kernel_variant(KernelVariant::PartialThreadgroups);
+                let observes = device
+                    .kernel_observes_partition(
+                        &function,
+                        &partial,
+                        &budget,
+                        &StageEntries::default(),
+                    )
+                    .unwrap();
+                assert!(!observes, "{entry} {stem}");
+                let under = |inputs: &LoweringInputs| {
+                    let compiled = device.compile_function(&function, inputs, &budget).unwrap();
+                    let descriptor =
+                        ComputePipelineDescriptor::new(StageSource::Compiled(compiled));
+                    device
+                        .compile_compute_pipeline(&descriptor, &budget)
+                        .unwrap()
+                };
+                let variant = under(&partial);
+                assert!(
+                    (variant.dependencies.iter())
+                        .any(|dependency| matches!(dependency.fact, RuntimeFact::GridTiles)),
+                    "{entry} {stem}"
+                );
+                assert_ne!(variant, under(&LoweringInputs::new()), "{entry} {stem}");
+                for grid in [KernelGrid::Whole, KernelGrid::Ragged] {
+                    for n in [1, 4, 32, 64, 256] {
+                        let kernel =
+                            compile_kernel(&device, &function, [n, 1, 1], None, grid, &budget)
+                                .unwrap();
+                        assert_eq!(kernel, variant, "{entry} {stem} {grid:?} {n}");
+                    }
+                }
+            }
+        }
+    }
 }
