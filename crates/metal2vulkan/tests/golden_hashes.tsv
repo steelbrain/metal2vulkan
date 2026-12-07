@@ -4,22 +4,22 @@
 # A cell is the first 64 bits of SHA-256 over the final SPIR-V of its subject, or its
 # refusal class. A cell that changes under an unchanged fixture source and profile
 # fingerprint needs cache::SEMANTICS_VERSION above the semantics line, its bless's.
-semantics	2424
-profile	amd-780m-hawkpoint-radv	a3f0498d40af60ca
-profile	amd-780m-radv	a3f0498d40af60ca
-profile	amd-rdna2-apu-radv	dcee8040563c1946
-profile	gate-lavapipe	3f87dc5274596035
-profile	gate-lavapipe-x86_64	b44306e522d05144
-profile	intel-arl-anv	1e66b93ed1d8dc45
-profile	intel-irisxe-anv	44272e789c036d94
-profile	intel-irisxe-rplp-anv	257934bdc3e64cdf
-profile	intel-uhd770-rpls-anv	257934bdc3e64cdf
-profile	lavapipe	e28bfcdbf442495f
-profile	moltenvk-m3	4e2899a7a74d42fd
-profile	nvidia-pascal-linux	66da7ff54eb03f54
-profile	nvidia-rtx50-linux	db643d97878832a2
-profile	nvidia-rtx5080-laptop	4bd384d7531861de
-profile	runtime-floor	2c93b31404a5e309
+semantics	2425
+profile	amd-780m-hawkpoint-radv	a53ac27439ff23bc
+profile	amd-780m-radv	a53ac27439ff23bc
+profile	amd-rdna2-apu-radv	c03baa0a53f11cd6
+profile	gate-lavapipe	8de1a2e33ef2930b
+profile	gate-lavapipe-x86_64	26b70daaf68c7ab7
+profile	intel-arl-anv	5a849642e1534c5d
+profile	intel-irisxe-anv	402a62cbca5ed854
+profile	intel-irisxe-rplp-anv	3c2951c2506def91
+profile	intel-uhd770-rpls-anv	3c2951c2506def91
+profile	lavapipe	8b3c418d3be27fc4
+profile	moltenvk-m3	5b79e002bc579a9c
+profile	nvidia-pascal-linux	79caaedb6252dba9
+profile	nvidia-rtx50-linux	195e83f971085abb
+profile	nvidia-rtx5080-laptop	1b650bae011994a5
+profile	runtime-floor	81aa6bfd06a6e64e
 fixture	source	subject	amd-780m-hawkpoint-radv	amd-780m-radv	amd-rdna2-apu-radv	gate-lavapipe	gate-lavapipe-x86_64	intel-arl-anv	intel-irisxe-anv	intel-irisxe-rplp-anv	intel-uhd770-rpls-anv	lavapipe	moltenvk-m3	nvidia-pascal-linux	nvidia-rtx50-linux	nvidia-rtx5080-laptop	runtime-floor
 engine/a1_bool_from_float.air.ll	67a41b1383f5ed2f	a1_bool_from_float	5b0bfe810c6e4c1b	5b0bfe810c6e4c1b	5b0bfe810c6e4c1b	bc4e58cb70fcff6d	bc4e58cb70fcff6d	9af103807dbef4d2	9af103807dbef4d2	9af103807dbef4d2	9af103807dbef4d2	bc4e58cb70fcff6d	147823b96cb38db9	b49243c9523209e6	81381e4087f864f2	81381e4087f864f2	24b505446f1e53bd
 engine/a1_bool_from_float.ll	965508e37289a775	a1_bool_from_float	5b0bfe810c6e4c1b	5b0bfe810c6e4c1b	5b0bfe810c6e4c1b	bc4e58cb70fcff6d	bc4e58cb70fcff6d	9af103807dbef4d2	9af103807dbef4d2	9af103807dbef4d2	9af103807dbef4d2	bc4e58cb70fcff6d	147823b96cb38db9	b49243c9523209e6	81381e4087f864f2	81381e4087f864f2	24b505446f1e53bd
