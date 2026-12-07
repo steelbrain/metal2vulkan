@@ -193,6 +193,53 @@ fn the_census_compiles_blesses_reruns_warm_and_fails_on_a_difference() {
     );
 }
 
+/// A kernel case's partial-threadgroups variant, which the runtime makes with every state of a
+/// kernel and runs for a `dispatchThreads` grid that is not a whole number of threadgroups, is
+/// compiled beside the case's own pipeline on each profile and recorded on a row of its own, the
+/// case's id then `/partial_threadgroups`: its own outcome, and on a C3 venue's profile its own
+/// digest, which is the variant module's and not the case's own.
+#[test]
+fn the_census_records_a_kernels_partial_threadgroups_variant_on_its_own_row() {
+    if !llvm_as_available() {
+        return;
+    }
+    let scratch = corpus();
+    let root = scratch.path();
+    let case_id = CorpusStore::new(root).read_all_cases().unwrap()[0]
+        .case_id
+        .clone();
+    let venue = venue_profiles(&Venues::load(&Venues::committed_path()).unwrap())[0].label();
+    let (ok, output) = triage(
+        root,
+        &["--bless", "--profile", "lavapipe", "--profile", &venue],
+    );
+    assert!(ok, "{output}");
+    // Two compiles on each profile: the case's own pipeline, then its variant.
+    assert_eq!(summary(&output, "compiles"), "4", "{output}");
+    assert_eq!(summary(&output, "failed"), "0", "{output}");
+    let text = std::fs::read_to_string(expectations_path(root)).unwrap();
+    let cells = |first: &str| {
+        let line = text
+            .lines()
+            .find(|line| line.split('\t').next() == Some(first))
+            .unwrap_or_else(|| panic!("no row {first} in {text}"));
+        line.split('\t')
+            .skip(1)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let own = cells(&case_id);
+    let variant = cells(&format!("{case_id}/partial_threadgroups"));
+    assert_eq!(own[0], "compiled", "{text}");
+    assert_eq!(variant[0], "compiled", "{text}");
+    let digest = |cell: &str| {
+        cell.strip_prefix("compiled artifact=")
+            .unwrap_or_else(|| panic!("{cell:?} holds no digest"))
+            .to_owned()
+    };
+    assert_ne!(digest(&own[1]), digest(&variant[1]), "{text}");
+}
+
 #[test]
 fn a_stopped_compile_worker_fails_its_cell() {
     if !llvm_as_available() {
