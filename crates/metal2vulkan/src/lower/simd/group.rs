@@ -134,7 +134,7 @@ pub fn direct_ops(g: &GroupPlan) -> OpBits {
         (_, G::BroadcastFirst | G::Ballot | G::ActiveThreadsMask) => OpBits::BALLOT,
         (_, G::All | G::Any) => OpBits::VOTE,
         (_, G::IsFirst) => OpBits::BASIC,
-        _ if shuffle_tree(g) => OpBits::SHUFFLE,
+        _ if shuffle_tree(g) => tree_ops(g),
         (_, op) if scan(op) => OpBits::BALLOT.union(OpBits::SHUFFLE),
         (_, op) if combines(op) => OpBits::ARITHMETIC,
         _ => OpBits::SHUFFLE,
@@ -149,10 +149,23 @@ pub fn cluster_ops(g: &GroupPlan) -> OpBits {
         (GroupScope::Quad, _) => quad_ops(g),
         (_, G::BroadcastFirst) => OpBits::BALLOT.union(OpBits::SHUFFLE),
         (_, G::All | G::Any | G::Ballot | G::IsFirst | G::ActiveThreadsMask) => OpBits::BALLOT,
-        _ if shuffle_tree(g) => OpBits::SHUFFLE,
+        _ if shuffle_tree(g) => tree_ops(g),
         (_, op) if scan(op) => OpBits::BALLOT.union(OpBits::SHUFFLE),
         (_, op) if combines(op) => OpBits::CLUSTERED,
         _ => OpBits::SHUFFLE,
+    }
+}
+
+/// The operation classes of a simdgroup sum, product or prefix form ([`shuffle_tree`]) in every
+/// subgroup tier: shuffles, and the quad class where the stage takes quad instructions
+/// (`GroupPlan::quad_swaps`), whose quad swaps read the other block of rounds one and two where
+/// every lane takes part ([`other_block`]). The quad class picks only that instruction: a stage
+/// without it reads those blocks by shuffle-xors, the same lanes.
+fn tree_ops(g: &GroupPlan) -> OpBits {
+    if g.quad_swaps {
+        OpBits::SHUFFLE.union(OpBits::QUAD)
+    } else {
+        OpBits::SHUFFLE
     }
 }
 
@@ -737,12 +750,13 @@ fn reduce(
 /// every lane of its block holds. A block with no lane that takes part leaves the lane's partial
 /// as it is, as Metal's tree counts such a lane as the identity. Addition and multiplication are
 /// exactly commutative, so every lane of the `2d` lanes holds the same partial whichever block it
-/// is in. Where every lane of the simdgroup executes the block (no `live`) the read is a
-/// shuffle-xor by `d`; where the group may be partly live (`super::partly_live`) it reads the
-/// block's first lane that takes part by `live`'s ballot. So no shuffle names a lane that does not
-/// take part, and the tree emits no subgroup arithmetic. A narrow float partial is rounded to
-/// its format each round (for `half`, Metal's tree, [`half_tree`]), and a narrow integer masked to
-/// its width at the end ([`post`]).
+/// is in. Where every lane of the simdgroup executes the block (no `live`) the read is of lane
+/// `m ^ d`, by a quad swap in rounds 1 and 2 where the stage takes quad instructions and a
+/// shuffle-xor by `d` otherwise; where the group may be partly live (`super::partly_live`) it
+/// reads the block's first lane that takes part by `live`'s ballot. So no read names a lane that
+/// does not take part, and the tree emits no subgroup arithmetic. A narrow float partial is
+/// rounded to its format each round (for `half`, Metal's tree, [`half_tree`]), and a narrow
+/// integer masked to its width at the end ([`post`]).
 fn tree_fold(
     fb: &mut FunctionBuilder<'_>,
     ln: &Lane,
@@ -759,7 +773,7 @@ fn tree_fold(
     let x = pre(fb, g, v)?;
     let mut acc = tree.enter(fb, x)?;
     for d in (0..SIMD_WIDTH.trailing_zeros()).map(|r| 1u32 << r) {
-        let (theirs, some) = other_block(fb, ln, m, active, d, acc)?;
+        let (theirs, some) = other_block(fb, ln, g, m, active, d, acc)?;
         let r = tree.combine(fb, acc, theirs)?;
         acc = match some {
             Some(some) => fb.select(some, r, acc)?,
@@ -1349,7 +1363,7 @@ fn tree_scan(
     let mut total = x;
     let mut prefix = x;
     for d in (0..SIMD_WIDTH.trailing_zeros()).map(|r| 1u32 << r) {
-        let (theirs, some) = other_block(fb, ln, m, active, d, total)?;
+        let (theirs, some) = other_block(fb, ln, g, m, active, d, total)?;
         let upper = bin_k(fb, BinOp::BitwiseAnd, m, d)?;
         let upper = fb.binary(BinOp::INotEqual, upper, zero)?;
         let both = tree.combine(fb, theirs, total)?;
@@ -1378,21 +1392,32 @@ fn tree_scan(
 /// [`tree_fold`] and [`tree_scan`] read it in round `d`, and where the group may be partly live
 /// whether that block has a lane that takes part. Every lane of a block that takes part holds the
 /// block's partial, so where every lane of the simdgroup executes the block (no `active`) it is
-/// read from lane `m ^ d` by a shuffle-xor by the constant `d`, which keeps inside the 32-lane
-/// cluster; where the group may be partly live (`active`, the ballot's word of the simdgroup) it is
-/// read from the lowest lane of that block that takes part, `(m ^ d) & !(d - 1)` plus the lowest
-/// set bit of its ballot bits, and from the lane itself where the block has none.
+/// read from lane `m ^ d`, which keeps inside the 32-lane cluster: in rounds 1 and 2 by
+/// `OpGroupNonUniformQuadSwap` (horizontal, vertical) where the stage takes quad instructions
+/// (`GroupPlan::quad_swaps`), which a device maps to its cheapest moves within a quad, and
+/// otherwise by a shuffle-xor by the constant `d`. Where the group may be partly live (`active`,
+/// the ballot's word of the simdgroup) it is read from the lowest lane of that block that takes
+/// part, `(m ^ d) & !(d - 1)` plus the lowest set bit of its ballot bits, and from the lane itself
+/// where the block has none.
 fn other_block(
     fb: &mut FunctionBuilder<'_>,
     ln: &Lane,
+    g: &GroupPlan,
     m: SValue,
     active: Option<SValue>,
     d: u32,
     value: SValue,
 ) -> BResult<(SValue, Option<SValue>)> {
     let Some(active) = active else {
-        let mask = k(fb, d)?;
-        return Ok((fb.group_shuffle(ShuffleOp::Xor, value, mask)?, None));
+        let read = match d {
+            1 if g.quad_swaps => fb.group_quad_swap(value, QuadDirection::Horizontal)?,
+            2 if g.quad_swaps => fb.group_quad_swap(value, QuadDirection::Vertical)?,
+            _ => {
+                let mask = k(fb, d)?;
+                fb.group_shuffle(ShuffleOp::Xor, value, mask)?
+            }
+        };
+        return Ok((read, None));
     };
     let other = bin_k(fb, BinOp::BitwiseXor, m, d)?;
     let start = bin_k(fb, BinOp::BitwiseAnd, other, !(d - 1))?;

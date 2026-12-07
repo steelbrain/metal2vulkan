@@ -16,14 +16,13 @@
 //!
 //! - `Direct` (a 32-lane subgroup; for a quad-only kernel, the subgroup at the size the device
 //!   gives, below) and `PartialFragment` (a narrower fragment subgroup whose upper Metal lanes are
-//!   permanently inactive): the simdgroup is the subgroup, so reductions, scans, votes,
-//!   `is_first`, and `broadcast_first` are the whole-subgroup `OpGroupNonUniform*` instructions,
-//!   and the Metal lane is `SubgroupLocalInvocationId`.
+//!   permanently inactive): the simdgroup is the subgroup, so min, max and bitwise reductions,
+//!   votes, `is_first`, and `broadcast_first` are the whole-subgroup `OpGroupNonUniform*`
+//!   instructions, and the Metal lane is `SubgroupLocalInvocationId`.
 //! - `Cluster32` (a 64- or 128-lane subgroup): the simdgroup is the aligned 32-lane cluster of
-//!   the calling lane, `base = L & ~31`, Metal lane `L & 31`. Reductions are `ClusteredReduce`
-//!   with cluster size 32, votes and `is_first`/`broadcast_first` read the cluster's ballot word
-//!   (`L >> 5`), absolute shuffles are `base | (idx & 31)`, and prefix sums are an exact
-//!   in-order sum over the active lanes of the cluster.
+//!   the calling lane, `base = L & ~31`, Metal lane `L & 31`. Min, max and bitwise reductions are
+//!   `ClusteredReduce` with cluster size 32, votes and `is_first`/`broadcast_first` read the
+//!   cluster's ballot word (`L >> 5`), and absolute shuffles are `base | (idx & 31)`.
 //! - `Emulated` (a kernel no subgroup tier runs, [`workgroup`], or any kernel compiled under
 //!   `LoweringInputs::emulated_simdgroups`, the variant a dispatch with a partial simdgroup runs
 //!   on): simdgroup `k` is the linear threads `[32k, 32k + 32)` of `LocalInvocationIndex`, and
@@ -33,6 +32,13 @@
 //!   lane past the thread count, or not live in a divergent block, reads the calling lane's value
 //!   instead: a thread reads only from an active thread (MSL 4.1 section 6.10.2), so the value is
 //!   not promised.
+//!
+//! On every subgroup tier a sum, product, prefix sum or prefix product is a tree of lane reads
+//! with ordinary arithmetic, never the device's subgroup arithmetic (`group::shuffle_tree`): five
+//! rounds, each reading the other block's partial, of lane `m ^ d` where every lane of the
+//! simdgroup takes part (rounds 1 and 2 by quad swaps where the stage takes quad instructions,
+//! the others by shuffle-xors) and of the block's first live lane by the ballot where some lane
+//! may not.
 //!
 //! **The widest mode.** Where the device's compiler chooses a kernel's SIMD width itself
 //! (`subgroupSizeControl` with `minSubgroupSize` below 32 and `maxSubgroupSize` 32, as ANV's
@@ -261,6 +267,13 @@ pub struct GroupPlan {
     /// partly live blocks; elsewhere it is a shuffle from the lane it reads, through the live lanes
     /// outside kernels, where a quad may lack a lane.
     pub quad_instructions: bool,
+    /// The function is a kernel or fragment function whose stage takes Vulkan's quad
+    /// instructions, which Vulkan gives those two stages without
+    /// `subgroupQuadOperationsInAllStages`: where every lane takes part, a simdgroup sum's,
+    /// product's or prefix form's rounds 1 and 2 read the other block by
+    /// `OpGroupNonUniformQuadSwap` there, and by shuffle-xors by 1 and 2 elsewhere, the same lanes
+    /// (`group::other_block`).
+    pub quad_swaps: bool,
     /// The function is a fragment function, whose quads hold helpers ([`full_quads`]): a quad
     /// operation that reads only its quad reads it through quad instructions, which Vulkan runs
     /// over the quad's helpers whatever the entry's reconvergence (section 9.31, "Helper
@@ -1227,6 +1240,8 @@ fn select_group(
         arith,
         konst,
         quad_instructions: cx.stage == Stage::Kernel
+            && cx.profile.fields().subgroup.quad_instructions(cx.stage),
+        quad_swaps: matches!(cx.stage, Stage::Kernel | Stage::Fragment)
             && cx.profile.fields().subgroup.quad_instructions(cx.stage),
         helpers: cx.stage == Stage::Fragment,
     };

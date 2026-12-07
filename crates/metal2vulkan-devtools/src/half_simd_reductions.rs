@@ -274,7 +274,7 @@ type Operation = fn(f64, f64) -> f64;
 type FloatOperation = fn(f32, f32) -> f32;
 
 /// The value of the `half` bits `h`.
-fn value(h: u16) -> f64 {
+pub fn value(h: u16) -> f64 {
     let sign = if h & 0x8000 == 0 { 1.0 } else { -1.0 };
     let (e, m) = (i32::from((h >> 10) & 0x1f), f64::from(h & 0x3ff));
     sign * match e {
@@ -287,7 +287,7 @@ fn value(h: u16) -> f64 {
 
 /// The bits of the `half` nearest `x`, ties to even, where `x` is exact in `f64` (a sum or product
 /// of two `half` values is): a magnitude from 65520 up is the infinity of its sign.
-fn round(x: f64) -> u16 {
+pub fn round(x: f64) -> u16 {
     let sign = if x.is_sign_negative() { 0x8000 } else { 0 };
     let a = x.abs();
     if a.is_nan() {

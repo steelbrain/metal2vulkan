@@ -4783,9 +4783,11 @@ cache is answered compile-required on both.
   arithmetic on every device, never the device's subgroup arithmetic: a kernel with a subgroup
   addition inside a loop nest never finished on an RTX 5080 Laptop (NVIDIA 615.71.09), where the
   same kernel with the tree did, and no Vulkan query tells such a device apart. In each of five
-  rounds a lane reads the partial of the other block of its aligned lanes, by a shuffle-xor where
-  every lane of the SIMD group takes part and else by an indexed shuffle of that block's first lane
-  found by a ballot, and combines it with its own, each `float` round an operation of its own. A
+  rounds a lane reads the partial of the other block of its aligned lanes and combines it with its
+  own, each `float` round an operation of its own. Where every lane of the SIMD group takes part it
+  reads the lane across the block: in rounds one and two by a quad swap where the stage takes quad
+  instructions (a shuffle-xor elsewhere), in the others by a shuffle-xor. Where part of the SIMD
+  group may take part it reads that block's first lane found by a ballot, by an indexed shuffle. A
   `half` sum or product is Metal's tree of rounded `half` operations: held at 16 bits where the
   module computes `half` under the 16-bit float controls (the 16-bit floats query), and in `float`
   rounded to `half` each round elsewhere; the emulated tier keeps its workgroup tree. Where the
