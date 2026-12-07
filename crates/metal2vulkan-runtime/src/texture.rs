@@ -3124,8 +3124,8 @@ fn check_places(
 /// the answer: memory that did not spill, of a block of the runtime's own or a dma-buf's one
 /// import, for a format and usage the device makes linear images of (for that dma-buf, where the
 /// image binds in its memory), with every format feature its optimal image has that the usage
-/// uses, and, where its image is extended for its views' storage (`Plan::extended`), extended
-/// too. Where the texture is the counted copy, why ([`OverCause`]). Where it lies in place in a
+/// uses in each format it lists for its views ([`linear_keeps`]), and, where its image is
+/// extended for its views' storage (`Plan::extended`), extended too. Where the texture is the counted copy, why ([`OverCause`]). Where it lies in place in a
 /// block of the runtime's own, whether its linear image takes the colour attachment usage for
 /// a pass's resolves (`Plan::linear_resolves`).
 fn check_over(
@@ -3266,21 +3266,31 @@ fn check_over(
     })
 }
 
-/// Whether a linear image of `plan` keeps what the optimal tiling holds of the features its usage
-/// is used by ([`kept_features`]): its own format's, and, where it is extended for its views'
-/// storage (`Plan::extended`), each format it lists, for storage. `features` answers a format's
-/// linear tiling's features, then its optimal tiling's ([`Core::format_features`]).
+/// Whether a linear image of `plan` keeps, in each format it lists for its views (its own where
+/// it lists none), every feature that format's optimal tiling has of those the image's usage is
+/// used by ([`kept_features`]). A view of a linear image has its own format's linear tiling's
+/// features (Vulkan's "Image View Format Features"), not the optimal tiling's the translator's
+/// profile answers: a texture atomic through an `R32Uint` view of an `RGBA8Unorm` texture in place
+/// takes `R32_UINT`'s linear tiling's `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT`
+/// (`VUID-vkCmdDispatch-None-02691`), and a view's storage usage its linear tiling's
+/// `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT` (`VUID-VkImageViewCreateInfo-usage-02275`). An image
+/// extended for its views' storage (`Plan::extended`) has the storage usage, so each format it
+/// lists keeps its storage. `features` answers a format's linear tiling's features, then its
+/// optimal tiling's ([`Core::format_features`]).
 fn linear_keeps(
     plan: &Plan,
     features: impl Fn(vk::Format) -> (vk::FormatFeatureFlags2, vk::FormatFeatureFlags2),
 ) -> bool {
-    let keeps = |format, usage| {
-        let (linear, optimal) = features(format);
-        linear.contains(optimal & kept_features(usage))
+    let kept = kept_features(plan.usage);
+    let own = [plan.format];
+    let listed = match plan.view_formats.is_empty() {
+        true => &own[..],
+        false => &plan.view_formats[..],
     };
-    let stored = !plan.extended
-        || (plan.view_formats.iter()).all(|&format| keeps(format, vk::ImageUsageFlags::STORAGE));
-    keeps(plan.format, plan.usage) && stored
+    (listed.iter()).all(|&format| {
+        let (linear, optimal) = features(format);
+        linear.contains(optimal & kept)
+    })
 }
 
 /// For the device tests: each format `texture`'s image lists for its views (its own where it

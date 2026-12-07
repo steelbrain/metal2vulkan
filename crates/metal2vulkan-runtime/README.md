@@ -2181,7 +2181,11 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   (`vkGetImageSubresourceLayout`), the place meets the image's memory alignment and memory type,
   the format's linear tiling has every feature of its optimal tiling that the usage uses
   (copies, which a blit encoder's copies and fills are, sampling and linear filtering, a
-  shader's reads, writes and atomics without a format, rendering and blending), and, for a
+  shader's reads, writes and atomics without a format, rendering and blending), and so does the
+  linear tiling of each format the image lists for its views of another format
+  (`PixelFormatView`, an 8-bit sRGB texture's sibling), as a view of a linear image has its own
+  format's linear tiling's features (a texture atomic through an `R32Uint` view of an
+  `RGBA8Unorm` texture takes `R32_UINT`'s), and, for a
   texture with render-target usage, the subresource the device advertises (its offset and size)
   ends at or before both the texture's own rows' end (`offset` plus `height` rows of
   `bytes_per_row`) and the buffer's end. A texture of any other usage writes its texels alone,
