@@ -8,7 +8,7 @@
 //! planes' samples at a `sample()` (`PrecisionNote::PlaneSampleConversion`). This family is
 //! Metal's answer to both, recorded on the oracle, which the note's bound is taken from. The
 //! `*-xf20` cases ask the same of `YCBCR10_420_2P` over a full-range `xf20` surface of their own
-//! ([`TEN_BIT`]), each code in the high ten bits of a 16-bit word, which the runtime holds as an
+//! (`TEN_BIT`), each code in the high ten bits of a 16-bit word, which the runtime holds as an
 //! `R16Unorm` luma plane and an `RG16Unorm` chroma plane; the byte surfaces' cases do not take it.
 //!
 //! Each surface is 12 by 6 texels of noise codes, or for [`GRADIENT`] of a smooth gradient, each
