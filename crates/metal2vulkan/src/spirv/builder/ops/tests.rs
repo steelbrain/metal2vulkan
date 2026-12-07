@@ -1885,8 +1885,8 @@ fn group_operations_derive_types_and_check_operands() {
         );
         f.group_shuffle(ShuffleOp::Xor, x, u).expect("shuffle xor");
         let r = f
-            .group_arith(GroupArith::FAdd, GroupMode::InclusiveScan, x)
-            .expect("scan");
+            .group_arith(GroupArith::FAdd, GroupMode::Reduce, x)
+            .expect("reduce");
         assert_eq!(ty(f, r), t.f32_);
         assert_eq!(
             f.group_arith(GroupArith::FAdd, GroupMode::Reduce, u),

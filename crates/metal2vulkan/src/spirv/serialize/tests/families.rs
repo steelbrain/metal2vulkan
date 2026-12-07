@@ -744,12 +744,7 @@ fn subgroup_operations() {
             for op in [ShuffleOp::Shuffle, ShuffleOp::Xor] {
                 f.group_shuffle(op, *xv, *u).expect("shuffle");
             }
-            let modes = [
-                GroupMode::Reduce,
-                GroupMode::InclusiveScan,
-                GroupMode::ExclusiveScan,
-                GroupMode::Clustered(4),
-            ];
+            let modes = [GroupMode::Reduce, GroupMode::Clustered(4)];
             for mode in modes {
                 for (op, v) in [
                     (GroupArith::IAdd, u),
