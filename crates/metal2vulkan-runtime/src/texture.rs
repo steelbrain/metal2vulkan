@@ -98,9 +98,10 @@ pub enum StorageMode {
     /// memoryless attachment's contents for its encoder; a `Load` reads what the texture last
     /// held, where Metal's contents are undefined. A heap's is an image of its own as well
     /// ([`Device::new_heap_texture`]). Metal fails a command buffer that blits it, that draws or
-    /// dispatches a function using a texture slot it is bound at, or whose encoder uses it as a
-    /// resource ([`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource):
-    /// the command records nothing), makes no view of it ([`Refusal::MemorylessView`]), and the
+    /// dispatches a function using a texture slot it is bound at, whose encoder uses it as a
+    /// resource, or whose pass resolves into it
+    /// ([`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource): the
+    /// command records nothing, but for the pass, which runs), makes no view of it ([`Refusal::MemorylessView`]), and the
     /// CPU reaches it no more than a Private texture ([`Refusal::TextureBytesPrivate`]).
     Memoryless,
 }

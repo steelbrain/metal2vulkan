@@ -882,6 +882,9 @@ pub struct RenderCommandEncoder {
     /// The vertex function's argument tables, then the fragment function's, then a mesh state's
     /// object function's and mesh function's ([`crate::render::OBJECT`], [`crate::render::MESH`]).
     tables: [Tables; TABLES],
+    /// Whether any table's texture slot holds a texture of `Memoryless` storage
+    /// ([`Tables`]'s `memoryless`): a draw tests it alone where none does.
+    memoryless: bool,
     /// The state a draw draws through, borrowed from what the command buffer keeps
     /// (`crate::kept`): `base`, or its content for the buffers and textures bound
     /// ([`RenderPipelineState::for_draws`]).
@@ -1008,7 +1011,10 @@ impl CommandBuffer {
     /// `renderCommandEncoderWithDescriptor:`: begins `descriptor`'s pass, one
     /// `vkCmdBeginRendering` between the pass's first barrier and its commands. The command
     /// buffer keeps each attachment's texture, and the visibility result buffer, until it
-    /// retires.
+    /// retires. A pass that resolves into a texture of `Memoryless` storage runs, and its command
+    /// buffer fails with
+    /// [`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource), as
+    /// plain Metal's does.
     ///
     /// Err: [`Refusal::Committed`];
     /// [`Refusal::EncoderOpen`] while another encoder of the command
@@ -1040,6 +1046,7 @@ impl CommandBuffer {
                     building: Some(building),
                     command,
                     tables: std::array::from_fn(|_| Tables::new()),
+                    memoryless: false,
                     pipeline: None,
                     base: None,
                     words: 0,
@@ -1147,6 +1154,11 @@ fn begin(
         for r in pass.resolves() {
             building.keep_texture(&r.texture);
             building.hold_attachment_view(&r.attachment);
+        }
+        // A resolve into a texture of `Memoryless` storage: plain Metal fails the command
+        // buffer. The pass runs, resolving into the texture's image.
+        if pass.resolves().any(|r| r.texture.memoryless()) {
+            building.invalid_resource();
         }
     }
     if let Some(objects) = &pass.objects {
@@ -1704,6 +1716,7 @@ impl RenderCommandEncoder {
             None => None,
         };
         self.tables[table].set_texture(index, lent);
+        self.memoryless = self.tables.iter().any(|t| t.memoryless != 0);
         self.changed();
         Ok(())
     }
@@ -3596,7 +3609,7 @@ impl RenderCommandEncoder {
         let index_buffer = index.map(|(buffer, ..)| buffer);
         // A function of the draw's that uses a texture slot holding a texture of `Memoryless`
         // storage: plain Metal fails the command buffer, and the draw records nothing.
-        if self.tables.iter().any(|t| t.memoryless != 0)
+        if self.memoryless
             && (draws.usages.iter())
                 .any(|&(table, slot, _)| self.tables[table].memoryless >> slot & 1 == 1)
         {

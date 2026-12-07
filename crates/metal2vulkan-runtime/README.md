@@ -2042,7 +2042,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   slot it is bound at, or whose encoder uses it as a resource: the call answers `Ok` and records
   nothing, and the command buffer ends in `CommandBufferError::InvalidResource` (probes
   `memoryless_uses.m`, `memoryless_more.m` and `memoryless_bind.m` in the conformance crate, an
-  Apple M3 Max, macOS 27.0.1). Metal makes no view of it (`Refusal::MemorylessView`). A texture buffer's descriptor is
+  Apple M3 Max, macOS 27.0.1). A render pass that resolves into it runs, resolving into its
+  image, and fails its command buffer the same way, as Metal's (the header of probe
+  `memoryless_late_store_action.m`). Metal makes no view of it (`Refusal::MemorylessView`). A texture buffer's descriptor is
   `Refusal::TextureBufferNotOverBuffer` at every make but `Buffer::new_texture` and the heap's
   (`Device::new_heap_texture`, `Device::new_heap_texture_for_views`), which make texture buffers
   (below). A cube array texture's image
