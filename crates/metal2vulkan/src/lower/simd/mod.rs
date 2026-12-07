@@ -1239,11 +1239,11 @@ fn select_group(
         // `nsz` on the call, the entry keeps signed zeros, infinities, and NaNs.
         arith::fp_env(cx, call.fmf, form);
     }
-    // A float sum's or product's association order can differ from Metal's: every tier takes
-    // the pairwise tree over the lanes for a simdgroup reduction (`group::shuffle_tree`), Metal's
-    // measured order for a `half` one (`group::half_tree`), and its own order for a prefix sum. A quad's reads its lanes on every tier in Metal's
-    // order (measured): a prefix sum or product one by one in lane order, a reduction as
-    // `(x0 op x1) op (x2 op x3)`.
+    // A float sum's or product's association order can differ from Metal's: every tier takes the
+    // pairwise tree over the lanes for a simdgroup reduction (`group::shuffle_tree`), Metal's
+    // measured order for a `half` one (`group::half_tree`), and its own order for a prefix sum. A
+    // quad's reads its lanes on every tier in Metal's order (measured): a prefix sum or product one
+    // by one in lane order, a reduction as `(x0 op x1) op (x2 op x3)`.
     if matches!(arith, Some(GroupArith::FAdd | GroupArith::FMul))
         && g.scope != GroupScope::Quad
         && !group::half_tree(&plan)

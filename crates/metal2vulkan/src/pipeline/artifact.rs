@@ -369,11 +369,12 @@ pub enum PrecisionNote {
     /// A float reduction's association order can differ from Metal's: a `float` or `double`
     /// simdgroup sum or product takes the pairwise tree of the lanes Metal's `half` one takes, on
     /// every route, every float simdgroup prefix sum or product adds block totals in five rounds
-    /// on every route, and the multiply-adds of simdgroup matrices take the device's order. A `half` simdgroup sum or product does not
-    /// record it: every route computes Metal's tree with `half` rounding at each step, the order
-    /// measured on an Apple M3 Max over all 32 lanes and over masks of them. Metal's order for a `half` prefix sum is not measured:
-    /// it matches none of the `float` sum rounded once per lane, a lane-order chain of `half`
-    /// additions, or a Hillis-Steele scan of them.
+    /// on every route, and the multiply-adds of simdgroup matrices take the device's order. A
+    /// `half` simdgroup sum or product does not record it: every route computes Metal's tree with
+    /// `half` rounding at each step, the order measured on an Apple M3 Max over all 32 lanes and
+    /// over masks of them. Metal's order for a `half` prefix sum is not measured: it matches none
+    /// of the `float` sum rounded once per lane, a lane-order chain of `half` additions, or a
+    /// Hillis-Steele scan of them.
     ReductionOrder,
     /// `float` denormals follow the device. Metal's answer at the denormal boundary is per
     /// operation (an Apple M3 Max, the public cases `float-products-flushed-before-rounding` and

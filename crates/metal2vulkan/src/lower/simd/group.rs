@@ -77,13 +77,13 @@ pub(super) fn half_tree(g: &GroupPlan) -> bool {
 }
 
 /// Whether `g` is a simdgroup sum, product, prefix sum or prefix product, which the subgroup tiers
-/// compute as a tree of shuffles over the lanes that take part ([`tree_fold`], [`tree_scan`]),
-/// with ordinary arithmetic, and never by the device's subgroup arithmetic. A subgroup addition in a loop nest can keep a device from
-/// ever finishing the dispatch: on the RTX 5080 Laptop (NVIDIA 615.71.09) an `f32` `Reduce`, an
-/// `f32` `InclusiveScan` and an integer `Reduce` of the same operand, each the only change to one
-/// kernel, never finished (jobs m3-max-91197, m3-max-91207, m3-max-91210), where its `FMax`
-/// `Reduce` (m3-max-91206) and the shuffles (m3-max-91203, m3-max-91208) completed. A product
-/// and a prefix form take the same form as a sum.
+/// compute as a tree of shuffles over the lanes that take part ([`tree_fold`], [`tree_scan`]), with
+/// ordinary arithmetic, and never by the device's subgroup arithmetic. A subgroup addition in a
+/// loop nest can keep a device from ever finishing the dispatch: on the RTX 5080 Laptop (NVIDIA
+/// 615.71.09) an `f32` `Reduce`, an `f32` `InclusiveScan` and an integer `Reduce` of the same
+/// operand, each the only change to one kernel, never finished (jobs m3-max-91197, m3-max-91207,
+/// m3-max-91210), where its `FMax` `Reduce` (m3-max-91206) and the shuffles (m3-max-91203,
+/// m3-max-91208) completed. A product and a prefix form take the same form as a sum.
 pub(super) fn shuffle_tree(g: &GroupPlan) -> bool {
     g.scope == GroupScope::Simdgroup
         && (matches!(g.op, GroupOp::Sum | GroupOp::Product) || scan(g.op))
@@ -769,16 +769,17 @@ fn tree_fold(
     tree.leave(fb, g, acc)
 }
 
-/// How [`tree_fold`]'s and [`tree_scan`]'s rounds hold and combine the partials. A `half` held where the module
-/// computes `half` on the device's 16-bit instructions ([`sixteen_bit_half`]) is held at 16 bits:
-/// the operand narrowed once on the way in and the result widened once on the way out, both exact
-/// since they are `half` values, and each round the device's 16-bit operation, whose rounding a
-/// driver that folds a conversion's round trip keeps. Another `half` is held in `f32`, each round's
-/// result rounded to `half` by the module's rounding (`narrow::round`), as `half` arithmetic is
-/// (`lower::arith`): the `f32` product of two `half` values is exact and their `f32` sum rounds to
-/// the `half` their sum does (24 bits hold twice `half`'s 11 and two more); a `bfloat` the same,
-/// rounded to `bfloat`. Every other form is combined as it is held. A float round is rounded on its own (`NoContraction`), so no device
-/// fuses the operand's multiply into the first round's addition, which Metal's reduction would not.
+/// How [`tree_fold`]'s and [`tree_scan`]'s rounds hold and combine the partials. A `half` held
+/// where the module computes `half` on the device's 16-bit instructions ([`sixteen_bit_half`]) is
+/// held at 16 bits: the operand narrowed once on the way in and the result widened once on the way
+/// out, both exact since they are `half` values, and each round the device's 16-bit operation,
+/// whose rounding a driver that folds a conversion's round trip keeps. Another `half` is held in
+/// `f32`, each round's result rounded to `half` by the module's rounding (`narrow::round`), as
+/// `half` arithmetic is (`lower::arith`): the `f32` product of two `half` values is exact and their
+/// `f32` sum rounds to the `half` their sum does (24 bits hold twice `half`'s 11 and two more); a
+/// `bfloat` the same, rounded to `bfloat`. Every other form is combined as it is held. A float
+/// round is rounded on its own (`NoContraction`), so no device fuses the operand's multiply into
+/// the first round's addition, which Metal's reduction would not.
 struct Tree {
     op: BinOp,
     form: Form,
@@ -1297,14 +1298,14 @@ enum LaneReads {
 
 /// A simdgroup prefix sum or product on a subgroup tier ([`shuffle_tree`]), as [`tree_fold`]'s
 /// rounds with a prefix beside the total: in round `d` each lane reads the total of the other
-/// `d`-lane block of its aligned `2d` lanes by one shuffle, from that block's first lane that takes
-/// part, adds it to its own block's total, and where the other block is the lower one adds it to its
-/// prefix too, so after five rounds each lane holds the combination of the lanes that take part at
-/// or below it. An exclusive form first takes the value of the next lane below that takes part (the
-/// identity where there is none), so the same rounds give the lanes below it. Where every lane of
-/// the simdgroup executes the block (no `live`), the lanes are the simdgroup's; where it may be
-/// partly live (`super::partly_live`), the ballot's. An exclusive float sum with no lane below is
-/// `+0`, the identity of Vulkan's scans, which the subgroup tiers answered before.
+/// `d`-lane block of its aligned `2d` lanes by one shuffle ([`other_block`]), adds it to its own
+/// block's total, and where the other block is the lower one adds it to its prefix too, so after
+/// five rounds each lane holds the combination of the lanes that take part at or below it. An
+/// exclusive form first takes the value of the next lane below that takes part (the identity where
+/// there is none), so the same rounds give the lanes below it. Where every lane of the simdgroup
+/// executes the block (no `live`), the lanes are the simdgroup's; where it may be partly live
+/// (`super::partly_live`), the ballot's. An exclusive float sum with no lane below is `+0`, the
+/// identity of Vulkan's scans.
 fn tree_scan(
     fb: &mut FunctionBuilder<'_>,
     ln: &Lane,
