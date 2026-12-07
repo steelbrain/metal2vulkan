@@ -418,8 +418,8 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_dispatches_twelve_slots_within_the_instruction_budget() {
         use crate::{
-            ComputePipelineDescriptor, FunctionDescriptor, IndexClass, Instance, Library,
-            StageSource, Texture,
+            ComputePipelineDescriptor, FunctionDescriptor, IndexClass, Library, StageSource,
+            Texture,
         };
         use metal2vulkan_devtools::instructions::InstructionCounter;
         use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
@@ -441,12 +441,7 @@ pub(crate) mod on_device {
             }
         }
         let test = "compute_twelve_slots_instructions";
-        let instance = (Instance::new(&[]))
-            .unwrap_or_else(|error| panic!("{test}: an instance at the floor: {error}"));
-        for (name, physical) in crate::tests::devices_of_the_cfgs_kind(&instance) {
-            let tool = crate::tests::validation::validation_tool(&instance, &name, physical.raw());
-            assert!(tool.is_none(), "{test}: {name} lists {tool:?} active");
-        }
+        let instance = crate::tests::validation::unlayered(test);
         crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
             let Ok(mut counter) = InstructionCounter::new() else {
                 println!("{name}: no instruction counter here");

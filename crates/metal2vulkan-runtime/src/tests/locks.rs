@@ -59,16 +59,7 @@ impl Locks {
     /// validation layer: the test fails where a device lists the layer active, since its locks
     /// would be the count.
     pub(crate) fn each_device(&self, test: &str, body: impl FnMut(&str, &Instance, Device)) {
-        let instance = Instance::new(&[])
-            .unwrap_or_else(|error| panic!("{test}: an instance at the floor: {error}"));
-        for (name, physical) in crate::tests::devices_of_the_cfgs_kind(&instance) {
-            let tool = crate::tests::validation::validation_tool(&instance, &name, physical.raw());
-            assert!(
-                tool.is_none(),
-                "{test}: {name} lists {tool:?} active: the lock count is the runtime's and the \
-                 driver's, without the layer"
-            );
-        }
+        let instance = crate::tests::validation::unlayered(test);
         crate::tests::command::on_device::on_each_device(test, &instance, body);
     }
 
