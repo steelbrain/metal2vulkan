@@ -43,16 +43,17 @@
 //! offset, each addressed as a nearest sample's texel is, and hands back the gathered component of
 //! each, exactly.
 //!
-//! **Addressing** (measured, the conformance cases `ycbcr-plane-samples-*`): a texture whose
-//! chroma plane is subsampled clamps to the edge under every address mode but a mirror one, and a
-//! 4:4:4 texture of codes clamps to the edge under a border mode; a sample of either takes each
-//! plane's coordinate within its edge texels' centres, and a nearest one the edge texel. A 4:4:4
-//! converted texture honours each mode, and its texels past a border edge are the border colour
-//! itself, alpha 1, under both border modes (which read the sampler's border colour): a nearest
-//! sample there reads that colour, and a linear one weighs its taps within the texture by their
-//! own converted values and the rest by the colour ([`converted_bordered`]). A mirror mode,
-//! unmeasured on these formats, is the mode's own. An implicit-level sample's level comes from
-//! the derivatives of the coordinate it takes.
+//! **Addressing** (measured, the conformance cases `ycbcr-plane-samples-*`): a texture of codes
+//! clamps to the edge under a border mode, and a texture whose chroma plane is subsampled under
+//! every other mode but a mirror one; a sample of either takes each plane's coordinate within its
+//! edge texels' centres, and a nearest one the edge texel. A converted texture honours both border
+//! modes (which read the sampler's border colour), its texels past a border edge the border colour
+//! itself, alpha 1: a nearest sample there reads that colour, and a linear one weighs its taps
+//! within the texture by their own converted values and the rest by the colour, a subsampled
+//! texture's chroma taps by their weight on the chroma plane's grid scaled to the luma taps'
+//! ([`converted_bordered`]). A 4:4:4 converted texture honours every other mode too. A mirror
+//! mode, unmeasured on these formats, is the mode's own. An implicit-level sample's level comes
+//! from the derivatives of the coordinate it takes.
 //!
 //! **Where a function converts.** The function is lowered for its bindings
 //! (`LoweringInputs::two_plane_slots` at a slot, `LoweringInputs::two_plane_handles` through a
@@ -897,18 +898,23 @@ pub(crate) fn sampled_texel(
     )
 }
 
-/// The converted texel (a `vec4` of `f32`) of a linear sample whose taps within the texture weigh
-/// `w` in all (an `f32`) and whose other taps are the border colour `k` (an `f32`, 0 or 1, the
-/// value of each plane's border texel): the device's sampled values `y`, `cb` and `cr` less the
-/// border's share `(1 - w) k`, the conversion's sum less its constant's share `(1 - w) g(0)`, which
-/// leaves the taps' own converted values' weighted sum, clamped to `[0, w]` of the unit, and the
-/// border colour's share added: Metal's border texel is the colour itself, alpha 1.
+/// The converted texel (a `vec4` of `f32`) of a linear sample whose luma taps within the texture
+/// weigh `w` in all and whose chroma taps within it weigh `wc` on the chroma plane's grid (`f32`s),
+/// and whose other taps are the border colour `k` (an `f32`, 0 or 1, the value of each plane's
+/// border texel), of a texture whose chroma plane is subsampled where `subsampled`: the device's
+/// sampled values `y`, `cb` and `cr` less the border's share, `(1 - w) k` of the luma and
+/// `(1 - wc) k` of the chroma, a subsampled texture's chroma then scaled by `w / wc` to the luma
+/// taps' weight (Metal filters its texels on the luma grid, each texel's chroma from the chroma
+/// texels around it), the conversion's sum less its constant's share `(1 - w) g(0)`, which leaves
+/// the taps' own converted values' weighted sum, clamped to `[0, w]` of the unit, and the border
+/// colour's share added: Metal's border texel is the colour itself, alpha 1. Where every luma tap
+/// lies past the edge so does every chroma tap, and `w / wc` is taken as 0.
 fn converted_bordered(
     fb: &mut FunctionBuilder<'_>,
     held: &Held,
-    eight: Flag,
+    (eight, subsampled): (Flag, Flag),
     [y, cb, cr]: [SValue; 3],
-    (w, k): (SValue, SValue),
+    ((w, wc), k): ((SValue, SValue), SValue),
 ) -> BResult<SValue> {
     let f = f32_ty(fb)?;
     let fv4 = fb.module().ty(SType::Vector { elem: f, len: 4 })?;
@@ -916,8 +922,34 @@ fn converted_bordered(
     let rest = fb.binary(BinOp::FSub, one, w)?;
     let share = fb.binary(BinOp::FMul, rest, k)?;
     let y = fb.binary(BinOp::FSub, y, share)?;
-    let cb = fb.binary(BinOp::FSub, cb, share)?;
-    let cr = fb.binary(BinOp::FSub, cr, share)?;
+    let whole = [cb, cr];
+    let mut chroma = [cb, cr];
+    for c in &mut chroma {
+        *c = fb.binary(BinOp::FSub, *c, share)?;
+    }
+    let chroma = match subsampled {
+        Flag::Known(false) => chroma,
+        subsampled => {
+            let rest = fb.binary(BinOp::FSub, one, wc)?;
+            let share = fb.binary(BinOp::FMul, rest, k)?;
+            let least = lanes(fb, f, &[u64::from(f32::MIN_POSITIVE.to_bits())])?;
+            let wc = fb.glsl(GlslOp::FMax, &[wc, least])?;
+            let scale = fb.binary(BinOp::FDiv, w, wc)?;
+            let mut scaled = whole;
+            for c in &mut scaled {
+                let v = fb.binary(BinOp::FSub, *c, share)?;
+                *c = fb.binary(BinOp::FMul, v, scale)?;
+            }
+            match subsampled {
+                Flag::Read(s) => [
+                    fb.select(s, scaled[0], chroma[0])?,
+                    fb.select(s, scaled[1], chroma[1])?,
+                ],
+                Flag::Known(_) => scaled,
+            }
+        }
+    };
+    let [cb, cr] = chroma;
     let g = converted_sum(fb, held, eight, [y, cb, cr])?;
     let none = lanes(fb, f, &[0])?;
     let g0 = converted_sum(fb, held, eight, [none; 3])?;
@@ -941,9 +973,9 @@ fn converted_bordered(
 
 /// How an axis of a texture held as its planes addresses a texel past its edge, by the format's
 /// shape and the axis's mode (module docs, **Addressing**): whether it clamps to the edge
-/// (`clamp`, a subsampled texture under every mode but a mirror one, a texture of codes under a
-/// border mode), whether it does not (`open`), and whether its texels past the edge are the border
-/// colour (`lone`, a border axis that does not clamp).
+/// (`clamp`, a texture of codes under a border mode, a subsampled texture under every other mode
+/// but a mirror one), whether it does not (`open`), and whether its texels past the edge are the
+/// border colour (`lone`, a border axis that does not clamp).
 #[derive(Clone, Copy)]
 struct Class {
     clamp: Flag,
@@ -959,6 +991,8 @@ fn class(
     (subsampled, codes): (Flag, Flag),
 ) -> BResult<Class> {
     let keep = axis.mirror.not(fb)?;
+    let unbordered = axis.border.not(fb)?;
+    let keep = keep.and(fb, unbordered)?;
     let edge = subsampled.and(fb, keep)?;
     let codes_border = codes.and(fb, axis.border)?;
     let clamp = edge.or(fb, codes_border)?;
@@ -1052,14 +1086,15 @@ fn texel_index(
 /// One axis of a sample of a texture held as its planes (module docs, **Addressing**): whether
 /// it clamps to the edge, the coordinate each plane is sampled at, the texel a nearest sample
 /// reads, whether that texel is past the edge where the texture's texels there are the border
-/// colour, and the weight of a linear sample's taps within the texture where they may not all be.
+/// colour, and the weight of a linear sample's taps within the texture where they may not all be,
+/// on the luma plane's grid and on the chroma plane's.
 struct Addressed {
     clamp: Flag,
     luma: SValue,
     chroma: SValue,
     at: SValue,
     outside: Flag,
-    weight: Option<SValue>,
+    weight: Option<(SValue, SValue)>,
 }
 
 /// [`Addressed`] of the coordinate `u` (an `f32`, normalized, any texel offset moved into it) on
@@ -1102,28 +1137,41 @@ fn addressed(
     let t = fb.binary(BinOp::FMul, u, nf)?;
     let i = fb.glsl(GlslOp::Floor, &[t])?;
     let (at, outside) = texel_index(fb, (axis, class), i, (n, nf))?;
-    // A linear sample's two taps `floor(u n - 1/2)` and the one after, weighted `1 - f` and `f`.
+    // The weight within a plane of `m` texels of a linear sample's two taps `floor(u m - 1/2)` and
+    // the one after, weighted `1 - f` and `f`.
+    let inside = |fb: &mut FunctionBuilder<'_>, m: SValue| -> BResult<SValue> {
+        let t = fb.binary(BinOp::FMul, u, m)?;
+        let t = fb.binary(BinOp::FSub, t, half)?;
+        let i0 = fb.glsl(GlslOp::Floor, &[t])?;
+        let fraction = fb.binary(BinOp::FSub, t, i0)?;
+        let rest = fb.binary(BinOp::FSub, one, fraction)?;
+        let zero = kf(fb, 0.0)?;
+        let minus = kf(fb, -1.0)?;
+        let last = fb.binary(BinOp::FSub, m, one)?;
+        let from = fb.binary(BinOp::FOrdGreaterThanEqual, i0, zero)?;
+        let to = fb.binary(BinOp::FOrdLessThan, i0, m)?;
+        let first = fb.binary(BinOp::LogicalAnd, from, to)?;
+        let from = fb.binary(BinOp::FOrdGreaterThanEqual, i0, minus)?;
+        let to = fb.binary(BinOp::FOrdLessThan, i0, last)?;
+        let second = fb.binary(BinOp::LogicalAnd, from, to)?;
+        let a = fb.select(first, rest, zero)?;
+        let c = fb.select(second, fraction, zero)?;
+        fb.binary(BinOp::FAdd, a, c)
+    };
     let weight = match class.lone {
         Flag::Known(false) => None,
         lone => {
-            let t = fb.binary(BinOp::FMul, u, nf)?;
-            let t = fb.binary(BinOp::FSub, t, half)?;
-            let i0 = fb.glsl(GlslOp::Floor, &[t])?;
-            let fraction = fb.binary(BinOp::FSub, t, i0)?;
-            let rest = fb.binary(BinOp::FSub, one, fraction)?;
-            let zero = kf(fb, 0.0)?;
-            let minus = kf(fb, -1.0)?;
-            let last = fb.binary(BinOp::FSub, nf, one)?;
-            let from = fb.binary(BinOp::FOrdGreaterThanEqual, i0, zero)?;
-            let to = fb.binary(BinOp::FOrdLessThan, i0, nf)?;
-            let first = fb.binary(BinOp::LogicalAnd, from, to)?;
-            let from = fb.binary(BinOp::FOrdGreaterThanEqual, i0, minus)?;
-            let to = fb.binary(BinOp::FOrdLessThan, i0, last)?;
-            let second = fb.binary(BinOp::LogicalAnd, from, to)?;
-            let a = fb.select(first, rest, zero)?;
-            let c = fb.select(second, fraction, zero)?;
-            let w = fb.binary(BinOp::FAdd, a, c)?;
-            Some(either(fb, lone, 1, |_| Ok(w), |_| Ok(one))?)
+            let w = inside(fb, nf)?;
+            let w = either(fb, lone, 1, |_| Ok(w), |_| Ok(one))?;
+            // A 4:4:4 texture's chroma taps are its luma taps.
+            let wc = match subsampled {
+                Flag::Known(false) => w,
+                _ => {
+                    let wc = inside(fb, nc)?;
+                    either(fb, lone, 1, |_| Ok(wc), |_| Ok(one))?
+                }
+            };
+            Some((w, wc))
         }
     };
     Ok(Addressed {
@@ -1311,10 +1359,13 @@ pub(crate) fn sampled(
         let c = fb.sample(si, at, None, false, &ops)?;
         let cb = fb.composite_extract(c, &[0])?;
         let cr = fb.composite_extract(c, &[1])?;
-        let w = match (s.weight, t.weight) {
+        let weights = match (s.weight, t.weight) {
             (None, None) => return sampled_texel(fb, held, [y, cb, cr]),
             (Some(w), None) | (None, Some(w)) => w,
-            (Some(a), Some(b)) => fb.binary(BinOp::FMul, a, b)?,
+            (Some((a, ac)), Some((b, bc))) => (
+                fb.binary(BinOp::FMul, a, b)?,
+                fb.binary(BinOp::FMul, ac, bc)?,
+            ),
         };
         either(
             fb,
@@ -1326,7 +1377,7 @@ pub(crate) fn sampled(
             },
             |fb| {
                 let eight = held.eight(fb, |f| !reads_codes(f))?;
-                converted_bordered(fb, held, eight, [y, cb, cr], (w, k))
+                converted_bordered(fb, held, (eight, subsampled), [y, cb, cr], (weights, k))
             },
         )
     };
