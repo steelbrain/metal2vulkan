@@ -21,7 +21,7 @@ pub struct Workload {
 }
 
 /// The authored workloads.
-pub const WORKLOADS: [Workload; 55] = [
+pub const WORKLOADS: [Workload; 57] = [
     Workload {
         name: "bandwidth",
         plan: bandwidth,
@@ -181,6 +181,14 @@ pub const WORKLOADS: [Workload; 55] = [
     Workload {
         name: "row_tail_49_private",
         plan: row_tail_49_private,
+    },
+    Workload {
+        name: "row_tail_27732",
+        plan: row_tail_27732,
+    },
+    Workload {
+        name: "row_tail_27729",
+        plan: row_tail_27729,
     },
     Workload {
         name: "constant_managed",
@@ -1401,6 +1409,19 @@ fn row_tail_27730_private() -> Plan {
 /// [`row_tail_49`] into a `Private` buffer, 16 times the threads.
 fn row_tail_49_private() -> Plan {
     row_tail("row_tail_49_private", 49, Storage::Private, 16)
+}
+
+/// Rows of 27,732 `float`s (0 mod 4) into a `Shared` buffer, four a thread (`row_tail`): every row
+/// starts at a multiple of 16 bytes, at 16 times its index modulo 64, and every thread writes four.
+fn row_tail_27732() -> Plan {
+    row_tail("row_tail_27732", 27_732, Storage::Shared, 1)
+}
+
+/// Rows of 27,729 `float`s (1 mod 4) into a `Shared` buffer, four a thread (`row_tail`): a row
+/// starts at 4 times its index modulo 16 bytes, so one row in four at a multiple of 16, and a row's
+/// last thread writes one.
+fn row_tail_27729() -> Plan {
+    row_tail("row_tail_27729", 27_729, Storage::Shared, 1)
 }
 
 /// `row_tail` over rows of `w` `float`s: about 381,000 threads times `scale` in threadgroups of
