@@ -86,19 +86,22 @@ fn interpolations_by_block(words: &[u32]) -> (usize, usize) {
     (first, later)
 }
 
-/// A fragment function `NAME` of one `float4` perspective interpolant `color` and one `uint`
-/// constant `trips`, returning one colour, whose body and declarations are `BODY`.
+/// A fragment function `NAME` of Metal 4.0 of one `float4` perspective interpolant `color` and one
+/// `uint` constant `trips`, returning one colour, whose body and declarations are `BODY`. The
+/// language version decides a discard's form (`lower::fragment`'s `discard`).
 const MODULE: &str = r#"target triple = "air64-apple-macosx14.0.0"
 
 define <4 x float> @NAME(ptr addrspace(1) %color, ptr addrspace(2) %trips) {
 BODY
 !air.fragment = !{!0}
+!air.language_version = !{!6}
 !0 = !{ptr @NAME, !1, !3}
 !1 = !{!2}
 !2 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}
 !3 = !{!4, !5}
 !4 = !{i32 0, !"air.fragment_input", !"generated(5colorDv4_f)", !"air.interpolation_function", !"air.perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"color"}
 !5 = !{i32 1, !"air.buffer", !"air.buffer_size", i32 4, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"trips"}
+!6 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
 
 /// The odd-`trips` test the branch and discard shapes start with.
