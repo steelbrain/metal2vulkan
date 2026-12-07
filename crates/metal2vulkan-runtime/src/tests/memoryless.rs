@@ -21,7 +21,10 @@
 //!   destination keeps its bytes, the pass's clear stands), and end the command buffer in
 //!   `InvalidResource`; with the memoryless texture at a slot the function does not use (the
 //!   kernel's slot 2, the fragment slot 1), the work runs with its texels and its command buffer
-//!   completes. `llvm-as` assembles the fixtures; without it the test skips visibly.
+//!   completes. A pass whose 4-sample colour attachment resolves into a memoryless texture ends
+//!   its command buffer in `InvalidResource` too, as plain Metal's (the header of probe
+//!   `memoryless_late_store_action.m`), and one that resolves into a Private texture completes.
+//!   `llvm-as` assembles the fixtures; without it the test skips visibly.
 //! - Under a device cfg, on every device of the cfg's kind, as `MTLHeap.h` lets a heap of either
 //!   mode make a texture of memoryless storage: placed in a Private heap and in a Shared one, at
 //!   0, at the heap's end and past it, it is an image of its own, in no heap's memory and in the
@@ -370,10 +373,55 @@ mod on_device {
                     &seen[..4]
                 );
             }
+
+            // A pass whose 4-sample colour attachment resolves into a texture of `storage_mode`.
+            let mut samples = TextureDescriptor::new(
+                TextureType::Type2DMultisample,
+                PixelFormat::RGBA8Unorm,
+                4,
+                4,
+            );
+            samples.sample_count = 4;
+            samples.usage = TextureUsage::RENDER_TARGET;
+            samples.storage_mode = StorageMode::Private;
+            let samples = (device.new_texture(&samples, None))
+                .unwrap_or_else(|error| panic!("{name}: the 4-sample target: {error}"));
+            for (what, storage_mode, fails) in [
+                (
+                    "a pass that resolves into it",
+                    StorageMode::Memoryless,
+                    true,
+                ),
+                (
+                    "a pass that resolves into a Private texture",
+                    StorageMode::Private,
+                    false,
+                ),
+            ] {
+                let mut d =
+                    TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+                d.usage = TextureUsage::RENDER_TARGET;
+                d.storage_mode = storage_mode;
+                let resolved = (device.new_texture(&d, None))
+                    .unwrap_or_else(|error| panic!("{name}: {what}: the resolve texture: {error}"));
+                let mut descriptor = crate::RenderPassDescriptor::default();
+                let c = &mut descriptor.color_attachments[0];
+                c.texture = Some(samples.clone());
+                c.load_action = crate::LoadAction::Clear;
+                c.store_action = crate::StoreAction::MultisampleResolve;
+                c.resolve_texture = Some(resolved);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let encoder = (command_buffer.render_command_encoder(&descriptor))
+                    .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                encoder.end_encoding();
+                ended(name, what, &command_buffer, fails);
+            }
             println!(
-                "{name}: a dispatch and a draw that read a memoryless texture, and each encoder's \
-                 use of one, fail their command buffers with InvalidResource, recording nothing; \
-                 at a slot their functions do not use, the work runs"
+                "{name}: a dispatch and a draw that read a memoryless texture, each encoder's use \
+                 of one, and a pass that resolves into one fail their command buffers with \
+                 InvalidResource, the dispatch and the draw recording nothing; at a slot their \
+                 functions do not use, the work runs, and a resolve into a Private texture \
+                 completes"
             );
         });
     }
