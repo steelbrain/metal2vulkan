@@ -107,6 +107,14 @@ pub enum CommandBufferError {
     /// Ended without its held part running: by [`CommandQueue::abandon`](crate::CommandQueue::abandon),
     /// by [`Device::quiesce`], or at teardown. Segments before the held one may have run.
     NotRun,
+    /// `MTLCommandBufferErrorInvalidResource`: a command used a texture of `Memoryless` storage
+    /// as plain Metal fails the command buffer for (probes `memoryless_uses.m`,
+    /// `memoryless_more.m` and `memoryless_bind.m` in the conformance crate, an Apple M3 Max,
+    /// macOS 27.0.1): a blit that reads or writes one, mipmaps of one of more than one level, a
+    /// draw or a dispatch whose function uses a texture slot that holds one, or an encoder's
+    /// `use_resource` of one. The call answers `Ok` and records nothing; the rest of the command
+    /// buffer runs, where Metal documents nothing of what a failed command buffer ran.
+    InvalidResource,
 }
 
 /// The cause of a device's first loss ([`Device::loss`]): the Vulkan call that failed and what it

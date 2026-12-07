@@ -1,14 +1,27 @@
 //! Textures of `Memoryless` storage, which are made as Private ones are.
 //!
 //! - Under a device cfg, on every device of the cfg's kind, as `MTLResource.h` says of memoryless
-//!   storage ("Blit operations are disallowed"): a blit that reads or writes a memoryless texture
-//!   is `Refusal::MemorylessBlit`, a copy out of it or into it, between it and a texture or a
-//!   buffer, with an option or without, of no texel too, and mipmaps of two levels; mipmaps of
-//!   one level record nothing, as plain Metal's call fails nothing; the refused calls record
-//!   nothing, and the fill after them in the same command buffer runs. Every view of one is
-//!   `Refusal::MemorylessView`, as plain Metal answers nil (probe `memoryless_uses.m`), of its own
-//!   format, another, a swizzle or a range past its levels, while a Private texture of the same
-//!   descriptor makes its view.
+//!   storage ("Blit operations are disallowed") and plain Metal fails the command buffer
+//!   (`MTLCommandBufferErrorInvalidResource`, probes `memoryless_uses.m` and `memoryless_more.m`):
+//!   a blit that reads or writes a memoryless texture, a copy out of it or into it, between it and
+//!   a texture or a buffer, with an option or without, of no texel too, and mipmaps of two levels,
+//!   each in a command buffer of its own, answers `Ok` and records nothing, a fill after it in the
+//!   command buffer runs, and the command buffer ends in `CommandBufferStatus::Error` with
+//!   `CommandBufferError::InvalidResource`; mipmaps of one level record nothing and fail nothing,
+//!   as plain Metal's call fails nothing, in the queue's next command buffer, which completes.
+//!   Every view of one is `Refusal::MemorylessView`, as plain Metal answers nil (probe
+//!   `memoryless_uses.m`), of its own format, another, a swizzle or a range past its levels, while
+//!   a Private texture of the same descriptor makes its view.
+//! - Under a device cfg, on every device of the cfg's kind, as plain Metal fails a command buffer
+//!   whose draw or dispatch reads a memoryless texture through a texture slot its function uses,
+//!   or that uses one as a resource, with `InvalidResource` (probe `memoryless_bind.m`), each in a
+//!   command buffer of its own: the harness's `sample_down` sampling one at its slot 0, a compute
+//!   encoder's `use_resource` of one, `first_texel_fragment` reading one at its fragment slot 0,
+//!   and a render encoder's `use_resource` of one each answer `Ok`, record nothing (the kernel's
+//!   destination keeps its bytes, the pass's clear stands), and end the command buffer in
+//!   `InvalidResource`; with the memoryless texture at a slot the function does not use (the
+//!   kernel's slot 2, the fragment slot 1), the work runs with its texels and its command buffer
+//!   completes. `llvm-as` assembles the fixtures; without it the test skips visibly.
 //! - Under a device cfg, on every device of the cfg's kind, as `MTLHeap.h` lets a heap of either
 //!   mode make a texture of memoryless storage: placed in a Private heap and in a Shared one, at
 //!   0, at the heap's end and past it, it is an image of its own, in no heap's memory and in the
@@ -23,13 +36,20 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
-    use crate::tests::draw::on_device::Buffers;
+    use crate::tests::draw::on_device::{
+        descriptor, examples, floats, library, pass, read, state, target as color_target, Buffers,
+    };
+    use crate::tests::no_constexpr_samplers;
+    use crate::tests::slot_usage::on_device::{kernel, texels, texture, FILL, TEXEL};
     use crate::texture::TextureObject;
     use crate::{
-        BlitOption, BufferLayout, Error, HeapRange, IndexClass, MemoryClass, PixelFormat, Refusal,
-        StorageMode, TextureDescriptor, TexturePlace, TextureSwizzle, TextureSwizzleChannels,
-        TextureType, TextureUsage,
+        BlitCommandEncoder, BlitOption, BufferLayout, CommandBuffer, CommandBufferError,
+        CommandBufferStatus, DispatchType, Error, HeapRange, IndexClass, MemoryClass, PixelFormat,
+        PrimitiveType, Refusal, Resource, ResourceUsage, SamplerDescriptor, StorageMode,
+        TextureDescriptor, TexturePlace, TextureSwizzle, TextureSwizzleChannels, TextureType,
+        TextureUsage,
     };
+    use metal2vulkan_devtools::fixtures_dir;
 
     const SIDE: u32 = 16;
 
@@ -44,8 +64,27 @@ mod on_device {
         d
     }
 
+    /// Commits `command_buffer` and waits for its end, which is `InvalidResource` where `fails`
+    /// and else a completion with no error.
+    fn ended(name: &str, what: &str, command_buffer: &CommandBuffer, fails: bool) {
+        command_buffer.commit().expect("a commit");
+        finished(name, command_buffer);
+        let (status, error) = match fails {
+            true => (
+                CommandBufferStatus::Error,
+                Some(CommandBufferError::InvalidResource),
+            ),
+            false => (CommandBufferStatus::Completed, None),
+        };
+        assert_eq!(
+            (command_buffer.status(), command_buffer.error()),
+            (status, error),
+            "{name}: {what}: the command buffer's end"
+        );
+    }
+
     #[test]
-    fn every_device_refuses_a_memoryless_texture_s_blits_and_views_and_runs_the_rest() {
+    fn every_device_fails_a_memoryless_texture_s_blits_refuses_its_views_and_runs_the_rest() {
         each_device("memoryless_refusals", |name, _, device| {
             let make = |d: &TextureDescriptor| {
                 (device.new_texture_for_views(d))
@@ -57,66 +96,91 @@ mod on_device {
             let len = (SIDE * SIDE * 4) as usize;
             let mut buffers = Buffers::new(&device);
             let bytes = buffers.of(&device, &vec![0u8; len]);
+            let filled = buffers.of(&device, &vec![0u8; len]);
             let layout = BufferLayout {
                 offset: 0,
                 bytes_per_row: u64::from(SIDE) * 4,
                 bytes_per_image: 0,
             };
             let (whole, at) = ([SIDE, SIDE, 1], TexturePlace::default());
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut blit = (command_buffer.blit_command_encoder())
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let refused = |what: &str, result: Result<(), Error>| {
-                assert!(
-                    matches!(result, Err(Error::Refused(Refusal::MemorylessBlit))),
-                    "{name}: {what}: {result:?}"
-                );
-            };
             let none = BlitOption::None;
-            refused(
-                "out of it",
-                blit.copy_from_texture(&memoryless, at, whole, &private, at),
-            );
-            refused(
-                "into it",
-                blit.copy_from_texture(&private, at, whole, &memoryless, at),
-            );
-            refused(
-                "no texel",
-                blit.copy_from_texture(&memoryless, at, [0, 0, 1], &private, at),
-            );
-            refused(
-                "from a buffer",
-                blit.copy_from_buffer(&bytes, layout, whole, &memoryless, at),
-            );
-            refused(
-                "from a buffer with an option",
-                blit.copy_from_buffer_with_options(&bytes, layout, whole, &memoryless, at, none),
-            );
-            refused(
-                "into a buffer",
-                blit.copy_from_texture_to_buffer(&memoryless, at, whole, &bytes, layout),
-            );
-            refused("mipmaps of two levels", blit.generate_mipmaps(&chain));
-            // One level has none to make, and plain Metal's call fails nothing.
-            (blit.generate_mipmaps(&memoryless))
-                .unwrap_or_else(|error| panic!("{name}: mipmaps of one level: {error}"));
-            // The rest of the command buffer runs.
-            (blit.fill_buffer(&bytes, 0..len as u64, 0x5a))
-                .unwrap_or_else(|error| panic!("{name}: the fill: {error}"));
-            blit.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
-            let contents = bytes.contents().expect("a Shared buffer");
-            // SAFETY: the buffer holds `len` bytes, which the finished fill wrote and whose writes
-            // reach the host.
-            let read = unsafe { std::slice::from_raw_parts(contents.as_ptr(), len) };
-            assert!(
-                read.iter().all(|&byte| byte == 0x5a),
-                "{name}: the fill after the refused blits"
-            );
+            type Blit<'a> = &'a dyn Fn(&mut BlitCommandEncoder) -> Result<(), Error>;
+            let blits: [(&str, Blit, bool); 8] = [
+                (
+                    "out of it",
+                    &|blit| blit.copy_from_texture(&memoryless, at, whole, &private, at),
+                    true,
+                ),
+                (
+                    "into it",
+                    &|blit| blit.copy_from_texture(&private, at, whole, &memoryless, at),
+                    true,
+                ),
+                (
+                    "no texel",
+                    &|blit| blit.copy_from_texture(&memoryless, at, [0, 0, 1], &private, at),
+                    true,
+                ),
+                (
+                    "from a buffer",
+                    &|blit| blit.copy_from_buffer(&bytes, layout, whole, &memoryless, at),
+                    true,
+                ),
+                (
+                    "from a buffer with an option",
+                    &|blit| {
+                        blit.copy_from_buffer_with_options(
+                            &bytes,
+                            layout,
+                            whole,
+                            &memoryless,
+                            at,
+                            none,
+                        )
+                    },
+                    true,
+                ),
+                (
+                    "into a buffer",
+                    &|blit| {
+                        blit.copy_from_texture_to_buffer(&memoryless, at, whole, &bytes, layout)
+                    },
+                    true,
+                ),
+                (
+                    "mipmaps of two levels",
+                    &|blit| blit.generate_mipmaps(&chain),
+                    true,
+                ),
+                // One level has none to make, and plain Metal's call fails nothing: the queue's
+                // next command buffer after the failed ones completes.
+                (
+                    "mipmaps of one level",
+                    &|blit| blit.generate_mipmaps(&memoryless),
+                    false,
+                ),
+            ];
+            let queue = device.new_command_queue(4).expect("a queue");
+            for (i, (what, call, fails)) in blits.into_iter().enumerate() {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut blit = (command_buffer.blit_command_encoder())
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                call(&mut blit).unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                // The rest of the command buffer runs.
+                let value = 0x10 + i as u8;
+                (blit.fill_buffer(&filled, 0..len as u64, value))
+                    .unwrap_or_else(|error| panic!("{name}: {what}: the fill: {error}"));
+                blit.end_encoding();
+                ended(name, what, &command_buffer, fails);
+                let contents = filled.contents().expect("a Shared buffer");
+                // SAFETY: the buffer holds `len` bytes, which the finished fill wrote and whose
+                // writes reach the host.
+                let read = unsafe { std::slice::from_raw_parts(contents.as_ptr(), len) };
+                assert!(
+                    read.iter().all(|&byte| byte == value),
+                    "{name}: {what}: the fill after it"
+                );
+            }
 
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -167,6 +231,150 @@ mod on_device {
             }
             let made = private.new_texture_view(format, plane, 0..1, 0..1, Some(1));
             made.unwrap_or_else(|error| panic!("{name}: the Private texture's view: {error}"));
+        });
+    }
+
+    #[test]
+    fn every_device_fails_a_command_buffer_whose_draw_dispatch_or_use_reaches_a_memoryless_texture()
+    {
+        let Some(workloads) = library(&fixtures_dir().join("harness/workloads.ll")) else {
+            return;
+        };
+        let Some(examples) = examples() else {
+            return;
+        };
+        let sample_down = kernel(&workloads, "sample_down");
+        let first_texel = descriptor(&examples, "first_texel_fragment", PixelFormat::RGBA8Unorm);
+        each_device("memoryless_uses", |name, _, device| {
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 16))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let sampler = (device.new_sampler_state(&SamplerDescriptor::new(), 1))
+                .unwrap_or_else(|error| panic!("{name}: the sampler: {error}"));
+            let sampling = (device.new_compute_pipeline_state(&sample_down, no_constexpr_samplers))
+                .unwrap_or_else(|error| panic!("{name}: sample_down: {error}"));
+            let drawing = state(name, &device, &first_texel);
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+            d.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            d.storage_mode = StorageMode::Memoryless;
+            let memoryless = (device.new_texture(&d, Some(1)))
+                .unwrap_or_else(|error| panic!("{name}: the memoryless texture: {error}"));
+            let (shader_read, shader_write) =
+                (TextureUsage::SHADER_READ, TextureUsage::SHADER_WRITE);
+            let source = texture(&device, 4, shader_read, Some(2), TEXEL);
+            let bind = |what: &str, result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {what}: {error}"))
+            };
+            let queue = device.new_command_queue(1).expect("a queue");
+
+            // A dispatch of `sample_down` from slot 0 into slot 1, the memoryless texture at
+            // `at`, else the source at slot 0, or the encoder's use of it.
+            let dispatches = [
+                ("a dispatch that samples it", Some(0), true),
+                (
+                    "a dispatch whose kernel does not use its slot",
+                    Some(2),
+                    false,
+                ),
+                ("a compute encoder's use of it", None, true),
+            ];
+            for (i, (what, at, fails)) in dispatches.into_iter().enumerate() {
+                let destination = texture(
+                    &device,
+                    2,
+                    shader_read | shader_write,
+                    Some(3 + i as u32),
+                    [FILL; 4],
+                );
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                bind(what, encoder.set_compute_pipeline_state(&sampling));
+                bind(what, encoder.set_sampler_state(Some(&sampler), 0));
+                bind(what, encoder.set_texture(Some(&source), 0));
+                bind(what, encoder.set_texture(Some(&destination), 1));
+                match at {
+                    Some(slot) => bind(what, encoder.set_texture(Some(&memoryless), slot)),
+                    None => bind(
+                        what,
+                        encoder.use_resource(Resource::Texture(&memoryless), ResourceUsage::READ),
+                    ),
+                }
+                bind(what, encoder.dispatch_threads([2, 2, 1], [2, 2, 1]));
+                encoder.end_encoding();
+                ended(name, what, &command_buffer, fails);
+                // A failed command buffer's dispatch that samples the texture records nothing.
+                let texel = match at {
+                    Some(0) => [FILL; 4],
+                    _ => TEXEL,
+                };
+                let wanted: Vec<u8> = (0..4).flat_map(|_| texel).collect();
+                assert_eq!(
+                    texels(&destination, 2),
+                    wanted,
+                    "{name}: {what}: the destination"
+                );
+            }
+
+            // A draw of `first_texel_fragment`, which reads fragment slot 0, the memoryless
+            // texture at `at`, else the source at slot 0, or the encoder's use of it.
+            let mut buffers = Buffers::new(&device);
+            let positions = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
+            let colors = buffers.of(&device, &floats(&[0.0; 12]));
+            let draws = [
+                ("a draw that reads it", Some(0), true),
+                (
+                    "a draw whose fragment function does not use its slot",
+                    Some(1),
+                    false,
+                ),
+                ("a render encoder's use of it", None, true),
+            ];
+            for (what, at, fails) in draws {
+                let color = color_target(
+                    &device,
+                    PixelFormat::RGBA8Unorm,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                bind(what, encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                bind(what, encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                bind(what, encoder.set_fragment_texture(Some(&source), 0));
+                bind(what, encoder.set_render_pipeline_state(&drawing));
+                match at {
+                    Some(slot) => bind(what, encoder.set_fragment_texture(Some(&memoryless), slot)),
+                    None => bind(
+                        what,
+                        encoder.use_resource(Resource::Texture(&memoryless), ResourceUsage::READ),
+                    ),
+                }
+                bind(
+                    what,
+                    encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0),
+                );
+                encoder.end_encoding();
+                ended(name, what, &command_buffer, fails);
+                // A failed command buffer's draw that reads the texture records nothing: the
+                // pass's clear stands.
+                let texel = match at {
+                    Some(0) => [0, 0, 0, 255],
+                    _ => TEXEL,
+                };
+                let seen = read(&color, 4);
+                assert!(
+                    seen.chunks(4).all(|pixel| pixel == texel),
+                    "{name}: {what}: every pixel {texel:?}, read {:?}",
+                    &seen[..4]
+                );
+            }
+            println!(
+                "{name}: a dispatch and a draw that read a memoryless texture, and each encoder's \
+                 use of one, fail their command buffers with InvalidResource, recording nothing; \
+                 at a slot their functions do not use, the work runs"
+            );
         });
     }
 

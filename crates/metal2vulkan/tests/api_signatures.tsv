@@ -8607,6 +8607,7 @@ variant	metal2vulkan-runtime::ChromaPairsRule::OddWidth	OddWidth
 variant	metal2vulkan-runtime::ChromaPairsRule::TextureType	TextureType
 variant	metal2vulkan-runtime::ChromaPairsRule::View	View
 variant	metal2vulkan-runtime::CommandBufferError::DeviceLost	DeviceLost { in_flight: bool }
+variant	metal2vulkan-runtime::CommandBufferError::InvalidResource	InvalidResource
 variant	metal2vulkan-runtime::CommandBufferError::NotRun	NotRun
 variant	metal2vulkan-runtime::CommandBufferStatus::Committed	Committed
 variant	metal2vulkan-runtime::CommandBufferStatus::Completed	Completed
