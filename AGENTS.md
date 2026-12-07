@@ -126,8 +126,9 @@ order, and a lower one never overrides a higher one.
    them reads its constant-space arguments as the bound-buffers clause reads every buffer argument;
    that variant's compile at its first such dispatch, and a kernel's slower run where uniform
    buffers cost the device more than storage buffers, 4.0% in GPU time for one guest compute kernel
-   on an RX 7900 XTX, whose compiled code is the same in both forms, so its cause lies outside the
-   kernel's code and is not identified, are recorded as a known gap), mixed passes over a linear
+   on an RX 7900 XTX, whose compiled code in the uniform form is the storage form's less four
+   scalar instructions, so its cause lies outside the kernel's code and is not identified, are
+   recorded as a known gap), mixed passes over a linear
    plane (ruled 12-02; a device whose linear tiling offers a plane's format as a colour attachment
    renders a surface plane in place in every pass; a device that offers it only where every
    colour attachment of the pass is linear (the linear-colour-attachment feature) renders a plane
