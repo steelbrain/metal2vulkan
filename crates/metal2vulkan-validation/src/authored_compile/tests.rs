@@ -138,6 +138,9 @@ impl Corpus {
 /// Two committed profiles the census compiles for.
 const PROFILES: [&str; 2] = ["lavapipe", "gate-lavapipe"];
 
+/// A scripted partial-threadgroups variant: its outcome and digest.
+type ScriptedVariant = (Result<CellOutcome, CellFailure>, Option<String>);
+
 /// A compiler that compiles nothing: each cell is its scripted outcome (compiled when it has
 /// none), with the partial-threadgroups variant scripted for it where one is, and every cell it
 /// is asked for is recorded.
@@ -145,7 +148,7 @@ const PROFILES: [&str; 2] = ["lavapipe", "gate-lavapipe"];
 struct Scripted {
     outcomes: Mutex<BTreeMap<(String, String), Result<CellOutcome, CellFailure>>>,
     artifacts: Mutex<BTreeMap<(String, String), String>>,
-    variants: Mutex<BTreeMap<(String, String), (Result<CellOutcome, CellFailure>, Option<String>)>>,
+    variants: Mutex<BTreeMap<(String, String), ScriptedVariant>>,
     asked: Mutex<Vec<(String, String)>>,
 }
 
