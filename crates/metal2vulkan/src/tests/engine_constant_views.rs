@@ -7,11 +7,16 @@
 //!   a uniform view whose descriptor starts at the bind address, so the module pushes no bind
 //!   offset for it (no `PushField::SlotBindOffset`), and every access chain into a uniform view
 //!   indexes it by constants alone.
+//! - `cv_guarded` reads a `constant` reference only behind its bounds branch, at constant offsets:
+//!   the translator makes those loads in the entry block, speculative, and still at their constant
+//!   offsets, so the reference is a uniform view as the count it compares with is.
 //! - A constant-space argument read at an offset that is not a constant, or at one before the
 //!   argument's address, keeps its storage view and its pushed bind offset: `cv_taps`' weights,
 //!   read at the loop's index beside its tap count, which is a uniform view; `cv_mixed`'s table,
-//!   read at a constant index and at one made from the thread's; and `cv_before`'s, read at the
-//!   entry before its address.
+//!   read at a constant index and at one made from the thread's; `cv_before`'s, read at the
+//!   entry before its address; `cv_select`'s, read at one of two constant indices the thread's
+//!   index selects; and `cv_copy`'s struct, copied whole into threadgroup memory by a copy longer
+//!   than the translator unrolls, so it loops.
 //!
 //! Each module passes L3. `llvm-as` assembles the fixture; without it the tests skip visibly.
 
@@ -198,9 +203,9 @@ fn a_constant_argument_read_at_another_offset_keeps_its_storage_view() {
             "{what}: the weights' bind offset"
         );
         assert!(!pushes_bind_offset(&a, 3), "{what}: the tap count's");
-        // One argument read at a constant index and at one made from the thread's, and one read
-        // before its address.
-        for name in ["cv_mixed", "cv_before"] {
+        // One argument read at a constant index and at one made from the thread's, one read
+        // before its address, one at a selected constant index, and one copied by a loop.
+        for name in ["cv_mixed", "cv_before", "cv_select", "cv_copy"] {
             let what = format!("{name} on {stem}");
             let (a, _) = compiled(&bc, name, stem, p);
             assert_eq!(
@@ -213,5 +218,39 @@ fn a_constant_argument_read_at_another_offset_keeps_its_storage_view() {
             );
             assert!(pushes_bind_offset(&a, 0), "{what}: the table's bind offset");
         }
+    }
+}
+
+#[test]
+fn a_constant_reference_read_behind_the_bounds_branch_is_a_uniform_view() {
+    let Some(bc) = bitcode() else {
+        return;
+    };
+    for (stem, p) in &uniform_profiles() {
+        let what = format!("cv_guarded on {stem}");
+        let (a, words) = compiled(&bc, "cv_guarded", stem, p);
+        assert_eq!(
+            views(&a),
+            BTreeMap::from([
+                (0, vk::DescriptorType::UNIFORM_BUFFER),
+                (1, vk::DescriptorType::UNIFORM_BUFFER),
+                (2, vk::DescriptorType::STORAGE_BUFFER),
+            ]),
+            "{what}: the views"
+        );
+        for index in [0, 1] {
+            assert!(
+                !pushes_bind_offset(&a, index),
+                "{what}: slot {index}'s bind offset is pushed: {:?}",
+                a.interface.push.fields
+            );
+        }
+        let (loads, dynamic) = uniform_loads(&words);
+        assert!(loads >= 3, "{what}: {loads} uniform loads");
+        assert!(
+            dynamic.is_empty(),
+            "{what}: access chains into a uniform view at offsets that are not constants: \
+             {dynamic:?}"
+        );
     }
 }
