@@ -2351,6 +2351,16 @@ pub(crate) fn access(used: AccessSet) -> Access {
 }
 
 impl ComputePipelineState {
+    /// The words of the state's whole-grid module, where it is at the stage bound: for the device
+    /// tests that check what a kernel declares.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn module_words(&self) -> Option<Vec<u32>> {
+        match &self.inner.compiled.whole.code {
+            Code::Module(words) => Some(words.to_vec()),
+            Code::Heavy(_) => None,
+        }
+    }
+
     /// No Metal counterpart: the consumer's tag for the state, which a lost device's fault report
     /// names it by among the states a command buffer set
     /// ([`RecentCommandBuffer`](crate::RecentCommandBuffer)), read as an encoder sets the state;
