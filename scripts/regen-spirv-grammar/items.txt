@@ -123,7 +123,7 @@ enum Scope
 values Device Workgroup Subgroup Invocation
 
 enum GroupOperation
-values Reduce InclusiveScan ExclusiveScan ClusteredReduce
+values Reduce ClusteredReduce
 
 enum FPFastMathMode test
 values NOT_NAN NOT_INF NSZ ALLOW_RECIP ALLOW_REASSOC ALLOW_CONTRACT
