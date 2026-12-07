@@ -883,6 +883,9 @@ mod on_device {
             let profile = core.translator.profile();
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
+            // The target's index, and the optimal colour's.
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
             let mut n =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
             n.usage = TextureUsage::RENDER_TARGET;
@@ -929,7 +932,7 @@ mod on_device {
                         }
                         Err(e) => panic!("{what}: the cause: {e}"),
                     };
-                    let target = (buffer.new_texture(&d, None, 0, pitch))
+                    let target = (buffer.new_texture(&d, Some(1), 0, pitch))
                         .unwrap_or_else(|e| panic!("{what}: the target: {e}"));
                     assert_eq!(
                         target.copied_over().is_some(),
@@ -961,7 +964,7 @@ mod on_device {
                             lacks(&losses)
                         );
                     }
-                    let neighbour = (device.new_texture(&n, None))
+                    let neighbour = (device.new_texture(&n, Some(2)))
                         .unwrap_or_else(|e| panic!("{what}: the optimal colour: {e}"));
                     let before = counters.metrics().over_copies_linear_features;
                     // The clears.
