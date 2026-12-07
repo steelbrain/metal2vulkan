@@ -17,7 +17,8 @@
 //! (element 0, also every missed id): a read or query is 0, a write is dropped, `is_null` is
 //! `handle == 0`. The arrays need descriptor indexing (`runtimeDescriptorArray`,
 //! `descriptorBindingPartiallyBound`, the class's non-uniform indexing and update-after-bind
-//! features), and a storage class formatless access; without them the group is
+//! features), and a storage class formatless access (also one a texture atomic updates, whose reads
+//! and writes stay on its formatless class); without them the group is
 //! `Unsupported{ArgumentBufferTextures}` naming what is missing. A depth texture is read through
 //! the float class of its shape, declared without `Depth`, and one compared anywhere through the
 //! depth-comparison class of its shape, declared `Depth`. A heap texture is sampled through a
@@ -110,7 +111,10 @@
 //! function observes it). `get_num_mip_levels` of a storage texture is the pushed count, 0 for a
 //! neutral; of a 1D texture or 1D texture array, sampled or storage, always 0 (Metal has no
 //! mipmapped 1D textures). Heap storage images take only the constant 0, and a texture atomic on a
-//! slot with level views is not implemented.
+//! slot with level views is not implemented. A heap texture atomic goes through the `R32ui` /
+//! `R32i` class of the group's shape. The group's reads and writes stay on its formatless class (the
+//! descriptor holds the member's own view, which only a formatless access reads in its format), and
+//! the group is `Unsupported{ArgumentBufferTextures}` where the device lacks a feature they need.
 //!
 //! Under the identity domains the level views are no array of the slot's own: they are a run of
 //! the set-1 storage array, each element a single-level view of the bound texture's level, in
@@ -146,7 +150,8 @@
 //! `{T, i8}` value exposed, is refused.
 //!
 //! **Atomics** (`atomic`). `atomic_fetch_max` is `OpAtomic{U,S}Max` on the texel pointer of an
-//! `R32ui` / `R32i` storage image; only lane 0 of its result may be read.
+//! `R32ui` / `R32i` storage image: a slot's, or a heap group's R32 class element
+//! (`slot::declare_heap`); only lane 0 of its result may be read.
 //!
 //! Not lowered yet (`Unsupported{Lowering(Texture), NotImplemented}`): reads, writes, and level
 //! counts of a heap storage image at a level other than the constant 0, and read offsets.
@@ -945,14 +950,17 @@ pub fn declare(
         let (Some(class), Some(decl)) = (h.class, h.decl) else {
             continue;
         };
-        if d.heap.contains_key(&class) {
-            continue;
+        // And the `R32` class a group's texture atomic goes through.
+        for (class, decl) in std::iter::once((class, decl)).chain(h.atomic) {
+            if d.heap.contains_key(&class) {
+                continue;
+            }
+            let g = heap_array(mb, plan.stage, class, decl)?;
+            if h.volatile && volatile_decorated(plan) {
+                mb.volatile(g)?;
+            }
+            d.heap.insert(class, g);
         }
-        let g = heap_array(mb, plan.stage, class, decl)?;
-        if h.volatile && volatile_decorated(plan) {
-            mb.volatile(g)?;
-        }
-        d.heap.insert(class, g);
     }
     // The texture buffers held as words: the unsigned integer texel-buffer arrays and the
     // routines. Their storage accesses take the function's coherence, and are volatile where a

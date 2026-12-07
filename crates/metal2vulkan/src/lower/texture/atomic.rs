@@ -128,10 +128,7 @@ pub(super) fn select(
     (image, shape): (ImageRef, ImageShape),
     texel: (TexelForm, TexelClass),
 ) -> Result<super::TextureStrategy, Error> {
-    let ImageRef::Slot(_) = image else {
-        // A heap storage class is formatless; an atomic needs an `R32` one.
-        return Err(Unsupported::not_implemented(Feature::ArgumentBufferTextures).into());
-    };
+    // A heap group's texture atomic goes through the group's R32 class (`slot::declare_heap`).
     // Metal's texture atomics take 32-bit integer texels, and a `ulong` texel's `min` and `max`,
     // which no form is built for (the module's docs).
     match texel.0.conv {
@@ -217,25 +214,29 @@ pub(super) fn emit(
     fb: &mut FunctionBuilder<'_>,
     a: &TexAtomic,
 ) -> BResult<Option<SValue>> {
-    let ImageRef::Slot(index) = a.image else {
-        return Err(cx.fail("a texture atomic on a heap image"));
+    let (decl, ptr) = match a.image {
+        ImageRef::Slot(index) => {
+            let decl = cx
+                .plan
+                .families
+                .texture
+                .slots
+                .get(&index)
+                .and_then(|s| s.decl);
+            let global = cx.decl.families.texture.images.get(&index).copied();
+            let (Some(decl), Some((g, _))) = (decl, global) else {
+                return Err(cx.fail(format!("texture slot {index} is not declared")));
+            };
+            let base = fb.module().global_value(g)?;
+            // The slot's image is the element of its class's set-1 array at the index its
+            // resource ID holds (`emit::identity_id`).
+            let (element, _) = super::emit::identity_id(cx, fb, index)?;
+            (decl, fb.access_chain(base, &[element])?)
+        }
+        ImageRef::Heap { group, handle } => {
+            super::emit::heap_element_pointer(cx, fb, group, handle)?
+        }
     };
-    let decl = cx
-        .plan
-        .families
-        .texture
-        .slots
-        .get(&index)
-        .and_then(|s| s.decl);
-    let global = cx.decl.families.texture.images.get(&index).copied();
-    let (Some(decl), Some((g, _))) = (decl, global) else {
-        return Err(cx.fail(format!("texture slot {index} is not declared")));
-    };
-    let base = fb.module().global_value(g)?;
-    // The slot's image is the element of its class's set-1 array at the index its resource ID
-    // holds (`emit::identity_id`).
-    let (element, _) = super::emit::identity_id(cx, fb, index)?;
-    let ptr = fb.access_chain(base, &[element])?;
     let coord = super::emit::coordinate(cx, fb, &decl, &a.at)?;
     let u32_ = fb.module().ty(SType::Int {
         width: 32,

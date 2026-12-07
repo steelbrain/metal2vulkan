@@ -71,6 +71,7 @@ mod engine_half_hold;
 mod engine_half_moves;
 mod engine_handle_words;
 mod engine_handles;
+mod engine_heap_atomics;
 mod engine_heap_groups;
 mod engine_heap_storage_reads;
 mod engine_heap_texel_buffers;
