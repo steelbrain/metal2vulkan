@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::air::intrinsics::{GroupOp, GroupScope};
-use crate::air::ir::{BinOp as AirBin, InstId, InstKind, Value};
+use crate::air::ir::{InstId, InstKind, Value};
 use crate::device::subgroup::{OpBits, Tier};
 use crate::lower::arith::legal::{FloatFmt, Form, Held};
 use crate::lower::arith::{narrow, ops};
@@ -756,7 +756,8 @@ fn tree_fold(
         Some(live) => Some(ln.live_word(fb, live)?),
         None => None,
     };
-    let mut acc = tree.enter(fb, pre(fb, g, v)?)?;
+    let x = pre(fb, g, v)?;
+    let mut acc = tree.enter(fb, x)?;
     for d in (0..SIMD_WIDTH.trailing_zeros()).map(|r| 1u32 << r) {
         let other = bin_k(fb, BinOp::BitwiseXor, m, d)?;
         let start = bin_k(fb, BinOp::BitwiseAnd, other, !(d - 1))?;

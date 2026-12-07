@@ -73,7 +73,7 @@ fn in_fragment(g: GroupPlan) -> GroupPlan {
 /// quad (8 lanes for a modulo of 8), a shuffle.
 #[test]
 fn operation_classes_follow_the_tier() {
-    let cases: [(GroupPlan, OpBits, OpBits); 34] = [
+    let cases: [(GroupPlan, OpBits, OpBits); 35] = [
         (
             plan(S::Simdgroup, G::Shuffle, F32, None),
             OpBits::SHUFFLE,
