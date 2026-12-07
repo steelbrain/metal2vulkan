@@ -30,7 +30,7 @@
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::counters::OverCause;
     use crate::tests::command::on_device::{each_device, finished, Arena};
     use crate::tests::storage_element::on_device::place_id;
@@ -129,7 +129,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
     }
 
     /// `losses` as the registry names them: each format, and the features it lacks.
-    fn lacks(
+    pub(crate) fn lacks(
         losses: &[(vk::Format, vk::FormatFeatureFlags2)],
     ) -> Vec<(
         metal2vulkan::vk::Format,

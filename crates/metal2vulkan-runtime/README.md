@@ -2962,7 +2962,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   of 11,955,164,160 bytes, 2.99% exactly and at most 6.94% of 5.044 s. A second image workload: 60
   copies of 3,150,950,400 bytes, at most 2.68% of 5.294 s. A path tracer: 83 copies of 174,063,616
   bytes, at most 2.23% of 5.221 s. The benchmark's other workloads took none. A render target over a
-  buffer is copied on NVIDIA, whose linear tiling does not take it in place. A render target whose
+  buffer is copied on NVIDIA, whose linear tiling does not take it in place. So is a render target
+  over a buffer that renders through a view of its word (above) on a device whose linear tiling of
+  the word's format lacks `VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT`, whether or not that tiling
+  states `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`: its image lists the word's format
+  for its attachment views, and a view of a linear image has its own format's linear tiling's
+  features (`LinearFeatures`). A render target whose
   advertised subresource ends past its own rows or its buffer is copied too: llvmpipe (lavapipe)
   advertises a linear image's height rounded up to 4 rows and stores whole blocks of 4 by 4 texels,
   so a render target over a buffer whose height is not a multiple of 4 is copied there. So is one

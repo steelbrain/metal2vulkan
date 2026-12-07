@@ -12,9 +12,13 @@
 //! builder makes (each color format of one texel an element, 2D, of each usage of shader reads,
 //! shader writes, render targets and views of another format, plain and, where it takes it,
 //! extended for its views' storage, with and without the sampled usage a render target's
-//! attachment reads add) lies where it lay before the listed formats were held: in place, or the
-//! counted copy for the same cause. A row that differs is a texture the rule copies on that
-//! device that it did not copy before.
+//! attachment reads add) lies where it lay before the listed formats were held, in place or the
+//! counted copy for the same cause, but for one class: a render target that renders through its
+//! word (`Plan`'s `attachment_word`) on a device whose linear tiling of the word's format lacks
+//! `VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT`, which its optimal tiling has. Its image lists the
+//! word's format for its attachment views, so it moves from in place to the counted copy for
+//! `LinearFeatures`, every feature it loses a colour attachment's. The rows of that class are
+//! pinned per profile: a change in them is a texture whose form changed on that device.
 
 use super::{checked, form, kept_features, linear_keeps, listed, over_texel, Plan};
 use crate::counters::OverCause;
@@ -133,8 +137,37 @@ fn device_profiles() -> Vec<String> {
     stems
 }
 
+/// The rows of the class that moves, per profile (the module docs); every other profile has none.
+const MOVED: [(&str, usize); 3] = [
+    ("nvidia-pascal-linux", 84),
+    ("nvidia-rtx50-linux", 84),
+    ("nvidia-rtx5080-laptop", 104),
+];
+
+/// Whether a texture over a buffer of `plan` that moved from in place (`before`) to `now` is of
+/// the class that moves (the module docs), as `features` answers each format's linear tiling's
+/// features, then its optimal tiling's.
+fn word_target_unrendered(
+    plan: &Plan,
+    (before, now): (Option<OverCause>, Option<OverCause>),
+    features: impl Fn(vk::Format) -> (F2, F2),
+) -> bool {
+    let Some(word) = plan.attachment_word else {
+        return false;
+    };
+    let (linear, optimal) = features(word.word_format().into());
+    let unrendered =
+        optimal.contains(F2::COLOR_ATTACHMENT) && !linear.contains(F2::COLOR_ATTACHMENT);
+    let attachment = F2::COLOR_ATTACHMENT | F2::COLOR_ATTACHMENT_BLEND;
+    let lost = (plan.view_formats.iter()).all(|&format| {
+        let (linear, optimal) = features(format);
+        attachment.contains(optimal & kept_features(plan.usage) & !linear)
+    });
+    unrendered && lost && before.is_none() && now == Some(OverCause::LinearFeatures)
+}
+
 #[test]
-fn every_texture_over_a_buffer_on_a_committed_device_lies_where_it_lay_before() {
+fn a_texture_over_a_buffer_moves_only_where_its_word_s_linear_tiling_cannot_render() {
     let uses = [
         TextureUsage::SHADER_READ,
         TextureUsage::SHADER_WRITE,
@@ -148,7 +181,7 @@ fn every_texture_over_a_buffer_on_a_committed_device_lies_where_it_lay_before() 
                 .fold(TextureUsage::empty(), |all, (_, &usage)| all | usage)
         })
         .collect();
-    let (mut rows, mut moved) = (0usize, Vec::new());
+    let (mut rows, mut moved, mut others) = (0usize, std::collections::BTreeMap::new(), Vec::new());
     let profiles = device_profiles();
     for stem in &profiles {
         let (description, profile) = self::profile(stem);
@@ -181,8 +214,13 @@ fn every_texture_over_a_buffer_on_a_committed_device_lies_where_it_lay_before() 
                         rows += 1;
                         let before = placed(&plan, |plan| own_format_rule(plan, held));
                         let now = placed(&plan, |plan| linear_keeps(plan, held));
-                        if before != now {
-                            moved.push(format!(
+                        if before == now {
+                            continue;
+                        }
+                        if word_target_unrendered(&plan, (before, now), held) {
+                            *moved.entry(stem.as_str()).or_insert(0usize) += 1;
+                        } else {
+                            others.push(format!(
                                 "{stem}: {pixel_format:?} {usage:?} extended {} image usage {:#x} \
                                  lists {:?}: {before:?} -> {now:?}",
                                 plan.extended,
@@ -195,12 +233,22 @@ fn every_texture_over_a_buffer_on_a_committed_device_lies_where_it_lay_before() 
             }
         }
     }
+    for stem in &profiles {
+        println!(
+            "over-listed: {stem}: {} word targets copied as their word's linear tiling cannot \
+             render",
+            moved.get(stem.as_str()).copied().unwrap_or(0)
+        );
+    }
     println!(
-        "over-listed: {rows} textures over a buffer on {} device profiles, {} placed otherwise",
+        "over-listed: {rows} textures over a buffer on {} device profiles, {} word targets \
+         copied, {} others placed otherwise",
         profiles.len(),
-        moved.len()
+        moved.values().sum::<usize>(),
+        others.len()
     );
     assert!(profiles.len() >= 10, "{profiles:?}");
     assert!(rows > 0);
-    assert!(moved.is_empty(), "placed otherwise: {moved:#?}");
+    assert!(others.is_empty(), "placed otherwise: {others:#?}");
+    assert_eq!(moved, std::collections::BTreeMap::from(MOVED));
 }
