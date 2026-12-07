@@ -1143,6 +1143,41 @@ mod tests {
         );
     }
 
+    /// A kernel reading stage inputs compiles in the authored compile census's path
+    /// (`PipelineRequest::Kernel`, its case row's whole grid and its variant row's ragged one)
+    /// under its stage-input descriptor, as the runtime's state compiles it: the pipeline
+    /// descriptor carries the descriptor the kernel was lowered under, and the pipeline binds the
+    /// attributes' buffers.
+    #[test]
+    fn a_stage_input_kernel_request_compiles_under_its_descriptor() {
+        let Some(bitcode) = fixture("kernel_stage_in.ll") else {
+            return;
+        };
+        let device = crate::engine::load_device("moltenvk-m3").unwrap();
+        let undefined = FunctionConstantValues::defaults();
+        let descriptor = stage_inputs::implied_descriptor(&bitcode, "stage_in_fetch", &undefined)
+            .unwrap()
+            .expect("a descriptor");
+        for grid in [KernelGrid::Whole, KernelGrid::Ragged] {
+            let request = PipelineRequest::Kernel {
+                function: RequestFunction::new("stage_in_fetch", undefined.clone()),
+                threads_per_threadgroup: [32, 1, 1],
+                stage_input: Some(descriptor.clone()),
+                grid,
+            };
+            let pipeline = match compile_pipeline(&[&bitcode], &request, &device, None) {
+                Ok(AcceptancePipeline::Compute(pipeline)) => pipeline,
+                other => panic!("{grid:?}: stage_in_fetch did not compile: {other:?}"),
+            };
+            for a in descriptor.attributes.values() {
+                assert!(
+                    (pipeline.interface.slots.keys()).any(|slot| slot.index == a.buffer_index),
+                    "{grid:?} {a:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_kernel_row_compiles_to_a_compute_pipeline_carrying_its_binder_layout() {
         let Some(bitcode) = fixture("store_const.ll") else {
