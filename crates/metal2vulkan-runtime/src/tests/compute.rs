@@ -43,6 +43,7 @@ pub(crate) mod on_device {
         Interface {
             buffers,
             views: Vec::new(),
+            uniform_masks: Vec::new(),
             textures: Vec::new(),
             usages: Vec::new(),
             storage_reads: Vec::new(),
