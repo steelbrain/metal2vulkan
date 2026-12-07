@@ -77,6 +77,7 @@ mod imported_aliases;
 mod in_place_reads;
 mod in_place_views;
 mod indirect;
+mod instances;
 mod interpolation;
 mod interpolation_exact;
 mod kept;
