@@ -1,9 +1,11 @@
 # The authored compile census's expectations: one line per committed authored
-# case, its id, then its cell on each profile of the header: `compiled`, or the executor's
-# stable refusal label. On a C3 venue's profile, a compiled cell is followed by
-# ` artifact=SHA256`, the digest of what a run of the case executes there, computed at the
-# build the `artifacts_at` line names. Written only by `corpus-triage --audit authored-compile
-# --bless` or `--bless-additions`; a merge conflict here is resolved by blessing again at the
+# case, its id, and one per kernel case's partial-threadgroups variant, its id and
+# `/partial_threadgroups`; then the row's cell on each profile of the header: `compiled`,
+# or the executor's stable refusal label. On a C3 venue's profile, a compiled cell is
+# followed by ` artifact=SHA256`, the digest of what the row compiles there (on a case's own
+# row, what a run of the case executes), computed at the build the `artifacts_at` line
+# names. Written only by `corpus-triage --audit authored-compile --bless` or
+# `--bless-additions`; a merge conflict here is resolved by blessing again at the
 # merged tree, never by taking a side.
 artifacts_at	product=1c532fdad917b4ca28ed27afa634a960e16b2975c5134874352fb89104b4c449	executor=vulkan-engine-v217
 case_id	moltenvk-m3	gate-lavapipe	intel-irisxe-anv	lavapipe	nvidia-rtx50-linux	amd-780m-radv	intel-irisxe-rplp-anv	gate-lavapipe-x86_64	nvidia-rtx5080-laptop
