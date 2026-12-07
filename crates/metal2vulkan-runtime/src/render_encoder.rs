@@ -4247,7 +4247,11 @@ impl RenderCommandEncoder {
     /// slots unchecked: an access of one reads and writes at the address the kernel's encoding
     /// wrote plus its offset, as an access through a pointer loaded from memory does
     /// (`docs/API.md`, section 5). An execution leaves the encoder's state as it was: the next
-    /// draw pushes its own fields again. An empty range records nothing.
+    /// draw pushes its own fields again. An empty range records nothing. Each call that answers
+    /// `Ok`, an empty range's included, is an execution in
+    /// [`Metrics::indirect_executions`](crate::Metrics::indirect_executions), and the range's length
+    /// is added to [`Metrics::indirect_execution_commands`](crate::Metrics::indirect_execution_commands);
+    /// Metal counts neither.
     ///
     /// Err: [`Refusal::NoPipeline`]; [`Refusal::OtherDevice`]; [`Refusal::CommandRange`] for a
     /// range past the buffer's commands; [`Refusal::MeshDraw`] for a mesh render pipeline state;
@@ -4275,14 +4279,26 @@ impl RenderCommandEncoder {
         if range.start > range.end || range.end > buffer.size() {
             return Err(Error::Refused(Refusal::CommandRange));
         }
+        let sequences = range.end - range.start;
         let call = Call::Commands {
             buffer,
             first: range.start,
-            sequences: range.end - range.start,
+            sequences,
             range: None,
             counts: 0,
         };
-        self.draw(self.executed_topology(), call, Some([1, 0]))
+        self.draw(self.executed_topology(), call, Some([1, 0]))?;
+        self.count_execution(sequences);
+        Ok(())
+    }
+
+    /// Counts an execution of `commands` commands
+    /// ([`Metrics::indirect_executions`](crate::Metrics::indirect_executions),
+    /// [`Metrics::indirect_execution_commands`](crate::Metrics::indirect_execution_commands)).
+    fn count_execution(&mut self, commands: u32) {
+        let building = self.building();
+        building.count(Metric::IndirectExecutions);
+        building.count_by(Metric::IndirectExecutionCommands, u64::from(commands));
     }
 
     /// `executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:`: the commands of `buffer` in
@@ -4296,7 +4312,11 @@ impl RenderCommandEncoder {
     /// location; in the part that holds the location, the vertex function of each command before
     /// it returns before its body, drawing nothing. A range past the buffer's commands is clamped
     /// to them. The range buffer counts as a read, and the command buffer keeps it until it
-    /// retires.
+    /// retires. Each call that answers `Ok` is an execution in
+    /// [`Metrics::indirect_executions`](crate::Metrics::indirect_executions), and the buffer's size,
+    /// the most the range runs, is added to
+    /// [`Metrics::indirect_execution_commands`](crate::Metrics::indirect_execution_commands): only
+    /// the GPU reads the range. Metal counts neither.
     ///
     /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer);
     /// [`Refusal::OtherDevice`] for another device's range buffer; [`Refusal::CommandRange`]
@@ -4337,7 +4357,10 @@ impl RenderCommandEncoder {
             range: Some((range_buffer, offset)),
             counts,
         };
-        self.draw(self.executed_topology(), call, Some([1, 0]))
+        self.draw(self.executed_topology(), call, Some([1, 0]))?;
+        // The range is the GPU's to read: the buffer's commands are the most it runs.
+        self.count_execution(buffer.size());
+        Ok(())
     }
 
     /// The topology an execution of commands draws under the encoder's pipeline state: a patch

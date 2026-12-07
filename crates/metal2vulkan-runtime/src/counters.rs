@@ -388,10 +388,14 @@ pub(crate) enum Metric {
     MeshObjectGridsWhole,
     /// [`Metrics::mesh_object_grids_in_pieces`].
     MeshObjectGridsInPieces,
+    /// [`Metrics::indirect_executions`].
+    IndirectExecutions,
+    /// [`Metrics::indirect_execution_commands`].
+    IndirectExecutionCommands,
 }
 
 /// The number of [`Metric`]s.
-const METRICS: usize = Metric::MeshObjectGridsInPieces as usize + 1;
+const METRICS: usize = Metric::IndirectExecutionCommands as usize + 1;
 
 /// Every [`Metric`], in its order: each at its own index.
 const METRIC_ORDER: [Metric; METRICS] = [
@@ -483,6 +487,8 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::MeshDrawsLaunched,
     Metric::MeshObjectGridsWhole,
     Metric::MeshObjectGridsInPieces,
+    Metric::IndirectExecutions,
+    Metric::IndirectExecutionCommands,
 ];
 
 // Each metric of the order is at its own index.
@@ -518,7 +524,12 @@ impl Default for Tally {
 impl Tally {
     /// Counts one more of `metric`.
     pub(crate) fn count(&mut self, metric: Metric) {
-        self.counts[metric as usize] += 1;
+        self.count_by(metric, 1);
+    }
+
+    /// Counts `n` more of `metric`.
+    pub(crate) fn count_by(&mut self, metric: Metric, n: u64) {
+        self.counts[metric as usize] += n;
         self.counted |= 1 << metric as usize;
     }
 }
@@ -1033,6 +1044,8 @@ struct Atomics {
     mesh_draws_launched: AtomicU64,
     mesh_object_grids_whole: AtomicU64,
     mesh_object_grids_in_pieces: AtomicU64,
+    indirect_executions: AtomicU64,
+    indirect_execution_commands: AtomicU64,
     /// Each [`Part`]'s calls, at its index: their count, bytes, total and longest nanoseconds,
     /// and those over each of [`OVER_NANOS`].
     parts: [[AtomicU64; 7]; PARTS],
@@ -1273,6 +1286,8 @@ impl Counters {
             Metric::MeshDrawsLaunched => &a.mesh_draws_launched,
             Metric::MeshObjectGridsWhole => &a.mesh_object_grids_whole,
             Metric::MeshObjectGridsInPieces => &a.mesh_object_grids_in_pieces,
+            Metric::IndirectExecutions => &a.indirect_executions,
+            Metric::IndirectExecutionCommands => &a.indirect_execution_commands,
         }
     }
 
@@ -2527,6 +2542,8 @@ impl Counters {
             mesh_draws_launched: a.mesh_draws_launched.load(Relaxed),
             mesh_object_grids_whole: a.mesh_object_grids_whole.load(Relaxed),
             mesh_object_grids_in_pieces: a.mesh_object_grids_in_pieces.load(Relaxed),
+            indirect_executions: a.indirect_executions.load(Relaxed),
+            indirect_execution_commands: a.indirect_execution_commands.load(Relaxed),
             takes: part(Part::Take),
             take_lock_waits: part(Part::TakeLock),
             take_makes: part(Part::TakeMake),
@@ -4038,6 +4055,19 @@ pub struct Metrics {
     /// device's task limits: one `vkCmdDrawMeshTasksIndirectEXT` of its pieces' records. No Metal
     /// counterpart.
     pub mesh_object_grids_in_pieces: u64,
+    /// Executions of an indirect command buffer's commands that a render encoder recorded:
+    /// [`RenderCommandEncoder::execute_commands_in_buffer`](crate::RenderCommandEncoder::execute_commands_in_buffer)
+    /// and
+    /// [`execute_commands_in_buffer_with_range`](crate::RenderCommandEncoder::execute_commands_in_buffer_with_range)
+    /// calls that answered `Ok`, `executeCommandsInBuffer:withRange:` and
+    /// `executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:` (an empty range's
+    /// included), each one execution. Metal counts none.
+    pub indirect_executions: u64,
+    /// The commands those executions' ranges named: a range the CPU gives, its length; a range a
+    /// buffer holds, which only the GPU reads, the indirect command buffer's size, the most it
+    /// runs. A frame that executes the same ranges of the same buffers counts the same. Metal
+    /// counts none.
+    pub indirect_execution_commands: u64,
     /// Takes from the pool on the consumer's threads, each whole: a block of
     /// [`Device::take_block`](crate::Device::take_block) and a texture block, carved from a free
     /// range or from an allocation the take made ([`take_makes`](Self::take_makes)); their bytes

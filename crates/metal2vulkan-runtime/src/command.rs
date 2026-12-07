@@ -1737,6 +1737,11 @@ impl Building {
         self.tally.count(metric);
     }
 
+    /// Counts `n` more of `metric`, added to the device's counters once the encoder ends.
+    pub(crate) fn count_by(&mut self, metric: Metric, n: u64) {
+        self.tally.count_by(metric, n);
+    }
+
     /// Copies `bytes` into the parameter ring, returning their address.
     pub(crate) fn write_ring(&mut self, bytes: &[u8]) -> Result<u64, Error> {
         Ok(self.write_ring_placed(bytes)?.address)

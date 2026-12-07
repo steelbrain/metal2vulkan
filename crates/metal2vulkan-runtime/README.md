@@ -260,7 +260,11 @@ for the bound ones and those that kept the set written last (`buffer_sets_writte
 multisample texture's samples, each the runtime's own draw or dispatch (`sample_copies`, Blit
 encoders below); the render pipeline states made whose fragment module interpolates an input at
 a sample (`sample_interpolating_states`), counted where a state's compiled content is made, once
-a content, from the translator's pipeline;
+a content, from the translator's pipeline; the executions of indirect command buffers' commands,
+each `execute_commands_in_buffer` or `execute_commands_in_buffer_with_range` call that answered
+`Ok` (`indirect_executions`), and the commands their ranges named, a range the CPU gives by its
+length and a range a buffer holds by the indirect command buffer's size, the most it runs
+(`indirect_execution_commands`), the same for a frame that executes the same ranges;
 `gauges()` are live counts per kind of resource, every one zero after teardown, and
 `handles_out`, 1 while a handle of the device is out (Teardown). They are relaxed atomics, always
 on. What an encoder's commands count arrives when the encoder ends.

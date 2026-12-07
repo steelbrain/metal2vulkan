@@ -606,32 +606,59 @@ mod on_device {
                     }
                 })
             };
+            // Each execution counts once, with the commands its range names: a range the CPU
+            // gives by its length, a range a buffer holds by the commands' size.
+            let executions = || {
+                let m = device.counters().metrics();
+                (m.indirect_executions, m.indirect_execution_commands)
+            };
+            let counted = |before: (u64, u64), want: (u64, u64), what: &str| {
+                let after = executions();
+                let got = (after.0 - before.0, after.1 - before.1);
+                assert_eq!(
+                    got, want,
+                    "{name}: {what}: the executions and their commands"
+                );
+            };
+            let before = executions();
             let all = drawn(name, &device, &state, |e| {
                 ok(name, e.execute_commands_in_buffer(&commands, 0..N))
             });
+            counted(before, (1, u64::from(N)), "all four");
             assert_eq!(all, direct_of(0..N), "{name}: all four");
             assert_eq!(marks(name, &all), want(&[0, 1, 2, 3]), "{name}");
+            let before = executions();
             let middle = drawn(name, &device, &state, |e| {
                 ok(name, e.execute_commands_in_buffer(&commands, 1..3))
             });
+            counted(before, (1, 2), "commands 1 and 2");
             assert_eq!(middle, direct_of(1..3), "{name}: commands 1 and 2");
             assert_eq!(marks(name, &middle), want(&[1, 2]), "{name}");
             // The range a buffer holds 8 bytes in: location 2, length 2.
             let range = buffers.of(&device, &words(&[7, 7, 2, 2]));
+            let before = executions();
             let held = drawn(name, &device, &state, |e| {
                 ok(
                     name,
                     e.execute_commands_in_buffer_with_range(&commands, &range, 8),
                 )
             });
+            counted(before, (1, u64::from(N)), "the range the buffer holds");
             assert_eq!(held, direct_of(2..N), "{name}: the range the buffer holds");
             assert_eq!(marks(name, &held), want(&[2, 3]), "{name}");
             // A direct draw between two executions pushes and binds its own.
+            let before = executions();
             let mixed = drawn(name, &device, &state, |e| {
                 ok(name, e.execute_commands_in_buffer(&commands, 0..2));
                 direct(name, e, at, 2, 8);
                 ok(name, e.execute_commands_in_buffer(&commands, 3..N));
             });
+            counted(
+                before,
+                (2, u64::from(N) - 1),
+                "executions around a direct draw",
+            );
+            let before = executions();
             assert_eq!(mixed, all, "{name}: a direct draw after an execution");
             drawn(name, &device, &state, |e| {
                 match e.execute_commands_in_buffer(&commands, 3..N + 1) {
@@ -643,6 +670,7 @@ mod on_device {
                     other => panic!("{name}: a range buffer offset of 6: {other:?}"),
                 }
             });
+            counted(before, (0, 0), "two refused executions");
             println!(
                 "{name}: four encoded commands, commands 1 and 2, the range 2 and 3 a buffer \
                  holds, and executions around a direct draw each draw as their draws direct"
