@@ -413,8 +413,9 @@ pub fn endpoint(
     // A copy's chunks take their own leaves when it is emitted, words among them. A chunk's
     // offset is the endpoint's plus a constant where the copy is unrolled; a looping copy's
     // chunks are noted apart (`select`).
-    let fixed = super::fixed_offset(cx, v);
-    super::place_targets(cx, &targets, (write, fixed), 4)?;
+    let at = super::constant_offset(cx, v);
+    let before = at.is_some_and(|a| a < 0);
+    super::place_targets(cx, &targets, (write, at.is_some(), before), 4)?;
     Ok(Endpoint::Buffer(Access {
         ptr: operand(cx, v)?,
         value: None,

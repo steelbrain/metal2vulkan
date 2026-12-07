@@ -20,7 +20,11 @@
 //! - bound at half the device's uniform base alignment (`DeviceProfile::uniform_base_alignment`),
 //!   a multiple of 16 that no uniform descriptor starts at, the dispatch runs the storage variant,
 //!   made there, and writes the folds at that offset. A device whose uniform base alignment is 16
-//!   is skipped, visibly.
+//!   is skipped, visibly;
+//! - bound 4 bytes past its buffer's start, below its `uint4` argument's alignment of 16, the
+//!   dispatch runs the variant that reaches the table at its address, made there, and writes the
+//!   folds at that offset: the dispatch checks a uniform view's address against its argument's
+//!   alignment (`Interface::uniform_masks`), as it checks a pushed one's.
 //!
 //! A further test compiles that kernel to read its constant-space arguments through uniform
 //! buffers (`LoweringInputs::uniform_constant_buffers`): its state's make is refused, naming the
@@ -301,6 +305,38 @@ mod on_device {
                 "{name}: a variant made at a dispatch"
             );
             println!("{name}: a moved constant table read through a set of its own");
+        });
+    }
+
+    /// A table bound 4 bytes past its buffer's start, below its `uint4` argument's alignment of
+    /// 16, which plain Metal runs: the dispatch checks the uniform view's address against that
+    /// alignment, though no field pushes the slot's bind offset (`Interface::uniform_masks`), so
+    /// it runs the variant that reaches the table at its address, made there, held to 4
+    /// (`LoweringInputs::word_bound_buffers`), and reads the table at it. A check that missed
+    /// the slot would run the storage variant, which takes the argument's alignment and refuses
+    /// the binding (`Refusal::BufferOffsetAlignment`).
+    #[test]
+    fn every_device_reads_a_constant_table_bound_below_its_alignment_at_its_address() {
+        let Some(fixture) = fixture() else {
+            return;
+        };
+        each_device("constant_views_word_bound", |name, _, device| {
+            if !binds(name, &device) {
+                return;
+            }
+            let offset = 4;
+            let table = table(name, &device, offset + TABLE);
+            let state = lowered(name, &device, &fixture);
+            let at_encode = || device.counters().metrics().translations_at_encode;
+            let before = at_encode();
+            let read = folds(name, &device, &state, (&table, &[offset]));
+            assert!(read == want(offset), "{name}: the folds at offset {offset}");
+            assert_eq!(
+                at_encode(),
+                before + 1,
+                "{name}: the variant that reaches the table at its address, made at the dispatch"
+            );
+            println!("{name}: a constant table at offset {offset} read at its address");
         });
     }
 

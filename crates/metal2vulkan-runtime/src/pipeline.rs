@@ -800,6 +800,11 @@ pub(crate) struct Interface {
     /// rather than a storage buffer (binding `place`), on a device that binds them
     /// (`crate::bound`); empty where it reaches every one at its device address.
     pub(crate) views: Vec<(u32, bool)>,
+    /// Each slot of [`Interface::views`] the kernel reaches through a uniform view, with the
+    /// alignment its module takes the slot's address to have, less 1, as
+    /// [`FieldValue::BindOffset`]'s `mask`: no field carries it, since the view starts at the
+    /// slot's address, so the dispatch checks the address against it here.
+    pub(crate) uniform_masks: Vec<(u32, u64)>,
     /// Each texture slot the kernel uses, with its access.
     pub(crate) textures: Vec<(u32, Access)>,
     /// Each texture slot the kernel uses, with the usage Metal asks of the texture bound there
@@ -997,13 +1002,14 @@ pub(crate) enum FieldValue {
     /// of 4 under a mask past 3, where it runs the variant that holds the slot to what its
     /// accesses need (`LoweringInputs::word_bound_buffers`).
     BufferAddress { slot: u32, mask: u64 },
-    /// A `u32`: the bytes from the first byte of the slot's set-0 descriptor (`crate::bound`) to
-    /// the slot's address, its buffer's first byte rounded down to the buffer base alignment there:
-    /// that distance plus the bind offset for a buffer, 0 for a `set_bytes` copy and where nothing
-    /// is bound (the translator's `PushField::SlotBindOffset`). `mask` is as
+    /// A `u32`: the bytes from the first byte of the slot's set-0 storage descriptor
+    /// (`crate::bound`) to the slot's address, its buffer's first byte rounded down to the buffer
+    /// base alignment there: that distance plus the bind offset for a buffer, 0 for a `set_bytes`
+    /// copy and where nothing is bound (the translator's `PushField::SlotBindOffset`). A uniform
+    /// view, whose descriptor starts at the slot's address, has none. `mask` is as
     /// [`FieldValue::BufferAddress`]'s, and the dispatch checks the slot's address against it as
     /// it checks that field's.
-    BindOffset { slot: u32, mask: u64, uniform: bool },
+    BindOffset { slot: u32, mask: u64 },
     /// Two `u32`s: the bytes of the buffer bound at the slot before its bind offset, then its
     /// length (a `set_bytes` copy: 0 and its length; nothing bound: 0 and 0), which the module
     /// checks each access of the slot at an offset that is not a constant against (the
@@ -1920,6 +1926,17 @@ pub(crate) fn interface(
             }
         }
     }
+    // The mask of the alignment the module takes buffer slot `index`'s address to have, 0 where it
+    // takes none.
+    let mask_of = |index: u32| {
+        (aligned.iter())
+            .find(|&&(slot, _)| slot == index)
+            .map_or(0, |&(_, mask)| mask)
+    };
+    let uniform_masks = (views.iter())
+        .filter(|&&(_, uniform)| uniform)
+        .map(|&(slot, _)| (slot, mask_of(slot)))
+        .collect();
     let mut buffers = Vec::new();
     let mut textures = Vec::new();
     let mut usages = Vec::new();
@@ -1995,10 +2012,7 @@ pub(crate) fn interface(
                 ) => match class {
                     SlotClass::Buffer => FieldValue::BufferAddress {
                         slot: index,
-                        mask: aligned
-                            .iter()
-                            .find(|&&(slot, _)| slot == index)
-                            .map_or(0, |&(_, mask)| mask),
+                        mask: mask_of(index),
                     },
                     SlotClass::Texture => FieldValue::TextureId(index),
                     SlotClass::Sampler => FieldValue::SamplerId(index),
@@ -2057,7 +2071,8 @@ pub(crate) fn interface(
                     }),
                     _,
                 ) => FieldValue::BufferBounds(index),
-                // A slot of set 0's (`crate::bound`).
+                // A storage view of set 0's (`crate::bound`); a uniform view starts at the slot's
+                // address and takes none.
                 (
                     PushField::SlotBindOffset(SlotRef {
                         stage: Stage::Kernel,
@@ -2065,13 +2080,9 @@ pub(crate) fn interface(
                         index,
                     }),
                     _,
-                ) if views.iter().any(|&(slot, _)| slot == index) => FieldValue::BindOffset {
+                ) if views.contains(&(index, false)) => FieldValue::BindOffset {
                     slot: index,
-                    mask: aligned
-                        .iter()
-                        .find(|&&(slot, _)| slot == index)
-                        .map_or(0, |&(_, mask)| mask),
-                    uniform: views.contains(&(index, true)),
+                    mask: mask_of(index),
                 },
                 (PushField::ZeroAddress, _) => FieldValue::ZeroAddress,
                 (PushField::PrivateArenaAddress, _) => FieldValue::PrivateArena,
@@ -2168,6 +2179,7 @@ pub(crate) fn interface(
     Ok(Interface {
         buffers,
         views,
+        uniform_masks,
         textures,
         usages,
         storage_reads,

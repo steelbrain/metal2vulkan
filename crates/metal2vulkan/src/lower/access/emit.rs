@@ -337,7 +337,8 @@ pub(super) struct Prepared {
 ///
 /// A storage view whose pipeline's robustness contains it (`AccessPlan::robust_views`) is read and
 /// written at its residual plus `m` with no check: outside the view's bound range a load reads
-/// zero and a store changes nothing, by robust buffer access 2.
+/// zero and a store changes nothing, by robust buffer access 2. A uniform view
+/// (`AccessPlan::uniform`) is read at `m` alone, its descriptor starting at the bind address.
 pub(super) fn prepare(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -423,8 +424,15 @@ fn prepare_access(
     let Some(view) = cx.decl.families.access.views.get(t.slot).copied().flatten() else {
         return Err(cx.fail("an access names an undeclared slot view"));
     };
-    let residual = cx.push_field(fb, PushField::SlotBindOffset(choice.slot))?;
-    let off = u32_op(fb, BinOp::IAdd, residual, m)?;
+    // A uniform view's descriptor starts at the bind address (`AccessPlan::uniform`): its offset
+    // is the access's own, a constant.
+    let off = match cx.plan.families.access.uniform.contains(&t.slot) {
+        true => m,
+        false => {
+            let residual = cx.push_field(fb, PushField::SlotBindOffset(choice.slot))?;
+            u32_op(fb, BinOp::IAdd, residual, m)?
+        }
+    };
     let units = cx
         .decl
         .families

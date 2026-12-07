@@ -536,7 +536,8 @@ pub enum PushField {
     /// for each draw without indices, direct or indirect.
     VerticesPerPrimitive,
     /// Residual bind offset of a descriptor-form slot: the bind offset minus the descriptor base,
-    /// modulo 2^32.
+    /// modulo 2^32. A kernel's uniform view of a constant-space argument has none: its descriptor
+    /// starts at the bind address (`LoweringInputs::uniform_constant_buffers`).
     SlotBindOffset(SlotRef),
     /// The stencil bit a fragment function that writes `[[stencil]]` on a device without
     /// `VK_EXT_shader_stencil_export` keeps its fragment for (`RuntimeFact::StencilBitDraws`): one

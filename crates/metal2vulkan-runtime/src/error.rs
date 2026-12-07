@@ -2139,8 +2139,9 @@ pub enum KernelInputKind {
     /// A constant-space buffer argument, at buffer index `index`, that a kernel the consumer
     /// compiled (`StageSource::Compiled`) reads through a uniform buffer
     /// (`LoweringInputs::uniform_constant_buffers`), refused at the state's make: a dispatch that
-    /// binds it where no uniform range holds it (past `maxUniformBufferRange`, or in memory whose
-    /// length is not a multiple of 64 bytes) runs a variant of the kernel that reads
+    /// binds it where no uniform range holds it (at an address off the device's uniform base
+    /// alignment, past `maxUniformBufferRange` from there, or in memory whose length is not a
+    /// multiple of 64 bytes) runs a variant of the kernel that reads
     /// it through a storage buffer, which the runtime lowers from the kernel's function, and a
     /// compiled kernel has none. A kernel compiled under the lowering inputs' default reads every
     /// buffer argument through a storage buffer and is made. Metal's counterpart is the constant

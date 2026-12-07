@@ -107,15 +107,20 @@ order, and a lower one never overrides a higher one.
    maxPerStageUpdateAfterBindResources holds the runtime's set 1 with 62 buffers of set 0, and whose
    minUniformBufferOffsetAlignment and robustUniformBufferAccessSizeAlignment are each at most 64
    bytes, binds each constant-space buffer argument of a compute function that the kernel only
-   reads, in units of 32 bits or wider, with no ordered or atomic access, and that is not a
-   visible-function table, as a uniform buffer of set 0 contained by its pipeline's robust buffer
-   access 2, its range starting at a multiple of the larger of those two alignments and 16, and
-   places each setBytes copy at a multiple of 64 bytes with its tail zeroed up to the next multiple
-   of robustUniformBufferAccessSizeAlignment; a dispatch that binds such an argument to a buffer
-   whose range passes maxUniformBufferRange, to a setBytes copy whose length rounded up to that
-   alignment passes it or 64 KiB, or to memory whose length is not a multiple of 64 bytes, runs a
-   variant of its kernel that reads that argument as a storage buffer, made at that dispatch; a
-   kernel the consumer compiled reads every constant-space argument as a storage buffer, and one
+   reads, in units of 32 bits or wider, with no ordered or atomic access, that is not a
+   visible-function table, and whose every load is at a constant offset at or past the argument's
+   address (an argument with a load at an index known only at run time, or at a constant offset
+   before its address, keeps its storage buffer, decided from the kernel's IR on every device), as
+   a uniform buffer of set 0 contained by its pipeline's robust buffer access 2, its range starting
+   at the argument's address with no bind offset pushed, and places each setBytes copy at a
+   multiple of 64 bytes with its tail zeroed up to the next multiple of
+   robustUniformBufferAccessSizeAlignment; a dispatch that binds such an argument at an address
+   that is not a multiple of the larger of those two alignments and 16, to a buffer whose range
+   from that address passes maxUniformBufferRange, to a setBytes copy whose length rounded up to
+   that alignment passes it or 64 KiB, or to memory whose length is not a multiple of 64 bytes,
+   runs a variant of its kernel that reads that argument as a storage buffer, made at that
+   dispatch; a kernel the consumer compiled reads every constant-space argument as a storage
+   buffer, and one
    compiled to read them as uniform buffers is refused at its pipeline's making; a device without
    them reads its constant-space arguments as the bound-buffers clause reads every buffer argument;
    that variant's compile at its first such dispatch, and a kernel's slower run where uniform

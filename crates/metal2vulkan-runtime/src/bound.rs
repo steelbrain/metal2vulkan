@@ -20,8 +20,10 @@
 //! - nothing bound: a null descriptor (the floor's `nullDescriptor`), which reads zero and drops
 //!   every write.
 //!
-//! The descriptors of a buffer depend on the buffer alone, so a changed bind offset changes only
-//! the pushed word. Where a dispatch's descriptors begin the set the command buffer bound last in
+//! A storage view's descriptor of a buffer depends on the buffer alone, so a changed bind offset
+//! changes only the pushed word. A uniform view's (`DeviceProfile::binds_constant_buffers`) starts
+//! at the slot's address and pushes no word, so a changed bind offset changes its descriptor.
+//! Where a dispatch's descriptors begin the set the command buffer bound last in
 //! its current Vulkan command buffer, nothing is written or bound
 //! ([`Metrics::buffer_sets_held`](crate::Metrics::buffer_sets_held)); where they begin the set it
 //! wrote last, which a new Vulkan command buffer of the same command buffer has not bound, that set

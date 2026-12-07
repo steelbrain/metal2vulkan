@@ -755,9 +755,13 @@ pub struct LoweringInputs {
     pub word_bound_buffers: BTreeSet<SlotRef>,
     /// Whether a kernel reads its constant-space buffer arguments through uniform buffers of set
     /// 0 where the device binds them so (`DeviceProfile::binds_constant_buffers`): each one the
-    /// kernel only reads, in units of 32 bits or wider, with no ordered or atomic access, and that
-    /// no visible-function table reaches. A binder that asks for it runs, for a dispatch that binds
-    /// such an argument where no uniform range holds it, the kernel lowered again with that slot in
+    /// kernel only reads, in units of 32 bits or wider, with no ordered or atomic access, that no
+    /// visible-function table reaches, and that every access reaches at a translation-time
+    /// constant offset at or past the argument's address. Such a uniform view's descriptor starts
+    /// at the bind address, so the kernel pushes no `PushField::SlotBindOffset` for it and reads it
+    /// at constant offsets. A binder that asks for it runs, for a dispatch that binds such an
+    /// argument where no uniform range holds it (an address off the uniform base alignment
+    /// included), the kernel lowered again with that slot in
     /// [`storage_constant_buffers`](Self::storage_constant_buffers), which needs the function. False
     /// (the default): every bound buffer argument is a storage buffer.
     #[cfg_attr(feature = "serde", serde(default))]
@@ -765,9 +769,9 @@ pub struct LoweringInputs {
     /// Constant-space buffer slots of a kernel that reads them through uniform buffers
     /// ([`uniform_constant_buffers`](Self::uniform_constant_buffers)) that it reaches through
     /// storage buffers instead, as every other bound slot: the dispatch binds there a buffer whose
-    /// descriptor no uniform range holds (its range past `maxUniformBufferRange`, or in memory
-    /// whose length is not a multiple of `CONSTANT_COPY_ALIGNMENT`). A slot that is no such
-    /// uniform slot is ignored.
+    /// descriptor no uniform range holds (at an address off `DeviceProfile::uniform_base_alignment`,
+    /// with its range from there past `maxUniformBufferRange`, or in memory whose length is not a
+    /// multiple of `CONSTANT_COPY_ALIGNMENT`). A slot that is no such uniform slot is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub storage_constant_buffers: BTreeSet<SlotRef>,
     /// Colour attachments a fragment function reads (`[[color(n)]]`) under the identity domains

@@ -1397,8 +1397,10 @@ impl ComputeCommandEncoder {
             // kernel the consumer compiled has none: its own module refuses such a buffer, and a
             // 4:2:2 texture it would read. The constant-space slots whose bound buffer no uniform
             // range holds, which the variant reaches through storage buffers
-            // (`LoweringInputs::storage_constant_buffers`).
-            let constants = storage_constants(&self.slots, interface, Bases::of(&self.core));
+            // (`LoweringInputs::storage_constant_buffers`), but those bound below their argument's
+            // alignment, which the variant reaches at their addresses.
+            let constants =
+                storage_constants(&self.slots, interface, Bases::of(&self.core)) & !words;
             let words = u64::from(words) | u64::from(constants) << 32;
             self.facts.variant = match (first, words, chroma.any()) {
                 (None, 0, false) => None,
@@ -2019,7 +2021,8 @@ fn recording(building: &mut Option<Building>) -> &mut Building {
         .expect("an encoder holds its command buffer's recording until it ends")
 }
 
-/// [`check_alignment`] of each buffer bound in `slots` that `interface` reaches, the nil buffer's
+/// [`check_alignment`] of each buffer bound in `slots` that `interface` reaches, its uniform views'
+/// by their masks (`Interface::uniform_masks`), the nil buffer's
 /// address where one it reaches is bound to nothing (`Ring::nil`), else 0, and the zero range's
 /// where it checks a load (`Ring::zero`), else 0. A `set_bytes` copy is at a multiple of 16 in the
 /// ring, which every mask divides, and so is the nil buffer. Where `words`, a buffer whose
@@ -2033,21 +2036,7 @@ fn check_alignments(
     words: bool,
 ) -> Result<((u64, u64), u32), Error> {
     let (mut nil, mut zero, mut bound) = (0, 0, 0);
-    for field in &interface.fields {
-        let (slot, mask) = match field.value {
-            FieldValue::BufferAddress { slot, mask } => (slot, mask),
-            // A slot of set 0's: its address is checked as a pushed one's, and nothing bound
-            // there is a null descriptor.
-            FieldValue::BindOffset { slot, mask, .. } => match slots.get(slot as usize) {
-                Some(Slot::Buffer { .. }) => (slot, mask),
-                _ => continue,
-            },
-            FieldValue::ZeroAddress => {
-                zero = core.ring.zero(core)?;
-                continue;
-            }
-            _ => continue,
-        };
+    let mut check = |slot: u32, mask: u64| -> Result<(), Error> {
         match slots.get(slot as usize) {
             Some(Slot::Buffer { buffer, offset, .. }) => {
                 let at = buffer.gpu_address().wrapping_add(*offset);
@@ -2059,6 +2048,23 @@ fn check_alignments(
             }
             Some(Slot::Bytes(..)) => {}
             Some(Slot::Empty) | None => nil = core.ring.nil(core)?,
+        }
+        Ok(())
+    };
+    // A slot of set 0's, a storage view's pushed bind offset or a uniform view's mask: its
+    // address is checked as a pushed one's, and nothing bound there is a null descriptor.
+    let set0 = |slot: u32| matches!(slots.get(slot as usize), Some(Slot::Buffer { .. }));
+    for field in &interface.fields {
+        match field.value {
+            FieldValue::BufferAddress { slot, mask } => check(slot, mask)?,
+            FieldValue::BindOffset { slot, mask } if set0(slot) => check(slot, mask)?,
+            FieldValue::ZeroAddress => zero = core.ring.zero(core)?,
+            _ => {}
+        }
+    }
+    for &(slot, mask) in &interface.uniform_masks {
+        if set0(slot) {
+            check(slot, mask)?;
         }
     }
     Ok(((nil, zero), bound))
@@ -2129,8 +2135,9 @@ impl Parameters {
                     let word = address_word(address);
                     bytes[at..at + 8].copy_from_slice(&word.to_le_bytes());
                 }
-                FieldValue::BindOffset { slot, uniform, .. } => {
-                    let word = view(slots, slot, align, uniform).1;
+                // A storage view's: a uniform view pushes no word.
+                FieldValue::BindOffset { slot, .. } => {
+                    let word = view(slots, slot, align, false).1;
                     bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
                 }
                 FieldValue::BufferBounds(slot) => {
@@ -2286,19 +2293,35 @@ struct Parameters {
 ///   `minStorageBufferOffsetAlignment` (`crate::ring`), with 0;
 /// - nothing bound, or a buffer or a copy of no bytes: a null descriptor, with 0.
 ///
-/// A uniform view (`uniform`, `DeviceProfile::binds_constant_buffers`) is the same at the uniform
-/// base alignment (`DeviceProfile::uniform_base_alignment`, at most
-/// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`), where a `set_bytes` copy lies at a multiple
-/// of that, its tail zeroed up to the device's `robustUniformBufferAccessSizeAlignment`
-/// ([`crate::ring::Writes::write_constant`]); a buffer whose range would pass
-/// `maxUniformBufferRange` or that lies in memory of a length off that alignment runs the
-/// variant that reaches it through a storage view ([`storage_constants`]).
+/// A uniform view (`uniform`, `DeviceProfile::binds_constant_buffers`) starts at the slot's
+/// address, with no word: a buffer's descriptor runs from its bind address through its last byte
+/// (a null descriptor where the bind offset is at or past its end), and a `set_bytes` copy's is as
+/// above at the uniform base alignment (`DeviceProfile::uniform_base_alignment`, at most
+/// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`), its tail zeroed up to the device's
+/// `robustUniformBufferAccessSizeAlignment` ([`crate::ring::Writes::write_constant`]). A buffer
+/// bound at an address off that alignment, whose range from there would pass
+/// `maxUniformBufferRange`, or that lies in memory of a length off that alignment runs the variant
+/// that reaches it through a storage view ([`storage_constants`]).
 fn view(slots: &[Slot], slot: u32, bases: Bases, uniform: bool) -> (Descriptor, u32) {
     let align = match uniform {
         true => bases.uniform,
         false => bases.storage,
     };
     match slots.get(slot as usize) {
+        Some(Slot::Buffer { buffer, offset, .. }) if uniform => {
+            match buffer
+                .length()
+                .checked_sub(*offset)
+                .filter(|&range| range > 0)
+            {
+                Some(range) => {
+                    let (reached, at) = buffer.device_range();
+                    debug_assert!((at + offset) % align == 0);
+                    ((reached, at + offset, range, true), 0)
+                }
+                None => (null(true), 0),
+            }
+        }
         Some(Slot::Buffer { buffer, offset, .. }) if buffer.length() > 0 => {
             let (reached, at) = buffer.device_range();
             let start = at & !(align - 1);
@@ -2360,9 +2383,10 @@ impl Bases {
 }
 
 /// The slots `interface` reaches through uniform views (`DeviceProfile::binds_constant_buffers`)
-/// that `slots` binds where no uniform view holds them, bit `i` slot `i`: a buffer whose range
-/// from the uniform base alignment passes `maxUniformBufferRange`, or that lies in memory whose
-/// length is not a multiple of `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`
+/// that `slots` binds where no uniform view holds them, bit `i` slot `i`: a buffer bound at an
+/// address that is not a multiple of the uniform base alignment, at which no uniform descriptor
+/// starts, whose range from its bind address passes `maxUniformBufferRange`, or that lies in
+/// memory whose length is not a multiple of `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`
 /// ([`BufferObject::unpadded`]); a `set_bytes` copy whose length rounded up to the device's
 /// `robustUniformBufferAccessSizeAlignment` passes that range or a ring chunk. Their dispatch runs
 /// the variant that reaches them through storage views
@@ -2372,10 +2396,11 @@ fn storage_constants(slots: &[Slot], interface: &Interface, bases: Bases) -> u32
     for &(slot, uniform) in &interface.views {
         let held = !uniform
             || match slots.get(slot as usize) {
-                Some(Slot::Buffer { buffer, .. }) if buffer.length() > 0 => {
+                Some(Slot::Buffer { buffer, offset, .. }) if buffer.length() > *offset => {
                     let (_, at) = buffer.device_range();
-                    let ahead = at & (bases.uniform - 1);
-                    ahead + buffer.length() <= bases.range && !buffer.unpadded()
+                    (at + offset) & (bases.uniform - 1) == 0
+                        && buffer.length() - offset <= bases.range
+                        && !buffer.unpadded()
                 }
                 Some(Slot::Bytes(_, length, _)) => bases.holds_copy(u64::from(*length)),
                 _ => true,

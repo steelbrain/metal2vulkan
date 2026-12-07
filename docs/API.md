@@ -389,13 +389,19 @@ the runtime's, the command line's, the compile worker's and every validation too
   a kernel's buffers, where the lowering inputs ask for it (`LoweringInputs::uniform_constant_buffers`,
   false by default; a runtime that can lower a kernel again per dispatch sets it), a kernel reads
   each constant-space buffer argument it only reads, in units of 32 bits or wider, with no
-  ordered or atomic access, that is not a visible-function table, through a uniform buffer of set
-  0 at binding `31 + place` (std430, `u32[]` of `maxUniformBufferRange` words up to 2^31 + 64
-  bytes), and the pipeline takes robust buffer access 2 for uniform buffers too. The descriptor
-  starts at the buffer's first byte rounded down to `DeviceProfile::uniform_base_alignment`
-  (`max(minUniformBufferOffsetAlignment, robustUniformBufferAccessSizeAlignment, 16)`). A slot in
-  `LoweringInputs::storage_constant_buffers` keeps its storage buffer: the binder's choice for a
-  binding no uniform range holds. The query is Vulkan's alone: `binds_kernel_buffers`; the
+  ordered or atomic access, that is not a visible-function table, and that every access reaches
+  at a translation-time constant offset at or past the argument's address, through a uniform
+  buffer of set 0 at binding `31 + place` (std430, `u32[]` of `maxUniformBufferRange` words up to
+  2^31 bytes), and the pipeline takes robust buffer access 2 for uniform buffers too. The
+  descriptor starts at the argument's address, a multiple of `DeviceProfile::uniform_base_alignment`
+  (`max(minUniformBufferOffsetAlignment, robustUniformBufferAccessSizeAlignment, 16)`), so the slot
+  pushes no `PushField::SlotBindOffset` and each load indexes the view by a constant. An argument
+  read at an index the memory plan does not prove one value (a loop's, a thread's), or at a
+  constant offset before its address, keeps its storage buffer: on the Iris Xe, ANV compiles the
+  first through a uniform view to more registers, with spills, and a uniform view holds none of the
+  bytes before the bind address, which the buffer's storage view reaches as Metal does. A slot in `LoweringInputs::storage_constant_buffers` keeps
+  its storage buffer too: the binder's choice for a binding no uniform range holds, an address off
+  the uniform base alignment included. The query is Vulkan's alone: `binds_kernel_buffers`; the
   uniform-buffer limits of set 0 (`maxPerStageDescriptorUniformBuffers`,
   `maxDescriptorSetUniformBuffers` and their update-after-bind twins) each at least 31;
   `maxPerStageResources` at least 62; and `minUniformBufferOffsetAlignment` and
@@ -1369,8 +1375,10 @@ for dependency in &pipeline.dependencies {
   starts at its first byte, and for nothing bound, a null descriptor. An access through the slot
   reads its view at that word plus its 32-bit byte offset, read as signed. Its descriptor's bytes
   are congruent to their Metal addresses modulo 16, as the view's `uvec4` and `uvec2` units take
-  them. A consumer writes a descriptor only where a slot's buffer changes: a changed bind offset
-  alone is a new push word.
+  them. A consumer writes a storage view's descriptor only where a slot's buffer changes: a changed
+  bind offset alone is a new push word. A uniform view (section 1, "A kernel's constant views")
+  pushes no word: its descriptor starts at the slot's address, so a changed bind offset is a new
+  descriptor.
 - Under the identity domains, a buffer slot that an access may reach at a byte offset that is not a
   translation-time constant (an index the memory plan does not prove one value, a looping `memcpy`
   or `memset`, a pulled fetch), or that a load reaches where the program did not run it (section

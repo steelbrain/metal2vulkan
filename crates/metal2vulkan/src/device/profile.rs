@@ -239,9 +239,11 @@ impl DeviceProfile {
             && l.min_uniform_buffer_offset_alignment <= CONSTANT_COPY_ALIGNMENT
     }
 
-    /// The alignment at which a binder starts a constant-space argument's uniform descriptor
-    /// range ([`binds_constant_buffers`](Self::binds_constant_buffers)):
-    /// `max(minUniformBufferOffsetAlignment, robustUniformBufferAccessSizeAlignment, 16)`.
+    /// The alignment of a constant-space argument's uniform descriptor range
+    /// ([`binds_constant_buffers`](Self::binds_constant_buffers)), which starts at the argument's
+    /// address: `max(minUniformBufferOffsetAlignment, robustUniformBufferAccessSizeAlignment, 16)`.
+    /// A binder reaches an argument bound at an address off it through its storage buffer
+    /// (`LoweringInputs::storage_constant_buffers`).
     pub fn uniform_base_alignment(&self) -> u64 {
         let l = &self.fields.limits;
         crate::memory::views::base_alignment(
@@ -251,11 +253,10 @@ impl DeviceProfile {
     }
 
     /// The words a constant-space argument's uniform view declares: the device's
-    /// `maxUniformBufferRange` in words, at most a range of [`IDENTITY_BUFFER_BYTES`] and the
-    /// bytes a descriptor starts before it.
+    /// `maxUniformBufferRange` in words, at most a range of [`IDENTITY_BUFFER_BYTES`].
     pub fn uniform_view_words(&self) -> u32 {
-        let most = IDENTITY_BUFFER_BYTES + CONSTANT_COPY_ALIGNMENT;
-        let range = u64::from(self.fields.limits.max_uniform_buffer_range).min(most);
+        let range =
+            u64::from(self.fields.limits.max_uniform_buffer_range).min(IDENTITY_BUFFER_BYTES);
         u32::try_from(range / 4).unwrap_or(u32::MAX)
     }
 
