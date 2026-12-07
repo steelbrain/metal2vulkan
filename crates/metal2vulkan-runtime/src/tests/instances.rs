@@ -7,12 +7,14 @@
 //!
 //! The check reads every source file under `src/tests/` and finds `Instance::new(` where no path
 //! qualifies it (`ash`'s instance-level extension tables are `<extension>::Instance::new`), with
-//! line comments removed. `validation.rs` alone may hold it.
+//! line comments removed. `validation.rs` alone may hold it; this file names it only to find it.
 
 use crate::tests::crate_dir;
 
 /// The file that makes the tests' instances.
 const MAKER: &str = "validation.rs";
+/// This file, whose scan and its own test name the call they look for.
+const SCAN: &str = "instances.rs";
 
 /// The lines of `text` that call the runtime's `Instance::new` with no path before it, as
 /// `line: text`, line comments removed.
@@ -36,8 +38,8 @@ fn unqualified_makes(text: &str) -> Vec<String> {
     out
 }
 
-/// No test source but [`MAKER`] makes an instance with `Instance::new`: every other test's
-/// instance comes through it, on the driver the job names.
+/// No test source but [`MAKER`] makes an instance with `Instance::new` (this one, [`SCAN`], only
+/// names the call): every other test's instance comes through it, on the driver the job names.
 #[test]
 fn every_test_instance_comes_through_the_validation_module() {
     let dir = crate_dir().join("src").join("tests");
@@ -55,7 +57,7 @@ fn every_test_instance_comes_through_the_validation_module() {
     let mut found = Vec::new();
     for path in &entries {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if name == MAKER {
+        if name == MAKER || name == SCAN {
             continue;
         }
         let text = std::fs::read_to_string(path)
