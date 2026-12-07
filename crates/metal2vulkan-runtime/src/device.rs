@@ -353,6 +353,12 @@ pub(crate) struct Core {
     /// its read (`texture::linear_extent`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) linear_inputs_refused: AtomicBool,
+    /// For the device tests: the linear tiling of `R32_UINT` and `R32_SINT` lacks
+    /// `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT`, as a device's may where its optimal tiling
+    /// has it. It exists in device test builds alone, and so does its read
+    /// ([`Core::format_features`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) linear_atomics_dropped: AtomicBool,
     /// The private arena's last block (`crate::arena`).
     pub(crate) arena: crate::arena::Last,
     /// For the device tests: nanoseconds added to the host time of each calibration read, as a
@@ -1024,6 +1030,8 @@ impl Device {
             extended_attachment_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_inputs_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            linear_atomics_dropped: AtomicBool::new(false),
             arena: Mutex::new(Weak::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             calibration_lateness: std::sync::atomic::AtomicU64::new(0),
@@ -2023,7 +2031,17 @@ impl Core {
                 &mut properties,
             )
         };
-        (three.linear_tiling_features, three.optimal_tiling_features)
+        let linear = three.linear_tiling_features;
+        // The device tests' stand-in for a device whose linear tiling of the 32-bit integer
+        // formats lacks the image atomic (`linear_atomics_dropped`).
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let linear = match (self.linear_atomics_dropped).load(std::sync::atomic::Ordering::Relaxed)
+            && matches!(format, vk::Format::R32_UINT | vk::Format::R32_SINT)
+        {
+            true => linear & !vk::FormatFeatureFlags2::STORAGE_IMAGE_ATOMIC,
+            false => linear,
+        };
+        (linear, three.optimal_tiling_features)
     }
 
     pub(crate) fn memory_type(&self, class: MemoryClass) -> u32 {

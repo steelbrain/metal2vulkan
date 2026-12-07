@@ -1982,7 +1982,7 @@ impl Device {
             return Err(Error::Refused(Refusal::DrawableDescriptor));
         }
         let core = self.core();
-        let plan = form(core, &d, usage)?;
+        let plan = form(core.translator.profile(), &d, usage)?;
         if plan.format != swapchain.image_format {
             return Err(Error::Refused(Refusal::DrawableFormat {
                 pixel_format: d.pixel_format,
@@ -3203,18 +3203,15 @@ fn check_over(
     let fits = |max: Option<vk::Extent3D>| {
         max.is_some_and(|max| d.width <= max.width && d.height <= max.height)
     };
-    let (linear, optimal) = core.format_features(plan.format);
-    // Its linear image's query, and its linear tiling's features of each use its optimal tiling
-    // holds: its format's, and an extended plan's other formats' storage (`Plan::extended`).
+    let (linear, _) = core.format_features(plan.format);
+    // Its linear image's query, and whether its linear tiling keeps the features of each use its
+    // optimal tiling holds ([`linear_keeps`]).
     let held = |plan: &Plan| {
         let extent = fits(linear_extent(core, shape, plan, laid.handle()));
-        let stored = !plan.extended
-            || (plan.view_formats.iter()).all(|&format| {
-                let (linear, optimal) = core.format_features(format);
-                linear.contains(optimal & kept_features(vk::ImageUsageFlags::STORAGE))
-            });
-        let features = linear.contains(optimal & kept_features(plan.usage)) && stored;
-        (extent, features)
+        (
+            extent,
+            linear_keeps(plan, |format| core.format_features(format)),
+        )
     };
     let (extent, features) = held(plan);
     // An extended plan's linear image the device makes plain but not extended is the counted
@@ -3267,6 +3264,43 @@ fn check_over(
     } else {
         Ok(laid)
     })
+}
+
+/// Whether a linear image of `plan` keeps what the optimal tiling holds of the features its usage
+/// is used by ([`kept_features`]): its own format's, and, where it is extended for its views'
+/// storage (`Plan::extended`), each format it lists, for storage. `features` answers a format's
+/// linear tiling's features, then its optimal tiling's ([`Core::format_features`]).
+fn linear_keeps(
+    plan: &Plan,
+    features: impl Fn(vk::Format) -> (vk::FormatFeatureFlags2, vk::FormatFeatureFlags2),
+) -> bool {
+    let keeps = |format, usage| {
+        let (linear, optimal) = features(format);
+        linear.contains(optimal & kept_features(usage))
+    };
+    let stored = !plan.extended
+        || (plan.view_formats.iter()).all(|&format| keeps(format, vk::ImageUsageFlags::STORAGE));
+    keeps(plan.format, plan.usage) && stored
+}
+
+/// For the device tests: each format `texture`'s image lists for its views (its own where it
+/// lists none), with the features its device's linear tiling of it lacks of those its optimal
+/// tiling has that the image's usage is used by ([`kept_features`]); none where it lacks none.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) fn linear_losses(texture: &Texture) -> Vec<(vk::Format, vk::FormatFeatureFlags2)> {
+    let inner = texture.object();
+    let image = inner.imaged();
+    let own = [image.format];
+    let listed = match image.view_formats.is_empty() {
+        true => &own[..],
+        false => &image.view_formats[..],
+    };
+    (listed.iter())
+        .map(|&format| {
+            let (linear, optimal) = inner.core.format_features(format);
+            (format, optimal & kept_features(image.usage) & !linear)
+        })
+        .collect()
 }
 
 /// Why a texture over a buffer in `own`'s memory, which no in-place image takes
@@ -3701,7 +3735,8 @@ fn planned(
     shape: &Shape,
     extend: bool,
 ) -> Result<Plan, Error> {
-    let mut plan = form(core, d, usage)?;
+    let profile = core.translator.profile();
+    let plan = form(profile, d, usage)?;
     let pf = d.pixel_format;
     let gap = |cause| {
         Error::Unsupported(Gap::TextureFormat {
@@ -3719,29 +3754,7 @@ fn planned(
     {
         return Err(gap(TextureFormatCause::SecondPlane));
     }
-    let profile = core.translator.profile();
-    let (mut view_formats, stored) = view_formats(profile, pf, usage, &plan);
-    // A texture that renders through its word is an image of the word's format that lists its
-    // own (`Plan::attachment_word`).
-    if let Some(word) = plan.attachment_word {
-        let word: vk::Format = word.word_format().into();
-        if view_formats.is_empty() {
-            view_formats.push(plan.format);
-        }
-        if !view_formats.contains(&word) {
-            view_formats.push(word);
-        }
-    }
-    plan.view_formats = view_formats;
-    plan.extended = extend
-        && stored
-        && !plan.storage
-        && usage.contains(TextureUsage::SHADER_WRITE)
-        && !multisampled(d.texture_type);
-    if plan.extended {
-        plan.usage |= vk::ImageUsageFlags::STORAGE;
-        plan.twin = srgb_twin(profile, pf, usage).filter(|twin| plan.view_formats.contains(twin));
-    }
+    let mut plan = listed(profile, d, usage, plan, extend);
     // A square 2D array of six slices or more is made cube-compatible where the device's image
     // format query takes the flag (`Plan::cube`).
     let mut cube =
@@ -3891,6 +3904,43 @@ fn planned(
     Ok(plan)
 }
 
+/// `form`'s `plan` of a texture of `d` and `usage`, with the formats its image lists for its views
+/// ([`view_formats`], and its word's where it renders through it, `Plan::attachment_word`), and
+/// extended for their storage where `extend` and the texture takes it (`Plan::extended`): the
+/// parts of [`planned`]'s plan that the device profile alone decides.
+fn listed(
+    profile: &metal2vulkan::device::DeviceProfile,
+    d: &TextureDescriptor,
+    usage: TextureUsage,
+    mut plan: Plan,
+    extend: bool,
+) -> Plan {
+    let pf = d.pixel_format;
+    let (mut view_formats, stored) = view_formats(profile, pf, usage, &plan);
+    // A texture that renders through its word is an image of the word's format that lists its
+    // own (`Plan::attachment_word`).
+    if let Some(word) = plan.attachment_word {
+        let word: vk::Format = word.word_format().into();
+        if view_formats.is_empty() {
+            view_formats.push(plan.format);
+        }
+        if !view_formats.contains(&word) {
+            view_formats.push(word);
+        }
+    }
+    plan.view_formats = view_formats;
+    plan.extended = extend
+        && stored
+        && !plan.storage
+        && usage.contains(TextureUsage::SHADER_WRITE)
+        && !multisampled(d.texture_type);
+    if plan.extended {
+        plan.usage |= vk::ImageUsageFlags::STORAGE;
+        plan.twin = srgb_twin(profile, pf, usage).filter(|twin| plan.view_formats.contains(twin));
+    }
+    plan
+}
+
 /// Whether a format held so gives Metal's values through its view, with no conversion in the
 /// shader but the one every identity function makes where a texture's word names it: an
 /// extended-range format held as the UNORM codes of its bits (`ExtendedRangeUnorm`), whose
@@ -4025,7 +4075,11 @@ fn chroma_pairs_use(d: &TextureDescriptor, usage: TextureUsage) -> Result<(), Er
 /// whose word's integer format it renders (`WordAttachment::of`), renders through a view of its
 /// word ([`Plan`]'s `attachment_word`), in an image of the word's format: its own format is asked
 /// for its other usages, and must hold the texels directly, as its views read the word's bits.
-fn form(core: &Core, d: &TextureDescriptor, usage: TextureUsage) -> Result<Plan, Error> {
+fn form(
+    profile: &metal2vulkan::device::DeviceProfile,
+    d: &TextureDescriptor,
+    usage: TextureUsage,
+) -> Result<Plan, Error> {
     let pf = d.pixel_format;
     let gap = |cause| {
         Error::Unsupported(Gap::TextureFormat {
@@ -4041,7 +4095,6 @@ fn form(core: &Core, d: &TextureDescriptor, usage: TextureUsage) -> Result<Plan,
     let word = (TextureWord::of(pf, d.swizzle))
         .ok_or_else(|| gap(TextureFormatCause::Word))?
         .0;
-    let profile = core.translator.profile();
     let render = usage.contains(TextureUsage::RENDER_TARGET);
     let attachment_word = (render && !multisampled(d.texture_type))
         .then(|| WordAttachment::of(pf, profile))
@@ -6014,7 +6067,7 @@ impl Texture {
         // A view takes its descriptor's checks but the swizzle's with its usage, which Metal
         // makes of a texture's own descriptor alone.
         let (shape, usage) = checked(&d)?;
-        let mut plan = form(&inner.core, &d, usage)?;
+        let mut plan = form(inner.core.translator.profile(), &d, usage)?;
         // A view of a format with a second plane, or of a texture holding one, that shaders read
         // or a pass renders: in the texture's own format, over a second plane the texture holds,
         // it takes that plane of its own levels and slices (its element of set 2 below, and a
@@ -9385,3 +9438,7 @@ impl Texture {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/over_listed.rs"]
+mod listed_tests;
