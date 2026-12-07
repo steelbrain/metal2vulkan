@@ -96,8 +96,8 @@ fn operation_classes_follow_the_tier() {
         ),
         (
             plan(S::Simdgroup, G::PrefixInclusiveSum, F32, None),
-            OpBits::BALLOT.union(OpBits::SHUFFLE),
-            OpBits::BALLOT.union(OpBits::SHUFFLE),
+            OpBits::SHUFFLE,
+            OpBits::SHUFFLE,
         ),
         (
             plan(S::Simdgroup, G::Product, F32, None),
@@ -106,8 +106,8 @@ fn operation_classes_follow_the_tier() {
         ),
         (
             plan(S::Simdgroup, G::PrefixExclusiveProduct, F32, None),
-            OpBits::BALLOT.union(OpBits::SHUFFLE),
-            OpBits::BALLOT.union(OpBits::SHUFFLE),
+            OpBits::SHUFFLE,
+            OpBits::SHUFFLE,
         ),
         (
             plan(S::Simdgroup, G::Max, F32, None),
@@ -257,27 +257,34 @@ fn operation_classes_follow_the_tier() {
     }
 }
 
-/// A simdgroup sum or product of every type is a tree of shuffles on the subgroup tiers
-/// (`group::tree_fold`), never the device's subgroup arithmetic: the shuffle class in both, and a
-/// lane read where its group may be partly live (its rounds find each block's first active lane by
-/// the ballot). Only a `half` one rounds each round (`group::half_tree`). A prefix sum reads its
-/// lanes by shuffles under the ballot of the active lanes; a min, max or bitwise reduction keeps
-/// the device's, and a quad's sum is its own tree.
+/// A simdgroup sum, product, prefix sum or prefix product of every type is a tree of shuffles on
+/// the subgroup tiers (`group::tree_fold`, `group::tree_scan`), never the device's subgroup
+/// arithmetic: the shuffle class in both, and a lane read where its group may be partly live (its
+/// rounds find each block's first active lane by the ballot). Only a `half` sum or product is
+/// Metal's measured tree (`group::half_tree`). A min, max or bitwise reduction keeps the device's,
+/// and a quad's sum and prefix sum are its own.
 #[test]
 fn sums_and_products_are_shuffle_trees() {
     for form in [HALF, F32, LANE_FORM] {
-        for op in [G::Sum, G::Product] {
+        for op in [
+            G::Sum,
+            G::Product,
+            G::PrefixInclusiveSum,
+            G::PrefixExclusiveSum,
+            G::PrefixInclusiveProduct,
+            G::PrefixExclusiveProduct,
+        ] {
             let g = plan(S::Simdgroup, op, form, None);
             assert!(super::group::shuffle_tree(&g), "{g:?}");
-            assert_eq!(super::group::half_tree(&g), form == HALF, "{g:?}");
+            let half = form == HALF && matches!(op, G::Sum | G::Product);
+            assert_eq!(super::group::half_tree(&g), half, "{g:?}");
             assert_eq!(direct_ops(&g), OpBits::SHUFFLE, "{g:?}");
             assert_eq!(cluster_ops(&g), OpBits::SHUFFLE, "{g:?}");
             assert!(super::group::reads_lanes(&g), "{g:?}");
         }
     }
     for g in [
-        plan(S::Simdgroup, G::PrefixInclusiveSum, HALF, None),
-        plan(S::Simdgroup, G::PrefixExclusiveSum, F32, None),
+        plan(S::Quad, G::PrefixInclusiveSum, HALF, None),
         plan(S::Simdgroup, G::Min, F32, None),
         plan(S::Simdgroup, G::Xor, LANE_FORM, None),
         plan(S::Quad, G::Sum, HALF, None),

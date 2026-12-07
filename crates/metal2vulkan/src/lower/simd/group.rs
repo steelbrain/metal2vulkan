@@ -70,22 +70,23 @@ pub(super) fn exclusive(op: GroupOp) -> bool {
 /// tiers by shuffles ([`tree_fold`]), the emulated tier by its exchange rounds
 /// (`workgroup::tree_fold`), rather than the device's reduction of the `f32` values rounded once.
 pub(super) fn half_tree(g: &GroupPlan) -> bool {
-    shuffle_tree(g)
+    g.scope == GroupScope::Simdgroup
+        && matches!(g.op, GroupOp::Sum | GroupOp::Product)
         && matches!(g.arith, Some(GroupArith::FAdd | GroupArith::FMul))
         && g.form.float_fmt() == Some(FloatFmt::Half)
 }
 
-/// Whether `g` is a simdgroup sum or product, which the subgroup tiers compute as a tree of
-/// shuffles over the lanes that take part ([`tree_fold`]), with ordinary arithmetic, and never by
-/// the device's subgroup arithmetic. A subgroup addition in a loop nest can keep a device from
+/// Whether `g` is a simdgroup sum, product, prefix sum or prefix product, which the subgroup tiers
+/// compute as a tree of shuffles over the lanes that take part ([`tree_fold`], [`tree_scan`]),
+/// with ordinary arithmetic, and never by the device's subgroup arithmetic. A subgroup addition in a loop nest can keep a device from
 /// ever finishing the dispatch: on the RTX 5080 Laptop (NVIDIA 615.71.09) an `f32` `Reduce`, an
 /// `f32` `InclusiveScan` and an integer `Reduce` of the same operand, each the only change to one
 /// kernel, never finished (jobs m3-max-91197, m3-max-91207, m3-max-91210), where its `FMax`
 /// `Reduce` (m3-max-91206) and the shuffles (m3-max-91203, m3-max-91208) completed. A product
-/// takes the same form as a sum, and a prefix sum or product reads the lanes by shuffles too
-/// ([`simd_scan`]).
+/// and a prefix form take the same form as a sum.
 pub(super) fn shuffle_tree(g: &GroupPlan) -> bool {
-    g.scope == GroupScope::Simdgroup && matches!(g.op, GroupOp::Sum | GroupOp::Product)
+    g.scope == GroupScope::Simdgroup
+        && (matches!(g.op, GroupOp::Sum | GroupOp::Product) || scan(g.op))
 }
 
 /// Whether the module computes a `half` operation of form `f` on the device's 16-bit instructions,
@@ -179,11 +180,11 @@ fn quad_ops(g: &GroupPlan) -> OpBits {
 /// constant 0, which is the value itself, nor a fragment's read within its quad, which reads a
 /// lane only where that lane's quad vote says it takes part, [`fragment_quad`]). Such a read names
 /// a lane that may not take part, so where its group may be partly live it reads through the
-/// ballot of the live lanes ([`Lane::read_from`], `super::partly_live`). So does a simdgroup sum or
-/// product ([`shuffle_tree`]), whose rounds read other lanes' partials by their index
-/// ([`tree_fold`]). The other operations read only active lanes: the first active lane's
-/// broadcast, the other reductions, prefix sums (by the ballot of the active lanes,
-/// [`simd_scan`]), votes and ballots.
+/// ballot of the live lanes ([`Lane::read_from`], `super::partly_live`). So does a simdgroup sum,
+/// product, prefix sum or prefix product ([`shuffle_tree`]), whose rounds read other lanes'
+/// partials by their index ([`tree_fold`], [`tree_scan`]). The other operations read only active
+/// lanes: the first active lane's broadcast, the other reductions, a quad's prefix sums, votes and
+/// ballots.
 pub fn reads_lanes(g: &GroupPlan) -> bool {
     use GroupOp as G;
     match (g.op, g.scope, g.konst) {
@@ -740,9 +741,9 @@ fn reduce(
 /// `live`), the other block's first lane is `(m ^ d) & !(d - 1)`; where the group may be partly live
 /// (`super::partly_live`), it is the lowest set bit of `live`'s ballot of the active lanes in that
 /// block, and a lane takes no read where the block has none. So no shuffle names a lane that does
-/// not take part, and the tree emits no subgroup arithmetic. A `half` partial is rounded to `half`
-/// each round ([`half_tree`]); another narrow float is rounded once, at the end, and a narrow
-/// integer masked to its width ([`post`]).
+/// not take part, and the tree emits no subgroup arithmetic. A narrow float partial is rounded to
+/// its format each round (for `half`, Metal's tree, [`half_tree`]), and a narrow integer masked to
+/// its width at the end ([`post`]).
 fn tree_fold(
     fb: &mut FunctionBuilder<'_>,
     ln: &Lane,
@@ -759,20 +760,7 @@ fn tree_fold(
     let x = pre(fb, g, v)?;
     let mut acc = tree.enter(fb, x)?;
     for d in (0..SIMD_WIDTH.trailing_zeros()).map(|r| 1u32 << r) {
-        let other = bin_k(fb, BinOp::BitwiseXor, m, d)?;
-        let start = bin_k(fb, BinOp::BitwiseAnd, other, !(d - 1))?;
-        let (src, some) = match active {
-            None => (start, None),
-            Some(active) => {
-                let bits = fb.binary(BinOp::ShiftRightLogical, active, start)?;
-                let bits = bin_k(fb, BinOp::BitwiseAnd, bits, (1 << d) - 1)?;
-                let zero = k(fb, 0)?;
-                let some = fb.binary(BinOp::INotEqual, bits, zero)?;
-                let low = fb.glsl(GlslOp::FindILsb, &[bits])?;
-                let first = fb.binary(BinOp::IAdd, start, low)?;
-                (fb.select(some, first, m)?, Some(some))
-            }
-        };
+        let (src, some) = other_block(fb, m, active, d)?;
         let at = ln.absolute(fb, src)?;
         let theirs = shuffle(fb, acc, at)?;
         let r = tree.combine(fb, acc, theirs)?;
@@ -781,28 +769,23 @@ fn tree_fold(
             None => r,
         };
     }
-    let r = tree.leave(fb, acc)?;
-    if half_tree(g) {
-        Ok(r)
-    } else {
-        post(fb, g, r)
-    }
+    tree.leave(fb, g, acc)
 }
 
-/// How [`tree_fold`]'s rounds hold and combine the partials. A `half` held where the module
+/// How [`tree_fold`]'s and [`tree_scan`]'s rounds hold and combine the partials. A `half` held where the module
 /// computes `half` on the device's 16-bit instructions ([`sixteen_bit_half`]) is held at 16 bits:
 /// the operand narrowed once on the way in and the result widened once on the way out, both exact
 /// since they are `half` values, and each round the device's 16-bit operation, whose rounding a
 /// driver that folds a conversion's round trip keeps. Another `half` is held in `f32`, each round's
 /// result rounded to `half` by the module's rounding (`narrow::round`), as `half` arithmetic is
 /// (`lower::arith`): the `f32` product of two `half` values is exact and their `f32` sum rounds to
-/// the `half` their sum does (24 bits hold twice `half`'s 11 and two more). Every other form is
-/// combined as it is held. A float round is rounded on its own (`NoContraction`), so no device
+/// the `half` their sum does (24 bits hold twice `half`'s 11 and two more); a `bfloat` the same,
+/// rounded to `bfloat`. Every other form is combined as it is held. A float round is rounded on its own (`NoContraction`), so no device
 /// fuses the operand's multiply into the first round's addition, which Metal's reduction would not.
 struct Tree {
     op: BinOp,
     form: Form,
-    half: bool,
+    narrow: bool,
     sixteen: bool,
 }
 
@@ -815,12 +798,13 @@ impl Tree {
             Some(GroupArith::IMul) => BinOp::IMul,
             _ => return Err(dangling()),
         };
-        let half = half_tree(g);
-        let sixteen = half && sixteen_bit_half(fb, g.form);
+        let narrow = matches!(op, BinOp::FAdd | BinOp::FMul)
+            && matches!(g.form.float_fmt(), Some(FloatFmt::Half | FloatFmt::BFloat));
+        let sixteen = g.form.float_fmt() == Some(FloatFmt::Half) && sixteen_bit_half(fb, g.form);
         Ok(Tree {
             op,
             form: g.form,
-            half,
+            narrow,
             sixteen,
         })
     }
@@ -834,27 +818,44 @@ impl Tree {
         fb.convert(ConvOp::FConvert, v, h)
     }
 
-    /// One round: the two blocks' partials combined, rounded on its own, and a `half` held in
-    /// `f32` rounded to `half`.
+    /// One round: the two blocks' partials combined, rounded on its own, and a narrow float held
+    /// in `f32` rounded to its format.
     fn combine(&self, fb: &mut FunctionBuilder<'_>, a: SValue, b: SValue) -> BResult<SValue> {
         let r = match self.op {
             op @ (BinOp::FAdd | BinOp::FMul) => fb.binary_with(op, a, b, Contraction::Forbidden)?,
             op => fb.binary(op, a, b)?,
         };
-        if self.half && !self.sixteen {
+        if self.narrow && !self.sixteen {
             narrow::round(fb, self.form, r)
         } else {
             Ok(r)
         }
     }
 
-    /// The result, held as the form holds it again.
-    fn leave(&self, fb: &mut FunctionBuilder<'_>, acc: SValue) -> BResult<SValue> {
-        if !self.sixteen {
-            return Ok(acc);
+    /// The operation's identity as the tree holds it: `-0` for a float sum (`-0 + x == x` for
+    /// every `x`, `+0` included), 0 for an integer one, and 1 for a product.
+    fn identity(&self, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+        match (self.op, self.sixteen) {
+            (BinOp::FAdd, true) => ops::f16_splat(fb, self.form.lanes, 0x8000),
+            (BinOp::FMul, true) => ops::f16_splat(fb, self.form.lanes, 0x3c00),
+            (BinOp::FAdd, false) => ops::fsplat(fb, self.form, -0.0),
+            (BinOp::FMul, false) => ops::fsplat(fb, self.form, 1.0),
+            (BinOp::IMul, _) => ops::splat(fb, self.form, 1),
+            _ => ops::splat(fb, self.form, 0),
         }
-        let w = ops::float_ty(fb, self.form.lanes, 32)?;
-        fb.convert(ConvOp::FConvert, acc, w)
+    }
+
+    /// The result, held as the form holds it again: widened from 16 bits, and an integer masked
+    /// to its width ([`post`]); a narrow float is rounded already.
+    fn leave(&self, fb: &mut FunctionBuilder<'_>, g: &GroupPlan, acc: SValue) -> BResult<SValue> {
+        if self.sixteen {
+            let w = ops::float_ty(fb, self.form.lanes, 32)?;
+            fb.convert(ConvOp::FConvert, acc, w)
+        } else if self.narrow {
+            Ok(acc)
+        } else {
+            post(fb, g, acc)
+        }
     }
 }
 
@@ -932,7 +933,7 @@ fn simd_op(
         G::PrefixInclusiveSum
         | G::PrefixExclusiveSum
         | G::PrefixInclusiveProduct
-        | G::PrefixExclusiveProduct => simd_scan(fb, ln, g, v()?),
+        | G::PrefixExclusiveProduct => tree_scan(fb, ln, live, g, v()?),
         G::Sum | G::Product => tree_fold(fb, ln, live, g, v()?),
         G::Min | G::Max | G::And | G::Or | G::Xor => {
             let mode = if ln.cluster {
@@ -1297,23 +1298,108 @@ enum LaneReads {
     Quad(Vec<SValue>),
 }
 
-/// A simdgroup prefix sum or product on a subgroup tier: [`lane_scan`] over the simdgroup's 32
-/// lanes (the subgroup on `Direct` and `PartialFragment`, the 32-lane cluster on `Cluster32`),
-/// shuffles under the ballot of the active lanes and ordinary arithmetic, never the device's
-/// subgroup scan ([`shuffle_tree`]). An exclusive float sum with no contribution is `+0`, the
-/// identity of Vulkan's scans.
-fn simd_scan(fb: &mut FunctionBuilder<'_>, ln: &Lane, g: &GroupPlan, v: SValue) -> BResult<SValue> {
-    let act = ln.active(fb)?;
+/// A simdgroup prefix sum or product on a subgroup tier ([`shuffle_tree`]), as [`tree_fold`]'s
+/// rounds with a prefix beside the total: in round `d` each lane reads the total of the other
+/// `d`-lane block of its aligned `2d` lanes by one shuffle, from that block's first lane that takes
+/// part, adds it to its own block's total, and where the other block is the lower one adds it to its
+/// prefix too, so after five rounds each lane holds the combination of the lanes that take part at
+/// or below it. An exclusive form first takes the value of the next lane below that takes part (the
+/// identity where there is none), so the same rounds give the lanes below it. Where every lane of
+/// the simdgroup executes the block (no `live`), the lanes are the simdgroup's; where it may be
+/// partly live (`super::partly_live`), the ballot's. An exclusive float sum with no lane below is
+/// `+0`, the identity of Vulkan's scans, which the subgroup tiers answered before.
+fn tree_scan(
+    fb: &mut FunctionBuilder<'_>,
+    ln: &Lane,
+    live: Option<Live>,
+    g: &GroupPlan,
+    v: SValue,
+) -> BResult<SValue> {
+    let tree = Tree::new(fb, g)?;
     let m = ln.metal(fb)?;
     let zero = k(fb, 0)?;
-    let base = ln.absolute(fb, zero)?;
-    let span = Span {
-        act,
-        m,
-        reads: LaneReads::Shuffle { base },
-        width: SIMD_WIDTH,
+    let active = match live {
+        Some(live) => Some(ln.live_word(fb, live)?),
+        None => None,
     };
-    lane_scan(fb, ln, g, v, span, true)
+    let x = pre(fb, g, v)?;
+    let x = tree.enter(fb, x)?;
+    let (x, below) = if exclusive(g.op) {
+        let (src, some) = match active {
+            None => {
+                let some = fb.binary(BinOp::INotEqual, m, zero)?;
+                let prev = bin_k(fb, BinOp::ISub, m, 1)?;
+                (fb.select(some, prev, m)?, some)
+            }
+            Some(active) => {
+                let one = k(fb, 1)?;
+                let own = fb.binary(BinOp::ShiftLeftLogical, one, m)?;
+                let mask = fb.binary(BinOp::ISub, own, one)?;
+                let lower = fb.binary(BinOp::BitwiseAnd, active, mask)?;
+                let some = fb.binary(BinOp::INotEqual, lower, zero)?;
+                let prev = fb.glsl(GlslOp::FindUMsb, &[lower])?;
+                (fb.select(some, prev, m)?, some)
+            }
+        };
+        let at = ln.absolute(fb, src)?;
+        let theirs = shuffle(fb, x, at)?;
+        let identity = tree.identity(fb)?;
+        (fb.select(some, theirs, identity)?, Some(some))
+    } else {
+        (x, None)
+    };
+    let mut total = x;
+    let mut prefix = x;
+    for d in (0..SIMD_WIDTH.trailing_zeros()).map(|r| 1u32 << r) {
+        let (src, some) = other_block(fb, m, active, d)?;
+        let at = ln.absolute(fb, src)?;
+        let theirs = shuffle(fb, total, at)?;
+        let upper = bin_k(fb, BinOp::BitwiseAnd, m, d)?;
+        let upper = fb.binary(BinOp::INotEqual, upper, zero)?;
+        let both = tree.combine(fb, theirs, total)?;
+        let with = tree.combine(fb, theirs, prefix)?;
+        let (both, take) = match some {
+            Some(some) => (
+                fb.select(some, both, total)?,
+                fb.binary(BinOp::LogicalAnd, some, upper)?,
+            ),
+            None => (both, upper),
+        };
+        prefix = fb.select(take, with, prefix)?;
+        total = both;
+    }
+    let r = tree.leave(fb, g, prefix)?;
+    match below {
+        Some(some) if matches!(g.arith, Some(GroupArith::FAdd)) => {
+            let pz = ops::fsplat(fb, g.form, 0.0)?;
+            fb.select(some, r, pz)
+        }
+        _ => Ok(r),
+    }
+}
+
+/// The lane [`tree_fold`] and [`tree_scan`] read in round `d` for Metal lane `m`: the first lane
+/// of the other `d`-lane block of its aligned `2d` lanes, `(m ^ d) & !(d - 1)`; where the group may
+/// be partly live (`active`, the ballot's word of the simdgroup), the lowest lane of that block
+/// that takes part, with whether there is one (the lane itself where there is none).
+fn other_block(
+    fb: &mut FunctionBuilder<'_>,
+    m: SValue,
+    active: Option<SValue>,
+    d: u32,
+) -> BResult<(SValue, Option<SValue>)> {
+    let other = bin_k(fb, BinOp::BitwiseXor, m, d)?;
+    let start = bin_k(fb, BinOp::BitwiseAnd, other, !(d - 1))?;
+    let Some(active) = active else {
+        return Ok((start, None));
+    };
+    let bits = fb.binary(BinOp::ShiftRightLogical, active, start)?;
+    let bits = bin_k(fb, BinOp::BitwiseAnd, bits, (1 << d) - 1)?;
+    let zero = k(fb, 0)?;
+    let some = fb.binary(BinOp::INotEqual, bits, zero)?;
+    let low = fb.glsl(GlslOp::FindILsb, &[bits])?;
+    let first = fb.binary(BinOp::IAdd, start, low)?;
+    Ok((fb.select(some, first, m)?, Some(some)))
 }
 
 /// A quad prefix sum or product in every subgroup tier: [`lane_scan`] over the quad, Metal's order
@@ -1350,7 +1436,7 @@ fn quad_scan(fb: &mut FunctionBuilder<'_>, ln: &Lane, g: &GroupPlan, v: SValue) 
         reads,
         width: 4,
     };
-    lane_scan(fb, ln, g, v, span, false)
+    lane_scan(fb, ln, g, v, span)
 }
 
 /// A prefix sum or product over a group of lanes read one by one: the sum or product, in
@@ -1359,7 +1445,7 @@ fn quad_scan(fb: &mut FunctionBuilder<'_>, ln: &Lane, g: &GroupPlan, v: SValue) 
 /// calling lane otherwise, so no step reads an inactive lane (a fragment's quad step takes its
 /// lane's [`quad_lanes`] value, which the step's select keeps only where the lane is included),
 /// and inactive lanes contribute nothing whatever the divergence. The empty answer is the
-/// operation's identity: `-0` for a float sum, or `+0` where `plus_zero` (the cluster's), and 1
+/// operation's identity: `-0` for a float sum, and 1
 /// for a product, Metal's answer for the first active lane (measured).
 fn lane_scan(
     fb: &mut FunctionBuilder<'_>,
@@ -1367,7 +1453,6 @@ fn lane_scan(
     g: &GroupPlan,
     v: SValue,
     span: Span,
-    plus_zero: bool,
 ) -> BResult<SValue> {
     let inclusive = !exclusive(g.op);
     let float = g.form.is_float();
@@ -1417,12 +1502,7 @@ fn lane_scan(
     }
     if float && !inclusive && !product {
         let some = fb.binary(BinOp::INotEqual, include, zero)?;
-        acc = if plus_zero {
-            let pz = ops::fsplat(fb, g.form, 0.0)?;
-            fb.select(some, acc, pz)?
-        } else {
-            minus_zero_unless(fb, g.form, some, acc)?
-        };
+        acc = minus_zero_unless(fb, g.form, some, acc)?;
     }
     post(fb, g, acc)
 }

@@ -1934,9 +1934,8 @@ category, and says what makes an operation carry the note and what may differ. E
 - `metal2vulkan-degrade-reduction-order` (precision). `PrecisionNote::ReductionOrder`: A float
   reduction's association order can differ from Metal's: a `float` or `double` simdgroup sum or
   product takes the pairwise tree of the lanes Metal's `half` one takes, on every route, every
-  float simdgroup prefix sum or product adds the lanes in lane order on a subgroup and in five
-  exchange rounds on emulated simdgroups, and the multiply-adds of simdgroup matrices take the
-  device's order. A `half` simdgroup sum or product does not record it: every route computes
+  float simdgroup prefix sum or product adds block totals in five rounds on every route, and the
+  multiply-adds of simdgroup matrices take the device's order. A `half` simdgroup sum or product does not record it: every route computes
   Metal's tree with `half` rounding at each step, the order measured on an Apple M3 Max over all 32
   lanes and over masks of them. Metal's order for a `half` prefix sum is not measured: it matches
   none of the `float` sum rounded once per lane, a lane-order chain of `half` additions, or a
