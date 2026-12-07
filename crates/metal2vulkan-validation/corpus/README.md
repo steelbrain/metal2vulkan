@@ -27,7 +27,7 @@ per committed case, and one per kernel case's partial-threadgroups variant (its 
 executor's refusal label. Only `corpus-triage --audit authored-compile` writes it: each train's
 gate adds new rows and venues' profiles and drops removed rows (`--bless-additions`), and a change
 that moves a row's outcome commits the file blessed with it (`--bless`; docs/VALIDATION.md,
-"Compile every committed authored case").
+"Audits", its `authored-compile` row).
 
 Committed cases and observations may reference private AIR. A checkout with no private
 store at all (no `local/`, and no `--private-corpus`) indexes only the rows of its public sources:
