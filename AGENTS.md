@@ -58,7 +58,7 @@ order, and a lower one never overrides a higher one.
    limit and memory-type queries. Product code holds no vendor, device or driver ID, and no
    runtime policy switch. A test enforces this for `metal2vulkan-runtime`. One form means one form per
    Vulkan capability: where the floor cannot require a feature, that feature's query may choose a
-   second form, for fifteen only: 16-bit floats, storage-image reads without a format, 64-bit
+   second form, for sixteen only: 16-bit floats, storage-image reads without a format, 64-bit
    atomics, 64-bit floats, SIMD groups (the subgroup size range with its stages and operations,
    and maximal reconvergence), unified memory (decided by
    Vulkan's physical device type alone: one copy of a Managed buffer on an integrated or CPU
@@ -100,7 +100,28 @@ order, and a lower one never overrides a higher one.
    device without them reaches them at their device addresses with each access checked in the
    shader, and that check's cost is recorded as a known gap, as is the check that stays by
    structure on a slot a wide pointer, a typed atomic or the stage-in fetch reaches, on a slot
-   bound below its argument's alignment, and on every render stage), mixed passes over a linear
+   bound below its argument's alignment, and on every render stage), constant buffers (ruled 12-04;
+   a device that binds bound buffers, whose uniform-buffer limits
+   (maxPerStageDescriptorUniformBuffers, maxDescriptorSetUniformBuffers and their update-after-bind
+   twins) each hold 31, whose maxPerStageResources holds 62 and whose
+   maxPerStageUpdateAfterBindResources holds the runtime's set 1 with 62 buffers of set 0, and whose
+   minUniformBufferOffsetAlignment and robustUniformBufferAccessSizeAlignment are each at most 64
+   bytes, binds each constant-space buffer argument of a compute function that the kernel only
+   reads, in units of 32 bits or wider, with no ordered or atomic access, and that is not a
+   visible-function table, as a uniform buffer of set 0 contained by its pipeline's robust buffer
+   access 2, its range starting at a multiple of the larger of those two alignments and 16, and
+   places each setBytes copy at a multiple of 64 bytes with its tail zeroed up to the next multiple
+   of robustUniformBufferAccessSizeAlignment; a dispatch that binds such an argument to a buffer
+   whose range passes maxUniformBufferRange, to a setBytes copy whose length rounded up to that
+   alignment passes it or 64 KiB, or to memory whose length is not a multiple of 64 bytes, runs a
+   variant of its kernel that reads that argument as a storage buffer, made at that dispatch; a
+   kernel the consumer compiled reads every constant-space argument as a storage buffer, and one
+   compiled to read them as uniform buffers is refused at its pipeline's making; a device without
+   them reads its constant-space arguments as the bound-buffers clause reads every buffer argument;
+   that variant's compile at its first such dispatch, and a kernel's slower run where uniform
+   buffers cost the device more than storage buffers, 3.7% in GPU time for one guest compute kernel
+   on an RX 7900 XTX, whose compiled code is the same in both forms, so its cause lies outside the
+   kernel's code and is not identified, are recorded as a known gap), mixed passes over a linear
    plane (ruled 12-02; a device whose linear tiling offers a plane's format as a colour attachment
    renders a surface plane in place in every pass; a device that offers it only where every
    colour attachment of the pass is linear (the linear-colour-attachment feature) renders a plane
