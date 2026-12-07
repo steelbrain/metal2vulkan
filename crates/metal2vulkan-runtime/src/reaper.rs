@@ -76,7 +76,7 @@ pub(crate) enum Free {
         backing: Backing,
     },
     /// A dropped texture view's image views; the textures gauge falls with them.
-    Views([Option<vk::ImageView>; 2]),
+    Views([Option<vk::ImageView>; 3]),
     /// A render pass object no pipeline or command buffer holds any longer
     /// (`crate::render_pass`); the render passes gauge falls with it.
     RenderPass(vk::RenderPass),
@@ -268,7 +268,7 @@ pub(crate) fn free(core: &Core, object: Free) {
         }
         Free::Views(views) => {
             // SAFETY: no pending work uses them: every command buffer that used the view held it
-            // until it retired, and its elements of set 1 are null.
+            // until it retired, and its elements of sets 1 and 2 are null.
             unsafe {
                 for view in views.into_iter().flatten() {
                     device.destroy_image_view(view, None);

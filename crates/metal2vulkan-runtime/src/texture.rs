@@ -587,11 +587,14 @@ struct Views {
     core: Arc<Core>,
     sampled: Option<vk::ImageView>,
     storage: Option<vk::ImageView>,
+    /// The view of its texture's second plane, its element of set 2, where it has one.
+    plane: Option<vk::ImageView>,
 }
 
 impl Drop for Views {
     fn drop(&mut self) {
-        (self.core.pool).release(&self.core, Free::Views([self.sampled, self.storage]));
+        let views = [self.sampled, self.storage, self.plane];
+        (self.core.pool).release(&self.core, Free::Views(views));
     }
 }
 
@@ -5755,7 +5758,10 @@ impl Texture {
     /// a cube array's faces as a 2D texture (one face) or a 2D array (any faces), six of a cube
     /// array's faces as a cube, a cube as a cube array of one cube, and six slices of a square 2D
     /// array as a cube, or a multiple of six as a cube array, its image made cube-compatible where
-    /// the device's format query takes the flag, each over any level subrange. A texture's image
+    /// the device's format query takes the flag, each over any level subrange. A view of an
+    /// `RGB10A8_2P_XR10` texture in that format takes the texture's alpha plane of its own levels
+    /// and slices: its element of set 2 a view of the plane, and a pass that attaches it renders
+    /// the plane's level beside it, as the texture's own does; nothing is copied. A texture's image
     /// lists the formats Metal views
     /// it as that the device holds in a viewed form of the image format's compatibility class: its
     /// sRGB sibling whatever its usage, and with `PixelFormatView` usage, or an empty usage
@@ -5786,6 +5792,8 @@ impl Texture {
     /// plain Metal makes it;
     /// [`Gap::TextureView`] for another kind Metal makes, naming it, and of a texture buffer
     /// [`TextureViewKind::TextureBuffer`] for one of another pixel format or texture type;
+    /// [`Gap::TwoPlaneUse`] of [`TwoPlaneGap::Swizzle`] for a view of `RGB10A8_2P_XR10` that
+    /// shaders read through a swizzle other than each channel from itself, as the texture's own;
     /// [`Refusal::TextureIndex`], [`Refusal::IndicesNotGranted`] as [`Device::new_texture`];
     /// [`Error::Vulkan`] where a view cannot be made.
     pub fn new_texture_view(
@@ -5957,14 +5965,18 @@ impl Texture {
         let (shape, usage) = checked(&d)?;
         let mut plan = form(&inner.core, &d, usage)?;
         // A view of a format with a second plane, or of a texture holding one, that shaders read
-        // or a pass renders would take a view of the plane's of its own levels and slices, which
-        // the runtime does not make.
+        // or a pass renders: in the texture's own format, over a second plane the texture holds,
+        // it takes that plane of its own levels and slices (its element of set 2 below, and a
+        // pass's plane attachment, `TextureObject::plane_attachment`) and reads it as the texture
+        // does (`plane_read`); in another, it would read one plane of the two, which the runtime
+        // does not make.
         let reaches = plan.read || plan.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
-        let planed =
-            formats::second_plane(pixel_format).is_some() || inner.imaged().plane.is_some();
-        if planed && reaches {
+        let second = formats::second_plane(pixel_format).is_some();
+        let own_plane = second && pixel_format == p.pixel_format && inner.imaged().plane.is_some();
+        if (second || inner.imaged().plane.is_some()) && reaches && !own_plane {
             return gap(TextureViewKind::SecondPlane);
         }
+        plane_read(&d, &plan)?;
         let image = inner.imaged();
         // The texture's own format, which its image is of but where it renders through its word
         // (`Plan::image_format`).
@@ -6064,14 +6076,42 @@ impl Texture {
             vk::ImageAspectFlags::COLOR,
             vk::ImageUsageFlags::STORAGE,
         ));
+        // Where shaders read it over a second plane, its element of set 2: a view of the plane of
+        // its levels and slices, through the plane's own mapping, as the texture's element is.
+        let planes = inner
+            .imaged()
+            .plane
+            .as_ref()
+            .filter(|_| own_plane && plan.read);
+        let plane = planes.zip(plan.second_of(&d).and_then(|second| second.sampled));
+        let plane_view = |(plane, (components, aspect)): (&Arc<Image>, _)| {
+            // SAFETY: the plane is bound, of its format, with the sampled usage where shaders read
+            // the texture, and holds the texture's levels and layers, the view's among them.
+            let view = unsafe {
+                image_view(
+                    core,
+                    plane.image,
+                    shape.view_type,
+                    plane.format,
+                    components,
+                    range(aspect),
+                    None,
+                )
+            };
+            view.map(|view| (view, plane.home))
+        };
         let mut views = Views {
             core: Arc::clone(core),
             sampled: None,
             storage: None,
+            plane: None,
         };
+        let mut plane_element = None;
         let mut made = || {
             views.sampled = sampled.map(make).transpose()?;
             views.storage = storage.map(make).transpose()?;
+            plane_element = plane.map(plane_view).transpose()?;
+            views.plane = plane_element.map(|(view, _)| view);
             Ok::<_, Error>(())
         };
         let made = made();
@@ -6087,14 +6127,15 @@ impl Texture {
             Some(index) => {
                 let element = (sampled.filter(|_| plan.read)).map(|view| (view, image.home));
                 let looped = sampled.filter(|_| image.looped());
-                // SAFETY: the view's image views are live; the image is in its home layout
-                // whenever work uses it.
+                // SAFETY: the view's image views are live; the image, and its second plane, are in
+                // their home layouts whenever work uses them; a second plane is made only where
+                // the set holds the second-plane array.
                 let owner = unsafe {
                     (core.arrays).place_texture(
                         &core.device,
                         &core.counters,
                         index,
-                        (element, storage, None),
+                        (element, storage, plane_element),
                         looped,
                     )
                 }?;
@@ -6102,6 +6143,12 @@ impl Texture {
             }
             None => None,
         };
+        // It counts live while it lives where its second plane is its element of set 2
+        // ([`Gauge::TwoPlaneTextures`]), as a texture's own does.
+        let two_plane = index.is_some() && plane_element.is_some();
+        if two_plane {
+            core.counters.rise(Gauge::TwoPlaneTextures);
+        }
         let parent = match &inner.view {
             Some(view) => Arc::clone(&view.parent),
             None => Arc::clone(&self.inner),
@@ -6150,7 +6197,7 @@ impl Texture {
             attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
-            two_plane: false,
+            two_plane,
             normalized_color,
             planes: None,
         };

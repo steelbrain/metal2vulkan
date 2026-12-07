@@ -2530,10 +2530,14 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `FormatCause::TwoPlaneBlend`); a pipeline of more than one raster sample
   (`FormatCause::TwoPlaneSamples`: the alpha plane is an image of one sample, and Metal's
   multisampled two-plane target is unmeasured); and one whose planes pass the device's
-  `maxColorAttachments` (`InterfaceComponents`, naming the limit). A view of such a texture that
-  shaders read or a pass renders is `Gap::TextureView` of `SecondPlane`, as it would take a view
-  of the plane of its own; an attachment of the format whose texture holds no plane that renders
-  is `Gap::RenderPass` of `SecondPlane`. Trigger: a guest's walk or kept stream that meets one.
+  `maxColorAttachments` (`InterfaceComponents`, naming the limit). A view of such a texture in the
+  format reads and renders the texture's alpha plane of its own levels and slices, nothing copied;
+  one that shaders read or a pass renders in another format, or of a texture whose image holds no
+  alpha plane (a surface plane's), is `Gap::TextureView` of `SecondPlane`, as it would read one
+  plane of the two, and one that shaders read through a swizzle other than each channel from
+  itself is `Gap::TwoPlaneUse` of `Swizzle`, as such a texture's own is; an attachment of the
+  format whose texture holds no plane that renders is `Gap::RenderPass` of `SecondPlane`.
+  Trigger: a guest's walk or kept stream that meets one.
 - A fragment function's read (`[[color(n)]]`) of a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10`
   attachment decodes the code the image holds, where Metal's tile holds the `half` each draw or
   clear of the pass wrote and rounds it to a code only at the store: a function that reads and

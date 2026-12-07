@@ -2439,9 +2439,11 @@ pub enum TextureViewKind {
     /// a texture buffer is built ([`Texture::new_texture_view`](crate::Texture::new_texture_view)).
     TextureBuffer,
     /// A view shaders read or a pass renders, of a format Metal holds in two planes
-    /// (`RGB10A8_2P_XR10`, whose alpha Metal holds in its second plane) or of a texture of one:
-    /// the runtime holds the second plane of a texture's own (`Device::new_texture`) alone, for
-    /// the texture's own levels.
+    /// (`RGB10A8_2P_XR10`, whose alpha Metal holds in its second plane) or of a texture of one,
+    /// in another pixel format than the texture's, or of a texture whose image holds no second
+    /// plane (a surface plane's): it would read one plane of the two. A view in the texture's own
+    /// format takes the texture's second plane of its own levels and slices
+    /// ([`Texture::new_texture_view`](crate::Texture::new_texture_view)).
     SecondPlane,
 }
 
