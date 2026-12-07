@@ -290,7 +290,10 @@ the runtime's, the command line's, the compile worker's and every validation too
   member reaches included, reads and writes its `ulong` texture slots (an `RG32` unsigned image,
   declared `Rg32ui` where it is a storage image, the element at its ID's index), updates its
   texture slots atomically (a slot declared `R32ui` or `R32i`, the storage-image array's element
-  at its ID's index), writes and reads its storage texture slots at a level other than the
+  at its ID's index) and its argument buffers' textures (the `R32ui` or `R32i` class of the
+  texture's shape, the same array's element at its handle's index, where the profile's format
+  query offers that format the atomic usage; the texture's reads and writes stay on its class
+  without a format), writes and reads its storage texture slots at a level other than the
   constant 0 (element `first + min(l, max(n, 1) - 1)` of set 1's storage-image array where the
   level `l` is below the bound texture's level count `n`, `PushField::TextureLevels`, and
   `first` its run's first element, `PushField::TextureLevelBase`:
@@ -1429,9 +1432,12 @@ for dependency in &pipeline.dependencies {
   a storage texel buffer array declared without a format where it writes it, each needing the
   texel buffer kind's non-uniform indexing and update-after-bind features (a storage one also
   `shaderStorageImageWriteWithoutFormat`, and where it is read `shaderStorageImageReadWithoutFormat`
-  or, without it, the formats' own read bits, section 10). A heap set the consumer keeps for
-  every command holds each live texture at its resource ID, texture buffers among them. Push
-  constants carry the values the runtime writes per command.
+  or, without it, the formats' own read bits, section 10). A texture atomic on a texture reached
+  so, a texture buffer or not, goes through the `R32ui` or `R32i` class of its shape, declared
+  with that format: a second variable of the same storage array, whose element is the texture's
+  own view, while the texture's reads and writes stay on the class without a format. A heap set
+  the consumer keeps for every command holds each live texture at its resource ID, texture
+  buffers among them. Push constants carry the values the runtime writes per command.
 - A layout whose stages read a second plane has set `pipeline::SECOND_PLANE_SET` (2), the
   second-plane array: binding 0, sampled images, element `i` the view of the second plane of the
   texture at resource ID `i` whose format Metal holds in two planes, a null descriptor elsewhere.

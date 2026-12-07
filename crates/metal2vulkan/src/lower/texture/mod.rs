@@ -15,10 +15,13 @@
 //! reads that element whatever its numeric type (a query accesses no texel). An operation indexes
 //! that array with the handle, `NonUniform`, and behaves as the static null arm for the null handle
 //! (element 0, also every missed id): a read or query is 0, a write is dropped, `is_null` is
-//! `handle == 0`. The arrays need descriptor indexing (`runtimeDescriptorArray`,
-//! `descriptorBindingPartiallyBound`, the class's non-uniform indexing and update-after-bind
-//! features), and a storage class formatless access (also one a texture atomic updates, whose reads
-//! and writes stay on its formatless class); without them the group is
+//! `handle == 0`. A texture atomic there changes nothing (Vulkan discards an atomic on a null
+//! descriptor); where it is guarded it answers 0, the null element's size being 0, and where the
+//! device's robustness takes it unguarded its answer is the device's, which Vulkan does not state
+//! and Metal leaves undefined for a null texture. The arrays need descriptor indexing
+//! (`runtimeDescriptorArray`, `descriptorBindingPartiallyBound`, the class's non-uniform indexing
+//! and update-after-bind features), and a storage class formatless access (also one a texture
+//! atomic updates, whose reads and writes stay on its formatless class); without them the group is
 //! `Unsupported{ArgumentBufferTextures}` naming what is missing. A depth texture is read through
 //! the float class of its shape, declared without `Depth`, and one compared anywhere through the
 //! depth-comparison class of its shape, declared `Depth`. A heap texture is sampled through a
@@ -115,6 +118,38 @@
 //! `R32i` class of the group's shape. The group's reads and writes stay on its formatless class (the
 //! descriptor holds the member's own view, which only a formatless access reads in its format), and
 //! the group is `Unsupported{ArgumentBufferTextures}` where the device lacks a feature they need.
+//!
+//! Why the two classes are safe over one descriptor (Vulkan 1.4.366):
+//!
+//! - They are two variables of one binding. Every storage-image class is a variable of set 1's one
+//!   storage-image binding, and every storage texel-buffer class of its one storage texel-buffer
+//!   binding (`pipeline::link`'s identity set), as variables of one set and binding may be
+//!   ("DescriptorSet and Binding Assignment").
+//! - Each element holds its texture's own view: the consumer writes element `i` once, with the
+//!   storage view of the texture at index `i` in that texture's own format, so a group member of
+//!   another format (an `RGBA8Uint` texture beside the atomic's `R32Uint` one) is, through the
+//!   `R32ui` variable, a view of `R8G8B8A8_UINT`.
+//! - Vulkan ties an `OpTypeImage`'s Image Format to the view only at the access. Neither the
+//!   descriptor write (`VkWriteDescriptorSet`, whose valid usage names no format of the shader's)
+//!   nor static use binds it: the descriptor validity a dispatch asks of what it accesses
+//!   (`VUID-vkCmdDispatch-None-08114`) is of its descriptor type, and the valid usage that ties
+//!   the format to the descriptor at `OpLoad` and at `OpImageTexelPointer`
+//!   (`VUID-RuntimeSpirv-Result-11343`, `VUID-RuntimeSpirv-Image-11380`) is for variables
+//!   decorated `ResourceHeapEXT`, which no module declares. The rule is a texel input
+//!   validation of the accessing instruction ("Instruction/Format/Sampler/Image View Validation":
+//!   "The SPIR-V Image Format is not compatible with the image view's or buffer view's format"
+//!   makes the texel poison), and the atomic needs its view's format to have the atomic feature
+//!   (`VUID-vkCmdDispatch-None-02691`, `-07888`), which the `R32` format query grants
+//!   (`slot::declare_heap`).
+//! - The module reaches the `R32` variable only for the atomic's own texture, which Metal requires
+//!   to be `R32Uint` or `R32Sint`: its `OpImageTexelPointer`, and the guard's or compare-exchange's
+//!   size query (`atomic::emit`); and, in a group with atomics and queries but no read or write,
+//!   whose class is the `R32` one, for size queries, which access no texel. A read or write of a
+//!   member never goes through it.
+//!
+//! The two variables index one array, so their accesses count together where the device decides
+//! `Volatile` (`slot::finish`): a read through the formatless variable may meet the atomic's
+//! out-of-bounds store through the `R32` one.
 //!
 //! Under the identity domains the level views are no array of the slot's own: they are a run of
 //! the set-1 storage array, each element a single-level view of the bound texture's level, in

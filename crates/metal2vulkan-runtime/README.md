@@ -2788,12 +2788,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   documented Metal defines no answer for that read; no Vulkan query tells the driver's answer apart,
   and the runtime follows the per-format bit on every device.
 - A texture buffer's storage texel buffer is declared without a format too, but at a slot a
-  texture atomic updates (`R32ui` or `R32i`) and where the texture buffer is held as words
-  (`R32ui`, which asks neither bit below), and its answers are its format's buffer features,
-  of which Vulkan requires neither `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT` nor the
-  read bit, whatever the device's features and the format. A draw or dispatch whose function
-  writes it at a slot declared without a format where they lack the write bit, or reads it there
-  through `access::read_write` where they lack the read bit, is `Gap::StorageElement`
+  texture atomic updates and for a texture atomic through an argument buffer (`R32ui` or `R32i`),
+  and where the texture buffer is held as words (`R32ui`, which asks neither bit below), and its
+  answers are its format's buffer features, of which Vulkan requires neither
+  `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT` nor the read bit, whatever the device's
+  features and the format. A draw or dispatch whose function writes it at a slot declared
+  without a format where they lack the write bit, or reads it there through `access::read_write`
+  where they lack the read bit, is `Gap::StorageElement`
   (`VUID-vkCmdDispatch-OpTypeImage-07029`, `-07030`), whatever its format; so is, with no slot,
   one that may reach it beyond its slots after `use_resource` declared a write of it where they
   lack the write bit. The slot's declaration without a format is made on every device, whatever
