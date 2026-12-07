@@ -2343,12 +2343,19 @@ impl Bases {
         }
     }
 
+    /// A uniform view holds a `set_bytes` copy of `length` bytes: its length rounded up to the
+    /// device's `robustUniformBufferAccessSizeAlignment`, to which the ring zeroes its tail, is
+    /// within `maxUniformBufferRange` and a ring chunk. A dispatch reaches a copy no uniform view
+    /// holds through a storage view ([`storage_constants`]).
+    fn holds_copy(self, length: u64) -> bool {
+        length.next_multiple_of(self.granule) <= self.range.min(CHUNK)
+    }
+
     /// A `set_bytes` copy of `length` bytes into a slot that held a copy of `held` bytes changes
-    /// the dispatch's facts: where either copy's length is past a ring chunk less
-    /// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`.
+    /// the dispatch's facts where a uniform view holds one of the two and not the other
+    /// ([`holds_copy`](Self::holds_copy)): the next dispatch decides its storage views again.
     pub(crate) fn copy_changes_facts(self, held: u32, length: u64) -> bool {
-        let most = CHUNK - metal2vulkan::device::CONSTANT_COPY_ALIGNMENT;
-        u64::from(held) > most || length > most
+        self.holds_copy(u64::from(held)) != self.holds_copy(length)
     }
 }
 
@@ -2370,9 +2377,7 @@ fn storage_constants(slots: &[Slot], interface: &Interface, bases: Bases) -> u32
                     let ahead = at & (bases.uniform - 1);
                     ahead + buffer.length() <= bases.range && !buffer.unpadded()
                 }
-                Some(Slot::Bytes(_, length, _)) => {
-                    u64::from(*length).next_multiple_of(bases.granule) <= bases.range.min(CHUNK)
-                }
+                Some(Slot::Bytes(_, length, _)) => bases.holds_copy(u64::from(*length)),
                 _ => true,
             };
         if !held {
