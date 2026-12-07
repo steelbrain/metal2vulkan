@@ -6,8 +6,9 @@
 //! The function's own blend over an ordered read of the attachment is not built, so on every
 //! committed profile `rt6_samples`' `half4` and `float4` fills under premultiplied source-over and
 //! one plus one, `xrb_dual`'s second-source blends and a write mask of some of the channels are
-//! refused `NotImplemented(FramebufferFetch)`; a blend into one of Apple's extended-range forms,
-//! which Metal's tile holds as `half`, is refused (`blended_pipelines`). No GPU is used.
+//! refused `NotImplemented(FramebufferFetch)`; a blend into an `_sRGB` twin of Apple's
+//! extended-range forms, which Metal's tile holds as `half`, is refused (`blended_pipelines`). No
+//! GPU is used.
 //!
 //! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 

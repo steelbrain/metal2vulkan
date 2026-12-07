@@ -956,8 +956,10 @@ pub enum FactorLane {
 /// (`LoweringInputs::extended_range_colors`), as Metal stores its output there (measured on an
 /// Apple M3 Max and an M4): a `float` output is rounded to `half` (nearest
 /// even), a `half` one is taken as it is, and the value is stored as a kernel write stores it.
-/// A padded form's output Metal blends unclamped; a blend into one of Apple's extended-range forms
-/// is not implemented (`lower::fragment::fetch::codes_round_the_tile`).
+/// A padded form's output Metal blends unclamped; a blend into an `_sRGB` twin of Apple's
+/// extended-range forms, held raw, is not implemented
+/// (`lower::fragment::fetch::codes_round_the_tile`). `BGR10_XR`, `BGRA10_XR` and
+/// `RGB10A8_2P_XR10` are `LoweringInputs::extended_unorm_colors`' attachments, not these.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -967,7 +969,8 @@ pub struct ExtendedRangeColor {
     /// The pipeline enables blending at the attachment: the fragment function computes a padded
     /// form's blend over an ordered read of the attachment (`lower::fragment`). A blend into a
     /// bfloat attachment is Metal's pipeline error (`InvalidDescriptor(ColorAttachment)`), and one
-    /// into one of Apple's extended-range forms is not implemented (`Unsupported(Format)`).
+    /// into an `_sRGB` twin of Apple's extended-range forms is not implemented
+    /// (`Unsupported(Format)`).
     pub blended: bool,
     /// A bfloat attachment of a pipeline whose `textureWriteRoundingMode` is
     /// `metal::TextureWriteRoundingMode::NearestEven`: a `float` output rounds to `half` to
