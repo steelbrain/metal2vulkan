@@ -2864,6 +2864,11 @@ struct Analyzed {
 }
 
 impl Analyzed {
+    /// The ordered entry selection and emission read.
+    fn spec(&self) -> &air::Entry {
+        &self.spec
+    }
+
     /// The plan of the analyzed entry, keeping the widest mode's pin or weighing it as `widest`
     /// says, and the kernel facts it gives.
     fn select(
@@ -2872,7 +2877,7 @@ impl Analyzed {
         widest: crate::lower::simd::WidestPin,
         m: &mut Meter,
     ) -> Result<(Plan, KernelFacts), Error> {
-        let (spec, memory, observed) = (&self.spec, &self.memory, self.observed);
+        let (spec, memory, observed) = (self.spec(), &self.memory, self.observed);
         let plan = m.weighted(weights::SELECT, |m| {
             crate::lower::select::select(spec, memory, p, (&self.inputs, widest), m)
         })?;
