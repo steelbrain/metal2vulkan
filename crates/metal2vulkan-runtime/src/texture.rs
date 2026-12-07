@@ -8324,8 +8324,7 @@ impl Buffer {
     /// the texture reads its alpha; a pass renders the texture's colour words and its alpha plane,
     /// as two colour attachments, into the buffer's bytes (or the copies' images, which go back to
     /// them). Its copies move its colour words alone, as Metal's do; a view of it that shaders read
-    /// or a pass renders is [`Gap::TextureView`] of
-    /// [`TextureViewKind::SecondPlane`](crate::TextureViewKind::SecondPlane).
+    /// or a pass renders is [`Gap::TextureView`] of [`TextureViewKind::SecondPlane`].
     ///
     /// Err: [`Gap::TextureFormat`] for a format not held as its planes; [`Gap::YCbCrPlanes`] on a
     /// device whose limits hold no second-plane array (`DeviceProfile::second_planes`), and for
