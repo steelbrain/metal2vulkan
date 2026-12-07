@@ -16,6 +16,13 @@
 //!   kernel for its dispatch's threadgroup size under its stage-input descriptor (a kernel that
 //!   does not observe its threadgroup partition as its partial-threadgroups variant, which the
 //!   runtime runs alone for every dispatch), a draw through no binding plan's variant. A kernel
+//!   lowers under the inputs the runtime's state makes it under (`variants::compile_kernel`): its
+//!   descriptor's, its constant-space arguments read through uniform buffers on a profile that
+//!   binds them so (`DeviceProfile::binds_constant_buffers`), narrowed to the stage-input
+//!   attributes it reads. The inputs a dispatch's bindings add (an sRGB texture's twin, a buffer
+//!   bound below its argument's alignment, a 4:2:2 or two-plane texture, a constant-space slot no
+//!   uniform range holds), at which the state lowers a variant, are not covered: they stay at a
+//!   state's defaults, as `candidate::engine::variants` lists. A kernel
 //!   case also compiles its partial-threadgroups variant
 //!   (`CaseCompile::compile_partial_threadgroups`), which the runtime makes with every kernel's
 //!   state, whatever the case dispatches, and runs for a `dispatchThreads` grid that is not a
@@ -123,7 +130,12 @@ mod tests;
 ///    not observe its threadgroup partition compiles its partial-threadgroups variant, which the
 ///    runtime runs alone, on its case row too (`variants::compile_kernel`), where that row
 ///    compiled the plain module the runtime never makes for it.
-pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 13;
+/// 14: a kernel lowers under the inputs the runtime's state lowers it under
+///    (`variants::compile_kernel`): its constant-space arguments read through uniform buffers on a
+///    profile that binds them so (`LoweringInputs::uniform_constant_buffers`), where it read them
+///    through storage buffers, and its stage-input descriptor narrowed to the attributes it reads
+///    (`Device::kernel_inputs_read`), where it lowered under the whole descriptor.
+pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 14;
 
 /// The expectation file's name under the corpus root (`validation/corpus`).
 pub const EXPECTATIONS: &str = "authored-compile.tsv";

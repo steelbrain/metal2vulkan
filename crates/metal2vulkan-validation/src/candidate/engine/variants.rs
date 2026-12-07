@@ -13,6 +13,26 @@
 //! authored compile census compiles a kernel so (`acceptance::PipelineRequest::Kernel`), and a
 //! render or mesh pipeline as `Device::compile_render_pipeline` and
 //! `Device::compile_mesh_pipeline` compile it. Everything here is device-free.
+//!
+//! Every lowering of a kernel takes the inputs the state makes it under ([`compile_kernel`]): its
+//! descriptor's (`ComputePipelineDescriptor::lowering_inputs`), its constant-space arguments read
+//! through uniform buffers where the profile binds them so
+//! (`LoweringInputs::uniform_constant_buffers`), narrowed to the stage-input attributes it reads
+//! (`Device::kernel_inputs_read`). Not covered: the inputs the runtime adds for a dispatch's
+//! bindings, at which the state lowers a variant of its kernel. Each is decided from objects that
+//! dispatch binds, which the census does not make: a texture's form on the device, a buffer's
+//! address and the length of its memory. They stay at the defaults a state is made with:
+//! - `srgb_storage`: texture slots the kernel writes and does not read, bound to an 8-bit sRGB
+//!   texture's UNORM twin;
+//! - `word_bound_buffers`: buffer slots bound at a multiple of 4 below their argument's alignment;
+//! - `chroma_pairs` and `chroma_handles`: 4:2:2 textures at its slots or through handles;
+//! - `two_plane_slots` and `two_plane_handles`: textures Metal holds in two planes;
+//! - `storage_constant_buffers`: constant-space slots bound where no uniform range holds them (a
+//!   buffer whose range passes `maxUniformBufferRange` or whose memory's length is not a multiple
+//!   of `CONSTANT_COPY_ALIGNMENT`, a `setBytes` copy past that range).
+//!
+//! Nor is the runtime's own half of the constant-buffer decision, its set 1's fit
+//! (`Capabilities::constant_views`, `state_inputs`).
 
 use metal2vulkan::device::Device;
 use metal2vulkan::error::{Error, Feature};
@@ -54,10 +74,10 @@ impl KernelGrid {
 
 /// Compile `function` into a compute pipeline for `device` under `budget` as the runtime's state
 /// compiles it, for a dispatch over a `grid` of threadgroups of `threads_per_threadgroup`, under
-/// the stage-input descriptor `stage_input` where the kernel has one: the kernel lowered under it
-/// (`LoweringInputs::new` with that descriptor) and its pipeline descriptor carrying it, as the
-/// state compiles a kernel under its descriptor's `stage_input`. The module is the one the state
-/// makes and runs for that dispatch:
+/// the stage-input descriptor `stage_input` where the kernel has one: the kernel lowered under the
+/// inputs the state lowers it under before a dispatch's bindings add any (`state_inputs`), and
+/// its pipeline descriptor carrying the stage-input descriptor whole, as the state compiles a
+/// kernel of its descriptor. The module is the one the state makes and runs for that dispatch:
 /// - a kernel that does not observe its threadgroup partition (`Device::kernel_observes_partition`
 ///   under its partial-threadgroups variant's inputs), whose variant lowers and does not observe
 ///   it either, runs that variant for either grid, in workgroups of `GRID_TILE_THREADS` threads;
@@ -82,16 +102,18 @@ pub fn compile_kernel(
     budget: &Budget,
 ) -> Result<ComputePipeline, Error> {
     let entries = StageEntries::default();
+    let mut descriptor = ComputePipelineDescriptor::new(StageSource::Function(function.clone()));
+    descriptor.stage_input = stage_input.cloned();
     let lower = |inputs: &LoweringInputs| {
         device.compile_function_from_entries(function, inputs, budget, &entries)
     };
     let pipeline = |compiled: CompiledFunction| {
-        let mut descriptor = ComputePipelineDescriptor::new(StageSource::Compiled(compiled));
-        descriptor.stage_input = stage_input.cloned();
+        let mut descriptor = descriptor.clone();
+        descriptor.kernel = StageSource::Compiled(compiled);
         device.compile_compute_pipeline(&descriptor, budget)
     };
-    let mut plain = LoweringInputs::new();
-    plain.stage_input = stage_input.cloned();
+    let stated = state_inputs(device, &descriptor);
+    let plain = device.kernel_inputs_read(function, &stated, budget, &entries)?;
     let partial = plain.kernel_variant(KernelVariant::PartialThreadgroups);
     let alone = match device.kernel_observes_partition(function, &partial, budget, &entries)? {
         true => None,
@@ -131,6 +153,29 @@ pub fn compile_kernel(
     } else {
         Ok(module)
     }
+}
+
+/// The lowering inputs the runtime's state lowers a `Function` kernel of `descriptor` under on
+/// `device` before a dispatch's bindings add any, as a state's creation makes it (`Compiled::of`
+/// in `metal2vulkan-runtime`): the descriptor's own (`ComputePipelineDescriptor::lowering_inputs`:
+/// its stage-input descriptor, `maxCallStackDepth` and OpenCL mode), with its constant-space
+/// arguments read through uniform buffers (`LoweringInputs::uniform_constant_buffers`) where the
+/// device's profile binds them so (`DeviceProfile::binds_constant_buffers`). [`compile_kernel`]
+/// narrows them to the stage-input attributes the kernel reads (`Device::kernel_inputs_read`), as
+/// the state does.
+///
+/// The runtime decides `uniform_constant_buffers` from its device (`Core::constant_views`): the
+/// profile's answer, and its own `Capabilities::constant_views`, whether its device's
+/// `maxPerStageUpdateAfterBindResources` holds its set 1 beside twice `KERNEL_BUFFER_BINDINGS`
+/// buffers of set 0. That half counts the runtime's own descriptors, which no public item answers
+/// for a profile, so it is not reproduced; every profile of the census's expectation file holds it
+/// (the least `maxPerStageUpdateAfterBindResources` among them is 1,000,000, against the 393,278
+/// it needs). The inputs a dispatch's bindings add are left at a state's defaults (the module
+/// doc lists them).
+fn state_inputs(device: &Device, descriptor: &ComputePipelineDescriptor) -> LoweringInputs {
+    let mut inputs = descriptor.lowering_inputs();
+    inputs.uniform_constant_buffers = device.profile().binds_constant_buffers();
+    inputs
 }
 
 #[cfg(test)]
