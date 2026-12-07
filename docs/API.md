@@ -2521,10 +2521,10 @@ category, and says what makes an operation carry the note and what may differ. E
   texels of 10-bit noise codes under edge, border and repeat addressing and over a smooth gradient
   (a few codes a texel), where the device filters the half-size chroma plane on its own grid. Full
   range and BT.601 (an `xf20` surface with no matrix attached, `ycbcr-plane-samples-xf20-*`): up
-  to 0.2735 on the RX 7900 XTX and 780M, the Iris Xe, the RTX 2080 and 5080 and KosmicKrisp on the
+  to 0.2735 on the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 2080 and 5080 and KosmicKrisp on the
   M3, and 0.2732 on lavapipe; over the gradient up to 0.0211 on each. Video range and BT.2020 (an
   `x420` surface whose `IOSurfaceYCbCrMatrix` is `ITU_R_2020`, `ycbcr-plane-samples-x420-*`): up
-  to 0.3320 on lavapipe, the RX 7900 XTX and 780M, the Iris Xe, the RTX 3090, 2080 and 5080 and
+  to 0.3320 on lavapipe, the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080 and
   KosmicKrisp on the M3; over the gradient up to 0.0248 on each. No other range and matrix is
   recorded (video range with BT.601 or BT.709, full range with BT.709 or BT.2020): the cause is the
   same, and the size is not known. The conformance ledger holds each venue's differences.
