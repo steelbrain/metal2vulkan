@@ -414,8 +414,7 @@ pub fn endpoint(
     // offset is the endpoint's plus a constant where the copy is unrolled; a looping copy's
     // chunks are noted apart (`select`).
     let at = super::constant_offset(cx, v);
-    let before = at.is_some_and(|a| a < 0);
-    super::place_targets(cx, &targets, (write, at.is_some(), before), 4)?;
+    super::place_targets(cx, &targets, (write, at, false), 4)?;
     Ok(Endpoint::Buffer(Access {
         ptr: operand(cx, v)?,
         value: None,
@@ -597,6 +596,7 @@ pub fn select(
                     if let Some(plan) = cx.memory.slots.get(t.slot) {
                         let slot = plan.slot;
                         super::note_variable(cx, slot, false, !write);
+                        super::note_indexed(cx, slot);
                     }
                 }
             }

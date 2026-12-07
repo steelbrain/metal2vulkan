@@ -395,11 +395,15 @@ the runtime's, the command line's, the compile worker's and every validation too
   2^31 bytes), and the pipeline takes robust buffer access 2 for uniform buffers too. The
   descriptor starts at the argument's address, a multiple of `DeviceProfile::uniform_base_alignment`
   (`max(minUniformBufferOffsetAlignment, robustUniformBufferAccessSizeAlignment, 16)`), so the slot
-  pushes no `PushField::SlotBindOffset` and each load indexes the view by a constant. An argument
-  read at an index the memory plan does not prove one value (a loop's, a thread's), or at a
-  constant offset before its address, keeps its storage buffer: on the Iris Xe, ANV compiles the
-  first through a uniform view to more registers, with spills, and a uniform view holds none of the
-  bytes before the bind address, which the buffer's storage view reaches as Metal does. A slot in `LoweringInputs::storage_constant_buffers` keeps
+  pushes no `PushField::SlotBindOffset` and each load indexes the view by a constant. A load the
+  translator makes speculative in the entry block (a `constant` reference read behind a bounds
+  branch) is at its constant offset too, and the view's robust access contains it. An argument
+  with an access at an offset the translator does not emit as a constant (an index the memory plan
+  does not prove one value, a loop's or a thread's, a `select` or phi of pointers, a copy that
+  loops), or at a constant offset before its address, keeps its storage buffer: on the Iris Xe,
+  ANV compiles the first through a uniform view to more registers, with spills, and a uniform view
+  holds none of the bytes before the bind address, which the buffer's storage view reaches as Metal
+  does. A slot in `LoweringInputs::storage_constant_buffers` keeps
   its storage buffer too: the binder's choice for a binding no uniform range holds, an address off
   the uniform base alignment included. The query is Vulkan's alone: `binds_kernel_buffers`; the
   uniform-buffer limits of set 0 (`maxPerStageDescriptorUniformBuffers`,

@@ -721,6 +721,14 @@ pub struct AccessPlan {
     /// negative one, [`place_targets`]): no uniform view, which starts at the bind address, holds
     /// those bytes ([`AccessPlan::uniform`]).
     pub before: BTreeSet<SlotRef>,
+    /// Under the identity domains with containment on ([`identity_contained`]), the buffer slots
+    /// an access reaches at an offset that lowering does not emit as a translation-time constant
+    /// ([`note_indexed`]): a load, store or atomic at an index the memory plan does not prove one
+    /// value, through a `select` or phi of pointers or a pointer of several roots, and a copy that
+    /// loops or starts at such an offset. None is a uniform view ([`AccessPlan::uniform`]). A
+    /// speculative load at a constant offset is not one: it is emitted at that offset, and a uniform
+    /// view's robust access contains it as a storage view's does.
+    pub indexed: BTreeSet<SlotRef>,
     /// The memory-plan slots reached by their device address that read their
     /// `PushField::SlotBounds` ([`AccessPlan::variable`]): an access of one whose emitted offset
     /// is not a constant is checked against it (`emit::prepare`), and every access of one is
@@ -737,7 +745,7 @@ pub struct AccessPlan {
     /// a constant-space argument that nothing writes, that no volatile or coherent access reaches,
     /// whose units are words, `uvec2` and `uvec4`, that no visible-function table is, and that
     /// every access reaches at a translation-time constant offset at or past the argument's
-    /// address (none of [`AccessPlan::variable`] or [`AccessPlan::before`]), but one the dispatch
+    /// address (none of [`AccessPlan::indexed`] or [`AccessPlan::before`]), but one the dispatch
     /// binds where no uniform range holds it (`LoweringInputs::storage_constant_buffers`). Its
     /// descriptor starts at the bind address, so it pushes no `SlotBindOffset` and an access reads
     /// it at its own offset, a constant.
@@ -1075,6 +1083,15 @@ pub(crate) fn note_variable(cx: &mut SelectCx<'_>, slot: SlotRef, fixed: bool, r
     cx.push.insert(PushField::SlotBounds(slot));
 }
 
+/// An access reaches buffer slot `slot` at an offset that lowering does not emit as a
+/// translation-time constant ([`AccessPlan::indexed`]), under the identity domains with
+/// containment on ([`identity_contained`]).
+pub(crate) fn note_indexed(cx: &mut SelectCx<'_>, slot: SlotRef) {
+    if identity_contained(cx) {
+        cx.families.access.indexed.insert(slot);
+    }
+}
+
 /// Place `PushField::ZeroAddress` where some read may be checked on a slot reached by its device
 /// address (`emit::prepare`, `pulled`): a slot of `variable` that a read reaches
 /// ([`AccessPlan::read`]), in the device-address form of `lowering` (by memory-plan slot index)
@@ -1210,8 +1227,7 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
             SlotLowering::View => {
                 // A constant-space slot that nothing writes and that every access reaches at a
                 // constant offset at or past its address is a uniform view where the binder asks
-                // for them and the device binds such slots so (`AccessPlan::uniform`). The slot's
-                // `variable` entry is read before a bound slot's is removed below.
+                // for them and the device binds such slots so (`AccessPlan::uniform`).
                 let units = cx.families.access.units.get(&i).copied();
                 let uniform = bound
                     && cx.inputs.uniform_constant_buffers
@@ -1224,7 +1240,7 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
                     && !plan.atomic
                     && !cx.families.access.ordered.contains(&i)
                     && units.is_none_or(|u| !u.u8 && !u.u16)
-                    && !cx.families.access.variable.contains(&plan.slot)
+                    && !cx.families.access.indexed.contains(&plan.slot)
                     && !cx.families.access.before.contains(&plan.slot);
                 if uniform {
                     cx.families.access.uniform.insert(i);
@@ -1935,14 +1951,15 @@ fn blob_roots(
 }
 
 /// Read the `SlotBindOffset` of each of `targets`' slots. Every static-root access places its
-/// targets here
-/// ([`access_with_leaf`], `copy::endpoint`), each at a byte offset that is a translation-time
-/// constant only where `fixed` ([`note_variable`]), and at a constant one before the argument's
-/// address where `before` ([`AccessPlan::before`]).
+/// targets here ([`access_with_leaf`], `copy::endpoint`), each at byte offset `at` where the
+/// memory plan proves it one value, a translation-time constant, and at another
+/// ([`note_indexed`]) where it does not: checked where `at` is none or the access is
+/// `speculative` ([`note_variable`]), and at a constant offset before the argument's address where
+/// `at` is negative ([`AccessPlan::before`]).
 fn place_targets(
     cx: &mut SelectCx<'_>,
     targets: &[Target],
-    (write, fixed, before): (bool, bool, bool),
+    (write, at, speculative): (bool, Option<i64>, bool),
     reach: u32,
 ) -> Result<(), Error> {
     for t in targets {
@@ -1953,8 +1970,11 @@ fn place_targets(
             .ok_or_else(|| cx.invariant("a target names a missing slot"))?;
         let slot = plan.slot;
         cx.push.insert(PushField::SlotBindOffset(slot));
-        note_variable(cx, slot, fixed, !write);
-        if before && identity_contained(cx) {
+        note_variable(cx, slot, at.is_some() && !speculative, !write);
+        if at.is_none() {
+            note_indexed(cx, slot);
+        }
+        if at.is_some_and(|a| a < 0) && identity_contained(cx) {
             cx.families.access.before.insert(slot);
         }
         note_reach(cx, t.slot, reach);
@@ -2007,8 +2027,8 @@ fn note_units(
 }
 
 /// The leaf access `leaf` through static-root pointer `ptr` with candidate `targets` (from
-/// [`buffer_roots`]), placed by [`place_targets`]: a speculative load's as at an offset that is
-/// not a translation-time constant, so each slot it reaches is checked for it.
+/// [`buffer_roots`]), placed by [`place_targets`]: a speculative load's checked as one at an
+/// offset that is not a translation-time constant, though it is emitted at its own.
 fn access_with_leaf(
     cx: &mut SelectCx<'_>,
     (ptr, value): (Value, Option<Value>),
@@ -2017,11 +2037,10 @@ fn access_with_leaf(
     (null, blob, speculative): (bool, bool, bool),
 ) -> Result<Access, Error> {
     let at = constant_offset(cx, ptr);
-    let fixed = at.is_some() && !speculative;
     place_targets(
         cx,
         &targets,
-        (value.is_some(), fixed, at.is_some_and(|a| a < 0)),
+        (value.is_some(), at, speculative),
         leaf_reach(cx.profile, &leaf),
     )?;
     note_units(cx, &targets, &leaf, value.is_some())?;

@@ -108,9 +108,10 @@ order, and a lower one never overrides a higher one.
    minUniformBufferOffsetAlignment and robustUniformBufferAccessSizeAlignment are each at most 64
    bytes, binds each constant-space buffer argument of a compute function that the kernel only
    reads, in units of 32 bits or wider, with no ordered or atomic access, that is not a
-   visible-function table, and whose every load is at a constant offset at or past the argument's
-   address (an argument with a load at an index known only at run time, or at a constant offset
-   before its address, keeps its storage buffer, decided from the kernel's IR on every device), as
+   visible-function table, and whose every access is at a constant offset at or past the
+   argument's address (an argument with an access at an offset that is not a constant, or at a
+   constant offset before its address, keeps its storage buffer, decided from the kernel's IR on
+   every device), as
    a uniform buffer of set 0 contained by its pipeline's robust buffer access 2, its range starting
    at the argument's address with no bind offset pushed, and places each setBytes copy at a
    multiple of 64 bytes with its tail zeroed up to the next multiple of
