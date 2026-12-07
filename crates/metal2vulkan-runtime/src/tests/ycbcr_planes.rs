@@ -968,6 +968,153 @@ mod on_device {
         });
     }
 
+    /// A `YCBCR10_420_2P` texture held as its planes over a uniform 10-bit surface (8 x 4 luma
+    /// codes 600 and 4 x 2 chroma pairs 300 and 700, each code in the high 10 bits of its 16-bit
+    /// word, rows 256 bytes apart, the chroma plane from byte 4096) samples linearly under each
+    /// border mode as Metal samples it (the conformance cases `ycbcr-plane-samples-xf20-*`): Metal
+    /// honours both border modes on this format, its texels past the edge the border colour itself,
+    /// alpha 1, filtered on the luma grid. More than a texel past an edge, every tap of both planes
+    /// past it, the sample is the colour exactly: (0, 0, 0, 1) under clamp to zero and the
+    /// opaque-black border, (1, 1, 1, 1) under the opaque-white one. A quarter of a luma texel
+    /// inside an edge, where a quarter of the luma taps' weight lies past it and three eighths of
+    /// the chroma taps', and at a corner so on both axes, the sample is the blend of the texel's own
+    /// value (its read, Metal's texel exactly) and the colour by the luma taps' weight within the
+    /// texture, within `1 / 1024` (the texel's value converted with nothing rounded, where Metal's
+    /// lies on the grid of `1 / 2048`), alpha exactly 1.
+    #[test]
+    fn every_device_samples_a_ten_bit_four_two_zero_texture_past_a_border_edge_as_metal_does() {
+        use crate::tests::chroma_pairs::on_device::{
+            bits, buffer_of, library as swizzled, point, run, state, texel_at,
+        };
+        use crate::{
+            SamplerAddressMode, SamplerBorderColor, SamplerDescriptor, SamplerMinMagFilter,
+        };
+        use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
+        let Some(library) = swizzled() else {
+            return;
+        };
+        each_device("10-bit border", |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("PROBE ten-bit-border {name}: refused, no second-plane array");
+                return;
+            }
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 4))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let read = state(&device, &library, "fpv_swz_read");
+            let sample = state(&device, &library, "fpv_swz_sample");
+            let (pitch, chroma) = (256u64, 4096u64);
+            let mut bytes = vec![0u8; (chroma + pitch * 2) as usize];
+            let mut put = |at: u64, code: u16| {
+                let at = at as usize;
+                bytes[at..at + 2].copy_from_slice(&(code << 6).to_le_bytes());
+            };
+            for y in 0..4u64 {
+                for x in 0..8u64 {
+                    put(y * pitch + 2 * x, 600);
+                }
+            }
+            for y in 0..2u64 {
+                for x in 0..4u64 {
+                    put(chroma + y * pitch + 4 * x, 300);
+                    put(chroma + y * pitch + 4 * x + 2, 700);
+                }
+            }
+            let buffer = buffer_of(name, &device, MemoryClass::Shared, &bytes);
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::YCBCR104202P, 8, 4);
+            d.usage = TextureUsage::SHADER_READ;
+            let planes = [(0, pitch), (chroma, pitch)];
+            let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+            let texture = (buffer.new_ycbcr_texture(&d, Some(1), planes, conversion))
+                .unwrap_or_else(|error| panic!("{name}: the texture: {error}"));
+            let own = run(
+                name,
+                &device,
+                (&read, &texture, &nearest),
+                &[texel_at(0, 0)],
+            )[0];
+            // More than a texel past each edge.
+            let past = [(-0.25, 0.375), (1.25, 0.375), (0.5625, -0.5), (0.5625, 1.5)];
+            // A quarter of a luma texel inside each edge, and at a corner, with the weight of the
+            // luma taps within the texture.
+            let near = [
+                (0.03125, 0.375, 0.75),
+                (0.96875, 0.375, 0.75),
+                (0.5625, 0.0625, 0.75),
+                (0.5625, 0.9375, 0.75),
+                (0.03125, 0.0625, 0.5625),
+            ];
+            let modes = [
+                (
+                    "clamp to zero",
+                    SamplerAddressMode::ClampToZero,
+                    SamplerBorderColor::OpaqueBlack,
+                    0.0,
+                ),
+                (
+                    "opaque black",
+                    SamplerAddressMode::ClampToBorderColor,
+                    SamplerBorderColor::OpaqueBlack,
+                    0.0,
+                ),
+                (
+                    "opaque white",
+                    SamplerAddressMode::ClampToBorderColor,
+                    SamplerBorderColor::OpaqueWhite,
+                    1.0,
+                ),
+            ];
+            for (i, (what, mode, color, k)) in modes.into_iter().enumerate() {
+                let label = format!("{name}: {what}");
+                let mut s = SamplerDescriptor::new();
+                s.min_filter = SamplerMinMagFilter::Linear;
+                s.mag_filter = SamplerMinMagFilter::Linear;
+                (s.s_address_mode, s.t_address_mode, s.r_address_mode) = (mode, mode, mode);
+                s.border_color = color;
+                let sampler = (device.new_sampler_state(&s, 2 + i as u32))
+                    .unwrap_or_else(|error| panic!("{label}: {error}"));
+                let at: Vec<[u8; 8]> = (past.iter().map(|&(u, v)| point(u, v)))
+                    .chain(near.iter().map(|&(u, v, _)| point(u, v)))
+                    .collect();
+                let got = run(&label, &device, (&sample, &texture, &sampler), &at);
+                for (got, &(u, v)) in got.iter().zip(&past) {
+                    assert_eq!(
+                        bits(*got),
+                        bits([k, k, k, 1.0]),
+                        "{label}: the sample at ({u}, {v}), past the edge: {got:?}"
+                    );
+                }
+                let mut worst = 0.0f32;
+                for (got, &(u, v, w)) in got[past.len()..].iter().zip(&near) {
+                    assert_eq!(got[3], 1.0, "{label}: the sample at ({u}, {v}): alpha");
+                    for c in 0..3 {
+                        let want = w * own[c] + (1.0 - w) * k;
+                        let off = (got[c] - want).abs();
+                        assert!(
+                            off <= 1.0 / 1024.0,
+                            "{label}: the sample at ({u}, {v}) lane {c}: {} against {want} (the \
+                             texel {}, the colour's share {})",
+                            got[c],
+                            own[c],
+                            1.0 - w
+                        );
+                        worst = worst.max(off);
+                    }
+                }
+                println!(
+                    "PROBE ten-bit-border {label}: {} samples past the edge the colour exactly, {} \
+                     near it the blend within {worst:.6}",
+                    past.len(),
+                    near.len()
+                );
+            }
+        });
+    }
+
     /// The width and height of the chroma plane of `texture`, held as its planes.
     fn chroma_texture_size(texture: &Texture) -> (u32, u32) {
         let chroma = (texture.object().plane_texture()).expect("its chroma plane");

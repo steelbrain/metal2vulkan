@@ -1706,4 +1706,82 @@ mod tests {
             }
         }
     }
+
+    /// Each two-plane format addresses an axis past its edge as Metal does (module docs,
+    /// **Addressing**; measured by the conformance cases `ycbcr-plane-samples-*`): whether the axis
+    /// clamps to the edge, and whether its texels past the edge are the border colour, under each
+    /// address mode. `RGB8_420_2P` clamps under every mode but a mirror one, `RGB8_444_2P` under a
+    /// border mode, `YCBCR8_444_2P` honours every mode, and `YCBCR10_420_2P` honours both border
+    /// modes and clamps under clamp to edge and repeat.
+    #[test]
+    fn each_two_plane_format_addresses_an_axis_past_its_edge_as_metal_does() {
+        use super::{class, ku, reads_codes, Axis, Flag};
+        use crate::metal::SamplerAddressMode as M;
+        use crate::spirv::builder::ModuleBuilder;
+        use crate::spirv::ir::Type as SType;
+        const BORDER: [M; 2] = [M::ClampToZero, M::ClampToBorderColor];
+        const MIRROR: [M; 2] = [M::MirrorClampToEdge, M::MirrorRepeat];
+        const MODES: [M; 6] = [
+            M::ClampToEdge,
+            M::MirrorClampToEdge,
+            M::Repeat,
+            M::MirrorRepeat,
+            M::ClampToZero,
+            M::ClampToBorderColor,
+        ];
+        let among = |modes: &[M], mode: M| modes.iter().any(|m| m.as_raw() == mode.as_raw());
+        // Each format, the modes under which an axis clamps, and those whose texels past the edge
+        // are the border colour.
+        let rows: [(PixelFormat, &[M], &[M]); 4] = [
+            (
+                PixelFormat::RGB84202P,
+                &[
+                    M::ClampToEdge,
+                    M::Repeat,
+                    M::ClampToZero,
+                    M::ClampToBorderColor,
+                ],
+                &[],
+            ),
+            (PixelFormat::RGB84442P, &BORDER, &[]),
+            (PixelFormat::YCBCR84442P, &[], &BORDER),
+            (
+                PixelFormat::YCBCR104202P,
+                &[M::ClampToEdge, M::Repeat],
+                &BORDER,
+            ),
+        ];
+        let mut b = ModuleBuilder::new();
+        let void = b.ty(SType::Void).expect("void");
+        let mut fb = b.function(void).expect("a function");
+        for (pf, clamps, lone) in rows {
+            let f = ycbcr_format(pf).expect("a two-plane format");
+            let subsampled = f.subsampling.halved() != [false, false];
+            let shape = (Flag::Known(subsampled), Flag::Known(reads_codes(&f)));
+            for mode in MODES {
+                let axis = Axis {
+                    mode: ku(&mut fb, mode.as_raw()).expect("the mode"),
+                    border: Flag::Known(among(&BORDER, mode)),
+                    mirror: Flag::Known(among(&MIRROR, mode)),
+                };
+                let got = class(&mut fb, axis, shape).expect("the class");
+                let known = |flag: Flag, what: &str| match flag {
+                    Flag::Known(b) => b,
+                    Flag::Read(_) => panic!("{pf:?} {}: {what} read", mode.as_raw()),
+                };
+                assert_eq!(
+                    known(got.clamp, "clamp"),
+                    among(clamps, mode),
+                    "{pf:?} under mode {}: clamps to the edge",
+                    mode.as_raw()
+                );
+                assert_eq!(
+                    known(got.lone, "lone"),
+                    among(lone, mode),
+                    "{pf:?} under mode {}: its texels past the edge are the border colour",
+                    mode.as_raw()
+                );
+            }
+        }
+    }
 }
