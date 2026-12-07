@@ -56,11 +56,11 @@ pub const READS: &str = "ycbcr-plane-reads";
 pub const GRADIENT: &str = "ycbcr-plane-samples-gradient";
 
 /// The fixture whose kernels read and sample, and their entries.
-const FIXTURE: &str = "fpv_swizzled_reads";
-const READ_ENTRY: &str = "fpv_swz_read";
+pub(super) const FIXTURE: &str = "fpv_swizzled_reads";
+pub(super) const READ_ENTRY: &str = "fpv_swz_read";
 const SAMPLE_ENTRY: &str = "fpv_swz_sample";
 /// The gathering kernels, of components `x` to `w`.
-const GATHER_ENTRIES: [&str; 4] = [
+pub(super) const GATHER_ENTRIES: [&str; 4] = [
     "fpv_swz_gather_x",
     "fpv_swz_gather_y",
     "fpv_swz_gather_z",
@@ -68,8 +68,8 @@ const GATHER_ENTRIES: [&str; 4] = [
 ];
 
 /// The texture's extent in texels: even, so a 4:2:0 chroma plane's rows hold whole pairs.
-const W: u64 = 12;
-const H: u64 = 6;
+pub(super) const W: u64 = 12;
+pub(super) const H: u64 = 6;
 /// The bytes between rows of either plane.
 const ROW: u64 = 64;
 /// The chroma plane's first byte.
@@ -88,18 +88,18 @@ const CONVERSION: (YCbCrRange, YCbCrMatrix) = (YCbCrRange::Full, YCbCrMatrix::Bt
 
 /// Positions a third of a texel apart on each axis, from a texel before the texture to a texel
 /// past it.
-const COLUMNS: u64 = 3 * (W + 2);
-const ROWS: u64 = 3 * (H + 2);
+pub(super) const COLUMNS: u64 = 3 * (W + 2);
+pub(super) const ROWS: u64 = 3 * (H + 2);
 const POSITIONS: u64 = COLUMNS * ROWS;
 
 /// The texels the texture holds, each read once.
 const TEXELS: u64 = W * H;
 
 /// The threads in a threadgroup of each dispatch.
-const GROUP: u32 = 64;
+pub(super) const GROUP: u32 = 64;
 
 /// The byte the read-back buffers hold before the dispatches.
-const BLANK: u8 = 0xab;
+pub(super) const BLANK: u8 = 0xab;
 
 /// What a surface's codes are.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -218,10 +218,10 @@ fn gradient_codes(x: u64, y: u64) -> [u8; 3] {
 }
 
 /// A 64-bit LCG, the generator of the surfaces' codes.
-struct Random(u64);
+pub(super) struct Random(pub(super) u64);
 
 impl Random {
-    fn next(&mut self) -> u8 {
+    pub(super) fn next(&mut self) -> u8 {
         self.0 = self
             .0
             .wrapping_mul(6_364_136_223_846_793_005)
@@ -293,7 +293,7 @@ fn conversion_words() -> [u8; 2] {
 }
 
 /// The texels the reads case reads, row by row, as the `uint2`s its kernel reads.
-fn texels() -> Vec<u8> {
+pub(super) fn texels() -> Vec<u8> {
     let mut bytes = Vec::with_capacity(TEXELS as usize * 8);
     for y in 0..H as u32 {
         for x in 0..W as u32 {
@@ -306,7 +306,7 @@ fn texels() -> Vec<u8> {
 
 /// The positions, row by row, as the `float2`s the sampling kernel reads: normalized, at texel
 /// coordinates `-1 + (k + 1/2) / 3` on each axis.
-fn positions() -> Vec<u8> {
+pub(super) fn positions() -> Vec<u8> {
     let at = |k: u64, n: u64| ((-1.0 + (k as f64 + 0.5) / 3.0) / n as f64) as f32;
     let mut bytes = Vec::with_capacity(POSITIONS as usize * 8);
     for j in 0..ROWS {
@@ -320,7 +320,7 @@ fn positions() -> Vec<u8> {
 
 /// The layout a kernel's `float4`s are read under: `rows` rows of `columns` texels or positions,
 /// so a diff names the texel or the position and the channel.
-fn layout(columns: u64, rows: u64) -> ByteLayout {
+pub(super) fn layout(columns: u64, rows: u64) -> ByteLayout {
     let row_pitch = (columns * 16) as u32;
     let length = u64::from(row_pitch) * rows;
     ByteLayout {

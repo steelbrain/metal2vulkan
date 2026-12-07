@@ -51,7 +51,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use metal2vulkan::metal::format::{ycbcr_format, YCbCrFormat};
+use metal2vulkan::metal::format::{second_plane, ycbcr_format, YCbCrFormat};
 use metal2vulkan::metal::PixelFormat;
 use objc2::encode::{Encoding, RefEncode};
 
@@ -156,19 +156,31 @@ impl PlaneLayout {
     }
 }
 
-/// The planes a two-plane YCbCr texture of `format` over a surface of `size` texels has, with
-/// each plane's first byte and row pitch taken from `at` (the case's own statement of where the
-/// planes lie).
+/// The planes a two-plane texture of `format` over a surface of `size` texels has, with each
+/// plane's first byte and row pitch taken from `at` (the case's own statement of where the planes
+/// lie).
 ///
-/// The geometry is the format's: a code is one byte at 8 bits and two at 10 or 12, a chroma
-/// element is a Cb and a Cr code, and the chroma plane is halved along each axis the format's
-/// subsampling halves. A packed format (`_PACKED`, whose codes do not sit one to a byte or one to
-/// a 16-bit word) is refused here rather than guessed at.
+/// The geometry is the format's. For a YCbCr format, a code is one byte at 8 bits and two at 10
+/// or 12, a chroma element is a Cb and a Cr code, and the chroma plane is halved along each axis
+/// the format's subsampling halves. A packed format (`_PACKED`, whose codes do not sit one to a
+/// byte or one to a 16-bit word) is refused here rather than guessed at. A format with a second
+/// plane of its own (`metal::format::second_plane`, `RGB10A8_2P_XR10`) has a 4-byte colour word a
+/// texel in its first plane and an alpha byte a texel in its second, both at the texture's size.
 pub fn planes_of(
     format: PixelFormat,
     size: [u32; 2],
     at: [(u64, u64); 2],
 ) -> Result<[PlaneLayout; 2], String> {
+    if second_plane(format).is_some() {
+        let plane = |(offset, bytes_per_row): (u64, u64), bytes_per_element| PlaneLayout {
+            width: u64::from(size[0]),
+            height: u64::from(size[1]),
+            offset,
+            bytes_per_row,
+            bytes_per_element,
+        };
+        return Ok([plane(at[0], 4), plane(at[1], 1)]);
+    }
     let YCbCrFormat {
         bits,
         subsampling,
