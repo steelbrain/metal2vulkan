@@ -47,11 +47,13 @@ impl KernelGrid {
 
 /// Compile `function` into a compute pipeline for `device` under `budget` as the runtime compiles
 /// it for a dispatch over a `grid` of threadgroups of `threads_per_threadgroup`, under the
-/// stage-input descriptor `stage_input` where the kernel has one (`LoweringInputs::new` with that
-/// descriptor): the grid's module ([`KernelGrid`]), or that module's emulated-simdgroups form
-/// where the threadgroup's threads are not a multiple of a `RuntimeFact::LocalSizeConstraint` the
-/// module states (a partial simdgroup its flattened simd tier cannot run), as the runtime's
-/// encoder chooses the module a dispatch runs.
+/// stage-input descriptor `stage_input` where the kernel has one: the kernel lowered under it
+/// (`LoweringInputs::new` with that descriptor) and its pipeline descriptor carrying it, as the
+/// runtime's state compiles a kernel under its descriptor's `stage_input`; the grid's module
+/// ([`KernelGrid`]), or that module's emulated-simdgroups form where the threadgroup's threads
+/// are not a multiple of a `RuntimeFact::LocalSizeConstraint` the module states (a partial
+/// simdgroup its flattened simd tier cannot run), as the runtime's encoder chooses the module a
+/// dispatch runs.
 pub fn compile_kernel(
     device: &Device,
     function: &FunctionDescriptor,
@@ -62,7 +64,8 @@ pub fn compile_kernel(
 ) -> Result<ComputePipeline, Error> {
     let compile = |inputs: &LoweringInputs| {
         let compiled = device.compile_function(function, inputs, budget)?;
-        let descriptor = ComputePipelineDescriptor::new(StageSource::Compiled(compiled));
+        let mut descriptor = ComputePipelineDescriptor::new(StageSource::Compiled(compiled));
+        descriptor.stage_input = stage_input.cloned();
         device.compile_compute_pipeline(&descriptor, budget)
     };
     let mut plain = LoweringInputs::new();
