@@ -13,14 +13,18 @@
 //!   function declares threadgroup memory, whose state the runtime refuses at its creation, is
 //!   prepared to compile it), and the one pipeline a run compiles before it reads device output,
 //!   the case's own, comes from `engine::case_compile`, compiled as the runtime compiles it: a
-//!   kernel for its dispatch's threadgroup size, a draw through no binding plan's variant. A
-//!   kernel case also compiles its partial-threadgroups variant
+//!   kernel for its dispatch's threadgroup size under its stage-input descriptor (a kernel that
+//!   does not observe its threadgroup partition as its partial-threadgroups variant, which the
+//!   runtime runs alone for every dispatch), a draw through no binding plan's variant. A kernel
+//!   case also compiles its partial-threadgroups variant
 //!   (`CaseCompile::compile_partial_threadgroups`), which the runtime makes with every kernel's
 //!   state, whatever the case dispatches, and runs for a `dispatchThreads` grid that is not a
-//!   whole number of threadgroups (every dispatch of a kernel that does not observe its
-//!   threadgroup partition): on emulated simdgroups where the case's threadgroup ends in a partial
-//!   simdgroup of the variant, as the runtime chooses. Its outcome is a row of its own
-//!   ([`Form::PartialThreadgroups`]), so a refused variant never changes the case's own cell.
+//!   whole number of threadgroups: for a kernel that observes its partition, on emulated
+//!   simdgroups where the case's threadgroup ends in a partial simdgroup of the variant, as the
+//!   runtime chooses; for one that does not, the module its case row compiles, compiled again
+//!   (two compiles of one module, one outcome and digest on both rows). Its outcome is a row of
+//!   its own ([`Form::PartialThreadgroups`]), so a variant the translator refuses as
+//!   `PartialThreadgroups` never changes the case's own cell.
 //!   Each compile runs in a compile worker (the 20-s and 500-MiB per-attempt ceilings, a
 //!   process-group kill).
 //! - **The bounds.** Each case is admitted, prepared, and compiled in its own case worker

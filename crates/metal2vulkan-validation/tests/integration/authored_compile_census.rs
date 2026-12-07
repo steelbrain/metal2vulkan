@@ -212,7 +212,9 @@ fn the_census_compiles_blesses_reruns_warm_and_fails_on_a_difference() {
 /// kernel and runs for a `dispatchThreads` grid that is not a whole number of threadgroups, is
 /// compiled beside the case's own pipeline on each profile and recorded on a row of its own, the
 /// case's id then `/partial_threadgroups`: its own outcome, and on a C3 venue's profile its own
-/// digest, which is the variant module's and not the case's own.
+/// digest. The case's kernel (`invert_word`) does not observe its threadgroup partition, so the
+/// runtime runs that variant alone for every dispatch: the case's own row compiles it too, and
+/// the two rows hold one digest.
 #[test]
 fn the_census_records_a_kernels_partial_threadgroups_variant_on_its_own_row() {
     if !llvm_as_available() {
@@ -252,7 +254,7 @@ fn the_census_records_a_kernels_partial_threadgroups_variant_on_its_own_row() {
             .unwrap_or_else(|| panic!("{cell:?} holds no digest"))
             .to_owned()
     };
-    assert_ne!(digest(&own[1]), digest(&variant[1]), "{text}");
+    assert_eq!(digest(&own[1]), digest(&variant[1]), "{text}");
 }
 
 /// A compile worker that stops fails the cell it compiles: the case's own, and its variant's.

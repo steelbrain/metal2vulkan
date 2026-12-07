@@ -222,10 +222,12 @@ pub enum PipelineRequest {
     },
     /// Kernel `function` as the runtime compiles it for a dispatch over a `grid` of threadgroups
     /// of `threads_per_threadgroup` (`candidate::engine::variants::compile_kernel`), under its
-    /// stage-input descriptor `stage_input` where the case has stage inputs: the grid's module
-    /// (the plain module for a whole grid, the partial-threadgroups variant for a ragged one), or
-    /// that module's emulated-simdgroups form where that threadgroup ends in a partial simdgroup.
-    /// The authored compile census's kernel and its partial-threadgroups variant.
+    /// stage-input descriptor `stage_input` where the case has stage inputs: for a kernel that
+    /// does not observe its threadgroup partition, its partial-threadgroups variant whatever the
+    /// grid, which the runtime runs alone; for any other, the grid's module (the plain module for
+    /// a whole grid, the partial-threadgroups variant for a ragged one); either one's
+    /// emulated-simdgroups form where the workgroup it runs in ends in a partial simdgroup. The
+    /// authored compile census's kernel and its partial-threadgroups variant.
     Kernel {
         function: RequestFunction,
         threads_per_threadgroup: [u32; 3],

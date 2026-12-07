@@ -1088,9 +1088,10 @@ fn linking(
 
 /// The compile request for `case`'s kernel from `library` as the runtime compiles it for a whole
 /// grid of the case's dispatch's threadgroups (`PipelineRequest::Kernel` of `KernelGrid::Whole`,
-/// its threadgroup size, under the case's stage-input descriptor), linking the functions of
-/// `linked`, and its libraries in [`PipelineRequest::libraries`] order (`library`, then each of
-/// `linked`'s): the authored compile census's.
+/// its threadgroup size, under the case's stage-input descriptor; for a kernel that does not
+/// observe its threadgroup partition, the partial-threadgroups variant the runtime runs alone),
+/// linking the functions of `linked`, and its libraries in [`PipelineRequest::libraries`] order
+/// (`library`, then each of `linked`'s): the authored compile census's.
 pub fn kernel_request<'a>(
     library: &RowSource<'a>,
     linked: &[LinkedModule],
@@ -1443,10 +1444,12 @@ impl CaseCompile<'_> {
     /// the runtime makes with every state of a kernel from a function (`Compiled::of` in
     /// `metal2vulkan-runtime`), which runs a `dispatchThreads` grid that is not a whole number of
     /// threadgroups, and every dispatch of a kernel that does not observe its threadgroup
-    /// partition. It is the request of [`CaseCompile::compile`] over `KernelGrid::Ragged`, so on
-    /// emulated simdgroups where the case's threadgroup ends in a partial simdgroup of the
-    /// variant (the module the runtime lowers at the first such dispatch), recorded in `artifact`
-    /// as [`CaseCompile::compile`] records the case's own. `None` for a draw, which has no such
+    /// partition. It is the request of [`CaseCompile::compile`] over `KernelGrid::Ragged`, so for
+    /// a kernel that observes its partition on emulated simdgroups where the case's threadgroup
+    /// ends in a partial simdgroup of the variant (the module the runtime lowers at the first such
+    /// dispatch), and for one that does not the module [`CaseCompile::compile`] compiles too,
+    /// compiled again: two compiles of one module, recorded in `artifact` as
+    /// [`CaseCompile::compile`] records the case's own. `None` for a draw, which has no such
     /// variant.
     pub fn compile_partial_threadgroups(
         &self,

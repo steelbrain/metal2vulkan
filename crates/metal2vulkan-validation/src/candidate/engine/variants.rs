@@ -1,25 +1,32 @@
 //! The kernel a case's dispatch runs, compiled as the runtime compiles it.
 //!
-//! A grid that is a whole number of threadgroups runs on the kernel's plain module, and a
-//! `dispatchThreads` grid that is not runs on its partial-threadgroups variant ([`KernelGrid`]);
-//! a threadgroup with a partial simdgroup, which that module's flattened simd tier cannot run,
-//! runs on the module's emulated-simdgroups form ([`compile_kernel`]), as the runtime's encoder
-//! chooses the module a dispatch runs. The authored compile census compiles a kernel so
-//! (`acceptance::PipelineRequest::Kernel`), and a render or mesh pipeline as
-//! `Device::compile_render_pipeline` and `Device::compile_mesh_pipeline` compile it. Everything here
-//! is device-free.
+//! The runtime's state (`Compiled::of` in `metal2vulkan-runtime`) asks the translator whether a
+//! kernel observes its threadgroup partition (`Device::kernel_observes_partition`). One that does
+//! not, whose partial-threadgroups variant lowers, runs that variant alone: every direct
+//! dispatch, of a whole grid or a ragged one, runs it in workgroups of `GRID_TILE_THREADS`
+//! threads (its grid's tiles, or an image-only kernel's square workgroups or tiles), and the
+//! state makes no plain module. Any other kernel runs a grid that is a whole number of
+//! threadgroups on its plain module, and a `dispatchThreads` grid that is not on its
+//! partial-threadgroups variant ([`KernelGrid`]). A workgroup with a partial simdgroup, which the
+//! module's flattened simd tier cannot run, runs on the module's emulated-simdgroups form
+//! ([`compile_kernel`]), as the runtime's encoder chooses the module a dispatch runs. The
+//! authored compile census compiles a kernel so (`acceptance::PipelineRequest::Kernel`), and a
+//! render or mesh pipeline as `Device::compile_render_pipeline` and
+//! `Device::compile_mesh_pipeline` compile it. Everything here is device-free.
 
 use metal2vulkan::device::Device;
-use metal2vulkan::error::Error;
+use metal2vulkan::error::{Error, Feature};
+use metal2vulkan::library::CompiledFunction;
 use metal2vulkan::pipeline::{
     ComputePipeline, ComputePipelineDescriptor, FunctionDescriptor, KernelVariant, LoweringInputs,
-    RuntimeFact, StageInputDescriptor, StageSource,
+    RuntimeFact, StageEntries, StageInputDescriptor, StageSource, GRID_TILE_THREADS,
 };
 use metal2vulkan::Budget;
 use serde::{Deserialize, Serialize};
 
-/// The grid of a kernel's dispatch, which chooses the module it runs: the runtime's state makes
-/// both with the kernel (`metal2vulkan-runtime`'s `Compiled::of`).
+/// The grid of a kernel's dispatch, which chooses the module the kernel runs unless it runs its
+/// partial-threadgroups variant alone ([`compile_kernel`]): the runtime's state makes both with
+/// such a kernel (`metal2vulkan-runtime`'s `Compiled::of`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum KernelGrid {
     /// A whole number of threadgroups: the plain module (`KernelVariant::Plain`), or its
@@ -45,15 +52,27 @@ impl KernelGrid {
     }
 }
 
-/// Compile `function` into a compute pipeline for `device` under `budget` as the runtime compiles
-/// it for a dispatch over a `grid` of threadgroups of `threads_per_threadgroup`, under the
-/// stage-input descriptor `stage_input` where the kernel has one: the kernel lowered under it
+/// Compile `function` into a compute pipeline for `device` under `budget` as the runtime's state
+/// compiles it, for a dispatch over a `grid` of threadgroups of `threads_per_threadgroup`, under
+/// the stage-input descriptor `stage_input` where the kernel has one: the kernel lowered under it
 /// (`LoweringInputs::new` with that descriptor) and its pipeline descriptor carrying it, as the
-/// runtime's state compiles a kernel under its descriptor's `stage_input`; the grid's module
-/// ([`KernelGrid`]), or that module's emulated-simdgroups form where the threadgroup's threads
-/// are not a multiple of a `RuntimeFact::LocalSizeConstraint` the module states (a partial
-/// simdgroup its flattened simd tier cannot run), as the runtime's encoder chooses the module a
-/// dispatch runs.
+/// state compiles a kernel under its descriptor's `stage_input`. The module is the one the state
+/// makes and runs for that dispatch:
+/// - a kernel that does not observe its threadgroup partition (`Device::kernel_observes_partition`
+///   under its partial-threadgroups variant's inputs), whose variant lowers and does not observe
+///   it either, runs that variant for either grid, in workgroups of `GRID_TILE_THREADS` threads;
+/// - such a kernel whose variant the translator refuses as `Feature::PartialThreadgroups` runs
+///   its plain module for a whole grid, and has that refusal for a ragged one; any other error
+///   lowering its variant is the state's, so this compile's;
+/// - a kernel that observes it runs the grid's module ([`KernelGrid`]) at its own threadgroup
+///   size.
+///
+/// Where the workgroup's threads are not a multiple of a `RuntimeFact::LocalSizeConstraint` the
+/// module states (a partial simdgroup its flattened simd tier cannot run), its emulated-simdgroups
+/// form runs instead, as the runtime's encoder chooses the module a dispatch runs: the grid's
+/// emulated variant, or for a variant that runs alone the kernel's emulated-simdgroups variant
+/// (`KernelVariant::EmulatedSimdgroups`), the one the state lowers beside it. The question and the
+/// lowerings share one creation's specialized entries ([`StageEntries`]), as the state's do.
 pub fn compile_kernel(
     device: &Device,
     function: &FunctionDescriptor,
@@ -62,28 +81,55 @@ pub fn compile_kernel(
     grid: KernelGrid,
     budget: &Budget,
 ) -> Result<ComputePipeline, Error> {
-    let compile = |inputs: &LoweringInputs| {
-        let compiled = device.compile_function(function, inputs, budget)?;
+    let entries = StageEntries::default();
+    let lower = |inputs: &LoweringInputs| {
+        device.compile_function_from_entries(function, inputs, budget, &entries)
+    };
+    let pipeline = |compiled: CompiledFunction| {
         let mut descriptor = ComputePipelineDescriptor::new(StageSource::Compiled(compiled));
         descriptor.stage_input = stage_input.cloned();
         device.compile_compute_pipeline(&descriptor, budget)
     };
     let mut plain = LoweringInputs::new();
     plain.stage_input = stage_input.cloned();
-    let (whole_groups, emulated) = grid.variants();
-    let pipeline = compile(&plain.kernel_variant(whole_groups))?;
-    let threads = threads_per_threadgroup
+    let partial = plain.kernel_variant(KernelVariant::PartialThreadgroups);
+    let alone = match device.kernel_observes_partition(function, &partial, budget, &entries)? {
+        true => None,
+        false => match lower(&partial) {
+            Ok(variant) if !variant.observes_threadgroup_partition() => Some(variant),
+            Ok(_) => None,
+            Err(Error::Unsupported(refused))
+                if refused.feature == Feature::PartialThreadgroups && grid == KernelGrid::Whole =>
+            {
+                None
+            }
+            Err(error) => return Err(error),
+        },
+    };
+    let (module, workgroup, emulated) = match alone {
+        Some(variant) => (
+            pipeline(variant)?,
+            [GRID_TILE_THREADS, 1, 1],
+            KernelVariant::EmulatedSimdgroups,
+        ),
+        None => {
+            let (whole_groups, emulated) = grid.variants();
+            let module = pipeline(lower(&plain.kernel_variant(whole_groups))?)?;
+            (module, threads_per_threadgroup, emulated)
+        }
+    };
+    let threads = workgroup
         .iter()
         .map(|&axis| u64::from(axis))
         .product::<u64>();
-    let partial = pipeline.dependencies.iter().any(|dependency| {
+    let partial_simdgroup = module.dependencies.iter().any(|dependency| {
         matches!(dependency.fact, RuntimeFact::LocalSizeConstraint { multiple }
             if !threads.is_multiple_of(u64::from(multiple.max(1))))
     });
-    if partial {
-        compile(&plain.kernel_variant(emulated))
+    if partial_simdgroup {
+        pipeline(lower(&plain.kernel_variant(emulated))?)
     } else {
-        Ok(pipeline)
+        Ok(module)
     }
 }
 
@@ -165,7 +211,6 @@ mod tests {
     #[test]
     fn a_kernel_that_does_not_observe_its_partition_compiles_its_variant_for_every_grid() {
         use metal2vulkan::library::Library;
-        use metal2vulkan::pipeline::StageEntries;
         use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 
         // A kernel that stores to device memory, and an image-only one.
