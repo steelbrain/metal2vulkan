@@ -1017,6 +1017,90 @@ fn generated_companions_link_with_their_cases_in_the_engine() {
     compiled_mesh(device.compile_mesh_pipeline(&descriptor, &metal2vulkan::Budget::standard()));
 }
 
+/// An `interpolant` input is a varying of the type its interpolation functions return: the
+/// passthrough of `pull_model_divergent`'s fragment function writes its `float4` under its key,
+/// and the two link in the engine, at four samples as the authored case over it draws, into a
+/// pipeline whose fragment stage makes the reads past the early return at the entry: at the
+/// constant offset and sample (`fragment.interpolate_hoisted`), and at the run-time sample index
+/// (`fragment.interpolate_at_every_sample`).
+#[test]
+fn an_interpolant_draws_through_a_passthrough_of_its_value_type() {
+    use metal2vulkan::library::Library;
+    use metal2vulkan::pipeline::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
+    let test = "an_interpolant_draws_through_a_passthrough_of_its_value_type";
+    let Some(fragment) = bitcode_of(test, &engine_dir().join("pull_model_divergent.ll")) else {
+        return;
+    };
+    let case = case(
+        Stage::Fragment,
+        "pmd_branch_reads",
+        TextureFormat::Rgba32Float,
+    );
+    let Some(Companion::PassthroughVertex(vertex)) = derived(&case, &fragment).unwrap() else {
+        panic!("a fragment case has a passthrough vertex");
+    };
+    let values = vertex
+        .varyings
+        .iter()
+        .map(|varying| {
+            (
+                &*varying.key.0,
+                varying.ty,
+                varying.type_name.as_str(),
+                varying.value,
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        values,
+        [(
+            b"generated(1pDv4_f)".as_slice(),
+            VaryingType {
+                scalar: Scalar::F32,
+                lanes: 4
+            },
+            "float4",
+            PassthroughValue::UvHalfOne
+        )]
+    );
+
+    let device = metal2vulkan::device::Device::from_queries(
+        crate::engine::load_description("lavapipe").unwrap(),
+    )
+    .unwrap();
+    let function = |bitcode: &[u8], entry: &str| {
+        FunctionDescriptor::new(Library::from_air(bitcode).unwrap().function(entry).unwrap())
+    };
+    let companion = Companion::PassthroughVertex(vertex);
+    let vertex = companion.opaque_bitcode().unwrap();
+    let mut descriptor =
+        RenderPipelineDescriptor::new(StageSource::Function(function(&vertex, companion.entry())));
+    descriptor.fragment = Some(StageSource::Function(function(
+        &fragment,
+        "pmd_branch_reads",
+    )));
+    descriptor.raster_sample_count = 4;
+    descriptor.color_attachments[0] = Some(metal2vulkan::pipeline::ColorAttachmentDescriptor::new(
+        metal2vulkan::metal::PixelFormat::RGBA32Float,
+    ));
+    let linked = device
+        .compile_render_pipeline(&descriptor, &metal2vulkan::Budget::standard())
+        .unwrap();
+    let [_, fragment] = &linked.stages[..] else {
+        panic!("{} stages", linked.stages.len());
+    };
+    let uses = |name: &str| fragment.strategies.entries.get(name).map(|used| used.uses);
+    assert_eq!(
+        (
+            uses("fragment.interpolate_hoisted"),
+            uses("fragment.interpolate_at_every_sample"),
+        ),
+        (Some(2), Some(1)),
+        "{:?}",
+        fragment.strategies.entries.keys().collect::<Vec<_>>()
+    );
+}
+
 /// A mesh pipeline of the companion's stages compiles under the identity domains: its object,
 /// mesh and fragment stages link.
 fn compiled_mesh<T>(r: Result<T, metal2vulkan::error::Error>) {
