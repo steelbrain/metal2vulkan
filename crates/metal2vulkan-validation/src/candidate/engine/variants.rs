@@ -268,4 +268,144 @@ mod tests {
             }
         }
     }
+
+    /// A kernel that reads a constant-space argument compiles in the form the runtime's state
+    /// lowers it in on the census's device for the profile (`engine::load_device`): its
+    /// constant-space arguments read through uniform buffers
+    /// (`LoweringInputs::uniform_constant_buffers`) where the profile binds them so
+    /// (`DeviceProfile::binds_constant_buffers`: gate-lavapipe, nvidia-rtx50-linux,
+    /// amd-780m-radv), the table at a uniform binding of set 0 past its storage bindings; through
+    /// storage buffers where it does not (moltenvk-m3). For either grid the module is one of the
+    /// kernel's variants in that form and none in the other.
+    #[test]
+    fn a_constant_space_kernel_compiles_the_form_the_runtime_lowers_for_its_profile() {
+        use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
+        use metal2vulkan::library::Library;
+        use metal2vulkan::vk::DescriptorType;
+        use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
+
+        let bitcode = match llvm_assemble(&fixtures_dir().join("harness/workloads.ll")) {
+            Ok(bitcode) => bitcode,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected workloads.ll: {why}"),
+        };
+        let library = Library::from_air(&bitcode).unwrap();
+        let function = FunctionDescriptor::new(library.function("constant_reads").unwrap());
+        let budget = Budget::standard();
+        for (stem, uniform) in [
+            ("gate-lavapipe", true),
+            ("nvidia-rtx50-linux", true),
+            ("amd-780m-radv", true),
+            ("moltenvk-m3", false),
+        ] {
+            let device = crate::engine::load_device(stem).unwrap();
+            assert_eq!(device.profile().binds_constant_buffers(), uniform, "{stem}");
+            // Each variant's pipeline, its constant-space arguments through uniform buffers or not.
+            let form = |through_uniforms: bool| {
+                KernelVariant::ALL.map(|variant| {
+                    let mut inputs = LoweringInputs::new().kernel_variant(variant);
+                    inputs.uniform_constant_buffers = through_uniforms;
+                    let compiled = device
+                        .compile_function(&function, &inputs, &budget)
+                        .unwrap();
+                    let descriptor =
+                        ComputePipelineDescriptor::new(StageSource::Compiled(compiled));
+                    device
+                        .compile_compute_pipeline(&descriptor, &budget)
+                        .unwrap()
+                })
+            };
+            let (runtime, other) = (form(uniform), form(!uniform));
+            for grid in [KernelGrid::Whole, KernelGrid::Ragged] {
+                let kernel =
+                    compile_kernel(&device, &function, [64, 1, 1], None, grid, &budget).unwrap();
+                assert!(
+                    runtime.contains(&kernel),
+                    "{stem} {grid:?}: not the runtime's form"
+                );
+                assert!(!other.contains(&kernel), "{stem} {grid:?}: the other form");
+                let set0 = kernel.layout.sets.iter().filter(|set| set.set == 0);
+                let through_uniform = set0.flat_map(|set| &set.bindings).any(|binding| {
+                    binding.ty == DescriptorType::UNIFORM_BUFFER
+                        && binding.binding >= KERNEL_BUFFER_BINDINGS
+                });
+                assert_eq!(through_uniform, uniform, "{stem} {grid:?}");
+            }
+        }
+    }
+
+    /// A kernel with stage inputs compiles under its stage-input descriptor narrowed to the
+    /// attributes it reads (`Device::kernel_inputs_read`), as the runtime's state lowers it, its
+    /// pipeline descriptor carrying the descriptor whole: with an attribute it never reads beside
+    /// its own (location 9, a copy of location 0), its module is one of its variants under the
+    /// narrowed inputs, and none under the whole descriptor's, on moltenvk-m3 (which binds no
+    /// constant buffer, so narrowing is the only difference).
+    #[test]
+    fn a_stage_input_kernel_compiles_under_the_attributes_it_reads() {
+        use crate::executor_contract::stage_inputs::implied_descriptor;
+        use metal2vulkan::library::{FunctionConstantValues, Library};
+        use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+
+        let bitcode = match llvm_assemble(&engine_dir().join("kernel_stage_in.ll")) {
+            Ok(bitcode) => bitcode,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(AssembleError::Rejected(why)) => {
+                panic!("llvm-as rejected kernel_stage_in.ll: {why}")
+            }
+        };
+        let undefined = FunctionConstantValues::defaults();
+        let mut stated = implied_descriptor(&bitcode, "stage_in_fetch", &undefined)
+            .unwrap()
+            .expect("a descriptor");
+        let unread = stated.attributes[&0];
+        stated.attributes.insert(9, unread);
+        let library = Library::from_air(&bitcode).unwrap();
+        let function = FunctionDescriptor::new(library.function("stage_in_fetch").unwrap());
+        let budget = Budget::standard();
+        let device = crate::engine::load_device("moltenvk-m3").unwrap();
+        assert!(!device.profile().binds_constant_buffers());
+        let mut whole = LoweringInputs::new();
+        whole.stage_input = Some(stated.clone());
+        let narrowed = device
+            .kernel_inputs_read(&function, &whole, &budget, &StageEntries::default())
+            .unwrap();
+        assert_ne!(
+            narrowed, whole,
+            "the descriptor's unread attribute is narrowed away"
+        );
+        let form = |inputs: &LoweringInputs| {
+            KernelVariant::ALL.map(|variant| {
+                let inputs = inputs.kernel_variant(variant);
+                let compiled = device
+                    .compile_function(&function, &inputs, &budget)
+                    .unwrap();
+                let mut descriptor =
+                    ComputePipelineDescriptor::new(StageSource::Compiled(compiled));
+                descriptor.stage_input = Some(stated.clone());
+                device
+                    .compile_compute_pipeline(&descriptor, &budget)
+                    .unwrap()
+            })
+        };
+        let (runtime, other) = (form(&narrowed), form(&whole));
+        for grid in [KernelGrid::Whole, KernelGrid::Ragged] {
+            let kernel =
+                compile_kernel(&device, &function, [32, 1, 1], Some(&stated), grid, &budget)
+                    .unwrap();
+            assert!(
+                runtime.contains(&kernel),
+                "{grid:?}: not under the narrowed inputs"
+            );
+            assert!(
+                !other.contains(&kernel),
+                "{grid:?}: under the whole descriptor"
+            );
+        }
+    }
 }
