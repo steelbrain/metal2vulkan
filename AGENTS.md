@@ -119,7 +119,7 @@ order, and a lower one never overrides a higher one.
    compiled to read them as uniform buffers is refused at its pipeline's making; a device without
    them reads its constant-space arguments as the bound-buffers clause reads every buffer argument;
    that variant's compile at its first such dispatch, and a kernel's slower run where uniform
-   buffers cost the device more than storage buffers, 3.7% in GPU time for one guest compute kernel
+   buffers cost the device more than storage buffers, 4.1% in GPU time for one guest compute kernel
    on an RX 7900 XTX, whose compiled code is the same in both forms, so its cause lies outside the
    kernel's code and is not identified, are recorded as a known gap), mixed passes over a linear
    plane (ruled 12-02; a device whose linear tiling offers a plane's format as a colour attachment
