@@ -2008,8 +2008,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   the function can correct is Vulkan's blend of the codes (docs/API.md). `RGB10A8_2P_XR10` is
   rendered and read as `BGR10_XR`'s image, its two top bits zeros as Metal stores them, beside an
   `R8_UNORM` alpha plane of its own, made for a 2D texture that shaders read or a pass renders, in
-  memory of
-  the runtime's own or, in a heap, past the texture's image in the range the size and alignment
+  memory of the runtime's own (over a surface's two planes, a texture of its own, below) or, in a
+  heap, past the texture's image in the range the size and alignment
   answer holds (`Device::heap_texture_size_and_align`), zeroed where the texture's image is. A pass
   renders the plane as a colour attachment of its own past its last
   (`metal::format::second_plane_attachments`, as the pipeline places it), loaded, stored and
@@ -3073,6 +3073,19 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   footprint's four texels, exactly; a bicubic sample is refused (`Feature::TwoPlaneBicubic`), as is,
   by `Gap::YCbCrPlanes`, a device whose limits hold no set 2, shader-write and render-target usage,
   a swizzle, a view and a copy of its bytes.
+- A texture of `RGB10A8_2P_XR10` over a `b3a8` surface's two planes (`Buffer::new_ycbcr_texture`)
+  is the format's own image over the first plane, its colour words, and an `R8Unorm` texture over
+  the second, its alpha bytes, whose view with its byte in every lane is the texture's element of
+  set 2. Each is the image `Buffer::new_texture` makes at its plane's start and pitch: in place
+  where the device's linear image lies there, and otherwise that plane's counted copy
+  (`Metrics::over_copies`, of its cause), an image of the runtime's that the submissions copy the
+  surface's bytes into and back, copies Metal does not make. A pass renders both planes as two
+  colour attachments. A device whose linear tiling renders neither `A2R10G10B10_UNORM_PACK32` nor
+  `R8_UNORM` (the RTX 3090, driver 620.70.06, which offers only `VK_NV_linear_color_attachment`'s
+  linear rendering) copies both planes of a texture made with `RenderTarget` usage for
+  `LinearFeatures`. A view of such a texture that shaders read or a pass
+  renders is `Gap::TextureView` of `SecondPlane`, and `ShaderWrite` usage is
+  `Gap::TextureOverBuffer`.
 - A two-plane surface whose rows are not at the device's linear pitch is copied: the 3840 x 2160
   `444f` surface of `YCBCR8_444_2P` a consumer's walk met, rows 4,096 and 8,192 bytes apart, is
   copied for `Pitch` on every device measured (llvmpipe, RX 7900 XTX, Radeon 780M, RX 550,

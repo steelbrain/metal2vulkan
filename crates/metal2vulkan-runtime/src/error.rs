@@ -1614,7 +1614,10 @@ pub enum Gap {
     /// format of other than one color texel an element; whose first texel in the bytes shaders
     /// reach is not a whole number of texels in, which no copy addresses; or a texture buffer whose
     /// first texel there is not a multiple of the device's texel-buffer offset alignment for its
-    /// format, where the buffer's own place in its memory is not.
+    /// format, where the buffer's own place in its memory is not. Of `RGB10A8_2P_XR10`, a format
+    /// with a second plane of its own, a texture over one buffer that shaders read or a pass
+    /// renders, and a texture over a surface's two planes
+    /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) that shaders write.
     ///
     /// Basis: ours (the in-place linear image and the copy form take one 2D color image, and a
     /// texture buffer's view the texel-buffer offset alignment of Vulkan 1.3).
@@ -2441,8 +2444,10 @@ pub enum TextureViewKind {
     /// A view shaders read or a pass renders, of a format Metal holds in two planes
     /// (`RGB10A8_2P_XR10`, whose alpha Metal holds in its second plane) or of a texture of one,
     /// in another pixel format than the texture's, or of a texture whose image holds no second
-    /// plane (a surface plane's): it would read one plane of the two. A view in the texture's own
-    /// format takes the texture's second plane of its own levels and slices
+    /// plane (a surface plane's, or a texture over a surface's two planes, whose alpha plane is a
+    /// texture of its own: [`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)): it
+    /// would read one plane of the two. A view in the texture's own format takes the texture's
+    /// second plane of its own levels and slices
     /// ([`Texture::new_texture_view`](crate::Texture::new_texture_view)).
     SecondPlane,
 }

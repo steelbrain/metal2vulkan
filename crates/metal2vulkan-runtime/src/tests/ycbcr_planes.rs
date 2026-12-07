@@ -512,7 +512,7 @@ mod on_device {
             Ok(Some(conversion)),
             "{name}: its word"
         );
-        let chroma_texture = (texture.object().chroma()).expect("its chroma plane");
+        let chroma_texture = (texture.object().plane_texture()).expect("its chroma plane");
         let mut in_place = true;
         for (plane, texture) in [(luma, texture.object()), (chroma, chroma_texture)] {
             let answer = (surface.texture_copy_cause(
@@ -784,7 +784,7 @@ mod on_device {
                         );
                     }
                 }
-                let chroma = (texture.object().chroma()).expect("its chroma plane");
+                let chroma = (texture.object().plane_texture()).expect("its chroma plane");
                 let forms = [texture.object(), chroma].map(|plane| {
                     match plane.copied_over().map(|(_, copy)| copy.kind.cause) {
                         None => "in place".to_string(),
@@ -970,7 +970,7 @@ mod on_device {
 
     /// The width and height of the chroma plane of `texture`, held as its planes.
     fn chroma_texture_size(texture: &Texture) -> (u32, u32) {
-        let chroma = (texture.object().chroma()).expect("its chroma plane");
+        let chroma = (texture.object().plane_texture()).expect("its chroma plane");
         let d = chroma.descriptor();
         (d.width, d.height)
     }

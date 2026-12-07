@@ -92,6 +92,9 @@ pub(crate) enum Free {
     },
     /// A dropped texture's view of its image's shadow.
     ShadowView(vk::ImageView),
+    /// A dropped texture's view of its alpha plane over a surface, its element of set 2
+    /// (`crate::texture`'s `Planes`).
+    PlaneView(vk::ImageView),
     /// A released texture's run of set 1's level elements, by its first element
     /// (`Arrays::vacate_levels`).
     LevelElements(u32),
@@ -306,6 +309,9 @@ pub(crate) fn free(core: &Core, object: Free) {
         // SAFETY: no pending work uses it: every command buffer that read through it held its
         // texture until it retired, and its element of set 1 is null or another texture's.
         Free::ShadowView(view) => unsafe { device.destroy_image_view(view, None) },
+        // SAFETY: no pending work uses it: every command buffer that read through it held its
+        // texture until it retired, and its element of set 2 is null or another texture's.
+        Free::PlaneView(view) => unsafe { device.destroy_image_view(view, None) },
         // SAFETY: no pending work reads the run: every command buffer that bound the texture held
         // it until it retired, and no resource ID reaches the run.
         Free::LevelElements(first) => unsafe {
