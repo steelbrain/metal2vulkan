@@ -4802,12 +4802,12 @@ cache is answered compile-required on both.
 
 ### Known gaps of pipeline states
 
-- On an AMD Radeon RX 7900 XTX (RADV), one guest compute kernel whose two small constant-space
-  arguments are read through uniform buffers (Constant views) runs 3.7% slower in GPU time than
-  through storage buffers (148.3 against 142.9 µs a run); its compiled code is the same in both
-  forms but for two scalar instructions fewer in the uniform form, so the cause is outside the
-  kernel's code and not identified. The variant a dispatch lowers where no uniform range holds a
-  binding (Constant views) is a compile at that dispatch.
+- On an AMD Radeon RX 7900 XTX (RADV, Mesa 26.2.6, Linux 7.3.3), one guest compute kernel whose two
+  small constant-space arguments are read through uniform buffers (Constant views) runs 4.1% slower
+  in GPU time than through storage buffers (147.6 against 141.8 µs a run); its compiled code is the
+  same in both forms but for two scalar instructions fewer in the uniform form, so the cause is
+  outside the kernel's code and not identified. The variant a dispatch lowers where no uniform range
+  holds a binding (Constant views) is a compile at that dispatch.
 - A state of a kernel whose function was specialized with a required function constant left
   without a value is refused (`Error::Translation`) where the translator's reading of that
   constant leaves a structure it cannot lower, and Metal makes and runs the state: a kernel whose
