@@ -17,8 +17,8 @@
 //! Three pictures are written into the surface and read:
 //!
 //! - the other API's: a second device of the same physical device writes it through its import of
-//!   the handle and hands it over (`Surface::external_writes_done`), as a decoder writes a decoded
-//!   picture; luma texel `(x, y)` a hash of `x`, `y` and the picture, chroma texel `(x, y)` the
+//!   the handle and hands it over (`Surface::external_writes_done`), as another API's write is
+//!   handed over; luma texel `(x, y)` a hash of `x`, `y` and the picture, chroma texel `(x, y)` the
 //!   16-bit codes `(x, y)`, so that every chroma texel differs;
 //! - rt's own, blitted into the surface's buffer: the chroma codes `(x + 2048, y + 2048)`, and the
 //!   luma another hash, so that no texel matches the picture before;
@@ -45,13 +45,18 @@
 //! test fails on any wrong texel, after every line is printed. `llvm-as` assembles the kernels;
 //! without it the test skips visibly.
 //!
+//! What it does not cover: every picture's writer is a second Vulkan device importing the
+//! surface's handle (`writer=other`) or the runtime's own blit into the surface's buffer
+//! (`writer=rt`). No hardware video decoder writes the surface, so a decoder's own writes into
+//! the memory are not exercised.
+//!
 //! Beside it, a probe that prints, per device, the linear layout the runtime's alignment answer
 //! (`Device::minimum_linear_texture_alignment`) reads, for `RGBA8Unorm` at widths 2448, 2449, 4096
 //! and 8192, `RG16Unorm` at 1920 and `R16Unorm` at 3840, of `ShaderRead` and `ShaderWrite` usage:
 //! `M2V-LINEARPITCH <device> <format> width=<w> answer=<n> row=<w * texel> pitch=<row pitch>
 //! offset=<offset> size=<size> mem_align=<alignment> in_place_if_rounded=<yes|no>`, the last
-//! whether the image's rows lie at the row rounded up to the answer from offset 0. It asserts
-//! nothing.
+//! whether the image's rows lie at the row rounded up to the answer from offset 0. It prints a
+//! per-card record and asserts nothing.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -594,6 +599,10 @@ mod on_device {
         }
     }
 
+    /// For each handle the device exports, the 4K 16-bit surface's planes read through a shader,
+    /// through blits and through a `YCBCR10_420_2P` texture over its buffer, every texel compared
+    /// exactly (the module docs). Its writers are a second Vulkan device importing the surface
+    /// (`writer=other`) and the runtime's own blit (`writer=rt`), not a hardware video decoder.
     #[test]
     fn every_device_reads_an_exported_4k_16_bit_surface_s_planes_through_a_shader_exactly() {
         let library = match llvm_assemble_text(&module()) {
@@ -792,6 +801,8 @@ mod on_device {
         (PixelFormat::R16Unorm, 2, 3840),
     ];
 
+    /// Prints, per device, the linear layout of each of `PITCHES` that the alignment answer reads
+    /// (the module docs): a per-card record. It asserts nothing.
     #[test]
     fn every_device_prints_the_linear_layouts_its_alignment_answer_reads() {
         each_device("linear pitch", |name, _, device| {
