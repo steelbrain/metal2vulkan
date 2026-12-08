@@ -90,6 +90,78 @@ fn a_listed_format_whose_linear_tiling_lacks_the_atomic_is_not_kept() {
     );
 }
 
+/// `description` edited so `format`'s linear tiling lacks
+/// `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT`, which its optimal tiling has (asserted).
+fn atomic_dropped(description: &DeviceDescription, format: vk::Format) -> DeviceDescription {
+    let atomic = metal2vulkan::vk::FormatFeatureFlags2::STORAGE_IMAGE_ATOMIC;
+    let mut edited = description.clone();
+    let named: metal2vulkan::vk::Format = format.into();
+    let properties = (edited.formats.formats.get_mut(&named))
+        .unwrap_or_else(|| panic!("{named:?}: no properties"));
+    assert!(
+        properties.optimal_tiling.contains(atomic),
+        "{named:?}: no atomic in its optimal tiling"
+    );
+    properties.linear_tiling = properties.linear_tiling.difference(atomic);
+    edited
+}
+
+/// A texture atomic reaches an image only through a view of `R32_UINT` or `R32_SINT`, so no other
+/// format, listed or the image's own, is held to `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT`.
+/// The `lavapipe` profile, edited as AMDVLK v-2025.Q2.1 answers `R32_SFLOAT` on the Radeon 780M
+/// (its optimal tiling with the atomic, its linear tiling without): a 32-bit texture made for
+/// shader writes and views of another format lists `R32_SFLOAT` and lies in place, as does an
+/// `R32Float` texture made for shader writes alone. The same edit of `R32_UINT` keeps each texture
+/// that lists it from its place.
+#[test]
+fn a_format_no_texture_atomic_reaches_is_not_held_to_the_atomic() {
+    let (description, profile) = profile("lavapipe");
+    let float = atomic_dropped(&description, vk::Format::R32_SFLOAT);
+    let uint = atomic_dropped(&description, vk::Format::R32_UINT);
+    let viewed =
+        TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE | TextureUsage::PIXEL_FORMAT_VIEW;
+    for (pixel_format, usage) in [
+        (PixelFormat::RGBA8Unorm, viewed),
+        (PixelFormat::R32Float, viewed),
+        (PixelFormat::R32Float, TextureUsage::SHADER_WRITE),
+    ] {
+        let what = format!("{pixel_format:?} {usage:?}");
+        let mut d = TextureDescriptor::new(TextureType::Type2D, pixel_format, 4, 4);
+        d.usage = usage;
+        let (_, taken) = checked(&d).expect("a texture");
+        let plan = form(&profile, &d, taken).expect("a plan");
+        assert!(over_texel(&d, &plan).is_ok(), "{what}: over a buffer");
+        let plan = listed(&profile, &d, taken, plan, true);
+        let own = [plan.format];
+        let formats = match plan.view_formats.is_empty() {
+            true => &own[..],
+            false => &plan.view_formats[..],
+        };
+        assert!(
+            formats.contains(&vk::Format::R32_SFLOAT)
+                && plan.usage.contains(vk::ImageUsageFlags::STORAGE),
+            "{what}: lists {:?}, usage {:#x}",
+            names(formats),
+            plan.usage.as_raw()
+        );
+        assert!(
+            linear_keeps(&plan, |format| features(&float, format)),
+            "{what}: held to R32_SFLOAT's atomic, which no texture atomic reaches; lists {:?}",
+            names(formats)
+        );
+        if usage == viewed {
+            assert!(
+                formats.contains(&vk::Format::R32_UINT),
+                "{what}: no R32_UINT"
+            );
+            assert!(
+                !linear_keeps(&plan, |format| features(&uint, format)),
+                "{what}: an R32Uint view's atomic, which R32_UINT's linear tiling lacks, is kept"
+            );
+        }
+    }
+}
+
 /// The rule before the listed formats were held: the image's own format keeps the features of its
 /// usage, and an image extended for its views' storage keeps each listed format's storage.
 fn own_format_rule(plan: &Plan, features: impl Fn(vk::Format) -> (F2, F2)) -> bool {
