@@ -2753,7 +2753,7 @@ mod verdicts {
     };
     use crate::SurfaceCopy;
     use ash::vk::{
-        ExternalMemoryFeatureFlags as F, FormatFeatureFlags2 as FF, ImageTiling as Tiling,
+        ExternalMemoryFeatureFlags as F, Format, FormatFeatureFlags2 as FF, ImageTiling as Tiling,
         ImageUsageFlags as U,
     };
 
@@ -2849,7 +2849,7 @@ mod verdicts {
         let optimal = (NVIDIA_LINEAR & !FF::LINEAR_COLOR_ATTACHMENT_NV) | FF::COLOR_ATTACHMENT;
         let wanted = IN_PLACE | U::STORAGE;
         let unstored = NVIDIA_LINEAR & !FF::STORAGE_IMAGE;
-        let held = held_usage(wanted, unstored, optimal, Tiling::LINEAR, true);
+        let held = held_usage(R8, wanted, unstored, optimal, Tiling::LINEAR, true);
         assert!(
             !held.contains(U::STORAGE),
             "storage held without the feature"
@@ -2860,7 +2860,7 @@ mod verdicts {
             Err(SurfaceCopy::Usage { plane: 0 })
         );
         assert_eq!(usage_verdict(0, U::SAMPLED, held), Ok(()));
-        let stored = held_usage(wanted, NVIDIA_LINEAR, optimal, Tiling::LINEAR, true);
+        let stored = held_usage(R8, wanted, NVIDIA_LINEAR, optimal, Tiling::LINEAR, true);
         assert_eq!(usage_verdict(0, written, stored), Ok(()));
     }
 
@@ -2871,6 +2871,41 @@ mod verdicts {
     /// word differs in `COLOR_ATTACHMENT` alone. The test's optimal word is this one with the
     /// colour attachment feature for the linear bit.
     const NVIDIA_LINEAR: FF = FF::from_raw(0x0800_4041_8001_dd03);
+
+    /// The plane format whose features [`NVIDIA_LINEAR`] is.
+    const R8: Format = Format::R8_UNORM;
+
+    /// A plane's storage needs its own tiling's storage atomic only in a format a texture atomic
+    /// reaches, `R32_UINT` or `R32_SINT`: with a tiling that lacks only the atomic its optimal
+    /// tiling has, as AMDVLK v-2025.Q2.1 answers `R32_SFLOAT` on the Radeon 780M, an `R32_SFLOAT`
+    /// plane holds the storage usage, and an `R32_UINT` or `R32_SINT` plane does not.
+    #[test]
+    fn a_plane_needs_the_atomic_only_in_a_format_a_texture_atomic_reaches() {
+        let optimal = (NVIDIA_LINEAR & !FF::LINEAR_COLOR_ATTACHMENT_NV)
+            | FF::COLOR_ATTACHMENT
+            | FF::STORAGE_IMAGE_ATOMIC;
+        let unatomic = optimal & !FF::STORAGE_IMAGE_ATOMIC;
+        let wanted = IN_PLACE | U::STORAGE;
+        let held = |format| held_usage(format, wanted, unatomic, optimal, Tiling::LINEAR, true);
+        assert_eq!(
+            held(Format::R32_SFLOAT).as_raw(),
+            wanted.as_raw(),
+            "R32_SFLOAT"
+        );
+        for format in [Format::R32_UINT, Format::R32_SINT] {
+            assert_eq!(
+                held(format).as_raw(),
+                (wanted & !U::STORAGE).as_raw(),
+                "{format:?}"
+            );
+            let atomic = held_usage(format, wanted, optimal, optimal, Tiling::LINEAR, true);
+            assert_eq!(
+                atomic.as_raw(),
+                wanted.as_raw(),
+                "{format:?}, with the atomic"
+            );
+        }
+    }
 
     /// A plane renders through `LINEAR_COLOR_ATTACHMENT_NV` only as a `LINEAR` image on a device
     /// that enabled `linearColorAttachment`, and is then marked: NVIDIA's opaque handle's planes
@@ -2884,7 +2919,7 @@ mod verdicts {
         let wanted = IN_PLACE | U::STORAGE;
         let both = F::EXPORTABLE | F::IMPORTABLE;
         let (linear, modifier) = (Tiling::LINEAR, Tiling::DRM_FORMAT_MODIFIER_EXT);
-        let held = held_usage(wanted, NVIDIA_LINEAR, optimal, linear, true);
+        let held = held_usage(R8, wanted, NVIDIA_LINEAR, optimal, linear, true);
         assert_eq!(held.as_raw(), wanted.as_raw(), "LINEAR, with the feature");
         assert_eq!(tiling_verdict(0, held, both), Ok(()));
         assert!(linear_alone(held, NVIDIA_LINEAR), "marked");
@@ -2893,7 +2928,7 @@ mod verdicts {
             (modifier, true, "the modifier, with the feature"),
             (modifier, false, "the modifier, without the feature"),
         ] {
-            let held = held_usage(wanted, NVIDIA_LINEAR, optimal, tiling, enabled);
+            let held = held_usage(R8, wanted, NVIDIA_LINEAR, optimal, tiling, enabled);
             let unrendered = wanted & !U::COLOR_ATTACHMENT;
             assert_eq!(held.as_raw(), unrendered.as_raw(), "{what}");
             assert_eq!(
@@ -2904,20 +2939,20 @@ mod verdicts {
         }
         for tiling in [linear, modifier] {
             for enabled in [false, true] {
-                let held = held_usage(wanted, optimal, optimal, tiling, enabled);
+                let held = held_usage(R8, wanted, optimal, optimal, tiling, enabled);
                 assert_eq!(held.as_raw(), wanted.as_raw(), "the plain bit");
                 assert!(!linear_alone(held, optimal), "the plain bit, unmarked");
             }
         }
         let unblended = NVIDIA_LINEAR & !FF::COLOR_ATTACHMENT_BLEND;
         assert_eq!(
-            held_usage(wanted, unblended, optimal, linear, true).as_raw(),
+            held_usage(R8, wanted, unblended, optimal, linear, true).as_raw(),
             (wanted & !U::COLOR_ATTACHMENT).as_raw(),
             "no blending"
         );
         let unfiltered = optimal & !FF::SAMPLED_IMAGE_FILTER_LINEAR;
         assert_eq!(
-            held_usage(wanted, unfiltered, optimal, linear, true).as_raw(),
+            held_usage(R8, wanted, unfiltered, optimal, linear, true).as_raw(),
             (wanted & !U::SAMPLED).as_raw(),
             "no linear filter"
         );

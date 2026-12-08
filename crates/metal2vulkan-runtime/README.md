@@ -1115,8 +1115,9 @@ A tiling offers a plane's usage where the handle's image format query
 (`vkGetPhysicalDeviceImageFormatProperties2` of the plane's format in that tiling, external as the
 handle) offers it, and the tiling's own format features (`LINEAR`'s, or the
 `DRM_FORMAT_MOD_LINEAR` modifier's) hold what the device's optimal image of the format has for
-it: both copies; sampling and its linear filter; storage, its atomics, and its reads and writes
-without a format; rendering and blending, as a texture over a buffer in place is tested. Rendering
+it: both copies; sampling and its linear filter; storage, its reads and writes without a format,
+and its atomics in an `R32_UINT` or `R32_SINT` plane alone, the formats a texture atomic reaches;
+rendering and blending, as a texture over a buffer in place is tested. Rendering
 is the colour attachment feature itself, for which
 `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` stands only in a `LINEAR` image's features on
 a device that enabled `linearColorAttachment`: Vulkan sets that bit "for renderable color formats
@@ -2181,11 +2182,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   (`vkGetImageSubresourceLayout`), the place meets the image's memory alignment and memory type,
   the format's linear tiling has every feature of its optimal tiling that the usage uses
   (copies, which a blit encoder's copies and fills are, sampling and linear filtering, a
-  shader's reads, writes and atomics without a format, rendering and blending), and so does the
+  shader's reads and writes without a format, its atomics in an `R32Uint` or `R32Sint` format
+  alone, as Metal's texture atomics need one of those, rendering and blending), and so does the
   linear tiling of each format the image lists for its views of another format
   (`PixelFormatView`, an 8-bit sRGB texture's sibling), as a view of a linear image has its own
   format's linear tiling's features (a texture atomic through an `R32Uint` view of an
-  `RGBA8Unorm` texture takes `R32_UINT`'s), and, for a
+  `RGBA8Unorm` texture takes `R32_UINT`'s; no other listed format is held to the atomic), and, for a
   texture with render-target usage, the subresource the device advertises (its offset and size)
   ends at or before both the texture's own rows' end (`offset` plus `height` rows of
   `bytes_per_row`) and the buffer's end. A texture of any other usage writes its texels alone,

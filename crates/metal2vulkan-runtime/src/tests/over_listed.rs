@@ -6,7 +6,9 @@
 //! `RGBA8Unorm` texture made for shader writes and views of another format lists `R32_UINT`; with
 //! that format's linear tiling stripped of `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT`, a
 //! texture atomic through its `R32Uint` view would break `VUID-vkCmdDispatch-None-02691`, and the
-//! image is not kept.
+//! image is not kept. A texture atomic reaches an image through no other view, so no other format
+//! is held to the atomic ([`kept_features`]): with `R32_SFLOAT`'s linear tiling stripped of it
+//! instead, as AMDVLK answers that format, the image is kept.
 //!
 //! The lock: on every committed profile of a real device, every texture over a buffer the plan
 //! builder makes (each color format of one texel an element, 2D, of each usage of shader reads,
@@ -167,7 +169,7 @@ fn a_format_no_texture_atomic_reaches_is_not_held_to_the_atomic() {
 fn own_format_rule(plan: &Plan, features: impl Fn(vk::Format) -> (F2, F2)) -> bool {
     let keeps = |format, usage| {
         let (linear, optimal) = features(format);
-        linear.contains(optimal & kept_features(usage))
+        linear.contains(optimal & kept_features(format, usage))
     };
     let stored = !plan.extended
         || (plan.view_formats.iter()).all(|&format| keeps(format, vk::ImageUsageFlags::STORAGE));
@@ -233,7 +235,7 @@ fn word_target_unrendered(
     let attachment = F2::COLOR_ATTACHMENT | F2::COLOR_ATTACHMENT_BLEND;
     let lost = (plan.view_formats.iter()).all(|&format| {
         let (linear, optimal) = features(format);
-        attachment.contains(optimal & kept_features(plan.usage) & !linear)
+        attachment.contains(optimal & kept_features(format, plan.usage) & !linear)
     });
     unrendered && lost && before.is_none() && now == Some(OverCause::LinearFeatures)
 }

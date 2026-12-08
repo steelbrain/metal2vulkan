@@ -3269,20 +3269,20 @@ fn check_over(
 
 /// Whether a linear image of `plan` keeps, in each format it lists for its views (its own where
 /// it lists none), every feature that format's optimal tiling has of those the image's usage is
-/// used by ([`kept_features`]). A view of a linear image has its own format's linear tiling's
-/// features (Vulkan's "Image View Format Features"), not the optimal tiling's the translator's
-/// profile answers: a texture atomic through an `R32Uint` view of an `RGBA8Unorm` texture in place
-/// takes `R32_UINT`'s linear tiling's `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT`
-/// (`VUID-vkCmdDispatch-None-02691`), and a view's storage usage its linear tiling's
-/// `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT` (`VUID-VkImageViewCreateInfo-usage-02275`). An image
-/// extended for its views' storage (`Plan::extended`) has the storage usage, so each format it
-/// lists keeps its storage. `features` answers a format's linear tiling's features, then its
-/// optimal tiling's ([`Core::format_features`]).
+/// used by in a view of that format ([`kept_features`]). A view of a linear image has its own
+/// format's linear tiling's features (Vulkan's "Image View Format Features"), not the optimal
+/// tiling's the translator's profile answers: a texture atomic through an `R32Uint` view of an
+/// `RGBA8Unorm` texture in place takes `R32_UINT`'s linear tiling's
+/// `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT` (`VUID-vkCmdDispatch-None-02691`), and a view's
+/// storage usage its linear tiling's `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT`
+/// (`VUID-VkImageViewCreateInfo-usage-02275`). An image extended for its views' storage
+/// (`Plan::extended`) has the storage usage, so each format it lists keeps its storage.
+/// `features` answers a format's linear tiling's features, then its optimal tiling's
+/// ([`Core::format_features`]).
 fn linear_keeps(
     plan: &Plan,
     features: impl Fn(vk::Format) -> (vk::FormatFeatureFlags2, vk::FormatFeatureFlags2),
 ) -> bool {
-    let kept = kept_features(plan.usage);
     let own = [plan.format];
     let listed = match plan.view_formats.is_empty() {
         true => &own[..],
@@ -3290,13 +3290,14 @@ fn linear_keeps(
     };
     (listed.iter()).all(|&format| {
         let (linear, optimal) = features(format);
-        linear.contains(optimal & kept)
+        linear.contains(optimal & kept_features(format, plan.usage))
     })
 }
 
 /// For the device tests: each format `texture`'s image lists for its views (its own where it
 /// lists none), with the features its device's linear tiling of it lacks of those its optimal
-/// tiling has that the image's usage is used by ([`kept_features`]); none where it lacks none.
+/// tiling has that the image's usage is used by in a view of it ([`kept_features`]); none where it
+/// lacks none.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) fn linear_losses(texture: &Texture) -> Vec<(vk::Format, vk::FormatFeatureFlags2)> {
     let inner = texture.object();
@@ -3309,7 +3310,10 @@ pub(crate) fn linear_losses(texture: &Texture) -> Vec<(vk::Format, vk::FormatFea
     (listed.iter())
         .map(|&format| {
             let (linear, optimal) = inner.core.format_features(format);
-            (format, optimal & kept_features(image.usage) & !linear)
+            (
+                format,
+                optimal & kept_features(format, image.usage) & !linear,
+            )
         })
         .collect()
 }
@@ -3382,22 +3386,30 @@ fn over_texel(d: &TextureDescriptor, plan: &Plan) -> Result<u64, Error> {
     Ok(u64::from(unit.bytes))
 }
 
-/// The format features an image of `usage` is used by, which a linear image is to keep where the
-/// device's optimal image of its format has them: copies (a blit encoder's copies and fills are
-/// transfers; the runtime records no image blit); sampling and its linear filter; a shader's
-/// reads, writes and atomics without a format; rendering and blending. A texture over a buffer
-/// takes this test, as a surface plane in place does (`crate::surface::held_usage`).
-pub(crate) fn kept_features(usage: vk::ImageUsageFlags) -> vk::FormatFeatureFlags2 {
+/// The format features an image of `usage` is used by in a view of `format`, which a linear image
+/// is to keep where the device's optimal image of that format has them: copies (a blit encoder's
+/// copies and fills are transfers; the runtime records no image blit); sampling and its linear
+/// filter; a shader's reads and writes without a format; its atomics, in `R32_UINT` and
+/// `R32_SINT` alone; rendering and blending. A texture atomic reaches an image only through a view
+/// of one of those two formats: Metal's texture atomics need an `R32Uint` or `R32Sint` texture,
+/// and the translator refuses an atomic on a texture of any other texel type (`atomic_format` in
+/// its `lower::texture::slot`), so no other format's optimal atomic is asked of its linear tiling.
+/// A texture over a buffer takes this test in each format its image lists ([`linear_keeps`]), as
+/// a surface plane in place does in its own (`crate::surface::held_usage`).
+pub(crate) fn kept_features(
+    format: vk::Format,
+    usage: vk::ImageUsageFlags,
+) -> vk::FormatFeatureFlags2 {
     type F = vk::FormatFeatureFlags2;
     let mut kept = F::TRANSFER_SRC | F::TRANSFER_DST;
     if usage.contains(vk::ImageUsageFlags::SAMPLED) {
         kept |= F::SAMPLED_IMAGE | F::SAMPLED_IMAGE_FILTER_LINEAR;
     }
     if usage.contains(vk::ImageUsageFlags::STORAGE) {
-        kept |= F::STORAGE_IMAGE
-            | F::STORAGE_IMAGE_ATOMIC
-            | F::STORAGE_READ_WITHOUT_FORMAT
-            | F::STORAGE_WRITE_WITHOUT_FORMAT;
+        kept |= F::STORAGE_IMAGE | F::STORAGE_READ_WITHOUT_FORMAT | F::STORAGE_WRITE_WITHOUT_FORMAT;
+        if matches!(format, vk::Format::R32_UINT | vk::Format::R32_SINT) {
+            kept |= F::STORAGE_IMAGE_ATOMIC;
+        }
     }
     if usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) {
         kept |= F::COLOR_ATTACHMENT | F::COLOR_ATTACHMENT_BLEND;

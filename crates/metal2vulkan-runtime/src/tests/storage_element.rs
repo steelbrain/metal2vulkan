@@ -661,7 +661,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             let own = own.contains(stored);
             let (linear, optimal) = device.core().format_features(formats[1]);
             let unorm = optimal.contains(stored);
-            let kept = optimal & kept_features(vk::ImageUsageFlags::STORAGE);
+            let kept = optimal & kept_features(formats[1], vk::ImageUsageFlags::STORAGE);
             let linear_kept = linear.contains(kept);
             let write = state(&device, &library, "rrp_sw_rwwrite_f");
             let read = state(&device, &library, "rrp_sw_read_f");
