@@ -31,7 +31,7 @@ use metal2vulkan::device::{Device, DeviceDescription, DeviceProfile};
 type F2 = vk::FormatFeatureFlags2;
 
 /// The committed profile `stem`'s description, and the translator's profile of it.
-fn profile(stem: &str) -> (DeviceDescription, DeviceProfile) {
+pub(super) fn profile(stem: &str) -> (DeviceDescription, DeviceProfile) {
     let path = metal2vulkan_devtools::validation_dir().join(format!("profiles/{stem}.json"));
     let text = (std::fs::read_to_string(&path))
         .unwrap_or_else(|error| panic!("{}: {error}", path.display()));

@@ -9465,3 +9465,7 @@ impl Texture {
 #[cfg(test)]
 #[path = "tests/over_listed.rs"]
 mod listed_tests;
+
+#[cfg(test)]
+#[path = "tests/sampled_view.rs"]
+mod sampled_view_tests;
