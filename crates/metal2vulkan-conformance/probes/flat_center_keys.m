@@ -13,11 +13,12 @@
 //                 `air.center`;
 //   flat_first    `smooth_id` under `air.flat`, `air.center`; `flat_id` under `air.center`,
 //                 `air.flat`.
-// Each draws one triangle, vertices 0, 1 and 2 at clip-space (-1, -1), (3, -1) and (-1, 3), over
-// an 8 x 8 target, and prints whether its library loaded and its pipeline was made, and each
-// value `smooth_id` and `flat_id` read with its count of the 64 texels. A smooth `smooth_id`
-// reads values between 0 and 2 across the target; a flat one reads the provoking vertex's ID at
-// every texel, the ID the control's flat `flat_id` reads.
+// Each draws one triangle, vertices 1, 2 and 3 (vertex start 1, so no vertex's ID is 0, which an
+// input read as zero would show) at clip-space (-1, -1), (3, -1) and (-1, 3), over an 8 x 8
+// target, and prints whether its library loaded and its pipeline was made, and each value
+// `smooth_id` and `flat_id` read with its count of the 64 texels. A smooth `smooth_id` reads
+// values between 1 and 3 across the target; a flat one reads the provoking vertex's ID at every
+// texel, 1 for the first vertex and 3 for the last, the ID the control's flat `flat_id` reads.
 //
 // Build and run (no cargo target needed), with S a scratch directory, from this directory:
 //   clang -fobjc-arc -O1 -fmodules -o S/flat_center_keys flat_center_keys.m \
@@ -157,12 +158,13 @@ static void run(id<MTLDevice> d, id<MTLCommandQueue> q, NSString *name, NSString
         rp.colorAttachments[i].clearColor = MTLClearColorMake(77777, 77777, 77777, 77777);
         rp.colorAttachments[i].storeAction = MTLStoreActionStore;
     }
-    const float at[3][4] = {{-1, -1, 0, 1}, {3, -1, 0, 1}, {-1, 3, 0, 1}};
+    // `pv_vertex` places vertex `vid` at `at[vid]`; vertex 0 is not drawn.
+    const float at[4][4] = {{0, 0, 0, 1}, {-1, -1, 0, 1}, {3, -1, 0, 1}, {-1, 3, 0, 1}};
     id<MTLCommandBuffer> cb = [q commandBuffer];
     id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:rp];
     [enc setRenderPipelineState:p];
     [enc setVertexBytes:at length:sizeof at atIndex:0];
-    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:1 vertexCount:3];
     [enc endEncoding];
     [cb commit];
     [cb waitUntilCompleted];
