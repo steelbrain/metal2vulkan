@@ -6615,9 +6615,10 @@ cache is answered compile-required on both.
   Max, macOS 27.0.1; the conformance cases `visibility-disabled-reset` and
   `visibility-disabled-accumulate`). A pass whose `visibility_result_type` is `Accumulate` writes
   each mode's count as a `Reset` pass does, in place of its word, on every device, as Metal on a
-  Radeon Pro 5300M and a UHD Graphics 630 does; Metal on an Apple M3 Max adds a `Counting` count
-  into the word's low 32 bits and ORs a `Boolean` one, which needs an add of a query's count into
-  a word that is not built (docs/API.md, accepted differences). `Disabled` takes any offset, with
+  Radeon Pro 5300M and a UHD Graphics 630 does, the Intel Macs' answer, which today's x86 guests
+  expect; Metal on an Apple M3 Max adds a `Counting` count into the word's low 32 bits and ORs a
+  `Boolean` one, an Apple GPU's answer, which needs an add of a query's count into a word that is
+  not built (docs/API.md, accepted differences). `Disabled` takes any offset, with
   or without a buffer. A
   `Boolean` mode writes the count too, which is nonzero exactly where a sample passed (Metal
   documents a nonzero word; an Apple M3 Max writes 1), and the count is the device's own

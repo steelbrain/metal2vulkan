@@ -3013,7 +3013,10 @@ named states the rule in full.
   `Counting` result into the word's low 32 bits, wrapping there and keeping its high 32 bits, and
   ORs a `Boolean` one into it, while Metal on an AMD Radeon Pro 5300M and an Intel UHD Graphics
   630 (macOS 26.7.1) writes the result in place of the word, as `Reset` does. The runtime writes
-  each result in place of its word (`RenderCommandEncoder::set_visibility_result_mode`). The
+  each result in place of its word (`RenderCommandEncoder::set_visibility_result_mode`): the
+  Intel Macs' answer, which today's x86 guests expect; the M3 Max's sum is an Apple GPU's answer,
+  which a guest of an Apple-silicon Mac would expect. The `visibility-*-accumulate*` conformance
+  rows are divergent against the M3 Max and equal to the Intel Macs. The
   documented sum needs an add of a query's count into a buffer word, a pass of the runtime's own
   after the rendering, which is not built; once built it replaces this answer on every device. A
   count that a command ending the rendering would split is refused until then
