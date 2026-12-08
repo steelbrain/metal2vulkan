@@ -6,7 +6,8 @@
 //! - Each site that records again, its begin or its end failing once: the work completes, the
 //!   device lives, one retry is counted (`Metrics::record_retries`), and every other count is the
 //!   one a run with no failure counts, so the recording thrown away counts nothing. The sites: an
-//!   exported block's making, its hand-over to the other API (where the device exports a handle);
+//!   exported block's making, its hand-over to the other API, and a command buffer's acquire of
+//!   such a block and release of it back (where the device exports a handle);
 //!   the upload begun for the copy-in of a texture over a Shared buffer in an image of its own (its
 //!   begin: nothing is recorded in it before the copies); the move of a heap texture from
 //!   undefined that a command buffer withdrawn from a submission that failed twice for memory
@@ -154,17 +155,23 @@ fn owe_nothing(name: &str, device: &Device) {
     assert_eq!((entries, homes), (0, 0), "{name}: no upload owed");
 }
 
-/// An exported block's making: its submission hands it over to the other API, recorded in an
-/// upload of its own ([`Ran::completed`]: the wait for it answers `Ok`).
-fn making(name: &str, device: &Device, _: u32, armed: Option<(Call, u32)>) -> Option<Ran> {
+/// The first handle the device exports. None where it exports none, said visibly.
+fn exported(name: &str, device: &Device) -> Option<ExportHandle> {
     let core = device.core();
     let offered = |handle: ExportHandle| {
         core.exports.offers(handle) && (!handle.foreign() || core.exports.foreign)
     };
-    let Some(handle) = ExportHandle::ALL.into_iter().find(|&h| offered(h)) else {
+    let handle = ExportHandle::ALL.into_iter().find(|&h| offered(h));
+    if handle.is_none() {
         println!("SKIPPED: {name}: exports no handle, so makes no hand-over");
-        return None;
-    };
+    }
+    handle
+}
+
+/// An exported block's making: its submission hands it over to the other API, recorded in an
+/// upload of its own ([`Ran::completed`]: the wait for it answers `Ok`).
+fn making(name: &str, device: &Device, _: u32, armed: Option<(Call, u32)>) -> Option<Ran> {
+    let handle = exported(name, device)?;
     let queue = queue(device);
     let mut arena = Arena::new(device);
     flush(name, &queue, &mut arena);
@@ -175,6 +182,33 @@ fn making(name: &str, device: &Device, _: u32, armed: Option<(Call, u32)>) -> Op
     arm(device, armed);
     let completed = block.wait_until_ready().is_ok();
     println!("failed record: {name}: an export of {handle:?}");
+    Some(Ran::since(device, &before, armed, completed))
+}
+
+/// A command buffer that fills a buffer over an exported block, made and ready: its submission
+/// acquires the block from the other API and releases it back, each hand-over recorded in an
+/// upload of its own ([`Ran::completed`]: the command buffer completes).
+fn written(name: &str, device: &Device, _: u32, armed: Option<(Call, u32)>) -> Option<Ran> {
+    let handle = exported(name, device)?;
+    let queue = queue(device);
+    let mut arena = Arena::new(device);
+    flush(name, &queue, &mut arena);
+    let (block, _export) = (device.new_exported_block(handle, EXPORT_LEN))
+        .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
+    (block.wait_until_ready())
+        .unwrap_or_else(|error| panic!("{name}: {handle:?}: the making: {error}"));
+    let buffer = (device.new_buffer(block.id, 0, EXPORT_LEN, None))
+        .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
+    let command_buffer = queue.command_buffer().expect("a command buffer");
+    let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+    (encoder.fill_buffer(&buffer, 0..EXPORT_LEN, 0x3c))
+        .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
+    encoder.end_encoding();
+    owe_nothing(name, device);
+    let before = device.counters().metrics();
+    arm(device, armed);
+    let completed = run(name, &command_buffer).is_none();
+    println!("failed record: {name}: a write of an export of {handle:?}");
     Some(Ran::since(device, &before, armed, completed))
 }
 
@@ -439,6 +473,11 @@ fn a_making_whose_recording_failed_once_records_again() {
 }
 
 #[test]
+fn hand_overs_whose_recording_failed_once_record_again() {
+    once("failed_record_written", written, &[Call::Begin, Call::End]);
+}
+
+#[test]
 fn a_side_upload_whose_begin_failed_once_begins_again() {
     once("failed_record_side", side, &[Call::Begin]);
 }
@@ -465,6 +504,16 @@ fn a_making_whose_begin_failed_twice_loses_the_device() {
 #[test]
 fn a_making_whose_end_failed_twice_loses_the_device() {
     twice("failed_record_making_end_twice", making, Call::End);
+}
+
+#[test]
+fn a_hand_over_whose_begin_failed_twice_loses_the_device() {
+    twice("failed_record_written_begin_twice", written, Call::Begin);
+}
+
+#[test]
+fn a_hand_over_whose_end_failed_twice_loses_the_device() {
+    twice("failed_record_written_end_twice", written, Call::End);
 }
 
 #[test]
