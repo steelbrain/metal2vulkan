@@ -123,6 +123,7 @@ pub mod int_attributes;
 pub mod layered_targets;
 pub mod level_sizes;
 pub mod library_facts;
+pub mod line_multisample_coverage;
 pub mod managed_naming;
 pub mod math_routines;
 pub mod mesh_barriers;
@@ -672,6 +673,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.extend(render_state::all());
     cases.extend(render_draw_forms::all());
     cases.extend(primitive_type_crossings::boxed());
+    cases.extend(line_multisample_coverage::all());
     cases.extend(render_depth_stencil_state::all());
     cases.extend(depth_stencil_space::all());
     cases.extend(depth_resolve_pairs::all());
