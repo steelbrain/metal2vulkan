@@ -512,7 +512,7 @@ struct LoadedMember {
     access: MemberHandle,
     /// Some member the load may read is declared `write` (`AbiAccess::Write`): Metal needs
     /// `ShaderWrite` usage of its texture, and the texture need not have `ShaderRead`, where
-    /// `read_write` needs both.
+    /// `read_write` needs both (Apple's `MTLTextureUsage.shaderWrite` documentation).
     write_only: bool,
 }
 

@@ -118,11 +118,12 @@
 //! count of the sampled view at the same element of the set-1 sampled array (`HeapPlan::levels`):
 //! the group declares that sampled class beside its storage class (a query of a storage image
 //! needs a sampled one, VUID-StandaloneSpirv-OpImageQuerySizeLod-04659). That is a texture made for
-//! shader reads, as Metal requires of `read_write`; a `write` member's level count stays refused. A
-//! heap texture atomic goes through the `R32ui` / `R32i` class of the group's shape. The group's
-//! reads and writes stay on its formatless class (the descriptor holds the member's own view, which
-//! only a formatless access reads in its format), and the group is
-//! `Unsupported{ArgumentBufferTextures}` where the device lacks a feature they need.
+//! shader reads, as Metal requires of `read_write` (Apple's `MTLTextureUsage.shaderWrite`
+//! documentation: a read-write texture also accessed with `read()` sets `shaderRead`); a `write`
+//! member's level count stays refused. A heap texture atomic goes through the `R32ui` / `R32i`
+//! class of the group's shape. The group's reads and writes stay on its formatless class (the
+//! descriptor holds the member's own view, which only a formatless access reads in its format), and
+//! the group is `Unsupported{ArgumentBufferTextures}` where the device lacks a feature they need.
 //!
 //! Why the two classes are safe over one descriptor (Vulkan 1.4.366):
 //!
@@ -2392,8 +2393,8 @@ fn select_query(
         // OpImageQuerySizeLod-04659), and a heap element has no slot to push it for: a
         // `read_write` heap element's count is the sampled view's at the same element
         // (`HeapPlan::levels`), which the runtime keeps for every texture made for shader reads,
-        // as Metal requires of `read_write`. A `write` member's texture need not have a sampled
-        // view, so its count stays refused.
+        // as Metal requires of `read_write` (Apple's `MTLTextureUsage.shaderWrite` documentation).
+        // A `write` member's texture need not have a sampled view, so its count stays refused.
         Query::NumMipLevels if storage && image.heap() && heap_write_only(cx, image) => {
             return Err(refuse())
         }
