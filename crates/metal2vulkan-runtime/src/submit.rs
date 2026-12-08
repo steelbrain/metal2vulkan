@@ -3441,12 +3441,29 @@ fn submit(core: &Core, value: u64, alone: Option<u64>, mut uploads: Vec<Upload>,
                 core.counters.count(Metric::SubmissionsDuringFrees);
             }
             let began = times::host_time();
-            // SAFETY: every command buffer is executable and in no other pending submission;
-            // the one wait, a sparse bind's, is on a signal submitted earlier, and every signal
-            // raises its semaphore;
-            // the queue is held.
-            ok = unsafe { device.queue_submit2(*queue, &infos, vk::Fence::null()) }
-                .map_err(DeviceLoss::of("vkQueueSubmit2"));
+            // For the device tests: the call fails as out of device memory, before the driver is
+            // called (`Core::fail_submits`).
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            let failed = {
+                let (ordering, less) = (Ordering::Relaxed, |left: u32| left.checked_sub(1));
+                core.pass_submits
+                    .try_update(ordering, ordering, less)
+                    .is_err()
+                    && core
+                        .fail_submits
+                        .try_update(ordering, ordering, less)
+                        .is_ok()
+            };
+            #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
+            let failed = false;
+            ok = match failed {
+                true => Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY),
+                // SAFETY: every command buffer is executable and in no other pending submission;
+                // the one wait, a sparse bind's, is on a signal submitted earlier, and every
+                // signal raises its semaphore; the queue is held.
+                false => unsafe { device.queue_submit2(*queue, &infos, vk::Fence::null()) },
+            }
+            .map_err(DeviceLoss::of("vkQueueSubmit2"));
             let nanos = times::host_time().saturating_sub(began);
             core.counters.submit_call(nanos);
             if call.met_free() {

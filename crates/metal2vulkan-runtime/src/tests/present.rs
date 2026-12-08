@@ -972,6 +972,96 @@ mod on_device {
         });
     }
 
+    /// A presenting command buffer whose submission's call fails for want of memory twice
+    /// (`Core::fail_submits`) is never scheduled: its scheduled handler runs as it retires, the
+    /// status then `Error`, its kernel end time 0, and it ends `OutOfMemory`, the device alive.
+    /// Its semaphore is never signalled, so the consumer presents nothing; the drawable's image,
+    /// moved home by the upload of the commit, is destroyed with no present.
+    #[test]
+    fn every_device_never_schedules_a_presenting_command_buffer_out_of_memory() {
+        each_device("present_out_of_memory", |name, _, device| {
+            let counters = device.counters();
+            let info = swapchain(USAGE);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let stand_in = StandIn::new(&device, &info);
+            let ready = semaphore(&device);
+            // SAFETY: the stand-in is made with `info` on the device, in the undefined layout,
+            // and is destroyed as a swapchain may be, below.
+            let drawable = unsafe {
+                device.new_drawable_texture(
+                    &descriptor(TextureUsage::RENDER_TARGET),
+                    None,
+                    stand_in.image,
+                    &info,
+                )
+            }
+            .unwrap_or_else(|error| panic!("{name}: a drawable's texture: {error}"));
+            // SAFETY: the stand-in is the test's, in the undefined layout, and nothing reads it.
+            unsafe { drawable.drawable_acquired() }.expect("an acquire");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            pass(
+                &command_buffer,
+                &drawable,
+                Some(ClearColor::new(1.0, 0.0, 0.0, 1.0)),
+            );
+            let seen = Arc::new(Mutex::new(None));
+            let handler = {
+                let seen = Arc::clone(&seen);
+                move |command_buffer: &CommandBuffer| {
+                    let status = command_buffer.status();
+                    *seen.lock().unwrap_or_else(PoisonError::into_inner) = Some(status);
+                }
+            };
+            (command_buffer.add_scheduled_handler(handler)).expect("a scheduled handler");
+            // SAFETY: `ready` is a binary semaphore of the device, unsignalled with no signal or
+            // wait pending, and lives past the command buffer.
+            unsafe { command_buffer.present_drawable(&drawable, ready) }.expect("a present");
+            let before = counters.metrics();
+            device
+                .core()
+                .fail_submits
+                .store(2, std::sync::atomic::Ordering::Relaxed);
+            command_buffer.commit().expect("a commit");
+            command_buffer
+                .wait_until_scheduled()
+                .expect("a wait outside a handler");
+            finished(name, &command_buffer);
+            assert_eq!(
+                command_buffer.error(),
+                Some(crate::CommandBufferError::OutOfMemory),
+                "{name}: out of memory"
+            );
+            assert_eq!(
+                *seen.lock().unwrap_or_else(PoisonError::into_inner),
+                Some(CommandBufferStatus::Error),
+                "{name}: the scheduled handler ran as it retired, never scheduled"
+            );
+            assert_eq!(
+                command_buffer.kernel_end_time(),
+                0,
+                "{name}: never scheduled"
+            );
+            let after = counters.metrics();
+            assert_eq!(
+                after.command_buffers_out_of_memory - before.command_buffers_out_of_memory,
+                1,
+                "{name}: counted"
+            );
+            assert_eq!(device.loss(), None, "{name}: the device lives");
+            // The consumer makes its swapchain again: the texture goes, then the image.
+            drop((drawable, command_buffer));
+            // SAFETY: every submission that used the image has completed, and nothing uses it
+            // again.
+            unsafe { stand_in.destroy(&device) };
+            within("the drawable's views to go", || {
+                counters.gauges().textures == 0
+            });
+            // SAFETY: nothing signalled or waited on it.
+            unsafe { device.raw().device.destroy_semaphore(ready, None) };
+            println!("{name}: a presenting command buffer out of memory, never scheduled");
+        });
+    }
+
     /// A refusal of `made`, which is to be refused.
     fn refusal(name: &str, made: Result<impl Sized, Error>) -> Refusal {
         match made {

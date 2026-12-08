@@ -51,6 +51,8 @@ mod export;
 pub(crate) mod exported_overs;
 mod extended_range;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod failed_submits;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod failed_waits;
 mod fault;
 mod feature_enables;

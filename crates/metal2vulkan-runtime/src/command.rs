@@ -95,8 +95,9 @@ pub enum CommandBufferStatus {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandBufferError {
-    /// The `VkDevice` was lost, or a submission failed, which the runtime takes as a loss. With
-    /// one device, a fault anywhere ends every queue's work. `in_flight`: some of the command
+    /// The `VkDevice` was lost, or a submission failed other than for want of memory
+    /// ([`OutOfMemory`](Self::OutOfMemory)), which the runtime takes as a loss. With one device, a
+    /// fault anywhere ends every queue's work. `in_flight`: some of the command
     /// buffer had passed `vkQueueSubmit2` (Metal's hang or victim); false for one held or not yet
     /// submitted, and for every commit after the loss. [`Device::loss`] names the Vulkan call and
     /// result that lost it.
@@ -117,6 +118,24 @@ pub enum CommandBufferError {
     /// The rest of the command buffer runs, where Metal documents nothing of what a failed
     /// command buffer ran.
     InvalidResource,
+    /// `MTLCommandBufferErrorOutOfMemory`: the `vkQueueSubmit2` of a part of its submission
+    /// answered out of host or device memory twice, the second time after a wait for the work
+    /// submitted before it and a free of the pool's idle allocations
+    /// ([`Metrics::submit_retries`](crate::Metrics::submit_retries)). Vulkan leaves every resource
+    /// and synchronization primitive such a call names as it was, and the device lives
+    /// ([`Device::loss`] stays `None`). The command buffer, and every other command buffer of the
+    /// guest's in that part or a later part of the same submission, never runs: none of its
+    /// commands, its timestamps (its GPU times stay 0) or its signals. An event signal it holds
+    /// is withdrawn, so the event keeps its value and a waiter waits for a later signal; a
+    /// drawable it presents stays acquired, as for [`NotRun`](Self::NotRun)
+    /// ([`CommandBuffer::present_drawable`]). Segments of it in an earlier part, or an earlier
+    /// submission, ran. What the runtime submits for the command buffers runs all the same, in
+    /// order: their uploads, the Managed copy-ins they take, the moves of heap textures from
+    /// undefined that their commands owe, and the progress each later command buffer retires
+    /// behind ([`Metrics::command_buffers_out_of_memory`](crate::Metrics::command_buffers_out_of_memory)).
+    /// A texture or buffer the command buffer was to write keeps the bytes it held, but for a
+    /// heap texture whose move from undefined it owed, whose bytes are undefined.
+    OutOfMemory,
 }
 
 /// The cause of a device's first loss ([`Device::loss`]): the Vulkan call that failed and what it

@@ -392,10 +392,14 @@ pub(crate) enum Metric {
     IndirectExecutions,
     /// [`Metrics::indirect_execution_commands`].
     IndirectExecutionCommands,
+    /// [`Metrics::submit_retries`].
+    SubmitRetries,
+    /// [`Metrics::command_buffers_out_of_memory`].
+    CommandBuffersOutOfMemory,
 }
 
 /// The number of [`Metric`]s.
-const METRICS: usize = Metric::IndirectExecutionCommands as usize + 1;
+const METRICS: usize = Metric::CommandBuffersOutOfMemory as usize + 1;
 
 /// Every [`Metric`], in its order: each at its own index.
 const METRIC_ORDER: [Metric; METRICS] = [
@@ -489,6 +493,8 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::MeshObjectGridsInPieces,
     Metric::IndirectExecutions,
     Metric::IndirectExecutionCommands,
+    Metric::SubmitRetries,
+    Metric::CommandBuffersOutOfMemory,
 ];
 
 // Each metric of the order is at its own index.
@@ -1046,6 +1052,8 @@ struct Atomics {
     mesh_object_grids_in_pieces: AtomicU64,
     indirect_executions: AtomicU64,
     indirect_execution_commands: AtomicU64,
+    submit_retries: AtomicU64,
+    command_buffers_out_of_memory: AtomicU64,
     /// Each [`Part`]'s calls, at its index: their count, bytes, total and longest nanoseconds,
     /// and those over each of [`OVER_NANOS`].
     parts: [[AtomicU64; 7]; PARTS],
@@ -1288,6 +1296,8 @@ impl Counters {
             Metric::MeshObjectGridsInPieces => &a.mesh_object_grids_in_pieces,
             Metric::IndirectExecutions => &a.indirect_executions,
             Metric::IndirectExecutionCommands => &a.indirect_execution_commands,
+            Metric::SubmitRetries => &a.submit_retries,
+            Metric::CommandBuffersOutOfMemory => &a.command_buffers_out_of_memory,
         }
     }
 
@@ -2544,6 +2554,8 @@ impl Counters {
             mesh_object_grids_in_pieces: a.mesh_object_grids_in_pieces.load(Relaxed),
             indirect_executions: a.indirect_executions.load(Relaxed),
             indirect_execution_commands: a.indirect_execution_commands.load(Relaxed),
+            submit_retries: a.submit_retries.load(Relaxed),
+            command_buffers_out_of_memory: a.command_buffers_out_of_memory.load(Relaxed),
             takes: part(Part::Take),
             take_lock_waits: part(Part::TakeLock),
             take_makes: part(Part::TakeMake),
@@ -4068,6 +4080,15 @@ pub struct Metrics {
     /// runs. A frame that executes the same ranges of the same buffers counts the same. Metal
     /// counts none.
     pub indirect_execution_commands: u64,
+    /// Submissions whose `vkQueueSubmit2` answered out of host or device memory and that the
+    /// submit thread made again, once, after a wait for the work submitted before it and a free
+    /// of the pool's idle allocations: one each, whether the second call went or failed too.
+    /// Metal counts none.
+    pub submit_retries: u64,
+    /// Command buffers that ended [`CommandBufferError::OutOfMemory`](crate::CommandBufferError::OutOfMemory):
+    /// a part of their submission failed for want of memory twice, so they never ran. Metal
+    /// counts none.
+    pub command_buffers_out_of_memory: u64,
     /// Takes from the pool on the consumer's threads, each whole: a block of
     /// [`Device::take_block`](crate::Device::take_block) and a texture block, carved from a free
     /// range or from an allocation the take made ([`take_makes`](Self::take_makes)); their bytes
