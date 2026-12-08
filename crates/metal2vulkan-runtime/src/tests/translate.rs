@@ -4618,8 +4618,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
     /// the one an earlier bind of the slot set: after a bind at stride 40, `set_buffer` of the
     /// buffer and offset the slot holds, `set_buffer_offset` and `set_bytes` each have every
     /// thread read the element at the bind offset. Metal documents no answer for a plain bind of
-    /// such a slot; this holds the runtime's own. Before the compute encoder pushed a bound stride,
-    /// the state was `Gap::StageIn` of `DynamicStride`.
+    /// such a slot; this holds the runtime's own.
     #[test]
     fn every_device_fetches_a_dynamic_stride_layout_at_the_stride_each_bind_gives() {
         let Some(plain) = descriptor_of("kernel_stage_in", "stage_in_fetch") else {
@@ -4768,8 +4767,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
     /// (`IndirectRegion`) at its call. A thread-position layout of `MTLBufferLayoutStrideDynamic`,
     /// whose stride the encoder pushes from the bind, a constant step of such a layout, which reads
     /// no stride, and an attribute the kernel does not read (a fifth, at buffer 3, of a dynamic
-    /// layout), which nothing fetches, each make their state. Before the encoder pushed a bound
-    /// stride, the first was `Gap::StageIn` of `DynamicStride` at the state's creation.
+    /// layout), which nothing fetches, each make their state.
     #[test]
     fn every_device_refuses_each_unbuilt_stage_in_form_by_its_kind() {
         let Some(plain) = descriptor_of("kernel_stage_in", "stage_in_fetch") else {
