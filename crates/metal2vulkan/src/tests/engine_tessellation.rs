@@ -526,6 +526,114 @@ fn a_control_point_used_whole_fetches_its_used_fields() {
     }
 }
 
+/// A call of the entry's control-point function reads the control point's attributes from its
+/// stage-in buffers, bound vertex-buffer slots, and nothing else: it reads, writes and reaches no
+/// resource past the function's bound slots. The three control-point functions of
+/// `engine/tessellation` (constant indices, a computed index, and calls merged in a phi) and
+/// `ob3_control_point` (control points and a patch attribute from two buffers, stores to a bound
+/// buffer) state no unbound read, write, storage texture or reach, as a function and as the
+/// pipeline link makes of it.
+#[test]
+fn a_control_point_fetch_reaches_only_its_stage_in_buffers() {
+    let Some(tessellation) = fixture() else {
+        return;
+    };
+    let ob3 = match llvm_assemble(&engine_dir().join("ob3_control_point.ll")) {
+        Ok(b) => b,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected ob3_control_point: {why}"),
+    };
+    let p = prof("lavapipe");
+    for (bc, entry, proj) in [
+        (&tessellation, "tess_triangle_points", projection()),
+        (&tessellation, "tess_dynamic_point", projection()),
+        (&tessellation, "tess_whole_point", projection()),
+        (&ob3, "ob3_control_point", ob3_projection()),
+    ] {
+        let none = (false, false, false, false);
+        assert_eq!(unbound_facts(bc, entry, &p, proj), none, "{entry}");
+    }
+}
+
+/// `ob3_control_point`'s projection: its control-point word from buffer 0 and its patch word from
+/// buffer 1.
+fn ob3_projection() -> VertexFetchProjection {
+    let mut d = VertexDescriptor::new();
+    for (a, buffer, step) in [
+        (0, 0, VertexStepFunction::PerPatchControlPoint),
+        (1, 1, VertexStepFunction::PerPatch),
+    ] {
+        d.attributes.insert(
+            a,
+            VertexAttributeDescriptor::new(VertexFormat::UInt, 0, buffer),
+        );
+        let mut layout = VertexBufferLayoutDescriptor::new(Some(4));
+        layout.step_function = step;
+        d.layouts.insert(buffer, layout);
+    }
+    let classes = BTreeMap::from([(0, IoNumeric::Uint), (1, IoNumeric::Uint)]);
+    patch_fetch_projection(Some(&d), &classes).expect("projection")
+}
+
+/// Entry `entry` of `bc`'s reads, writes, storage textures and any reach past its bound slots
+/// (`StageInterface`), compiled on `p` under `proj`; the same facts of the pipeline link makes of
+/// it are asserted equal.
+fn unbound_facts(
+    bc: &[u8],
+    entry: &str,
+    p: &DeviceProfile,
+    proj: VertexFetchProjection,
+) -> (bool, bool, bool, bool) {
+    let a = compile(bc, entry, p, Some(proj)).unwrap_or_else(|e| panic!("{entry}: {e}"));
+    let i = &a.interface;
+    let facts = (
+        i.reads_unbound_resources,
+        i.writes_unbound_resources,
+        i.unbound_storage_textures,
+        i.reaches_unbound_handles,
+    );
+    let linked =
+        link(&[&a], &LinkInputs::standalone(), p).unwrap_or_else(|e| panic!("{entry}: {e}"));
+    let i = &linked.interface;
+    let pipeline = (
+        i.reads_unbound_resources,
+        i.writes_unbound_resources,
+        i.unbound_storage_textures,
+        i.reaches_unbound_handles,
+    );
+    assert_eq!(pipeline, facts, "{entry}: the pipeline's");
+    facts
+}
+
+/// A control-point fetch adds no reach, and takes none away: `ob3_control_point` with its first
+/// store made through an address it loads from its bound `out` buffer (a shape derived here from
+/// the fixture's text) writes past its bound slots and reaches past them, as any function that
+/// stores through a loaded address does, and reads nothing past them (its load is through `out`).
+#[test]
+fn a_control_point_fetch_beside_a_loaded_address_stays_wide() {
+    let text = std::fs::read_to_string(engine_dir().join("ob3_control_point.ll")).expect("fixture");
+    let store = "  store i32 %7, ptr addrspace(1) %10, align 4, !tbaa !26, !alias.scope !30\n";
+    let param = "ptr addrspace(1) noundef writeonly captures(none)";
+    assert_eq!(
+        (text.matches(store).count(), text.matches(param).count()),
+        (1, 1),
+        "the fixture changed"
+    );
+    let loaded = "  %loaded = load ptr addrspace(1), ptr addrspace(1) %4, align 8\n  \
+                  store i32 %7, ptr addrspace(1) %loaded, align 4\n";
+    let text =
+        (text.replace(store, loaded)).replace(param, "ptr addrspace(1) noundef captures(none)");
+    let Some(bc) = assemble_text("loaded", &text) else {
+        return;
+    };
+    let p = prof("lavapipe");
+    let facts = unbound_facts(&bc, "ob3_control_point", &p, ob3_projection());
+    assert_eq!(facts, (false, true, false, true));
+}
+
 /// A field Metal marks unused (`air.arg_unused`) is zero and unfetched also when its struct is used
 /// whole, so a descriptor may omit its attribute. `tess_triangle_points` with its third control
 /// point's uv read through a `select` of two control points (a shape Metal's compiler does not emit

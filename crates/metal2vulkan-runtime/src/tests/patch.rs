@@ -9,6 +9,9 @@
 //!   buffer past bytes of zero: the first covers the top half of clip space in its tint, and the
 //!   second, whose first edge factor is 0, is culled. The pass is one submission, its barrier and
 //!   its pass, and makes no pipeline and copies no byte of the runtime's own.
+//! - the same patches with their control points copied into the bound vertex buffer by a blit
+//!   earlier in the command buffer: the fetch reads the copied bytes, and the state reads, writes
+//!   and reaches nothing past its bound slots.
 //! - the same patches of a post-tessellation function whose fields pass its push window (16 more
 //!   buffer arguments, written here): its parameter block survives the control stage's placement
 //!   of the vertex stage, and every buffer's address and bounds reach the function from it.
@@ -473,6 +476,62 @@ BUFFER_META"#;
             let want = texels(|_, y| if y < 4 { GREEN } else { BLACK });
             assert_eq!(read(&color, 4), want, "{name}: the texels");
             println!("{name}: two patches drawn, the second culled; 1 barrier, no pipeline made");
+        });
+    }
+
+    /// [`every_device_draws_patches_from_their_factors`]'s patches with their control points
+    /// copied by a blit, earlier in the same command buffer, into the vertex buffer the draw
+    /// binds, which held bytes of zero: the draw fetches the copied control points, and the
+    /// patches draw as that test's (control points of zero would cover no pixel). The state's
+    /// functions read, write and reach nothing past their bound slots, since the control-point
+    /// fetch reads only its stage-in buffers: the copy reaches the fetch through the bound vertex
+    /// buffer alone.
+    #[test]
+    fn every_device_fetches_control_points_a_blit_wrote_before_the_pass() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        let d = patches(&libraries);
+        each_device("draw_patches_copied_points", |name, _, device| {
+            let state = state(name, &device, &d);
+            let draws = &state.inner.compiled.draws;
+            assert_eq!(
+                (
+                    draws.reads_unbound,
+                    draws.writes_unbound,
+                    draws.unbound_storage,
+                    draws.reaches_unbound,
+                ),
+                (false, false, false, false),
+                "{name}: unbound reads, writes, storage textures and reach"
+            );
+            let mut buffers = Buffers::new(&device);
+            let (staged, tints, factors) = patch_buffers(&device, &mut buffers);
+            let points = buffers.of(&device, &vec![0; staged.length() as usize]);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = (command_buffer.blit_command_encoder()).expect("a blit encoder");
+            (blit.copy_from_buffer_to_buffer(&staged, 0, &points, 0, staged.length()))
+                .unwrap_or_else(|error| panic!("{name}: the copy: {error}"));
+            blit.end_encoding();
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_render_pipeline_state(&state));
+            draw(encoder.set_vertex_buffer(Some(&points), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&tints), 0, 1));
+            draw(encoder.set_tessellation_factor_buffer(Some(&factors), 8, 0));
+            draw(encoder.draw_patches(3, 0, 2, None, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let want = texels(|_, y| if y < 4 { GREEN } else { BLACK });
+            assert_eq!(read(&color, 4), want, "{name}: the texels");
+            println!("{name}: control points a blit copied before the pass fetched");
         });
     }
 
