@@ -2892,18 +2892,17 @@ mod verdicts {
             wanted.as_raw(),
             "R32_SFLOAT"
         );
-        for format in [Format::R32_UINT, Format::R32_SINT] {
+        for (format, name) in [
+            (Format::R32_UINT, "R32_UINT"),
+            (Format::R32_SINT, "R32_SINT"),
+        ] {
             assert_eq!(
                 held(format).as_raw(),
                 (wanted & !U::STORAGE).as_raw(),
-                "{format:?}"
+                "{name}"
             );
             let atomic = held_usage(format, wanted, optimal, optimal, Tiling::LINEAR, true);
-            assert_eq!(
-                atomic.as_raw(),
-                wanted.as_raw(),
-                "{format:?}, with the atomic"
-            );
+            assert_eq!(atomic.as_raw(), wanted.as_raw(), "{name}, with the atomic");
         }
     }
 
