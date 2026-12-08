@@ -1342,6 +1342,14 @@ fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, chained: &Properties
             .max_per_stage_descriptor_update_after_bind_storage_buffers,
         max_descriptor_set_update_after_bind_storage_buffers: v12
             .max_descriptor_set_update_after_bind_storage_buffers,
+        // 0 where `VK_EXT_robustness2` is not exposed (the structure is not chained).
+        robust_uniform_buffer_access_size_alignment: p
+            .robustness2
+            .robust_uniform_buffer_access_size_alignment,
+        max_per_stage_descriptor_update_after_bind_uniform_buffers: v12
+            .max_per_stage_descriptor_update_after_bind_uniform_buffers,
+        max_descriptor_set_update_after_bind_uniform_buffers: v12
+            .max_descriptor_set_update_after_bind_uniform_buffers,
     }
 }
 

@@ -155,8 +155,9 @@ pub struct SlotPlan {
     /// resource ID's word gives (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`): a read the shader checks,
     /// or a level-view read under any check, past the bound level count.
     pub oob_alpha: bool,
-    /// The device is left both an out-of-bounds store and an out-of-bounds load of the slot, so
-    /// its variable is decorated `Volatile`; set by [`finish`].
+    /// The device is left both an out-of-bounds store and an out-of-bounds load of the set-1 array
+    /// the slot's class indexes, through any slot or group of any of its classes (`array_of`),
+    /// so its variable is decorated `Volatile`; set by [`finish`].
     pub volatile: bool,
     /// An access of the slot places a texel offset by Metal's rule on an axis that may repeat or
     /// mirror (`sampler::position::offset_dropped`), which reads a view's parent's base-level size:
@@ -259,11 +260,20 @@ pub struct HeapPlan {
     pub texel: Option<TexelClass>,
     pub uses: Uses,
     /// The heap class and its declaration, set by [`finish`] for a group that is read, written,
-    /// queried, or sampled.
+    /// queried, sampled, or updated by a texture atomic.
     pub class: Option<ImageHandleClass>,
     pub decl: Option<ImageDecl>,
-    /// Some group of its heap class is left out-of-bounds stores and some out-of-bounds loads
-    /// by the device, so the class's array is decorated `Volatile`; set by [`finish`].
+    /// The `R32ui` / `R32i` class and declaration a texture atomic on the group goes through, set
+    /// by [`finish`]: [`HeapPlan::class`] itself where that is the group's `R32` class.
+    pub atomic: Option<(ImageHandleClass, ImageDecl)>,
+    /// A `read_write` storage group whose level count is queried: the sampled class of its shape
+    /// and its declaration, set by [`finish`]. A query of a storage image needs a sampled one, so
+    /// the count is the level count of the sampled view the set-1 sampled array holds at the same
+    /// element.
+    pub levels: Option<(ImageHandleClass, ImageDecl)>,
+    /// Some group or slot of its set-1 array, through any of the array's classes (`array_of`),
+    /// is left out-of-bounds stores and some out-of-bounds loads by the device, so the group's
+    /// variables (its class's and its `R32` class's) are decorated `Volatile`; set by [`finish`].
     pub volatile: bool,
 }
 
@@ -277,6 +287,8 @@ impl HeapPlan {
             uses: Uses::default(),
             class: None,
             decl: None,
+            atomic: None,
+            levels: None,
             volatile: false,
         }
     }
@@ -301,10 +313,35 @@ impl HeapPlan {
 /// features the heap array needs (a runtime array, partially bound, indexed non-uniformly, updated
 /// after bind), and a storage class's formatless access. What the profile lacks is one
 /// `Unsupported{ArgumentBufferTextures}` naming all of it.
-fn declare_heap(
+fn declare_heap(cx: &SelectCx<'_>, h: &HeapPlan, shape: ImageShape) -> Result<HeapDecl, Error> {
+    if !(h.access == ImageAccess::Storage && h.uses.atomic) {
+        return Ok((declare_heap_as(cx, h, shape, false)?, None));
+    }
+    // A group a texture atomic updates goes through the `R32ui` / `R32i` class of its shape for
+    // the atomic. Its reads and writes stay on the formatless class (both arrays hold the member
+    // at its handle's element): the descriptor holds the member's own view, which only a
+    // formatless access may read in the member's format. Where the device lacks the features of
+    // that access, the group is refused by `declare_heap_as`, naming them.
+    let r32 = declare_heap_as(cx, h, shape, true)?;
+    if h.uses.read || h.uses.write {
+        return Ok((declare_heap_as(cx, h, shape, false)?, Some(r32)));
+    }
+    Ok((r32, Some(r32)))
+}
+
+/// A heap group's class and declaration, and those of its texture atomic's `R32` class.
+type HeapDecl = (
+    (ImageHandleClass, ImageDecl),
+    Option<(ImageHandleClass, ImageDecl)>,
+);
+
+/// [`declare_heap`]'s class of group `h`: the `R32ui` / `R32i` class of its shape where `r32`,
+/// else the formatless (or sampled) one.
+fn declare_heap_as(
     cx: &SelectCx<'_>,
     h: &HeapPlan,
     shape: ImageShape,
+    r32: bool,
 ) -> Result<(ImageHandleClass, ImageDecl), Error> {
     let storage = h.access == ImageAccess::Storage;
     let (dim, sym) = match shape.dim {
@@ -425,6 +462,33 @@ fn declare_heap(
         );
     }
     let texel = h.texel.unwrap_or(TexelClass::Float);
+    // The `R32` class (`r32`) is the `R32ui` / `R32i` class of the group's shape: Metal's atomics
+    // need an `R32Uint` or `R32Sint` texture (the Metal Shading Language's texture atomic
+    // functions), whose storage view is that format, and a Vulkan image atomic needs the declared
+    // format (VUID-StandaloneSpirv-OpImageTexelPointer-04658). It is an element of the same set-1
+    // storage array as the formatless class.
+    let atomic = match (storage && r32, texel) {
+        (false, _) => None,
+        (true, TexelClass::Uint) => Some((crate::spv::ImageFormat::R32ui, vk::Format::R32_UINT)),
+        (true, TexelClass::Sint) => Some((crate::spv::ImageFormat::R32i, vk::Format::R32_SINT)),
+        (true, _) => return Err(refuse()),
+    };
+    if let Some((_, vk_format)) = atomic {
+        let usage = match buffer {
+            true => FormatUsage::StorageTexelBufferAtomic,
+            false => FormatUsage::StorageImageAtomic,
+        };
+        if !cx.profile.supports_format(vk_format, usage) {
+            return Err(Unsupported::needs(
+                Feature::Format,
+                Capability::Format {
+                    format: vk_format,
+                    usage,
+                },
+            )
+            .into());
+        }
+    }
     let class = ImageHandleClass {
         dim: sym,
         arrayed: shape.array,
@@ -432,16 +496,17 @@ fn declare_heap(
         sampled_type: texel.sampled_type(),
         depth_compare: compare,
         access: h.access,
-        format: if storage {
-            StorageFormatClass::Unknown
-        } else {
-            StorageFormatClass::NotStorage
+        format: match (storage, atomic) {
+            (false, _) => StorageFormatClass::NotStorage,
+            (true, None) => StorageFormatClass::Unknown,
+            (true, Some((_, vk_format))) => StorageFormatClass::Format(vk_format),
         },
     };
     // Where the formats' own bits grant the read, the class's neutral, which a null handle and
     // a flagged member read, must have its format's read bit too, and so must the view of every
-    // read-write tier format the class holds, whose read Metal defines.
-    if storage && h.uses.read && cx.profile.storage_reads_by_format_bits() {
+    // read-write tier format the class holds, whose read Metal defines. The `R32` class reads
+    // through its declared format, which needs no read-without-format bit.
+    if storage && atomic.is_none() && h.uses.read && cx.profile.storage_reads_by_format_bits() {
         let format = crate::bind::neutral::storage_neutral(texel.sampled_type());
         let usage = match buffer {
             true => FormatUsage::StorageTexelBufferReadWithoutFormat,
@@ -476,7 +541,7 @@ fn declare_heap(
         } else {
             ImageUsage::Sampled
         },
-        format: crate::spv::ImageFormat::Unknown,
+        format: atomic.map_or(crate::spv::ImageFormat::Unknown, |(f, _)| f),
         texel,
         cube_as_array: false,
         class: StorageImageClass::Identity,
@@ -588,6 +653,23 @@ fn forwards(cx: &SelectCx<'_>, uses: &Uses, buffer: bool) -> bool {
     let store = (uses.write && !write_guard(cx, buffer)) || atomic;
     let load = (uses.read && read_check(cx, buffer) == ReadCheck::Device) || atomic;
     store && load
+}
+
+/// The set-1 array whose elements class `class`'s variables index, named by its class without a
+/// format: `class` with a storage format (`R32ui` / `R32i`, a texture atomic's at a slot or through
+/// a handle, `Rg32ui` a `ulong` slot's) as the formatless class of its shape and numeric type.
+/// Every storage-image class is a variable of set 1's one storage-image binding, and every storage
+/// texel-buffer class of its one storage texel-buffer binding (`pipeline::link`'s identity set),
+/// whose element at an index is the one texture there in its own view. A view's type and numeric
+/// type must be its class's, so the classes of one shape and numeric type are the ones whose
+/// accesses may meet at an element: a load through one may meet a store through another there.
+/// These are the arrays [`forwards`] decides `Volatile`.
+fn array_of(class: ImageHandleClass) -> ImageHandleClass {
+    let format = match class.format {
+        StorageFormatClass::Format(_) => StorageFormatClass::Unknown,
+        other => other,
+    };
+    ImageHandleClass { format, ..class }
 }
 
 /// A write from a vertex or fragment function needs the stage's store feature.
@@ -1147,55 +1229,67 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     // parts): the slot reads whatever texture its resource ID names through the plain form.
     let mut heap = Vec::new();
     for (group, h) in &cx.families.texture.heap {
-        let used = h.uses.read || h.uses.write || h.uses.query || h.uses.sample;
+        let used = h.uses.read || h.uses.write || h.uses.query || h.uses.sample || h.uses.atomic;
         let Some(shape) = h.shape.filter(|_| used) else {
             continue;
         };
-        let (class, decl) = declare_heap(cx, h, shape)?;
+        let (declared, atomic) = declare_heap(cx, h, shape)?;
         // Only queried: `Float` is a default, not the members' type. The group's element is the
         // texture its resource ID names, whatever its numeric type, as a slot's is: a query reads
         // the element's extent and its level, layer and sample counts, and accesses no texel
         // (Vulkan's image query instructions), so no numeric type of the texture changes its
         // answer.
-        heap.push((*group, (class, decl)));
+        let levels = match h.access == ImageAccess::Storage && h.uses.levels {
+            true => {
+                let mut sampled = HeapPlan::new(ImageAccess::Sampled);
+                sampled.shape = Some(shape);
+                sampled.uses.query = true;
+                Some(declare_heap(cx, &sampled, shape)?.0)
+            }
+            false => None,
+        };
+        heap.push((*group, declared, atomic, levels));
     }
     if let Some(needs) = input {
         return Err(needs);
     }
-    // The groups of one heap class index one array: a load through any of them may meet a store
-    // through any other at the same element.
-    let mut class_uses: std::collections::BTreeMap<ImageHandleClass, Uses> = Default::default();
-    for (group, (class, _)) in &heap {
+    // The groups of one set-1 array (`array_of`) index it: a load through any of them may meet a
+    // store through any other at the same element, whichever of the array's classes each goes
+    // through (a group's atomic its `R32` class, its reads and writes the formatless one).
+    let mut array_uses: std::collections::BTreeMap<ImageHandleClass, Uses> = Default::default();
+    for (group, (class, _), _, _) in &heap {
         if let Some(h) = cx.families.texture.heap.get(group) {
-            let u = class_uses.entry(*class).or_default();
+            let u = array_uses.entry(array_of(*class)).or_default();
             u.read |= h.uses.read;
             u.write |= h.uses.write;
             u.atomic |= h.uses.atomic;
         }
     }
     // A slot's texture is an element of its class's array too, so a load through a slot may meet
-    // a store through any slot or group of its class.
-    let mut shared = class_uses;
+    // a store through any slot or group of that array.
     for (index, d) in &decls {
         let (Some(class), Some(s)) = (identity_class(d), cx.families.texture.slots.get(index))
         else {
             continue;
         };
-        let u = shared.entry(class).or_default();
+        let u = array_uses.entry(array_of(class)).or_default();
         u.read |= s.uses.read;
         u.write |= s.uses.write;
         u.atomic |= s.uses.atomic;
     }
-    let volatile_classes: Vec<ImageHandleClass> = shared
+    let volatile_arrays: Vec<ImageHandleClass> = array_uses
         .iter()
-        .filter(|(class, u)| forwards(cx, u, class.dim == SymDim::Buffer))
-        .map(|(class, _)| *class)
+        .filter(|(array, u)| forwards(cx, u, array.dim == SymDim::Buffer))
+        .map(|(array, _)| *array)
         .collect();
-    for (group, (class, decl)) in heap {
+    let in_volatile_array = |class: ImageHandleClass| volatile_arrays.contains(&array_of(class));
+    for (group, (class, decl), atomic, levels) in heap {
         if let Some(h) = cx.families.texture.heap.get_mut(&group) {
             h.class = Some(class);
             h.decl = Some(decl);
-            h.volatile = volatile_classes.contains(&class);
+            h.atomic = atomic;
+            h.levels = levels;
+            h.volatile = in_volatile_array(class);
         }
     }
     for (index, d) in decls {
@@ -1215,7 +1309,7 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         if srgb && written {
             cx.precision.insert(PrecisionNote::DevicePackConversion);
         }
-        let volatile = identity_class(&d).is_some_and(|c| volatile_classes.contains(&c));
+        let volatile = identity_class(&d).is_some_and(in_volatile_array);
         if let Some(s) = cx.families.texture.slots.get_mut(&index) {
             s.decl = Some(d);
             s.volatile = volatile;

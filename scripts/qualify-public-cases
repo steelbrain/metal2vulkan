@@ -123,6 +123,10 @@ cases=(
     ed1740cba08777795d5ccea38ac4c41b02cbc0cbc4da94283505073537578194
     d640cb93d7e40d9db7aec9572111a531bf19754883842db35e169f2cc7c34114
     f5e45b933e998870241592c378708306b070488a4a6f0604feadf5d7db40bcb8
+    # Interpolant reads past an early return the even columns take (engine/pull_model_divergent),
+    # at 4 samples: at a constant offset and sample, which the translator makes at the entry, and at
+    # a run-time sample index, read there at every sample.
+    ca49fc6d49e58810a2347ee5b738f77c874531a8d76c090d51de8de1f855c56b
 )
 
 for case_id in "${cases[@]}"; do

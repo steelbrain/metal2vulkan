@@ -43,6 +43,48 @@ kernel void fma_chains(device float *destination [[buffer(0)]],
     destination[index] = a + b;
 }
 
+// Float SIMD sums in a loop: thread i takes the 16 floats source[16 i + k], whole numbers below
+// 256, and adds simd_sum of each, k by k, with every lane taking part, and again where its lane is
+// at most (g + k) & 31, g its threadgroup, so the lanes above leave the sum. Every sum is a whole
+// number below 2^24, so every order of the additions gives the same float.
+kernel void simd_fsum(device const float *source [[buffer(0)]],
+                      device float *destination [[buffer(1)]],
+                      uint index [[thread_position_in_grid]],
+                      uint lane [[thread_index_in_simdgroup]],
+                      uint group [[threadgroup_position_in_grid]]) {
+    float whole = 0.0f;
+    float part = 0.0f;
+    for (uint k = 0; k < 16; ++k) {
+        float x = source[16 * index + k];
+        whole += simd_sum(x);
+        if (lane <= ((group + k) & 31)) {
+            part += simd_sum(x);
+        }
+    }
+    destination[2 * index] = whole;
+    destination[2 * index + 1] = part;
+}
+
+// Float SIMD prefix sums in a loop, as simd_fsum: the inclusive sum with every lane taking part,
+// and the exclusive sum where the lane is at least (g + k) & 31, so the lanes below leave it.
+kernel void simd_fscan(device const float *source [[buffer(0)]],
+                       device float *destination [[buffer(1)]],
+                       uint index [[thread_position_in_grid]],
+                       uint lane [[thread_index_in_simdgroup]],
+                       uint group [[threadgroup_position_in_grid]]) {
+    float inclusive = 0.0f;
+    float exclusive = 0.0f;
+    for (uint k = 0; k < 16; ++k) {
+        float x = source[16 * index + k];
+        inclusive += simd_prefix_inclusive_sum(x);
+        if (lane >= ((group + k) & 31)) {
+            exclusive += simd_prefix_exclusive_sum(x);
+        }
+    }
+    destination[2 * index] = inclusive;
+    destination[2 * index + 1] = exclusive;
+}
+
 // Threadgroup memory with barriers: the inclusive prefix sum of each threadgroup's 256 words, by
 // doubling steps over threadgroup memory, two barriers a step. Threadgroups of 256 threads.
 kernel void block_scan(device const uint *source [[buffer(0)]],

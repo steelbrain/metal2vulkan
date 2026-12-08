@@ -1017,6 +1017,155 @@ fn generated_companions_link_with_their_cases_in_the_engine() {
     compiled_mesh(device.compile_mesh_pipeline(&descriptor, &metal2vulkan::Budget::standard()));
 }
 
+/// An `interpolant` input is a varying of the type its interpolation functions return: the
+/// passthrough of `pull_model_divergent`'s fragment function writes its `float4` under its key,
+/// and the two link in the engine, at four samples as the authored case over it draws, into a
+/// pipeline whose fragment stage makes the reads past the early return at the entry: at the
+/// constant offset and sample (`fragment.interpolate_hoisted`), and at the run-time sample index
+/// (`fragment.interpolate_at_every_sample`).
+#[test]
+fn an_interpolant_draws_through_a_passthrough_of_its_value_type() {
+    use metal2vulkan::library::Library;
+    use metal2vulkan::pipeline::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
+    let test = "an_interpolant_draws_through_a_passthrough_of_its_value_type";
+    let Some(fragment) = bitcode_of(test, &engine_dir().join("pull_model_divergent.ll")) else {
+        return;
+    };
+    let case = case(
+        Stage::Fragment,
+        "pmd_branch_reads",
+        TextureFormat::Rgba32Float,
+    );
+    let Some(Companion::PassthroughVertex(vertex)) = derived(&case, &fragment).unwrap() else {
+        panic!("a fragment case has a passthrough vertex");
+    };
+    let values = vertex
+        .varyings
+        .iter()
+        .map(|varying| {
+            (
+                &*varying.key.0,
+                varying.ty,
+                varying.type_name.as_str(),
+                varying.value,
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        values,
+        [(
+            b"generated(1pDv4_f)".as_slice(),
+            VaryingType {
+                scalar: Scalar::F32,
+                lanes: 4
+            },
+            "float4",
+            PassthroughValue::UvHalfOne
+        )]
+    );
+
+    let device = metal2vulkan::device::Device::from_queries(
+        crate::engine::load_description("lavapipe").unwrap(),
+    )
+    .unwrap();
+    let function = |bitcode: &[u8], entry: &str| {
+        FunctionDescriptor::new(Library::from_air(bitcode).unwrap().function(entry).unwrap())
+    };
+    let companion = Companion::PassthroughVertex(vertex);
+    let vertex = companion.opaque_bitcode().unwrap();
+    let mut descriptor =
+        RenderPipelineDescriptor::new(StageSource::Function(function(&vertex, companion.entry())));
+    descriptor.fragment = Some(StageSource::Function(function(
+        &fragment,
+        "pmd_branch_reads",
+    )));
+    descriptor.raster_sample_count = 4;
+    descriptor.color_attachments[0] = Some(metal2vulkan::pipeline::ColorAttachmentDescriptor::new(
+        metal2vulkan::metal::PixelFormat::RGBA32Float,
+    ));
+    let linked = device
+        .compile_render_pipeline(&descriptor, &metal2vulkan::Budget::standard())
+        .unwrap();
+    let [placed, fragment] = &linked.stages[..] else {
+        panic!("{} stages", linked.stages.len());
+    };
+    let uses = |name: &str| fragment.strategies.entries.get(name).map(|used| used.uses);
+    assert_eq!(
+        (
+            uses("fragment.interpolate_hoisted"),
+            uses("fragment.interpolate_at_every_sample"),
+        ),
+        (Some(2), Some(1)),
+        "{:?}",
+        fragment.strategies.entries.keys().collect::<Vec<_>>()
+    );
+    // The two rules agree: the translator declares the interpolant's input at the type its plan
+    // takes from the reads (`stage_io`'s `interpolant_reads`), and the passthrough writes the
+    // varying at the type `interpolant_type` takes from them, a 32-bit float of 4 lanes, at the
+    // one location.
+    let written = located_float_types(&placed.spirv, STORAGE_OUTPUT);
+    let read = located_float_types(&fragment.spirv, STORAGE_INPUT);
+    assert_eq!(read, written);
+    assert_eq!(read.into_values().collect::<Vec<_>>(), [Some((32, 4))]);
+}
+
+/// SPIR-V's `Input` and `Output` storage classes.
+const STORAGE_INPUT: u32 = 1;
+const STORAGE_OUTPUT: u32 = 3;
+
+/// The `Location`-decorated variables of storage class `class` in the SPIR-V `words`, by location:
+/// each one's pointee as a float's width and lanes, `None` for a type that is not a float scalar
+/// or vector.
+fn located_float_types(words: &[u32], class: u32) -> BTreeMap<u32, Option<(u32, u32)>> {
+    const TYPE_FLOAT: u32 = 22;
+    const TYPE_VECTOR: u32 = 23;
+    const TYPE_POINTER: u32 = 32;
+    const VARIABLE: u32 = 59;
+    const DECORATE: u32 = 71;
+    const LOCATION: u32 = 30;
+    let mut locations = BTreeMap::new();
+    let mut variables = BTreeMap::new();
+    let mut pointees = BTreeMap::new();
+    let mut vectors = BTreeMap::new();
+    let mut floats = BTreeMap::new();
+    let mut at = 5;
+    while at < words.len() {
+        let count = ((words[at] >> 16) as usize).max(1);
+        let operands = &words[at + 1..(at + count).min(words.len())];
+        match (words[at] & 0xffff, operands) {
+            (DECORATE, &[target, LOCATION, location, ..]) => {
+                locations.insert(target, location);
+            }
+            (VARIABLE, &[pointer, id, storage, ..]) => {
+                variables.insert(id, (pointer, storage));
+            }
+            (TYPE_POINTER, &[id, _, pointee, ..]) => {
+                pointees.insert(id, pointee);
+            }
+            (TYPE_VECTOR, &[id, component, lanes, ..]) => {
+                vectors.insert(id, (component, lanes));
+            }
+            (TYPE_FLOAT, &[id, width, ..]) => {
+                floats.insert(id, width);
+            }
+            _ => {}
+        }
+        at += count;
+    }
+    let float = |ty: u32| match vectors.get(&ty) {
+        Some(&(component, lanes)) => floats.get(&component).map(|&width| (width, lanes)),
+        None => floats.get(&ty).map(|&width| (width, 1)),
+    };
+    variables
+        .iter()
+        .filter(|(_, &(_, storage))| storage == class)
+        .filter_map(|(id, (pointer, _))| {
+            let location = *locations.get(id)?;
+            Some((location, pointees.get(pointer).and_then(|&ty| float(ty))))
+        })
+        .collect()
+}
+
 /// A mesh pipeline of the companion's stages compiles under the identity domains: its object,
 /// mesh and fragment stages link.
 fn compiled_mesh<T>(r: Result<T, metal2vulkan::error::Error>) {

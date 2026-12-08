@@ -686,6 +686,8 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", depth_range_fold: false", "")
                 .replace(", push_base: 0", "")
                 .replace(", word_bound_buffers: {}", "")
+                .replace(", uniform_constant_buffers: false", "")
+                .replace(", storage_constant_buffers: {}", "")
                 .replace(", arrayed_fetches: {}", "")
                 .replace(", extended_unorm_colors: {}", "")
                 .replace(", chroma_pairs: {}", "")
@@ -756,6 +758,62 @@ fn concurrent_compiles_of_one_function_agree() {
     for r in results {
         assert_eq!(r.expect("compile"), serial);
     }
+}
+
+/// A lowering through a creation's object reads the ordered entry the object holds, never a copy
+/// of it. The object keeps the module's decode, the specialized entry and its order for later
+/// creations, so a lowering that copied the order held a fourth copy of the kernel's code through
+/// its emission. A compute creation's partition check orders the kernel's entry and keeps it; then
+/// each lowering's analysis, which selection and emission read, is that entry itself, by address.
+#[test]
+fn a_lowering_reads_the_ordered_entry_its_object_holds() {
+    use super::{
+        analyze_one, kernel_observes_partition, with_request_shared, InputsFrom, Shared,
+        StageEntries,
+    };
+    let Some(bc) = fixture("store_const") else {
+        return;
+    };
+    let fd = FunctionDescriptor::new(
+        Library::from_air(&bc)
+            .expect("library")
+            .function("store_const")
+            .expect("function"),
+    );
+    let dev = device("runtime-floor");
+    let inputs = LoweringInputs::new();
+    let entries = StageEntries::new();
+    let mut m = Meter::new(&Budget::standard());
+    kernel_observes_partition(&fd, InputsFrom::Given(&inputs), &entries, &mut m)
+        .expect("the partition check");
+    let kept = entries
+        .ordered(&fd, 1, false, &mut m)
+        .expect("the order the check kept");
+    // Two lowerings of one creation, as a kernel's partial-threadgroups variant and its plain
+    // module are.
+    for lowering in 0..2 {
+        with_request_shared(
+            &fd.function,
+            &fd.constants,
+            (&fd.linked, &fd.libraries),
+            InputsFrom::Given(&inputs),
+            Shared::Entry(&entries, &fd),
+            |r| {
+                let analyzed = analyze_one(r, dev.profile(), &mut m)?;
+                assert!(
+                    std::ptr::eq(analyzed.spec(), &kept.spec),
+                    "lowering {lowering} reads a copy of the ordered entry the object holds"
+                );
+                Ok(())
+            },
+        )
+        .expect("the analysis");
+    }
+    assert_eq!(
+        entries.orders(),
+        (1, 3),
+        "ordered once, by the check; found by the read above and by both lowerings"
+    );
 }
 
 /// The stage words of the owned `runtime_examples` fixture's `colored_vertex` and

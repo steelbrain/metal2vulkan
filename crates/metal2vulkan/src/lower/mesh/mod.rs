@@ -39,8 +39,9 @@
 //! output an array of one element per vertex or per primitive, and its entry wrapper:
 //!
 //! - calls `OpSetMeshOutputsEXT(NV, NP)` first, in uniform control flow;
-//! - zeroes every primitive's indices (Metal's unwritten index reads 0, so a slot whose indices
-//!   were not all written draws only if the indices it holds make a primitive), clears every
+//! - zeroes every primitive's indices, a line or triangle mesh's in its staged words (below)
+//!   (Metal's unwritten index reads 0, so a slot whose indices were not all written draws only
+//!   if the indices it holds make a primitive), clears every
 //!   primitive's `CullPrimitiveEXT`, and gives every primitive its slot number as its
 //!   `PrimitiveId` (Metal's fragment `[[primitive_id]]` where the mesh function writes none: the
 //!   primitive's slot in its threadgroup, culled slots keeping their numbers), each invocation
@@ -49,19 +50,29 @@
 //! - zeroes the primitive count, a workgroup word ([`Declared::count`]), which
 //!   `set_primitive_count` stores (never called: nothing draws; the last call of one thread
 //!   holds);
-//! - synchronizes, runs the body, synchronizes again, and culls every slot at or past the count,
-//!   so a count past the slots written draws the written slots and nothing else.
+//! - synchronizes, runs the body, synchronizes again, writes a line or triangle mesh's staged
+//!   indices to its slots, and culls every slot at or past the count, so a count past the slots
+//!   written draws the written slots and nothing else.
 //!
 //! A point mesh whose vertex type has no `point_size` culls every primitive (Metal draws none);
 //! it still writes `PointSize = 1.0` for each vertex, which a point topology needs.
 //!
-//! The wrapper's words (the grid, the count) take the function's coherence of shared memory
-//! (`NonPrivatePointer` under the Vulkan model), so its barriers order them.
+//! **Staged indices.** A line or triangle mesh keeps its indices in workgroup words, one per
+//! index ([`Declared::staged`]): the wrapper zeroes them where it zeroes a slot, `set_index` and
+//! `set_indices` store into them, and after the body each invocation writes each of its slots'
+//! indices whole, one vector store per primitive. Metal lets any thread write any one index, and
+//! AMD's LLPC (AMDVLK 2025.Q2.1) takes a store into one component of an index vector as the whole
+//! element (GLSL's rule that each element is written whole, which neither SPIR-V nor Vulkan
+//! states), so the words are where the threads' indices meet: every device takes this one form.
+//! They count among the wrapper's workgroup words ([`workgroup_limit`]), 4 bytes an index.
+//!
+//! The wrapper's words (the grid, the count, the staged indices) take the function's coherence of
+//! shared memory (`NonPrivatePointer` under the Vulkan model), so its barriers order them.
 //!
 //! Each `set_*` writes straight to its output array: `set_position`, `set_point_size`,
 //! `set_clip_distance` and `set_vertex_data` at their vertex, `set_primitive_culled`,
-//! `set_primitive_id` and `set_primitive_data` at their primitive, `set_index` at its index (the
-//! primitive `index / k`, component `index % k`, `k` the topology's indices per primitive), and
+//! `set_primitive_id` and `set_primitive_data` at their primitive, `set_index` at its index (a
+//! point mesh's index is its primitive's; a line or triangle mesh's is its staged word), and
 //! `set_indices` its `n` indices from the index rounded down to a multiple of `n`. A vertex,
 //! primitive, index or clip distance outside the declared arrays is not stored (Metal does not
 //! define it; Vulkan's out-of-bounds output store is undefined behavior). `set_point_size` stores
@@ -366,9 +377,33 @@ pub fn payload_extent(cx: &SelectCx<'_>) -> Option<u64> {
     Some(own.max(object))
 }
 
-/// The workgroup memory limit of the entry ([`stage_workgroup_limit`] of its stage and payload).
+/// The workgroup memory limit of the entry ([`stage_workgroup_limit`] of its stage and payload),
+/// its wrapper's words with a line or triangle mesh's staged indices ([`staged_index_bytes`]).
 pub fn workgroup_limit(cx: &SelectCx<'_>) -> WorkgroupLimit {
-    stage_workgroup_limit(cx.stage, cx.profile, payload_extent(cx))
+    let w = stage_workgroup_limit(cx.stage, cx.profile, payload_extent(cx));
+    WorkgroupLimit {
+        wrapper: w.wrapper.saturating_add(staged_index_bytes(cx)),
+        ..w
+    }
+}
+
+/// The bytes of the workgroup words a line or triangle mesh keeps its indices in (the module
+/// docs): a `uint` per index of its `NP` primitives, and none for a point mesh or another stage.
+fn staged_index_bytes(cx: &SelectCx<'_>) -> u64 {
+    if cx.stage != Stage::Mesh {
+        return 0;
+    }
+    let Some(out) = mesh_outputs(cx) else {
+        return 0;
+    };
+    let k: u64 = match out.topology {
+        MeshTopology::Point => return 0,
+        MeshTopology::Line => 2,
+        MeshTopology::Triangle => 3,
+    };
+    u64::from(out.max_primitives)
+        .saturating_mul(k)
+        .saturating_mul(4)
 }
 
 /// The workgroup memory limit of a `stage` entry on `profile` ([`arena::workgroup_limit`]), with
@@ -514,6 +549,11 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     // nothing, whatever the device's largest point.
     if point_size && shape.topology == MeshTopology::Point {
         crate::lower::stage_io::note_device_point_size(cx);
+    }
+    // Staged indices are the wrapper's workgroup words, held to the stage's limits whether or not
+    // the function has threadgroup memory of its own (`Unsupported{ThreadgroupMemorySize}`).
+    if staged_index_bytes(cx) > 0 {
+        workgroup_limit(cx).check(0)?;
     }
     let plan = &mut cx.families.mesh;
     plan.mesh = Some(shape);
@@ -911,6 +951,9 @@ pub struct Declared {
     pub count: Option<GlobalId>,
     /// The object function's mesh grid, a workgroup `uvec3`.
     pub grid: Option<GlobalId>,
+    /// A line or triangle mesh's staged indices (the module docs): a workgroup `uint` per index,
+    /// which the wrapper writes to the indices whole.
+    pub staged: Option<GlobalId>,
 }
 
 fn u32_ty(mb: &mut ModuleBuilder) -> BResult<TypeId> {
@@ -1009,6 +1052,11 @@ pub fn declare(
     let ty = array(mb, index, shape.primitives)?;
     d.indices = Some(mb.builtin(b, IoDir::Output, ty)?);
     d.count = Some(mb.plain_global(StorageClass::Workgroup, u32_, None)?);
+    if shape.per_primitive() > 1 {
+        let n = shape.primitives.saturating_mul(shape.per_primitive());
+        let words = array(mb, u32_, n)?;
+        d.staged = Some(mb.plain_global(StorageClass::Workgroup, words, None)?);
+    }
     Ok(d)
 }
 
@@ -1043,7 +1091,7 @@ fn k32(fb: &mut FunctionBuilder<'_>, n: u32) -> BResult<SValue> {
 }
 
 /// The memory operands of a load or (`store`) a store of one of the wrapper's workgroup words
-/// (the grid, the count), which other invocations read after a barrier: the
+/// (the grid, the count, the staged indices), which other invocations read after a barrier: the
 /// function's coherence of shared memory (`NonPrivatePointer` under the Vulkan model).
 fn word_access(
     coherence: Coherence,
@@ -1123,7 +1171,8 @@ fn output_of(cx: &mut EmitCx<'_>, output: usize) -> BResult<(GlobalId, u32)> {
     Ok((g, len))
 }
 
-/// Store index `value` (a `u32`) at index `at` of the primitives' indices.
+/// Store index `value` (a `u32`) at index `at` of the primitives' indices: a point mesh's
+/// primitive, a line or triangle mesh's staged word (the module docs).
 fn store_index(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -1138,15 +1187,18 @@ fn store_index(
     if k == 1 {
         return store_element(cx, fb, g, len, at, None, value);
     }
+    let Some(w) = cx.decl.families.mesh.staged else {
+        return Err(cx.fail("a line or triangle mesh without its staged indices"));
+    };
+    // The index's own workgroup word, which the wrapper writes to the indices whole.
+    let coherence = coherence(cx.plan);
     let n = k32(fb, len)?;
     let inside = fb.binary(BinOp::ULessThan, at, n)?;
-    let kk = k32(fb, k)?;
-    let prim = fb.binary(BinOp::UDiv, at, kk)?;
-    let comp = fb.binary(BinOp::UMod, at, kk)?;
     when(fb, cx, inside, move |fb, _| {
-        let base = fb.module().global_value(g)?;
-        let ptr = fb.access_chain(base, &[prim, comp])?;
-        fb.store(ptr, value, MemAccess::default())
+        let base = fb.module().global_value(w)?;
+        let ptr = fb.access_chain(base, &[at])?;
+        let access = word_access(coherence, fb, true)?;
+        fb.store(ptr, value, access)
     })
 }
 
@@ -1433,12 +1485,28 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
     };
     let none = fb.module().constant(Constant::Null { ty: index_ty })?;
     let none = fb.module().const_value(none)?;
-    // The indices are zeroed in place.
+    // Staged indices are zeroed in their words and written to the indices after the body; a
+    // point mesh's are zeroed in place.
+    let staged = d.staged;
+    let k = shape.per_primitive();
+    let kk = k32(&mut fb, k)?;
     strided(cx, &mut fb, (lin, n), shape.primitives, move |fb, _, p| {
-        for (g, v) in [(indices, none), (culled, no), (ids, p)] {
+        let unstaged = staged.is_none().then_some((indices, none));
+        for (g, v) in unstaged.into_iter().chain([(culled, no), (ids, p)]) {
             let base = fb.module().global_value(g)?;
             let ptr = fb.access_chain(base, &[p])?;
             fb.store(ptr, v, MemAccess::default())?;
+        }
+        if let Some(w) = staged {
+            let at = fb.binary(BinOp::IMul, p, kk)?;
+            for j in 0..k {
+                let off = k32(fb, j)?;
+                let at = fb.binary(BinOp::IAdd, at, off)?;
+                let base = fb.module().global_value(w)?;
+                let ptr = fb.access_chain(base, &[at])?;
+                let access = word_access(coherence, fb, true)?;
+                fb.store(ptr, zero, access)?;
+            }
         }
         Ok(())
     })?;
@@ -1468,6 +1536,23 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
         fb.load(p, access)?
     };
     strided(cx, &mut fb, (lin, n), shape.primitives, move |fb, cx, p| {
+        if let Some(w) = staged {
+            // The primitive's staged indices, written whole.
+            let at = fb.binary(BinOp::IMul, p, kk)?;
+            let mut words = Vec::new();
+            for j in 0..k {
+                let off = k32(fb, j)?;
+                let at = fb.binary(BinOp::IAdd, at, off)?;
+                let base = fb.module().global_value(w)?;
+                let ptr = fb.access_chain(base, &[at])?;
+                let access = word_access(coherence, fb, false)?;
+                words.push(fb.load(ptr, access)?);
+            }
+            let whole = fb.composite_construct(index_ty, &words)?;
+            let base = fb.module().global_value(indices)?;
+            let ptr = fb.access_chain(base, &[p])?;
+            fb.store(ptr, whole, MemAccess::default())?;
+        }
         let past = fb.binary(BinOp::UGreaterThanEqual, p, drawn)?;
         when(fb, cx, past, move |fb, _| {
             let base = fb.module().global_value(culled)?;

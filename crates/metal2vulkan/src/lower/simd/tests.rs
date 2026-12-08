@@ -43,6 +43,7 @@ fn plan(scope: GroupScope, op: GroupOp, form: Form, konst: Option<u32>) -> Group
         arith: combine(op, form, Some(Sign::Signed)).expect("combine"),
         konst,
         quad_instructions: true,
+        quad_swaps: true,
         helpers: false,
     }
 }
@@ -51,6 +52,7 @@ fn plan(scope: GroupScope, op: GroupOp, form: Form, konst: Option<u32>) -> Group
 fn without_quads(g: GroupPlan) -> GroupPlan {
     GroupPlan {
         quad_instructions: false,
+        quad_swaps: false,
         ..g
     }
 }
@@ -66,14 +68,15 @@ fn in_fragment(g: GroupPlan) -> GroupPlan {
 
 /// The classes each operation needs follow the SPIR-V the tier emits: a `Direct` vote is
 /// `OpGroupNonUniformAll` (vote), a `Cluster32` one a ballot word; a `Direct` reduction or product
-/// is arithmetic, a `Cluster32` one clustered; a `Cluster32` prefix sum or product is ballot and
-/// shuffles; a rotate up is a shuffle; a quad broadcast or shuffle-xor by a constant is the quad
+/// is arithmetic, a `Cluster32` one clustered; a simdgroup sum, product or prefix form is shuffles
+/// in both, and the quad class where the stage takes quad instructions (its rounds 1 and 2 by quad
+/// swaps); a rotate up is a shuffle; a quad broadcast or shuffle-xor by a constant is the quad
 /// class where the stage takes quad instructions and a shuffle elsewhere; every fragment quad
 /// operation is the quad class, but a fill by a constant modulo whose segment is wider than the
 /// quad (8 lanes for a modulo of 8), a shuffle.
 #[test]
 fn operation_classes_follow_the_tier() {
-    let cases: [(GroupPlan, OpBits, OpBits); 34] = [
+    let cases: [(GroupPlan, OpBits, OpBits); 36] = [
         (
             plan(S::Simdgroup, G::Shuffle, F32, None),
             OpBits::SHUFFLE,
@@ -91,23 +94,33 @@ fn operation_classes_follow_the_tier() {
         ),
         (
             plan(S::Simdgroup, G::Sum, F32, None),
-            OpBits::ARITHMETIC,
-            OpBits::CLUSTERED,
+            OpBits::SHUFFLE.union(OpBits::QUAD),
+            OpBits::SHUFFLE.union(OpBits::QUAD),
         ),
         (
             plan(S::Simdgroup, G::PrefixInclusiveSum, F32, None),
-            OpBits::ARITHMETIC,
-            OpBits::BALLOT.union(OpBits::SHUFFLE),
+            OpBits::SHUFFLE.union(OpBits::QUAD),
+            OpBits::SHUFFLE.union(OpBits::QUAD),
         ),
         (
             plan(S::Simdgroup, G::Product, F32, None),
-            OpBits::ARITHMETIC,
-            OpBits::CLUSTERED,
+            OpBits::SHUFFLE.union(OpBits::QUAD),
+            OpBits::SHUFFLE.union(OpBits::QUAD),
         ),
         (
             plan(S::Simdgroup, G::PrefixExclusiveProduct, F32, None),
+            OpBits::SHUFFLE.union(OpBits::QUAD),
+            OpBits::SHUFFLE.union(OpBits::QUAD),
+        ),
+        (
+            without_quads(plan(S::Simdgroup, G::Sum, F32, None)),
+            OpBits::SHUFFLE,
+            OpBits::SHUFFLE,
+        ),
+        (
+            plan(S::Simdgroup, G::Max, F32, None),
             OpBits::ARITHMETIC,
-            OpBits::BALLOT.union(OpBits::SHUFFLE),
+            OpBits::CLUSTERED,
         ),
         (
             plan(S::Simdgroup, G::ShuffleRotateUp, F32, None),
@@ -252,25 +265,44 @@ fn operation_classes_follow_the_tier() {
     }
 }
 
-/// A `half` simdgroup sum or product is Metal's tree by clustered reductions on the subgroup tiers
-/// (`group::half_fold`): the clustered class in both, and a lane read where its group may be
-/// partly live (its rounds find each block's first active lane by the ballot). A `float` sum, a
-/// `half` prefix sum and a quad's `half` sum stay as they were.
+/// A simdgroup sum, product, prefix sum or prefix product of every type is a tree of lane reads on
+/// the subgroup tiers (`group::tree_fold`, `group::tree_scan`), never the device's subgroup
+/// arithmetic: the shuffle class in both, with the quad class where the stage takes quad
+/// instructions (rounds 1 and 2 by quad swaps where every lane takes part), and a lane read where
+/// its group may be partly live (its rounds find each block's first active lane by the ballot).
+/// Only a `half` sum or product is Metal's measured tree (`group::half_tree`). A min, max or
+/// bitwise reduction keeps the device's, and a quad's sum and prefix sum are its own.
 #[test]
-fn half_sums_and_products_are_clustered_trees() {
-    for op in [G::Sum, G::Product] {
-        let g = plan(S::Simdgroup, op, HALF, None);
-        assert!(super::group::half_tree(&g), "{g:?}");
-        assert_eq!(direct_ops(&g), OpBits::CLUSTERED, "{g:?}");
-        assert_eq!(cluster_ops(&g), OpBits::CLUSTERED, "{g:?}");
-        assert!(super::group::reads_lanes(&g), "{g:?}");
+fn sums_and_products_are_shuffle_trees() {
+    for form in [HALF, F32, LANE_FORM] {
+        for op in [
+            G::Sum,
+            G::Product,
+            G::PrefixInclusiveSum,
+            G::PrefixExclusiveSum,
+            G::PrefixInclusiveProduct,
+            G::PrefixExclusiveProduct,
+        ] {
+            let g = plan(S::Simdgroup, op, form, None);
+            assert!(super::group::shuffle_tree(&g), "{g:?}");
+            let half = form == HALF && matches!(op, G::Sum | G::Product);
+            assert_eq!(super::group::half_tree(&g), half, "{g:?}");
+            let quads = OpBits::SHUFFLE.union(OpBits::QUAD);
+            assert_eq!(direct_ops(&g), quads, "{g:?}");
+            assert_eq!(cluster_ops(&g), quads, "{g:?}");
+            let g = without_quads(g);
+            assert_eq!(direct_ops(&g), OpBits::SHUFFLE, "{g:?}");
+            assert_eq!(cluster_ops(&g), OpBits::SHUFFLE, "{g:?}");
+            assert!(super::group::reads_lanes(&g), "{g:?}");
+        }
     }
     for g in [
-        plan(S::Simdgroup, G::Sum, F32, None),
-        plan(S::Simdgroup, G::PrefixInclusiveSum, HALF, None),
+        plan(S::Quad, G::PrefixInclusiveSum, HALF, None),
+        plan(S::Simdgroup, G::Min, F32, None),
+        plan(S::Simdgroup, G::Xor, LANE_FORM, None),
         plan(S::Quad, G::Sum, HALF, None),
     ] {
-        assert!(!super::group::half_tree(&g), "{g:?}");
+        assert!(!super::group::shuffle_tree(&g), "{g:?}");
         assert!(!super::group::reads_lanes(&g), "{g:?}");
     }
 }

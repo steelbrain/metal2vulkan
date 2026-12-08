@@ -486,6 +486,24 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
     crate::lower::stage_io::read_interpolants_at_every_sample(cx, fb)
 }
 
+/// After the entry hooks, where [`emit_entry`] made a read where some of the quad may have left:
+/// end the open block, which holds the reads, in an `OpBranch` to a new block, where the body
+/// starts. No block of the body then follows the reads' block alone. AMD's LLPC (AMDVLK
+/// 2025.Q2.1) records an interpolant read as a non-convergent, read-only call and runs
+/// `InstCombine`, which sinks such a call into the one block that uses it when that block follows
+/// the call's block alone, before `SimplifyCFG` joins blocks; sunk into the body's control flow,
+/// the read's quad derivative sees invocations that have left. The boundary holds against that
+/// pass order, not by a rule of the spec, which lets these reads stand anywhere.
+pub fn end_entry(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
+    let reads = !cx.plan.families.fragment.hoisted.is_empty()
+        || !cx.plan.families.stage_io.every_sample.is_empty();
+    if reads {
+        fb.branch_to_new_block()
+    } else {
+        Ok(())
+    }
+}
+
 /// The value of parameter `b` in its lowered representation, read by an instruction or a
 /// terminator: a color input's texel (`color::value`).
 pub fn param_value(

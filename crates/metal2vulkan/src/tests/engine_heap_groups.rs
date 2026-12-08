@@ -93,14 +93,14 @@ declare i32 @air.get_array_size_texture_cube_array(ptr addrspace(1))
 "#;
 
 /// Where the interpreter holds the argument buffer and the output.
-const ARGS: u64 = 0x1_0000_0000;
-const OUT: u64 = 0x2_0000_0000;
+pub(super) const ARGS: u64 = 0x1_0000_0000;
+pub(super) const OUT: u64 = 0x2_0000_0000;
 
 /// The element of the sampled-image array the argument buffer's resource ID names.
 const ELEMENT: u32 = 3;
 
 /// Threads of the one threadgroup.
-const THREADS: u32 = 4;
+pub(super) const THREADS: u32 = 4;
 
 /// Under the identity domains an argument buffer's texture that a kernel only queries is the
 /// element its resource ID names, whatever that texture's numeric type, as a slot's is: its group
@@ -178,7 +178,7 @@ fn a_query_only_argument_buffer_texture_answers_its_elements_size() {
 
 /// The push bytes of identity plan `plan`, buffer slot `i` bound at the start of `slots[i]`
 /// (its address and length), over one threadgroup of [`THREADS`].
-fn push(plan: &Plan, what: &str, slots: [(u64, usize); 2]) -> Vec<u8> {
+pub(super) fn push(plan: &Plan, what: &str, slots: [(u64, usize); 2]) -> Vec<u8> {
     let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
     for f in &plan.push.fields {
         let PushLoc::Push { offset } = f.loc else {

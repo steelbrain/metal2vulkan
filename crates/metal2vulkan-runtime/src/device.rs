@@ -31,7 +31,7 @@ use crate::submit_calls::SubmitCalls;
 use crate::times::{StampPools, Ticks};
 use crate::visibility::OcclusionPools;
 use ash::vk;
-use metal2vulkan::device::{ApiVersion, DeviceDescription};
+use metal2vulkan::device::{ApiVersion, DeviceDescription, KERNEL_BUFFER_BINDINGS};
 use metal2vulkan::metal::{ArgumentBuffersTier, ReadWriteTextureTier};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -358,6 +358,19 @@ pub(crate) struct Core {
     /// its read (`texture::linear_extent`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) linear_inputs_refused: AtomicBool,
+    /// For the device tests: the linear tiling of `R32_UINT` and `R32_SINT` lacks
+    /// `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT`, as a device's may where its optimal tiling
+    /// has it. It exists in device test builds alone, and so does its read
+    /// ([`Core::format_features`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) linear_atomics_dropped: AtomicBool,
+    /// For the device tests: the linear tiling of every format lacks
+    /// `VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT` and
+    /// `VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BLEND_BIT`, as a device's may where its optimal tiling
+    /// has them. It exists in device test builds alone, and so does its read
+    /// ([`Core::format_features`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) linear_attachments_dropped: AtomicBool,
     /// The private arena's last block (`crate::arena`).
     pub(crate) arena: crate::arena::Last,
     /// For the device tests: nanoseconds added to the host time of each calibration read, as a
@@ -443,6 +456,11 @@ pub(crate) struct Core {
     pub(crate) copied_overs: AtomicUsize,
     /// The device's compute limits.
     pub(crate) limits: EncoderLimits,
+    /// A kernel the runtime lowers reads its constant-space arguments through uniform buffers of
+    /// set 0 (`LoweringInputs::uniform_constant_buffers`): the translator's profile binds them so
+    /// (`DeviceProfile::binds_constant_buffers`) and set 1 holds them beside set 0's storage
+    /// buffers ([`Capabilities::constant_views`](crate::floor::Capabilities::constant_views)).
+    pub(crate) constant_views: bool,
     /// The parameter ring.
     pub(crate) ring: Ring,
     /// The device's own ranges a shader reaches by device address, live and lately freed, for a
@@ -526,7 +544,7 @@ pub struct DeviceOptions {
     /// since none of its lookups reads their files; a device of an older one removes nothing of
     /// a newer one's. Beside them, one file per pipeline cache header (a kind of device and
     /// driver version; at most four such files, the oldest by last write removed) holds the data
-    /// of the `VkPipelineCache` every `VkPipeline` of the device is made through, at most 128 MiB:
+    /// of the `VkPipelineCache` every `VkPipeline` of the device is made through, at most 256 MiB:
     /// the device's cache takes it in off every guest thread, and it is
     /// replaced, never appended to, once pipeline creation has been quiet for 20 ms after the
     /// cache's size at least doubled, and at the device's drop where the cache changed. A
@@ -538,7 +556,7 @@ pub struct DeviceOptions {
     /// [`Metrics::translations_loaded`]: crate::Metrics::translations_loaded
     pub pipeline_cache_dir: Option<PathBuf>,
     /// The most bytes the lowerings in [`pipeline_cache_dir`](Self::pipeline_cache_dir) take;
-    /// `None` is 128 MiB. The pipeline cache's file, at most 128 MiB per kind of device, is beside
+    /// `None` is 128 MiB. The pipeline cache's file, at most 256 MiB per kind of device, is beside
     /// them. Half of the cap is what the directory is sure to keep: a lowering stays for at least
     /// half the cap, and at most the cap, of lowerings written or used after its last use, and
     /// one larger than half is not kept. Devices on one directory, in one process or several,
@@ -1229,10 +1247,20 @@ impl Device {
         );
         // The translator's window: the device's `maxPushConstantsSize` up to 256 bytes.
         let window = translator.profile().push_window();
-        // Whether a kernel reaches its buffer arguments through set 0's storage buffers, and
-        // whether the device's limits hold set 2, the second-plane array.
-        let buffers = translator.profile().binds_kernel_buffers();
-        let planes = translator.profile().second_planes();
+        // Set 0's bindings: a kernel's storage buffers where it reaches its buffer arguments
+        // through them, and its uniform buffers past them where it reaches its constant-space
+        // arguments through those (`crate::arrays::buffer_bindings`); and whether the device's
+        // limits hold set 2, the second-plane array.
+        let profile = translator.profile();
+        // Constant-space arguments through uniform buffers where the translator's profile binds
+        // them so and set 1 holds them beside set 0's storage buffers (`Core::constant_views`).
+        let constant_views = profile.binds_constant_buffers() && capabilities.constant_views;
+        let buffers = match (profile.binds_kernel_buffers(), constant_views) {
+            (false, _) => 0,
+            (true, false) => KERNEL_BUFFER_BINDINGS,
+            (true, true) => 2 * KERNEL_BUFFER_BINDINGS,
+        };
+        let planes = profile.second_planes();
         // A device without the attachment feedback loop reads a colour attachment at the
         // fragment's own pixel through its input attachment, set 3 (`crate::render_pass`).
         let inputs = !capabilities.feedback_loop;
@@ -1435,6 +1463,10 @@ impl Device {
             extended_attachment_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_inputs_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            linear_atomics_dropped: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            linear_attachments_dropped: AtomicBool::new(false),
             arena: Mutex::new(Weak::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             calibration_lateness: std::sync::atomic::AtomicU64::new(0),
@@ -1471,7 +1503,14 @@ impl Device {
             texels,
             copied_overs: AtomicUsize::new(0),
             limits,
-            ring: Ring::new(translator.profile().buffer_base_alignment()),
+            constant_views,
+            ring: Ring::new(
+                translator.profile().buffer_base_alignment(),
+                match constant_views {
+                    true => metal2vulkan::device::CONSTANT_COPY_ALIGNMENT,
+                    false => 0,
+                },
+            ),
             spans: crate::fault::Spans::default(),
             ids: Ids::new(),
             heap_ids: HeapIds::default(),
@@ -2225,7 +2264,7 @@ unsafe fn consumer_features(
 /// The memory types the floor chooses on a new device, the completion thread's semaphores, set 1's
 /// arrays (with set 2's layout where `planes`, and set 3's where `inputs`) and the pipeline
 /// layouts: the one of every pipeline, whose one push range is `window` bytes and whose set 0
-/// holds a kernel's storage buffers where `buffers` (`crate::arrays::buffer_bindings`); where the
+/// holds `buffers` bindings of a kernel's buffers (`crate::arrays::buffer_bindings`); where the
 /// device holds set 2's layout, the same sets and push range with set 2 after them, of the
 /// pipelines whose functions read a second plane ([`Core::planes_layout`]); and where `inputs`,
 /// the same with sets 2 and 3 after them, of the pipelines whose fragment function reads an input
@@ -2239,7 +2278,7 @@ unsafe fn objects(
     device: &ash::Device,
     capabilities: &floor::Capabilities,
     counters: &Counters,
-    (window, buffers, planes, inputs): (u32, bool, bool, bool),
+    (window, buffers, planes, inputs): (u32, u32, bool, bool),
 ) -> Result<(floor::MemoryTypes, Done, Arrays, Layouts), Error> {
     // SAFETY: the caller's contract.
     let memory_types =
@@ -2446,7 +2485,28 @@ impl Core {
                 &mut properties,
             )
         };
-        (three.linear_tiling_features, three.optimal_tiling_features)
+        let linear = three.linear_tiling_features;
+        // The device tests' stand-in for a device whose linear tiling of the 32-bit integer
+        // formats lacks the image atomic (`linear_atomics_dropped`).
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let linear = match (self.linear_atomics_dropped).load(std::sync::atomic::Ordering::Relaxed)
+            && matches!(format, vk::Format::R32_UINT | vk::Format::R32_SINT)
+        {
+            true => linear & !vk::FormatFeatureFlags2::STORAGE_IMAGE_ATOMIC,
+            false => linear,
+        };
+        // And for one whose linear tiling renders no format (`linear_attachments_dropped`).
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let linear =
+            match (self.linear_attachments_dropped).load(std::sync::atomic::Ordering::Relaxed) {
+                true => {
+                    linear
+                        & !(vk::FormatFeatureFlags2::COLOR_ATTACHMENT
+                            | vk::FormatFeatureFlags2::COLOR_ATTACHMENT_BLEND)
+                }
+                false => linear,
+            };
+        (linear, three.optimal_tiling_features)
     }
 
     pub(crate) fn memory_type(&self, class: MemoryClass) -> u32 {

@@ -202,7 +202,7 @@ fn made(
         plan.families.texture.in_place.insert(index, colors.clone());
     }
     let mut emitted = m.weighted(crate::pipeline::compile::weights::EMIT, |m| {
-        crate::lower::emit::emit_module(&analyzed.spec, &plan, m)
+        crate::lower::emit::emit_module(analyzed.spec(), &plan, m)
     })?;
     // Every driver compiles each repeated region of the entry again; above the measured size,
     // repeated regions are written once, as a loop.

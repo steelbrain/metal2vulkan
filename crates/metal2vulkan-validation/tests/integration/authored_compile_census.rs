@@ -8,7 +8,7 @@
 use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 use metal2vulkan_validation::authored_compile::{
     expectations_path, run, venue_profiles, ArtifactBuild, Cell, CellOutcome, Expectations,
-    FailureClass, Mode, Options, ProfileStem, WorkerCompiler,
+    FailureClass, Mode, Options, ProfileStem, Row, WorkerCompiler,
 };
 use metal2vulkan_validation::c3::Venues;
 use metal2vulkan_validation::store::CorpusStore;
@@ -84,15 +84,30 @@ fn the_census_compiles_blesses_reruns_warm_and_fails_on_a_difference() {
     let root = scratch.path();
     let (ok, output) = triage(root, &["--bless", "--profile", "lavapipe"]);
     assert!(ok, "{output}");
-    assert_eq!(summary(&output, "compiles"), "1", "{output}");
+    // The case's own pipeline and its partial-threadgroups variant.
+    assert_eq!(summary(&output, "compiles"), "2", "{output}");
+    assert_eq!(summary(&output, "variant_compiles"), "1", "{output}");
     assert_eq!(summary(&output, "failed"), "0", "{output}");
     assert_eq!(summary(&output, "compiled"), "1", "{output}");
+    assert_eq!(summary(&output, "variant_compiled"), "1", "{output}");
     let expected = Expectations::load(&expectations_path(root))
         .unwrap()
         .unwrap();
+    let case_id = CorpusStore::new(root).read_all_cases().unwrap()[0]
+        .case_id
+        .clone();
     assert_eq!(
-        expected.cases.values().collect::<Vec<_>>(),
-        vec![&vec![Cell::bare(CellOutcome::Compiled)]]
+        expected.cases.into_iter().collect::<Vec<_>>(),
+        vec![
+            (
+                Row::case(case_id.clone()),
+                vec![Cell::bare(CellOutcome::Compiled)]
+            ),
+            (
+                Row::partial_threadgroups(case_id),
+                vec![Cell::bare(CellOutcome::Compiled)]
+            ),
+        ]
     );
 
     // Nothing changed: no case is admitted, no compile runs.
@@ -193,6 +208,56 @@ fn the_census_compiles_blesses_reruns_warm_and_fails_on_a_difference() {
     );
 }
 
+/// A kernel case's partial-threadgroups variant, which the runtime makes with every state of a
+/// kernel and runs for a `dispatchThreads` grid that is not a whole number of threadgroups, is
+/// compiled beside the case's own pipeline on each profile and recorded on a row of its own, the
+/// case's id then `/partial_threadgroups`: its own outcome, and on a C3 venue's profile its own
+/// digest. The case's kernel (`invert_word`) does not observe its threadgroup partition, so the
+/// runtime runs that variant alone for every dispatch: the case's own row compiles it too, and
+/// the two rows hold one digest.
+#[test]
+fn the_census_records_a_kernels_partial_threadgroups_variant_on_its_own_row() {
+    if !llvm_as_available() {
+        return;
+    }
+    let scratch = corpus();
+    let root = scratch.path();
+    let case_id = CorpusStore::new(root).read_all_cases().unwrap()[0]
+        .case_id
+        .clone();
+    let venue = venue_profiles(&Venues::load(&Venues::committed_path()).unwrap())[0].label();
+    let (ok, output) = triage(
+        root,
+        &["--bless", "--profile", "lavapipe", "--profile", &venue],
+    );
+    assert!(ok, "{output}");
+    // Two compiles on each profile: the case's own pipeline, then its variant.
+    assert_eq!(summary(&output, "compiles"), "4", "{output}");
+    assert_eq!(summary(&output, "failed"), "0", "{output}");
+    let text = std::fs::read_to_string(expectations_path(root)).unwrap();
+    let cells = |first: &str| {
+        let line = text
+            .lines()
+            .find(|line| line.split('\t').next() == Some(first))
+            .unwrap_or_else(|| panic!("no row {first} in {text}"));
+        line.split('\t')
+            .skip(1)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let own = cells(&case_id);
+    let variant = cells(&format!("{case_id}/partial_threadgroups"));
+    assert_eq!(own[0], "compiled", "{text}");
+    assert_eq!(variant[0], "compiled", "{text}");
+    let digest = |cell: &str| {
+        cell.strip_prefix("compiled artifact=")
+            .unwrap_or_else(|| panic!("{cell:?} holds no digest"))
+            .to_owned()
+    };
+    assert_eq!(digest(&own[1]), digest(&variant[1]), "{text}");
+}
+
+/// A compile worker that stops fails the cell it compiles: the case's own, and its variant's.
 #[test]
 fn a_stopped_compile_worker_fails_its_cell() {
     if !llvm_as_available() {
@@ -223,8 +288,24 @@ fn a_stopped_compile_worker_fails_its_cell() {
     )
     .unwrap();
     assert!(!report.passed() && !report.blessed);
-    assert_eq!(report.failures.len(), 1, "{:#?}", report.lines());
-    assert_eq!(report.failures[0].failure.class, FailureClass::WorkerStop);
+    // The kernel case's own compile and its partial-threadgroups variant's each stop, each a
+    // failure of its own row.
+    let case_id = CorpusStore::new(root).read_all_cases().unwrap()[0]
+        .case_id
+        .clone();
+    assert_eq!(
+        report
+            .failures
+            .iter()
+            .map(|failed| (failed.row.clone(), failed.failure.class))
+            .collect::<Vec<_>>(),
+        vec![
+            (Row::case(case_id.clone()), FailureClass::WorkerStop),
+            (Row::partial_threadgroups(case_id), FailureClass::WorkerStop),
+        ],
+        "{:#?}",
+        report.lines()
+    );
     assert!(!expectations.exists());
 }
 
@@ -294,10 +375,11 @@ fn the_census_refuses_command_buffer_cases_by_their_requirements() {
     );
     assert_eq!(cells[0].compiles, 0, "{cells:?}");
     assert_eq!(cells[0].artifact, None, "{cells:?}");
+    assert_eq!(cells[0].variant, None, "{cells:?}");
 }
 
-/// An object or mesh case's pipeline, its partners' stages with it, is the worker's one compile,
-/// and compiles: the identity domains lower object and mesh functions. A run's preparation takes
+/// An object or mesh case's pipeline, its partners' stages with it, is the worker's one compile
+/// (a draw has no partial-threadgroups variant), and compiles: the identity domains lower object and mesh functions. A run's preparation takes
 /// the committed public mesh and object cases, whose draws the candidate makes through the runtime,
 /// and refuses the one whose object function declares threadgroup memory by that requirement
 /// alone (`mesh_threadgroup_memory`: the runtime refuses its state at its creation); the census's
@@ -368,6 +450,8 @@ fn the_census_compiles_the_mesh_pipelines() {
             "{name}: {cells:?}"
         );
         assert_eq!(cells[0].compiles, 1, "{name}");
+        // A draw has no partial-threadgroups variant.
+        assert_eq!(cells[0].variant, None, "{name}");
     }
 }
 

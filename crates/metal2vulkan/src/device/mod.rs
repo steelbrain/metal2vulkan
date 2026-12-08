@@ -61,7 +61,10 @@ pub use enables::{EnableSet, Exposure};
 pub(crate) use mechanism::mechanism;
 pub use metal::{MetalDeviceProperties, SimdSupport, StageSimd};
 pub(crate) use profile::whole_point_size;
-pub use profile::{DeviceProfile, SpirvValidation, IDENTITY_BUFFER_BYTES, KERNEL_BUFFER_BINDINGS};
+pub use profile::{
+    DeviceProfile, SpirvValidation, CONSTANT_COPY_ALIGNMENT, IDENTITY_BUFFER_BYTES,
+    KERNEL_BUFFER_BINDINGS,
+};
 // The vocabulary the device surface reaches: description inputs, and the requirement
 // vocabulary of `Requirements`, `Capability`, and `DeviceDescription`.
 pub use profile::{

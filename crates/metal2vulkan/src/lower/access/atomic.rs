@@ -703,6 +703,9 @@ pub fn select(
             let slot = plan.slot;
             cx.push.insert(PushField::SlotBindOffset(slot));
             super::note_variable(cx, slot, fixed, false);
+            if !fixed {
+                super::note_indexed(cx, slot);
+            }
             // An atomic reaches its word, a 64-bit one its two words at a multiple of 8.
             super::note_reach(cx, t.slot, if wide { 8 } else { 4 });
             if wide {

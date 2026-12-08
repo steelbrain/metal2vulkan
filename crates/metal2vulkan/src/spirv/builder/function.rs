@@ -467,6 +467,14 @@ impl<'m> FunctionBuilder<'m> {
         self.terminate(None, Terminator::Unreachable)
     }
 
+    /// `OpBranch` to a fresh block, which becomes the open block, next in layout order: a block
+    /// boundary inside the open construct, with no merge of its own.
+    pub fn branch_to_new_block(&mut self) -> BResult<()> {
+        let next = self.m.new_block(self.func)?;
+        self.terminate(None, Terminator::Branch(next))?;
+        self.enter(next)
+    }
+
     /// Finish the function: every block must be terminated.
     pub fn finish(self) -> BResult<FuncId> {
         if let Some(open) = self.cursor {

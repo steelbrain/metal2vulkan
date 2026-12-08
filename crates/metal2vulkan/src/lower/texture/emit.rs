@@ -644,6 +644,18 @@ fn heap_alpha_one(fb: &mut FunctionBuilder<'_>, h: HeapFlags) -> BResult<SValue>
     fb.binary(BinOp::INotEqual, flag, zero)
 }
 
+/// The class and declaration of heap group `group`.
+fn heap_declared(
+    cx: &mut EmitCx<'_>,
+    group: u32,
+) -> BResult<(crate::pipeline::sym::ImageHandleClass, ImageDecl)> {
+    let h = cx.plan.families.texture.heap.get(&group);
+    match h.and_then(|h| h.class.zip(h.decl)) {
+        Some(declared) => Ok(declared),
+        None => Err(cx.fail(format!("heap group {group} is not declared"))),
+    }
+}
+
 /// Element `handle` of heap group `group`'s array: its declaration, the image loaded through a
 /// `NonUniform` access chain, whether the handle is live (not the null element), and the handle
 /// where it carries the out-of-bounds-alpha flag, in the group's own class.
@@ -653,12 +665,41 @@ pub(crate) fn heap_element(
     group: u32,
     handle: ValueId,
 ) -> BResult<HeapElement> {
-    let h = cx.plan.families.texture.heap.get(&group);
-    let declared = h.and_then(|h| h.class.zip(h.decl));
-    let Some(declared) = declared else {
-        return Err(cx.fail(format!("heap group {group} is not declared")));
-    };
+    let declared = heap_declared(cx, group)?;
     heap_element_of(cx, fb, declared, handle)
+}
+
+/// The pointer to the element of heap handle `handle` in the array of heap group `group`'s `R32`
+/// class, and that class's declaration: the pointer a texture atomic's `OpImageTexelPointer` takes.
+pub(crate) fn heap_element_pointer(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    group: u32,
+    handle: ValueId,
+) -> BResult<(ImageDecl, SValue)> {
+    let h = cx.plan.families.texture.heap.get(&group);
+    let Some((class, decl)) = h.and_then(|h| h.atomic) else {
+        return Err(cx.fail(format!("heap group {group} has no atomic class")));
+    };
+    let (pointer, _) = heap_pointer_of(cx, fb, class, handle)?;
+    Ok((decl, pointer))
+}
+
+/// The pointer to the element of heap handle `handle` in the array of heap class `class`, and the
+/// handle's operand.
+fn heap_pointer_of(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    class: crate::pipeline::sym::ImageHandleClass,
+    handle: ValueId,
+) -> BResult<(SValue, SValue)> {
+    let Some(g) = cx.decl.families.texture.heap.get(&class).copied() else {
+        return Err(cx.fail(format!("heap class {class:?} is not declared")));
+    };
+    let base = fb.module().global_value(g)?;
+    let h = cx.operand(fb, handle)?;
+    let element = heap_element_index(cx, fb, h)?;
+    Ok((fb.access_chain_non_uniform(base, element)?, h))
 }
 
 /// The element of heap handle `handle` in the array of heap class `class`, declared `decl`.
@@ -668,17 +709,11 @@ fn heap_element_of(
     (class, decl): (crate::pipeline::sym::ImageHandleClass, ImageDecl),
     handle: ValueId,
 ) -> BResult<HeapElement> {
-    let Some(g) = cx.decl.families.texture.heap.get(&class).copied() else {
-        return Err(cx.fail(format!("heap class {class:?} is not declared")));
-    };
-    let base = fb.module().global_value(g)?;
-    let h = cx.operand(fb, handle)?;
-    let element = heap_element_index(cx, fb, h)?;
+    let (p, h) = heap_pointer_of(cx, fb, class, handle)?;
     let flagged = match cx.plan.families.access.heap_alpha {
         true => Some(HeapFlags(h)),
         false => None,
     };
-    let p = fb.access_chain_non_uniform(base, element)?;
     let img = fb.load(p, MemAccess::default())?;
     Ok(HeapElement {
         decl,
@@ -2221,18 +2256,29 @@ fn query_value(
             }
         }
         QueryKind::Levels => {
-            // A storage image's level count is the binder's.
+            // A slot's storage image's level count is the binder's; a heap element's is the sampled
+            // view's at its element.
             let n = match storage {
-                true => {
-                    let ImageRef::Slot(index) = q.image else {
-                        return Err(cx.fail("a heap storage image's level count"));
-                    };
-                    let Some(slot) = cx.plan.families.texture.slots.get(&index).map(|s| s.slot)
-                    else {
-                        return Err(cx.fail(format!("texture slot {index} is not planned")));
-                    };
-                    cx.push_field(fb, crate::pipeline::sym::PushField::TextureLevels(slot))?
-                }
+                true => match q.image {
+                    ImageRef::Slot(index) => {
+                        let Some(slot) = cx.plan.families.texture.slots.get(&index).map(|s| s.slot)
+                        else {
+                            return Err(cx.fail(format!("texture slot {index} is not planned")));
+                        };
+                        cx.push_field(fb, crate::pipeline::sym::PushField::TextureLevels(slot))?
+                    }
+                    // A query of a storage image needs a sampled one (VUID-StandaloneSpirv-
+                    // OpImageQuerySizeLod-04659): the count is that of the sampled view at the
+                    // same element.
+                    ImageRef::Heap { group, handle } => {
+                        let planned = cx.plan.families.texture.heap.get(&group);
+                        let Some(levels) = planned.and_then(|h| h.levels) else {
+                            return Err(cx.fail("a heap storage image's level count is unplanned"));
+                        };
+                        let element = heap_element_of(cx, fb, levels, handle)?;
+                        fb.query(ImageQuery::Levels, element.img)?
+                    }
+                },
                 false => fb.query(ImageQuery::Levels, img)?,
             };
             match volume {

@@ -152,6 +152,22 @@ pub(crate) fn bare(extensions: &[&CStr]) -> Instance {
     made.unwrap_or_else(|error| panic!("{}: an instance at the floor: {error}", test_name()))
 }
 
+/// An instance without the layer, for test `test`, whose count the layer's own work would join
+/// (the instructions or the locks a call executes): [`bare`] in a process that enabled no layer.
+/// The test fails where a device of the cfg's kind lists a validation tool active.
+pub(crate) fn unlayered(test: &str) -> Instance {
+    let instance = bare(&[]);
+    for (name, physical) in devices_of_the_cfgs_kind(&instance) {
+        let tool = validation_tool(&instance, &name, physical.raw());
+        assert!(
+            tool.is_none(),
+            "{test}: {name} lists {tool:?} active: the count is the runtime's and the driver's, \
+             without the layer"
+        );
+    }
+    instance
+}
+
 /// The driver `M2V_DIRECT_DRIVER` names, loaded once for the process and never unloaded: its
 /// `vk_icdGetInstanceProcAddr` (a driver built for the loader exports it), else its
 /// `vkGetInstanceProcAddr`. None where the variable is unset. A library that does not load, or

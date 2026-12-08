@@ -841,6 +841,137 @@ fn image_arrays(a: &FunctionArtifact) -> Vec<u32> {
         .collect()
 }
 
+/// Kernels over two `texture2d<uint, read_write>` argument-buffer members `a` and `b`, each storing
+/// the texel it reads at `out[gid]`: `heap_atomic_beside_read` takes the minimum of texel
+/// `(gid, 0)` of `a` and `gid` and reads that texel of `b`; `heap_read_and_atomic` reads and
+/// updates `a` alone; `slot_atomic_beside_heap_read` updates texture slot 0 and reads `b`.
+const ATOMIC_BESIDE_READ: &str = r#"%struct.T = type { ptr addrspace(1) }
+%struct.R = type { %struct.T, %struct.T }
+define void @heap_atomic_beside_read(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {
+  %pa = getelementptr inbounds %struct.R, ptr addrspace(2) %r, i64 0, i32 0, i32 0
+  %a = load ptr addrspace(1), ptr addrspace(2) %pa, align 8
+  %pb = getelementptr inbounds %struct.R, ptr addrspace(2) %r, i64 0, i32 1, i32 0
+  %b = load ptr addrspace(1), ptr addrspace(2) %pb, align 8
+  %c = insertelement <2 x i32> zeroinitializer, i32 %gid, i64 0
+  %v = insertelement <4 x i32> zeroinitializer, i32 %gid, i64 0
+  %old = call <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspace(1) %a, <2 x i32> %c, <4 x i32> %v, i32 0, i32 3)
+  %smp = call ptr addrspace(2) @air.get_read_sampler()
+  %t = call { <4 x i32>, i8 } @air.read_texture_2d.u.v4i32(ptr addrspace(1) %b, ptr addrspace(2) %smp, <2 x i32> %c, <2 x i32> zeroinitializer, i32 0, i32 3)
+  %x = extractvalue { <4 x i32>, i8 } %t, 0
+  %x0 = extractelement <4 x i32> %x, i64 0
+  %o = getelementptr inbounds i32, ptr addrspace(1) %out, i32 %gid
+  store i32 %x0, ptr addrspace(1) %o, align 4
+  ret void
+}
+define void @heap_read_and_atomic(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid) {
+  %pa = getelementptr inbounds %struct.R, ptr addrspace(2) %r, i64 0, i32 0, i32 0
+  %a = load ptr addrspace(1), ptr addrspace(2) %pa, align 8
+  %c = insertelement <2 x i32> zeroinitializer, i32 %gid, i64 0
+  %v = insertelement <4 x i32> zeroinitializer, i32 %gid, i64 0
+  %old = call <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspace(1) %a, <2 x i32> %c, <4 x i32> %v, i32 0, i32 3)
+  %smp = call ptr addrspace(2) @air.get_read_sampler()
+  %t = call { <4 x i32>, i8 } @air.read_texture_2d.u.v4i32(ptr addrspace(1) %a, ptr addrspace(2) %smp, <2 x i32> %c, <2 x i32> zeroinitializer, i32 0, i32 3)
+  %x = extractvalue { <4 x i32>, i8 } %t, 0
+  %x0 = extractelement <4 x i32> %x, i64 0
+  %o = getelementptr inbounds i32, ptr addrspace(1) %out, i32 %gid
+  store i32 %x0, ptr addrspace(1) %o, align 4
+  ret void
+}
+define void @slot_atomic_beside_heap_read(ptr addrspace(2) %r, ptr addrspace(1) %out, i32 %gid, ptr addrspace(1) %s) {
+  %pb = getelementptr inbounds %struct.R, ptr addrspace(2) %r, i64 0, i32 1, i32 0
+  %b = load ptr addrspace(1), ptr addrspace(2) %pb, align 8
+  %c = insertelement <2 x i32> zeroinitializer, i32 %gid, i64 0
+  %v = insertelement <4 x i32> zeroinitializer, i32 %gid, i64 0
+  %old = call <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspace(1) %s, <2 x i32> %c, <4 x i32> %v, i32 0, i32 3)
+  %smp = call ptr addrspace(2) @air.get_read_sampler()
+  %t = call { <4 x i32>, i8 } @air.read_texture_2d.u.v4i32(ptr addrspace(1) %b, ptr addrspace(2) %smp, <2 x i32> %c, <2 x i32> zeroinitializer, i32 0, i32 3)
+  %x = extractvalue { <4 x i32>, i8 } %t, 0
+  %x0 = extractelement <4 x i32> %x, i64 0
+  %o = getelementptr inbounds i32, ptr addrspace(1) %out, i32 %gid
+  store i32 %x0, ptr addrspace(1) %o, align 4
+  ret void
+}
+declare ptr addrspace(2) @air.get_read_sampler()
+declare { <4 x i32>, i8 } @air.read_texture_2d.u.v4i32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, <2 x i32>, i32, i32)
+declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspace(1), <2 x i32>, <4 x i32>, i32, i32)
+!air.kernel = !{!20, !21, !22}
+!air.version = !{!9}
+!air.language_version = !{!10}
+!20 = !{ptr @heap_atomic_beside_read, !1, !2}
+!21 = !{ptr @heap_read_and_atomic, !1, !2}
+!22 = !{ptr @slot_atomic_beside_heap_read, !1, !11}
+!1 = !{}
+!2 = !{!3, !7, !8}
+!11 = !{!3, !7, !8, !12}
+!3 = !{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 16, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !4, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"R", !"air.arg_name", !"r"}
+!4 = !{i32 0, i32 8, i32 0, !"texture2d<uint, read_write>", !"a", !"air.indirect_argument", !5, i32 8, i32 8, i32 0, !"texture2d<uint, read_write>", !"b", !"air.indirect_argument", !6}
+!5 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<uint, read_write>", !"air.arg_name", !"a"}
+!6 = !{i32 1, !"air.texture", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<uint, read_write>", !"air.arg_name", !"b"}
+!7 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
+!8 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}
+!12 = !{i32 3, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture2d<uint, read_write>", !"air.arg_name", !"s"}
+!9 = !{i32 2, i32 8, i32 0}
+!10 = !{!"Metal", i32 4, i32 0, i32 0}
+"#;
+
+/// A texture atomic's `R32ui` class and the formatless `uint` class of its shape are two variables
+/// of one set-1 storage array (a slot's `R32ui` class too), whose element at an index is the one
+/// texture there, so an atomic through one and a read through the other may meet at one element
+/// out of bounds: one heap group's read and atomic, an atomic group beside a read group, and a
+/// slot's atomic beside a heap group's read. Where the device leaves the atomic to robustness
+/// (`robustImageAccess`), every group and slot of that array is volatile and each of its variables
+/// is decorated `Volatile`; where the shader guards the atomic and checks the reads, none is. Each
+/// module passes L3.
+#[test]
+fn a_texture_atomic_and_a_read_of_one_storage_array_are_volatile() {
+    let Some(bc) = assemble("atomic_beside_read", ATOMIC_BESIDE_READ) else {
+        return;
+    };
+    for (stem, p, volatile) in [
+        ("moltenvk-m3", m3(), true),
+        (
+            "moltenvk-m3 without image robustness",
+            without_robust_images("moltenvk-m3"),
+            false,
+        ),
+    ] {
+        for (entry, groups, slots) in [
+            ("heap_atomic_beside_read", 2, 0),
+            ("heap_read_and_atomic", 1, 0),
+            ("slot_atomic_beside_heap_read", 1, 1),
+        ] {
+            let what = format!("{stem}: {entry}");
+            let (plan, _) = typed_module(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let texture = &plan.families.texture;
+            assert_eq!(texture.heap.len(), groups, "{what}: groups");
+            assert_eq!(texture.slots.len(), slots, "{what}: slots");
+            let flags: Vec<bool> = (texture.heap.values().map(|h| h.volatile))
+                .chain(texture.slots.values().map(|s| s.volatile))
+                .collect();
+            assert!(flags.iter().all(|&v| v == volatile), "{what}: {flags:?}");
+            let a = ok(&bc, entry, &p);
+            // The `R32ui` array and the formatless one, each decorated `Volatile` where the
+            // device leaves the atomic to robustness, and nothing else.
+            let w = &a.module.words;
+            let mut decorated: Vec<u32> = insts(w)
+                .iter()
+                .filter(|(op, at)| *op == OP_DECORATE && w[at + 2] == DECORATION_VOLATILE)
+                .map(|(_, at)| w[at + 1])
+                .collect();
+            decorated.sort_unstable();
+            let mut arrays = image_arrays(&a);
+            arrays.sort_unstable();
+            assert_eq!(
+                arrays.len(),
+                2,
+                "{what}: the R32ui array and the formatless one"
+            );
+            let want = if volatile { arrays } else { Vec::new() };
+            assert_eq!(decorated, want, "{what}");
+        }
+    }
+}
+
 /// A kernel reading argument-buffer texture `a` (its type, declared access, and read access are
 /// `@@ATYPE@@`, `@@AACCESS@@`, and `@@READACCESS@@`), writing `b` at `@@WRITE@@` (or not), and
 /// storing what it read at `@@STORE@@` (a plain or a coherent store of `%xi` to `%o`).

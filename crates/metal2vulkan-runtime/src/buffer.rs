@@ -13,6 +13,7 @@ use crate::submit::Held;
 use crate::texture::{HeapRange, SizeAndAlign};
 use ash::vk;
 use std::ptr::NonNull;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 /// The longest buffer [`Device::new_buffer`] makes: 2 GiB. A shader reaches a buffer argument's
@@ -375,6 +376,9 @@ impl Device {
                         block: copy_block.memory.id,
                     }));
                 }
+                // The copy's writes change the block's bytes unseen by the copies over buffers
+                // (`crate::over::PrivateOvers`).
+                (copy_block.unseen_writers).store(true, Ordering::Relaxed);
                 Some((copy_block, copy_offset))
             }
         };
@@ -719,6 +723,25 @@ pub(crate) trait BufferObject {
             Some(copy) => copy.block.memory.len.saturating_sub(copy.offset),
             None => inner.block.memory.len.saturating_sub(inner.offset),
         }
+    }
+
+    /// Whether the memory shaders reach the buffer in, its block's or a Managed buffer's device
+    /// copy's, is of a length that is not a multiple of
+    /// `metal2vulkan::device::CONSTANT_COPY_ALIGNMENT`, of whatever kind: a uniform view of it,
+    /// whose range robust buffer access 2 rounds up to the device's
+    /// `robustUniformBufferAccessSizeAlignment` (at most that alignment), could read past that
+    /// memory (`crate::bound`), so a kernel reaches it through a storage view
+    /// (`LoweringInputs::storage_constant_buffers`). A block starts at a multiple of the alignment
+    /// in its allocation (at 0, or at a multiple of the pool's granule), so the rounded range of a
+    /// view in a block of a length that is one stays within the block. The pool's blocks are
+    /// multiples of its granule; imported and exported memory is the length its handle gives.
+    fn unpadded(&self) -> bool {
+        let inner = self.object();
+        let memory = match &inner.copy {
+            Some(copy) => copy.memory(),
+            None => &inner.block.memory,
+        };
+        memory.len % metal2vulkan::device::CONSTANT_COPY_ALIGNMENT != 0
     }
 
     /// The `VkBuffer` shaders reach the buffer through and the buffer's offset in it.

@@ -1482,7 +1482,9 @@ fn resolve(
     })
 }
 
-/// The second planes of `colors`, the color attachments of `d` ([`Pass::planes`]).
+/// The second planes of `colors`, the color attachments of `d` ([`Pass::planes`]): each
+/// texture's second image, or its alpha plane over a surface's bytes, a texture of its own that
+/// the target then names (`TextureInner::alpha_plane`).
 ///
 /// Err: [`Gap::RenderPass`] of [`RenderPassKind::SecondPlane`] for an attachment of a format with
 /// a second plane whose texture holds none; [`Error::Vulkan`] where a plane's view cannot be made;
@@ -1499,10 +1501,20 @@ fn planes(colors: &[Option<Target>], d: &RenderPassDescriptor) -> Result<Vec<Tar
         ) else {
             continue;
         };
-        let Some(attachment) = t.texture.plane_attachment(&t.attachment)? else {
-            return Err(Error::Unsupported(Gap::RenderPass {
-                kind: RenderPassKind::SecondPlane,
-            }));
+        let alpha = t.texture.object().alpha_plane();
+        let (texture, attachment) = match alpha {
+            Some(alpha) => {
+                let at = (c.level, c.slice, Some(c.depth_plane), t.attachment.layers);
+                (alpha, alpha.attachment(at.0, at.1, at.2, at.3)?)
+            }
+            None => match t.texture.plane_attachment(&t.attachment)? {
+                Some(attachment) => (&t.texture, attachment),
+                None => {
+                    return Err(Error::Unsupported(Gap::RenderPass {
+                        kind: RenderPassKind::SecondPlane,
+                    }))
+                }
+            },
         };
         let pf = t.texture.descriptor().pixel_format;
         let rgba = [
@@ -1520,7 +1532,7 @@ fn planes(colors: &[Option<Target>], d: &RenderPassDescriptor) -> Result<Vec<Tar
             LoadAction::Load | LoadAction::DontCare => vk::ClearValue::default(),
         };
         planes.push(target(
-            &t.texture,
+            texture,
             attachment,
             c.load_action,
             c.store_action,

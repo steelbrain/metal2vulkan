@@ -6755,6 +6755,10 @@ impl Side for MetalSide {
     /// A texture over one plane of a real IOSurface laid out as the case says its stand-in buffer
     /// is (`newTextureWithDescriptor:iosurface:plane:`), or over the buffer itself.
     ///
+    /// A case's stated matrix other than BT.601 is attached to the surface as its
+    /// `IOSurfaceYCbCrMatrix` (`metal_surface::Surface::attach_matrix`); BT.601 is a
+    /// surface with none, as Metal reads one. The range is the surface's OSType's alone.
+    ///
     /// The surface is the only way Metal makes a texture of a two-plane YCbCr format at all: the
     /// descriptor alone answers nil for every one of the 69, which is what
     /// `ycbcr-two-plane-format-descriptors` records. So this is where the buffer the case states
@@ -6811,6 +6815,17 @@ impl Side for MetalSide {
                     surface
                         .fill(&bytes)
                         .map_err(|why| Failure::named("SurfaceNotFilled", why))?;
+                    // The matrix the case states, on the surface, where Metal reads it as it makes
+                    // the texture; the range is the surface's OSType's.
+                    if let Some((_, matrix)) = over.conversion {
+                        let value = crate::metal_surface::matrix_value(matrix)
+                            .map_err(|why| Failure::named("NoSuchMatrix", why))?;
+                        if let Some(value) = value {
+                            surface
+                                .attach_matrix(value)
+                                .map_err(|why| Failure::named("MatrixNotAttached", why))?;
+                        }
+                    }
                     let device: &ProtocolObject<dyn MTLDevice> = &self.device;
                     let descriptor: &MTLTextureDescriptor = &descriptor;
                     let plane = over.plane as usize;

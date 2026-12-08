@@ -14,10 +14,11 @@
 //! of `mesh_draws`' states draws the pixels each mesh threadgroup's builtins name, with the words
 //! the fixture's comments state: the grid and its threadgroups without an object function, through
 //! the launcher, a draw of threads rounding the mesh grid down, an indirect draw's grid read on the
-//! GPU and drawing nothing past Metal's limits; under the object function, each object threadgroup's mesh grid, a
-//! draw of threads running its last object threadgroup with the threads left, and an object grid
-//! past the task total drawn in pieces. A grid with an empty axis draws nothing; a threadgroup of
-//! no threads or past Metal's maximum, and a mesh draw of a vertex function's state, are refused.
+//! GPU and drawing nothing past Metal's limits; under the object function, each object
+//! threadgroup's mesh grid, a draw of threads running its last object threadgroup with the threads
+//! left, and an object grid past the device's task limits drawn in pieces. A grid with an empty
+//! axis draws nothing; a threadgroup of no threads or past Metal's maximum, and a mesh draw of a
+//! vertex function's state, are refused.
 //!
 //! `llvm-as` assembles the functions; without it the test skips visibly.
 
@@ -276,7 +277,9 @@ mod on_device {
     /// (the fixture's comments), through the launcher without an object function and through the
     /// folded object function with one; an empty grid draws nothing; a threadgroup of no threads or
     /// past Metal's maximum, and a mesh draw of a vertex function's state, are refused before
-    /// anything is recorded.
+    /// anything is recorded. Every draw runs and prints its outcome (its count of each form, then
+    /// its pixels drawn, or how many are wrong and the first few) before a device's wrong draws
+    /// fail the test together.
     #[test]
     fn a_mesh_draw_draws_metal_s_grids() {
         let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
@@ -337,6 +340,8 @@ mod on_device {
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             let queue = device.new_command_queue(4).expect("a queue");
             let mut buffers = Buffers::new(&device);
+            // Each wrong draw's line, failed together once every draw has run.
+            let mut wrong = Vec::new();
             for (object, mesh, cases) in &rows {
                 let mut d = MeshPipelineDescriptor::new(function(&draws, mesh));
                 d.object = object.map(|o| function(&draws, o));
@@ -406,7 +411,13 @@ mod on_device {
                         (false, false) => [1, 0, 0],
                         (true, false) => [0, 1, 0],
                     };
-                    assert_eq!(counted, expected, "{case} {draw:?}: the mesh forms counted");
+                    if counted != expected {
+                        let line = format!(
+                            "{case} {draw:?}: the mesh forms counted {counted:?}, want {expected:?}"
+                        );
+                        println!("mesh_draw: {line}");
+                        wrong.push(line);
+                    }
                     let [a, b] = colors.map(|color| {
                         let texels = read(&color, 16);
                         (texels.as_chunks::<16>().0.iter())
@@ -415,20 +426,39 @@ mod on_device {
                             })
                             .collect::<Vec<[u32; 4]>>()
                     });
+                    let mut pixels = Vec::new();
                     for y in 0..SIDE {
                         for x in 0..SIDE {
                             let at = (y * SIDE + x) as usize;
                             let expected = (want.iter())
                                 .find(|(pixel, _)| *pixel == [x, y])
                                 .map_or([[0; 4]; 2], |(_, words)| *words);
-                            assert_eq!(
-                                [a[at], b[at]],
-                                expected,
-                                "{case} {draw:?}: pixel ({x}, {y})"
-                            );
+                            if [a[at], b[at]] != expected {
+                                pixels.push(format!(
+                                    "({x}, {y}) {:?}, want {expected:?}",
+                                    [a[at], b[at]]
+                                ));
+                            }
                         }
                     }
-                    println!("mesh_draw: {case} {draw:?}: {} pixels drawn", want.len());
+                    if pixels.is_empty() {
+                        println!("mesh_draw: {case} {draw:?}: {} pixels drawn", want.len());
+                    } else {
+                        let line = format!(
+                            "{case} {draw:?}: {} of {} pixels wrong ({} to draw), first {}",
+                            pixels.len(),
+                            SIDE * SIDE,
+                            want.len(),
+                            pixels
+                                .iter()
+                                .take(4)
+                                .cloned()
+                                .collect::<Vec<_>>()
+                                .join("; ")
+                        );
+                        println!("mesh_draw: {line}");
+                        wrong.push(line);
+                    }
                 }
                 // Refused before anything is recorded: a threadgroup of no threads, one past
                 // Metal's maximum (1024 for a function that states none), an indirect draw of a
@@ -495,15 +525,15 @@ mod on_device {
             );
             encoder.end_encoding();
             run(name, &command_buffer);
+            assert!(
+                wrong.is_empty(),
+                "{name}: {} mesh draws wrong: {}",
+                wrong.len(),
+                wrong.join("; ")
+            );
         });
     }
 
-    /// An object grid past every committed device's task total (4,194,305 object threadgroups;
-    /// `maxTaskWorkGroupTotalCount` is 4,194,304 on each) is drawn in pieces of one multi-draw,
-    /// counted as such (`Metrics::mesh_object_grids_in_pieces`), and its command buffer completes.
-    /// Each object threadgroup launches `ctl.x + x` by `ctl.y` mesh threadgroups, and `ctl` is
-    /// zero, so nothing is drawn and the attachments stay clear; the descriptor states one thread
-    /// for the object stage, so a CPU device runs the grid in seconds.
     /// A mesh draw under a viewport depth range past `[0, 1]` is refused (`DrawKind::Viewport`),
     /// as its mesh function folds no range, though its pass has no depth attachment: its fragment
     /// function, from its AIR, is taken to read `[[position]]`'s z or w. The same draw under
@@ -574,8 +604,20 @@ mod on_device {
         });
     }
 
+    /// An object grid of 4,194,305 threadgroups along `x` is drawn as the device's task limits
+    /// decide (`maxTaskWorkGroupCount`, `maxTaskWorkGroupTotalCount`, printed): one draw of its
+    /// counts where it lies within them, counted whole (`Metrics::mesh_object_grids_whole`), and in
+    /// pieces of one multi-draw where it lies past them, counted as such
+    /// (`Metrics::mesh_object_grids_in_pieces`); either way its command buffer completes. Past them
+    /// on every committed device, whose total is 4,194,304 and whose `x` count is at most that;
+    /// within them under AMD's open Linux driver (AMDVLK 2025.Q2.1) on a Radeon 780M, which reports
+    /// an `x` count of 4,294,967,295 and a total of 4,294,966,272, that count times its 1,024
+    /// compute invocations in 32 bits (job m3-max-91898): a grid past that is too long for a test,
+    /// and the pieces go unrun there. Each object threadgroup launches `ctl.x + x` by `ctl.y` mesh
+    /// threadgroups, and `ctl` is zero, so nothing is drawn and the attachments stay clear; the
+    /// descriptor states one thread for the object stage, so a CPU device runs the grid in seconds.
     #[test]
-    fn an_object_grid_past_the_task_total_draws_in_pieces() {
+    fn an_object_grid_of_4194305_threadgroups_draws_as_the_task_limits_decide() {
         let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
             return;
         };
@@ -583,6 +625,12 @@ mod on_device {
         each_device("mesh_pieces", |name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            let held = device.core().translator.profile().limits().mesh;
+            let (count, total) = (
+                held.max_task_work_group_count,
+                held.max_task_work_group_total_count,
+            );
+            let within = GROUPS <= count[0] && GROUPS <= total;
             let mut d = MeshPipelineDescriptor::new(function(&draws, "mesh_draws_mesh"));
             d.object = Some(function(&draws, "mesh_draws_object"));
             d.fragment = Some(function(&draws, "mesh_draws_fragment"));
@@ -615,13 +663,15 @@ mod on_device {
             encoder.end_encoding();
             run(name, &command_buffer);
             let after = device.counters().metrics();
+            let form = if within { "whole" } else { "in pieces" };
             assert_eq!(
                 [
                     after.mesh_object_grids_in_pieces - before.mesh_object_grids_in_pieces,
                     after.mesh_object_grids_whole - before.mesh_object_grids_whole,
                 ],
-                [1, 0],
-                "{name}: the grid of {GROUPS} object threadgroups is drawn in pieces"
+                if within { [0, 1] } else { [1, 0] },
+                "{name}: the grid of {GROUPS} object threadgroups is drawn {form} under task \
+                 counts {count:?} and total {total}"
             );
             for color in &colors {
                 assert!(
@@ -629,7 +679,10 @@ mod on_device {
                     "{name}: nothing is drawn"
                 );
             }
-            println!("mesh_pieces: {name}: {GROUPS} object threadgroups drawn in pieces");
+            println!(
+                "mesh_pieces: {name}: {GROUPS} object threadgroups drawn {form} under task counts \
+                 {count:?} and total {total}"
+            );
         });
     }
 

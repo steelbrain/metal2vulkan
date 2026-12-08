@@ -131,8 +131,6 @@ pub(super) fn exec(p: &Prog<'_>, op: &GroupInst, size: u32, lanes: &[&Lane]) -> 
             per_lane(&|id| {
                 let r = match group {
                     GroupOperation::Reduce => fold(&|_| true)?,
-                    GroupOperation::InclusiveScan => fold(&|k| k <= id)?,
-                    GroupOperation::ExclusiveScan => fold(&|k| k < id)?,
                     GroupOperation::ClusteredReduce { size: c, .. } => {
                         let c = (*c).max(1);
                         fold(&|k| k / c == id / c)?

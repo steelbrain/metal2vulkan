@@ -15,9 +15,10 @@
 //!
 //! - **Passthrough vertex** (a fragment case): Metal's fullscreen triangle, `a = (vid & 1, vid >>
 //!   1)`, position `(4a - 1, 0, 1)`, covering clip space with the vertices `(-1, -1)`, `(3, -1)`,
-//!   `(-1, 3)`; every varying the fragment function declares, under its user key and IR type,
-//!   with the value [`PassthroughValue`] names (from `uv = 2a`); and the viewport and render
-//!   target array indices as 0 when the fragment reads them.
+//!   `(-1, 3)`; every varying the fragment function declares, under its user key and IR type
+//!   (an `interpolant`'s, the type its interpolation functions return), with the value
+//!   [`PassthroughValue`] names (from `uv = 2a`); and the viewport and render target array
+//!   indices as 0 when the fragment reads them.
 //! - **Observer fragment** (a vertex case with a vertex observation): reads the position, or the
 //!   varying the observation's location names (the vertex function's varyings in output order),
 //!   and writes it to render target 0 padded to four lanes as `(v, 0, 0, 1)` fills them.
@@ -59,7 +60,7 @@ use metal2vulkan_air::abi::{
     UserKey,
 };
 use metal2vulkan_air::intrinsics::{AirIntrinsic, Elem, Mesh, NumTy};
-use metal2vulkan_air::ir::{Callee, Const, InstKind, Module, Type, TypeId, Value};
+use metal2vulkan_air::ir::{ArgIdx, Callee, Const, InstKind, Module, Type, TypeId, Value};
 use std::collections::BTreeSet;
 
 pub use air::Spelling;
@@ -521,11 +522,17 @@ fn passthrough(
     for binding in &entry.params {
         match &binding.role {
             ParamRole::FragmentInput(varying) => {
-                let ir = signature
-                    .params
-                    .get(binding.param as usize)
-                    .copied()
-                    .ok_or_else(|| format!("fragment input {} has no parameter", binding.param))?;
+                let ir = if varying.interpolation.is_interpolant() {
+                    interpolant_type(module, entry, binding.param)?
+                } else {
+                    signature
+                        .params
+                        .get(binding.param as usize)
+                        .copied()
+                        .ok_or_else(|| {
+                            format!("fragment input {} has no parameter", binding.param)
+                        })?
+                };
                 let ty = VaryingType::of(module, ir).ok_or_else(|| {
                     format!(
                         "fragment input {} has a type no generated passthrough vertex writes \
@@ -562,6 +569,41 @@ fn passthrough(
         viewport_array_index,
         render_target_array_index,
     })
+}
+
+/// The value type of interpolant parameter `param` of `entry`: the result type of the
+/// `air.interpolate_*` calls that read it, all of one type. Metal links an `interpolant` input to
+/// the vertex output of its user key, of that value type, which the passthrough writes. An `Err`
+/// names an interpolant that no call reads or that calls read at two types.
+fn interpolant_type(module: &Module, entry: &EntryPoint, param: u32) -> Result<TypeId, String> {
+    let arg = Value::Arg(ArgIdx::new(param));
+    let body = module
+        .func(entry.func)
+        .and_then(|function| function.body.as_ref())
+        .ok_or("the entry point has no body")?;
+    let mut types = body.insts.values().filter_map(|inst| match &inst.kind {
+        InstKind::Call(call)
+            if matches!(
+                call.callee,
+                Callee::Air {
+                    op: AirIntrinsic::Interpolate(_),
+                    ..
+                }
+            ) && call.args.first() == Some(&arg) =>
+        {
+            Some(inst.ty)
+        }
+        _ => None,
+    });
+    let ty = types.next().ok_or_else(|| {
+        format!("fragment input {param} is an interpolant no interpolation function reads")
+    })?;
+    if types.any(|other| other != ty) {
+        return Err(format!(
+            "fragment input {param} is an interpolant its interpolation functions read at two types"
+        ));
+    }
+    Ok(ty)
 }
 
 /// The value of a passthrough varying of type `ty`; `z_one` moves a three-lane float or half's

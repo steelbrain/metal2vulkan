@@ -4,9 +4,15 @@ name: Release
 # version (scripts/project-version: the commit's committer date in UTC and its sha's first seven
 # characters, 2026-12-06.a791df3) and a GitHub release of that tag, whose notes GitHub generates
 # from the previous weekly tag: the latest tag of the version form reachable from master's head's
-# parent. With no earlier weekly, GitHub starts the notes at its default (the latest earlier
-# release). It builds and attaches nothing, and changes no crate's Cargo version. When master's
-# head already has its release, the run creates nothing.
+# parent. With no earlier weekly tag, GitHub generates no notes: the release carries a fixed note
+# naming the commit, since GitHub's default start, the latest earlier release, lies thousands of
+# commits back. It builds and attaches nothing, and changes no crate's Cargo version. When
+# master's head already has its release, the run creates nothing. A tag of the version that
+# already exists, as one a failed create can leave, is taken as it is: `gh release create`
+# creates a tag only where none exists (`--target` names where), and otherwise releases the
+# existing one. A create that GitHub answers with a server error (HTTP 5xx) is tried again, up to
+# three tries five seconds apart, and before each further try the run checks again whether the
+# release exists, so a try that landed despite its error is not repeated.
 #
 # Only a scheduled run on master publishes. A push to a branch that changes this file or the
 # version script runs the same steps, its reads included, without publishing: it prints master's
@@ -52,19 +58,43 @@ jobs:
           if [ -n "$previous" ]; then
             echo "notes: $previous..$version ($(git rev-list --count "$previous..$head") commits)"
           else
-            echo "notes: no earlier weekly; GitHub's default start"
+            echo "notes: no earlier weekly; a fixed note, none generated"
           fi
-          releases=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
-          if grep -qxF "$version" <<<"$releases"; then
+          exists() {
+            local releases
+            releases=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+            grep -qxF "$version" <<<"$releases"
+          }
+          if exists; then
             echo "release $version exists: nothing to create"
             exit 0
           fi
-          create=(gh release create "$version" --target "$head" --title "$version" --generate-notes)
+          create=(gh release create "$version" --target "$head" --title "$version")
           if [ -n "$previous" ]; then
-            create+=(--notes-start-tag "$previous")
+            create+=(--generate-notes --notes-start-tag "$previous")
+          else
+            create+=(--notes "The first weekly release, at $head.")
           fi
           if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$GITHUB_REF" = refs/heads/master ]; then
-            "${create[@]}"
+            for try in 1 2 3; do
+              if [ "$try" -gt 1 ]; then
+                sleep 5
+                if exists; then
+                  echo "release $version exists after try $((try - 1)): nothing more to create"
+                  exit 0
+                fi
+              fi
+              if out=$("${create[@]}" 2>&1); then
+                echo "$out"
+                exit 0
+              fi
+              echo "$out" >&2
+              if ! grep -qE 'HTTP 5[0-9][0-9]' <<<"$out"; then
+                exit 1
+              fi
+              echo "try $try of 3: a server error" >&2
+            done
+            exit 1
           else
-            echo "no-publish ($GITHUB_EVENT_NAME on $GITHUB_REF): would run: ${create[*]}"
+            echo "no-publish ($GITHUB_EVENT_NAME on $GITHUB_REF): would run, up to three tries on a server error: ${create[*]}"
           fi

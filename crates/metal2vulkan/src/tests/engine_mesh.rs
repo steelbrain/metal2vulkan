@@ -682,3 +682,106 @@ fn object_and_mesh_simdgroups_run_on_their_stages_subgroups() {
     let lavapipe = |s: &String| s.contains("lavapipe");
     assert!(refused.iter().all(lavapipe), "{refused:?}");
 }
+
+/// Every store into a mesh function's primitive indices is of a whole element: one primitive's
+/// indices in one store, never one of its components. AMD's LLPC (AMDVLK 2025.Q2.1) takes a
+/// store into one component of a line or triangle index vector as the whole element (its
+/// `LowerInOut::writeMeshBuiltInOutput` drops the component, holding GLSL's rule that each element
+/// is written whole, which neither SPIR-V nor Vulkan states), so a mesh whose indices Metal's
+/// `set_index` and `set_indices` write one at a time drew nothing there. On every committed
+/// profile whose device lists `VK_EXT_mesh_shader`, triangle meshes that write their indices with
+/// `set_index` (`mesh_draws`, `mesh_order`, at constant and computed indices) and a line mesh that
+/// writes them with `set_indices` of two and four lanes (`mesh_outputs`) store into
+/// `PrimitiveTriangleIndicesEXT` or `PrimitiveLineIndicesEXT` only through one index, the
+/// primitive's.
+#[test]
+fn every_store_into_the_primitive_indices_is_a_whole_element() {
+    use crate::pipeline::testing::link_and_validate;
+    let (Some(draws), Some(order), Some(outputs)) = (
+        fixture("mesh_draws"),
+        fixture("mesh_order"),
+        fixture("mesh_outputs"),
+    ) else {
+        return;
+    };
+    let mut checked = 0;
+    for (stem, p) in threadgroup_profiles().expect("committed profiles") {
+        if !lists_mesh_shader(&stem) {
+            continue;
+        }
+        for (bc, entry) in [
+            (&draws, "mesh_draws_grid"),
+            (&draws, "mesh_draws_mesh"),
+            (&order, "mesh_order_solo"),
+            (&order, "mesh_order_mesh"),
+            (&outputs, "mesh_outputs_lines"),
+        ] {
+            let what = format!("{stem} {entry}");
+            let a = compile(bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let (_, words) =
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let stores = index_stores(&words).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert!(stores > 0, "{what}: no store into the indices");
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no committed profile compiled them");
+}
+
+/// The stores of module `words` into a variable decorated `PrimitiveLineIndicesEXT` or
+/// `PrimitiveTriangleIndicesEXT`, each through at most one index (the whole variable, or one
+/// element), or the first that is not.
+fn index_stores(words: &[u32]) -> Result<usize, String> {
+    use crate::spirv_binary::{parse_bytes, Operand};
+    use crate::spv::{BuiltIn, Decoration, Op};
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let module = parse_bytes(&bytes).map_err(|e| format!("parse: {e:?}"))?;
+    let vectors = [
+        BuiltIn::PrimitiveLineIndicesEXT as u32,
+        BuiltIn::PrimitiveTriangleIndicesEXT as u32,
+    ];
+    // Each pointer into the indices: its count of indices below the variable.
+    let mut depth = std::collections::BTreeMap::new();
+    for i in &module.instructions {
+        if let (Op::Decorate, [Operand::IdRef(target), Operand::Word(d), Operand::Word(b), ..]) =
+            (i.opcode, &i.operands[..])
+        {
+            if *d == Decoration::BuiltIn as u32 && vectors.contains(b) {
+                depth.insert(*target, 0usize);
+            }
+        }
+    }
+    if depth.is_empty() {
+        return Err("no line or triangle indices declared".to_string());
+    }
+    let mut stores = 0;
+    for i in &module.instructions {
+        match (i.opcode, &i.operands[..], i.result_id) {
+            (
+                Op::AccessChain | Op::InBoundsAccessChain,
+                [Operand::IdRef(base), indices @ ..],
+                Some(r),
+            ) => {
+                if let Some(&d) = depth.get(base) {
+                    depth.insert(r, d + indices.len());
+                }
+            }
+            (Op::CopyObject, [Operand::IdRef(x)], Some(r)) => {
+                if let Some(&d) = depth.get(x) {
+                    depth.insert(r, d);
+                }
+            }
+            (Op::Store, [Operand::IdRef(ptr), ..], _) => match depth.get(ptr) {
+                Some(&d) if d > 1 => {
+                    return Err(format!(
+                        "a store into the indices through %{ptr}, {d} indices deep: one component"
+                    ))
+                }
+                Some(_) => stores += 1,
+                None => {}
+            },
+            _ => {}
+        }
+    }
+    Ok(stores)
+}

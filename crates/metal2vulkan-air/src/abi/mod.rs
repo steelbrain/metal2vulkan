@@ -571,10 +571,11 @@ pub enum AccelerationStructureKind {
 
 /// Interpolation of a fragment input (`air.center|centroid|sample` with
 /// `air.perspective|no_perspective`, `air.interpolation_function` with
-/// `air.perspective|no_perspective`, or `air.flat`).
+/// `air.perspective|no_perspective`, or `air.flat`, alone or, on an `air.fragment_input`, with
+/// `air.center` in either order).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Interpolation {
-    /// `air.flat`: not interpolated; the provoking vertex's value.
+    /// `air.flat`, alone or with `air.center`: not interpolated; the provoking vertex's value.
     Flat,
     /// Interpolated across the primitive.
     Smooth {

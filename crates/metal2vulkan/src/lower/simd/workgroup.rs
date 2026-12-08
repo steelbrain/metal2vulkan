@@ -1596,6 +1596,7 @@ mod tests {
             arith: None,
             konst: None,
             quad_instructions: true,
+            quad_swaps: true,
             helpers: false,
         };
         let half4 = Held::Float(FloatFmt::Half);

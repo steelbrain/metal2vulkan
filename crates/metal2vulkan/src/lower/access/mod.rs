@@ -12,7 +12,8 @@
 //! **Accesses** ([`Access`]). A non-atomic load or store of a scalar or 2–4-lane vector is one
 //! leaf (`memory::leaf`) through the slot's descriptor view (`memory::views`): the
 //! descriptor-relative byte offset is the slot's `SlotBindOffset` residual plus the pointer's
-//! offset. A pointer with several candidate slots is dispatched by a switch-at-use on its root; the
+//! offset, or the pointer's offset alone through a uniform view, whose descriptor starts at the bind
+//! address ([`AccessPlan::uniform`]). A pointer with several candidate slots is dispatched by a switch-at-use on its root; the
 //! default arm is the null root, whose load is 0 and whose store is dropped. A narrow float's arms
 //! carry its bits beside its value (`leaf::carried`), so a load stored unchanged keeps the bits
 //! its arm read, a NaN's payload included. Containment is the
@@ -715,6 +716,19 @@ pub struct AccessPlan {
     /// slot is reached by its device address reads `PushField::ZeroAddress` outside its buffer
     /// (`emit::prepare`, `pulled`), whatever offset its own access proved.
     pub read: BTreeSet<SlotRef>,
+    /// Under the identity domains with containment on ([`identity_contained`]), the buffer slots
+    /// an access reaches at a translation-time constant offset before the argument's address (a
+    /// negative one, [`place_targets`]): no uniform view, which starts at the bind address, holds
+    /// those bytes ([`AccessPlan::uniform`]).
+    pub before: BTreeSet<SlotRef>,
+    /// Under the identity domains with containment on ([`identity_contained`]), the buffer slots
+    /// an access reaches at an offset that lowering does not emit as a translation-time constant
+    /// ([`note_indexed`]): a load, store or atomic at an index the memory plan does not prove one
+    /// value, through a `select` or phi of pointers or a pointer of several roots, and a copy that
+    /// loops or starts at such an offset. None is a uniform view ([`AccessPlan::uniform`]). A
+    /// speculative load at a constant offset is not one: it is emitted at that offset, and a uniform
+    /// view's robust access contains it as a storage view's does.
+    pub indexed: BTreeSet<SlotRef>,
     /// The memory-plan slots reached by their device address that read their
     /// `PushField::SlotBounds` ([`AccessPlan::variable`]): an access of one whose emitted offset
     /// is not a constant is checked against it (`emit::prepare`), and every access of one is
@@ -726,6 +740,19 @@ pub struct AccessPlan {
     /// (`RuntimeFact::RobustStorageBuffers`), so a view's load or store is not checked in the
     /// shader (`emit::prepare`); an atomic is (`emit::prepare_atomic`).
     pub robust_views: bool,
+    /// The memory-plan slots of `robust_views`' storage views that are uniform views instead, on
+    /// a device that binds constant-space arguments so (`DeviceProfile::binds_constant_buffers`):
+    /// a constant-space argument that nothing writes, that no volatile or coherent access reaches,
+    /// whose units are words, `uvec2` and `uvec4`, that no visible-function table is, and that
+    /// every access reaches at a translation-time constant offset at or past the argument's
+    /// address (none of [`AccessPlan::indexed`] or [`AccessPlan::before`]), but one the dispatch
+    /// binds where no uniform range holds it (`LoweringInputs::storage_constant_buffers`). Its
+    /// descriptor starts at the bind address, so it pushes no `SlotBindOffset` and an access reads
+    /// it at its own offset, a constant.
+    pub uniform: BTreeSet<usize>,
+    /// The words each uniform view declares (`DeviceProfile::uniform_view_words`); 0 where the
+    /// function has none.
+    pub uniform_words: u32,
     /// The arenas the function uses.
     pub local: local::LocalPlan,
     /// The function's index extensions ([`index`]): planned before any instruction is selected
@@ -1056,6 +1083,15 @@ pub(crate) fn note_variable(cx: &mut SelectCx<'_>, slot: SlotRef, fixed: bool, r
     cx.push.insert(PushField::SlotBounds(slot));
 }
 
+/// An access reaches buffer slot `slot` at an offset that lowering does not emit as a
+/// translation-time constant ([`AccessPlan::indexed`]), under the identity domains with
+/// containment on ([`identity_contained`]).
+pub(crate) fn note_indexed(cx: &mut SelectCx<'_>, slot: SlotRef) {
+    if identity_contained(cx) {
+        cx.families.access.indexed.insert(slot);
+    }
+}
+
 /// Place `PushField::ZeroAddress` where some read may be checked on a slot reached by its device
 /// address (`emit::prepare`, `pulled`): a slot of `variable` that a read reaches
 /// ([`AccessPlan::read`]), in the device-address form of `lowering` (by memory-plan slot index)
@@ -1087,7 +1123,13 @@ fn place_zero_address(
 /// Whether static-root pointer `ptr`'s byte offset from its roots is a translation-time
 /// constant: the memory plan proves it one value.
 pub(crate) fn fixed_offset(cx: &SelectCx<'_>, ptr: Value) -> bool {
-    cx.memory.offset(ptr).and_then(|o| o.exact()).is_some()
+    constant_offset(cx, ptr).is_some()
+}
+
+/// Static-root pointer `ptr`'s byte offset from its roots, where the memory plan proves it one
+/// value.
+pub(crate) fn constant_offset(cx: &SelectCx<'_>, ptr: Value) -> Option<i64> {
+    cx.memory.offset(ptr).and_then(|o| o.exact())
 }
 
 /// [`finish_slots`]'s placement, in its charged working tables.
@@ -1183,6 +1225,29 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
         };
         let form = match l {
             SlotLowering::View => {
+                // A constant-space slot that nothing writes and that every access reaches at a
+                // constant offset at or past its address is a uniform view where the binder asks
+                // for them and the device binds such slots so (`AccessPlan::uniform`).
+                let units = cx.families.access.units.get(&i).copied();
+                let uniform = bound
+                    && cx.inputs.uniform_constant_buffers
+                    && p.binds_constant_buffers()
+                    && plan.space == AddrSpace::Constant
+                    && !cx.inputs.storage_constant_buffers.contains(&plan.slot)
+                    && !cx.entry.function_tables.contains(&plan.slot.index)
+                    && !plan.access.write
+                    && !plan.wide.write
+                    && !plan.atomic
+                    && !cx.families.access.ordered.contains(&i)
+                    && units.is_none_or(|u| !u.u8 && !u.u16)
+                    && !cx.families.access.indexed.contains(&plan.slot)
+                    && !cx.families.access.before.contains(&plan.slot);
+                if uniform {
+                    cx.families.access.uniform.insert(i);
+                    cx.families.access.uniform_words = p.uniform_view_words();
+                    // Its descriptor starts at the bind address: no residual is pushed.
+                    cx.push.remove(&PushField::SlotBindOffset(plan.slot));
+                }
                 // A bound slot's accesses are not checked in the shader: the pipeline's
                 // robustness contains them (`AccessPlan::robust_views`).
                 if bound {
@@ -1260,14 +1325,16 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
         cx.facts.insert(RuntimeFact::RobustStorageBuffers);
     }
     place_zero_address(cx, &lowering, &own);
-    // A bound kernel's storage views are its only descriptors of this family.
-    let storage = slots
+    // A bound kernel's storage and uniform views are its only descriptors of this family.
+    let views = slots
         .iter()
         .flatten()
         .filter(|c| c.form == BufferForm::Descriptor)
         .count();
+    let uniform = cx.families.access.uniform.len();
     cx.descriptors = cx.descriptors.plus(&DescriptorCounts {
-        storage_buffers: u32::try_from(storage).unwrap_or(u32::MAX),
+        storage_buffers: u32::try_from(views - uniform).unwrap_or(u32::MAX),
+        uniform_buffers: u32::try_from(uniform).unwrap_or(u32::MAX),
         ..DescriptorCounts::default()
     });
     let window = (crate::lower::push::base(cx), p.push_window());
@@ -1640,8 +1707,10 @@ pub fn declare(
     };
     for (i, s) in plan.slots.iter().enumerate() {
         let lowering = plan.families.access.slots.get(i).copied().flatten();
+        let uniform = plan.families.access.uniform.contains(&i);
+        let words = uniform.then_some(plan.families.access.uniform_words);
         let view = match (s, lowering) {
-            (Some(c), Some(SlotLowering::View)) => Some(views::declare(mb, c.slot)?),
+            (Some(c), Some(SlotLowering::View)) => Some(views::declare_in(mb, c.slot, words)?),
             _ => None,
         };
         if let (Some(c), Some(_), true) = (s, view, plan.families.access.unwritten.contains(&i)) {
@@ -1656,7 +1725,7 @@ pub fn declare(
             .copied()
             .unwrap_or(Units::NONE);
         d.units.push(match (s, view) {
-            (Some(c), Some(_)) => views::UnitViews::declare(mb, c.slot, units)?,
+            (Some(c), Some(_)) => views::UnitViews::declare(mb, c.slot, units, words)?,
             _ => views::UnitViews::NONE,
         });
     }
@@ -1882,13 +1951,15 @@ fn blob_roots(
 }
 
 /// Read the `SlotBindOffset` of each of `targets`' slots. Every static-root access places its
-/// targets here
-/// ([`access_with_leaf`], `copy::endpoint`), each at a byte offset that is a translation-time
-/// constant only where `fixed` ([`note_variable`]).
+/// targets here ([`access_with_leaf`], `copy::endpoint`), each at byte offset `at` where the
+/// memory plan proves it one value, a translation-time constant, and at another
+/// ([`note_indexed`]) where it does not: checked where `at` is none or the access is
+/// `speculative` ([`note_variable`]), and at a constant offset before the argument's address where
+/// `at` is negative ([`AccessPlan::before`]).
 fn place_targets(
     cx: &mut SelectCx<'_>,
     targets: &[Target],
-    (write, fixed): (bool, bool),
+    (write, at, speculative): (bool, Option<i64>, bool),
     reach: u32,
 ) -> Result<(), Error> {
     for t in targets {
@@ -1899,7 +1970,13 @@ fn place_targets(
             .ok_or_else(|| cx.invariant("a target names a missing slot"))?;
         let slot = plan.slot;
         cx.push.insert(PushField::SlotBindOffset(slot));
-        note_variable(cx, slot, fixed, !write);
+        note_variable(cx, slot, at.is_some() && !speculative, !write);
+        if at.is_none() {
+            note_indexed(cx, slot);
+        }
+        if at.is_some_and(|a| a < 0) && identity_contained(cx) {
+            cx.families.access.before.insert(slot);
+        }
         note_reach(cx, t.slot, reach);
     }
     Ok(())
@@ -1950,8 +2027,8 @@ fn note_units(
 }
 
 /// The leaf access `leaf` through static-root pointer `ptr` with candidate `targets` (from
-/// [`buffer_roots`]), placed by [`place_targets`]: a speculative load's as at an offset that is
-/// not a translation-time constant, so each slot it reaches is checked for it.
+/// [`buffer_roots`]), placed by [`place_targets`]: a speculative load's checked as one at an
+/// offset that is not a translation-time constant, though it is emitted at its own.
 fn access_with_leaf(
     cx: &mut SelectCx<'_>,
     (ptr, value): (Value, Option<Value>),
@@ -1959,11 +2036,11 @@ fn access_with_leaf(
     targets: Vec<Target>,
     (null, blob, speculative): (bool, bool, bool),
 ) -> Result<Access, Error> {
-    let fixed = fixed_offset(cx, ptr) && !speculative;
+    let at = constant_offset(cx, ptr);
     place_targets(
         cx,
         &targets,
-        (value.is_some(), fixed),
+        (value.is_some(), at, speculative),
         leaf_reach(cx.profile, &leaf),
     )?;
     note_units(cx, &targets, &leaf, value.is_some())?;

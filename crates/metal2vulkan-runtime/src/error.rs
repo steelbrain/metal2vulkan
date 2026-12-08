@@ -699,20 +699,6 @@ pub enum Refusal {
     /// Basis: metal-documented (Apple's documentation of `MTLStorageModePrivate`: "The resource is
     /// accessible only to the GPU.").
     TextureBytesPrivate,
-    /// A blit command that reads or writes a texture of `Memoryless` storage: a copy between it
-    /// and a texture or a buffer, of any size, no texel included
-    /// ([`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture),
-    /// [`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer),
-    /// [`BlitCommandEncoder::copy_from_texture_to_buffer`](crate::BlitCommandEncoder::copy_from_texture_to_buffer)
-    /// and their options forms), and
-    /// [`BlitCommandEncoder::generate_mipmaps`](crate::BlitCommandEncoder::generate_mipmaps) of
-    /// more than one level. Plain Metal takes the call and fails the command buffer that holds it
-    /// (`MTLCommandBufferErrorInvalidResource`, which this runtime does not report); here the call
-    /// records nothing and the rest of the command buffer runs.
-    ///
-    /// Basis: metal-documented (`MTLStorageModeMemoryless`, `MTLResource.h`: "Blit operations are
-    /// disallowed.").
-    MemorylessBlit,
     /// A view of a texture of `Memoryless` storage
     /// ([`Texture::new_texture_view`](crate::Texture::new_texture_view),
     /// [`Texture::new_texture_view_with_swizzle`](crate::Texture::new_texture_view_with_swizzle)).
@@ -1614,7 +1600,10 @@ pub enum Gap {
     /// format of other than one color texel an element; whose first texel in the bytes shaders
     /// reach is not a whole number of texels in, which no copy addresses; or a texture buffer whose
     /// first texel there is not a multiple of the device's texel-buffer offset alignment for its
-    /// format, where the buffer's own place in its memory is not.
+    /// format, where the buffer's own place in its memory is not. Of `RGB10A8_2P_XR10`, a format
+    /// with a second plane of its own, a texture over one buffer that shaders read or a pass
+    /// renders, and a texture over a surface's two planes
+    /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) that shaders write.
     ///
     /// Basis: ours (the in-place linear image and the copy form take one 2D color image, and a
     /// texture buffer's view the texel-buffer offset alignment of Vulkan 1.3).
@@ -2147,6 +2136,20 @@ pub enum KernelInputKind {
     /// An entry point whose name holds a NUL byte, which names no Vulkan entry point. Metal's
     /// counterpart is the function's name.
     EntryPoint,
+    /// A constant-space buffer argument, at buffer index `index`, that a kernel the consumer
+    /// compiled (`StageSource::Compiled`) reads through a uniform buffer
+    /// (`LoweringInputs::uniform_constant_buffers`), refused at the state's make: a dispatch that
+    /// binds it where no uniform range holds it (at an address off the device's uniform base
+    /// alignment, past `maxUniformBufferRange` from there, or in memory whose length is not a
+    /// multiple of 64 bytes) runs a variant of the kernel that reads
+    /// it through a storage buffer, which the runtime lowers from the kernel's function, and a
+    /// compiled kernel has none. A kernel compiled under the lowering inputs' default reads every
+    /// buffer argument through a storage buffer and is made. Metal's counterpart is the constant
+    /// buffer argument, which Metal binds at any length.
+    UniformConstantBuffer {
+        /// The buffer argument index.
+        index: u32,
+    },
 }
 
 /// The form of a kernel's `[[stage_in]]` the runtime does not build ([`Gap::StageIn`]). Every
@@ -2439,9 +2442,13 @@ pub enum TextureViewKind {
     /// a texture buffer is built ([`Texture::new_texture_view`](crate::Texture::new_texture_view)).
     TextureBuffer,
     /// A view shaders read or a pass renders, of a format Metal holds in two planes
-    /// (`RGB10A8_2P_XR10`, whose alpha Metal holds in its second plane) or of a texture of one:
-    /// the runtime holds the second plane of a texture's own (`Device::new_texture`) alone, for
-    /// the texture's own levels.
+    /// (`RGB10A8_2P_XR10`, whose alpha Metal holds in its second plane) or of a texture of one,
+    /// in another pixel format than the texture's, or of a texture whose image holds no second
+    /// plane (a surface plane's, or a texture over a surface's two planes, whose alpha plane is a
+    /// texture of its own: [`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)): it
+    /// would read one plane of the two. A view in the texture's own format takes the texture's
+    /// second plane of its own levels and slices
+    /// ([`Texture::new_texture_view`](crate::Texture::new_texture_view)).
     SecondPlane,
 }
 
@@ -3358,7 +3365,6 @@ impl fmt::Display for Refusal {
             Refusal::TextureBytesPrivate => {
                 f.write_str("the CPU reaches no Private or Memoryless texture")
             }
-            Refusal::MemorylessBlit => f.write_str("no blit reads or writes a Memoryless texture"),
             Refusal::MemorylessView => f.write_str("a Memoryless texture has no views"),
             Refusal::TextureRegion { level, slice } => write!(
                 f,

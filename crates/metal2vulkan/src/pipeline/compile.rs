@@ -1909,8 +1909,8 @@ enum Shared<'a> {
     #[default]
     Nothing,
     /// The creation's specialized entries, with the stage's function descriptor: the compile reads
-    /// its specialized entry there, the one a check or key of the creation made, else one made
-    /// there now ([`specialize_one`]).
+    /// its ordered entry there, the one a check or key of the creation made, else one made there
+    /// now ([`ordered_entry`]).
     Entry(&'a StageEntries, &'a FunctionDescriptor),
     /// The creation's module decodes: the request specializes here, reading the module's decode
     /// from the creation's object, so the entries of one module decode it once
@@ -2699,12 +2699,12 @@ fn lower_inputs(
     }
 }
 
-/// What planning produced: the key, the specialized entry, what its code read before
+/// What planning produced: the key, the ordered entry with what its code read before
 /// specialization (for its kept reflection), its plan, and the kernel facts.
 struct Planned {
     key: FunctionCompileKey,
-    spec: air::Entry,
-    before: reflection::UnspecializedReads,
+    /// The entry [`ordered_entry`] gave: the creation's object's own where the request shares it.
+    ordered: Arc<Specialized>,
     plan: Plan,
     kernel: KernelFacts,
     unbound: unbound::Unbound,
@@ -2731,13 +2731,6 @@ fn specialize_one(r: &Request<'_>, m: &mut Meter) -> Result<Specialized, Error> 
 fn specialize_unweighed(r: &Request<'_>, m: &mut Meter) -> Result<Specialized, Error> {
     #[cfg(test)]
     tests::inject::panic_if_armed();
-    // The creation's entry of this stage: the same request's, made by a check or key of the
-    // creation, else made there now.
-    if let Shared::Entry(entries, fd) = r.shared {
-        let open_cl = r.inputs.open_cl_mode();
-        let kept = entries.specialized(fd, r.inputs.call_stack_depth(), open_cl, m)?;
-        return Ok(Specialized::clone(&kept));
-    }
     let mut decoded = decoded_module(r, m)?;
     if let Some(f) = r.container {
         decoded.abi.check_container(&decoded.module, f, m)?;
@@ -2784,16 +2777,16 @@ fn decoded_module(r: &Request<'_>, m: &mut Meter) -> Result<air::Decoded, Error>
 ///
 /// A request that shares the creation's entries orders the entry there once for the creation
 /// ([`StageEntries::ordered`]): the check of the partition its kernel observes and its compile
-/// read one ordered entry.
-fn ordered_entry(r: &Request<'_>, m: &mut Meter) -> Result<Specialized, Error> {
+/// read one ordered entry, the one the object holds and not a copy of it, so a lowering holds no
+/// code of the stage beside the object's. A request that shares nothing holds its entry alone.
+fn ordered_entry(r: &Request<'_>, m: &mut Meter) -> Result<Arc<Specialized>, Error> {
     if let Shared::Entry(entries, fd) = r.shared {
         let open_cl = r.inputs.open_cl_mode();
         let depth = r.inputs.call_stack_depth();
-        let kept = entries.ordered(fd, depth, open_cl, m)?;
-        return Ok(Specialized::clone(&kept));
+        return entries.ordered(fd, depth, open_cl, m);
     }
     let specialized = specialize_one(r, m)?;
-    order_specialized(specialized, m)
+    order_specialized(specialized, m).map(Arc::new)
 }
 
 /// The specialized entry `specialized` with its lockstep pairs found ([`lockstep::find`]), its
@@ -2832,7 +2825,8 @@ pub(crate) fn specialized_bitcode_entry(
 ) -> Result<air::Entry, Error> {
     guarded(|| {
         let r = Request::bitcode(bitcode, entry, consts, linked, inputs);
-        ordered_entry(&r, m).map(|specialized| specialized.spec)
+        // The request shares nothing, so the entry is its alone and moves out uncopied.
+        ordered_entry(&r, m).map(|specialized| Arc::unwrap_or_clone(specialized).spec)
     })
 }
 
@@ -2854,8 +2848,9 @@ fn plan_one(
 /// without decoding, specializing, ordering or analyzing the entry again.
 struct Analyzed {
     key: FunctionCompileKey,
-    spec: air::Entry,
-    before: reflection::UnspecializedReads,
+    /// The entry [`ordered_entry`] gave, with what its code read before specialization: the
+    /// creation's object's own where the request shares it.
+    ordered: Arc<Specialized>,
     inputs: LowerInputs,
     memory: crate::memory::plan::MemoryPlan,
     observed: Partition,
@@ -2864,6 +2859,11 @@ struct Analyzed {
 }
 
 impl Analyzed {
+    /// The ordered entry selection and emission read.
+    fn spec(&self) -> &air::Entry {
+        &self.ordered.spec
+    }
+
     /// The plan of the analyzed entry, keeping the widest mode's pin or weighing it as `widest`
     /// says, and the kernel facts it gives.
     fn select(
@@ -2872,7 +2872,7 @@ impl Analyzed {
         widest: crate::lower::simd::WidestPin,
         m: &mut Meter,
     ) -> Result<(Plan, KernelFacts), Error> {
-        let (spec, memory, observed) = (&self.spec, &self.memory, self.observed);
+        let (spec, memory, observed) = (self.spec(), &self.memory, self.observed);
         let plan = m.weighted(weights::SELECT, |m| {
             crate::lower::select::select(spec, memory, p, (&self.inputs, widest), m)
         })?;
@@ -2904,8 +2904,7 @@ impl Analyzed {
     fn planned(self, plan: Plan, kernel: KernelFacts) -> Planned {
         Planned {
             key: self.key,
-            spec: self.spec,
-            before: self.before,
+            ordered: self.ordered,
             plan,
             kernel,
             unbound: self.unbound,
@@ -2915,14 +2914,10 @@ impl Analyzed {
 
 /// [`plan_one`]'s reads before it selects ([`Analyzed`]).
 fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Analyzed, Error> {
-    let Specialized {
-        air_hash,
-        entry,
-        spec,
-        before,
-    } = ordered_entry(r, m)?;
-    color_inputs_attached(&spec, r.inputs)?;
-    let inputs = lower_inputs(&spec, r.inputs, p, m)?;
+    let ordered = ordered_entry(r, m)?;
+    let spec = &ordered.spec;
+    color_inputs_attached(spec, r.inputs)?;
+    let inputs = lower_inputs(spec, r.inputs, p, m)?;
     // A partial threadgroups variant runs a direct `dispatchThreads`, whose invocations past the
     // grid it walks: none of the other forms. It is refused first, so the variant asked with
     // another form is refused as itself.
@@ -2935,8 +2930,8 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
     // A flat variant runs its grid in threadgroups of its own: only a kernel that does not observe
     // its partition computes the same there; one of the call's threadgroups, also a kernel that
     // observes it through its simdgroups alone.
-    let observed = partition::partition(&spec);
-    let image_only = images::image_only(&spec);
+    let observed = partition::partition(spec);
+    let image_only = images::image_only(spec);
     let flat_runs = match inputs.call_threadgroups {
         false => observed == Partition::Oblivious,
         true => observed <= Partition::Simdgroups,
@@ -2954,21 +2949,20 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
     }
     let linked: Vec<LinkedKey<'_>> = r.linked.iter().map(|s| s.key).collect();
     let key = key::function_key(
-        &air_hash,
-        &entry,
+        &ordered.air_hash,
+        &ordered.entry,
         r.consts,
         &p.fingerprint(),
         &inputs,
         (&linked, &r.dynamic.key()),
     );
     let memory = m.weighted(crate::pipeline::compile::weights::MEMORY, |m| {
-        crate::memory::plan::analyze_memory(&spec, p, m)
+        crate::memory::plan::analyze_memory(spec, p, m)
     })?;
-    let unbound = unbound::unbound(&spec, &memory);
+    let unbound = unbound::unbound(spec, &memory);
     Ok(Analyzed {
         key,
-        spec,
-        before,
+        ordered,
         inputs,
         memory,
         observed,
@@ -3022,8 +3016,7 @@ fn lower_bounded<K>(
     let (
         Planned {
             key,
-            spec,
-            before,
+            ordered,
             plan,
             kernel,
             unbound,
@@ -3036,6 +3029,7 @@ fn lower_bounded<K>(
         entry_weight,
         own_pixel,
     ) = stage_bound::emit(r, p, bounds, m)?;
+    let spec = &ordered.spec;
     let function_tables = spec.function_tables.clone();
     let reaches_command_buffers = spec.may_encode_indirect_commands();
     let command_writes = spec.command_writes();
@@ -3048,15 +3042,16 @@ fn lower_bounded<K>(
                 | crate::pipeline::descriptor::LinkedList::Group(_)
         )
     });
-    let (numbered_samplers, numbering_differs) = numbered::samplers(&spec, unmeasured);
+    let (numbered_samplers, numbering_differs) = numbered::samplers(spec, unmeasured);
     // The slot writes are kept whatever the reflection could describe, so a pipeline of this
     // function always answers what it may store through each of its slots.
     let KeptAnswers {
         reflection,
         slot_writes,
-    } = kept_reflection(&spec, &before)?;
-    // Decoded AIR is not needed past emission.
-    drop(spec);
+    } = kept_reflection(spec, &ordered.before)?;
+    // Decoded AIR is not needed past emission: the compile's hold on it goes (a creation's object
+    // keeps its own).
+    drop(ordered);
     // The function's own side effects.
     let writes_memory = crate::spirv::requirements::writes_memory(&module)?;
     // A stencil output drawn by bits runs the function once more for each bit, so its memory

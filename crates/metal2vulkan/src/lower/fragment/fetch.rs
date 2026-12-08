@@ -34,7 +34,9 @@
 //! (`Feature::Format`, at the attachment; here, in `color::select_param`, and in
 //! `stage_io::extended_color`). An unblended write, a masked one
 //! included, is built: a kept channel's code is the encode of the `half` the tile keeps there.
-//! `metal2vulkan-runtime` makes no extended-range texture (`Gap::TextureFormat`).
+//! `metal2vulkan-runtime` makes `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` in the UNORM formats
+//! of their bits (`RGB10A8_2P_XR10`'s alpha in an `R8_UNORM` plane of its own), and no `_sRGB` twin
+//! (`Gap::TextureFormat`).
 
 use crate::device::requirements::VkFeature;
 use crate::error::{Capability, Error, Feature, Unsupported};

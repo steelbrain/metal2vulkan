@@ -786,7 +786,7 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
         let core = device.core();
         if let Some((_, copy)) = texture.copied_over() {
             let (linear, optimal) = core.format_features(texture.image_format());
-            let kept = kept_features(texture.object().image_usage());
+            let kept = kept_features(texture.image_format(), texture.object().image_usage());
             let d = texture.descriptor();
             return format!(
                 "copied for {:?} (the linear tiling lacks features {:#x}; a linear image's subresource size \

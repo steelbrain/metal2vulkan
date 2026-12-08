@@ -879,6 +879,14 @@ fn limits(p: &Props<'_>, api: ApiVersion, extensions: &BTreeSet<String>) -> Resu
             .u32("maxPerStageDescriptorUpdateAfterBindStorageBuffers")?,
         max_descriptor_set_update_after_bind_storage_buffers: p
             .u32("maxDescriptorSetUpdateAfterBindStorageBuffers")?,
+        robust_uniform_buffer_access_size_alignment: match robustness2 {
+            true => p.u64_or("robustUniformBufferAccessSizeAlignment", 0)?,
+            false => 0,
+        },
+        max_per_stage_descriptor_update_after_bind_uniform_buffers: p
+            .u32("maxPerStageDescriptorUpdateAfterBindUniformBuffers")?,
+        max_descriptor_set_update_after_bind_uniform_buffers: p
+            .u32("maxDescriptorSetUpdateAfterBindUniformBuffers")?,
     })
 }
 

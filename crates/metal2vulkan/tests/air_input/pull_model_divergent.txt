@@ -1,0 +1,131 @@
+target triple = "air64_v28-apple-macosx26.0.0"
+source_filename = "-"
+; datalayout DataLayout { endian: Little, pointers: {0: PointerSpec { size_bits: 64, abi_bits: 64, pref_bits: 64, index_bits: 64 }}, ints: {1: AlignSpec { abi_bits: 8, pref_bits: 8 }, 8: AlignSpec { abi_bits: 8, pref_bits: 8 }, 16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }}, floats: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }}, vectors: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 24: AlignSpec { abi_bits: 32, pref_bits: 32 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 48: AlignSpec { abi_bits: 64, pref_bits: 64 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 96: AlignSpec { abi_bits: 128, pref_bits: 128 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }, 192: AlignSpec { abi_bits: 256, pref_bits: 256 }, 256: AlignSpec { abi_bits: 256, pref_bits: 256 }, 512: AlignSpec { abi_bits: 512, pref_bits: 512 }, 1024: AlignSpec { abi_bits: 1024, pref_bits: 1024 }}, aggregate: AlignSpec { abi_bits: 0, pref_bits: 64 }, native_ints: [8, 16, 32], stack_align_bits: None, alloca_space: 0, program_space: 0, globals_space: 0, mangling: None, fn_ptr_align: None, non_integral: [] }
+%t4 = type <4 x float> (<4 x float>, ptr addrspace(1))
+%t8 = type <2 x i32> (<2 x float>)
+%t9 = type <2 x float> (<2 x float>)
+%t10 = type <4 x float> (ptr addrspace(1), <2 x float>)
+%t11 = type <4 x float> (ptr addrspace(1), i32)
+%t13 = type [2 x i32]
+c7 = %t13 [27, 2]
+c20 = <2 x i32> [0, 1]
+c22 = <2 x float> [0x3E800000, 0x3F400000]
+c23 = <2 x float> [0x42800000, 0x42800000]
+c27 = <4 x float> [poison, poison, poison, 0x3F800000]
+
+define %t4 @f0 "pmd_branch_reads" memory(Ref, Ref, Ref) "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" {
+bb0:
+  %i0 = shufflevector <2 x float> %a0, <4 x float> poison, <0, 1>
+  %i1 = tail call <2 x i32> @f1 [air Convert(Convert { dst: NumTy { elem: I32, lanes: 2 }, dst_kind: Unsigned, src: NumTy { elem: F32, lanes: 2 }, src_kind: Float, src_fp8: None, rounding: None, saturate: false })](%i0)
+  %i2 = extractelement %i1, i64 0
+  %i3 = and i32 %i2, i32 1
+  %i4 = icmp eq %i3, i32 0
+  br %i4, bb2, bb1
+bb1:
+  %i6 = tail call reassoc nnan ninf nsz arcp contract afn <4 x float> @f3 [air Interpolate(Interpolate { at: Offset, perspective: true, ty: NumTy { elem: F32, lanes: 4 } })](%a1, <2 x float> c22) arg0( Ref nocapture )
+  %i7 = shufflevector <2 x float> %i6, <4 x float> poison, <0, 1>
+  %i8 = fmul reassoc nnan ninf nsz arcp contract afn <2 x float> %i7, <2 x float> c23
+  %i9 = tail call reassoc nnan ninf nsz arcp contract afn <2 x float> @f2 [air Math(Math { f: Rint, precision: Fast, ty: NumTy { elem: F32, lanes: 2 } })](%i8)
+  %i10 = extractelement %i9, i64 0
+  %i11 = fmul reassoc nnan ninf nsz arcp contract afn float %i10, float 0x42800000
+  %i12 = extractelement %i9, i64 1
+  %i13 = fadd reassoc nnan ninf nsz arcp contract afn float %i11, %i12
+  %i14 = tail call reassoc nnan ninf nsz arcp contract afn <4 x float> @f4 [air Interpolate(Interpolate { at: Sample, perspective: true, ty: NumTy { elem: F32, lanes: 4 } })](%a1, i32 2) arg0( Ref nocapture )
+  %i15 = shufflevector <2 x float> %i14, <4 x float> poison, <0, 1>
+  %i16 = fmul reassoc nnan ninf nsz arcp contract afn <2 x float> %i15, <2 x float> c23
+  %i17 = tail call reassoc nnan ninf nsz arcp contract afn <2 x float> @f2 [air Math(Math { f: Rint, precision: Fast, ty: NumTy { elem: F32, lanes: 2 } })](%i16)
+  %i18 = extractelement %i17, i64 0
+  %i19 = fmul reassoc nnan ninf nsz arcp contract afn float %i18, float 0x42800000
+  %i20 = extractelement %i17, i64 1
+  %i21 = fadd reassoc nnan ninf nsz arcp contract afn float %i19, %i20
+  %i22 = extractelement %i1, i64 1
+  %i23 = add i32 %i2, %i22
+  %i24 = tail call reassoc nnan ninf nsz arcp contract afn <4 x float> @f4 [air Interpolate(Interpolate { at: Sample, perspective: true, ty: NumTy { elem: F32, lanes: 4 } })](%a1, %i23) arg0( Ref nocapture )
+  %i25 = shufflevector <2 x float> %i24, <4 x float> poison, <0, 1>
+  %i26 = fmul reassoc nnan ninf nsz arcp contract afn <2 x float> %i25, <2 x float> c23
+  %i27 = tail call reassoc nnan ninf nsz arcp contract afn <2 x float> @f2 [air Math(Math { f: Rint, precision: Fast, ty: NumTy { elem: F32, lanes: 2 } })](%i26)
+  %i28 = extractelement %i27, i64 0
+  %i29 = fmul reassoc nnan ninf nsz arcp contract afn float %i28, float 0x42800000
+  %i30 = extractelement %i27, i64 1
+  %i31 = fadd reassoc nnan ninf nsz arcp contract afn float %i29, %i30
+  %i32 = insertelement <4 x float> c27, %i13, i64 0
+  %i33 = insertelement %i32, %i21, i64 1
+  %i34 = insertelement %i33, %i31, i64 2
+  br bb2
+bb2:
+  %i36 = phi <4 x float> [%i34, bb1], [<4 x float> zeroinitializer, bb0]
+  ret %i36
+}
+
+declare %t8 @f1 "air.convert.u.v2i32.f.v2f32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t9 @f2 "air.fast_rint.v2f32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t10 @f3 "air.interpolate_offset_perspective.v4f32" memory(Ref, NoModRef, NoModRef) %a0( Ref nocapture )
+
+declare %t11 @f4 "air.interpolate_sample_perspective.v4f32" memory(Ref, NoModRef, NoModRef) %a0( Ref nocapture )
+!md0 = !"SDK Version"
+!md1 = !"wchar_size"
+!md2 = !"frame-pointer"
+!md3 = !"air.max_device_buffers"
+!md4 = !"air.max_constant_buffers"
+!md5 = !"air.max_threadgroup_buffers"
+!md6 = !"air.max_textures"
+!md7 = !"air.max_read_write_textures"
+!md8 = !"air.max_samplers"
+!md9 = !"air.render_target"
+!md10 = !"air.arg_type_name"
+!md11 = !"float4"
+!md12 = !"air.position"
+!md13 = !"air.center"
+!md14 = !"air.no_perspective"
+!md15 = !"air.arg_name"
+!md16 = !"position"
+!md17 = !"air.fragment_input"
+!md18 = !"generated(1pDv4_f)"
+!md19 = !"air.interpolation_function"
+!md20 = !"air.perspective"
+!md21 = !"p"
+!md22 = !"air.compile.denorms_disable"
+!md23 = !"air.compile.fast_math_enable"
+!md24 = !"air.compile.framebuffer_fetch_enable"
+!md25 = !"Apple metal version 32023.922 (metalfe-32023.922.4)"
+!md26 = !"Metal"
+!md27 = i32 2
+!md28 = %t13 c7
+!md29 = i32 1
+!md30 = i32 4
+!md31 = i32 7
+!md32 = i32 31
+!md33 = i32 128
+!md34 = i32 8
+!md35 = i32 16
+!md36 = ptr addrspace(0) @f0
+!md37 = i32 0
+!md38 = !{!md27, !md0, !md28}
+!md39 = !{!md29, !md1, !md30}
+!md40 = !{!md31, !md2, !md27}
+!md41 = !{!md31, !md3, !md32}
+!md42 = !{!md31, !md4, !md32}
+!md43 = !{!md31, !md5, !md32}
+!md44 = !{!md31, !md6, !md33}
+!md45 = !{!md31, !md7, !md34}
+!md46 = !{!md31, !md8, !md35}
+!md47 = !{!md9, !md37, !md37, !md10, !md11}
+!md48 = !{!md47}
+!md49 = !{!md37, !md12, !md13, !md14, !md10, !md11, !md15, !md16}
+!md50 = !{!md29, !md17, !md18, !md19, !md20, !md10, !md11, !md15, !md21}
+!md51 = !{!md49, !md50}
+!md52 = !{!md36, !md48, !md51}
+!md53 = !{!md22}
+!md54 = !{!md23}
+!md55 = !{!md24}
+!md56 = !{!md25}
+!md57 = !{!md27, !md34, !md37}
+!md58 = !{!md26, !md30, !md37, !md37}
+!"llvm.module.flags" = !{!md38, !md39, !md40, !md41, !md42, !md43, !md44, !md45, !md46}
+!"air.fragment" = !{!md52}
+!"air.compile_options" = !{!md53, !md54, !md55}
+!"llvm.ident" = !{!md56}
+!"air.version" = !{!md57}
+!"air.language_version" = !{!md58}

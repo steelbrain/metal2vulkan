@@ -205,8 +205,9 @@ impl DeviceProfile {
     ) -> Result<Entry, Error> {
         let mut m = Meter::new(budget);
         guarded(|| {
+            // The request shares nothing, so the entry is its alone and moves out uncopied.
             ordered_entry(&d.request(InputsFrom::Given(inputs)), &mut m)
-                .map(|specialized| specialized.spec)
+                .map(|specialized| std::sync::Arc::unwrap_or_clone(specialized).spec)
         })
     }
 }

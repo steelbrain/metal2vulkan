@@ -1052,7 +1052,7 @@ pub(crate) mod on_device {
     /// A dma-buf of the first `len` bytes of a memfd of that length, through `/dev/udmabuf`, and
     /// the memfd; `None` where the kernel offers no `/dev/udmabuf` to this process.
     #[cfg(target_os = "linux")]
-    fn dma_buf(len: u64) -> Option<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)> {
+    pub(crate) fn dma_buf(len: u64) -> Option<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)> {
         let memfd = memfd(len);
         Some((udmabuf(&memfd, 0, len)?, memfd))
     }

@@ -3434,6 +3434,11 @@ impl Backend for NewRuntime {
             ("pushes", metrics.pushes),
             ("pushes_held", metrics.pushes_held),
             ("passes", metrics.passes),
+            ("indirect_executions", metrics.indirect_executions),
+            (
+                "indirect_execution_commands",
+                metrics.indirect_execution_commands,
+            ),
             ("barriers", metrics.barriers),
             ("pass_start_barriers", metrics.pass_start_barriers),
             ("pass_home_barriers", metrics.pass_home_barriers),

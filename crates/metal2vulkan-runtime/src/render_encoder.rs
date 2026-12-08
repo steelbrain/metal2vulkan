@@ -585,6 +585,9 @@ struct Tables {
     samplers: Vec<Option<Lent<SamplerState>>>,
     /// The textures bound that are over a buffer in an image of their own (`crate::over`).
     copied: u32,
+    /// The texture slots that hold a texture of `Memoryless` storage, bit `i` slot `i`: a draw
+    /// whose function uses one fails its command buffer, as plain Metal's does.
+    memoryless: u128,
 }
 
 impl Tables {
@@ -594,14 +597,21 @@ impl Tables {
             textures: vec![None; TEXTURE_SLOTS as usize],
             samplers: vec![None; SAMPLER_SLOTS as usize],
             copied: 0,
+            memoryless: 0,
         }
     }
 
-    /// Binds `texture` at `slot`, counting it where it is over a buffer in an image of its own.
+    /// Binds `texture` at `slot`, counting it where it is over a buffer in an image of its own,
+    /// and marking the slot where it is of `Memoryless` storage.
     fn set_texture(&mut self, slot: u32, texture: Option<Lent<Texture>>) {
         let held = &mut self.textures[slot as usize];
         self.copied =
             self.copied - over::copied(held.as_deref()) + over::copied(texture.as_deref());
+        let bit = 1u128 << slot;
+        self.memoryless = match texture.as_deref().is_some_and(|t| t.memoryless()) {
+            true => self.memoryless | bit,
+            false => self.memoryless & !bit,
+        };
         *held = texture;
     }
 
@@ -872,6 +882,9 @@ pub struct RenderCommandEncoder {
     /// The vertex function's argument tables, then the fragment function's, then a mesh state's
     /// object function's and mesh function's ([`crate::render::OBJECT`], [`crate::render::MESH`]).
     tables: [Tables; TABLES],
+    /// Whether any table's texture slot holds a texture of `Memoryless` storage
+    /// ([`Tables`]'s `memoryless`): a draw tests it alone where none does.
+    memoryless: bool,
     /// The state a draw draws through, borrowed from what the command buffer keeps
     /// (`crate::kept`): `base`, or its content for the buffers and textures bound
     /// ([`RenderPipelineState::for_draws`]).
@@ -998,7 +1011,10 @@ impl CommandBuffer {
     /// `renderCommandEncoderWithDescriptor:`: begins `descriptor`'s pass, one
     /// `vkCmdBeginRendering` between the pass's first barrier and its commands. The command
     /// buffer keeps each attachment's texture, and the visibility result buffer, until it
-    /// retires.
+    /// retires. A pass that resolves into a texture of `Memoryless` storage runs, and its command
+    /// buffer fails with
+    /// [`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource), as
+    /// plain Metal's does.
     ///
     /// Err: [`Refusal::Committed`];
     /// [`Refusal::EncoderOpen`] while another encoder of the command
@@ -1030,6 +1046,7 @@ impl CommandBuffer {
                     building: Some(building),
                     command,
                     tables: std::array::from_fn(|_| Tables::new()),
+                    memoryless: false,
                     pipeline: None,
                     base: None,
                     words: 0,
@@ -1137,6 +1154,11 @@ fn begin(
         for r in pass.resolves() {
             building.keep_texture(&r.texture);
             building.hold_attachment_view(&r.attachment);
+        }
+        // A resolve into a texture of `Memoryless` storage: plain Metal fails the command
+        // buffer. The pass runs, resolving into the texture's image.
+        if pass.resolves().any(|r| r.texture.memoryless()) {
+            building.invalid_resource();
         }
     }
     if let Some(objects) = &pass.objects {
@@ -1641,7 +1663,10 @@ impl RenderCommandEncoder {
     /// [`Refusal::OtherDevice`] for another device's texture; [`Refusal::TextureWithoutIndex`]
     /// for a texture shaders reach through its views alone. A texture whose usage lacks what the
     /// function's access at the slot asks binds, as Metal's does, and the draw is
-    /// [`Refusal::TextureUsageAtSlot`].
+    /// [`Refusal::TextureUsageAtSlot`]. A texture of `Memoryless` storage binds, and a draw whose
+    /// function uses its slot answers `Ok`, records nothing and fails the command buffer with
+    /// [`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource), as
+    /// plain Metal's does.
     pub fn set_vertex_texture(
         &mut self,
         texture: Option<&Texture>,
@@ -1691,6 +1716,7 @@ impl RenderCommandEncoder {
             None => None,
         };
         self.tables[table].set_texture(index, lent);
+        self.memoryless = self.tables.iter().any(|t| t.memoryless != 0);
         self.changed();
         Ok(())
     }
@@ -2841,6 +2867,11 @@ impl RenderCommandEncoder {
     /// An indirect command buffer's records are kept and declare no access, as a heap's block
     /// ([`use_heap`](Self::use_heap)).
     ///
+    /// A texture of `Memoryless` storage, of any usage, declares nothing, answers `Ok`, and fails
+    /// the command buffer with
+    /// [`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource), as
+    /// plain Metal's `useResource:` of one does.
+    ///
     /// Err: [`Refusal::OtherDevice`] for another device's resource.
     pub fn use_resource(
         &mut self,
@@ -2868,6 +2899,11 @@ impl RenderCommandEncoder {
             Resource::Texture(texture) => {
                 if !texture.is_of(building.device.core()) {
                     return Err(Error::Refused(Refusal::OtherDevice));
+                }
+                // A texture of `Memoryless` storage: plain Metal fails the command buffer.
+                if texture.memoryless() {
+                    building.invalid_resource();
+                    return Ok(());
                 }
                 // SAFETY: the encoder's declarations hold the borrow, and they end before its
                 // command buffer commits.
@@ -3571,6 +3607,17 @@ impl RenderCommandEncoder {
             }
         };
         let index_buffer = index.map(|(buffer, ..)| buffer);
+        // A function of the draw's that uses a texture slot holding a texture of `Memoryless`
+        // storage: plain Metal fails the command buffer, and the draw records nothing.
+        if self.memoryless
+            && (draws.usages.iter())
+                .any(|&(table, slot, _)| self.tables[table].memoryless >> slot & 1 == 1)
+        {
+            (self.building.as_mut())
+                .expect("an encoder holds its command buffer's recording until it ends")
+                .invalid_resource();
+            return Ok(());
+        }
         if self.dirty_offsets != [0; TABLES] {
             let updated = self.facts.held
                 && self.push_filled
@@ -4247,7 +4294,11 @@ impl RenderCommandEncoder {
     /// slots unchecked: an access of one reads and writes at the address the kernel's encoding
     /// wrote plus its offset, as an access through a pointer loaded from memory does
     /// (`docs/API.md`, section 5). An execution leaves the encoder's state as it was: the next
-    /// draw pushes its own fields again. An empty range records nothing.
+    /// draw pushes its own fields again. An empty range records nothing. Each call that answers
+    /// `Ok`, an empty range's included, is an execution in
+    /// [`Metrics::indirect_executions`](crate::Metrics::indirect_executions), and the range's length
+    /// is added to [`Metrics::indirect_execution_commands`](crate::Metrics::indirect_execution_commands);
+    /// Metal counts neither.
     ///
     /// Err: [`Refusal::NoPipeline`]; [`Refusal::OtherDevice`]; [`Refusal::CommandRange`] for a
     /// range past the buffer's commands; [`Refusal::MeshDraw`] for a mesh render pipeline state;
@@ -4275,14 +4326,26 @@ impl RenderCommandEncoder {
         if range.start > range.end || range.end > buffer.size() {
             return Err(Error::Refused(Refusal::CommandRange));
         }
+        let sequences = range.end - range.start;
         let call = Call::Commands {
             buffer,
             first: range.start,
-            sequences: range.end - range.start,
+            sequences,
             range: None,
             counts: 0,
         };
-        self.draw(self.executed_topology(), call, Some([1, 0]))
+        self.draw(self.executed_topology(), call, Some([1, 0]))?;
+        self.count_execution(sequences);
+        Ok(())
+    }
+
+    /// Counts an execution of `commands` commands
+    /// ([`Metrics::indirect_executions`](crate::Metrics::indirect_executions),
+    /// [`Metrics::indirect_execution_commands`](crate::Metrics::indirect_execution_commands)).
+    fn count_execution(&mut self, commands: u32) {
+        let building = self.building();
+        building.count(Metric::IndirectExecutions);
+        building.count_by(Metric::IndirectExecutionCommands, u64::from(commands));
     }
 
     /// `executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:`: the commands of `buffer` in
@@ -4296,7 +4359,11 @@ impl RenderCommandEncoder {
     /// location; in the part that holds the location, the vertex function of each command before
     /// it returns before its body, drawing nothing. A range past the buffer's commands is clamped
     /// to them. The range buffer counts as a read, and the command buffer keeps it until it
-    /// retires.
+    /// retires. Each call that answers `Ok` is an execution in
+    /// [`Metrics::indirect_executions`](crate::Metrics::indirect_executions), and the buffer's size,
+    /// the most the range runs, is added to
+    /// [`Metrics::indirect_execution_commands`](crate::Metrics::indirect_execution_commands): only
+    /// the GPU reads the range. Metal counts neither.
     ///
     /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer);
     /// [`Refusal::OtherDevice`] for another device's range buffer; [`Refusal::CommandRange`]
@@ -4337,7 +4404,10 @@ impl RenderCommandEncoder {
             range: Some((range_buffer, offset)),
             counts,
         };
-        self.draw(self.executed_topology(), call, Some([1, 0]))
+        self.draw(self.executed_topology(), call, Some([1, 0]))?;
+        // The range is the GPU's to read: the buffer's commands are the most it runs.
+        self.count_execution(buffer.size());
+        Ok(())
     }
 
     /// The topology an execution of commands draws under the encoder's pipeline state: a patch

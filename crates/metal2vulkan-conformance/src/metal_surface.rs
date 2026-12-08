@@ -51,7 +51,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use metal2vulkan::metal::format::{ycbcr_format, YCbCrFormat};
+use metal2vulkan::metal::format::{second_plane, ycbcr_format, YCbCrFormat, YCbCrMatrix};
 use metal2vulkan::metal::PixelFormat;
 use objc2::encode::{Encoding, RefEncode};
 
@@ -76,6 +76,17 @@ pub const READ_ONLY: u32 = 1;
 /// `kCFNumberSInt64Type`.
 const NUMBER_SINT64: isize = 4;
 
+/// `kCFStringEncodingUTF8`.
+const STRING_UTF8: u32 = 0x0800_0100;
+
+/// The surface value whose string is its YCbCr matrix, one of CoreVideo's
+/// `kCVImageBufferYCbCrMatrix_*` strings: what CoreVideo keeps on a pixel buffer's surface for its
+/// propagated `kCVImageBufferYCbCrMatrixKey` attachment, and what Metal reads when it makes a
+/// texture of a two-plane YCbCr format over the surface, whether CoreVideo or `IOSurfaceSetValue`
+/// set it (a consumer's oracle on an Apple M3 Max under macOS 27.0.1, both routes, BT.709 and
+/// BT.601; a surface with none reads as BT.601).
+const MATRIX_KEY: &str = "IOSurfaceYCbCrMatrix";
+
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
     static kCFTypeDictionaryKeyCallBacks: u8;
@@ -96,6 +107,14 @@ extern "C" {
         callbacks: *const u8,
     ) -> CfType;
     fn CFRelease(object: CfType);
+    fn CFStringCreateWithBytes(
+        allocator: CfAllocator,
+        bytes: *const u8,
+        length: isize,
+        encoding: u32,
+        external: u8,
+    ) -> CfType;
+    fn CFEqual(left: CfType, right: CfType) -> u8;
 }
 
 #[link(name = "IOSurface", kind = "framework")]
@@ -116,6 +135,8 @@ extern "C" {
     static kIOSurfacePlaneElementWidth: CfType;
     static kIOSurfacePlaneElementHeight: CfType;
     fn IOSurfaceCreate(properties: CfType) -> *mut IoSurfaceOpaque;
+    fn IOSurfaceSetValue(surface: *mut IoSurfaceOpaque, key: CfType, value: CfType);
+    fn IOSurfaceCopyValue(surface: *mut IoSurfaceOpaque, key: CfType) -> CfType;
     fn IOSurfaceLock(surface: *mut IoSurfaceOpaque, options: u32, seed: *mut u32) -> i32;
     fn IOSurfaceUnlock(surface: *mut IoSurfaceOpaque, options: u32, seed: *mut u32) -> i32;
     fn IOSurfaceGetBaseAddress(surface: *mut IoSurfaceOpaque) -> *mut c_void;
@@ -156,19 +177,31 @@ impl PlaneLayout {
     }
 }
 
-/// The planes a two-plane YCbCr texture of `format` over a surface of `size` texels has, with
-/// each plane's first byte and row pitch taken from `at` (the case's own statement of where the
-/// planes lie).
+/// The planes a two-plane texture of `format` over a surface of `size` texels has, with each
+/// plane's first byte and row pitch taken from `at` (the case's own statement of where the planes
+/// lie).
 ///
-/// The geometry is the format's: a code is one byte at 8 bits and two at 10 or 12, a chroma
-/// element is a Cb and a Cr code, and the chroma plane is halved along each axis the format's
-/// subsampling halves. A packed format (`_PACKED`, whose codes do not sit one to a byte or one to
-/// a 16-bit word) is refused here rather than guessed at.
+/// The geometry is the format's. For a YCbCr format, a code is one byte at 8 bits and two at 10
+/// or 12, a chroma element is a Cb and a Cr code, and the chroma plane is halved along each axis
+/// the format's subsampling halves. A packed format (`_PACKED`, whose codes do not sit one to a
+/// byte or one to a 16-bit word) is refused here rather than guessed at. A format with a second
+/// plane of its own (`metal::format::second_plane`, `RGB10A8_2P_XR10`) has a 4-byte colour word a
+/// texel in its first plane and an alpha byte a texel in its second, both at the texture's size.
 pub fn planes_of(
     format: PixelFormat,
     size: [u32; 2],
     at: [(u64, u64); 2],
 ) -> Result<[PlaneLayout; 2], String> {
+    if second_plane(format).is_some() {
+        let plane = |(offset, bytes_per_row): (u64, u64), bytes_per_element| PlaneLayout {
+            width: u64::from(size[0]),
+            height: u64::from(size[1]),
+            offset,
+            bytes_per_row,
+            bytes_per_element,
+        };
+        return Ok([plane(at[0], 4), plane(at[1], 1)]);
+    }
     let YCbCrFormat {
         bits,
         subsampling,
@@ -254,6 +287,32 @@ fn dictionary(pairs: &[(CfType, CfType)]) -> Owned {
             CFDictionarySetValue(made, key, value);
         }
         Owned(made.cast_const())
+    }
+}
+
+/// A CoreFoundation string of `text`.
+fn string(text: &str) -> Owned {
+    // SAFETY: `text`'s UTF-8 bytes, read during the call; the string copies them.
+    Owned(unsafe {
+        CFStringCreateWithBytes(
+            core::ptr::null(),
+            text.as_ptr(),
+            text.len() as isize,
+            STRING_UTF8,
+            0,
+        )
+    })
+}
+
+/// The `IOSurfaceYCbCrMatrix` value a surface of `matrix` carries: CoreVideo's string for BT.709
+/// and BT.2020, and none for BT.601, which Metal reads a surface with no matrix as (so a case of
+/// BT.601 lays out the surface it always did).
+pub fn matrix_value(matrix: YCbCrMatrix) -> Result<Option<&'static str>, String> {
+    match matrix {
+        YCbCrMatrix::Bt601 => Ok(None),
+        YCbCrMatrix::Bt709 => Ok(Some("ITU_R_709_2")),
+        YCbCrMatrix::Bt2020 => Ok(Some("ITU_R_2020")),
+        other => Err(format!("{other:?} has no IOSurfaceYCbCrMatrix value here")),
     }
 }
 
@@ -564,6 +623,27 @@ impl Surface {
         Ok(())
     }
 
+    /// Attach `matrix` ([`matrix_value`]) as the surface's `IOSurfaceYCbCrMatrix` value, and read
+    /// it back: a surface that does not answer it is a failure, never a texture Metal converts by
+    /// BT.601 while the case states another matrix.
+    pub fn attach_matrix(&self, matrix: &str) -> Result<(), String> {
+        let key = string(MATRIX_KEY);
+        let value = string(matrix);
+        let surface = self.as_ptr();
+        // SAFETY: a live surface and two live strings, which the surface retains or copies.
+        let found = unsafe {
+            IOSurfaceSetValue(surface, key.0, value.0);
+            Owned(IOSurfaceCopyValue(surface, key.0))
+        };
+        // SAFETY: two live CF objects, compared.
+        if found.0.is_null() || unsafe { CFEqual(found.0, value.0) } == 0 {
+            return Err(format!(
+                "the surface does not answer {MATRIX_KEY} {matrix} after it was set"
+            ));
+        }
+        Ok(())
+    }
+
     /// Write `bytes` from the surface's base, which is where a case's stand-in buffer begins, and
     /// where a rotated plane's first row begins too.
     pub fn fill(&self, bytes: &[u8]) -> Result<(), String> {
@@ -802,6 +882,21 @@ mod tests {
             };
             assert_eq!((luma, chroma), (0x11, 0x22), "'{}'", four_cc(ostype));
         }
+    }
+
+    /// A surface carries the matrix a case attaches, as the value Metal reads, and BT.601 attaches
+    /// none: the `*-x420` plane cases' 12 x 6 `x420` surface, of BT.2020.
+    #[test]
+    fn a_surface_carries_the_matrix_attached() {
+        assert_eq!(matrix_value(YCbCrMatrix::Bt601), Ok(None));
+        assert_eq!(matrix_value(YCbCrMatrix::Bt709), Ok(Some("ITU_R_709_2")));
+        assert_eq!(matrix_value(YCbCrMatrix::Bt2020), Ok(Some("ITU_R_2020")));
+        let planes = planes_of(PixelFormat::YCBCR104202P, [12, 6], [(0, 64), (384, 64)])
+            .expect("the format's planes");
+        let surface = Surface::two_plane(*b"x420", [12, 6], &planes, 576).expect("the surface");
+        surface
+            .attach_matrix("ITU_R_2020")
+            .expect("the surface answers the matrix");
     }
 
     /// A plane whose rows are closer together than its own elements need, or which ends past the

@@ -7,8 +7,10 @@
 //! copy's event and of the null event out. Each kernel is compiled for a profile of each simdgroup
 //! tier, passes L3, and runs on the interpreter in both scheduling orders, in threadgroups of 64
 //! threads and of 40 (a second simdgroup of 8 lanes); every word must be the reference's
-//! ([`reference`], the reading the Metal probes matched). `llvm-as` assembles
-//! the fixture; without it the tests skip visibly.
+//! ([`reference`], the reading the Metal probes matched). A threadgroup of 40 runs the
+//! emulated-simdgroups variant, as the runtime runs a dispatch with a partial simdgroup: a subgroup
+//! tier's module requires whole subgroups (`lower::simd::partly_live`). `llvm-as` assembles the
+//! fixture; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
 
@@ -20,8 +22,7 @@ use crate::pipeline::interface::PushLoc;
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_specialized,
-    AssembleError,
+    engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_with, AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -71,24 +72,30 @@ struct Kernel {
     module: TypedModule,
 }
 
-/// Kernel `entry` of `bc` for profile `stem`, checked through L3: its plan and typed module.
-fn kernel(bc: &[u8], entry: &str, stem: &str) -> Kernel {
+/// Kernel `entry` of `bc` for profile `stem`, checked through L3: its plan and typed module, the
+/// emulated-simdgroups variant where `emulated`.
+fn kernel(bc: &[u8], entry: &str, stem: &str, emulated: bool) -> Kernel {
     let p = profile(stem).expect("profile");
     let consts = FunctionConstantValues::defaults();
-    let what = format!("{entry} on {stem}");
+    let mut inputs = LoweringInputs::new();
+    inputs.emulated_simdgroups = emulated;
+    let what = format!(
+        "{entry} on {stem}{}",
+        if emulated { " (emulated)" } else { "" }
+    );
     let a = compile_bitcode(
         bc,
         EntryRef::Name(entry),
         &consts,
         &p,
-        &LoweringInputs::new(),
+        &inputs,
         &mut meter(),
         SPIRV_WORDS,
     )
     .unwrap_or_else(|e| panic!("{what}: {e}"));
     link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
     let (plan, module) =
-        typed_module_specialized(bc, entry, &p, &consts).unwrap_or_else(|e| panic!("{what}: {e}"));
+        typed_module_with(bc, entry, &p, &inputs).unwrap_or_else(|e| panic!("{what}: {e}"));
     Kernel { what, plan, module }
 }
 
@@ -231,9 +238,12 @@ fn copies_are_metals((stem, widths): (&str, &[SubgroupSize])) {
     };
     let src: Vec<u8> = (0..SRC_BYTES).map(src_byte).collect();
     for size in [1usize, 2, 4] {
-        let k = kernel(&bc, &format!("rfs_async_copy_{size}"), stem);
+        let entry = format!("rfs_async_copy_{size}");
+        let whole = kernel(&bc, &entry, stem, false);
+        let emulated = kernel(&bc, &entry, stem, true);
         for (name, p) in &CONFIGS {
             for threads in [64u32, 40] {
+                let k = if threads % 32 == 0 { &whole } else { &emulated };
                 let simdgroups = threads.div_ceil(32) as usize;
                 let words = TG_BYTES / 4 + 2 * simdgroups;
                 let out = vec![0xabu8; 4 * words];

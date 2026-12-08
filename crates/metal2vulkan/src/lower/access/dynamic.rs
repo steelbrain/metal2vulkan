@@ -496,7 +496,8 @@ fn static_access(
     m: &mut Meter,
 ) -> Result<Access, Error> {
     let (targets, null) = static_roots(cx, ptr, m)?;
-    let fixed = super::fixed_offset(cx, ptr) && !speculative;
+    let constant = super::fixed_offset(cx, ptr);
+    let fixed = constant && !speculative;
     for t in &targets {
         let plan = cx
             .memory
@@ -506,6 +507,9 @@ fn static_access(
         let slot = plan.slot;
         cx.push.insert(PushField::SlotBindOffset(slot));
         super::note_variable(cx, slot, fixed, !write);
+        if !constant {
+            super::note_indexed(cx, slot);
+        }
     }
     Ok(Access {
         ptr: operand(cx, ptr)?,

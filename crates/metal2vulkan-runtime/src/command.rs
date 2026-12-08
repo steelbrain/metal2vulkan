@@ -107,6 +107,16 @@ pub enum CommandBufferError {
     /// Ended without its held part running: by [`CommandQueue::abandon`](crate::CommandQueue::abandon),
     /// by [`Device::quiesce`], or at teardown. Segments before the held one may have run.
     NotRun,
+    /// `MTLCommandBufferErrorInvalidResource`: a command used a texture of `Memoryless` storage
+    /// as plain Metal fails the command buffer for (probes `memoryless_uses.m`,
+    /// `memoryless_more.m` and `memoryless_bind.m` in the conformance crate, an Apple M3 Max,
+    /// macOS 27.0.1, and the header of `memoryless_late_store_action.m`): a blit that reads or
+    /// writes one, mipmaps of one of more than one level, a draw or a dispatch whose function
+    /// uses a texture slot that holds one, or an encoder's `use_resource` of one, each of which
+    /// answers `Ok` and records nothing; and a render pass that resolves into one, which runs.
+    /// The rest of the command buffer runs, where Metal documents nothing of what a failed
+    /// command buffer ran.
+    InvalidResource,
 }
 
 /// The cause of a device's first loss ([`Device::loss`]): the Vulkan call that failed and what it
@@ -393,6 +403,10 @@ pub(crate) struct Gpu {
     /// boxed from its make. `None` where the type is host-coherent: one pointer, as each hand-off
     /// moves the command buffer by value.
     pub(crate) coherence: Option<Box<coherence::Recorded>>,
+    /// A command used a texture of `Memoryless` storage as plain Metal fails the command buffer
+    /// for, and recorded nothing: it retires with [`CommandBufferError::InvalidResource`]
+    /// ([`Building::invalid_resource`]).
+    pub(crate) invalid_resource: bool,
 }
 
 /// Whether `segments` hold nothing for the GPU: no commands, wait or signal ([`Gpu::is_empty`]).
@@ -535,6 +549,7 @@ impl CommandBuffer {
                             sets: crate::bound::Sets::default(),
                             input_sets: crate::bound::Sets::default(),
                             coherence,
+                            invalid_resource: false,
                         },
                         handlers: Handlers {
                             scheduled: Vec::new(),
@@ -1737,6 +1752,18 @@ impl Building {
         self.tally.count(metric);
     }
 
+    /// Counts `n` more of `metric`, added to the device's counters once the encoder ends.
+    pub(crate) fn count_by(&mut self, metric: Metric, n: u64) {
+        self.tally.count_by(metric, n);
+    }
+
+    /// A command used a texture of `Memoryless` storage as plain Metal fails the command buffer
+    /// for: the command records nothing, and the command buffer retires with
+    /// [`CommandBufferError::InvalidResource`] where nothing else ended it.
+    pub(crate) fn invalid_resource(&mut self) {
+        self.gpu.invalid_resource = true;
+    }
+
     /// Copies `bytes` into the parameter ring, returning their address.
     pub(crate) fn write_ring(&mut self, bytes: &[u8]) -> Result<u64, Error> {
         Ok(self.write_ring_placed(bytes)?.address)
@@ -1746,6 +1773,13 @@ impl Building {
     pub(crate) fn write_ring_placed(&mut self, bytes: &[u8]) -> Result<Placed, Error> {
         self.tally.count(Metric::RingWrites);
         self.gpu.ring.write(self.device.core(), bytes)
+    }
+
+    /// Copies `bytes`, a compute encoder's `set_bytes` copy, into the parameter ring
+    /// ([`crate::ring::Writes::write_constant`]), returning where they lie.
+    pub(crate) fn write_ring_constant(&mut self, bytes: &[u8]) -> Result<Placed, Error> {
+        self.tally.count(Metric::RingWrites);
+        self.gpu.ring.write_constant(self.device.core(), bytes)
     }
 
     /// Keeps `buffer`, with its block and its device copy where it has one, until the command
@@ -2200,6 +2234,11 @@ pub(crate) fn retire(
         spans,
         expects,
     } = completion;
+    // A command that used a memoryless texture fails it, as plain Metal fails it, where nothing
+    // else ended it.
+    let error = error.or(gpu
+        .invalid_resource
+        .then_some(CommandBufferError::InvalidResource));
     // Where its retirement begins, the step before its handlers (`Round::steps`): one clock read.
     let retiring = times::host_time();
     // Its own GPU run, by its timestamps, sets what its queue expects of the next
@@ -2266,6 +2305,7 @@ pub(crate) fn retire(
         sets,
         input_sets,
         coherence: _,
+        invalid_resource: _,
     } = gpu;
     if let Some(recorder) = recorder {
         core.recorders.give_back(core, recorder);

@@ -290,7 +290,10 @@ the runtime's, the command line's, the compile worker's and every validation too
   member reaches included, reads and writes its `ulong` texture slots (an `RG32` unsigned image,
   declared `Rg32ui` where it is a storage image, the element at its ID's index), updates its
   texture slots atomically (a slot declared `R32ui` or `R32i`, the storage-image array's element
-  at its ID's index), writes and reads its storage texture slots at a level other than the
+  at its ID's index) and its argument buffers' textures (the `R32ui` or `R32i` class of the
+  texture's shape, the same array's element at its handle's index, where the profile's format
+  query offers that format the atomic usage; the texture's reads and writes stay on its class
+  without a format), writes and reads its storage texture slots at a level other than the
   constant 0 (element `first + min(l, max(n, 1) - 1)` of set 1's storage-image array where the
   level `l` is below the bound texture's level count `n`, `PushField::TextureLevels`, and
   `first` its run's first element, `PushField::TextureLevelBase`:
@@ -385,6 +388,32 @@ the runtime's, the command line's, the compile worker's and every validation too
   alignment (`LoweringInputs::word_bound_buffers`), as a view's `uvec4` and `uvec2` units take
   the bind offset to be a multiple of that alignment. Every render stage keeps addresses. Of the
   committed profiles, lavapipe's (a `maxStorageBufferRange` of 128 MiB) answers no.
+- **A kernel's constant views** (`DeviceProfile::binds_constant_buffers`). On a device that binds
+  a kernel's buffers, where the lowering inputs ask for it (`LoweringInputs::uniform_constant_buffers`,
+  false by default; a runtime that can lower a kernel again per dispatch sets it), a kernel reads
+  each constant-space buffer argument it only reads, in units of 32 bits or wider, with no
+  ordered or atomic access, that is not a visible-function table, and that every access reaches
+  at a translation-time constant offset at or past the argument's address, through a uniform
+  buffer of set 0 at binding `31 + place` (std430, `u32[]` of `maxUniformBufferRange` words up to
+  2^31 bytes), and the pipeline takes robust buffer access 2 for uniform buffers too. The
+  descriptor starts at the argument's address, a multiple of `DeviceProfile::uniform_base_alignment`
+  (`max(minUniformBufferOffsetAlignment, robustUniformBufferAccessSizeAlignment, 16)`), so the slot
+  pushes no `PushField::SlotBindOffset` and each load indexes the view by a constant. A load the
+  translator makes speculative in the entry block (a `constant` reference read behind a bounds
+  branch) is at its constant offset too, and the view's robust access contains it. An argument
+  with an access at an offset the translator does not emit as a constant (an index the memory plan
+  does not prove one value, a loop's or a thread's, a `select` or phi of pointers, a copy that
+  loops), or at a constant offset before its address, keeps its storage buffer: on the Iris Xe,
+  ANV compiles the first through a uniform view to more registers, with spills, and a uniform view
+  holds none of the bytes before the bind address, which the buffer's storage view reaches as Metal
+  does. A slot in `LoweringInputs::storage_constant_buffers` keeps
+  its storage buffer too: the binder's choice for a binding no uniform range holds, an address off
+  the uniform base alignment included. The query is Vulkan's alone: `binds_kernel_buffers`; the
+  uniform-buffer limits of set 0 (`maxPerStageDescriptorUniformBuffers`,
+  `maxDescriptorSetUniformBuffers` and their update-after-bind twins) each at least 31;
+  `maxPerStageResources` at least 62; and `minUniformBufferOffsetAlignment` and
+  `robustUniformBufferAccessSizeAlignment` each at most `CONSTANT_COPY_ALIGNMENT` (64), where a
+  runtime places each `setBytes` copy with its tail zeroed to the latter.
 
 Loops run as written: no execution bound is translated in.
 
@@ -1353,8 +1382,10 @@ for dependency in &pipeline.dependencies {
   starts at its first byte, and for nothing bound, a null descriptor. An access through the slot
   reads its view at that word plus its 32-bit byte offset, read as signed. Its descriptor's bytes
   are congruent to their Metal addresses modulo 16, as the view's `uvec4` and `uvec2` units take
-  them. A consumer writes a descriptor only where a slot's buffer changes: a changed bind offset
-  alone is a new push word.
+  them. A consumer writes a storage view's descriptor only where a slot's buffer changes: a changed
+  bind offset alone is a new push word. A uniform view (section 1, "A kernel's constant views")
+  pushes no word: its descriptor starts at the slot's address, so a changed bind offset is a new
+  descriptor.
 - Under the identity domains, a buffer slot that an access may reach at a byte offset that is not a
   translation-time constant (an index the memory plan does not prove one value, a looping `memcpy`
   or `memset`, a pulled fetch), or that a load reaches where the program did not run it (section
@@ -1401,9 +1432,12 @@ for dependency in &pipeline.dependencies {
   a storage texel buffer array declared without a format where it writes it, each needing the
   texel buffer kind's non-uniform indexing and update-after-bind features (a storage one also
   `shaderStorageImageWriteWithoutFormat`, and where it is read `shaderStorageImageReadWithoutFormat`
-  or, without it, the formats' own read bits, section 10). A heap set the consumer keeps for
-  every command holds each live texture at its resource ID, texture buffers among them. Push
-  constants carry the values the runtime writes per command.
+  or, without it, the formats' own read bits, section 10). A texture atomic on a texture reached
+  so, a texture buffer or not, goes through the `R32ui` or `R32i` class of its shape, declared
+  with that format: a second variable of the same storage array, whose element is the texture's
+  own view, while the texture's reads and writes stay on the class without a format. A heap set
+  the consumer keeps for every command holds each live texture at its resource ID, texture
+  buffers among them. Push constants carry the values the runtime writes per command.
 - A layout whose stages read a second plane has set `pipeline::SECOND_PLANE_SET` (2), the
   second-plane array: binding 0, sampled images, element `i` the view of the second plane of the
   texture at resource ID `i` whose format Metal holds in two planes, a null descriptor elsewhere.
@@ -1931,13 +1965,15 @@ category, and says what makes an operation carry the note and what may differ. E
   fast-math entry answers by its fast form, so a NaN operand may answer a number (`precise::sin` and
   `precise::cos` of a NaN answer `0` on the Apple M3 Max through MoltenVK 1.4.2, where Metal answers
   the NaN).
-- `metal2vulkan-degrade-reduction-order` (precision). `PrecisionNote::ReductionOrder`: Float
-  reductions use the device's association order: a `float` or `double` simdgroup sum or product,
-  every float simdgroup prefix sum or product, and the multiply-adds of simdgroup matrices. A
-  `half` simdgroup sum or product does not record it: every route computes Metal's tree with
-  `half` rounding at each step, the order measured on an Apple M3 Max over all 32 lanes and over
-  masks of them. Metal's order for a `half` prefix sum is not measured: it matches none of the
-  `float` sum rounded once per lane, a lane-order chain of `half` additions, or a Hillis-Steele
+- `metal2vulkan-degrade-reduction-order` (precision). `PrecisionNote::ReductionOrder`: A float
+  reduction's association order can differ from Metal's. A `float` or `double` simdgroup sum or
+  product takes a pairwise tree of the lanes on every route, the order measured for Metal's `half`
+  one; Metal's order for `float` is not measured. Every float simdgroup prefix sum or product adds
+  block totals in five rounds on every route, and the multiply-adds of simdgroup matrices take the
+  device's order. A `half` simdgroup sum or product does not record it: every route computes Metal's
+  tree with `half` rounding at each step, the order measured on an Apple M3 Max over all 32 lanes
+  and over masks of them. Metal's order for a `half` prefix sum is not measured: it matches none of
+  the `float` sum rounded once per lane, a lane-order chain of `half` additions, or a Hillis-Steele
   scan of them.
 - `metal2vulkan-degrade-device-denormals` (precision). `PrecisionNote::DeviceDenormals`: `float`
   denormals follow the device. Metal's answer at the denormal boundary is per operation (an Apple
@@ -2500,9 +2536,10 @@ category, and says what makes an operation carry the note and what may differ. E
   Metal filters its own texels: a 4:2:0 texel's chroma is the `9 / 3 / 3 / 1` filter of the four
   nearest chroma texels, and a converted texel lies on the grid of `1 / 2048`, clamped to `[0, 1]`,
   before the filter. The addressing is each format's own, as Metal's (`RGB8_420_2P` clamps to its
-  edge under every mode but a mirror one, `RGB8_444_2P` under a border mode, and `YCBCR8_444_2P`
-  takes every mode, its border texel the border colour with alpha 1), and a nearest sample, a read
-  and a pixel fetch are Metal's texel exactly and record nothing. The bound is the largest
+  edge under every mode but a mirror one, `RGB8_444_2P` under a border mode, `YCBCR8_444_2P`
+  takes every mode, its border texel the border colour with alpha 1, and `YCBCR10_420_2P` takes
+  both border modes so and clamps to its edge under clamp to edge and repeat), and a nearest
+  sample, a read and a pixel fetch are Metal's texel exactly and record nothing. The bound is the largest
   difference from Metal's sample, recorded on an Apple M3 Max, over 12 x 6 texels of noise codes
   (the conformance suite's `ycbcr-plane-samples-*`) under edge, border and repeat addressing, on
   lavapipe, the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080, and
@@ -2513,8 +2550,18 @@ category, and says what makes an operation carry the note and what may differ. E
   (`ycbcr-plane-samples-gradient`, a few codes a texel) the largest difference on the cards and
   KosmicKrisp is 0.0074 for `RGB8_420_2P`, 0.00013 for `RGB8_444_2P` and 0.021 for `YCBCR8_444_2P`
   (on lavapipe 0.0083, 0.0027 and 0.0225). At a texel's centre a linear sample is within one code,
-  or `1.022 / 2048`, of Metal's. `YCBCR10_420_2P`'s sample is not recorded. The conformance
-  ledger holds each venue's differences.
+  or `1.022 / 2048`, of Metal's. `YCBCR10_420_2P`'s bound depends on the surface's range and
+  matrix, which decide the texels whose conversion clamps. Two are recorded, each over 12 x 6
+  texels of 10-bit noise codes under edge, border and repeat addressing and over a smooth gradient
+  (a few codes a texel), where the device filters the half-size chroma plane on its own grid. Full
+  range and BT.601 (an `xf20` surface with no matrix attached, `ycbcr-plane-samples-xf20-*`): up
+  to 0.2735 on the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080 and
+  KosmicKrisp on the M3, and 0.2732 on lavapipe; over the gradient up to 0.0211 on each. Video range and BT.2020 (an
+  `x420` surface whose `IOSurfaceYCbCrMatrix` is `ITU_R_2020`, `ycbcr-plane-samples-x420-*`): up
+  to 0.3320 on lavapipe, the RX 7900 XTX, RX 550 and 780M, the Iris Xe, the RTX 3090, 2080 and 5080 and
+  KosmicKrisp on the M3; over the gradient up to 0.0248 on each. No other range and matrix is
+  recorded (video range with BT.601 or BT.709, full range with BT.709 or BT.2020): the cause is the
+  same, and the size is not known. The conformance ledger holds each venue's differences.
 - `metal2vulkan-degrade-linked-sampler-numbering` (precision).
   `PrecisionNote::LinkedSamplerNumbering`: The sampler resource IDs a pipeline state takes for the
   constexpr samplers of the visible functions its stage links may be other than Metal's: two or more
@@ -3020,6 +3067,15 @@ named states the rule in full.
 
 **Heaps and memory**
 
+- **A kernel's read up to 63 bytes past the end of a short-bound constant buffer argument may
+  return that memory's own bytes instead of zero.** On a device that binds constant-space
+  arguments as uniform buffers (`DeviceProfile::binds_constant_buffers`), robust buffer access 2
+  checks a uniform view's range rounded up to the device's
+  `robustUniformBufferAccessSizeAlignment` (at most 64 bytes there), so a read past the binding's
+  end within that rounding returns the bytes that lie there in the same block or heap, another
+  buffer's or texture's the program placed beside it, where the storage form reads at most 3 such
+  bytes. Never another device's: a view in memory whose length is not a multiple of 64 bytes
+  reads through a storage buffer. Metal leaves the read undefined.
 - **The runtime answers as a Mac that keeps no texture compressed**, as a Mac with an Intel or
   AMD GPU keeps none, where an Apple silicon Mac's GPU keeps textures losslessly compressed: a new
   texture reads zero until written (the runtime's README, Textures), where an Apple silicon Mac's

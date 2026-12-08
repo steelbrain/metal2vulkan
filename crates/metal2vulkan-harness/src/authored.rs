@@ -21,7 +21,7 @@ pub struct Workload {
 }
 
 /// The authored workloads.
-pub const WORKLOADS: [Workload; 53] = [
+pub const WORKLOADS: [Workload; 57] = [
     Workload {
         name: "bandwidth",
         plan: bandwidth,
@@ -37,6 +37,14 @@ pub const WORKLOADS: [Workload; 53] = [
     Workload {
         name: "simd_reduce",
         plan: simd_reduce,
+    },
+    Workload {
+        name: "simd_fsum",
+        plan: simd_fsum,
+    },
+    Workload {
+        name: "simd_fscan",
+        plan: simd_fscan,
     },
     Workload {
         name: "image_filter",
@@ -173,6 +181,14 @@ pub const WORKLOADS: [Workload; 53] = [
     Workload {
         name: "row_tail_49_private",
         plan: row_tail_49_private,
+    },
+    Workload {
+        name: "row_tail_27732",
+        plan: row_tail_27732,
+    },
+    Workload {
+        name: "row_tail_27729",
+        plan: row_tail_27729,
     },
     Workload {
         name: "constant_managed",
@@ -823,6 +839,93 @@ fn simd_reduce() -> Plan {
     }
 }
 
+/// The threads of [`simd_fsum`] and [`simd_fscan`], 16 floats each, in threadgroups of 256.
+const SIMD_FLOAT_THREADS: usize = 1 << 20;
+
+/// Their input, whole numbers below 256, and the lanes below which (`simd_fscan`) or above which
+/// (`simd_fsum`) the second sum of round `k` of thread `t` leaves its lane: `(g + k) & 31`, `g` the
+/// threadgroup.
+fn simd_float_input() -> (Vec<f32>, impl Fn(usize, usize) -> usize) {
+    let input = (words(11, 16 * SIMD_FLOAT_THREADS).into_iter())
+        .map(|word| (word & 255) as f32)
+        .collect();
+    (input, |t: usize, k: usize| (t / 256 + k) & 31)
+}
+
+/// A plan of one dispatch of `function` over [`SIMD_FLOAT_THREADS`] threads, two floats out a
+/// thread.
+fn simd_float_plan(name: &str, function: &str, input: &[f32], output: Vec<u32>) -> Plan {
+    Plan {
+        name: name.to_owned(),
+        library: Source::Authored,
+        buffers: vec![private(float_bytes(input)), unset(4 * output.len() as u64)],
+        dispatches: vec![Dispatch {
+            blits: Vec::new(),
+            function: function.to_owned(),
+            linked: Vec::new(),
+            constants: Vec::new(),
+            bindings: vec![buffer(0, 0), buffer(1, 1)],
+            grid: Grid::groups_of_256((SIMD_FLOAT_THREADS / 256) as u64),
+        }],
+        expect: vec![Expect {
+            buffer: 1,
+            values: Values::Words(output),
+        }],
+        textures: Vec::new(),
+        expect_textures: Vec::new(),
+        outputs: Vec::new(),
+        per_command_buffer: None,
+        per_encoder: None,
+        commit_to_complete: false,
+        frames: false,
+        scaled: None,
+    }
+}
+
+/// Float SIMD sums in a loop of 16 (`simd_fsum`), with every lane of a SIMD group taking part and
+/// with the lanes above `(g + k) & 31` leaving. Every sum is a whole number below 2^24, so the
+/// answer is exact in any order of the additions.
+fn simd_fsum() -> Plan {
+    let (input, cut) = simd_float_input();
+    let x = |t: usize, k: usize| input[16 * t + k];
+    let mut output = Vec::with_capacity(2 * SIMD_FLOAT_THREADS);
+    for t in 0..SIMD_FLOAT_THREADS {
+        let (base, lane) = (t & !31, t & 31);
+        let (mut whole, mut part) = (0.0f32, 0.0f32);
+        for k in 0..16 {
+            whole += (base..base + 32).map(|j| x(j, k)).sum::<f32>();
+            let last = cut(t, k);
+            if lane <= last {
+                part += (base..=base + last).map(|j| x(j, k)).sum::<f32>();
+            }
+        }
+        output.extend([whole.to_bits(), part.to_bits()]);
+    }
+    simd_float_plan("simd_fsum", "simd_fsum", &input, output)
+}
+
+/// Float SIMD prefix sums in a loop of 16 (`simd_fscan`): the inclusive sum with every lane taking
+/// part, and the exclusive sum with the lanes below `(g + k) & 31` leaving. Exact, as
+/// [`simd_fsum`]'s.
+fn simd_fscan() -> Plan {
+    let (input, cut) = simd_float_input();
+    let x = |t: usize, k: usize| input[16 * t + k];
+    let mut output = Vec::with_capacity(2 * SIMD_FLOAT_THREADS);
+    for t in 0..SIMD_FLOAT_THREADS {
+        let (base, lane) = (t & !31, t & 31);
+        let (mut inclusive, mut exclusive) = (0.0f32, 0.0f32);
+        for k in 0..16 {
+            inclusive += (base..=t).map(|j| x(j, k)).sum::<f32>();
+            let first = cut(t, k);
+            if lane >= first {
+                exclusive += (base + first..t).map(|j| x(j, k)).sum::<f32>();
+            }
+        }
+        output.extend([inclusive.to_bits(), exclusive.to_bits()]);
+    }
+    simd_float_plan("simd_fscan", "simd_fscan", &input, output)
+}
+
 /// 2D image-like indexing: a 3x3 binomial filter over a 1920x1080 image of `float4` texels
 /// (`binomial3x3`), on a grid of one thread a texel in threadgroups of 16x16, the bottom row's
 /// partial. Every input channel is a whole number below 256.
@@ -1306,6 +1409,19 @@ fn row_tail_27730_private() -> Plan {
 /// [`row_tail_49`] into a `Private` buffer, 16 times the threads.
 fn row_tail_49_private() -> Plan {
     row_tail("row_tail_49_private", 49, Storage::Private, 16)
+}
+
+/// Rows of 27,732 `float`s (0 mod 4) into a `Shared` buffer, four a thread (`row_tail`): every row
+/// starts at a multiple of 16 bytes, at 16 times its index modulo 64, and every thread writes four.
+fn row_tail_27732() -> Plan {
+    row_tail("row_tail_27732", 27_732, Storage::Shared, 1)
+}
+
+/// Rows of 27,729 `float`s (1 mod 4) into a `Shared` buffer, four a thread (`row_tail`): a row
+/// starts at 4 times its index modulo 16 bytes, so one row in four at a multiple of 16, and a row's
+/// last thread writes one.
+fn row_tail_27729() -> Plan {
+    row_tail("row_tail_27729", 27_729, Storage::Shared, 1)
 }
 
 /// `row_tail` over rows of `w` `float`s: about 381,000 threads times `scale` in threadgroups of

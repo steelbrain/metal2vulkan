@@ -753,6 +753,27 @@ pub struct LoweringInputs {
     /// held to its alignment, is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub word_bound_buffers: BTreeSet<SlotRef>,
+    /// Whether a kernel reads its constant-space buffer arguments through uniform buffers of set
+    /// 0 where the device binds them so (`DeviceProfile::binds_constant_buffers`): each one the
+    /// kernel only reads, in units of 32 bits or wider, with no ordered or atomic access, that no
+    /// visible-function table reaches, and that every access reaches at a translation-time
+    /// constant offset at or past the argument's address. Such a uniform view's descriptor starts
+    /// at the bind address, so the kernel pushes no `PushField::SlotBindOffset` for it and reads it
+    /// at constant offsets. A binder that asks for it runs, for a dispatch that binds such an
+    /// argument where no uniform range holds it (an address off the uniform base alignment
+    /// included), the kernel lowered again with that slot in
+    /// [`storage_constant_buffers`](Self::storage_constant_buffers), which needs the function. False
+    /// (the default): every bound buffer argument is a storage buffer.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub uniform_constant_buffers: bool,
+    /// Constant-space buffer slots of a kernel that reads them through uniform buffers
+    /// ([`uniform_constant_buffers`](Self::uniform_constant_buffers)) that it reaches through
+    /// storage buffers instead, as every other bound slot: the dispatch binds there a buffer whose
+    /// descriptor no uniform range holds (at an address off `DeviceProfile::uniform_base_alignment`,
+    /// with its range from there past `maxUniformBufferRange`, or in memory whose length is not a
+    /// multiple of `CONSTANT_COPY_ALIGNMENT`). A slot that is no such uniform slot is ignored.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub storage_constant_buffers: BTreeSet<SlotRef>,
     /// Colour attachments a fragment function reads (`[[color(n)]]`) under the identity domains
     /// through an element holding a 2D array view whose first layer is the slice the pass renders
     /// (`PushField::FetchedColor`), as a 2D array texture's (a multisampled one in a multisampled
@@ -956,8 +977,10 @@ pub enum FactorLane {
 /// (`LoweringInputs::extended_range_colors`), as Metal stores its output there (measured on an
 /// Apple M3 Max and an M4): a `float` output is rounded to `half` (nearest
 /// even), a `half` one is taken as it is, and the value is stored as a kernel write stores it.
-/// A padded form's output Metal blends unclamped; a blend into one of Apple's extended-range forms
-/// is not implemented (`lower::fragment::fetch::codes_round_the_tile`).
+/// A padded form's output Metal blends unclamped; a blend into an `_sRGB` twin of Apple's
+/// extended-range forms, held raw, is not implemented
+/// (`lower::fragment::fetch::codes_round_the_tile`). `BGR10_XR`, `BGRA10_XR` and
+/// `RGB10A8_2P_XR10` are `LoweringInputs::extended_unorm_colors`' attachments, not these.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -967,7 +990,8 @@ pub struct ExtendedRangeColor {
     /// The pipeline enables blending at the attachment: the fragment function computes a padded
     /// form's blend over an ordered read of the attachment (`lower::fragment`). A blend into a
     /// bfloat attachment is Metal's pipeline error (`InvalidDescriptor(ColorAttachment)`), and one
-    /// into one of Apple's extended-range forms is not implemented (`Unsupported(Format)`).
+    /// into an `_sRGB` twin of Apple's extended-range forms is not implemented
+    /// (`Unsupported(Format)`).
     pub blended: bool,
     /// A bfloat attachment of a pipeline whose `textureWriteRoundingMode` is
     /// `metal::TextureWriteRoundingMode::NearestEven`: a `float` output rounds to `half` to

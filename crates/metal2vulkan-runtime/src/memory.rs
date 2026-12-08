@@ -503,6 +503,17 @@ impl Memory {
         matches!(self.own, Some(Own::Export { .. }))
     }
 
+    /// Whether no host write reaches its bytes: a Private block of the pool, whose allocation
+    /// the runtime never maps (it maps the Shared allocations alone) and whose memory no public
+    /// call names ([`BlockInfo::contents`] and [`AllocationInfo::contents`] are `None` for it, as
+    /// `Buffer::contents` is for a buffer in it, and [`crate::RawDevice`] holds no memory), or an
+    /// exported block, Private and never mapped, whose other API's writes the consumer marks
+    /// (`crate::Block::external_writes_done`). Not an import, whose memory the consumer brought
+    /// and writes, nor a surface's buffer in place, whose other API's writes no call marks.
+    pub(crate) fn host_unwritten(&self) -> bool {
+        self.class == MemoryClass::Private && (self.own.is_none() || self.exported())
+    }
+
     /// The other API's queue family, where another API shares the memory and each submission
     /// part that uses it hands it over (`crate::handed`): an exported block's, an exported
     /// surface's buffer's (a dma-buf's on its own import of the surface's dma-buf). `None` for
@@ -583,8 +594,16 @@ pub(crate) struct Block {
     _chunks: Vec<Block>,
     /// Of an exported block: set once a public call hands out a device address of its memory
     /// ([`address_out`](Self::address_out)), which the textures over it read at each submission
-    /// (`crate::over::ExportedOvers`).
+    /// (`crate::over::PrivateOvers`). `None` for every other block, a block of the pool among
+    /// them, whose handle states its address from the take ([`BlockInfo::gpu_address`]).
     pub(crate) addressed: Option<Arc<AtomicBool>>,
+    /// A heap texture's image or a Managed buffer's device copy was placed in it: their writes
+    /// change its bytes unseen by the copies over buffers, which track a write by the bytes of
+    /// the buffer named (a heap texture's texels lie as the device lays them, and a write of a
+    /// Managed buffer names its own block, not its device copy's). Never cleared. The textures
+    /// over its buffers in images of their own take the Shared rules from then on
+    /// (`crate::over::PrivateOvers`).
+    pub(crate) unseen_writers: AtomicBool,
     /// Of an exported surface's buffer in place ([`crate::Surface::buffer`]): the surface's
     /// memory, which its planes alias and which a part hands over whole
     /// (`crate::handed::Aliases`). `None` for every other block.
@@ -596,6 +615,7 @@ impl Block {
         note(&core, &memory);
         Block {
             addressed: memory.exported().then(Arc::default),
+            unseen_writers: AtomicBool::new(false),
             memory,
             core,
             release: Mutex::new(None),
@@ -626,6 +646,7 @@ impl Block {
             _under: None,
             _chunks: Vec::new(),
             addressed: None,
+            unseen_writers: AtomicBool::new(false),
             aliases: None,
         }
     }
@@ -640,6 +661,7 @@ impl Block {
             _under: Some(under),
             _chunks: Vec::new(),
             addressed: None,
+            unseen_writers: AtomicBool::new(false),
             aliases: None,
         }
     }
@@ -2832,6 +2854,7 @@ pub(crate) fn sparse_block(
         _under: None,
         _chunks: chunks,
         addressed: None,
+        unseen_writers: AtomicBool::new(false),
         aliases: None,
     }
 }

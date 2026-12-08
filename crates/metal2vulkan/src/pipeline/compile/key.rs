@@ -440,6 +440,17 @@ pub fn function_key(
         h.bytes(b"word-bound-buffers")
             .bytes(format!("{:?}", inputs.word_bound_buffers).as_bytes());
     }
+    // Appended only when set, as `signed_color_attachments`: a function lowered with every bound
+    // buffer a storage buffer keeps its key.
+    if inputs.uniform_constant_buffers {
+        h.bytes(b"uniform-constant-buffers");
+    }
+    // Appended only when set, as `signed_color_attachments`: a kernel whose constant buffers its
+    // uniform views hold keeps its key.
+    if !inputs.storage_constant_buffers.is_empty() {
+        h.bytes(b"storage-constant-buffers")
+            .bytes(format!("{:?}", inputs.storage_constant_buffers).as_bytes());
+    }
     // Appended only when set, as `signed_color_attachments`: a fragment function whose fetched
     // attachments are no 2D arrays keeps its key.
     if !inputs.arrayed_fetches.is_empty() {

@@ -372,11 +372,12 @@ pub(crate) struct CopyIn {
 impl CopyIn {
     /// The copies back owed to the textures over its ranges in images of their own by writes
     /// submitted before it goes, taken into `backs`, as the submission that takes it goes: the
-    /// upload that leads that submission makes them, ahead of its copies
-    /// (`crate::over::ManagedOvers::backs_before`).
-    pub(crate) fn backs(&self, backs: &mut Vec<Back>) {
+    /// upload that leads that submission makes them, ahead of its copies, but for those its
+    /// copies overwrite whole where it goes `first` in the submission, ahead of every command
+    /// buffer of it (`crate::over::ManagedOvers::backs_before`).
+    pub(crate) fn backs(&self, first: bool, backs: &mut Vec<Back>) {
         for modified in self.modified.iter().filter(|modified| modified.overs.any()) {
-            modified.overs.backs_before(&modified.ranges, backs);
+            modified.overs.backs_before(&modified.ranges, first, backs);
         }
     }
 
