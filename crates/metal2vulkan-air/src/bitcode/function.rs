@@ -52,10 +52,10 @@
 //! to the markers `llvm.lifetime.*`, `llvm.assume`, `llvm.experimental.noalias.scope.decl`, and
 //! the debug markers `llvm.dbg.value` and `llvm.dbg.declare` are dropped: their operands are read
 //! and checked (each `metadata` operand must name module or function metadata), they take a
-//! record number, which attachments refer to, but no instruction. So is a call of the one inline assembly MSL accepts,
-//! `asm sideeffect "", ""` of type `void ()`, which assembles to nothing (`executes_nothing`); a
-//! call of any other inline assembly stays an indirect call through its constant. Metadata
-//! operands of any other call are refused.
+//! record number, which attachments refer to, but no instruction. So is a call of the one inline
+//! assembly MSL accepts, `asm sideeffect "", ""` of type `void ()`, which assembles to nothing
+//! (`executes_nothing`); a call of any other inline assembly stays an indirect call through its
+//! constant. Metadata operands of any other call are refused.
 //!
 //! # Metadata
 //!
