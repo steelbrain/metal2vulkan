@@ -405,6 +405,10 @@ pub(crate) struct Draws {
     /// than its slots (`PipelineInterface::unbound_storage_textures`): an argument buffer's
     /// `access::write` or `access::read_write` texture, a resource ID.
     pub(crate) unbound_storage: bool,
+    /// Whether a function may reach a resource through something other than its slots, for any
+    /// use (`PipelineInterface::reaches_unbound_handles`): a command buffer that draws it holds
+    /// every release committed after it until it retires (`crate::command::Unbound`).
+    pub(crate) reaches_unbound: bool,
     /// Whether a function writes memory (`PipelineInterface::writes_memory`).
     pub(crate) writes_memory: bool,
     /// The bytes of the push range the functions read, from 0.
@@ -1746,6 +1750,7 @@ fn draws(
         inputs: reads_input_attachments(&pipeline.layout.sets),
         writes_unbound: translated.writes_unbound_resources,
         unbound_storage: translated.unbound_storage_textures,
+        reaches_unbound: translated.reaches_unbound_handles,
         writes_memory: translated.writes_memory,
         push_len,
         fields,

@@ -444,6 +444,28 @@ pub(crate) struct Gpu {
     /// for, and recorded nothing: it retires with [`CommandBufferError::InvalidResource`]
     /// ([`Building::invalid_resource`]).
     pub(crate) invalid_resource: bool,
+    /// The first of its commands that may reach a resource past what it keeps
+    /// ([`Building::reaches_unbound`]); None where every command reaches only what it keeps.
+    pub(crate) unbound: Option<Unbound>,
+}
+
+/// What makes a command buffer reach a resource past the objects it keeps ([`Gpu::kept`],
+/// [`Gpu::blocks`]): a resource no encoder call named, through an address or a resource ID that
+/// memory holds. A release waits for every such command buffer committed before it, and for no
+/// other (`crate::memory::Wait`): what a command buffer keeps is not released before it retires.
+/// These are every path that sets [`Gpu::unbound`], and [`Building::reaches_unbound`] is the one
+/// setter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unbound {
+    /// A dispatch or a draw of a pipeline state whose functions may reach a resource through
+    /// something other than their bound slots, for any use
+    /// (`PipelineInterface::reaches_unbound_handles`): an argument buffer's resources, an address
+    /// stored in a buffer, a resource ID, an indirect command buffer, ray tracing, a call the
+    /// translator cannot see into, or a fact the interface does not state.
+    Pipeline,
+    /// An execution of an indirect command buffer's commands: its records name buffers by address
+    /// and states the runtime resolves, which no encoder call named.
+    IndirectCommands,
 }
 
 /// Whether `segments` hold nothing for the GPU: no commands, wait or signal ([`Gpu::is_empty`]).
@@ -588,6 +610,7 @@ impl CommandBuffer {
                             input_sets: crate::bound::Sets::default(),
                             coherence,
                             invalid_resource: false,
+                            unbound: None,
                         },
                         handlers: Handlers {
                             scheduled: Vec::new(),
@@ -891,8 +914,9 @@ impl CommandBuffer {
             drawable.presented();
         }
         let seq = work.seq();
-        // What is given back from now waits for this command buffer (`crate::memory::Wait`).
-        core.pool.committed(seq);
+        // What is given back from now waits for this command buffer where it may reach past what
+        // it keeps (`crate::memory::Wait`).
+        core.pool.committed(seq, gpu.unbound.is_some());
         let pending = Pending {
             seq,
             next: 0,
@@ -1840,6 +1864,13 @@ impl Building {
         self.gpu.invalid_resource = true;
     }
 
+    /// A command recorded may reach a resource past what the command buffer keeps, by `cause`
+    /// ([`Unbound`]): every release from its commit waits for it to retire. The first cause is
+    /// kept.
+    pub(crate) fn reaches_unbound(&mut self, cause: Unbound) {
+        self.gpu.unbound.get_or_insert(cause);
+    }
+
     /// Copies `bytes` into the parameter ring, returning their address.
     pub(crate) fn write_ring(&mut self, bytes: &[u8]) -> Result<u64, Error> {
         Ok(self.write_ring_placed(bytes)?.address)
@@ -2335,7 +2366,7 @@ pub(crate) fn retire(
         }
     }
     // What was released while it was in flight may go (`crate::memory::Wait`).
-    core.pool.ended();
+    core.pool.ended(gpu.unbound.is_some());
     let (stamps, stages) = {
         let mut state = lock(&inner.state);
         // One with nothing for the GPU, as Metal reports it: its start and end equal, at its

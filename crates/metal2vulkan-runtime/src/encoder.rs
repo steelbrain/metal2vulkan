@@ -5,7 +5,7 @@ use crate::arena;
 use crate::bound::{null, Descriptor};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::coherence::Range;
-use crate::command::{Building, CommandBuffer, Owed};
+use crate::command::{Building, CommandBuffer, Owed, Unbound};
 use crate::counters::{Gauge, Metric};
 use crate::device::Core;
 use crate::error::{
@@ -1601,6 +1601,11 @@ impl ComputeCommandEncoder {
             // The dispatch's segment marks what it does and takes the copies back owed to it, in
             // a new one past a signal.
             building.open_segment()?;
+            // A kernel that may reach a resource no encoder call named holds every release
+            // committed after this command buffer until it retires.
+            if interface.reaches_unbound {
+                building.reaches_unbound(Unbound::Pipeline);
+            }
             // Heap textures it writes that an alias's write left stale move from undefined first
             // (`crate::alias`).
             if building.aliased() {

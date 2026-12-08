@@ -100,7 +100,7 @@
 use crate::alias;
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::coherence::Range;
-use crate::command::{Building, CommandBuffer};
+use crate::command::{Building, CommandBuffer, Unbound};
 use crate::counters::{Gauge, Metric};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
@@ -3924,6 +3924,7 @@ impl RenderCommandEncoder {
         let pipeline = compiled.pipeline(topology, self.raster, words, own_inputs)?;
         let discards = compiled.discards();
         let writes_memory = draws.writes_memory;
+        let reaches_unbound = draws.reaches_unbound;
         let strides = draws.strides;
         let planes = draws.planes;
         let inputs = draws.inputs && own_inputs;
@@ -4039,6 +4040,15 @@ impl RenderCommandEncoder {
         }
         if self.facts.host {
             building.wrote_host();
+        }
+        // A state whose functions may reach a resource no encoder call named, and an execution
+        // of an indirect command buffer's commands, hold every release committed after this
+        // command buffer until it retires.
+        if reaches_unbound {
+            building.reaches_unbound(Unbound::Pipeline);
+        }
+        if commands {
+            building.reaches_unbound(Unbound::IndirectCommands);
         }
         // The command buffer keeps the index buffer, the arguments' buffer and a patch draw's
         // index buffers until it retires, as it keeps a buffer bound to a slot: the GPU reads them

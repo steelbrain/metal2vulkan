@@ -248,10 +248,10 @@ pub(crate) struct WorkState {
     next_place: u64,
     /// The progress value of the last submission.
     progress: u64,
-    /// The command buffers whose last segment a submission not seen complete when the submit
-    /// thread last looked carried, in the order submitted: each one's place in the commit order
-    /// and that submission's progress value ([`Work::settled`]). At most the command buffers
-    /// the queues hold at once.
+    /// The command buffers that may reach past what they keep (`crate::command::Unbound`) whose
+    /// last segment a submission not seen complete when the submit thread last looked carried, in
+    /// the order submitted: each one's place in the commit order and that submission's progress
+    /// value ([`Work::settled`]). At most the command buffers the queues hold at once.
     carried: VecDeque<(u64, u64)>,
     /// The progress value at which the uploads the last submission to take any took complete:
     /// that submission's, or the one their own batch signals where the host waits for them
@@ -1758,14 +1758,15 @@ impl Work {
         self.lock().progress
     }
 
-    /// Once every command buffer committed up to place `commits` in the commit order is
-    /// submitted, or ended before it was: the progress value of the last submission that carried
-    /// the last segment of one of them, which no later commit moves, or 0 where each was seen
-    /// complete. None while one waits in its queue's FIFO or in a group not yet submitted
-    /// (`crate::memory::Wait`).
+    /// Once every command buffer that may reach past what it keeps (`crate::command::Unbound`)
+    /// committed up to place `commits` in the commit order is submitted, or ended before it was:
+    /// the progress value of the last submission that carried the last segment of one of them,
+    /// which no later commit moves, or 0 where each was seen complete. None while one waits in its
+    /// queue's FIFO or in a group not yet submitted (`crate::memory::Wait`). A command buffer that
+    /// reaches only what it keeps is not waited for, held at an event wait or not.
     pub(crate) fn settled(&self, commits: u64) -> Option<u64> {
         let state = self.lock();
-        let waits = |pending: &Pending| pending.seq <= commits;
+        let waits = |pending: &Pending| pending.gpu.unbound.is_some() && pending.seq <= commits;
         let queued = (state.fifos.iter()).flat_map(|fifo| &fifo.entries);
         let staged = (state.fifos.iter()).filter_map(|fifo| fifo.group.as_ref());
         let held = queued.filter_map(|entry| entry.pending.as_ref()).any(waits)
@@ -2546,8 +2547,11 @@ impl WorkState {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (self.assigned)
             .extend((batch.finished.iter()).map(|(_, pending, _)| (pending.seq, pending.value)));
-        (self.carried)
-            .extend((batch.finished.iter()).map(|(_, pending, _)| (pending.seq, pending.value)));
+        (self.carried).extend(
+            (batch.finished.iter())
+                .filter(|(_, pending, _)| pending.gpu.unbound.is_some())
+                .map(|(_, pending, _)| (pending.seq, pending.value)),
+        );
         let uploads = self.take_uploads(core, released, uploaded, through);
         Some((value, alone.then_some(uploaded), uploads, batch))
     }

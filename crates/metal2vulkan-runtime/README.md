@@ -452,17 +452,29 @@ in its memory.
   An allocation that holds no block anyone holds is idle. Its idle time starts when its last block
   comes back, and only a take that lands in it again ends it. The idle age is 250 ms, on every
   device: the block-maker thread frees each allocation idle that long, one at a time, after
-  `BlockMappings::unmap` of it, once every command buffer committed before it went idle has
-  retired. Memory a command buffer reaches by address alone (a heap's buffers through an argument
-  buffer, with no handle of them) is so never freed while work committed before its release is
+  `BlockMappings::unmap` of it, once every command buffer committed before it went idle that may
+  reach past what it keeps has retired. A command buffer may reach past what it keeps where it
+  dispatches or draws with a pipeline state whose functions may reach a resource through something
+  other than their bound slots, for any use (`PipelineInterface::reaches_unbound_handles`: an
+  argument buffer's resources, an address stored in a buffer, a resource ID, ray tracing, a call
+  the translator cannot see into), or executes an indirect command buffer's commands; which
+  resource it reaches nothing names, so every free waits for each such command buffer committed
+  before it, wherever its memory lies. Any other command buffer reaches only what it keeps: the
+  buffers, textures, sampler states, heaps' blocks and pipeline states its encoders bound, declared
+  or copied, none of which goes before it retires, so no free waits for it. Memory a command
+  buffer reaches by address alone (a heap's buffers through an argument buffer, with no handle of
+  them) is so never freed while work committed before its release that may reach it is
   unretired; a range of it taken again meanwhile still gives such a reader the new block's bytes.
   "Committed before" is the order the runtime is handed: a consumer that forwards a guest's
   releases (of memory, textures or samplers) hands each one over after every commit the guest made
   before it, or the guest's earlier work can meet memory and objects already freed.
   So a program that keeps committing gives back what it stopped using within 250 ms plus the
-  frees ahead of it and the work in flight at its release. A command buffer that waits at an event
+  frees ahead of it and the work in flight at its release that may reach past what it keeps. A
+  command buffer that may reach past what it keeps and waits at an event
   (`CommandBuffer::encode_wait_for_event`) holds every such free released after its commit until
-  it retires, as a free waits for the command buffers committed before it in commit order. The
+  it retires, as a free waits for those command buffers committed before it in commit order; one
+  that reaches only what it keeps holds none (Known gaps of memory blocks).
+  The
   harness's own rows `idle_frees` and `idle_frees_under_commits` hold each free, measured alone,
   to begin within 25 ms of its idle age, with no commits and with one every 2 ms. It frees
   between the allocations it makes, never beside one. Each class keeps a reserve that the idle
@@ -817,7 +829,8 @@ An imported block is Shared, and is the whole of an allocation of its own, whose
 (`BlockInfo::allocation`) no hook is told of. Each import is one `VkDeviceMemory` allocation and
 counts against the device's allocations; `Gauges::imports` counts those live. The block lives
 until its last handle and its last buffer, command buffer or upload are gone, and every command
-buffer committed before then has retired (one may reach it by address alone); then the block-maker
+buffer committed before then that may reach past what it keeps has retired (one may reach it by
+address alone; Memory blocks and buffers); then the block-maker
 thread frees its memory, which ends the import, and runs `release`, Metal's deallocator, after it
 (at teardown, on the thread that tears down). Neither `BlockMappings` hook runs for an imported
 block.
@@ -1366,6 +1379,15 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 
 ### Known gaps of memory blocks
 
+- A free waits for every command buffer committed before it that may reach past what it keeps (a
+  pipeline state whose functions may reach a resource through something other than their bound
+  slots, an execution of an indirect command buffer), whatever memory or object it frees: such a
+  command buffer reaches resources no encoder call named, so nothing says which. A guest that
+  holds such a command buffer uncompleted (a long job, a wait on an event it does not signal) pins
+  every free and release on the device committed after it, and its memory grows until that
+  command buffer completes. Every command buffer completes on one progress timeline, so a free
+  that waits for such a command buffer submitted behind a long one that reaches only what it
+  keeps waits for that one too.
 - Vulkan promises host access only; a write by another device into host-pointer memory is taken as a host write once that API reports the copy complete.
 - Vulkan defines host access only through its own mapping and through host-pointer imports. For an aliased write to an imported dma-buf, the order rests on the pages being the same and the type being host-coherent, measured on the Radeon 780M (RADV), not on a sentence of the spec.
 - The first acquire of a texture in place over a dma-buf's import names the general layout as its old one, though the runtime has released nothing yet and the image was made undefined. Table 17 implies a layout for Direct3D 11 handles alone, so the first acquire's old layout is by the same convention as later ones, not by a sentence.
@@ -1959,8 +1981,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   until the vacate below, the index is still the released object's and a placement is defined;
   the displaced form is for that window. Work in flight may read a released object that still
   holds its index: a texture's index, elements, views and image, a texture view's views, and a
-  sampler state's index and device samplers go once every command buffer committed before the release
-  has retired, at once where none is in flight, so that work reads them as they were
+  sampler state's index and device samplers go once every command buffer committed before the
+  release that may reach past what it keeps (through a resource ID or an address, Memory blocks
+  and buffers) has retired, at once where none is in flight, so that work reads them as they were
   (`Gauges::releases_waiting` counts what waits). An image that an upload (its move home, a copy)
   or a command buffer still holds then goes once that holder retired too, and waits for no
   command buffer committed after the release. Work committed after the release holds none of
@@ -1971,8 +1994,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   released textures a frame in flight still sampled finished every run with no command buffer
   error on two Macs, with the answer it gave with the textures held on a Radeon Pro 5300M, and one
   a few channel levels off it, differing from run to run, on an Apple M3 Max. The runtime gives
-  the first answer. As with memory, a command
-  buffer that waits at an event holds every such release after its commit until it retires. A
+  the first answer. As with memory, a command buffer that may reach past what it keeps and waits
+  at an event holds every such release after its commit until it retires. A
   sampler state or constexpr sampler whose device samplers equal the displaced one's is safe under
   work in flight: equal create infos share the device's `VkSampler`s, the arrays keep the samplers last written at each index, and
   an element that holds its sampler already is not written, so the placement changes no

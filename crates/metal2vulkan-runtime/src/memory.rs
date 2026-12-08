@@ -87,14 +87,19 @@ pub(crate) fn remade(freed: u64, now: u64) -> bool {
 pub(crate) const SPARSE: u64 = 16;
 
 /// What a release waits for before its memory, object or index goes: the command buffers
-/// committed before it, which may reach it with no handle of it, by address (a heap's buffers
-/// through an argument buffer) or through set 1 (a heap's textures and sampler states by their
-/// resource IDs). Such a reader may read another block's bytes by then, as on a Mac, but never
-/// memory or an object the device freed. Nothing is kept past the work in flight, and no command
-/// buffer committed after the release is waited for.
+/// committed before it that may reach a resource past what they keep (`crate::command::Unbound`),
+/// which may reach it with no handle of it, by address (a heap's buffers through an argument
+/// buffer, a `gpuAddress` stored in memory) or through set 1 (a heap's textures and sampler states
+/// by their resource IDs). Which of those resources such a command buffer reaches nothing names,
+/// so every release waits for each one committed before it, as on a device-wide mark. A command
+/// buffer that reaches only what it keeps is waited for by no release: what it keeps is not
+/// released before it retires. A reader past what it keeps may read another block's bytes by
+/// then, as on a Mac, but never memory or an object the device freed. Nothing is kept past the
+/// work in flight, and no command buffer committed after the release is waited for.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Wait {
-    /// Every command buffer committed up to this place in the commit order is to be submitted.
+    /// Every command buffer that reaches past what it keeps, committed up to this place in the
+    /// commit order, is to be submitted.
     Commits(u64),
     /// Then the submission of this progress value is to complete: the last that carried one of
     /// them, or none (0).
@@ -763,10 +768,15 @@ pub(crate) struct Pool {
     /// Signalled whenever the state changes, for the block-maker thread and for takers waiting
     /// on it.
     changed: Condvar,
-    /// The last commit's place in the device's commit order, which memory given back notes, and
-    /// the command buffers committed and not yet retired.
+    /// The last commit's place in the device's commit order, and the command buffers committed
+    /// and not yet retired.
     commits: AtomicU64,
     in_flight: AtomicU64,
+    /// The place in the commit order of the last command buffer committed that may reach past
+    /// what it keeps (`crate::command::Unbound`), which memory given back notes, and those not yet
+    /// retired.
+    unbound_commits: AtomicU64,
+    unbound_in_flight: AtomicU64,
     /// The calls in [`await_retired`](Self::await_retired), which the last command buffer in
     /// flight wakes as it ends.
     retire_waits: AtomicU64,
@@ -1066,6 +1076,8 @@ impl Pool {
             changed: Condvar::new(),
             commits: AtomicU64::new(0),
             in_flight: AtomicU64::new(0),
+            unbound_commits: AtomicU64::new(0),
+            unbound_in_flight: AtomicU64::new(0),
             retire_waits: AtomicU64::new(0),
             rounds: AtomicU64::new(0),
             awaiting: AtomicBool::new(false),
@@ -1083,10 +1095,15 @@ impl Pool {
         lock(&self.state)
     }
 
-    /// A command buffer took place `seq` in the commit order.
-    pub(crate) fn committed(&self, seq: u64) {
+    /// A command buffer took place `seq` in the commit order; `unbound` where it may reach past
+    /// what it keeps, which the releases from now wait for ([`Wait`]).
+    pub(crate) fn committed(&self, seq: u64, unbound: bool) {
         self.in_flight.fetch_add(1, Ordering::SeqCst);
         self.commits.fetch_max(seq, Ordering::SeqCst);
+        if unbound {
+            self.unbound_in_flight.fetch_add(1, Ordering::SeqCst);
+            self.unbound_commits.fetch_max(seq, Ordering::SeqCst);
+        }
     }
 
     /// The command buffers committed and not yet retired.
@@ -1094,9 +1111,13 @@ impl Pool {
         self.in_flight.load(Ordering::SeqCst)
     }
 
-    /// A command buffer committed retired, completed or ended. The last one in flight wakes the
-    /// calls waiting for none to be ([`await_retired`](Self::await_retired)).
-    pub(crate) fn ended(&self) {
+    /// A command buffer committed retired, completed or ended; `unbound` as it was committed
+    /// ([`committed`](Self::committed)). The last one in flight wakes the calls waiting for none
+    /// to be ([`await_retired`](Self::await_retired)).
+    pub(crate) fn ended(&self, unbound: bool) {
+        if unbound {
+            self.unbound_in_flight.fetch_sub(1, Ordering::SeqCst);
+        }
         let last = self.in_flight.fetch_sub(1, Ordering::SeqCst) == 1;
         if last && self.retire_waits.load(Ordering::SeqCst) > 0 {
             let _state = self.lock();
@@ -1169,21 +1190,22 @@ impl Pool {
         self.freed.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// What memory given back now waits for: every command buffer committed so far, nothing where
-    /// none is in flight.
+    /// What memory given back now waits for: every command buffer committed so far that may reach
+    /// past what it keeps, nothing where none is in flight.
     fn noted(&self) -> Wait {
-        match self.in_flight.load(Ordering::SeqCst) {
+        match self.unbound_in_flight.load(Ordering::SeqCst) {
             0 => Wait::Progress(0),
-            _ => Wait::Commits(self.commits.load(Ordering::SeqCst)),
+            _ => Wait::Commits(self.unbound_commits.load(Ordering::SeqCst)),
         }
     }
 
-    /// What a release noted now waits for, with the commits made by now ([`Mark`]).
+    /// What a release noted now waits for, with the place in the commit order it is noted at
+    /// ([`Mark`]): the last command buffer's that may reach past what it keeps.
     pub(crate) fn mark(&self) -> Mark {
         let wait = self.noted();
         let commits = match wait {
             Wait::Commits(commits) => commits,
-            Wait::Progress(_) => self.commits.load(Ordering::SeqCst),
+            Wait::Progress(_) => self.unbound_commits.load(Ordering::SeqCst),
         };
         Mark { wait, commits }
     }
@@ -1266,11 +1288,18 @@ impl Pool {
         }
     }
 
-    /// For the device tests: the last commit's place in the commit order, which a release made
-    /// now notes while work is in flight.
+    /// For the device tests: the command buffers committed and not yet retired that may reach
+    /// past what they keep (`crate::command::Unbound`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn unbound_in_flight(&self) -> u64 {
+        self.unbound_in_flight.load(Ordering::SeqCst)
+    }
+
+    /// For the device tests: the place in the commit order of the last command buffer committed
+    /// that may reach past what it keeps, which a release made now notes while one is in flight.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn commits(&self) -> u64 {
-        self.commits.load(Ordering::SeqCst)
+        self.unbound_commits.load(Ordering::SeqCst)
     }
 
     /// For the device tests: whether the class holds a wholly free unit ([`State::whole`]), so
