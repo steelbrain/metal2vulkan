@@ -2486,6 +2486,47 @@ fn nan_operands() -> Vec<u64> {
     ]
 }
 
+/// `round`'s one sum, the step added to the truncation, is an `OpFAdd` decorated `NoContraction`
+/// whatever the call's contraction, on `float` and `half`, scalar and vector: without the
+/// decoration Vulkan lets the device fold `t + 0` to `t` (or move the add into the select's arms),
+/// which drops the `+0` Metal answers for a zero result.
+#[test]
+fn round_adds_its_step_without_contraction() {
+    use crate::spv::{Decoration, Op};
+    for lane in [float(32), float(16)] {
+        for lanes in [1u8, 4] {
+            let f = vec(lane, lanes);
+            for contract in [Contraction::Allowed, Contraction::Forbidden] {
+                let what = format!("round {f:?} {contract:?}");
+                let m = kernel(&[f], f, &|fb, a| {
+                    math::float_fn(fb, FloatFn::Round, f, contract, a, &Lib::instructions())
+                })
+                .expect("kernel");
+                let words = crate::spirv::serialize::serialize(m).expect("words").words;
+                let (mut adds, mut uncontracted) = (Vec::new(), Vec::new());
+                let mut i = 5;
+                while i < words.len() {
+                    let (n, code) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
+                    if code == Op::FAdd as u32 {
+                        adds.extend(words.get(i + 2).copied());
+                    }
+                    if code == Op::Decorate as u32
+                        && words.get(i + 2) == Some(&(Decoration::NoContraction as u32))
+                    {
+                        uncontracted.extend(words.get(i + 1).copied());
+                    }
+                    i += n.max(1);
+                }
+                assert_eq!(adds.len(), 1, "{what}: OpFAdds {adds:?}");
+                assert!(
+                    adds.iter().all(|a| uncontracted.contains(a)),
+                    "{what}: OpFAdd {adds:?}, NoContraction on {uncontracted:?}"
+                );
+            }
+        }
+    }
+}
+
 /// Class H: a `half` `fmod` is its `float` remainder rounded, C's, with the dividend's sign, which
 /// the interpreter's `OpFRem` answers: a zero remainder of a nonzero dividend is the zero of the
 /// dividend's sign (`fmod(-2, 0.5)` and `fmod(-65504, 65504)` are `-0`), where Metal answers `+0`
