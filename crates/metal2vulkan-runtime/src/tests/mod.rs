@@ -48,7 +48,7 @@ pub(crate) mod draw;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod event_values;
 mod export;
-mod exported_overs;
+pub(crate) mod exported_overs;
 mod extended_range;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod failed_waits;
@@ -147,6 +147,7 @@ mod point_size_note;
 mod pool_reach;
 mod present;
 mod private_arena;
+mod private_overs;
 mod private_sinks;
 mod push_window;
 mod quad_control;

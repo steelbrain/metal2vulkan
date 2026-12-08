@@ -16,7 +16,7 @@
 //! copies the plane in again.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::{
         Block, Buffer, BufferLayout, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
@@ -46,7 +46,7 @@ mod on_device {
     /// A kernel that loads a pointer from buffer 0, an argument buffer of one pointer member, and
     /// stores each thread's position at word `gid` past it: a write through an address outside
     /// its bound slots.
-    const STORE_THROUGH: &str = r#"; Owned synthetic kernel.
+    pub(crate) const STORE_THROUGH: &str = r#"; Owned synthetic kernel.
 source_filename = "store_through.metal"
 target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
 target triple = "air64_v28-apple-macosx26.0.0"
