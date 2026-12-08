@@ -1,14 +1,18 @@
 //! Recording: a command pool and the command buffers allocated from it, recycled from one Metal
 //! command buffer (or upload) to the next once its work has completed.
 
+use crate::command::DeviceLoss;
+use crate::complete;
 use crate::counters::{Counters, Metric};
 use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::hazard::Hazards;
 use crate::reaper::{Free, Job};
+use crate::submit::short_of_memory;
 use crate::times::{self, Pair};
 use ash::vk;
 use std::sync::Mutex;
+use std::time::Instant;
 
 /// The most idle pools the device keeps; one given back past them is destroyed.
 pub(crate) const IDLE_MAX: usize = 64;
@@ -30,7 +34,10 @@ pub(crate) struct Recorder {
 }
 
 impl Recorder {
-    /// The next command buffer, begun for one submission.
+    /// The next command buffer, begun for one submission. One whose begin fails is spent until a
+    /// reset of the pool puts every command buffer of it in its initial state: Vulkan 1.4
+    /// (section 6.4) states no state for a command buffer whose `vkBeginCommandBuffer` failed, so
+    /// it is not begun again before that reset.
     pub(crate) fn next(&mut self, device: &ash::Device) -> Result<vk::CommandBuffer, Error> {
         if self.used == self.buffers.len() {
             let info = vk::CommandBufferAllocateInfo::default()
@@ -43,12 +50,13 @@ impl Recorder {
             self.buffers.push(buffer);
         }
         let buffer = self.buffers[self.used];
+        self.used += 1;
         let begin = vk::CommandBufferBeginInfo::default()
             .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
-        // SAFETY: the buffer is in its initial state: allocated now or reset with its pool.
+        // SAFETY: the buffer is in its initial state: allocated now or reset with its pool, and
+        // never begun since.
         unsafe { device.begin_command_buffer(buffer, &begin) }
             .map_err(Error::vulkan("vkBeginCommandBuffer"))?;
-        self.used += 1;
         Ok(buffer)
     }
 }
@@ -80,6 +88,35 @@ pub(crate) fn end_own(core: &Core, command: vk::CommandBuffer) -> Result<(), vk:
     }
     // SAFETY: the command buffer is recording, and only the submit thread has it.
     unsafe { core.device.end_command_buffer(command) }
+}
+
+/// Runs `record`, a recording of the runtime's own on the submit thread that begins and ends its
+/// command buffer ([`next_own`], [`end_own`]): an upload's begin, a hand-over of memory another
+/// API shares, the moves of heap textures from undefined. Where a Vulkan call of it answers out of
+/// host or device memory, the block-maker thread frees every idle allocation now, as ahead of a
+/// submission's retry (`Pool::free_idle_now`, waiting at most [`complete::LOSS_POLL`] for it), and
+/// `record` runs once more ([`Metric::RecordRetries`]), from a new begin: a run that fails leaves
+/// its command buffer unused, a recorder it took given back or holding it spent (a command buffer
+/// whose end failed is invalid, Vulkan 1.4, `vkEndCommandBuffer`), and counts nothing of what it
+/// recorded. What the runtime marked before the recording (a texture's move, a making owed) is not
+/// undone: the second run records the same commands. A failure of that run, or any other failed
+/// result, is the loss of its call.
+pub(crate) fn retried<T>(
+    core: &Core,
+    mut record: impl FnMut() -> Result<T, Error>,
+) -> Result<T, DeviceLoss> {
+    let recorded = match record() {
+        Err(Error::Vulkan { result, .. }) if short_of_memory(result) => {
+            core.counters.count(Metric::RecordRetries);
+            (core.pool).free_idle_now(Instant::now() + complete::LOSS_POLL);
+            record()
+        }
+        recorded => recorded,
+    };
+    recorded.map_err(|error| match error {
+        Error::Vulkan { call, result } => DeviceLoss::of(call)(result),
+        error => unreachable!("a recording fails only in a Vulkan call: {error}"),
+    })
 }
 
 /// For the device tests: whether `left`, a count of recording calls still to fail, takes one.

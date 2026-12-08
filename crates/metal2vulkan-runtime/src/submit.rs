@@ -461,6 +461,22 @@ impl Upload {
         record::end_own(core, self.command)
     }
 
+    /// [`end`](Self::end), for a recording that records again where its end fails
+    /// ([`record::retried`]): the upload, ended, or the failed end, the upload given back, its
+    /// command buffer invalid (Vulkan 1.4, `vkEndCommandBuffer`) until its pool's reset.
+    fn ended(self, core: &Core) -> Result<Upload, Error> {
+        match self.end(core) {
+            Ok(()) => Ok(self),
+            Err(result) => {
+                self.retire(core, times::OwnEnd::Unsent);
+                Err(Error::Vulkan {
+                    call: "vkEndCommandBuffer",
+                    result,
+                })
+            }
+        }
+    }
+
     /// Records `homes`, images' moves from undefined to their home layouts
     /// ([`Image::homing`]): those in place over host memory's import between the saves and
     /// write-backs of the bytes under them ([`restore`](Self::restore)); the others in one
@@ -602,29 +618,27 @@ impl Upload {
 
     /// A new upload that hands `handed`, resources in memory another API shares, over
     /// (`crate::handed`) as `hand` says, in one barrier counted in `core`'s counters, its command
-    /// buffer ended; with the first failed call, which loses the device. An acquire follows a
+    /// buffer ended, recorded again where a call fails for want of memory
+    /// ([`record::retried`]); Err: the failed call, which loses the device. An acquire follows a
     /// global barrier from and to every stage: an acquire's own first synchronization scope does
     /// not apply, and the release before it, an earlier submission's on the one queue or the
     /// making's at its own submission's head, must happen before it (Vulkan 1.4, section 7.7.6:
     /// "VK_PIPELINE_STAGE_ALL_COMMANDS_BIT is the only valid stage to wait on or wait for these
     /// operations"). A release or a making holds what it hands over until it retires.
-    fn hand_over(
-        core: &Core,
-        handed: &[Handed],
-        hand: Hand,
-    ) -> (Option<Upload>, Result<(), DeviceLoss>) {
-        let mut upload = match Upload::begin(core, 0) {
-            Ok(upload) => upload,
-            Err(Error::Vulkan { call, result }) => {
-                return (None, Err(DeviceLoss::of(call)(result)))
-            }
-            Err(error) => unreachable!("an upload's begin fails only in a Vulkan call: {error}"),
-        };
+    fn hand_over(core: &Core, handed: &[Handed], hand: Hand) -> Result<Upload, DeviceLoss> {
+        record::retried(core, || Upload::handing(core, handed, hand))
+    }
+
+    /// One recording of [`hand_over`](Self::hand_over)'s upload, ended, and only then counted;
+    /// where a call fails, the upload begun is given back.
+    fn handing(core: &Core, handed: &[Handed], hand: Hand) -> Result<Upload, Error> {
+        let upload = Upload::begin(core, 0)?;
         let device = &core.device;
         let acquire = hand == Hand::Acquire;
+        let mut barriers = 0;
         if acquire {
             record::barrier(device, upload.command, Reach::Commands);
-            core.counters.count(Metric::UploadBarriers);
+            barriers += 1;
         }
         // A making's images move out of the undefined layout first, within the runtime's queue
         // family, so that its release names the general layout.
@@ -638,9 +652,26 @@ impl Upload {
             // it; each image is the device's, held by the submission until it retires, undefined
             // and not yet used.
             unsafe { device.cmd_pipeline_barrier2(upload.command, &dependency) };
-            core.counters.count(Metric::UploadBarriers);
+            barriers += 1;
         }
         let (images, buffers) = handed::barriers(handed, core.family, hand);
+        let dependency = vk::DependencyInfo::default()
+            .image_memory_barriers(&images)
+            .buffer_memory_barriers(&buffers);
+        // SAFETY: the upload's command buffer is recording, and only the submit thread has it;
+        // each image and block is the device's, held by the submission until it retires, each
+        // image general between commands, a making's moved there above, and a dma-buf's foreign
+        // family is enabled.
+        unsafe { device.cmd_pipeline_barrier2(upload.command, &dependency) };
+        barriers += 1;
+        let mut upload = upload.ended(core)?;
+        for _ in 0..barriers {
+            core.counters.count(Metric::UploadBarriers);
+        }
+        core.counters.count(match acquire {
+            true => Metric::ExternalAcquires,
+            false => Metric::ExternalReleases,
+        });
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if acquire {
             let recorded = (handed.iter())
@@ -652,26 +683,10 @@ impl Upload {
                 .map(|(image, barrier)| (image, barrier.old_layout));
             lock(&core.work.acquired).extend(recorded);
         }
-        let dependency = vk::DependencyInfo::default()
-            .image_memory_barriers(&images)
-            .buffer_memory_barriers(&buffers);
-        // SAFETY: the upload's command buffer is recording, and only the submit thread has it;
-        // each image and block is the device's, held by the submission until it retires, each
-        // image general between commands, a making's moved there above, and a dma-buf's foreign
-        // family is enabled.
-        unsafe { device.cmd_pipeline_barrier2(upload.command, &dependency) };
-        core.counters.count(Metric::UploadBarriers);
-        core.counters.count(match acquire {
-            true => Metric::ExternalAcquires,
-            false => Metric::ExternalReleases,
-        });
         if !acquire {
             upload.held.extend(handed.iter().map(Handed::held));
         }
-        let ended = upload
-            .end(core)
-            .map_err(DeviceLoss::of("vkEndCommandBuffer"));
-        (Some(upload), ended)
+        Ok(upload)
     }
 }
 
@@ -3144,7 +3159,10 @@ fn scheduled(joined: &mut Vec<Joined>) {
 /// (`Metrics::submit_retries`). Where a call of the retry answers so too, that part and each
 /// after it go with the runtime's work alone ([`withdraw`]), and the command buffers of the
 /// guest's in them end `OutOfMemory`. Any other failed call, a failure of that last call or of
-/// recording what goes in it, is taken as a loss. Returns the commit numbers of the command
+/// recording what goes in it, is taken as a loss. A recording of the runtime's own here whose
+/// call fails for want of memory is made again once, from a new begin ([`record::retried`]): an
+/// upload begun for the copies, a hand-over, the moves of a withdrawn command buffer; an upload's
+/// end is not, as earlier calls recorded its commands. Returns the commit numbers of the command
 /// buffers withdrawn.
 fn submit(
     core: &Core,
@@ -3196,10 +3214,9 @@ fn submit(
     }
     match (sides && kept.is_empty(), empty) {
         (true, Some(upload)) => kept.push(upload),
-        (true, None) => match Upload::begin(core, 0) {
+        (true, None) => match record::retried(core, || Upload::begin(core, 0)) {
             Ok(upload) => kept.push(upload),
-            Err(Error::Vulkan { call, result }) => ok = Err(DeviceLoss::of(call)(result)),
-            Err(error) => unreachable!("an upload's begin fails only in a Vulkan call: {error}"),
+            Err(loss) => ok = ok.and(Err(loss)),
         },
         (false, Some(upload)) => {
             upload.retire(core, times::OwnEnd::Unsent);
@@ -3326,13 +3343,13 @@ fn submit(
     // ahead of the first part's acquire (`crate::handed`).
     let made = match making.is_empty() {
         true => None,
-        false => {
-            let (upload, done) = Upload::hand_over(core, &making, Hand::Make);
-            if let (true, Err(loss)) = (ok.is_ok(), done) {
-                ok = Err(loss);
+        false => match Upload::hand_over(core, &making, Hand::Make) {
+            Ok(upload) => Some(upload),
+            Err(loss) => {
+                ok = ok.and(Err(loss));
+                None
             }
-            upload
-        }
+        },
     };
     segments.splice(
         0..0,
@@ -3395,11 +3412,13 @@ fn submit(
                 true => Hand::Acquire,
                 false => Hand::Release,
             };
-            let (upload, done) = Upload::hand_over(core, handed, hand);
-            if let (true, Err(loss)) = (ok.is_ok(), done) {
-                ok = Err(loss);
-            }
-            let upload = upload?;
+            let upload = match Upload::hand_over(core, handed, hand) {
+                Ok(upload) => upload,
+                Err(loss) => {
+                    ok = ok.and(Err(loss));
+                    return None;
+                }
+            };
             let command = upload.command;
             if acquire && handed.iter().any(Handed::d3d11) {
                 planes.push(command);
@@ -3602,9 +3621,10 @@ fn calls(
     Ok(())
 }
 
-/// Whether a failed `vkQueueSubmit2` answered out of host or device memory, which leaves
-/// everything it names as it was (Vulkan 1.4, `vkQueueSubmit2`).
-fn short_of_memory(result: vk::Result) -> bool {
+/// Whether a failed Vulkan call answered out of host or device memory: a `vkQueueSubmit2` that so
+/// answers leaves everything it names as it was (Vulkan 1.4, `vkQueueSubmit2`), and a recording
+/// so failed is made again ([`record::retried`]).
+pub(crate) fn short_of_memory(result: vk::Result) -> bool {
     matches!(
         result,
         vk::Result::ERROR_OUT_OF_HOST_MEMORY | vk::Result::ERROR_OUT_OF_DEVICE_MEMORY
@@ -3678,7 +3698,8 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), vk::Resul
 /// staged, so no signal of the event was staged after it. Returns the commit numbers of the
 /// command buffers withdrawn.
 ///
-/// Err: the Vulkan call that failed recording a command buffer of moves, which loses the device.
+/// Err: the Vulkan call that failed recording a command buffer of moves, twice for want of memory
+/// ([`record::retried`]) or once otherwise, which loses the device.
 fn withdraw(
     core: &Core,
     parts: &mut [(u64, Vec<Staged>)],
@@ -3703,30 +3724,35 @@ fn withdraw(
         if staged.moves.is_empty() || ok.is_err() {
             continue;
         }
-        let upload = match Upload::begin(core, 0) {
-            Ok(upload) => upload,
-            Err(Error::Vulkan { call, result }) => {
-                ok = Err(DeviceLoss::of(call)(result));
+        let moves = &staged.moves;
+        // Its moves recorded, the upload ended, and only then counted (`record::retried`).
+        let recorded = record::retried(core, || {
+            let upload = Upload::begin(core, 0)?;
+            let mut counts = Vec::new();
+            // SAFETY: the upload's command buffer is recording, and only the submit thread has
+            // it; the command buffer withdrawn keeps each texture until it retires, at its part's
+            // value or later, after this upload in that part; a move from undefined names no
+            // layout the image must be in.
+            unsafe {
+                alias::record(
+                    device,
+                    upload.command,
+                    moves,
+                    Metric::UploadBarriers,
+                    &mut |metric| counts.push(metric),
+                );
+            }
+            upload.ended(core).map(|upload| (upload, counts))
+        });
+        let (upload, counts) = match recorded {
+            Ok(recorded) => recorded,
+            Err(loss) => {
+                ok = Err(loss);
                 continue;
             }
-            Err(error) => unreachable!("an upload's begin fails only in a Vulkan call: {error}"),
         };
-        let counters = &core.counters;
-        // SAFETY: the upload's command buffer is recording, and only the submit thread has it;
-        // the command buffer withdrawn keeps each texture until it retires, at its part's value
-        // or later, after this upload in that part; a move from undefined names no layout the
-        // image must be in.
-        unsafe {
-            alias::record(
-                device,
-                upload.command,
-                &staged.moves,
-                Metric::UploadBarriers,
-                &mut |metric| counters.count(metric),
-            );
-        }
-        if let Err(result) = upload.end(core) {
-            ok = Err(DeviceLoss::of("vkEndCommandBuffer")(result));
+        for metric in counts {
+            core.counters.count(metric);
         }
         staged.command =
             Some(vk::CommandBufferSubmitInfo::default().command_buffer(upload.command));

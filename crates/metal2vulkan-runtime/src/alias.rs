@@ -62,7 +62,7 @@ use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::hazard::{Access, HeapId};
 use crate::memory::BlockId;
-use crate::record::{end_own, memory_barrier, next_own, Reach, Recorder};
+use crate::record::{end_own, memory_barrier, next_own, retried, Reach, Recorder};
 use ash::vk;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, DefaultHasher};
@@ -535,7 +535,9 @@ impl Aliased {
 /// As the submit thread stages a segment whose part is `part`: the moves its checks find owed (a
 /// write's where its texture is stale, any where its texture is unmoved), recorded into a command
 /// buffer of `recorder` that goes ahead of the segment's, each counted (`Metrics::heap_moves`);
-/// then its writes, applied in order. `None` where nothing is owed.
+/// then its writes, applied in order. `None` where nothing is owed. A call of the recording that
+/// fails for want of memory has it recorded again, once, from a new command buffer of `recorder`
+/// ([`retried`]); the moves are counted once it has ended.
 ///
 /// Err: the Vulkan call that failed, which loses the device.
 pub(crate) fn stage(
@@ -561,24 +563,23 @@ pub(crate) fn stage(
         return Ok(None);
     }
     let device = &core.device;
-    let lost = |error: Error| match error {
-        Error::Vulkan { call, result } => DeviceLoss::of(call)(result),
-        error => unreachable!("a recorder fails only in a Vulkan call: {error}"),
-    };
-    let recorder = match recorder {
-        Some(recorder) => recorder,
-        None => recorder.insert(core.recorders.take(device).map_err(lost)?),
-    };
-    let command = next_own(core, recorder).map_err(lost)?;
-    let earlier = [memory_barrier(Reach::Commands)];
-    let dependency = vk::DependencyInfo::default()
-        .memory_barriers(&earlier)
-        .image_memory_barriers(&moves);
-    // SAFETY: the command buffer is recording, and only the submit thread has it; the command
-    // buffer it leads keeps each texture until it retires; a move from undefined names no layout
-    // the image must be in.
-    unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
-    end_own(core, command).map_err(DeviceLoss::of("vkEndCommandBuffer"))?;
+    let command = retried(core, || {
+        let recorder = match recorder {
+            Some(recorder) => recorder,
+            None => recorder.insert(core.recorders.take(device)?),
+        };
+        let command = next_own(core, recorder)?;
+        let earlier = [memory_barrier(Reach::Commands)];
+        let dependency = vk::DependencyInfo::default()
+            .memory_barriers(&earlier)
+            .image_memory_barriers(&moves);
+        // SAFETY: the command buffer is recording, and only the submit thread has it; the command
+        // buffer it leads keeps each texture until it retires; a move from undefined names no
+        // layout the image must be in.
+        unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
+        end_own(core, command).map_err(Error::vulkan("vkEndCommandBuffer"))?;
+        Ok(command)
+    })?;
     core.counters.count(Metric::OtherBarriers);
     for _ in &moves {
         core.counters.count(Metric::HeapMoves);
