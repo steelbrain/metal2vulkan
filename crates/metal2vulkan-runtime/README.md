@@ -6412,31 +6412,38 @@ cache is answered compile-required on both.
   require (`VUID-vkCmdDrawIndexedIndirect-robustBufferAccess2-08798`).
 - On the Mac host (KosmicKrisp, Mesa 26.3.1, on an Apple M3 Max), an indirect patch draw
   (`draw_patches_indirect`, `draw_indexed_patches_indirect`) of more than one instance can draw a
-  patch of an instance past the first from the wrong control points: the patch is missing where it
-  belongs, and a later patch position of the instance before it can be drawn in its place. It is a
-  race, so which patch goes wrong varies from one draw to the next, and a draw can be right. The
-  runtime records the draw as one `vkCmdDrawIndirect` of Metal's arguments, as on every device. The
-  driver runs tessellation as compute work, and for an indirect draw dispatches the vertex and
-  control-point grid sizes it computes in threads as that many threadgroups, so the extra work
-  overwrites the next instance's vertices and control points (read from the driver's source, not
-  instrumented). By the same source, the control-point work past the last instance's patches
-  writes over the draw's own vertex outputs, so an indirect patch draw of one instance can go wrong
-  the same way; no run has shown one wrong. Every form that would hand the driver no such draw
-  writes a new indirect command from the guest's arguments outside the render pass, so it would
-  copy those arguments and end and restart the pass at every indirect patch draw on every device;
-  the runtime keeps the one form. A bare Vulkan program of 2 patches in 2 instances, with no runtime code, lost the
-  second instance's second patch in 3 of 8 indirect draws and in none of 8 direct ones under
-  KosmicKrisp, and in none under MoltenVK on the same GPU; its indirect draws of one instance were
-  right. Three of the runtime's device tests draw patches of two instances with `indirect` true, and
-  each has failed there in one run and passed in another:
-  `every_device_reads_a_patch_draw_s_base_instance_after_tessellation` and
-  `every_device_reads_a_patch_s_position_as_its_primitive_id_under_a_patch_index_buffer` failed in
-  one run and passed in two others;
-  `every_device_reads_control_points_and_patch_indices_through_their_index_buffers` passed in the
-  first of those and failed in the second, where the second instance's two drawn patches were
-  missing and the first instance's positions 5 and 6 were drawn in their place. The first two pass
-  on RADV on the RX 7900 XTX and the Radeon 780M and on lavapipe, and all three on RADV on the RX
-  7900 XTX and the Radeon 780M.
+  patch of an instance past the first from an earlier instance's data: the patch is missing where
+  it belongs, and a patch at a position past the draw's last (`patch_start` plus the patch count or
+  more) is drawn in its place with the earlier instance's index. It is a race, so which patches go
+  wrong varies from one draw to the next, and a draw can be right. The runtime records the draw as
+  one `vkCmdDrawIndirect` of Metal's arguments, as on every device, and keeps that one form on every
+  device: every form that would hand the driver no such draw writes a new indirect command from the
+  guest's arguments outside the render pass, so it would copy those arguments and end and restart
+  the pass at every indirect patch draw on every device. The cause, read from the driver's source
+  and from three kept runs of the runtime's tests: the driver runs a tessellated draw's vertex stage
+  as a compute dispatch, and for an indirect draw it dispatches the vertex count as that many
+  threadgroups of 64 threads, not as that many threads, with no bound on the vertex index. The
+  invocations past the count of each instance store their outputs (a patch's position and instance
+  index) over the vertex outputs of the instances after it, up to 63 of them, in the same dispatch
+  as those instances' own invocations, and whichever store lands last is drawn. The runtime's
+  control stage has one output vertex, so the driver's control-stage dispatch is a direct draw's
+  size and overruns nothing, and the last instance's vertex overrun lands in the driver's memory
+  past the draw's vertex outputs, which only work after it takes and writes: by the same source, an
+  indirect patch draw of one instance is right. Measured with a bare Vulkan program of the
+  runtime's shape, with no runtime code (3 patches of one control point from vertex 1, a control
+  stage of one output vertex, 16 rounds of each draw): under KosmicKrisp each of the 16 indirect
+  draws of 8 instances was wrong, with vertex indices 4 to 18 of earlier instances drawn in place
+  of later instances' patches (instance 2's reaching instance 7, the last), while every indirect
+  draw of 1 instance and every direct draw of 1 and of 8 instances was right, and the validation
+  layer reported nothing; under MoltenVK on the same GPU every draw was right. Three of the
+  runtime's device tests draw patches of two instances with `indirect` true, and each fails there
+  in some runs and passes in others:
+  `every_device_reads_a_patch_draw_s_base_instance_after_tessellation`,
+  `every_device_reads_a_patch_s_position_as_its_primitive_id_under_a_patch_index_buffer` and
+  `every_device_reads_control_points_and_patch_indices_through_their_index_buffers`, a failing run
+  of the last leaving the second instance's two drawn patches missing and the first instance's
+  positions 5 and 6 drawn in their place. The first two pass on RADV on the RX 7900 XTX and the
+  Radeon 780M and on lavapipe, and all three on RADV on the RX 7900 XTX and the Radeon 780M.
 - Refused by `Gap::Draw`, naming its `DrawKind`: the triangle fill mode `Lines` on a device
   without `fillModeNonSolid` (KosmicKrisp on the M3 Max, of the venues dumped) (`FillMode`,
   `set_triangle_fill_mode`), and no viewport or scissor rectangle, or more than 16 (`Viewports`,
