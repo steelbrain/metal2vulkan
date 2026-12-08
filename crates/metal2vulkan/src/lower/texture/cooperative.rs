@@ -65,6 +65,7 @@ use crate::error::Error;
 use crate::graph::LoopForest;
 use crate::lower::select::SelectCx;
 use crate::lower::simd::uniform::{Among, Uniformity};
+use crate::lower::sync::barrier::workgroup_scope;
 
 /// The guard condition of slice write `call` when every invocation may share the write (module
 /// docs), else `None`.
@@ -215,13 +216,16 @@ fn after_barrier(body: &Body, p: BlockId, m: &mut Meter) -> Result<bool, Error> 
                 op:
                     AirIntrinsic::Sync(Sync::Barrier {
                         flags,
-                        scope: ThreadScope::Threadgroup,
+                        scope,
+                        memory,
                         ..
                     }),
                 ..
             } = &call.callee
             {
-                return Ok(flags.threadgroup || flags.threadgroup_imageblock);
+                if workgroup_scope(*scope, *memory) == ThreadScope::Threadgroup {
+                    return Ok(flags.threadgroup || flags.threadgroup_imageblock);
+                }
             }
         }
         if !pure_kind(&inst.kind) {

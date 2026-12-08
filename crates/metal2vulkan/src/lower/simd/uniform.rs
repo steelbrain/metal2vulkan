@@ -56,9 +56,11 @@
 //! **The barrier contract** ([`Uniformity::under_barriers`]). Metal requires every thread of a
 //! barrier's scope to execute it, the same number of times; a program that does not is undefined.
 //! Taking that contract, a block holding a barrier whose execution scope covers the invocations
-//! related (a threadgroup barrier; for a simdgroup, a simdgroup barrier too) is never divergent,
-//! and neither is a block in no loop that dominates such a block in no loop and that the barrier
-//! block post-dominates: each runs at most once per thread, and exactly when the other does.
+//! related (a threadgroup barrier, which includes a simdgroup barrier the kernel lowers as one,
+//! `lower::sync::barrier::workgroup_scope`; for a simdgroup, a simdgroup barrier too) is never
+//! divergent, and neither is a block in no loop that dominates such a block in no loop and that
+//! the barrier block post-dominates: each runs at most once per thread, and exactly when the other
+//! does.
 //! Divergence still flows through such a block's own branch condition and phis.
 //!
 //! **Primitives** ([`Among::Primitive`]). The same analysis among the invocations of a vertex
@@ -83,6 +85,7 @@ use crate::air::Entry;
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::graph::{LoopForest, PostDomTree};
+use crate::lower::sync::barrier::workgroup_scope;
 
 /// The workgroup uniformity of a kernel's blocks and values.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -748,13 +751,13 @@ impl<'a> State<'a> {
                     continue;
                 };
                 let Callee::Air {
-                    op: AirIntrinsic::Sync(Sync::Barrier { scope, .. }),
+                    op: AirIntrinsic::Sync(Sync::Barrier { scope, memory, .. }),
                     ..
                 } = &call.callee
                 else {
                     continue;
                 };
-                let covers = match scope {
+                let covers = match workgroup_scope(*scope, *memory) {
                     ThreadScope::Threadgroup => true,
                     ThreadScope::Simdgroup => self.among == Among::Simdgroup,
                     _ => false,
