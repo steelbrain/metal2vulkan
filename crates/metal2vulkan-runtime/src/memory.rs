@@ -754,9 +754,9 @@ impl Allocation {
 /// the oldest idle allocation reaches [`IDLE_AGE_NANOS`]: it frees each idle allocation of that
 /// age, one at a time, once the work committed before it went idle completed ([`Wait`]); so wait
 /// the frees of imported and exported blocks, and the objects released under work in flight
-/// ([`Pool::release`]). A submission that failed for want of memory asks it to free every idle
-/// allocation it weighs at once, whatever its age ([`Pool::free_idle_now`]), and so does a take's
-/// allocation that did; the thread's own allocation that did frees them in a pass of its own
+/// ([`Pool::release`]). A call on another thread that failed for want of memory asks it to free
+/// every idle allocation it weighs at once, whatever its age, ahead of its retry
+/// ([`Pool::free_idle_now`]); the thread's own allocation that did frees them in a pass of its own
 /// ([`allocate_spilling`]).
 pub(crate) struct Pool {
     state: Mutex<State>,
@@ -1134,9 +1134,9 @@ impl Pool {
     /// idle preprocess region and ring block, whatever their age (the reserves stay, as the rule
     /// keeps them), and waits for its answer up to `deadline`: true once a pass of the thread that
     /// began after the ask has found nothing more to free, false at the deadline or where the
-    /// thread is stopped. An allocation whose work is not yet complete stays. For a submission
-    /// that failed for want of memory (`crate::submit`), ahead of its retry; and for a take's
-    /// allocation that did ([`allocate_spilling`]).
+    /// thread is stopped. An allocation whose work is not yet complete stays. For a call that
+    /// failed for want of memory, ahead of its retry, on any thread but the block-maker thread,
+    /// whose own allocation frees them in a pass of its own ([`allocate_spilling`]).
     pub(crate) fn free_idle_now(&self, deadline: Instant) -> bool {
         let mut state = self.lock();
         state.free_asked += 1;
