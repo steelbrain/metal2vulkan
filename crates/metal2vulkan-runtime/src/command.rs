@@ -136,8 +136,8 @@ pub enum CommandBufferError {
     /// A texture or buffer the command buffer was to write keeps the bytes it held, but for a
     /// heap texture whose move from undefined it owed, whose bytes are undefined. Where that
     /// call of the runtime's work fails, or recording the moves it makes in the command
-    /// buffers' stead fails, the device is lost and they end
-    /// [`DeviceLost`](Self::DeviceLost) instead.
+    /// buffers' stead fails (twice for want of memory, or once otherwise), the device is lost and
+    /// they end [`DeviceLost`](Self::DeviceLost) instead.
     OutOfMemory,
 }
 
@@ -151,10 +151,17 @@ pub enum CommandBufferError {
 /// `vkCreateCommandPool`, `vkAllocateCommandBuffers` or `vkBeginCommandBuffer` for a command buffer
 /// of the runtime's own that a submission could not record, and `vkGetSemaphoreCounterValue` or
 /// `vkWaitSemaphores` for the completion thread's read of the GPU's progress. Each takes any
-/// failed result as a loss, an out-of-memory one included, but `vkQueueSubmit2`, whose
-/// out-of-memory answer is retried and then ends the guest's command buffers
+/// failed result as a loss, an out-of-memory one included, but two. A `vkQueueSubmit2` that
+/// answers out of memory is retried and then ends the guest's command buffers
 /// [`CommandBufferError::OutOfMemory`] with the device alive: it is a loss only where the call of
-/// the runtime's own work that follows fails too. `call` can also be the consumer's own
+/// the runtime's own work that follows fails too. A recording of the runtime's own that answers
+/// out of memory (an upload begun for copies, a hand-over of memory another API shares, the moves
+/// of heap textures from undefined) is made again once from a new begin, after a free of the
+/// pool's idle allocations ([`Metrics::record_retries`](crate::Metrics::record_retries)): it is a
+/// loss where that second recording fails too. The `vkEndCommandBuffer` of an upload, whose
+/// commands earlier calls recorded, is not made again: it is a loss at its first failure, where
+/// Metal would end one command buffer `OutOfMemory` (the runtime's known gaps). `call` can also
+/// be the consumer's own
 /// Vulkan call on the device, such as `vkQueuePresentKHR`, whose loss the consumer reports with a
 /// `DeviceLoss` it makes of that call's name and result ([`Device::report_loss`]).
 ///

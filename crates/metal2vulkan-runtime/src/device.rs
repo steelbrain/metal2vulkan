@@ -1355,7 +1355,10 @@ impl Device {
     /// command buffer ends `DeviceLost`, and a later loss never changes it. A `vkQueueSubmit2`
     /// that answers out of memory is no loss unless the call of the runtime's own work after its
     /// retry fails too: the command buffers it withdrew end
-    /// [`CommandBufferError::OutOfMemory`](crate::CommandBufferError::OutOfMemory).
+    /// [`CommandBufferError::OutOfMemory`](crate::CommandBufferError::OutOfMemory). Nor is a
+    /// recording of the runtime's own that answers out of memory once, which is made again
+    /// ([`Metrics::record_retries`](crate::Metrics::record_retries)); an upload's
+    /// `vkEndCommandBuffer` is the exception ([`DeviceLoss`]).
     pub fn loss(&self) -> Option<DeviceLoss> {
         self.shared.core.work.lock().loss()
     }

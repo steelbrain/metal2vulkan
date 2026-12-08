@@ -270,7 +270,9 @@ the guest's command buffers that ended `OutOfMemory` when the retry answered so 
 (`command_buffers_out_of_memory`, Queues, command buffers and events below); the allocations whose
 first call failed for want of memory and that were made again after a free of the pool's idle
 allocations (`allocation_retries`), and those whose second call went (`allocation_retries_made`,
-Memory blocks and buffers below);
+Memory blocks and buffers below); and the submit thread's recordings of the runtime's own command
+buffers whose call answered out of memory and that it made again (`record_retries`, Queues,
+command buffers and events below);
 `gauges()` are live counts per kind of resource, every one zero after teardown, and
 `handles_out`, 1 while a handle of the device is out (Teardown). They are relaxed atomics, always
 on. What an encoder's commands count arrives when the encoder ends.
@@ -3490,8 +3492,21 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   heap textures from undefined in place, a command buffer of rt's makes those moves in its place,
   so the next use finds each in its home layout; such a texture's bytes are undefined. Any other
   failed result, or a failure of that last call of rt's work or of recording its moves, is a loss.
-- At a loss of the device (or a submission that failed other than for want of memory, which the
-  runtime takes as one), the submit thread ends what it holds, the completion thread ends what is in flight once the device is idle
+- A recording of rt's own command buffers on the submit thread whose `vkCreateCommandPool`,
+  `vkAllocateCommandBuffers`, `vkBeginCommandBuffer` or `vkEndCommandBuffer` answers out of host
+  or device memory is made again once, from a new begin: the block-maker thread frees every idle
+  allocation at once, as before a `vkQueueSubmit2`'s retry (waiting at most 100 ms for it), and
+  the submit thread records the same commands into a new command buffer
+  (`Metrics::record_retries`), never ending one command buffer twice (a failed end leaves it
+  invalid, Vulkan 1.4, `vkEndCommandBuffer`). Its sites: an upload begun for the copies of
+  textures over a buffer in an image of their own, the hand-overs and makings of memory another
+  API shares, the moves of heap textures a withdrawn command buffer made in place, and the moves a
+  segment's checks find owed as it is staged. What a recording thrown away recorded counts in no
+  metric. A second failure, or any other failed result, is a loss. An upload's
+  `vkEndCommandBuffer` is not made again: its commands came from many earlier calls, which the
+  submit thread does not hold, so its first failure is a loss (Known gaps).
+- At a loss of the device (or a submission that failed other than for want of memory, or a
+  recording of rt's own that failed, either of which the runtime takes as one), the submit thread ends what it holds, the completion thread ends what is in flight once the device is idle
   (at once on a lost device), and what waited for that work goes as at its completion (memory given
   back is freed, and an import's release runs), host waits for pending signals end false, and every
   later commit ends at once. `CommandBufferError::DeviceLost { in_flight }` tells the command
@@ -3549,14 +3564,19 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   resource ID from the lost device names nothing on the new one. Vulkan gives an imported allocation
   no way to take a chosen device address (`VUID-VkMemoryAllocateInfo-opaqueCaptureAddress-03333`),
   so a guest's addresses cannot be kept across a new device. A failed `vkQueueSubmit2` ends the
-  device, but for an out-of-memory one whose retry or rt's own call after it goes (see Queues,
-  command buffers and events); `Device::loss()` names the call and result, and, at the
+  device, but for an out-of-memory one whose retry or rt's own call after it goes, and so does a
+  failed recording of rt's own, but for one out of memory once (see Queues, command buffers and
+  events); `Device::loss()` names the call and result, and, at the
   runtime's own `ERROR_DEVICE_LOST` on a device that lists `VK_EXT_device_fault`, the driver's
   fault report as given (`DeviceLoss::fault`), each address placed among the runtime's own
   ranges (`DeviceFault::places`, under Fault reports), with each queue's last command buffers and
   the pipeline states they set (`DeviceFault::recent`; on any device,
   `Device::recent_command_buffers`), and the consumer places the addresses among its own blocks and
   buffers.
+- A recording call of rt's own command buffers that fails for want of memory twice still loses the
+  device, and an upload's `vkEndCommandBuffer` does at its first such failure, where Metal would end
+  one command buffer `OutOfMemory`: rt holds no record of an upload's commands, which earlier calls
+  recorded, to record them again, or to end only the command buffers they serve.
 - Command buffers committed while an earlier one of their queue runs are reported complete
   together, at the last one's end, where Metal reports each at its own. Measured with the harness
   row `long_4cb` (four command buffers committed together, two runs in flight): on an RTX 2080,
