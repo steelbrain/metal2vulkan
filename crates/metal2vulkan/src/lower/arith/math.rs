@@ -1388,7 +1388,13 @@ fn float_fn_core(
             // Metal's answer for every operand that rounds to a zero: the M3 answers `+0` for
             // `round` of `-0`, `-0.3` and the value just above `-0.5`, in `float` and `half`,
             // scalar and vector (case a5cb5181), where the device's `Trunc` keeps the operand's
-            // sign. It leaves every nonzero `t` as it is.
+            // sign. It leaves every nonzero `t` as it is. The sum is decorated `NoContraction`
+            // whatever the call's flags: without it Vulkan assumes `AllowTransform` and lets the
+            // device rearrange the add (fold `t + 0` to `t`, or move it into the select's arms),
+            // which drops the `+0`, and `SignedZeroInfNanPreserve` does not change which
+            // rearrangements are valid. With it, the zero is IEEE's `+0` where the entry declares
+            // that mode at the operand's width; elsewhere its sign is the device's, under
+            // `PrecisionNote::DeviceSignedZeroInfNan`.
             let t = g1(fb, GlslOp::Trunc)?;
             let d = bin(fb, BinOp::FSub, a, t)?;
             let d = glsl(fb, GlslOp::FAbs, &[d])?;
@@ -1399,7 +1405,7 @@ fn float_fn_core(
             let (m1, p1) = (fsplat(fb, f, -1.0)?, fsplat(fb, f, 1.0)?);
             let step = fb.select(neg, m1, p1)?;
             let step = fb.select(up, step, z)?;
-            bin(fb, BinOp::FAdd, t, step)
+            fb.binary_no_contraction(BinOp::FAdd, t, step)
         }
         F::Fract => fract_below_one(fb, f, a),
         F::FastFract => g1(fb, GlslOp::Fract),
