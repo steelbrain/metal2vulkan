@@ -92,15 +92,18 @@ pub(crate) fn end_own(core: &Core, command: vk::CommandBuffer) -> Result<(), vk:
 
 /// Runs `record`, a recording of the runtime's own on the submit thread that begins and ends its
 /// command buffer ([`next_own`], [`end_own`]): an upload's begin, a hand-over of memory another
-/// API shares, the moves of heap textures from undefined. Where a Vulkan call of it answers out of
-/// host or device memory, the block-maker thread frees every idle allocation now, as ahead of a
-/// submission's retry (`Pool::free_idle_now`, waiting at most [`complete::LOSS_POLL`] for it), and
-/// `record` runs once more ([`Metric::RecordRetries`]), from a new begin: a run that fails leaves
-/// its command buffer unused, a recorder it took given back or holding it spent (a command buffer
-/// whose end failed is invalid, Vulkan 1.4, `vkEndCommandBuffer`), and counts nothing of what it
-/// recorded. What the runtime marked before the recording (a texture's move, a making owed) is not
-/// undone: the second run records the same commands. A failure of that run, or any other failed
-/// result, is the loss of its call.
+/// API shares, the moves of heap textures from undefined that a withdrawn command buffer made.
+/// Where a Vulkan call of it answers out of host or device memory, the block-maker thread frees
+/// every idle allocation now, as ahead of a submission's retry (`Pool::free_idle_now`, waiting at
+/// most [`complete::LOSS_POLL`] for it), and `record` runs once more ([`Metric::RecordRetries`]),
+/// from a new begin: a run that fails leaves its command buffer unused, a recorder it took given
+/// back or holding it spent (a command buffer whose end failed is invalid, Vulkan 1.4,
+/// `vkEndCommandBuffer`), and counts nothing of what it recorded. What the runtime marked before
+/// the recording (a texture's move, a making owed) is not undone: the second run records the same
+/// commands. A failure of that run, or any other failed result, is the loss of its call. The
+/// caller holds no work lock: the block-maker thread's pass that answers the free takes it, so
+/// under it the free could only wait out its deadline (the moves a segment's checks find owed,
+/// which `crate::alias::stage` records under it, are therefore not made again).
 pub(crate) fn retried<T>(
     core: &Core,
     mut record: impl FnMut() -> Result<T, Error>,

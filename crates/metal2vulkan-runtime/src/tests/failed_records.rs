@@ -11,10 +11,12 @@
 //!   the upload begun for the copy-in of a texture over a Shared buffer in an image of its own (its
 //!   begin: nothing is recorded in it before the copies); the move of a heap texture from
 //!   undefined that a command buffer withdrawn from a submission that failed twice for memory
-//!   made in place; and the move a segment's check found owed as the submit thread staged it.
+//!   made in place.
 //! - Each of those calls failing twice: the device is lost, and its loss names the call.
-//! - An upload's end, whose commands earlier calls recorded, is not made again: one failed end
-//!   loses the device, naming `vkEndCommandBuffer` (the runtime's known gap).
+//! - Two recordings are not made again, so one failed call loses the device, naming the call (the
+//!   runtime's known gaps): an upload's end, whose commands earlier calls recorded; and the move a
+//!   segment's check found owed as the submit thread staged it, its begin or its end, recorded
+//!   under the work lock, which the block-maker thread's free of idle memory takes.
 
 use crate::tests::command::on_device::{each_device, fill, finished, Arena};
 use crate::texture::TextureObject;
@@ -466,6 +468,35 @@ fn twice(test: &str, scenario: Scenario, call: Call) {
     });
 }
 
+/// `call` failing once at `scenario`'s site, which does not record again: the device is lost,
+/// its loss naming the call, with no retry counted.
+fn lost(test: &str, scenario: Scenario, call: Call) {
+    each_device(test, |name, _, device| {
+        let Some(ran) = scenario(name, &device, 0, Some((call, 1))) else {
+            return;
+        };
+        assert_eq!(ran.left, 0, "{name}: {call:?}: the call failed");
+        assert_eq!(ran.retries, 0, "{name}: {call:?}: no retry");
+        assert!(
+            !ran.completed,
+            "{name}: {call:?}: the work did not complete"
+        );
+        let loss = device
+            .loss()
+            .unwrap_or_else(|| panic!("{name}: {call:?}: no loss"));
+        assert_eq!(
+            (loss.call, loss.result),
+            (call.name(), vk::Result::ERROR_OUT_OF_DEVICE_MEMORY),
+            "{name}: {call:?}: the loss"
+        );
+        println!(
+            "failed record: {test}: {name}: {call:?} failed once: lost at {} {:?}, \
+             record_retries +{}",
+            loss.call, loss.result, ran.retries
+        );
+    });
+}
+
 #[test]
 fn a_making_whose_recording_failed_once_records_again() {
     once("failed_record_making", making, &[Call::Begin, Call::End]);
@@ -491,8 +522,13 @@ fn withdrawn_moves_whose_recording_failed_once_record_again() {
 }
 
 #[test]
-fn staged_moves_whose_recording_failed_once_record_again() {
-    once("failed_record_staged", staged, &[Call::Begin, Call::End]);
+fn staged_moves_whose_begin_failed_once_lose_the_device() {
+    lost("failed_record_staged_begin", staged, Call::Begin);
+}
+
+#[test]
+fn staged_moves_whose_end_failed_once_lose_the_device() {
+    lost("failed_record_staged_end", staged, Call::End);
 }
 
 #[test]
@@ -532,16 +568,6 @@ fn withdrawn_moves_whose_begin_failed_twice_lose_the_device() {
 #[test]
 fn withdrawn_moves_whose_end_failed_twice_lose_the_device() {
     twice("failed_record_withdrawn_end_twice", withdrawn, Call::End);
-}
-
-#[test]
-fn staged_moves_whose_begin_failed_twice_lose_the_device() {
-    twice("failed_record_staged_begin_twice", staged, Call::Begin);
-}
-
-#[test]
-fn staged_moves_whose_end_failed_twice_lose_the_device() {
-    twice("failed_record_staged_end_twice", staged, Call::End);
 }
 
 /// An upload of a host write into a texture, whose end fails once: it is not recorded again, so
