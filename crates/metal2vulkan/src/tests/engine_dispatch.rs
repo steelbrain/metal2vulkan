@@ -227,6 +227,83 @@ fn a_simdgroup_barrier_flattens_or_is_emulated_with_the_tier() {
     );
 }
 
+/// The execution and memory scope constants of each `OpControlBarrier` in disassembly `text`, as
+/// spirv-dis names them (`%uint_3 %uint_2`: `Subgroup` execution, `Workgroup` memory).
+fn control_barrier_scopes(text: &str) -> Vec<String> {
+    let mut scopes: Vec<String> = (text.lines())
+        .filter_map(|l| l.trim().strip_prefix("OpControlBarrier "))
+        .map(|rest| {
+            rest.split_whitespace()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect();
+    scopes.sort();
+    scopes
+}
+
+/// The simdgroup barrier MSL before 3.2 spells, `air.simdgroup.barrier(mem_threadgroup, 1)`, with
+/// the threadgroup's memory scope, in a branch one simdgroup skips (`a4_simdgroup_barrier_skipped`),
+/// is a simdgroup barrier on every committed profile (`barrier.simdgroup`, beside the kernel's one
+/// threadgroup barrier). Where the profile pins 32 lanes it is `OpControlBarrier(Subgroup,
+/// Workgroup, …)` and the kernel's only workgroup barrier is its threadgroup barrier; where the
+/// kernel's simdgroups are emulated both are workgroup barriers (`lower::sync::barrier`).
+#[test]
+fn a_simdgroup_barrier_at_threadgroup_memory_scope_is_a_simdgroup_barrier() {
+    let bc = match llvm_assemble(&engine_dir().join("a4_simdgroup_barrier_skipped.ll")) {
+        Ok(b) => b,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as: {why}"),
+    };
+    let (mut pinned, mut emulated) = (0, 0);
+    for (stem, p) in committed_profiles().expect("profiles") {
+        let tier = subgroup::tier(
+            &SimdClass::CrossLane(OpBits::BASIC),
+            Stage::Kernel,
+            &p.fields().subgroup,
+        );
+        let a = compile(&bc, "a4_simdgroup_barrier_skipped", &p)
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let uses = |name: &str| a.strategies.entries.get(name).map(|u| u.uses);
+        assert_eq!(
+            (uses("barrier.simdgroup"), uses("barrier.threadgroup")),
+            (Some(1), Some(1)),
+            "{stem}: {:?}",
+            a.strategies.entries.keys().collect::<Vec<_>>()
+        );
+        let text = spirv_dis(&words);
+        let scopes = control_barrier_scopes(&text);
+        match tier {
+            Ok(Tier::Emulated) => {
+                assert_eq!(
+                    scopes,
+                    ["%uint_2 %uint_2", "%uint_2 %uint_2"],
+                    "{stem}\n{text}"
+                );
+                emulated += 1;
+            }
+            Ok(_) => {
+                assert_eq!(
+                    scopes,
+                    ["%uint_2 %uint_2", "%uint_3 %uint_2"],
+                    "{stem}\n{text}"
+                );
+                pinned += 1;
+            }
+            Err(e) => panic!("{stem}: {e:?}"),
+        }
+    }
+    assert!(
+        pinned > 0 && emulated > 0,
+        "{pinned} pinned, {emulated} emulated"
+    );
+}
+
 /// The builtins' values on the interpreter under `MultiRegion = 0` (`Threadgroups`): each marker
 /// is stored exactly when a thread's builtin matches.
 #[test]
