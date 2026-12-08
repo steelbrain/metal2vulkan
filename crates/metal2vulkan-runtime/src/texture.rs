@@ -2301,6 +2301,9 @@ impl Device {
         let (bind, mut block) = match source {
             Source::Plain | Source::Managed(..) => (Bind::Pooled, None),
             Source::Heap(block, heap, offset) => {
+                // Its writes change the block's bytes unseen by the copies over buffers
+                // (`crate::over::PrivateOvers`).
+                block.unseen_writers.store(true, Ordering::Relaxed);
                 let bind = Bind::Heap {
                     memory: block.memory.device_memory(),
                     class: block.memory.class,
@@ -2689,13 +2692,11 @@ impl Device {
             let image = Arc::clone(texture.inner.imaged());
             (buffer.over_entries()).add(texture.inner.id, image, copy, copy.range);
         }
-        // Over an exported block, the submissions keep what changes its bytes
-        // (`crate::over::ExportedOvers`).
-        if let Some((buffer, copy)) = texture.copied_over().filter(|(_, copy)| copy.exported) {
-            if let Some(addressed) = &buffer.held().0.addressed {
-                core.work
-                    .exported_over(&texture.inner, &copy, Arc::clone(addressed));
-            }
+        // Over a block no host write reaches, the submissions keep what changes its bytes
+        // (`crate::over::PrivateOvers`).
+        if let Some((buffer, copy)) = texture.copied_over().filter(|(_, copy)| copy.on_events) {
+            core.work
+                .private_over(&texture.inner, &copy, buffer.held().0);
         }
         Ok(texture)
     }
@@ -8045,7 +8046,7 @@ pub(crate) trait TextureObject {
             shared: named.buffer.is_shared(),
             class: device_copy.is_none().then_some(block.memory.class),
             imported: device_copy.is_none() && block.memory.imported(),
-            exported: device_copy.is_none() && block.memory.exported(),
+            on_events: device_copy.is_none() && block.memory.host_unwritten(),
             kind: OverCopyKind {
                 cause,
                 pixel_format: d.pixel_format,
@@ -8223,7 +8224,9 @@ impl Buffer {
     /// (`Device::import_dma_bufs` on Unix, whose buffer is sparse), and over a buffer in an
     /// exported block ([`Device::new_exported_block`], whose memory is dedicated to its buffer), the
     /// texture is an optimal image of its own, which the device copies the bytes shaders reach
-    /// into and back (`crate::over`): over a Shared buffer once a submission, over a Managed
+    /// into and back (`crate::over`): over a Shared buffer once a submission; over a Private
+    /// buffer, or one in an exported block, whose bytes no host write reaches, once after each
+    /// event that changes them (the crate's README, Textures over a buffer); over a Managed
     /// buffer's device copy only at Metal's Managed events. Each copy counts in
     /// [`Metrics::over_copies`](crate::Metrics::over_copies).
     ///
@@ -9075,7 +9078,7 @@ impl Device {
             None => None,
         };
         // A storage element at an index reaches the bytes outside every bound slot, as an
-        // address does (`crate::over::ExportedOvers`).
+        // address does (`crate::over::PrivateOvers`).
         if index.is_some() && elements[1] {
             buffer.address_out();
         }
@@ -9170,9 +9173,10 @@ pub(crate) struct OverCopy {
     pub(crate) class: Option<MemoryClass>,
     /// The bytes shaders reach are in an imported block (`Metrics::over_copies_imported`).
     pub(crate) imported: bool,
-    /// The bytes shaders reach are in an exported block, whose copies in wait for an event that
-    /// changes them (`crate::over::ExportedOvers`).
-    pub(crate) exported: bool,
+    /// The bytes shaders reach are in a block no host write reaches
+    /// (`crate::memory::Memory::host_unwritten`), whose copies in wait for an event that changes
+    /// them (`crate::over::PrivateOvers`).
+    pub(crate) on_events: bool,
     /// Why the texture is not in place (the pair of [`Metrics`](crate::Metrics) its copies count
     /// in too), and its pixel format, size and usage: the kind its copies name
     /// ([`Counters::over_copy_kinds`]).

@@ -1,5 +1,5 @@
 //! A texture over a buffer in an exported block, under a device cfg, on every device of the cfg's
-//! kind: copied in once after each event that changes its bytes (`crate::over::ExportedOvers`),
+//! kind: copied in once after each event that changes its bytes (`crate::over::PrivateOvers`),
 //! counted in `Metrics::over_copies` and `Metrics::over_copy_bytes`. After a fill of the buffer and
 //! the block's acquire, four submissions that read the texture copy it in once; a fill between
 //! makes one copy more, and a zero fill of the block's range one more; reads with no event between

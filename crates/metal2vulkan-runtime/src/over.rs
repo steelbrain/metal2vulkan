@@ -6,9 +6,10 @@
 //! in writes the image's whole level and slice, so its move starts from the undefined layout and
 //! discards what the image held first; a copy back's move starts from the image's home layout,
 //! which keeps it. Over a Managed buffer's device copy, only Metal's Managed events copy
-//! ([`ManagedOvers`]); over any other buffer, the Shared rules, but for a buffer in an exported
-//! block, whose leading copy waits for an event that changes its bytes, a write through an address
-//! among them only once an address of the block went out ([`ExportedOvers`]):
+//! ([`ManagedOvers`]); over any other buffer, the Shared rules, but for a buffer in a block no host
+//! write reaches (a Private block of the pool, or an exported block), whose leading copy waits for
+//! an event that changes its bytes, until a heap texture's image or a Managed buffer's device copy
+//! is placed in the block ([`PrivateOvers`]):
 //!
 //! - **In, once a submission.** The upload that leads a submission copies the bytes into the
 //!   image of every such texture a segment of the submission uses before any command of the
@@ -53,7 +54,7 @@ use crate::counters::{Counters, Metric};
 use crate::device::lock;
 use crate::hazard::Access;
 use crate::kept::AddressHasher;
-use crate::memory::BlockId;
+use crate::memory::{Block, BlockId};
 use crate::record::{memory_barrier, Reach};
 use crate::texture::{Image, OverCopy, TextureInner, TextureObject};
 use ash::vk;
@@ -628,62 +629,73 @@ pub(crate) struct ManagedOvers {
     count: AtomicUsize,
 }
 
-/// A texture over a buffer in an exported block in an image of its own, as the submissions keep it
-/// ([`ExportedOvers`]).
-struct Exported {
-    /// The texture, whose image is `image` while it lives.
+/// A texture over a buffer no host write reaches in an image of its own, as the submissions keep
+/// it ([`PrivateOvers`]).
+struct Kept {
+    /// The texture, whose image is its key while it lives.
     texture: Weak<TextureInner>,
     id: u32,
-    image: vk::Image,
     memory: Span,
-    /// Whether a public call handed out an address of its block's memory
-    /// (`crate::memory::Block::address_out`): only then does a write through an address reach it.
-    addressed: Arc<AtomicBool>,
+    /// The block its texels lie in: once an unseen writer is placed there
+    /// (`crate::memory::Block::unseen_writers`), the texture takes the Shared rules. The texture
+    /// holds its buffer, and so the block, while it lives.
+    block: Weak<Block>,
+    /// Of an exported block: whether a public call handed out an address of its memory
+    /// (`crate::memory::Block::address_out`), only after which a write through an address
+    /// reaches it. `None` for a block of the pool, whose handle states its address from the take
+    /// ([`crate::BlockInfo::gpu_address`]): a write through an address may reach it at any time.
+    addressed: Option<Arc<AtomicBool>>,
     /// An event changed its bytes since its image last took them: the commit number from which
     /// every command buffer runs behind that event (0 for a submitted write).
     owed: Option<u64>,
 }
 
-/// The textures over a buffer in an exported block ([`crate::Device::new_exported_block`]) in an
-/// image of their own. No host write reaches such a block, which is Private: only the device's
-/// commands and the other API, whose writes [`crate::Block::external_writes_done`] announces,
-/// change its bytes. So such a texture is copied in once after each event that changes its bytes,
-/// by the upload that leads the next submission that leans on the leading copy for it, and a
-/// submission that only reads it copies nothing. The events: the texture's making; the other
-/// API's writes, which `external_writes_done` marks on the host side for every command buffer
-/// committed after the call; a zero fill of the block, which goes ahead of every command buffer
+/// The textures in an image of their own over a buffer in a block no host write reaches
+/// (`crate::memory::Memory::host_unwritten`): a Private block of the pool, which no one maps, or
+/// an exported block ([`crate::Device::new_exported_block`]), Private too. Only the device's
+/// commands, and for an exported block the other API, whose writes
+/// [`crate::Block::external_writes_done`] announces, change such a block's bytes. So such a
+/// texture is copied in once after each event that changes its bytes, by the upload that leads
+/// the next submission that leans on the leading copy for it, and a submission that only reads
+/// it copies nothing. The events: the texture's making; the other API's writes, which
+/// `external_writes_done` marks on the host side for every command buffer committed after the
+/// call; a zero fill of the block's bytes ([`crate::Device::zero_block_range`], or
+/// [`crate::Device::new_buffer`]'s of a buffer in it), which goes ahead of every command buffer
 /// committed after it; and a submitted command's write of memory its texels lie in, a write
-/// through an address once an address of the block went out (every such texture), or another
-/// texture's copy back over those bytes. The acquire and release that hand the block over in each
-/// submission part that uses it (`crate::handed`) change no byte and are no event. An address
-/// goes out by a public call alone: [`crate::Buffer::gpu_address`] of a buffer whose bytes
-/// shaders reach in the block, and a texture buffer's storage element at an index over such
-/// bytes. A surface's block in the copy form is the surface's own, so its address goes out only
-/// through its buffer ([`crate::Surface::buffer`]). Within a segment the Shared rules stand.
+/// through an address that may reach the block (every such texture), or another texture's copy
+/// back over those bytes. An address of a block of the pool is out from the take, its handle
+/// stating it; an exported block's goes out by a public call alone:
+/// [`crate::Buffer::gpu_address`] of a buffer whose bytes shaders reach in the block, and a
+/// texture buffer's storage element at an index over such bytes. A surface's block in the copy
+/// form is the surface's own, so its address goes out only through its buffer
+/// ([`crate::Surface::buffer`]). The acquire and release that hand an exported block over in each
+/// submission part that uses it (`crate::handed`) change no byte and are no event. Within a
+/// segment the Shared rules stand.
+///
+/// A heap texture's image or a Managed buffer's device copy placed in a block of the pool writes
+/// its bytes unseen by these events (`crate::memory::Block::unseen_writers`): from its placing
+/// on, each texture over the block takes the Shared rules, copied in by every submission that
+/// leans on the leading copy for it, read as the submission goes. An exported block takes
+/// neither (`Gap::HeapTexture`, `Refusal::ManagedCopyExported`).
 #[derive(Default)]
-pub(crate) struct ExportedOvers {
-    entries: Vec<Exported>,
+pub(crate) struct PrivateOvers {
+    /// By image.
+    kept: HashMap<vk::Image, Kept, BuildHasherDefault<AddressHasher>>,
 }
 
-impl ExportedOvers {
-    /// Keeps `texture`, whose copy is `copy` and whose block's flag is `addressed`, owing its
-    /// first copy in.
-    pub(crate) fn add(
-        &mut self,
-        texture: &Arc<TextureInner>,
-        copy: &OverCopy,
-        addressed: Arc<AtomicBool>,
-    ) {
-        self.entries
-            .retain(|entry| entry.texture.strong_count() > 0);
-        self.entries.push(Exported {
+impl PrivateOvers {
+    /// Keeps `texture`, whose copy is `copy`, over a buffer in `block`, owing its first copy in.
+    pub(crate) fn add(&mut self, texture: &Arc<TextureInner>, copy: &OverCopy, block: &Arc<Block>) {
+        self.kept.retain(|_, kept| kept.texture.strong_count() > 0);
+        let kept = Kept {
             texture: Arc::downgrade(texture),
             id: texture.id(),
-            image: copy.image,
             memory: copy.memory,
-            addressed,
+            block: Arc::downgrade(block),
+            addressed: block.addressed.clone(),
             owed: Some(0),
-        });
+        };
+        self.kept.insert(copy.image, kept);
     }
 
     /// An event ahead of every command buffer numbered `number` or later changed the bytes
@@ -695,47 +707,52 @@ impl ExportedOvers {
             start: range.0,
             end: range.1,
         };
-        for entry in &mut self.entries {
-            if entry.memory.meets(span) {
-                entry.owed = Some(entry.owed.map_or(number, |owed| owed.max(number)));
+        for kept in self.kept.values_mut() {
+            if kept.memory.meets(span) {
+                kept.owed = Some(kept.owed.map_or(number, |owed| owed.max(number)));
             }
         }
     }
 
     /// Whether the submission whose last command buffer is numbered `through` copies `copy` in:
-    /// where an event owes it, settled where every such event runs ahead of that command buffer.
-    /// A texture over another block's buffer takes its copy, as the Shared rules have it.
+    /// where an event owes it, settled where every such event runs ahead of that command buffer,
+    /// and always once an unseen writer was placed in its block. A texture this does not keep
+    /// takes its copy, as the Shared rules have it.
     pub(crate) fn takes(&mut self, copy: &OverCopy, through: u64) -> bool {
-        let found = (self.entries.iter_mut())
-            .find(|entry| entry.image == copy.image && entry.texture.strong_count() > 0);
-        let Some(entry) = found else {
+        let found = (self.kept.get_mut(&copy.image)).filter(|kept| kept.texture.strong_count() > 0);
+        let Some(kept) = found else {
             return true;
         };
-        let Some(owed) = entry.owed else {
+        // The submission holds the texture, which holds its block: never the block's last hold.
+        let unseen = (kept.block.upgrade()).is_none_or(|block| block.unseen_writers.load(Relaxed));
+        if unseen {
+            return true;
+        }
+        let Some(owed) = kept.owed else {
             return false;
         };
         if owed <= through {
-            entry.owed = None;
+            kept.owed = None;
         }
         true
     }
 
     /// A submission went whose segments wrote `leans`: each texture whose bytes they changed owes
-    /// its copy in to every later submission. A write through an address reaches the texture's
-    /// bytes only where an address of its block went out before this submission; the flag read
+    /// its copy in to every later submission. A write through an address reaches an exported
+    /// block's bytes only where an address of it went out before this submission; the flag read
     /// here covers every call made before the commits it holds, and Metal leaves undefined an
     /// address taken after a commit and written for that command buffer to read.
     pub(crate) fn wrote(&mut self, leans: &Leans) {
-        self.entries
-            .retain(|entry| entry.texture.strong_count() > 0);
-        for entry in &mut self.entries {
-            let memory = entry.memory;
+        self.kept.retain(|_, kept| kept.texture.strong_count() > 0);
+        for kept in self.kept.values_mut() {
+            let memory = kept.memory;
+            let addressed = (kept.addressed.as_ref()).is_none_or(|flag| flag.load(Relaxed));
             let changed = leans.untracked
-                || (leans.unbound && entry.addressed.load(Relaxed))
+                || (leans.unbound && addressed)
                 || leans.wrote.meets(memory)
-                || (leans.backed.iter()).any(|&(span, by)| span.meets(memory) && by != entry.id);
+                || (leans.backed.iter()).any(|&(span, by)| span.meets(memory) && by != kept.id);
             if changed {
-                entry.owed = Some(entry.owed.unwrap_or(0));
+                kept.owed = Some(kept.owed.unwrap_or(0));
             }
         }
     }

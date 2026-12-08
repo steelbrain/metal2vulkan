@@ -1665,6 +1665,13 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   texture over any import), all 13,613 such copies (228.6 MiB) were of textures over imported
   memory, 1.05 copies and 16 KB a frame on average over 13,005 frames and 78 copies in the worst
   one; no texture over a block of the runtime's own was copied.
+- A texture over a Private buffer in the counted copy form is copied in once after each event that
+  changes its bytes (Textures over a buffer), where Metal copies nothing. A write through an
+  address outside a command's bound slots and declared resources may reach any Private block the
+  consumer took, whose address its `BlockInfo` states, so each submission that makes one owes
+  every such texture its copy in, written or not. A Private block that holds a heap texture's image
+  or a Managed buffer's device copy keeps the Shared rule for its textures, a copy in each
+  submission that uses one, since those writes are not tracked by the bytes they land in.
 - A driver may hold a submit of the process for the length of a free (the NVIDIA rows below). rt
   frees one idle allocation at a time, at its idle age, whatever the queues are doing.
   `Metrics::allocations_freed` counts the frees, `Metrics::submissions_during_frees` the submit
@@ -2299,26 +2306,36 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     define which bytes it sees; the bytes at the group's execution are one of the allowed outcomes.
     A guest that waits for a completion before writing has, by that fact, a command buffer not in
     a held group.
-  - Over a buffer in an exported block (`Device::new_exported_block`), the Shared rules inside a
-    segment, and the leading copy only once after each event that changes the bytes: the
-    texture's making, the mark of the other API's writes (`Block::external_writes_done`, which
-    `Surface::external_writes_done` makes in the copy form; the acquire and release each
-    submission part makes change no byte) or a zero fill of its range
-    (`Device::zero_block_range`), each ahead of every command buffer committed after it, and a
-    submitted command's write of the texture's bytes or another texture's copy back over them. A
-    write through an address outside the command's bound slots and declared resources changes
-    the bytes of every such texture whose block's address a public call handed out before that
-    submission, and of no other: `Buffer::gpu_address` of a buffer whose bytes shaders reach in
-    the block, and a texture buffer's
-    storage element at an index over the block's bytes; the block's own `BlockInfo` states no
-    address. An exported surface's block in the copy form is the surface's own, so only
-    `Surface::buffer`'s `gpu_address` hands it out; the planes' resource IDs reach their own
-    images. Each such block counts once in `Metrics::exported_blocks_addressed`. A command
-    recorded while no texture over a buffer in an image of its own lived is untracked, and changes
-    every such texture's bytes. The upload that leads the next submission that uses the texture
-    makes the copy; a submission that only reads the texture copies nothing. The block is Private,
-    so no host write reaches it, and the other API's writes are the consumer's to announce by the
-    acquire.
+  - Over a buffer whose bytes no host write reaches, in a Private block the consumer took
+    (`Device::take_block`) or in an exported block (`Device::new_exported_block`), the Shared rules
+    inside a segment, and the leading copy only once after each event that changes the bytes: the
+    texture's making, a zero fill of its range (`Device::zero_block_range`, or `Device::new_buffer`'s
+    zeroing of a buffer there), for an exported block the mark of the other API's writes
+    (`Block::external_writes_done`, which `Surface::external_writes_done` makes in the copy form;
+    the acquire and release each submission part makes change no byte), each ahead of every
+    command buffer committed after it, and a submitted command's write of the texture's bytes or
+    another texture's copy back over them. A write through an address outside the command's
+    bound slots and declared resources changes the bytes of every such texture over a Private
+    block the consumer took, whose `BlockInfo` states its address from the take, and of every such
+    texture over an exported block whose address a public call handed out before that
+    submission: `Buffer::gpu_address` of a buffer whose bytes shaders reach in the block, and a
+    texture buffer's storage element at an index over the block's bytes; an exported block's own
+    `BlockInfo` states no address. An exported surface's block in the copy form is the surface's
+    own, so only `Surface::buffer`'s `gpu_address` hands it out; the planes' resource IDs reach
+    their own images. Each such exported block counts once in
+    `Metrics::exported_blocks_addressed`. A command recorded while no texture over a buffer in an
+    image of its own lived is untracked, and changes every such texture's bytes. The upload that
+    leads the next submission that uses the texture makes the copy; a submission that only reads
+    the texture copies nothing. No host write reaches either block: the runtime maps no Private
+    allocation and hands out no handle of its memory (`BlockInfo::contents`,
+    `AllocationInfo::contents` and `Buffer::contents` are `None` there), and the other API's writes
+    are the consumer's to announce by the acquire. Once a heap texture's image
+    (`Device::new_heap_texture`) or a Managed buffer's device copy is placed in a Private block the
+    consumer took, the textures over its buffers take the Shared rule above for the block's life,
+    each submission that uses one copying it in: those write the block's bytes unseen by the
+    events, which track a write by the bytes of the buffer it names (a heap texture's texels lie as
+    the device lays them, and a write of a Managed buffer names the block of its own bytes). An
+    exported block takes neither (`Gap::HeapTexture`, `Refusal::ManagedCopyExported`).
   - Over a Managed buffer's device copy, only at Metal's own Managed events, each texture keeping
     one flag of each kind: in, after a `did_modify_range` over its range, by the commit that
     captures the range, after its copies into the device copy; and at its making, or where device

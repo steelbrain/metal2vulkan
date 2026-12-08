@@ -13,6 +13,7 @@ use crate::submit::Held;
 use crate::texture::{HeapRange, SizeAndAlign};
 use ash::vk;
 use std::ptr::NonNull;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 /// The longest buffer [`Device::new_buffer`] makes: 2 GiB. A shader reaches a buffer argument's
@@ -375,6 +376,9 @@ impl Device {
                         block: copy_block.memory.id,
                     }));
                 }
+                // The copy's writes change the block's bytes unseen by the copies over buffers
+                // (`crate::over::PrivateOvers`).
+                (copy_block.unseen_writers).store(true, Ordering::Relaxed);
                 Some((copy_block, copy_offset))
             }
         };

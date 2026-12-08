@@ -295,9 +295,9 @@ impl Block {
             return Err(Error::Refused(Refusal::NotExported { block: self.id }));
         }
         // The other API's writes change the bytes of the textures over the block
-        // (`crate::over::ExportedOvers`).
+        // (`crate::over::PrivateOvers`).
         core.work
-            .exported_changed(block.memory.id, (0, block.memory.len));
+            .private_changed(block.memory.id, (0, block.memory.len));
         Ok(())
     }
 

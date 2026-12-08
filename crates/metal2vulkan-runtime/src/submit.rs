@@ -81,7 +81,7 @@ use crate::fault;
 use crate::fill;
 use crate::handed::{self, Hand, Handed, Owed};
 use crate::memory::{Block, BlockId, Internal};
-use crate::over::{self, ExportedOvers, Leans};
+use crate::over::{self, Leans, PrivateOvers};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
 use crate::staging::{At, Oldest, Region, Stage, Staging, REGION_LEN};
@@ -287,9 +287,9 @@ pub(crate) struct WorkState {
     span_sleepers: u32,
     /// The command buffers scheduled while held for room so far ([`WorkState::hold`]).
     holds: u64,
-    /// The textures over a buffer in an exported block in an image of their own, and what each
+    /// The textures over a buffer no host write reaches in an image of their own, and what each
     /// owes its copy in.
-    exported: ExportedOvers,
+    private_overs: PrivateOvers,
     /// For the device tests: the progress value of the last submission when the first loss came
     /// ([`Work::stall`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -709,8 +709,8 @@ struct Batch {
     /// (`crate::over`).
     leans: Leans,
     /// The copies into those textures' images its upload makes first: one for each texture a
-    /// segment leans on the leading copy for (over an exported block, one an event owes,
-    /// `crate::over::ExportedOvers`), and, taken as it goes ([`WorkState::close`]), each
+    /// segment leans on the leading copy for (over a block no host write reaches, one an event
+    /// owes, `crate::over::PrivateOvers`), and, taken as it goes ([`WorkState::close`]), each
     /// texture over a Managed buffer's device copy a command buffer of it keeps that owes one
     /// (`crate::over::ManagedOvers`).
     overs: Vec<OverCopy>,
@@ -834,7 +834,7 @@ impl Work {
                 loss: None,
                 span_sleepers: 0,
                 holds: 0,
-                exported: ExportedOvers::default(),
+                private_overs: PrivateOvers::default(),
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 lost_at: 0,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -861,25 +861,25 @@ impl Work {
         }
     }
 
-    /// Keeps `texture`, over a buffer in an exported block in an image of its own whose copy is
-    /// `copy`, the block's flag `addressed` ([`ExportedOvers`]).
-    pub(crate) fn exported_over(
+    /// Keeps `texture`, over a buffer in `block`, which no host write reaches, in an image of its
+    /// own whose copy is `copy` ([`PrivateOvers`]).
+    pub(crate) fn private_over(
         &self,
         texture: &Arc<TextureInner>,
         copy: &OverCopy,
-        addressed: Arc<AtomicBool>,
+        block: &Arc<Block>,
     ) {
-        self.lock().exported.add(texture, copy, addressed);
+        self.lock().private_overs.add(texture, copy, block);
     }
 
     /// The bytes `range` of `block` changed ahead of every command buffer committed from now on,
     /// by work recorded into the upload (a zero fill) or by the other API's writes, which
     /// [`Block::external_writes_done`](crate::Block::external_writes_done) marks: the textures
-    /// over them owe their copies in ([`ExportedOvers`]).
-    pub(crate) fn exported_changed(&self, block: BlockId, range: (u64, u64)) {
+    /// over them owe their copies in ([`PrivateOvers`]).
+    pub(crate) fn private_changed(&self, block: BlockId, range: (u64, u64)) {
         let mut state = self.lock();
         let number = state.next_seq + 1;
-        state.exported.owe(block, range, number);
+        state.private_overs.owe(block, range, number);
     }
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, WorkState> {
@@ -1533,8 +1533,8 @@ impl Work {
         let (buffer, base) = block.memory.range(0);
         let held = Held::Block(Arc::clone(block));
         self.fill(core, held, buffer, base + offset, base + end)?;
-        if block.memory.exported() {
-            self.exported_changed(block.memory.id, (offset, end));
+        if block.memory.host_unwritten() {
+            self.private_changed(block.memory.id, (offset, end));
         }
         Ok(())
     }
@@ -2434,12 +2434,13 @@ impl WorkState {
                 batch.overs.extend(taken);
             }
         }
-        // Over an exported block, a texture takes its copy in only where an event changed its
-        // bytes, and the batch's writes change those they meet (`crate::over::ExportedOvers`).
+        // Over a block no host write reaches, a texture takes its copy in only where an event
+        // changed its bytes, and the batch's writes change those they meet
+        // (`crate::over::PrivateOvers`).
         let through = batch.leads.last().copied().unwrap_or(0);
-        let exported = &mut self.exported;
-        (batch.overs).retain(|copy| !copy.exported || exported.takes(copy, through));
-        self.exported.wrote(&batch.leans);
+        let private = &mut self.private_overs;
+        (batch.overs).retain(|copy| !copy.on_events || private.takes(copy, through));
+        self.private_overs.wrote(&batch.leans);
         // The copy-ins captured at or before the number of a command buffer that goes first in
         // it, each ahead of the first such one, and the copies back owed to the textures over
         // their ranges by writes submitted before, which its upload makes first
