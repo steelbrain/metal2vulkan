@@ -47,7 +47,9 @@ pub struct MetalDeviceProperties {
     /// Per-stage simd feasibility. A kernel's simdgroups that no subgroup tier runs are emulated,
     /// for operations in workgroup-uniform control flow.
     pub simd: SimdSupport,
-    /// `R32_SFLOAT` supports linear filtering.
+    /// `R32_SFLOAT`, `R32G32_SFLOAT` and `R32G32B32A32_SFLOAT` each support linear filtering:
+    /// Metal's `supports32BitFloatFiltering` answers for `R32Float`, `RG32Float` and
+    /// `RGBA32Float` together (`MTLDevice.h`).
     pub supports_32bit_float_filtering: bool,
     /// `D24_UNORM_S8_UINT` is a depth/stencil attachment format.
     pub supports_depth24_stencil8: bool,
@@ -74,6 +76,14 @@ pub(crate) mod apple_gpu {
     /// "Maximum 2D texture width and height": 16384 from Apple3 (32768 from Apple10).
     pub(crate) const MAX_TEXTURE_DIMENSION_2D: u32 = 16_384;
 }
+
+/// The formats of `supports32BitFloatFiltering`: `R32Float`, `RG32Float` and `RGBA32Float`
+/// (`MTLDevice.h`), each of which it answers for.
+const FLOAT32_FILTERED: [vk::Format; 3] = [
+    vk::Format::R32_SFLOAT,
+    vk::Format::R32G32_SFLOAT,
+    vk::Format::R32G32B32A32_SFLOAT,
+];
 
 /// The sample counts `supportsTextureSampleCount:` may answer yes for, where the device renders
 /// them into a color, a depth and a stencil attachment: 1, 2, 4 and 8. A Mac's AMD GPU answers yes
@@ -224,10 +234,9 @@ impl MetalDeviceProperties {
                 fragment: stage(Stage::Fragment),
                 kernel: stage(Stage::Kernel),
             },
-            supports_32bit_float_filtering: profile.supports_format(
-                vk::Format::R32_SFLOAT,
-                FormatUsage::SampledImageFilterLinear,
-            ),
+            supports_32bit_float_filtering: FLOAT32_FILTERED.iter().all(|&format| {
+                profile.supports_format(format, FormatUsage::SampledImageFilterLinear)
+            }),
             supports_depth24_stencil8: profile.supports_format(
                 vk::Format::D24_UNORM_S8_UINT,
                 FormatUsage::DepthStencilAttachment,
