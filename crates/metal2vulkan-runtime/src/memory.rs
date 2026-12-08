@@ -130,7 +130,8 @@ impl Wait {
     }
 }
 
-/// A release's mark: what it waits for, and the commits made when it was noted, by which the
+/// A release's mark: what it waits for, and the place in the commit order it was noted at (the
+/// last command buffer's committed by then that may reach past what it keeps), by which the
 /// releases waiting are ordered ([`Pool::release_marked`]).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Mark {
@@ -139,7 +140,7 @@ pub(crate) struct Mark {
 }
 
 impl Mark {
-    /// The later of two marks: the one noted at more commits, `self` where they are level.
+    /// The later of two marks: the one noted at the later place, `self` where they are level.
     pub(crate) fn later(self, other: Mark) -> Mark {
         match other.commits > self.commits {
             true => other,
@@ -768,9 +769,7 @@ pub(crate) struct Pool {
     /// Signalled whenever the state changes, for the block-maker thread and for takers waiting
     /// on it.
     changed: Condvar,
-    /// The last commit's place in the device's commit order, and the command buffers committed
-    /// and not yet retired.
-    commits: AtomicU64,
+    /// The command buffers committed and not yet retired.
     in_flight: AtomicU64,
     /// The place in the commit order of the last command buffer committed that may reach past
     /// what it keeps (`crate::command::Unbound`), which memory given back notes, and those not yet
@@ -910,7 +909,7 @@ struct State {
     /// free.
     loose: VecDeque<Loose>,
     /// Objects and indices released while work was in flight, each with its [`Wait`] and the
-    /// commits made when its mark was noted ([`Mark`]), in the order of those, for the
+    /// place in the commit order its mark was noted at ([`Mark`]), in the order of those, for the
     /// block-maker thread to hand to the reaper ([`Pool::release`]).
     held: VecDeque<((Free, u64), Wait)>,
     /// Per class, the block-maker thread could not make the last allocation it tried. It tries
@@ -1074,7 +1073,6 @@ impl Pool {
                 waiting: 0,
             }),
             changed: Condvar::new(),
-            commits: AtomicU64::new(0),
             in_flight: AtomicU64::new(0),
             unbound_commits: AtomicU64::new(0),
             unbound_in_flight: AtomicU64::new(0),
@@ -1099,7 +1097,6 @@ impl Pool {
     /// what it keeps, which the releases from now wait for ([`Wait`]).
     pub(crate) fn committed(&self, seq: u64, unbound: bool) {
         self.in_flight.fetch_add(1, Ordering::SeqCst);
-        self.commits.fetch_max(seq, Ordering::SeqCst);
         if unbound {
             self.unbound_in_flight.fetch_add(1, Ordering::SeqCst);
             self.unbound_commits.fetch_max(seq, Ordering::SeqCst);
@@ -1298,7 +1295,7 @@ impl Pool {
     /// For the device tests: the place in the commit order of the last command buffer committed
     /// that may reach past what it keeps, which a release made now notes while one is in flight.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn commits(&self) -> u64 {
+    pub(crate) fn unbound_commits(&self) -> u64 {
         self.unbound_commits.load(Ordering::SeqCst)
     }
 
