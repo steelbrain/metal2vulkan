@@ -394,8 +394,8 @@ in its memory.
   100 ms for its answer, and the block-maker thread frees them in its own pass for its own makes.
   Where the pool gave memory back since the call began, the call is made once more in the same
   type (`Metrics::allocation_retries`, and `allocation_retries_made` for those that went); only
-  where that fails too does a Private allocation spill (below) and any other fail with the call's
-  error. Where the pool gave nothing back, no second call is made.
+  where that fails too does a Private allocation out of device memory spill (below), and any other
+  fail with the call's error. Where the pool gave nothing back, no second call is made.
 - A Private allocation takes the device-local Private type. Where that allocation itself fails
   out of device memory (never a budget poll), it takes the next memory type the resource allows,
   in the device's order: `BlockInfo::device_local` is false for such a block, and
@@ -413,8 +413,8 @@ in its memory.
   the runtime counts its own: one more past it is `Limit::MemoryAllocations`, refused before the
   driver is called; `Gauges::blocks` counts those live. An idle allocation counts against it too,
   so an allocation of the pool or a texture's own that meets it is refused only where the count is
-  still reached after the pool's idle allocations are freed (above). The limit is about 4.29 billion on RADV,
-  NVIDIA's Linux driver and ANV, 8,401,685 on Intel's Windows driver for the UHD Graphics 630, and
+  still reached after the pool's idle allocations are freed (above). The limit is about 4.29
+  billion on RADV, NVIDIA's Linux driver and ANV, 8,401,685 on Intel's Windows driver for the UHD Graphics 630, and
   4,096, Vulkan's minimum, on Mesa's Mac driver.
 - A block's bytes are undefined, new or taken again: the runtime zeroes nothing ahead of need, and
   asks the driver for no zeroed memory. A buffer reads zero where
