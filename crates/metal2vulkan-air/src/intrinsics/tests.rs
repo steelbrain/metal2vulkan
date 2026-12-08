@@ -1150,7 +1150,7 @@ fn markers_are_dropped() {
         );
     }
     let bases: Vec<&str> = BASES.iter().map(|(n, _)| *n).collect();
-    assert_eq!(bases.len(), 32);
+    assert_eq!(bases.len(), 34);
 }
 
 /// `llvm.trap` (MSL's `__builtin_trap`, a call followed by `unreachable`) is outside the closed
@@ -1263,7 +1263,7 @@ fn the_debug_markers_full_debug_info_writes_are_dropped() {
     let two = decl(void, &[md, md]);
     // LLVM 5 and older: an `i64` offset between the location and the variable.
     let offset = decl(void, &[md, i64s, md, md]);
-    let returning = decl(md, &[md, md, md]);
+    let returning = decl(i64s, &[md, md, md]);
     for (name, dropped) in [
         (&b"llvm.dbg.value"[..], Dropped::DbgValue),
         (b"llvm.dbg.declare", Dropped::DbgDeclare),
