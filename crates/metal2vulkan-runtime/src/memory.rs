@@ -2177,30 +2177,19 @@ pub(crate) unsafe fn allocate_spilling(
     };
     let first = info.memory_type_index;
     #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
+    let max = core.max_allocations;
+    // The device tests' device at its count: their lower cap, where they set one.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    let max = core.spill_max_allocations();
+    #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
     // SAFETY: the caller's.
-    let mut result = unsafe {
-        allocate(
-            &core.device,
-            &core.counters,
-            core.max_allocations,
-            info,
-            site,
-        )
-    };
+    let mut result = unsafe { allocate(&core.device, &core.counters, max, info, site) };
     // The device tests' full device fails the first type before the driver is called.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    let mut result = match core.fails_private(class) {
-        true => Err(Error::out_of_device_memory()),
+    let mut result = match core.fails_first(class) {
+        Some(error) => Err(error),
         // SAFETY: the caller's.
-        false => unsafe {
-            allocate(
-                &core.device,
-                &core.counters,
-                core.max_allocations,
-                info,
-                site,
-            )
-        },
+        None => unsafe { allocate(&core.device, &core.counters, max, info, site) },
     };
     if class == MemoryClass::Shared {
         return result.map(|memory| (memory, false));
@@ -2212,15 +2201,7 @@ pub(crate) unsafe fn allocate_spilling(
         let mut next = *info;
         next.memory_type_index = index;
         // SAFETY: the caller's; `bits` allows the type.
-        result = unsafe {
-            allocate(
-                &core.device,
-                &core.counters,
-                core.max_allocations,
-                &next,
-                site,
-            )
-        };
+        result = unsafe { allocate(&core.device, &core.counters, max, &next, site) };
         if let Ok(memory) = result {
             return Ok((memory, true));
         }

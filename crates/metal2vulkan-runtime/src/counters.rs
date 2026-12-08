@@ -396,10 +396,14 @@ pub(crate) enum Metric {
     SubmitRetries,
     /// [`Metrics::command_buffers_out_of_memory`].
     CommandBuffersOutOfMemory,
+    /// [`Metrics::allocation_retries`].
+    AllocationRetries,
+    /// [`Metrics::allocation_retries_made`].
+    AllocationRetriesMade,
 }
 
 /// The number of [`Metric`]s.
-const METRICS: usize = Metric::CommandBuffersOutOfMemory as usize + 1;
+const METRICS: usize = Metric::AllocationRetriesMade as usize + 1;
 
 /// Every [`Metric`], in its order: each at its own index.
 const METRIC_ORDER: [Metric; METRICS] = [
@@ -495,6 +499,8 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::IndirectExecutionCommands,
     Metric::SubmitRetries,
     Metric::CommandBuffersOutOfMemory,
+    Metric::AllocationRetries,
+    Metric::AllocationRetriesMade,
 ];
 
 // Each metric of the order is at its own index.
@@ -1054,6 +1060,8 @@ struct Atomics {
     indirect_execution_commands: AtomicU64,
     submit_retries: AtomicU64,
     command_buffers_out_of_memory: AtomicU64,
+    allocation_retries: AtomicU64,
+    allocation_retries_made: AtomicU64,
     /// Each [`Part`]'s calls, at its index: their count, bytes, total and longest nanoseconds,
     /// and those over each of [`OVER_NANOS`].
     parts: [[AtomicU64; 7]; PARTS],
@@ -1298,6 +1306,8 @@ impl Counters {
             Metric::IndirectExecutionCommands => &a.indirect_execution_commands,
             Metric::SubmitRetries => &a.submit_retries,
             Metric::CommandBuffersOutOfMemory => &a.command_buffers_out_of_memory,
+            Metric::AllocationRetries => &a.allocation_retries,
+            Metric::AllocationRetriesMade => &a.allocation_retries_made,
         }
     }
 
@@ -2556,6 +2566,8 @@ impl Counters {
             indirect_execution_commands: a.indirect_execution_commands.load(Relaxed),
             submit_retries: a.submit_retries.load(Relaxed),
             command_buffers_out_of_memory: a.command_buffers_out_of_memory.load(Relaxed),
+            allocation_retries: a.allocation_retries.load(Relaxed),
+            allocation_retries_made: a.allocation_retries_made.load(Relaxed),
             takes: part(Part::Take),
             take_lock_waits: part(Part::TakeLock),
             take_makes: part(Part::TakeMake),
@@ -4089,6 +4101,16 @@ pub struct Metrics {
     /// a part of their submission failed for want of memory twice, so they never ran. Metal
     /// counts none.
     pub command_buffers_out_of_memory: u64,
+    /// Allocations of the pool and textures' allocations of their own whose first memory type
+    /// answered out of device memory (a Shared one's out of host memory too) or reached the
+    /// device's `maxMemoryAllocationCount`
+    /// ([`Limit::MemoryAllocations`](crate::Limit::MemoryAllocations)), and that were made in that
+    /// type once more after a free of the pool's idle allocations whose work had completed gave
+    /// memory back: one each, whether the second call went or failed too. Metal counts none.
+    pub allocation_retries: u64,
+    /// Of [`allocation_retries`](Self::allocation_retries), those whose second call made the
+    /// allocation: no spill and no error. Metal counts none.
+    pub allocation_retries_made: u64,
     /// Takes from the pool on the consumer's threads, each whole: a block of
     /// [`Device::take_block`](crate::Device::take_block) and a texture block, carved from a free
     /// range or from an allocation the take made ([`take_makes`](Self::take_makes)); their bytes

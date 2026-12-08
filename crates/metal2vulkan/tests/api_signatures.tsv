@@ -1509,6 +1509,8 @@ field	metal2vulkan-runtime::MeshPipelineDescriptor.support_indirect_command_buff
 field	metal2vulkan-runtime::MeshPipelineDescriptor.texture_write_rounding_mode	pub texture_write_rounding_mode: metal::TextureWriteRoundingMode
 field	metal2vulkan-runtime::Metrics.address_dispatches	pub address_dispatches: u64
 field	metal2vulkan-runtime::Metrics.allocation_map_refusals	pub allocation_map_refusals: u64
+field	metal2vulkan-runtime::Metrics.allocation_retries	pub allocation_retries: u64
+field	metal2vulkan-runtime::Metrics.allocation_retries_made	pub allocation_retries_made: u64
 field	metal2vulkan-runtime::Metrics.allocations_freed	pub allocations_freed: u64
 field	metal2vulkan-runtime::Metrics.allocations_mapped	pub allocations_mapped: u64
 field	metal2vulkan-runtime::Metrics.allocations_mapped_on_takes	pub allocations_mapped_on_takes: u64

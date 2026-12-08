@@ -316,6 +316,16 @@ pub(crate) struct Core {
     /// of device memory, before the driver is called.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fail_private: std::sync::atomic::AtomicU32,
+    /// For the device tests: how many more Shared allocations of the Shared type fail as out of
+    /// host memory, before the driver is called.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fail_shared: std::sync::atomic::AtomicU32,
+    /// For the device tests: where nonzero, the count of live allocations the pool's allocations
+    /// and textures' allocations of their own are held to ([`memory::allocate_spilling`]), in
+    /// place of [`max_allocations`](Self::max_allocations) where it is lower: their stand-in for a
+    /// device at its `maxMemoryAllocationCount`.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) allocation_cap: std::sync::atomic::AtomicU32,
     /// For the device tests: how many more begins of a command buffer's recording
     /// (`command::Building::begin`) fail as `vkBeginCommandBuffer` out of host memory, before the
     /// driver is called.
@@ -1033,6 +1043,10 @@ impl Device {
             granularity,
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_private: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            fail_shared: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            allocation_cap: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_begins: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2091,16 +2105,34 @@ impl Core {
         }
     }
 
-    /// Whether an allocation of `class` in its own type is to fail as out of device memory: the
-    /// device tests' stand-in for a full device, which only they set.
+    /// The error an allocation of `class` in its own type is to fail with, before the driver is
+    /// called: the device tests' stand-in for a full device, which only they set. A Private one
+    /// fails out of device memory while [`fail_private`](Self::fail_private) counts, a Shared one
+    /// out of host memory while [`fail_shared`](Self::fail_shared) does.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn fails_private(&self, class: MemoryClass) -> bool {
+    pub(crate) fn fails_first(&self, class: MemoryClass) -> Option<Error> {
         let fail = |left: u32| left.checked_sub(1);
         let ordering = Ordering::Relaxed;
-        class == MemoryClass::Private
-            && (self.fail_private)
-                .try_update(ordering, ordering, fail)
-                .is_ok()
+        let (left, result) = match class {
+            MemoryClass::Private => (&self.fail_private, vk::Result::ERROR_OUT_OF_DEVICE_MEMORY),
+            MemoryClass::Shared => (&self.fail_shared, vk::Result::ERROR_OUT_OF_HOST_MEMORY),
+        };
+        let failed = left.try_update(ordering, ordering, fail).is_ok();
+        failed.then_some(Error::Vulkan {
+            call: "vkAllocateMemory",
+            result,
+        })
+    }
+
+    /// The count of live allocations [`memory::allocate_spilling`] holds the device to: its
+    /// `maxMemoryAllocationCount`, or the device tests' lower cap where they set one
+    /// ([`allocation_cap`](Self::allocation_cap)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn spill_max_allocations(&self) -> u32 {
+        match self.allocation_cap.load(Ordering::Relaxed) {
+            0 => self.max_allocations,
+            cap => cap.min(self.max_allocations),
+        }
     }
 
     /// Whether Vulkan's device type is integrated or CPU ([`Device::has_unified_memory`]): then a
