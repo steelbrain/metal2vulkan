@@ -26,6 +26,13 @@
 //   /usr/bin/env -u MTL_DEBUG_LAYER S/flat_center_keys \
 //     ../../metal2vulkan-validation/fixtures/public/engine/rt6_provoking.air.ll S
 // The probe writes each library's text to S and runs `xcrun metal-as` and `xcrun metallib` on it.
+//
+// WHAT IT MEASURED (Apple M3 Max, macOS 27.0.1, `metal-as` of Apple LLVM 32023.922.4): every
+// library loaded and made its pipeline. The control's `smooth_id` read 22 values between 1.97 and
+// 2.41 over the 64 texels and its `flat_id` read 1 at all 64; under both orders of the pair,
+// `smooth_id` read 1.0 (3f800000) at all 64 texels and `flat_id` 1 at all 64. Metal reads a
+// fragment input keyed `air.center` and `air.flat`, either order, as flat, a `float` one as a
+// `uint` one, at the provoking vertex, which for a triangle list is its first vertex.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <spawn.h>
