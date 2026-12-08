@@ -4,7 +4,7 @@
 # A cell is the first 64 bits of SHA-256 over the final SPIR-V of its subject, or its
 # refusal class. A cell that changes under an unchanged fixture source and profile
 # fingerprint needs cache::SEMANTICS_VERSION above the semantics line, its bless's.
-semantics	2432
+semantics	2433
 profile	amd-780m-hawkpoint-radv	a53ac27439ff23bc
 profile	amd-780m-radv	a53ac27439ff23bc
 profile	amd-rdna2-apu-radv	c03baa0a53f11cd6
@@ -3542,6 +3542,7 @@ engine/zws_compositor.air.ll	8119844dcbcf083f	zws_plain	62b4b58ceb3f98a0	62b4b58
 engine/zws_compositor.ll	45224649aa2d5a18	zws_box	63f9df950236bc64	63f9df950236bc64	63f9df950236bc64	63f9df950236bc64	63f9df950236bc64	63f9df950236bc64	63f9df950236bc64	63f9df950236bc64	63f9df950236bc64	63f9df950236bc64	63f9df950236bc64	63f9df950236bc64	63f9df950236bc64	63f9df950236bc64	a954e8ed1e1a58ba
 engine/zws_compositor.ll	45224649aa2d5a18	zws_over	ac5340aec26418e4	ac5340aec26418e4	ac5340aec26418e4	ac5340aec26418e4	ac5340aec26418e4	ac5340aec26418e4	ac5340aec26418e4	ac5340aec26418e4	ac5340aec26418e4	ac5340aec26418e4	ac5340aec26418e4	ac5340aec26418e4	ac5340aec26418e4	ac5340aec26418e4	9e1b4758006c412d
 engine/zws_compositor.ll	45224649aa2d5a18	zws_plain	62b4b58ceb3f98a0	62b4b58ceb3f98a0	62b4b58ceb3f98a0	62b4b58ceb3f98a0	62b4b58ceb3f98a0	62b4b58ceb3f98a0	62b4b58ceb3f98a0	62b4b58ceb3f98a0	62b4b58ceb3f98a0	62b4b58ceb3f98a0	62b4b58ceb3f98a0	62b4b58ceb3f98a0	62b4b58ceb3f98a0	62b4b58ceb3f98a0	ac1db5a23ad9f9ef
+fragment_center_flat.ll	40f4e56e9f53807b	center_flat	d77e6714c91edfb7	d77e6714c91edfb7	d77e6714c91edfb7	d77e6714c91edfb7	d77e6714c91edfb7	d77e6714c91edfb7	d77e6714c91edfb7	d77e6714c91edfb7	d77e6714c91edfb7	d77e6714c91edfb7	d77e6714c91edfb7	d77e6714c91edfb7	d77e6714c91edfb7	d77e6714c91edfb7	d77e6714c91edfb7
 fragment_constant_color.ll	fc9a22414c7e59d7	fragment_constant_color	6a64456532c568a1	6a64456532c568a1	6a64456532c568a1	6a64456532c568a1	6a64456532c568a1	6a64456532c568a1	6a64456532c568a1	6a64456532c568a1	6a64456532c568a1	6a64456532c568a1	6a64456532c568a1	6a64456532c568a1	6a64456532c568a1	6a64456532c568a1	6a64456532c568a1
 fragment_custom_imageblock.ll	96b8039effeb04ef	fragment_custom_imageblock	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}
 fragment_depth_stencil.ll	47fdf4643fbbf606	fragment_depth_stencil	820991e115853a2f	820991e115853a2f	820991e115853a2f	820991e115853a2f	820991e115853a2f	820991e115853a2f	820991e115853a2f	820991e115853a2f	820991e115853a2f	820991e115853a2f	820991e115853a2f	bf990300e0c2c205	bf990300e0c2c205	bf990300e0c2c205	bf990300e0c2c205
