@@ -49,6 +49,12 @@
 //! that read one of the placement's links before the use ends first, so the move never goes ahead
 //! of that read; inside a rendering nothing ends, and the check goes at the head of the segment
 //! the pass is in. Then the segment's writes apply, in their order.
+//!
+//! A segment whose submission the submit thread withdraws, its calls having failed for want of
+//! memory (`CommandBufferError::OutOfMemory`), never runs, though its writes applied as it was
+//! staged: the moves its commands record in place go instead in a command buffer of the
+//! runtime's at its place in the submission (`crate::submit`), so every texture the staging marks
+//! moved is in its home layout. The bytes of each are then undefined.
 
 use crate::command::DeviceLoss;
 use crate::counters::Metric;
@@ -476,16 +482,21 @@ impl Marks {
                 mark.read = segment + 1;
             }
         }
+        part.moves.extend_from_slice(&moves);
         moves
     }
 }
 
 /// A segment's part: the checks at its head, each with whether a write added it (else a first
-/// read of an unmoved texture), and its writes of linked placements, in order.
+/// read of an unmoved texture), its writes of linked placements, in order, and the moves its
+/// commands record in place ([`Marks::used`]), which the runtime records in its stead where the
+/// segment never runs (`crate::submit`'s withdrawal, `CommandBufferError::OutOfMemory`): its
+/// writes applied as it was staged.
 #[derive(Default)]
 pub(crate) struct Aliased {
     checks: Vec<(Arc<Placement>, bool)>,
     writes: Vec<Arc<Placement>>,
+    pub(crate) moves: Vec<vk::ImageMemoryBarrier2<'static>>,
 }
 
 impl Aliased {

@@ -837,6 +837,14 @@ impl ManagedOvers {
         }
     }
 
+    /// A segment that wrote texture `texture` was withdrawn from its submission and never runs
+    /// (`CommandBufferError::OutOfMemory`): its write settles, owing nothing.
+    pub(crate) fn unpend(&self, texture: u32) {
+        if let Some(entry) = lock(&self.entries).iter_mut().find(|e| e.of(texture)) {
+            entry.pending = entry.pending.saturating_sub(1);
+        }
+    }
+
     /// Device work wrote the buffer: each texture owes its copy in.
     pub(crate) fn written(&self) {
         for entry in lock(&self.entries).iter_mut() {

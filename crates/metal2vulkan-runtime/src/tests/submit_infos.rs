@@ -38,6 +38,7 @@ fn segments_share_a_submit_info_until_an_event_wait_or_signal() {
         waits: waits.iter().map(|&w| semaphore(w, 1)).collect(),
         command: raw.and_then(command),
         signals: signals.iter().map(|&s| semaphore(s, 1)).collect(),
+        ..Staged::default()
     };
     // The upload, three command buffers, the third signalling event 7; then one waiting on event
     // 8, one more, and the last with the progress semaphore (9).

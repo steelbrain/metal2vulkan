@@ -28,6 +28,7 @@ fn staged(raw: u64, signals: &[u64]) -> Staged {
                     .value(1)
             })
             .collect(),
+        ..Staged::default()
     }
 }
 

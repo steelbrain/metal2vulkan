@@ -754,7 +754,8 @@ impl Allocation {
 /// the oldest idle allocation reaches [`IDLE_AGE_NANOS`]: it frees each idle allocation of that
 /// age, one at a time, once the work committed before it went idle completed ([`Wait`]); so wait
 /// the frees of imported and exported blocks, and the objects released under work in flight
-/// ([`Pool::release`]).
+/// ([`Pool::release`]). A submission that failed for want of memory asks it to free every idle
+/// allocation it weighs at once, whatever its age ([`Pool::free_idle_now`]).
 pub(crate) struct Pool {
     state: Mutex<State>,
     /// Signalled whenever the state changes, for the block-maker thread and for takers waiting
@@ -901,6 +902,11 @@ struct State {
     /// Per class, when the block-maker thread's last free of an idle allocation of it ended, in
     /// nanoseconds of [`host_time`](crate::host_time); 0 before one.
     freed_at: [u64; 2],
+    /// The asks to free every idle allocation now ([`Pool::free_idle_now`]), and those the
+    /// block-maker thread answered: a pass of it that began after the ask freed what the idle
+    /// rule weighs and each idle preprocess region and ring block, whatever its age.
+    free_asked: u64,
+    free_answered: u64,
     /// The internals asked of the block-maker thread and not yet taken up, by [`Internal::index`]:
     /// the zero source, the ring's first block and the staging region from the device's making,
     /// and each later ring block a take asks for.
@@ -1033,6 +1039,8 @@ impl Pool {
                 held: VecDeque::new(),
                 failed: [false, false],
                 freed_at: [0, 0],
+                free_asked: 0,
+                free_answered: 0,
                 // The device's fixed-size internals: the block-maker thread's first work.
                 asked: [true; INTERNALS],
                 making: None,
@@ -1112,6 +1120,31 @@ impl Pool {
         self.retire_waits.fetch_sub(1, Ordering::SeqCst);
         drop(state);
         retired
+    }
+
+    /// Has the block-maker thread free, now, every idle allocation the idle rule weighs, and each
+    /// idle preprocess region and ring block, whatever their age (the reserves stay, as the rule
+    /// keeps them), and waits for its answer up to `deadline`: true once a pass of the thread that
+    /// began after the ask has found nothing more to free, false at the deadline or where the
+    /// thread is stopped. An allocation whose work is not yet complete stays. For a submission
+    /// that failed for want of memory (`crate::submit`), ahead of its retry.
+    pub(crate) fn free_idle_now(&self, deadline: Instant) -> bool {
+        let mut state = self.lock();
+        state.free_asked += 1;
+        let asked = state.free_asked;
+        self.changed.notify_all();
+        loop {
+            if state.free_answered >= asked {
+                return true;
+            }
+            if state.stop {
+                return false;
+            }
+            state = match deadline.checked_duration_since(Instant::now()) {
+                Some(left) if !left.is_zero() => self.wait_for(state, left),
+                _ => return false,
+            };
+        }
     }
 
     /// What memory given back now waits for: every command buffer committed so far, nothing where
@@ -1905,6 +1938,9 @@ pub(crate) fn run(core: Arc<Core>) {
         if state.stop {
             return;
         }
+        // An ask to free every idle allocation now ([`Pool::free_idle_now`]) made before this
+        // pass, which the pass answers where it finds nothing to do.
+        let asked = state.free_asked;
         if let Some(internal) = (Internal::ALL.into_iter()).find(|i| state.asked[i.index()]) {
             // Taken up before the make: an ask made while it runs (the ring asks again once it has
             // this make's block) is a new one, made next.
@@ -1970,8 +2006,11 @@ pub(crate) fn run(core: Arc<Core>) {
             continue;
         }
         // The idle rule, both classes: the next allocation to free; first, a preprocess region
-        // idle for the idle age, and a ring block.
-        let now = crate::host_time();
+        // idle for the idle age, and a ring block. Asked to free them now, every idle one is due.
+        let now = match asked > state.free_answered {
+            true => u64::MAX,
+            false => crate::host_time(),
+        };
         let mut wake: Option<Duration> = None;
         match (core.indirect.as_ref()).and_then(|indirect| indirect.due(now)) {
             Some(Ok(region)) => {
@@ -2040,6 +2079,10 @@ pub(crate) fn run(core: Arc<Core>) {
         }
         if held && pool.rounds.load(Ordering::SeqCst) != round {
             continue;
+        }
+        if asked > state.free_answered {
+            state.free_answered = asked;
+            pool.changed.notify_all();
         }
         pool.awaiting.store(held, Ordering::SeqCst);
         state = match wake {
