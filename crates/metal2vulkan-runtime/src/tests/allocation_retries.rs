@@ -3,9 +3,10 @@
 //! of device memory, `Core::fail_shared` the Shared type out of host memory, and
 //! `Core::allocation_cap` holds the device to a count of live allocations, each before the driver
 //! is called. The pool frees its idle allocations whose work completed, at once, and the
-//! allocation is made in its first type once more where that free gave memory back. Each take here
-//! is longer than a unit, so it makes an allocation of its own on the test's thread, and the
-//! block-maker thread, whose reserve stays wholly free, makes nothing beside it.
+//! allocation is made in its first type once more where that free gave memory back. Each take in
+//! (a) to (e) is longer than a unit, so it makes an allocation of its own on the test's thread
+//! (the taker's path: an ask of the block-maker thread), and the block-maker thread, whose reserve
+//! stays wholly free, makes nothing beside it. (f) is the block-maker thread's own make.
 //!
 //! - (a) A Private take whose first call fails once, with an idle allocation present: the idle one
 //!   is freed, the retry goes and nothing spills.
@@ -17,6 +18,9 @@
 //!   of another length present: it ends in the allocation's error, retried at most once.
 //! - (e) At the device's count of allocations: with an idle allocation present, the make goes once
 //!   the idle one is freed; with none idle, `Limit::MemoryAllocations`.
+//! - (f) The block-maker thread's make ahead of need, set off by a take of a whole unit that lands
+//!   in the Private reserve and allocates nothing itself: its first call fails once, with an idle
+//!   allocation present; the thread frees the idle one in its own pass, and its retry goes.
 
 use crate::memory::IDLE_AGE_NANOS;
 use crate::tests::command::on_device::{each_device, within};
@@ -338,6 +342,74 @@ fn an_allocation_at_the_device_s_count_goes_once_an_idle_one_is_freed() {
             "{name}: (retries, retries made, allocations freed)"
         );
         report(name, &device, &before, "at the count, none idle: the limit");
+        release(name, &device, block);
+    });
+}
+
+/// (f) The block-maker thread's own make: a take of a whole Private unit lands in the class's
+/// reserve, a range carved with no allocation on the test's thread, and leaves the class with no
+/// wholly free unit, so the block-maker thread makes one ahead of need. Its first call fails once
+/// out of device memory, an idle allocation of two units present: the thread frees it in its own
+/// pass, as an ask of itself would wait for its own answer, and its retry goes, the unit made in
+/// the Private type with nothing spilled.
+#[test]
+fn the_block_maker_s_make_out_of_memory_frees_an_idle_one_in_its_own_pass() {
+    each_device("allocation_retry_maker", |name, _, device| {
+        let core = device.core();
+        settle(&device);
+        let unit = MemoryClass::Private.block_len();
+        let reserve: Vec<AllocationId> = (core.pool.allocations(MemoryClass::Private).iter())
+            .filter(|&&(_, len, live, _)| len == unit && live == 0)
+            .map(|&(id, ..)| id)
+            .collect();
+        let (allocation, released) = idle(name, &device, MemoryClass::Private, 2 * unit);
+        let before = device.counters().metrics();
+        core.fail_private.store(1, Relaxed);
+        let taken = device.take_block(MemoryClass::Private, unit);
+        in_time(name, released, crate::host_time());
+        let block = taken.unwrap_or_else(|error| panic!("{name}: the unit's take: {error}"));
+        within("the block-maker thread's unit made", || {
+            core.pool.stocked(MemoryClass::Private)
+        });
+        let after = device.counters().metrics();
+        assert_eq!(
+            core.fail_private.load(Relaxed),
+            0,
+            "{name}: the block-maker thread's first call failed"
+        );
+        assert!(
+            reserve.contains(&block.allocation),
+            "{name}: the take landed in the reserve {reserve:?}, not in {:?}",
+            block.allocation
+        );
+        assert_eq!(
+            (
+                after.take_makes.count - before.take_makes.count,
+                after.maker_makes.count - before.maker_makes.count,
+            ),
+            (0, 1),
+            "{name}: (allocations the take made, units the block-maker thread made)"
+        );
+        assert!(
+            !holds(&device, MemoryClass::Private, allocation),
+            "{name}: the idle allocation freed"
+        );
+        assert_eq!(
+            device.counters().gauges().spilled_bytes,
+            0,
+            "{name}: the unit in the Private type"
+        );
+        assert_eq!(
+            counted(&device, &before),
+            (1, 1, 1),
+            "{name}: (retries, retries made, allocations freed)"
+        );
+        report(
+            name,
+            &device,
+            &before,
+            "the block-maker thread freed the idle one in its own pass, and its retry went",
+        );
         release(name, &device, block);
     });
 }
