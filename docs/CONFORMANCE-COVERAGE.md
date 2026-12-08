@@ -354,7 +354,7 @@ For a row here **this axis has no denominator**: *declared* is our own sources' 
 
 | Metal type | the tree's type | declared | stated by a recorded case | shared only |
 |---|---|---|---|---|
-| `MTLCommandBufferError` | `CommandBufferError` | 3 | 0 | 0 |
+| `MTLCommandBufferError` | `CommandBufferError` | 4 | 0 | 0 |
 
 ## By container
 

@@ -264,7 +264,10 @@ a content, from the translator's pipeline; the executions of indirect command bu
 each `execute_commands_in_buffer` or `execute_commands_in_buffer_with_range` call that answered
 `Ok` (`indirect_executions`), and the commands their ranges named, a range the CPU gives by its
 length and a range a buffer holds by the indirect command buffer's size, the most it runs
-(`indirect_execution_commands`), the same for a frame that executes the same ranges;
+(`indirect_execution_commands`), the same for a frame that executes the same ranges; the
+submissions whose `vkQueueSubmit2` answered out of memory and were retried (`submit_retries`), and
+the guest's command buffers that ended `OutOfMemory` when the retry answered so too
+(`command_buffers_out_of_memory`, Queues, command buffers and events below);
 `gauges()` are live counts per kind of resource, every one zero after teardown, and
 `handles_out`, 1 while a handle of the device is out (Teardown). They are relaxed atomics, always
 on. What an encoder's commands count arrives when the encoder ends.
@@ -3449,8 +3452,26 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   scheduled with `NotRun` and runs its handlers, as a Mac drops a dead process's held work, each
   retiring in the queue's order. Segments already submitted still complete, and so does a group
   held, which those it ended join and which goes at once; the queue stays usable.
-- At a loss of the device (or a failed submission, which the runtime takes as one), the submit
-  thread ends what it holds, the completion thread ends what is in flight once the device is idle
+- A `vkQueueSubmit2` that answers out of host or device memory leaves everything it names as it
+  was (Vulkan 1.4, `vkQueueSubmit2`), and the device lives. The submit thread drops the queue's
+  lock, waits for the work submitted before the part that failed (a host wait on the progress
+  semaphore, polled for a loss as the completion thread's waits are), has the block-maker thread
+  free every idle allocation at once, whatever its age, each class's reserve kept, waiting at most
+  100 ms for it, and calls once more for that part and each after it (`Metrics::submit_retries`).
+  Where a call of the retry answers out of memory too, that part and each after it go with rt's
+  work alone: the uploads, the copy-ins, the makings and hand-overs of memory another API shares,
+  the moves of heap textures from undefined that the command buffers' checks found owed, and every
+  progress value. Each command buffer of the guest's with a segment there ends
+  `CommandBufferError::OutOfMemory` (`Metrics::command_buffers_out_of_memory`), and those segments
+  and its later ones never run: no commands, no GPU times (they stay 0), no signal. Its event
+  signals are withdrawn, so each event keeps its value and the submit thread holds its waiters
+  until a later signal; a presenting one is never scheduled and signals nothing, its drawable left
+  acquired (see Presenting). Its segments in an earlier submission ran. Where its commands moved
+  heap textures from undefined in place, a command buffer of rt's makes those moves in its place,
+  so the next use finds each in its home layout; such a texture's bytes are undefined. Any other
+  failed result, or a failure of that last call of rt's work or of recording its moves, is a loss.
+- At a loss of the device (or a submission that failed other than for want of memory, which the
+  runtime takes as one), the submit thread ends what it holds, the completion thread ends what is in flight once the device is idle
   (at once on a lost device), and what waited for that work goes as at its completion (memory given
   back is freed, and an import's release runs), host waits for pending signals end false, and every
   later commit ends at once. `CommandBufferError::DeviceLost { in_flight }` tells the command
@@ -3507,10 +3528,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   on the same instance and make its resources again there; nothing carries over, and an address or
   resource ID from the lost device names nothing on the new one. Vulkan gives an imported allocation
   no way to take a chosen device address (`VUID-VkMemoryAllocateInfo-opaqueCaptureAddress-03333`),
-  so a guest's addresses cannot be kept across a new device. A failed `vkQueueSubmit2` of any
-  result, out-of-memory included, ends the device; `Device::loss()` names the call and result,
-  and, at the runtime's own `ERROR_DEVICE_LOST` on a device that lists `VK_EXT_device_fault`, the
-  driver's fault report as given (`DeviceLoss::fault`), each address placed among the runtime's own
+  so a guest's addresses cannot be kept across a new device. A failed `vkQueueSubmit2` ends the
+  device, but for an out-of-memory one whose retry or rt's own call after it goes (see Queues,
+  command buffers and events); `Device::loss()` names the call and result, and, at the
+  runtime's own `ERROR_DEVICE_LOST` on a device that lists `VK_EXT_device_fault`, the driver's
+  fault report as given (`DeviceLoss::fault`), each address placed among the runtime's own
   ranges (`DeviceFault::places`, under Fault reports), with each queue's last command buffers and
   the pipeline states they set (`DeviceFault::recent`; on any device,
   `Device::recent_command_buffers`), and the consumer places the addresses among its own blocks and
@@ -7171,7 +7193,8 @@ destroys a swapchain:
   waits for it first. A semaphore wait would go in a submission that carries its group's other
   command buffers, holding them behind the window system's release of the image.
 - A presenting command buffer that ends without running (`NotRun`, `DeviceLost`) before its
-  submission is never scheduled and signals nothing: its status goes to `Error`, its scheduled
+  submission, or that its submission withdrew for want of memory (`OutOfMemory`), is never
+  scheduled and signals nothing: its status goes to `Error`, its scheduled
   handlers run as it retires, and the image stays acquired, possibly not in the present layout.
   The consumer presents nothing and makes its swapchain again.
 

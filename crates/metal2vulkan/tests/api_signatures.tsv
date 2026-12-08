@@ -1538,6 +1538,7 @@ field	metal2vulkan-runtime::Metrics.calibration_nanos	pub calibration_nanos: u64
 field	metal2vulkan-runtime::Metrics.calibrations	pub calibrations: u64
 field	metal2vulkan-runtime::Metrics.chroma_contents	pub chroma_contents: u64
 field	metal2vulkan-runtime::Metrics.chroma_launches	pub chroma_launches: u64
+field	metal2vulkan-runtime::Metrics.command_buffers_out_of_memory	pub command_buffers_out_of_memory: u64
 field	metal2vulkan-runtime::Metrics.commit_lock_wait_max_nanos	pub commit_lock_wait_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.commit_lock_wait_nanos	pub commit_lock_wait_nanos: u64
 field	metal2vulkan-runtime::Metrics.commit_to_scheduled	pub commit_to_scheduled: [u64; STAGE_BUCKETS]
@@ -1765,6 +1766,7 @@ field	metal2vulkan-runtime::Metrics.submit_call_nanos	pub submit_call_nanos: u64
 field	metal2vulkan-runtime::Metrics.submit_call_nanos_during_frees	pub submit_call_nanos_during_frees: u64
 field	metal2vulkan-runtime::Metrics.submit_calls_over_100_ms	pub submit_calls_over_100_ms: u64
 field	metal2vulkan-runtime::Metrics.submit_infos	pub submit_infos: u64
+field	metal2vulkan-runtime::Metrics.submit_retries	pub submit_retries: u64
 field	metal2vulkan-runtime::Metrics.surface_allocations	pub surface_allocations: Timed
 field	metal2vulkan-runtime::Metrics.surface_handles	pub surface_handles: Timed
 field	metal2vulkan-runtime::Metrics.surface_wait_max_nanos	pub surface_wait_max_nanos: u64
@@ -8623,6 +8625,7 @@ variant	metal2vulkan-runtime::ChromaPairsRule::View	View
 variant	metal2vulkan-runtime::CommandBufferError::DeviceLost	DeviceLost { in_flight: bool }
 variant	metal2vulkan-runtime::CommandBufferError::InvalidResource	InvalidResource
 variant	metal2vulkan-runtime::CommandBufferError::NotRun	NotRun
+variant	metal2vulkan-runtime::CommandBufferError::OutOfMemory	OutOfMemory
 variant	metal2vulkan-runtime::CommandBufferStatus::Committed	Committed
 variant	metal2vulkan-runtime::CommandBufferStatus::Completed	Completed
 variant	metal2vulkan-runtime::CommandBufferStatus::Enqueued	Enqueued

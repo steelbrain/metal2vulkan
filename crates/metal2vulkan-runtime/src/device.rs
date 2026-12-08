@@ -1324,7 +1324,10 @@ impl Device {
     /// every command buffer a loss reaches with
     /// [`CommandBufferError::DeviceLost`](crate::CommandBufferError::DeviceLost), whatever the
     /// cause; this names the call and result behind it ([`DeviceLoss`]). It is set before any
-    /// command buffer ends `DeviceLost`, and a later loss never changes it.
+    /// command buffer ends `DeviceLost`, and a later loss never changes it. A `vkQueueSubmit2`
+    /// that answers out of memory is no loss unless the call of the runtime's own work after its
+    /// retry fails too: the command buffers it withdrew end
+    /// [`CommandBufferError::OutOfMemory`](crate::CommandBufferError::OutOfMemory).
     pub fn loss(&self) -> Option<DeviceLoss> {
         self.shared.core.work.lock().loss()
     }

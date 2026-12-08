@@ -134,7 +134,10 @@ pub enum CommandBufferError {
     /// undefined that their commands owe, and the progress each later command buffer retires
     /// behind ([`Metrics::command_buffers_out_of_memory`](crate::Metrics::command_buffers_out_of_memory)).
     /// A texture or buffer the command buffer was to write keeps the bytes it held, but for a
-    /// heap texture whose move from undefined it owed, whose bytes are undefined.
+    /// heap texture whose move from undefined it owed, whose bytes are undefined. Where that
+    /// call of the runtime's work fails, or recording the moves it makes in the command
+    /// buffers' stead fails, the device is lost and they end
+    /// [`DeviceLost`](Self::DeviceLost) instead.
     OutOfMemory,
 }
 
@@ -148,7 +151,10 @@ pub enum CommandBufferError {
 /// `vkCreateCommandPool`, `vkAllocateCommandBuffers` or `vkBeginCommandBuffer` for a command buffer
 /// of the runtime's own that a submission could not record, and `vkGetSemaphoreCounterValue` or
 /// `vkWaitSemaphores` for the completion thread's read of the GPU's progress. Each takes any
-/// failed result as a loss, an out-of-memory one included. `call` can also be the consumer's own
+/// failed result as a loss, an out-of-memory one included, but `vkQueueSubmit2`, whose
+/// out-of-memory answer is retried and then ends the guest's command buffers
+/// [`CommandBufferError::OutOfMemory`] with the device alive: it is a loss only where the call of
+/// the runtime's own work that follows fails too. `call` can also be the consumer's own
 /// Vulkan call on the device, such as `vkQueuePresentKHR`, whose loss the consumer reports with a
 /// `DeviceLoss` it makes of that call's name and result ([`Device::report_loss`]).
 ///
@@ -517,7 +523,8 @@ impl Pending {
     /// in the last segment, which its commit gave commands unless the command buffer has nothing
     /// for the GPU. A segment is passed once the submit thread stages it into its queue's group,
     /// which is always submitted: it goes before any later one, and at a loss or a failed
-    /// submission the command buffer ends `DeviceLost`, whose timestamps are never read. So the
+    /// submission the command buffer ends `DeviceLost`, or `OutOfMemory` where the submission
+    /// withdrew it, whose timestamps are never read. So the
     /// completion thread reads, with no wait, only queries of a submission it saw complete
     /// (`readback::timestamps`), which wrote both unless the device cancelled it.
     pub(crate) fn stamps_written(&self) -> u32 {
@@ -690,7 +697,8 @@ impl CommandBuffer {
     /// drawable is presented at the commit: from then it is the presentation engine's, until the
     /// consumer acquires it again ([`Texture::drawable_acquired`]). A command buffer dropped
     /// uncommitted leaves it acquired. One that ends without running
-    /// ([`CommandBufferError::NotRun`], [`CommandBufferError::DeviceLost`]) before its submission
+    /// ([`CommandBufferError::NotRun`], [`CommandBufferError::DeviceLost`]) before its submission,
+    /// or that its submission withdrew for want of memory ([`CommandBufferError::OutOfMemory`]),
     /// is never scheduled and signals nothing: its status goes to [`CommandBufferStatus::Error`],
     /// its scheduled handlers run as it retires, and the image stays acquired, in its home layout
     /// or not yet moved there; the consumer presents nothing and makes its swapchain again.
