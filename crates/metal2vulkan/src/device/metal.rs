@@ -64,8 +64,7 @@ pub struct MetalDeviceProperties {
 /// limit can be larger: an Apple M3 Max under macOS 26.7 and an M4 under 27.0.1, the GPUs whose
 /// Metal the runtime answers as, both of the Apple9 family. Each is that family's cell of Apple's
 /// Metal feature set tables, which those GPUs answer. A device reports the lower of each and its
-/// own limit, so no vendor's driver offers a guest more than an Apple GPU does, as
-/// `isDepth24Stencil8PixelFormatSupported` answers Apple's no everywhere.
+/// own limit, so no vendor's driver offers a guest more than an Apple GPU does.
 pub(crate) mod apple_gpu {
     /// `maxThreadsPerThreadgroup` on each axis and `maxTotalThreadsPerThreadgroup`: "Maximum
     /// threads per threadgroup", 1024 from Apple4.
