@@ -1525,6 +1525,18 @@ for dependency in &pipeline.dependencies {
   texture they load from memory or make from an integer (an argument buffer's texture,
   a resource ID), or an intersection or a call the function cannot see into. A runtime that
   gives some textures no storage image needs it to find such an access to one.
+- `interface.reaches_unbound_handles` says, provably, whether a pipeline's functions may reach a
+  resource through anything but their bound slots for any use, not only a read or a write: an
+  operation of any kind that takes a resource's handle (a texture, a sampler, an acceleration
+  structure, a function table, an indirect command buffer or a state it holds) or a device or
+  constant pointer they may load from memory, make from an integer or take from a call. A query,
+  a null test, a fence, a level-of-detail calculation and a sample through a bound texture with a
+  sampler loaded from an argument buffer count, which the two facts above leave out. The read
+  sampler is the one call whose handle names no resource. An indirect command buffer, ray
+  tracing, a call the function cannot see into and a value the analysis cannot follow count too,
+  and an interface that does not state the fact (one deserialized without it) reaches beyond its
+  slots. A runtime that frees a released resource once the command buffers that may reach it
+  retire needs it to know which command buffers may reach what no encoder call named.
 
 ### Binding
 

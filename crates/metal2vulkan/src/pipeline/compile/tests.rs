@@ -2912,43 +2912,73 @@ fn the_interface_states_whether_the_function_writes_textures() {
 }
 
 /// The interface states whether the function reads or writes a resource through anything but
-/// its bound slots, from its AIR and memory plan. Through bound slots alone: textures selected
-/// between two arguments or between an argument and null, a texture array argument indexed at
-/// run time (`handles`), and atomics on a bound buffer (`rd_touch`, and a fragment function's
-/// `a3_rog_buffer_rmw`). Through an argument buffer's texture: a read (`argument_buffer_read`)
-/// and a write (`argument_buffer_array_write`), the argument buffer's own words being a bound
-/// slot. Through an address the function loads from a buffer: loads and stores
-/// (`ob2_loaded_pointer`) and an atomic, which reads and writes (`rd_tally_fragment`). Of these,
-/// the argument buffer's textures reached through their storage images: the write, and a read
-/// of an `access::read_write` texture (`abt_frag_storage`); a sample of one is not
-/// (`abt_frag_sample`). A standalone kernel's pipeline states its function's.
+/// its bound slots, and whether it reaches one so for any use, from its AIR and memory plan.
+/// Through bound slots alone, which reach nothing more: textures selected between two arguments
+/// or between an argument and null, with queries and null tests through them, a texture array
+/// argument indexed at run time and samplers selected between arguments (`handles`), and atomics
+/// on a bound buffer (`rd_touch`, and a fragment function's `a3_rog_buffer_rmw`). Through an
+/// argument buffer's texture: a read (`argument_buffer_read`) and a write
+/// (`argument_buffer_array_write`), the argument buffer's own words being a bound slot. Through an
+/// address the function loads from a buffer: loads and stores (`ob2_loaded_pointer`) and an
+/// atomic, which reads and writes (`rd_tally_fragment`). Of these, the argument buffer's textures
+/// reached through their storage images: the write, and a read of an `access::read_write`
+/// texture (`abt_frag_storage`); a sample of one is not (`abt_frag_sample`). Reaching one with no
+/// read or write of its texels (`unbound_handles`): a bound texture sampled with an argument
+/// buffer's sampler, and an argument buffer's texture queried, tested for null, merged with the
+/// null texture and tested, fenced, and its level of detail calculated. A standalone kernel's
+/// pipeline states its function's.
 #[test]
 fn the_interface_states_what_the_function_reaches_beyond_its_bound_slots() {
     let p = crate::pipeline::testing::profile("lavapipe").expect("profile");
-    for (stem, entry, reads, writes, storage) in [
-        ("handles", "select_read", false, false, false),
-        ("handles", "select_null_write", false, false, false),
-        ("handles", "array_read", false, false, false),
-        ("resident_draws", "rd_touch", false, false, false),
+    // Entry, then reads, writes, storage textures and any reach beyond the bound slots.
+    let reach_only = (false, false, false, true);
+    for (stem, entry, (reads, writes, storage, handles)) in [
+        ("handles", "select_read", (false, false, false, false)),
+        ("handles", "select_null_write", (false, false, false, false)),
+        ("handles", "array_read", (false, false, false, false)),
+        ("handles", "sampler_select", (false, false, false, false)),
+        ("resident_draws", "rd_touch", (false, false, false, false)),
         (
             "a3_rog_buffer_rmw",
             "a3_rog_buffer_rmw",
-            false,
-            false,
-            false,
+            (false, false, false, false),
         ),
-        ("handles", "argument_buffer_read", true, false, false),
-        ("handles", "argument_buffer_array_write", false, true, true),
-        ("abt_descriptor_sets", "abt_frag_storage", true, false, true),
-        ("abt_descriptor_sets", "abt_frag_sample", true, false, false),
+        (
+            "handles",
+            "argument_buffer_read",
+            (true, false, false, true),
+        ),
+        (
+            "handles",
+            "argument_buffer_array_write",
+            (false, true, true, true),
+        ),
+        (
+            "abt_descriptor_sets",
+            "abt_frag_storage",
+            (true, false, true, true),
+        ),
+        (
+            "abt_descriptor_sets",
+            "abt_frag_sample",
+            (true, false, false, true),
+        ),
         (
             "ob2_loaded_pointer",
             "ob2_loaded_pointer",
-            true,
-            true,
-            false,
+            (true, true, false, true),
         ),
-        ("resident_draws", "rd_tally_fragment", true, true, false),
+        (
+            "resident_draws",
+            "rd_tally_fragment",
+            (true, true, false, true),
+        ),
+        ("unbound_handles", "uh_sampler", reach_only),
+        ("unbound_handles", "uh_query", reach_only),
+        ("unbound_handles", "uh_null", reach_only),
+        ("unbound_handles", "uh_null_merge", reach_only),
+        ("unbound_handles", "uh_fence", reach_only),
+        ("unbound_handles", "uh_lod", reach_only),
     ] {
         let Some(bc) = fixture(stem) else {
             return;
@@ -2959,8 +2989,9 @@ fn the_interface_states_what_the_function_reaches_beyond_its_bound_slots() {
             a.interface.reads_unbound_resources,
             a.interface.writes_unbound_resources,
             a.interface.unbound_storage_textures,
+            a.interface.reaches_unbound_handles,
         );
-        assert_eq!(facts, (reads, writes, storage), "{entry}");
+        assert_eq!(facts, (reads, writes, storage, handles), "{entry}");
         if a.interface.stage == crate::pipeline::sym::Stage::Kernel {
             let linked = crate::pipeline::link::link(
                 &[&*a],
@@ -2972,8 +3003,13 @@ fn the_interface_states_what_the_function_reaches_beyond_its_bound_slots() {
                 linked.interface.reads_unbound_resources,
                 linked.interface.writes_unbound_resources,
                 linked.interface.unbound_storage_textures,
+                linked.interface.reaches_unbound_handles,
             );
-            assert_eq!(linked_facts, (reads, writes, storage), "{entry}: pipeline");
+            assert_eq!(
+                linked_facts,
+                (reads, writes, storage, handles),
+                "{entry}: pipeline"
+            );
         }
     }
 }

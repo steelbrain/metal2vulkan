@@ -2740,6 +2740,7 @@ field	metal2vulkan::pipeline::PipelineInterface.handle_float_images	pub handle_f
 field	metal2vulkan::pipeline::PipelineInterface.numbered_samplers	pub numbered_samplers: Vec<(Stage, Vec<NumberedSampler>)>
 field	metal2vulkan::pipeline::PipelineInterface.push	pub push: Vec<PushPlacement>
 field	metal2vulkan::pipeline::PipelineInterface.reaches_command_buffers	pub reaches_command_buffers: bool
+field	metal2vulkan::pipeline::PipelineInterface.reaches_unbound_handles	pub reaches_unbound_handles: bool
 field	metal2vulkan::pipeline::PipelineInterface.reads_unbound_resources	pub reads_unbound_resources: bool
 field	metal2vulkan::pipeline::PipelineInterface.slots	pub slots: BTreeMap<SlotRef, SlotInterface>
 field	metal2vulkan::pipeline::PipelineInterface.stage_in	pub stage_in: Vec<crate::pipeline::stage_io::StageInFetch>
