@@ -81,8 +81,10 @@
 //! rows 0 to 6, each with all four samples; the three tables differ from Metal's at 13, 15 and 15
 //! pixels. Vulkan names no line mode for Metal's parallelogram: `RECTANGULAR` is the rectangle and
 //! `BRESENHAM` whole pixels, and `DEFAULT` draws the parallelogram only where the device's
-//! `strictLines` is false and its `nonStrictSinglePixelWideLinesUseParallelogram` is true. The
-//! known-gaps ledger holds each venue's rows (`multisample-line-coverage`).
+//! `strictLines` is false and its `nonStrictSinglePixelWideLinesUseParallelogram` is true. Every
+//! venue the replays ran (lavapipe, NVIDIA, AMD and Intel cards, and KosmicKrisp) differs from
+//! Metal by the same counts, so the known-gaps ledger holds one row per draw on every venue
+//! (`multisample-line-coverage`).
 //!
 //! # Nothing here can fault a GPU
 //!
