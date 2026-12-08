@@ -10,12 +10,12 @@ Every public item of the macOS 27.2 SDK (Xcode 27.2, 27B52)'s Metal headers, by 
 
 | Status | Items | Of which deprecated |
 |---|---|---|
-| implemented | 650 | 29 |
-| missing | 1061 | 34 |
+| implemented | 654 | 29 |
+| missing | 1057 | 34 |
 | out of scope | 424 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 293; by the translator's values: 357. Missing by size: S 184, M 194, L 307, XL 376.
+Implemented by the runtime: 297; by the translator's values: 357. Missing by size: S 184, M 190, L 307, XL 376.
 
 ## Missing, in build order
 
@@ -33,7 +33,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | a buffer made with bytes | S | 1 | `MTLDevice.newBufferWithBytes:length:options:` |
 | pipeline creation forms (from a function, with a completion handler) | S | 6 | `MTLDevice.newRenderPipelineStateWithDescriptor:options:completionHandler:`, `MTLDevice.newComputePipelineStateWithFunction:error:`, `MTLDevice.newComputePipelineStateWithFunction:options:reflection:error:`, ... |
 | render pass descriptor fields | S/M/L | 5 | `MTLRenderPassAttachmentDescriptor.storeActionOptions`, `MTLRenderPassDescriptor.imageblockSampleLength`, `MTLRenderPassDescriptor.threadgroupMemoryLength`, ... |
-| encoder calls (stride setters, indirect draws, store action options, a render encoder's heap uses) | S/M/L | 17 | `MTLBlitCommandEncoder.synchronizeTexture:slice:level:`, `MTLBlitCommandEncoder.copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:`, `MTLBlitCommandEncoder.copyFromTexture:toTexture:`, ... |
+| encoder calls (stride setters, indirect draws, store action options, a render encoder's heap uses) | S/M/L | 13 | `MTLBlitCommandEncoder.synchronizeTexture:slice:level:`, `MTLBlitCommandEncoder.copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:`, `MTLBlitCommandEncoder.copyFromTexture:toTexture:`, ... |
 | `textureBarrier` and queue-stage barriers | S/M | 2 | `MTLCommandEncoder.barrierAfterQueueStages:beforeStages:`, `MTLRenderCommandEncoder.textureBarrier` |
 | a pipeline state's reflection after creation | S | 2 | `MTLComputePipelineState.reflection`, `MTLRenderPipelineState.reflection` |
 | function handles by name, and a handle's type and ID | S | 6 | `MTLComputePipelineState.functionHandleWithName:`, `MTLFunctionHandle.functionType`, `MTLFunctionHandle.name`, ... |
@@ -2010,10 +2010,10 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderCommandEncoder.setVertexBuffer:offset:atIndex:` | method | implemented | `RenderCommandEncoder::set_vertex_buffer` (runtime) |
 | `MTLRenderCommandEncoder.setVertexBufferOffset:atIndex:` | method | implemented | `RenderCommandEncoder::set_vertex_buffer_offset` (runtime) |
 | `MTLRenderCommandEncoder.setVertexBuffers:offsets:withRange:` | method | implemented | `RenderCommandEncoder::set_vertex_buffer` (runtime): a loop of it |
-| `MTLRenderCommandEncoder.setVertexBuffer:offset:attributeStride:atIndex:` | method | missing | M: a bind with a per-bind stride, which stage-in and vertex fetch read |
-| `MTLRenderCommandEncoder.setVertexBuffers:offsets:attributeStrides:withRange:` | method | missing | M: a bind with a per-bind stride, which stage-in and vertex fetch read |
-| `MTLRenderCommandEncoder.setVertexBufferOffset:attributeStride:atIndex:` | method | missing | M: a bind with a per-bind stride, which stage-in and vertex fetch read |
-| `MTLRenderCommandEncoder.setVertexBytes:length:attributeStride:atIndex:` | method | missing | M: a bind with a per-bind stride, which stage-in and vertex fetch read |
+| `MTLRenderCommandEncoder.setVertexBuffer:offset:attributeStride:atIndex:` | method | implemented | `RenderCommandEncoder::set_vertex_buffer_with_attribute_stride` (runtime): a fixed-function draw at a stride Vulkan does not fetch at is `DrawKind::VertexStride` |
+| `MTLRenderCommandEncoder.setVertexBuffers:offsets:attributeStrides:withRange:` | method | implemented | `RenderCommandEncoder::set_vertex_buffer_with_attribute_stride` (runtime): a loop of it |
+| `MTLRenderCommandEncoder.setVertexBufferOffset:attributeStride:atIndex:` | method | implemented | `RenderCommandEncoder::set_vertex_buffer_offset_with_attribute_stride` (runtime): as `setVertexBuffer:offset:attributeStride:atIndex:` |
+| `MTLRenderCommandEncoder.setVertexBytes:length:attributeStride:atIndex:` | method | implemented | `RenderCommandEncoder::set_vertex_bytes_with_attribute_stride` (runtime): as `setVertexBuffer:offset:attributeStride:atIndex:` |
 | `MTLRenderCommandEncoder.setVertexTexture:atIndex:` | method | implemented | `RenderCommandEncoder::set_vertex_texture` (runtime) |
 | `MTLRenderCommandEncoder.setVertexTextures:withRange:` | method | implemented | `RenderCommandEncoder::set_vertex_texture` (runtime): a loop of it |
 | `MTLRenderCommandEncoder.setVertexSamplerState:atIndex:` | method | implemented | `RenderCommandEncoder::set_vertex_sampler_state` (runtime) |

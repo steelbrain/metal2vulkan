@@ -5429,7 +5429,9 @@ cache is answered compile-required on both.
   takes as dynamic state the viewports and scissors with their count, cull mode, front face, primitive topology within its class, primitive restart, depth test, write and
   compare, stencil test, operations, masks and reference, depth bias and blend constants, and a
   state without rasterization its discard, which keeps its attachment formats and that state in
-  the pipeline. Vertex buffer strides are the descriptor's, so the content's, and baked. It
+  the pipeline. Vertex buffer strides are the descriptor's, so the content's, and baked, but where
+  a layout's stride is set per bind: such a content's pipelines take every binding's stride as
+  dynamic state too (`VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE`, Vulkan 1.3). It
   renders dynamically into its attachments' formats, with no render pass.
 - Every `[[stage_in]]` attribute of a state made without `supportIndirectCommandBuffers` is
   fetched by fixed-function vertex input, the form native Vulkan uses, with no second form (a state
@@ -5453,7 +5455,18 @@ cache is answered compile-required on both.
   - offsets and strides: the descriptor's, baked, each a multiple of the format's component size
     and within the device's offset and stride limits; on a portability-subset device the constant
     step's stride of 0 is below `minVertexInputBindingStrideAlignment` and refused
-    (`VertexInputLayout`).
+    (`VertexInputLayout`);
+  - a layout of `MTLBufferLayoutStrideDynamic` takes the stride its slot's last bind set:
+    `set_vertex_buffer_with_attribute_stride` (`setVertexBuffer:offset:attributeStride:atIndex:`;
+    the range call is a loop of it), `set_vertex_buffer_offset_with_attribute_stride` and
+    `set_vertex_bytes_with_attribute_stride` keep the stride with the binding, and a plain bind of
+    the slot (`set_vertex_buffer`, `set_vertex_buffer_offset`, `set_vertex_bytes`) binds a stride
+    of 0, as an Apple M3 Max on macOS 27.0.1 read it (`vertex-stride-plain-binds`). Each draw
+    binds such a binding through `vkCmdBindVertexBuffers2` with its stride, and the content's other
+    bindings with their descriptor's. A layout of a stride of its own fetches at it whatever the
+    bind's stride, as Metal does (`vertex-stride-fixed-layout`). A draw at a stride Vulkan's
+    vertex input does not fetch at is refused (Known gaps of render encoders); a state made for
+    indirect command buffers fetches at every stride (Indirect command buffers).
 - What has no fixed-function equivalent on the floor is refused at creation by the translator,
   `Error::Translation` naming what it needs, and never pulled into the shader:
   - a per-instance step rate above 1 on a device without the step rates, or past its
@@ -5536,8 +5549,8 @@ cache is answered compile-required on both.
 - Refused at creation for a post-tessellation vertex function, naming what is not built: a
   per-instance factor step function (`PerInstance`, `PerPatchAndPerInstance`) and an enabled
   factor scale (`Gap::RenderPipeline` of `Tessellation`), whose instance stride and scale no draw
-  pushes; a layout whose stride is set per bind (`DrawInput`). No replay stream's tessellation
-  state uses any of them.
+  pushes. No replay stream's tessellation state uses either. A layout whose stride is set per
+  bind is fetched at the low 32 bits of the stride its bind set, which a patch draw pushes.
 
 ### Known gaps of render pipeline states
 
@@ -5563,8 +5576,8 @@ cache is answered compile-required on both.
   a descriptor's tessellation state with any other vertex function is ignored, as Metal ignores it),
   stages the translator synthesizes beside the functions' and a tessellation's, a specialization
   other than the sample and
-  amplification counts, dynamic state beyond Vulkan 1.3's (a vertex buffer layout whose stride is
-  set per bind among it), a feature or extension device creation does not enable, and a function
+  amplification counts, dynamic state beyond what a draw sets (Vulkan 1.3's, and the vertex binding
+  stride where a layout's stride is set per bind), a feature or extension device creation does not enable, and a function
   that reads what a draw does not supply (`DrawInput`, its `DrawInputCause` naming what: a function table, a pointer or handle translation table,
   a parameter block past the push range, a push field or bind-time fact the encoder does not fill,
   an unnormalized constexpr sampler). Of the replay streams' contents that translate, every one
@@ -6575,9 +6588,18 @@ cache is answered compile-required on both.
   a declared write of a Shared buffer, or of a texture over one, reaches the host once the command
   buffer completes. A declared write of a texture with no storage element refuses the encoder's
   later draws that may reach one beyond their slots (the known gaps of textures).
-- Not built, and so not methods: the store action options setters, tile functions,
-  `setVertexBuffer:offset:attributeStride:atIndex:` and `setTessellationFactorScale:` (read only
-  by a state that enables the scale, which is refused).
+- Not built, and so not methods: the store action options setters, tile functions and
+  `setTessellationFactorScale:` (read only by a state that enables the scale, which is refused).
+- A draw through fixed-function vertex input of a layout of `MTLBufferLayoutStrideDynamic`, at a
+  stride its bind set that Vulkan's vertex input does not fetch at, is refused, `Gap::Draw` of
+  `DrawKind::VertexStride`, where Metal draws it: a stride past the device's
+  `maxVertexInputBindingStride`, `MTLAttributeStrideStatic` among them (Metal reads the element
+  at the bind offset and zeros past it, `vertex-stride-*-static`, where its API validation stops
+  the draw), one not a multiple of the component size of an attribute the layout holds (Metal
+  reads the bytes it reaches, `vertex-stride-*-misaligned`: strides 1, 2 and 6 of a `uint`), and
+  one other than 0 below where an attribute ends. A state made with
+  `supportIndirectCommandBuffers`, which fetches in its shader, draws at each of them as Metal
+  does.
   `useHeap:stages:` is `use_heap`, in the compute encoder's form: the command buffer keeps the
   block, declares no access, and moves each texture of the heap not yet moved from undefined.
 - Refused by `Gap::RenderPass`, naming its `RenderPassKind`: a depth and a stencil attachment
@@ -6840,7 +6862,11 @@ pass's end orders its writes before every later command.
   kernel.
 - A state made with `supportIndirectCommandBuffers` pulls every vertex attribute its vertex function
   reads, at its layout's stride from the descriptor, so a command binds no vertex buffer of its
-  own, and its vertex function tests its command against the execution's range (a
+  own. A layout of `MTLBufferLayoutStrideDynamic` reads the low 32 bits of the stride its direct
+  draw's bind set, pushed at the draw, so every stride reads as an Apple M3 Max read it
+  (`vertex-stride-pulled`: strides 0, 1, 2, 4, 6, 8 and 12, and `MTLAttributeStrideStatic`, whose
+  2^32 - 1 reads the element at the bind offset and zeros past it, where Metal's API validation
+  stops the draw); a plain bind binds 0. Its vertex function tests its command against the execution's range (a
   post-tessellation vertex function at each vertex it evaluates); a direct draw of the state tests
   it against a range of every command.
 - A command's buffer slots are not bounds-checked: an execution pushes their bounds as 2^31 - 1
@@ -6917,11 +6943,12 @@ pass's end orders its writes before every later command.
   more past that buffer reads past its zeros, and a write through it lands in them.
 - A state made with `supportIndirectCommandBuffers` pays one 8-byte load a vertex on its direct
   draws too: its vertex function reads the execution range.
-- A state made with `supportIndirectCommandBuffers` whose vertex descriptor has a layout of
-  `MTLBufferLayoutStrideDynamic` that its vertex function reads is refused at its making
-  (`Gap::RenderPipeline`, `RenderPipelineKind::DrawInput` of `DrawInputCause::DynamicStride`): its shader fetch would read the
-  stride each bind sets (`setVertexBuffer:offset:attributeStride:atIndex:`, a command's included)
-  from a push field the encoder does not fill.
+- An execution of a state made with `supportIndirectCommandBuffers` whose vertex descriptor has a
+  layout of `MTLBufferLayoutStrideDynamic` that its vertex function reads is refused
+  (`IndirectCommandsKind::DrawInput`): a command's records hold no stride, and the indirect
+  command buffer's descriptor has no `supportDynamicAttributeStride`, nor its render command
+  `setVertexBuffer:offset:attributeStride:atIndex:`. The state's direct draws fetch at the stride
+  each bind sets.
 - An execution over a range a buffer holds takes a preprocess region for the buffer's whole
   capacity, whatever the range, held until the command buffer completes: 17 tokens take about 592
   bytes a command on NVIDIA's driver (an RTX 2080) and 776 on RADV (a Radeon 780M), at 1,024

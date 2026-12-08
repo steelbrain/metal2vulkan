@@ -1056,6 +1056,12 @@ pub(crate) enum FieldValue {
     /// `MTLBufferLayoutStrideDynamic` there fetches at (the translator's
     /// `PushField::StageInStride`).
     StageInStride(u32),
+    /// A `u32`: the low 32 bits of the stride the vertex buffer at the slot was bound with
+    /// (`setVertexBuffer:offset:attributeStride:atIndex:` and its forms), 0 for a plain bind and
+    /// where nothing is bound, which a vertex function's pulled layout of
+    /// `MTLBufferLayoutStrideDynamic` there fetches at (the translator's
+    /// `PushField::VertexBufferStride`).
+    VertexStride(u32),
     /// A `u32` the content fixes: a post-tessellation vertex function's pulled layout's stride,
     /// the descriptor's.
     Word(u32),

@@ -1975,7 +1975,9 @@ pub enum IndirectCommandsKind {
     Tokens,
     /// An execution whose pipeline state reads what a command cannot carry: a buffer slot the
     /// command binds placed outside the push constants (in a parameter block), a fixed-function
-    /// vertex binding, or a draw that must be at base instance 0.
+    /// vertex binding, the stride of a vertex buffer layout of `MTLBufferLayoutStrideDynamic`
+    /// (a command's records hold no stride, as an indirect command buffer's descriptor states no
+    /// `supportDynamicAttributeStride`), or a draw that must be at base instance 0.
     DrawInput,
 }
 
@@ -2005,7 +2007,9 @@ pub enum RenderPipelineKind {
     SynthesizedStages,
     /// A specialization the draw would set, beside the sample and amplification counts.
     Specialization,
-    /// Dynamic state the translator asks for beyond what Vulkan 1.3 leaves dynamic.
+    /// Dynamic state the translator asks for that the runtime's render pipelines do not take:
+    /// they take the state Vulkan 1.3 lets a draw set and, where a vertex buffer layout's stride
+    /// is set per bind, the vertex binding stride (`VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE`).
     DynamicState,
     /// A Vulkan feature or extension the translator's pipeline needs (its `Requirements`) that
     /// device creation does not enable.
@@ -2053,11 +2057,6 @@ pub enum DrawInputCause {
     /// push constants (the parameter block's address, the stencil bit) placed in the parameter
     /// block. Metal's counterpart is the draw's state the parameter stands for.
     PushField,
-    /// The stride of a vertex buffer layout of `MTLBufferLayoutStrideDynamic` that the vertex
-    /// function fetches in the shader, a push field the encoder does not fill: a state made for
-    /// indirect command buffers (`supportIndirectCommandBuffers`) fetches every `[[stage_in]]`
-    /// attribute so. Metal's counterpart is `setVertexBuffer:offset:attributeStride:atIndex:`.
-    DynamicStride,
     /// A `constexpr sampler` the state does not hold: one Metal's numbering of the stage's
     /// samplers does not list, a constexpr sampler field that names a sampler of another kind, or
     /// one whose use the translator states no device sampler for. Metal's counterpart is the
@@ -2287,6 +2286,19 @@ pub enum DrawKind {
     /// so does an indirect draw of a state without an object function, whose launcher reads the
     /// counts on the GPU.
     IndirectObjectGrid,
+    /// A draw through a pipeline state whose vertex descriptor's layout of
+    /// `MTLBufferLayoutStrideDynamic` is fetched by fixed-function vertex input, at a stride its
+    /// bind set
+    /// ([`RenderCommandEncoder::set_vertex_buffer_with_attribute_stride`](crate::RenderCommandEncoder::set_vertex_buffer_with_attribute_stride))
+    /// that Vulkan's vertex input does not fetch at: past the device's
+    /// `maxVertexInputBindingStride` (`MTLAttributeStrideStatic` among them,
+    /// `VUID-vkCmdBindVertexBuffers2-pStrides-03362`), not a multiple of the component size of an
+    /// attribute the layout holds (of the whole format for a packed one,
+    /// `VUID-vkCmdDraw-format-10390` and `-10389`), or other than 0 and below where an attribute
+    /// ends (`VUID-vkCmdBindVertexBuffers2-pStrides-06209`). Metal draws at every such stride,
+    /// reading the bytes it reaches (`vertex-stride-*-misaligned`), and a state made for indirect
+    /// command buffers, which fetches every attribute in the shader, draws at them too.
+    VertexStride,
 }
 
 /// What a render pass asks that the runtime does not build ([`Gap::RenderPass`]).

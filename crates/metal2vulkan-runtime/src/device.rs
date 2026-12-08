@@ -968,6 +968,7 @@ impl Device {
             max_framebuffer_layers: limits.max_framebuffer_layers,
             arena_budget: crate::arena::budget(&capabilities.memory, max_block_len),
             max_framebuffer: [limits.max_framebuffer_width, limits.max_framebuffer_height],
+            max_vertex_stride: limits.max_vertex_input_binding_stride,
         };
         let resolve_modes = ResolveModes {
             depth: vulkan12.supported_depth_resolve_modes,
@@ -1941,6 +1942,9 @@ pub(crate) struct EncoderLimits {
     /// `maxFramebufferWidth` and `maxFramebufferHeight`: the largest area of a render pass with
     /// no attachment, whose area is its `renderTargetWidth` and `renderTargetHeight` alone.
     pub(crate) max_framebuffer: [u32; 2],
+    /// `maxVertexInputBindingStride`: the largest stride a draw binds a fixed-function vertex
+    /// buffer at.
+    pub(crate) max_vertex_stride: u32,
 }
 
 impl Core {

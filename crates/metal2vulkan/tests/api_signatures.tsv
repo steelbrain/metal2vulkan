@@ -6368,7 +6368,10 @@ method	metal2vulkan-runtime::RenderCommandEncoder::set_tessellation_factor_buffe
 method	metal2vulkan-runtime::RenderCommandEncoder::set_triangle_fill_mode	pub fn set_triangle_fill_mode(&mut self, mode: TriangleFillMode) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_buffer	pub fn set_vertex_buffer(&mut self, buffer: Option<&Buffer>, offset: u64, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_buffer_offset	pub fn set_vertex_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_buffer_offset_with_attribute_stride	pub fn set_vertex_buffer_offset_with_attribute_stride(&mut self, offset: u64, stride: u64, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_buffer_with_attribute_stride	pub fn set_vertex_buffer_with_attribute_stride(&mut self, buffer: Option<&Buffer>, offset: u64, stride: u64, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_bytes	pub fn set_vertex_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_bytes_with_attribute_stride	pub fn set_vertex_bytes_with_attribute_stride(&mut self, bytes: &[u8], stride: u64, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_sampler_state	pub fn set_vertex_sampler_state(&mut self, sampler: Option<&SamplerState>, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_sampler_state_with_lod_clamps	pub fn set_vertex_sampler_state_with_lod_clamps(&mut self, sampler: Option<&SamplerState>, lod_min_clamp: f32, lod_max_clamp: f32, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_texture	pub fn set_vertex_texture(&mut self, texture: Option<&Texture>, index: u32) -> Result<(), Error>
@@ -8645,7 +8648,6 @@ variant	metal2vulkan-runtime::DrawInputCause::ArgumentBlock	ArgumentBlock
 variant	metal2vulkan-runtime::DrawInputCause::ArgumentBlockAddress	ArgumentBlockAddress
 variant	metal2vulkan-runtime::DrawInputCause::ConstexprSampler	ConstexprSampler
 variant	metal2vulkan-runtime::DrawInputCause::DescriptorSet	DescriptorSet
-variant	metal2vulkan-runtime::DrawInputCause::DynamicStride	DynamicStride
 variant	metal2vulkan-runtime::DrawInputCause::PushBytes	PushBytes
 variant	metal2vulkan-runtime::DrawInputCause::PushField	PushField
 variant	metal2vulkan-runtime::DrawInputCause::RuntimeFact	RuntimeFact { fact: &'static str }
@@ -8660,6 +8662,7 @@ variant	metal2vulkan-runtime::DrawKind::IndirectObjectGrid	IndirectObjectGrid
 variant	metal2vulkan-runtime::DrawKind::LineWidth	LineWidth
 variant	metal2vulkan-runtime::DrawKind::SamplePositions	SamplePositions
 variant	metal2vulkan-runtime::DrawKind::StencilOutput	StencilOutput
+variant	metal2vulkan-runtime::DrawKind::VertexStride	VertexStride
 variant	metal2vulkan-runtime::DrawKind::Viewport	Viewport
 variant	metal2vulkan-runtime::DrawKind::Viewports	Viewports
 variant	metal2vulkan-runtime::DrawKind::VisibilityResultInterrupt	VisibilityResultInterrupt

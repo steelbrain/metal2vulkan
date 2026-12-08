@@ -973,7 +973,8 @@ impl Indirect {
 /// Err: [`IndirectCommandsKind::UnflaggedState`] for a content whose vertex function reads no
 /// execution range; [`IndirectCommandsKind::DrawInput`] for one that reads a slot the command
 /// binds, a patch draw's address or its command outside its push constants, a fixed-function
-/// vertex binding, or that must draw at base instance 0.
+/// vertex binding, a stride set per bind, which a command's records do not hold, or that must
+/// draw at base instance 0.
 pub(crate) fn tokens(
     draws: &Draws,
     layout: IndirectDrawLayout,
@@ -1019,6 +1020,7 @@ pub(crate) fn tokens(
                 DrawPlace::Block(..) => return Err(IndirectCommandsKind::DrawInput),
             },
             FieldValue::IndirectRange => range = true,
+            FieldValue::VertexStride(_) => return Err(IndirectCommandsKind::DrawInput),
             _ => {}
         }
     }

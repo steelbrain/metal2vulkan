@@ -292,9 +292,12 @@ pub(crate) struct Building {
     pushed: Pushed,
     /// The current segment wrote memory the host may read: its end barrier reaches the host.
     host_written: bool,
-    /// The vertex buffers bound in the current segment's command buffer: binding, buffer and
-    /// offset. Vulkan keeps a binding across renderings and pipeline binds of one command buffer.
-    vertex: Vec<(u32, vk::Buffer, u64)>,
+    /// The vertex buffers bound in the current segment's command buffer: binding, buffer, offset
+    /// and the stride bound as dynamic state, `None` where the binding holds none: it was bound
+    /// without one, or a pipeline whose strides are static was bound since, which leaves the
+    /// dynamic strides undefined (Vulkan's dynamic state). Vulkan keeps a binding across
+    /// renderings and pipeline binds of one command buffer.
+    vertex: Vec<(u32, vk::Buffer, u64, Option<u64>)>,
     /// What the encoders counted since the last one ended, added to the device's counters as each
     /// ends ([`CommandBuffer::close_encoder`]).
     tally: Tally,
@@ -1679,24 +1682,42 @@ impl Building {
     /// Whether the graphics pipeline `pipeline` needs binding in the current command buffer, and
     /// whether it is the command buffer's first, before which set 1 is bound at the graphics bind
     /// point; it is bound from now.
-    pub(crate) fn bind_graphics(&mut self, pipeline: vk::Pipeline) -> (bool, bool) {
+    /// A pipeline whose vertex binding strides are static (`strides` false) leaves every binding
+    /// without a dynamic stride once bound.
+    pub(crate) fn bind_graphics(&mut self, pipeline: vk::Pipeline, strides: bool) -> (bool, bool) {
         let first = self.drawn.is_none();
         let needed = self.drawn != Some(pipeline);
         self.drawn = Some(pipeline);
+        if needed && !strides {
+            for (.., stride) in &mut self.vertex {
+                *stride = None;
+            }
+        }
         (needed, first)
     }
 
-    /// Whether vertex buffer `binding` needs binding to `buffer` at `offset` in the current
-    /// command buffer: it holds another binding there, or none. It is bound so from now.
-    pub(crate) fn vertex_needed(&mut self, binding: u32, buffer: vk::Buffer, offset: u64) -> bool {
+    /// Whether vertex buffer `binding` needs binding to `buffer` at `offset`, with `stride` as
+    /// dynamic state where it is one, in the current command buffer: it holds another binding
+    /// there, or none, or another stride or none where one is asked. It is bound so from now.
+    pub(crate) fn vertex_needed(
+        &mut self,
+        binding: u32,
+        buffer: vk::Buffer,
+        offset: u64,
+        stride: Option<u64>,
+    ) -> bool {
         match self.vertex.iter_mut().find(|(held, ..)| *held == binding) {
-            Some((_, held, at)) if (*held, *at) == (buffer, offset) => false,
-            Some((_, held, at)) => {
-                (*held, *at) = (buffer, offset);
+            Some((_, held, at, kept))
+                if (*held, *at) == (buffer, offset) && (stride.is_none() || *kept == stride) =>
+            {
+                false
+            }
+            Some((_, held, at, kept)) => {
+                (*held, *at, *kept) = (buffer, offset, stride);
                 true
             }
             None => {
-                self.vertex.push((binding, buffer, offset));
+                self.vertex.push((binding, buffer, offset, stride));
                 true
             }
         }

@@ -38,6 +38,8 @@
 //!   without a patch index buffer, direct and indirect, each patch reads its control points
 //!   through the control-point index buffer, its patch index through the patch index buffer, and
 //!   its factors at its position.
+//! - the patches of `tess_triangle_points` with their control points' layout at
+//!   `MTLBufferLayoutStrideDynamic`: each control point is fetched at the stride its bind set.
 //!
 //! `llvm-as` assembles the fixtures; without it a device test skips visibly.
 
@@ -527,6 +529,56 @@ BUFFER_META"#;
             let want = texels(|_, y| if y < 4 { GREEN } else { BLACK });
             assert_eq!(read(&color, 4), want, "{name}: the texels");
             println!("{name}: every control point read the Constant layout's one element");
+        });
+    }
+
+    /// [`patches`] with its control points' layout at `MTLBufferLayoutStrideDynamic`: the
+    /// post-tessellation function fetches them at the stride their bind set, which a patch draw
+    /// pushes. Bound at 24 by `set_vertex_buffer_with_attribute_stride`, the patches draw as
+    /// [`every_device_draws_patches_from_their_factors`]'s; bound by `set_vertex_buffer`, at a
+    /// stride of 0, every control point reads the first, and the patches cover no pixel.
+    #[test]
+    fn every_device_fetches_control_points_at_the_stride_their_bind_set() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        let mut d = patches(&libraries);
+        let v = d.vertex_descriptor.as_mut().expect("a vertex descriptor");
+        let mut points = VertexBufferLayoutDescriptor::new(None);
+        points.step_function = VertexStepFunction::PerPatchControlPoint;
+        v.layouts.insert(0, points);
+        each_device("draw_patches_bound_stride", |name, _, device| {
+            let state = state(name, &device, &d);
+            for stride in [24, 0] {
+                let mut buffers = Buffers::new(&device);
+                let (points, tints, factors) = patch_buffers(&device, &mut buffers);
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA8Unorm,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let queue = device.new_command_queue(4).expect("a queue");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let draw =
+                    |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+                draw(encoder.set_render_pipeline_state(&state));
+                draw(match stride {
+                    0 => encoder.set_vertex_buffer(Some(&points), 0, 0),
+                    _ => {
+                        encoder.set_vertex_buffer_with_attribute_stride(Some(&points), 0, stride, 0)
+                    }
+                });
+                draw(encoder.set_vertex_buffer(Some(&tints), 0, 1));
+                draw(encoder.set_tessellation_factor_buffer(Some(&factors), 8, 0));
+                draw(encoder.draw_patches(3, 0, 2, None, 1, 0));
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let want = texels(|_, y| if y < 4 && stride == 24 { GREEN } else { BLACK });
+                assert_eq!(read(&color, 4), want, "{name}: stride {stride}: the texels");
+            }
+            println!("{name}: control points fetched at the stride their bind set, 24 and 0");
         });
     }
 

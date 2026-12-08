@@ -126,8 +126,8 @@ use crate::pass::{
 use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
 use crate::render::{
-    DrawPlace, Draws, OffsetLayout, OffsetUse, Raster, RenderPipelineState, FRAGMENT, MESH, OBJECT,
-    TABLES, VERTEX,
+    BindingStride, DrawBinding, DrawPlace, Draws, OffsetLayout, OffsetUse, Raster,
+    RenderPipelineState, FRAGMENT, MESH, OBJECT, TABLES, VERTEX,
 };
 use crate::ring::{Placed, CHUNK};
 use crate::sampler::SamplerState;
@@ -325,8 +325,10 @@ impl Shadowed {
 struct Facts {
     /// The facts are the bound pipeline state's and resources'.
     held: bool,
-    /// The fixed-function vertex buffers the vertex descriptor reads: binding, buffer, offset.
-    vertex: Vec<(u32, vk::Buffer, u64)>,
+    /// The fixed-function vertex buffers the vertex descriptor reads: binding, buffer, offset and
+    /// stride, which a draw binds as dynamic state where the content's strides are
+    /// ([`Draws::strides`]).
+    vertex: Vec<(u32, vk::Buffer, u64, u64)>,
     /// A texture the draw reads is of an image the pass renders, or the fragment function reads
     /// a colour attachment (`Draws::fetched`).
     attachments: bool,
@@ -353,7 +355,9 @@ impl Facts {
     /// which hold an 8-bit sRGB texture's UNORM twin ([`RenderPipelineState::for_draws`]).
     ///
     /// Err: [`Refusal::VertexBufferOffset`]; [`Refusal::NoBufferAtIndex`] for a vertex buffer the
-    /// vertex descriptor reads that is not bound; [`Gap::SwizzledReadWrite`];
+    /// vertex descriptor reads that is not bound; [`Gap::Draw`] of [`DrawKind::VertexStride`] for
+    /// a stride set per bind that fixed-function vertex input does not fetch at, `max_stride`
+    /// the device's `maxVertexInputBindingStride`; [`Gap::SwizzledReadWrite`];
     /// [`Refusal::TextureUsageAtSlot`];
     /// [`Gap::BicubicTexels`]; [`Gap::StorageElement`]; [`Limit::LevelElements`].
     fn find(
@@ -362,10 +366,15 @@ impl Facts {
         tables: &[Tables; TABLES],
         pass: &Pass,
         declared: &Declarations,
-        srgb: [u128; 2],
+        (srgb, max_stride): ([u128; 2], u32),
     ) -> Result<(), Error> {
         self.vertex.clear();
-        for &(binding, index) in &draws.bindings {
+        for &DrawBinding {
+            binding,
+            index,
+            stride,
+        } in &draws.bindings
+        {
             let (buffer, offset) = match tables[VERTEX].buffers.get(index as usize) {
                 Some(Bound::Buffer { buffer, offset, .. }) => vertex_range(index, buffer, *offset)?,
                 Some(Bound::Bytes(placed, ..)) => (placed.buffer, placed.offset),
@@ -373,7 +382,22 @@ impl Facts {
                     return Err(Error::Refused(Refusal::NoBufferAtIndex { index }))
                 }
             };
-            self.vertex.push((binding, buffer, offset));
+            let stride = match stride {
+                BindingStride::Static(stride) => u64::from(stride),
+                BindingStride::PerBind { alignment, end } => {
+                    let bound = tables[VERTEX].stride(index);
+                    let fetched = bound <= u64::from(max_stride)
+                        && bound.is_multiple_of(u64::from(alignment))
+                        && (bound == 0 || bound >= u64::from(end));
+                    if !fetched {
+                        return Err(Error::Unsupported(Gap::Draw {
+                            kind: DrawKind::VertexStride,
+                        }));
+                    }
+                    bound
+                }
+            };
+            self.vertex.push((binding, buffer, offset, stride));
         }
         for &(table, slot) in &draws.storage_reads {
             if tables[table].texture(slot).is_some_and(|t| t.swizzled()) {
@@ -671,7 +695,7 @@ fn update_offsets(
     layout: &OffsetLayout,
     dirty: [u32; TABLES],
     tables: &[Tables; TABLES],
-    vertex: &mut [(u32, vk::Buffer, u64)],
+    vertex: &mut [(u32, vk::Buffer, u64, u64)],
     push: &mut [u8],
 ) -> bool {
     for (stage, mut slots) in dirty.into_iter().enumerate() {
@@ -863,7 +887,9 @@ struct Depths {
 /// [`memory_barrier`](Self::memory_barrier).
 ///
 /// Built: a render pipeline state, the vertex and fragment functions' buffers, bytes, textures
-/// and sampler states, up to 16 viewports and scissor rectangles, the cull mode, the front-facing
+/// and sampler states, the stride a vertex buffer's or bytes' bind sets for a vertex layout of
+/// `MTLBufferLayoutStrideDynamic` (a fixed-function draw at a stride Vulkan's vertex input does not
+/// take is [`DrawKind::VertexStride`]), up to 16 viewports and scissor rectangles, the cull mode, the front-facing
 /// winding, the depth clip mode, the triangle fill modes `Fill` and `Lines`, a depth-stencil
 /// state's depth and stencil tests, the depth bias and its clamp, the stencil references, the
 /// blend color, the line width (lines drawn at 1 alone: a draw of lines at another width is
@@ -874,8 +900,8 @@ struct Depths {
 /// indirect command buffer's indexed triangle draws, `useResource:`, `useHeap:`, and every
 /// visibility result mode, an `Accumulate` pass's written as a `Reset` pass's are
 /// ([`VisibilityResultType::Accumulate`](crate::VisibilityResultType::Accumulate)). Not built,
-/// and so not methods: the store action options setters, tile functions, the `setVertexBuffer:offset:attributeStride:atIndex:` family,
-/// and `setTessellationFactorScale:` (read by a pipeline that enables the scale, which is
+/// and so not methods: the store action options setters, tile functions, and
+/// `setTessellationFactorScale:` (read by a pipeline that enables the scale, which is
 /// refused). A draw of what the runtime does not build is [`Gap::Draw`], naming its
 /// [`DrawKind`].
 ///
@@ -1542,7 +1568,9 @@ impl RenderCommandEncoder {
     /// `setVertexBuffer:offset:atIndex:` (`setVertexBuffers:offsets:withRange:` is a loop of it).
     /// `None` unbinds the slot. The slot serves the vertex function's buffer argument of its index
     /// and the vertex descriptor's layout of its index alike. The command buffer keeps the buffer,
-    /// and so its block, until it retires.
+    /// and so its block, until it retires. A layout of `MTLBufferLayoutStrideDynamic` at the slot
+    /// reads a stride of 0 after it, as an M3 Max reads one (the conformance suite's
+    /// `vertex-stride-plain-binds` case).
     ///
     /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Refusal::OtherDevice`] for
     /// another device's buffer.
@@ -1559,7 +1587,18 @@ impl RenderCommandEncoder {
     /// (`setVertexBuffers:offsets:attributeStrides:withRange:` is a loop of it): `buffer` bound as
     /// [`set_vertex_buffer`](Self::set_vertex_buffer) binds it, with `stride`, at which the vertex
     /// descriptor's layout of `MTLBufferLayoutStrideDynamic` whose buffer index is `index` fetches
-    /// its elements at each later draw.
+    /// its elements at each later draw. A layout of a stride of its own fetches at that stride
+    /// whatever the bind's, as an M3 Max fetches it (the conformance suite's `vertex-stride-*`
+    /// cases).
+    ///
+    /// A state made for indirect command buffers fetches its attributes in its shader, at the
+    /// stride's low 32 bits: every stride reads as Metal reads it, `MTLAttributeStrideStatic`
+    /// (`u64::MAX`) the element at the bind offset and zeros past it. Any other state fetches
+    /// through fixed-function vertex input, which takes the stride as its binding's: a draw at a
+    /// stride past the device's `maxVertexInputBindingStride` (`MTLAttributeStrideStatic` among
+    /// them), not a multiple of the alignment the layout's attribute formats take, or nonzero and
+    /// below the end of the layout's last attribute is [`Gap::Draw`] of
+    /// [`DrawKind::VertexStride`], where Metal draws it.
     ///
     /// Err: as [`set_vertex_buffer`](Self::set_vertex_buffer).
     pub fn set_vertex_buffer_with_attribute_stride(
@@ -1633,7 +1672,8 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
-    /// `setVertexBufferOffset:atIndex:`.
+    /// `setVertexBufferOffset:atIndex:`. A layout of `MTLBufferLayoutStrideDynamic` at the slot
+    /// reads a stride of 0 after it, as after [`set_vertex_buffer`](Self::set_vertex_buffer).
     ///
     /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Refusal::NoBufferAtIndex`]
     /// where no buffer is bound there.
@@ -1694,7 +1734,8 @@ impl RenderCommandEncoder {
 
     /// `setVertexBytes:length:atIndex:`: the bytes are copied into the parameter ring now, as
     /// Metal copies them, and the slot is the copy, for the vertex function's argument and the
-    /// vertex descriptor's layout alike.
+    /// vertex descriptor's layout alike. A layout of `MTLBufferLayoutStrideDynamic` at the slot
+    /// reads a stride of 0 after it, as after [`set_vertex_buffer`](Self::set_vertex_buffer).
     ///
     /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Limit::BytesLength`] past one
     /// ring chunk (64 KiB; Metal documents the call for data under 4 KB);
@@ -3768,8 +3809,14 @@ impl RenderCommandEncoder {
         let compiled = &state.inner.compiled;
         let draws = &compiled.draws;
         if !self.facts.held {
-            self.facts
-                .find(draws, &self.tables, &self.pass, &self.declared, self.srgb)?;
+            let max_stride = self.core.limits.max_vertex_stride;
+            (self.facts).find(
+                draws,
+                &self.tables,
+                &self.pass,
+                &self.declared,
+                (self.srgb, max_stride),
+            )?;
             // The Shared memory its bound slots write, once for the facts: the bindings are the
             // same until they change, which finds the facts again (`crate::coherence`).
             if self.facts.host {
@@ -3875,6 +3922,7 @@ impl RenderCommandEncoder {
         let pipeline = compiled.pipeline(topology, self.raster, words, own_inputs)?;
         let discards = compiled.discards();
         let writes_memory = draws.writes_memory;
+        let strides = draws.strides;
         let planes = draws.planes;
         let inputs = draws.inputs && own_inputs;
         let building = (self.building.as_ref())
@@ -4013,7 +4061,7 @@ impl RenderCommandEncoder {
         }
         self.wrote |= writes_memory;
         (self.drew, self.pass_drew) = (true, true);
-        let (bind, first) = building.bind_graphics(pipeline);
+        let (bind, first) = building.bind_graphics(pipeline, strides);
         // Set 2 before the first draw of the command buffer whose pipeline reads it.
         if planes {
             let point = vk::PipelineBindPoint::GRAPHICS;
@@ -4168,9 +4216,24 @@ impl RenderCommandEncoder {
         // layout and the preprocess region, which holds the shape's bytes at their alignment,
         // until it retires (below).
         unsafe {
-            for &(binding, buffer, offset) in &self.facts.vertex {
-                if building.vertex_needed(binding, buffer, offset) {
-                    device.cmd_bind_vertex_buffers(command, binding, &[buffer], &[offset]);
+            // A content whose strides are dynamic state binds each buffer with its stride
+            // (`vkCmdBindVertexBuffers2`), its pipeline holding none.
+            for &(binding, buffer, offset, stride) in &self.facts.vertex {
+                let stride = strides.then_some(stride);
+                if building.vertex_needed(binding, buffer, offset, stride) {
+                    match stride {
+                        Some(stride) => device.cmd_bind_vertex_buffers2(
+                            command,
+                            binding,
+                            &[buffer],
+                            &[offset],
+                            None,
+                            Some(&[stride]),
+                        ),
+                        None => {
+                            device.cmd_bind_vertex_buffers(command, binding, &[buffer], &[offset])
+                        }
+                    }
                 }
             }
             building.push_draw(core, command, &self.push);
@@ -5628,6 +5691,13 @@ fn fill_push(
                 bytes[at..at + 4].copy_from_slice(&index.to_le_bytes());
             }
             FieldValue::Word(word) => bytes[at..at + 4].copy_from_slice(&word.to_le_bytes()),
+            // The bind's stride, its low 32 bits, as the pulled fetch reads it:
+            // `MTLAttributeStrideStatic` as 2^32 - 1, which reads the element at the bind offset
+            // and zeros past it, as plain Metal reads it.
+            FieldValue::VertexStride(slot) => {
+                let stride = tables.stride(slot) as u32;
+                bytes[at..at + 4].copy_from_slice(&stride.to_le_bytes());
+            }
             FieldValue::TessellationFactors => {
                 bytes[at..at + 8].copy_from_slice(&factors.to_le_bytes());
             }

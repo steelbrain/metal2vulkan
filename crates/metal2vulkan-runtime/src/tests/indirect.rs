@@ -87,7 +87,7 @@
 
 use crate::indirect::{tokens, CommandDraw, Tokens, UNCHECKED_BOUNDS};
 use crate::pipeline::FieldValue;
-use crate::render::{DrawPlace, Draws, FRAGMENT, VERTEX};
+use crate::render::{BindingStride, DrawBinding, DrawPlace, Draws, FRAGMENT, VERTEX};
 use crate::IndirectCommandsKind;
 use metal2vulkan::pipeline::IndirectDrawLayout;
 
@@ -109,6 +109,7 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         bicubic: Vec::new(),
         levels: Vec::new(),
         bindings: Vec::new(),
+        strides: false,
         reads_unbound: false,
         handle_float_images: false,
         planes: false,
@@ -245,11 +246,23 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
         IndirectCommandsKind::DrawInput,
     );
     let mut bound = draws(ranged(vec![(DrawPlace::Push(0), VERTEX, slot(0))]));
-    bound.bindings.push((0, 0));
+    bound.bindings.push(DrawBinding {
+        binding: 0,
+        index: 0,
+        stride: BindingStride::Static(4),
+    });
     assert_eq!(
         tokens(&bound, layout, CommandDraw::Indexed).err(),
         Some(IndirectCommandsKind::DrawInput),
         "a fixed-function vertex binding"
+    );
+    // A pulled layout's stride set per bind, which a command's records do not hold.
+    refused(
+        ranged(vec![
+            (DrawPlace::Push(0), VERTEX, slot(1)),
+            (DrawPlace::Push(8), VERTEX, FieldValue::VertexStride(1)),
+        ]),
+        IndirectCommandsKind::DrawInput,
     );
 }
 
@@ -265,13 +278,13 @@ mod on_device {
     use crate::tests::draw::on_device::{library, pass, read, run, state, target, Buffers};
     use crate::{
         Buffer, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState,
-        CullMode, Device, DeviceOptions, DispatchType, DrawInputCause, DrawKind, Error,
-        FunctionDescriptor, Gap, HostBytes, IndexBuffer, IndexClass, IndexType,
-        IndirectCommandBuffer, IndirectCommandBufferDescriptor, IndirectCommandType,
-        IndirectCommandsKind, Library, MemoryClass, PatchIndexBuffers, PixelFormat, PrimitiveType,
-        Refusal, Region, RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineKind,
-        RenderPipelineState, Resource, ResourceUsage, StageSource, TextureDescriptor, TextureType,
-        TextureUsage, VisibilityResultMode,
+        CullMode, Device, DeviceOptions, DispatchType, DrawKind, Error, FunctionDescriptor, Gap,
+        HostBytes, IndexBuffer, IndexClass, IndexType, IndirectCommandBuffer,
+        IndirectCommandBufferDescriptor, IndirectCommandType, IndirectCommandsKind, Library,
+        MemoryClass, PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal, Region,
+        RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState, Resource,
+        ResourceUsage, StageSource, TextureDescriptor, TextureType, TextureUsage,
+        VisibilityResultMode,
     };
     use ash::vk;
     use metal2vulkan::metal::{
@@ -2188,10 +2201,10 @@ mod on_device {
     /// (`icb_render_stride_template`, rasterization disabled): a direct draw of vertices 1 to 3
     /// reads each vertex's word at the layout's stride of 8 bytes past its buffer's bind offset of
     /// 4, and writes it with its vertex id to `out[vid]`. The same state with its layout at
-    /// `MTLBufferLayoutStrideDynamic` is refused by name: its fetch reads the stride each bind
-    /// sets from a push field the encoder does not fill.
+    /// `MTLBufferLayoutStrideDynamic` reads the same words at the stride of 8 its bind sets
+    /// (`set_vertex_buffer_with_attribute_stride`), which a draw pushes.
     #[test]
-    fn every_device_pulls_a_flagged_states_stage_in_and_refuses_a_stride_per_bind() {
+    fn every_device_pulls_a_flagged_states_stage_in_at_its_layouts_or_its_binds_stride() {
         let Some(fetched) = library(&engine_dir().join("icb_render_stride_template.ll")) else {
             return;
         };
@@ -2216,40 +2229,38 @@ mod on_device {
             data[1 + 2 * v] = 0xb0 + v as u32;
         }
         each_device("icb_stage_in", |name, _, device| {
-            let refused = (device
-                .new_render_pipeline_state(&descriptor(None), crate::tests::no_constexpr_samplers))
-            .err();
-            assert!(
-                matches!(
-                    refused,
-                    Some(Error::Unsupported(Gap::RenderPipeline {
-                        kind: RenderPipelineKind::DrawInput {
-                            cause: DrawInputCause::DynamicStride
-                        }
-                    }))
-                ),
-                "{name}: a stride per bind: {refused:?}"
-            );
-            let state = state(name, &device, &descriptor(Some(8)));
-            assert!(state.support_indirect_command_buffers(), "{name}");
-            let mut buffers = Buffers::new(&device);
-            let attributes = buffers.of(&device, &words(&data));
-            let out = buffers.of(&device, &[0u8; 8 * 8]);
-            drawn(name, &device, &state, |e| {
-                ok(name, e.set_vertex_buffer(Some(&out), 0, 0));
-                ok(name, e.set_vertex_buffer(Some(&attributes), 4, 1));
-                ok(name, e.draw_primitives(PrimitiveType::Triangle, 1, 3, 1, 0));
-            });
-            let contents = out.contents().expect("a Shared buffer");
-            // SAFETY: the buffer holds 16 words, which the finished draw wrote and whose writes
-            // reach the host.
-            let got = unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), 16) };
             let mut want = [0u32; 16];
             for v in 1..4u32 {
                 want[2 * v as usize..2 * v as usize + 2].copy_from_slice(&[0xb0 + v, v]);
             }
-            assert_eq!(got, want, "{name}: each vertex's word and id");
-            println!("{name}: an attribute pulled at its stride; a stride per bind refused");
+            for layout in [Some(8), None] {
+                let state = state(name, &device, &descriptor(layout));
+                assert!(state.support_indirect_command_buffers(), "{name}");
+                let mut buffers = Buffers::new(&device);
+                let attributes = buffers.of(&device, &words(&data));
+                let out = buffers.of(&device, &[0u8; 8 * 8]);
+                drawn(name, &device, &state, |e| {
+                    ok(name, e.set_vertex_buffer(Some(&out), 0, 0));
+                    let bound = match layout {
+                        Some(_) => e.set_vertex_buffer(Some(&attributes), 4, 1),
+                        None => {
+                            e.set_vertex_buffer_with_attribute_stride(Some(&attributes), 4, 8, 1)
+                        }
+                    };
+                    ok(name, bound);
+                    ok(name, e.draw_primitives(PrimitiveType::Triangle, 1, 3, 1, 0));
+                });
+                let contents = out.contents().expect("a Shared buffer");
+                // SAFETY: the buffer holds 16 words, which the finished draw wrote and whose
+                // writes reach the host.
+                let got =
+                    unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), 16) };
+                assert_eq!(
+                    got, want,
+                    "{name}: layout {layout:?}: each vertex's word and id"
+                );
+            }
+            println!("{name}: an attribute pulled at its layout's stride and at its bind's");
         });
     }
 

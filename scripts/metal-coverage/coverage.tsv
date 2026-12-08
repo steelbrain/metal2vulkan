@@ -1554,10 +1554,10 @@ MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexBytes:length:a
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexBuffer:offset:atIndex:		I	runtime	RenderCommandEncoder::set_vertex_buffer			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexBufferOffset:atIndex:		I	runtime	RenderCommandEncoder::set_vertex_buffer_offset			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexBuffers:offsets:withRange:		I	runtime	RenderCommandEncoder::set_vertex_buffer	a loop of it		
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexBuffer:offset:attributeStride:atIndex:		M			a bind with a per-bind stride, which stage-in and vertex fetch read	M	encoder-calls
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexBuffers:offsets:attributeStrides:withRange:		M			a bind with a per-bind stride, which stage-in and vertex fetch read	M	encoder-calls
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexBufferOffset:attributeStride:atIndex:		M			a bind with a per-bind stride, which stage-in and vertex fetch read	M	encoder-calls
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexBytes:length:attributeStride:atIndex:		M			a bind with a per-bind stride, which stage-in and vertex fetch read	M	encoder-calls
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexBuffer:offset:attributeStride:atIndex:		I	runtime	RenderCommandEncoder::set_vertex_buffer_with_attribute_stride	a fixed-function draw at a stride Vulkan does not fetch at is `DrawKind::VertexStride`		
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexBuffers:offsets:attributeStrides:withRange:		I	runtime	RenderCommandEncoder::set_vertex_buffer_with_attribute_stride	a loop of it		
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexBufferOffset:attributeStride:atIndex:		I	runtime	RenderCommandEncoder::set_vertex_buffer_offset_with_attribute_stride	as `setVertexBuffer:offset:attributeStride:atIndex:`		
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexBytes:length:attributeStride:atIndex:		I	runtime	RenderCommandEncoder::set_vertex_bytes_with_attribute_stride	as `setVertexBuffer:offset:attributeStride:atIndex:`		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexTexture:atIndex:		I	runtime	RenderCommandEncoder::set_vertex_texture			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexTextures:withRange:		I	runtime	RenderCommandEncoder::set_vertex_texture	a loop of it		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexSamplerState:atIndex:		I	runtime	RenderCommandEncoder::set_vertex_sampler_state			
