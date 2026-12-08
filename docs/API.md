@@ -1530,9 +1530,9 @@ for dependency in &pipeline.dependencies {
   operation of any kind that takes a resource's handle (a texture, a sampler, an acceleration
   structure, a function table, an indirect command buffer or a state it holds) or a device or
   constant pointer they may load from memory, make from an integer or take from a call. A query,
-  a null test, a fence, a level-of-detail calculation and a sample through a bound texture with a
-  sampler loaded from an argument buffer count, which the two facts above leave out. The read
-  sampler is the one call whose handle names no resource. An indirect command buffer, ray
+  a null test, a fence and a level-of-detail calculation through a handle loaded from an argument
+  buffer count, which the two facts above leave out. The read sampler is the one call whose handle
+  names no resource. An indirect command buffer, ray
   tracing, a call the function cannot see into and a value the analysis cannot follow count too,
   and an interface that does not state the fact (one deserialized without it) reaches beyond its
   slots. A runtime that frees a released resource once the command buffers that may reach it

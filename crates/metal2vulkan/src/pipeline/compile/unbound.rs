@@ -26,21 +26,22 @@
 //! intersection and a call the entry cannot see into are storage accesses too; an indirect
 //! command buffer's operations and the other ray tracing operations touch no texture.
 //!
-//! What the function reaches beyond its bound slots, for any use (`StageInterface::
-//! reaches_unbound_handles`), is wider than its accesses: an operation of any kind (a query, a
-//! null test, a fence, a level-of-detail calculation and a sample's sampler among them, which
-//! touch no texel or name the sampler alone) that takes, as an operand, a handle of a class that
-//! names a resource or a device or constant pointer that may come from memory, an integer or a
-//! call. The read sampler (`air.get_read_sampler`) is the call that names none: its handle is
-//! the neutral sampler, the device's own. The classes that name no resource are an
-//! asynchronous-copy event, an object function's mesh grid, a mesh function's output and a
-//! fragment function's interpolant. Where the memory plan holds no roots for a value, an entry
-//! parameter is a bound slot, an instruction's value may come from anywhere, and a constant pointer
-//! counts unless it is null, undefined, a global's address or a step from one. An indirect command buffer's operations, ray tracing and a call the entry
-//! cannot see into reach beyond the slots, whatever their operands. A runtime keeps what a command
-//! buffer of such a function may reach, which no encoder call names, until that command buffer
-//! retires; it keeps nothing past its bound and named objects for a function proven to reach
-//! nothing more.
+//! What the function reaches beyond its bound slots, for any use
+//! (`StageInterface::reaches_unbound_handles`), is wider than its accesses: an operation of any
+//! kind (a query, a null test, a fence, a level-of-detail calculation and a sample's sampler among
+//! them, which touch no texel or name the sampler alone) that takes, as an operand, a handle of a
+//! class that names a resource or a device or constant pointer that may come from memory, an
+//! integer or a call. The read sampler (`air.get_read_sampler`) is the call that names none: its
+//! handle is the neutral sampler, the device's own. The classes that name no resource are an
+//! asynchronous-copy event, an object function's mesh grid, a mesh function's output and a fragment
+//! function's interpolant. Where the memory plan holds no roots for a value, an entry parameter is
+//! a bound slot, an instruction's value may come from anywhere, and a constant pointer counts
+//! unless it is null, undefined, a global's address or a step from one. An indirect command
+//! buffer's operations, ray tracing and a call the entry cannot see into reach beyond the slots,
+//! whatever their operands. A runtime frees nothing released while a command buffer of such a
+//! function is in flight before that command buffer retires, since it names none of what the
+//! command buffer may reach; a command buffer of functions proven to reach nothing more holds back
+//! no release past the objects its encoder calls named.
 
 use crate::air;
 use crate::air::intrinsics::{

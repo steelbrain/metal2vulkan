@@ -394,13 +394,13 @@ pub struct StageInterface {
     /// that no operation takes a resource's handle (a texture, a sampler, an acceleration
     /// structure, a function table, an indirect command buffer or a state it holds) or a device or
     /// constant pointer that may come from memory, an integer or a call. Wider than
-    /// [`reads_unbound_resources`](Self::reads_unbound_resources): a query, a null test, a fence, a
-    /// level-of-detail calculation and a sample through a bound texture with such a sampler count.
-    /// The read sampler is the one call whose handle names none. An indirect command buffer's
-    /// operations, ray tracing, a call the entry cannot see into and a value the analysis cannot
-    /// follow count too. A runtime keeps what a command buffer of a function with it may reach
-    /// until that command buffer retires; for a function without it, what the encoder named. An
-    /// interface that does not state it reaches beyond its slots.
+    /// [`reads_unbound_resources`](Self::reads_unbound_resources): a query, a null test, a fence
+    /// and a level-of-detail calculation through such a handle count. The read sampler is the one
+    /// call whose handle names none. An indirect command buffer's operations, ray tracing, a call
+    /// the entry cannot see into and a value the analysis cannot follow count too. A runtime holds
+    /// back each release made while a command buffer of a function with it is in flight until that
+    /// command buffer retires; for a function without it, only the objects its encoder calls
+    /// named. An interface that does not state it reaches beyond its slots.
     #[cfg_attr(
         feature = "serde",
         serde(default = "crate::pipeline::interface::unproven")
