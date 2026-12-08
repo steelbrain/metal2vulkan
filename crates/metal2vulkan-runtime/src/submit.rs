@@ -2447,7 +2447,9 @@ impl WorkState {
         // (`crate::capture`).
         let taken = self.changes.captured.take(&batch.leads);
         for (lead, copy_in) in &taken {
-            copy_in.backs(&mut batch.backs);
+            // Where no segment of the batch goes ahead of it, nothing reads the device copy between
+            // the upload and its copies.
+            copy_in.backs(batch.starts[*lead] == 0, &mut batch.backs);
             if let Some(coherence) = &core.coherence {
                 let flushes = batch.flushes.get_or_insert_with(Box::default);
                 flushes.copied.extend(copy_in.shared_ranges(coherence.atom));

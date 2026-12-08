@@ -2353,7 +2353,11 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     runs before the submission's commands, only once the write's segment was submitted, so a
     reader committed before the write on its queue runs ahead of it and leaves it owed, and a
     reader whose group held holds the write ahead of it leads its own group, the write submitted
-    first. The write's submission also owes each other texture over a range that meets its a copy
+    first. A capture whose ranges cover the texture's whole range, its copy-in going first in its
+    submission, ahead of every command buffer of it, settles that copy back with none: nothing
+    reads the device copy between the upload and the capture's copies, which overwrite every byte
+    it would write, and the texture's copy in after them takes the consumer's bytes. The write's
+    submission also owes each other texture over a range that meets its a copy
     in. A texture released while its copy back is owed leaves its image with the buffer until a reader takes it
     or the buffer is released, which drops it uncopied; `Gauges::textures` counts it meanwhile.
     A host write the program does not tell with `did_modify_range` reaches such a texture only

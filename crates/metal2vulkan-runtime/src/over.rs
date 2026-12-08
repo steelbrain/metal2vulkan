@@ -619,7 +619,9 @@ impl Entry {
 ///   reader whose group held holds the write ahead of it leads its own group, the write submitted
 ///   first (`crate::submit`). A capture's is taken by the upload that leads
 ///   the submission that takes its copy-in, a write in the same group held going first in a
-///   submission of its own (`crate::capture`). A texture released while its copy back is owed
+///   submission of its own (`crate::capture`), and settled with no copy where the capture's
+///   ranges cover the texture's whole range and its copy-in goes first in the submission
+///   ([`backs_before`](ManagedOvers::backs_before)). A texture released while its copy back is owed
 ///   leaves its image with the buffer until a reader takes it or the buffer is released, which
 ///   drops it uncopied.
 #[derive(Default)]
@@ -877,7 +879,14 @@ impl ManagedOvers {
     /// textures whose ranges meet one of `ranges`, or meet a live texture's that does, taken into
     /// `backs`, for the upload that leads the submission to make ahead of the copy-in's copies, so
     /// the consumer's bytes land over them.
-    pub(crate) fn backs_before(&self, ranges: &[(u64, u64)], backs: &mut Vec<Back>) {
+    ///
+    /// Where the copy-in goes `first` in its submission, after its upload and ahead of every
+    /// command buffer of it, a copy back over a range one of `ranges` covers whole is settled and
+    /// not made: nothing reads the device copy between the upload and the copy-in, whose copies
+    /// then overwrite every byte it would write, and a texture's copy in after them
+    /// ([`copies_in_after`](Self::copies_in_after)) reads theirs. One taken behind a command
+    /// buffer of its submission, which may read the device copy ahead of it, makes each.
+    pub(crate) fn backs_before(&self, ranges: &[(u64, u64)], first: bool, backs: &mut Vec<Back>) {
         let mut entries = lock(&self.entries);
         if !entries.iter().any(|entry| entry.back) {
             return;
@@ -888,8 +897,12 @@ impl ManagedOvers {
             .collect();
         for entry in entries.iter_mut() {
             if entry.back && (meets_any(ranges, entry.range) || meets_any(&targets, entry.range)) {
-                backs.push((entry.texture, entry.copy, Arc::clone(&entry.image)));
                 entry.back = false;
+                let (start, end) = entry.range;
+                let covered = (ranges.iter()).any(|&(from, to)| from <= start && end <= to);
+                if !(first && covered) {
+                    backs.push((entry.texture, entry.copy, Arc::clone(&entry.image)));
+                }
             }
         }
         entries.retain(|entry| !entry.released || entry.back || entry.pending > 0);
