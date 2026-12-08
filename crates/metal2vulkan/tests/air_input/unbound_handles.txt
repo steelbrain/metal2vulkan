@@ -1,0 +1,256 @@
+target triple = "air64_v28-apple-macosx26.0.0"
+source_filename = "-"
+; datalayout DataLayout { endian: Little, pointers: {0: PointerSpec { size_bits: 64, abi_bits: 64, pref_bits: 64, index_bits: 64 }}, ints: {1: AlignSpec { abi_bits: 8, pref_bits: 8 }, 8: AlignSpec { abi_bits: 8, pref_bits: 8 }, 16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }}, floats: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }}, vectors: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 24: AlignSpec { abi_bits: 32, pref_bits: 32 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 48: AlignSpec { abi_bits: 64, pref_bits: 64 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 96: AlignSpec { abi_bits: 128, pref_bits: 128 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }, 192: AlignSpec { abi_bits: 256, pref_bits: 256 }, 256: AlignSpec { abi_bits: 256, pref_bits: 256 }, 512: AlignSpec { abi_bits: 512, pref_bits: 512 }, 1024: AlignSpec { abi_bits: 1024, pref_bits: 1024 }}, aggregate: AlignSpec { abi_bits: 0, pref_bits: 64 }, native_ints: [8, 16, 32], stack_align_bits: None, alloca_space: 0, program_space: 0, globals_space: 0, mangling: None, fn_ptr_align: None, non_integral: [] }
+%t5 = type void (ptr addrspace(1), ptr addrspace(2), ptr addrspace(1), i32)
+%t7 = type float (i32)
+%t8 = type void (ptr addrspace(2), ptr addrspace(1), i32)
+%t10 = type <4 x float> (<4 x float>, ptr addrspace(2), ptr addrspace(2))
+%t12 = type { <4 x float>, i8 }
+%t16 = type %t12 (ptr addrspace(1), ptr addrspace(2), <2 x float>, i1, <2 x i32>, i1, float, float, i32)
+%t17 = type i32 (ptr addrspace(1), i32)
+%t18 = type i1 (ptr addrspace(1))
+%t19 = type ptr addrspace(1) ()
+%t20 = type void (ptr addrspace(1))
+%t21 = type float (ptr addrspace(1), ptr addrspace(2), <2 x float>, i32)
+%t23 = type [2 x i32]
+%t25 = type { ptr addrspace(2) } ; "struct.metal::sampler"
+%t26 = type { %t25 } ; "struct.Samplers"
+%t27 = type { ptr addrspace(1) } ; "struct.metal::texture2d"
+%t28 = type { %t27 } ; "struct.Textures"
+%t30 = type { ptr addrspace(1) } ; "struct.metal::texture2d.0"
+%t31 = type { %t30 } ; "struct.Writable"
+c15 = %t23 [27, 2]
+c30 = <2 x float> [0x3E800000, poison]
+c36 = <2 x i32> [0, 1]
+c37 = <2 x float> [0x3D800000, 0x3D800000]
+
+define %t5 @f0 "uh_sampler" convergent "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a1( align 8 dereferenceable(8) Ref nocapture "air-buffer-no-alias"="" ) %a2( Mod nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = getelementptr inbounds %t26, %a1, i64 0, i32 0, i32 0
+  %i1 = load ptr addrspace(2), %i0, align 8
+  %i2 = tail call reassoc nnan ninf nsz arcp contract afn float @f1 [air Convert(Convert { dst: NumTy { elem: F32, lanes: 1 }, dst_kind: Float, src: NumTy { elem: I32, lanes: 1 }, src_kind: Unsigned, src_fp8: None, rounding: None, saturate: false })](%a3)
+  %i3 = insertelement <2 x float> poison, %i2, i64 0
+  %i4 = fmul reassoc nnan ninf nsz arcp contract afn <2 x float> %i3, <2 x float> c30
+  %i5 = shufflevector <2 x float> %i4, <2 x float> poison, <0, 0>
+  %i6 = tail call %t12 @f7 [air Texture(Texture { op: Sample { compare: false, lod: Level, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %i1, %i5, i1 1, <2 x i32> zeroinitializer, i1 1, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i7 = extractvalue <4 x float> %i6, 0
+  %i8 = zext %a3 to i64
+  %i9 = getelementptr inbounds <4 x float>, %a2, %i8
+  store %i7, %i9, align 16
+  ret void
+}
+
+declare %t7 @f1 "air.convert.f.f32.u.i32" memory(NoModRef, NoModRef, NoModRef)
+
+define %t8 @f2 "uh_query" "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a0( align 8 dereferenceable(8) Ref nocapture "air-buffer-no-alias"="" ) %a1( Mod nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = getelementptr inbounds %t28, %a0, i64 0, i32 0, i32 0
+  %i1 = load ptr addrspace(1), %i0, align 8
+  %i2 = tail call i32 @f8 [air Texture(Texture { op: Query(Width), image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%i1, i32 0) arg0( Ref nocapture )
+  %i3 = zext %a2 to i64
+  %i4 = getelementptr inbounds i32, %a1, %i3
+  store %i2, %i4, align 4
+  ret void
+}
+
+define %t8 @f3 "uh_null" "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a0( align 8 dereferenceable(8) Ref nocapture "air-buffer-no-alias"="" ) %a1( Mod nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = getelementptr inbounds %t28, %a0, i64 0, i32 0, i32 0
+  %i1 = load ptr addrspace(1), %i0, align 8
+  %i2 = tail call i1 @f9 [air Texture(Texture { op: IsNull, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%i1) arg0( Ref nocapture )
+  %i3 = zext %i2 to i32
+  %i4 = zext %a2 to i64
+  %i5 = getelementptr inbounds i32, %a1, %i4
+  store %i3, %i5, align 4
+  ret void
+}
+
+define %t8 @f4 "uh_null_merge" "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a0( align 8 dereferenceable(8) Ref nocapture "air-buffer-no-alias"="" ) %a1( Mod nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = and i32 %a2, i32 1
+  %i1 = icmp eq %i0, i32 0
+  br %i1, bb2, bb1
+bb1:
+  %i3 = bitcast %a0 to ptr addrspace(2)
+  %i4 = load i64, %i3, align 8
+  %i5 = inttoptr %i4 to ptr addrspace(1)
+  br bb3
+bb2:
+  %i7 = tail call ptr addrspace(1) @f10 [air Texture(Texture { op: GetNull, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })]()
+  br bb3
+bb3:
+  %i9 = phi ptr addrspace(1) [%i7, bb2], [%i5, bb1]
+  %i10 = tail call i1 @f9 [air Texture(Texture { op: IsNull, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%i9) arg0( Ref nocapture )
+  %i11 = zext %i10 to i32
+  %i12 = zext %a2 to i64
+  %i13 = getelementptr inbounds i32, %a1, %i12
+  store %i11, %i13, align 4
+  ret void
+}
+
+define %t8 @f5 "uh_fence" "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a0( align 8 dereferenceable(8) Ref nocapture "air-buffer-no-alias"="" ) %a1( Mod nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = getelementptr inbounds %t31, %a0, i64 0, i32 0, i32 0
+  %i1 = load ptr addrspace(1), %i0, align 8
+  tail call void @f11 [air Texture(Texture { op: Fence, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%i1) arg0( nocapture )
+  %i3 = zext %a2 to i64
+  %i4 = getelementptr inbounds i32, %a1, %i3
+  store %a2, %i4, align 4
+  ret void
+}
+
+define %t10 @f6 "uh_lod" convergent memory(Ref, Ref, Ref) "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a1( align 8 dereferenceable(8) Ref nocapture "air-buffer-no-alias"="" ) %a2( Ref nocapture ) {
+bb0:
+  %i0 = shufflevector <2 x float> %a0, <4 x float> poison, <0, 1>
+  %i1 = fmul reassoc nnan ninf nsz arcp contract afn <2 x float> %i0, <2 x float> c37
+  %i2 = getelementptr inbounds %t28, %a1, i64 0, i32 0, i32 0
+  %i3 = load ptr addrspace(1), %i2, align 8
+  %i4 = tail call reassoc nnan ninf nsz arcp contract afn float @f12 [air Texture(Texture { op: CalculateLod { clamped: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%i3, %a2, %i1, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i5 = insertelement <4 x float> poison, %i4, i64 0
+  %i6 = shufflevector <4 x float> %i5, <4 x float> poison, <0, 0, 0, 0>
+  ret %i6
+}
+
+declare %t16 @f7 "air.sample_texture_2d.v4f32" convergent memory(Ref, NoModRef, NoModRef) %a0( Ref nocapture ) %a1( Ref nocapture )
+
+declare %t17 @f8 "air.get_width_texture_2d" memory(Ref, NoModRef, NoModRef) %a0( Ref nocapture )
+
+declare %t18 @f9 "air.is_null_texture_2d" memory(Ref, NoModRef, NoModRef) %a0( Ref nocapture )
+
+declare %t19 @f10 "air.get_null_texture_2d" memory(NoModRef, Ref, NoModRef)
+
+declare %t20 @f11 "air.fence_texture_2d" %a0( nocapture )
+
+declare %t21 @f12 "air.calculate_clamped_lod_texture_2d" convergent memory(Ref, NoModRef, NoModRef) %a0( Ref nocapture ) %a1( Ref nocapture )
+!md0 = !"SDK Version"
+!md1 = !"wchar_size"
+!md2 = !"frame-pointer"
+!md3 = !"air.max_device_buffers"
+!md4 = !"air.max_constant_buffers"
+!md5 = !"air.max_threadgroup_buffers"
+!md6 = !"air.max_textures"
+!md7 = !"air.max_read_write_textures"
+!md8 = !"air.max_samplers"
+!md9 = !"air.texture"
+!md10 = !"air.location_index"
+!md11 = !"air.sample"
+!md12 = !"air.arg_type_name"
+!md13 = !"texture2d<float, sample>"
+!md14 = !"air.arg_name"
+!md15 = !"t"
+!md16 = !"air.indirect_buffer"
+!md17 = !"air.buffer_size"
+!md18 = !"air.read"
+!md19 = !"air.address_space"
+!md20 = !"air.struct_type_info"
+!md21 = !"sampler"
+!md22 = !"s"
+!md23 = !"air.indirect_argument"
+!md24 = !"air.sampler"
+!md25 = !"air.arg_type_size"
+!md26 = !"air.arg_type_align_size"
+!md27 = !"Samplers"
+!md28 = !"args"
+!md29 = !"air.buffer"
+!md30 = !"air.read_write"
+!md31 = !"float4"
+!md32 = !"out"
+!md33 = !"air.thread_position_in_grid"
+!md34 = !"uint"
+!md35 = !"gid"
+!md36 = !"Textures"
+!md37 = !"texture2d<float, read_write>"
+!md38 = !"Writable"
+!md39 = !"air.render_target"
+!md40 = !"air.position"
+!md41 = !"air.center"
+!md42 = !"air.no_perspective"
+!md43 = !"pos"
+!md44 = !"air.compile.denorms_disable"
+!md45 = !"air.compile.fast_math_enable"
+!md46 = !"air.compile.framebuffer_fetch_enable"
+!md47 = !"Apple metal version 32023.922 (metalfe-32023.922.4)"
+!md48 = !"Metal"
+!md49 = !"omnipotent char"
+!md50 = !"Simple C++ TBAA"
+!md51 = !"air-alias-scope-arg(1)"
+!md52 = !"_ZTSN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE"
+!md53 = !"__metal_texture_2d_t"
+!md54 = !"air-alias-scope-arg(0)"
+!md55 = !"int"
+!md56 = i32 2
+!md57 = %t23 c15
+!md58 = i32 1
+!md59 = i32 4
+!md60 = i32 7
+!md61 = i32 31
+!md62 = i32 128
+!md63 = i32 8
+!md64 = i32 16
+!md65 = ptr addrspace(0) @f0
+!md66 = i32 0
+!md67 = i32 3
+!md68 = ptr addrspace(0) @f2
+!md69 = ptr addrspace(0) @f3
+!md70 = ptr addrspace(0) @f4
+!md71 = ptr addrspace(0) @f5
+!md72 = ptr addrspace(0) @f6
+!md73 = i64 0
+!md74 = !{!md56, !md0, !md57}
+!md75 = !{!md58, !md1, !md59}
+!md76 = !{!md60, !md2, !md56}
+!md77 = !{!md60, !md3, !md61}
+!md78 = !{!md60, !md4, !md61}
+!md79 = !{!md60, !md5, !md61}
+!md80 = !{!md60, !md6, !md62}
+!md81 = !{!md60, !md7, !md63}
+!md82 = !{!md60, !md8, !md64}
+!md83 = !{}
+!md84 = !{!md66, !md9, !md10, !md66, !md58, !md11, !md12, !md13, !md14, !md15}
+!md85 = !{!md66, !md24, !md10, !md66, !md58, !md12, !md21, !md14, !md22}
+!md86 = !{!md66, !md63, !md66, !md21, !md22, !md23, !md85}
+!md87 = !{!md58, !md16, !md17, !md63, !md10, !md66, !md58, !md18, !md19, !md56, !md20, !md86, !md25, !md63, !md26, !md63, !md12, !md27, !md14, !md28}
+!md88 = !{!md56, !md29, !md10, !md58, !md58, !md30, !md19, !md58, !md25, !md64, !md26, !md64, !md12, !md31, !md14, !md32}
+!md89 = !{!md67, !md33, !md12, !md34, !md14, !md35}
+!md90 = !{!md84, !md87, !md88, !md89}
+!md91 = !{!md65, !md83, !md90}
+!md92 = !{!md66, !md63, !md66, !md13, !md15, !md23, !md84}
+!md93 = !{!md66, !md16, !md17, !md63, !md10, !md66, !md58, !md18, !md19, !md56, !md20, !md92, !md25, !md63, !md26, !md63, !md12, !md36, !md14, !md28}
+!md94 = !{!md58, !md29, !md10, !md58, !md58, !md30, !md19, !md58, !md25, !md59, !md26, !md59, !md12, !md34, !md14, !md32}
+!md95 = !{!md56, !md33, !md12, !md34, !md14, !md35}
+!md96 = !{!md93, !md94, !md95}
+!md97 = !{!md68, !md83, !md96}
+!md98 = !{!md69, !md83, !md96}
+!md99 = !{!md70, !md83, !md96}
+!md100 = !{!md66, !md9, !md10, !md66, !md58, !md30, !md12, !md37, !md14, !md15}
+!md101 = !{!md66, !md63, !md66, !md37, !md15, !md23, !md100}
+!md102 = !{!md66, !md16, !md17, !md63, !md10, !md66, !md58, !md18, !md19, !md56, !md20, !md101, !md25, !md63, !md26, !md63, !md12, !md38, !md14, !md28}
+!md103 = !{!md102, !md94, !md95}
+!md104 = !{!md71, !md83, !md103}
+!md105 = !{!md39, !md66, !md66, !md12, !md31}
+!md106 = !{!md105}
+!md107 = !{!md66, !md40, !md41, !md42, !md12, !md31, !md14, !md43}
+!md108 = !{!md58, !md16, !md17, !md63, !md10, !md66, !md58, !md18, !md19, !md56, !md20, !md92, !md25, !md63, !md26, !md63, !md12, !md36, !md14, !md28}
+!md109 = !{!md56, !md24, !md10, !md66, !md58, !md12, !md21, !md14, !md22}
+!md110 = !{!md107, !md108, !md109}
+!md111 = !{!md72, !md106, !md110}
+!md112 = !{!md44}
+!md113 = !{!md45}
+!md114 = !{!md46}
+!md115 = !{!md47}
+!md116 = !{!md56, !md63, !md66}
+!md117 = !{!md48, !md59, !md66, !md66}
+!md118 = !{!md50}
+!md119 = !{!md49, !md118, !md73}
+!md120 = !{!md53, !md119, !md73}
+!md121 = !{!md52, !md120, !md73}
+!md122 = !{!md121, !md120, !md73}
+!md123 = !{!md55, !md119, !md73}
+!md124 = !{!md123, !md123, !md73}
+!"llvm.module.flags" = !{!md74, !md75, !md76, !md77, !md78, !md79, !md80, !md81, !md82}
+!"air.kernel" = !{!md91, !md97, !md98, !md99, !md104}
+!"air.fragment" = !{!md111}
+!"air.compile_options" = !{!md112, !md113, !md114}
+!"llvm.ident" = !{!md115}
+!"air.version" = !{!md116}
+!"air.language_version" = !{!md117}
