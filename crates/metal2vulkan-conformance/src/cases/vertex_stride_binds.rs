@@ -27,8 +27,8 @@
 //! - **the stride setters against a layout of a fixed stride** (`vertex-stride-fixed-layout`):
 //!   whether the bound stride or the descriptor's reaches the fetch.
 //!
-//! The offset setter's rows bind the buffer at [`PRIOR_STRIDE`] first, so each later call has a
-//! stride to replace, and move the bind offset to [`MOVED_OFFSET`], so its rows also say whether
+//! The offset setter's rows bind the buffer at `PRIOR_STRIDE` first, so each later call has a
+//! stride to replace, and move the bind offset to `MOVED_OFFSET`, so its rows also say whether
 //! the offset the same call carried reached the fetch.
 //!
 //! # How a case is read
@@ -36,7 +36,7 @@
 //! The fixture's `icb_render_stride_template` writes `(v, vid)` at `out[vid]`, and the attribute
 //! buffer holds `0x10 + e` as a 32-bit word at element `e`, so each draw's segment names the
 //! elements its stride fetched (a stride that is not a multiple of four reads bytes of two words).
-//! Each row is one draw of [`VERTICES`] points into its own segment of `out`, which is made
+//! Each row is one draw of `VERTICES` points into its own segment of `out`, which is made
 //! holding `UNWRITTEN` with a guard past the last segment, and read whole.
 //!
 //! # Safety
