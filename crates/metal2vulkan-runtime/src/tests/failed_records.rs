@@ -29,8 +29,8 @@ use std::sync::atomic::Ordering::Relaxed;
 /// The first texture index a test grants, one more for each run.
 const FIRST: u32 = 4800;
 
-/// The side of a heap texture, and the width of a texture over a buffer: one 256-byte buffer of
-/// an [`Arena`] holds either's texels.
+/// The side of a heap texture, and the width and height of a texture over a buffer: one
+/// 256-byte buffer of an [`Arena`] holds either's texels.
 const SIDE: u32 = 8;
 const WIDTH: u32 = 16;
 const HEIGHT: u32 = 4;

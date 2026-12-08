@@ -24,7 +24,7 @@ pub(crate) const IDLE_MAX: usize = 64;
 pub(crate) const WARM: usize = 48;
 
 /// A command pool and the command buffers allocated from it so far, the first `used` of them
-/// recording or recorded, and the hazard sets of the Metal command buffer recording with it,
+/// recording, recorded, or spent by a failed begin ([`next`](Recorder::next)), and the hazard sets of the Metal command buffer recording with it,
 /// recycled with it so their table is not made again for each command buffer.
 pub(crate) struct Recorder {
     pool: vk::CommandPool,
