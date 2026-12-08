@@ -88,7 +88,7 @@ mod on_device {
 
     /// A texture over `buffer` from its first byte at `pitch`, at index `index`, in an image of
     /// its own.
-    fn over(name: &str, device: &Device, buffer: &Buffer, index: u32, pitch: u64) -> Texture {
+    fn over(name: &str, buffer: &Buffer, index: u32, pitch: u64) -> Texture {
         let texture = (buffer.new_texture(&descriptor(), Some(index), 0, pitch))
             .unwrap_or_else(|error| panic!("{name}: a texture over the buffer: {error}"));
         assert!(
@@ -232,7 +232,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let first = IndexClass::Texture.range().start;
             let _grant = (device.grant_indices(IndexClass::Texture, first, 2)).expect("a grant");
-            let texture = over(name, &device, &buffer, first, pitch);
+            let texture = over(name, &buffer, first, pitch);
             let out = out(name, &device);
             let queue = device.new_command_queue(4).expect("a queue");
             let at = At {
@@ -275,7 +275,7 @@ mod on_device {
 
             // A second texture over the same bytes, written by a blit: its image goes back to the
             // buffer at its command buffer's end, which owes the first its copy in.
-            let second = over(name, &device, &buffer, first + 1, pitch);
+            let second = over(name, &buffer, first + 1, pitch);
             let source = plain(name, &device, &texels(0x3c));
             let before = copies(&device);
             at.run(name, |encoder| {
@@ -310,7 +310,7 @@ mod on_device {
         each_device_in_both_forms("private overs, shared rules", |name, _, device| {
             let pitch = pitch(&device);
             let first = IndexClass::Texture.range().start;
-            let _grant = (device.grant_indices(IndexClass::Texture, first, 3)).expect("a grant");
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
             let out = out(name, &device);
             let queue = device.new_command_queue(4).expect("a queue");
             let at = At {
@@ -324,7 +324,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let buffer = (device.new_buffer(shared.id, 0, LEN, Some(0)))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let texture = over(name, &device, &buffer, first, pitch);
+            let texture = over(name, &buffer, first, pitch);
             let reads = at.reads(name, &texture, 3, &[0; TEXELS]);
             assert_eq!(reads, [1, 1, 1], "{name}: over a Shared buffer");
             drop((texture, buffer));
@@ -334,7 +334,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let buffer = (device.new_buffer(block.id, 0, LEN, Some(0)))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let texture = over(name, &device, &buffer, first + 1, pitch);
+            let texture = over(name, &buffer, first + 1, pitch);
             let before = at.reads(name, &texture, 2, &[0; TEXELS]);
             let mut d =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 16, 16);
@@ -345,7 +345,7 @@ mod on_device {
                 offset: LEN,
                 len: LEN,
             };
-            let _placed = (device.new_heap_texture(&d, None, heap, 0))
+            let _placed = (device.new_heap_texture(&d, Some(first + 3), heap, 0))
                 .unwrap_or_else(|error| panic!("{name}: a heap texture: {error}"));
             let after = at.reads(name, &texture, 2, &[0; TEXELS]);
             println!(
@@ -363,7 +363,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let buffer = (device.new_buffer(block.id, 0, LEN, Some(0)))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let texture = over(name, &device, &buffer, first + 2, pitch);
+            let texture = over(name, &buffer, first + 2, pitch);
             let before = at.reads(name, &texture, 2, &[0; TEXELS]);
             let bytes = (device.take_block(MemoryClass::Shared, 256))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
