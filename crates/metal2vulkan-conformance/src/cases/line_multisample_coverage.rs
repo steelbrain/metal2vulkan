@@ -1,13 +1,14 @@
 //! How many of each pixel's samples a line covers in a pass of four samples.
 //!
-//! Apple's headers do not say how Metal rasterizes a line into a multisampled target. Vulkan has
-//! two answers. Its Bresenham mode (vkspec 34.11.2) draws the pixels whose diamond the line exits
-//! and covers **every** sample of each, so a pixel holds 0 or 4 samples of 4 whatever the sample
-//! count. Its rectangle mode (34.11.1) covers the samples inside a rectangle of the line's width
-//! centred on the segment, so a pixel the rectangle crosses in part holds some of its samples. The
-//! runtime asks for Bresenham's mode on every pipeline that draws lines, at any sample count
-//! (`metal2vulkan-runtime`'s `render.rs`; under alpha to coverage or alpha to one the device's
-//! default rule instead). This case records which of the two Metal's answer is.
+//! Apple's headers do not say how Metal rasterizes a line into a multisampled target. Vulkan
+//! describes three rules for a line of width 1. Bresenham's (vkspec 34.11.2) draws the pixels whose
+//! diamond the line exits and covers **every** sample of each, so a pixel holds 0 or 4 samples of 4
+//! whatever the sample count. The rectangle (34.11.1, `RECTANGULAR`) and the non-strict
+//! parallelogram (34.11.1, "Non strict lines") cover the samples inside a shape around the segment,
+//! so a pixel the shape crosses in part holds some of its samples. The runtime asks for Bresenham's
+//! mode on every pipeline that draws lines, at any sample count (`metal2vulkan-runtime`'s
+//! `render.rs`; under alpha to coverage or alpha to one the device's default rule instead). This
+//! case records which answer is Metal's.
 //!
 //! # The draws
 //!
@@ -28,14 +29,16 @@
 //! | `horizontal` | (0.5, 4.25) | (7.5, 4.25) | (-0.875, -0.0625) | (0.875, -0.0625) |
 //! | `vertical` | (3.25, 0.5) | (3.25, 7.5) | (-0.1875, 0.875) | (-0.1875, -0.875) |
 //!
-//! None of them is a tie of either rule. A line on a pixel row's boundary is the tie case of both,
-//! where a device's own tie-break would enter the recording, so the horizontal runs a quarter pixel
-//! into row 4: a rectangle of width 1 then holds `y` in `[3.75, 4.75]`, three of row 4's standard
-//! samples and one of row 3's, where Bresenham's rule draws row 4 whole and row 3 not at all. The
-//! vertical runs a quarter pixel into column 3 for the same reason along `x`. The diagonal's slope
-//! is 11/14, not 45 degrees, so it has one major axis. No sample of Vulkan's four standard
-//! positions lies on an edge of any of the three rectangles
-//! (`tests::no_standard_sample_lies_on_a_rectangle_edge`).
+//! No sample of Vulkan's four standard positions lies on an edge of any line's rectangle or
+//! parallelogram (`tests::no_standard_sample_lies_on_an_edge`), so neither sample rule meets a tie
+//! here. Under Bresenham's rule a line on a pixel row's boundary would run through the corners of
+//! that row's diamonds, a tie a device breaks by its own rule, so the horizontal runs a quarter
+//! pixel into row 4: a rectangle of width 1 then holds `y` in `[3.75, 4.75]`, three of row 4's
+//! standard samples and one of row 3's, where Bresenham's rule draws row 4 whole and row 3 not at
+//! all. The vertical runs a quarter pixel into column 3 for the same reason along `x`. The
+//! diagonal's slope is 11/14, not 45 degrees, so it has one major axis; its end (7.5, 6.0) is the
+//! corner two diamonds of column 7 share, which Vulkan's perturbation of the endpoints settles:
+//! the perturbed end lies in neither, so Bresenham's rule draws no pixel of column 7.
 //!
 //! # The observable
 //!
@@ -45,6 +48,41 @@
 //! resolved bytes themselves are not compared: two samples of four resolve halfway between two
 //! codes, and that rounding is the device's own (`device-rounded-resolve`), which is not this
 //! case's question.
+//!
+//! # What the recording settles
+//!
+//! Metal's own, from the committed recording on an Apple M3 Max under macOS 27.0.1, three runs
+//! folding into one outcome. The samples of four each pixel holds, row 0 at the top:
+//!
+//! ```text
+//! diagonal          horizontal        vertical
+//! 2 1 0 0 0 0 0 0   0 0 0 0 0 0 0 0   0 0 0 2 0 0 0 0
+//! 0 3 2 0 0 0 0 0   0 0 0 0 0 0 0 0   0 0 1 3 0 0 0 0
+//! 0 0 2 2 0 0 0 0   0 0 0 0 0 0 0 0   0 0 1 3 0 0 0 0
+//! 0 0 0 2 3 0 0 0   1 1 1 1 1 1 1 0   0 0 1 3 0 0 0 0
+//! 0 0 0 0 1 4 2 0   1 3 3 3 3 3 3 2   0 0 1 3 0 0 0 0
+//! 0 0 0 0 0 0 2 1   0 0 0 0 0 0 0 0   0 0 1 3 0 0 0 0
+//! 0 0 0 0 0 0 0 1   0 0 0 0 0 0 0 0   0 0 1 3 0 0 0 0
+//! 0 0 0 0 0 0 0 0   0 0 0 0 0 0 0 0   0 0 1 1 0 0 0 0
+//! ```
+//!
+//! **Metal covers samples, not whole pixels: those inside the line's parallelogram.** Every count
+//! of the three tables is the number of Vulkan's four standard sample positions inside the
+//! parallelogram Vulkan describes for a non-strict line of width 1 (34.11.1, "Non strict lines"):
+//! along the major axis strictly between the two endpoints, and along the minor axis less than half
+//! a pixel from the segment (`tests::metal_covers_the_samples_inside_the_lines_parallelogram`).
+//! For the horizontal and the vertical that parallelogram is the line's rectangle. For the diagonal
+//! it is not: the rectangle of width 1 would hold 36 samples and differ from Metal's table at 8
+//! pixels, where the parallelogram holds Metal's 28.
+//!
+//! The runtime's Bresenham lines cover the same 28 samples in each table, as whole pixels, so every
+//! draw is divergent. On lavapipe the diagonal draws the pixels (0, 0), (1, 1), (2, 2), (3, 2),
+//! (4, 3), (5, 4) and (6, 5), the horizontal row 4's columns 0 to 6, and the vertical column 3's
+//! rows 0 to 6, each with all four samples; the three tables differ from Metal's at 13, 15 and 15
+//! pixels. Vulkan names no line mode for Metal's parallelogram: `RECTANGULAR` is the rectangle and
+//! `BRESENHAM` whole pixels, and `DEFAULT` draws the parallelogram only where the device's
+//! `strictLines` is false and its `nonStrictSinglePixelWideLinesUseParallelogram` is true. The
+//! known-gaps ledger holds each venue's rows (`multisample-line-coverage`).
 //!
 //! # Nothing here can fault a GPU
 //!
@@ -424,38 +462,168 @@ mod tests {
         }
     }
 
-    /// **No standard sample lies on an edge of a line's rectangle**: neither at half the line's
-    /// width from the segment nor on the perpendicular through an endpoint. Each such sample would
-    /// be a tie of the rectangle rule, which a device breaks by its own rule, and the recording
-    /// would hold that device's tie-break rather than Metal's rule.
-    ///
-    /// Exact in `f64`: every coordinate is a multiple of 1/8 and every product here is a small
-    /// dyadic number.
+    /// Where a point lies against a shape whose inside is where every one of its conditions
+    /// `(low, value, high)` holds `low < value < high`.
+    #[derive(Debug, PartialEq)]
+    enum Place {
+        Inside,
+        Outside,
+        /// On an edge: a tie, which a device breaks by its own rule.
+        Edge,
+    }
+
+    /// The [`Place`] the conditions `conditions` give.
+    fn place(conditions: [(f64, f64, f64); 2]) -> Place {
+        if conditions
+            .iter()
+            .any(|&(low, value, high)| value == low || value == high)
+        {
+            Place::Edge
+        } else if conditions
+            .iter()
+            .all(|&(low, value, high)| low < value && value < high)
+        {
+            Place::Inside
+        } else {
+            Place::Outside
+        }
+    }
+
+    /// The line `[a, b]` in `f64`: its start and its run.
+    fn line([a, b]: [[f32; 2]; 2]) -> ([f64; 2], [f64; 2]) {
+        let start = a.map(f64::from);
+        (
+            start,
+            [f64::from(b[0]) - start[0], f64::from(b[1]) - start[1]],
+        )
+    }
+
+    /// Where `point` lies against the rectangle of width 1 centred on the line (vkspec 34.11.1,
+    /// `RECTANGULAR`): between the perpendiculars through the endpoints, and less than half a pixel
+    /// from the segment. Squared and scaled, so exact in `f64` for this case's dyadic coordinates.
+    fn rectangle(ends: [[f32; 2]; 2], point: [f64; 2]) -> Place {
+        let ([ax, ay], [dx, dy]) = line(ends);
+        let [rx, ry] = [point[0] - ax, point[1] - ay];
+        let length = dx * dx + dy * dy;
+        let across = dx * ry - dy * rx;
+        place([
+            (0.0, dx * rx + dy * ry, length),
+            (-1.0, 4.0 * across * across, length),
+        ])
+    }
+
+    /// Where `point` lies against the parallelogram of a non-strict line of width 1 (vkspec
+    /// 34.11.1, "Non strict lines"): along the major axis (`x` where the runs are equal) between
+    /// the two endpoints, and along the minor axis less than half a pixel from the segment.
+    fn parallelogram(ends: [[f32; 2]; 2], point: [f64; 2]) -> Place {
+        let (start, run) = line(ends);
+        let (major, minor) = if run[0].abs() >= run[1].abs() {
+            (0, 1)
+        } else {
+            (1, 0)
+        };
+        let r = [point[0] - start[0], point[1] - start[1]];
+        let extent = run[major] * run[major];
+        let across = r[minor] * run[major] - r[major] * run[minor];
+        place([
+            (0.0, r[major] * run[major], extent),
+            (-1.0, 4.0 * across * across, extent),
+        ])
+    }
+
+    /// The four standard sample points of each pixel, the pixels row by row from the top.
+    fn pixels() -> Vec<[[f64; 2]; 4]> {
+        let mut all = Vec::new();
+        for py in 0..SIZE[1] {
+            for px in 0..SIZE[0] {
+                all.push(STANDARD.map(|[sx, sy]| [f64::from(px) + sx, f64::from(py) + sy]));
+            }
+        }
+        all
+    }
+
+    /// The table a shape gives a line: the standard samples of each pixel inside it.
+    fn table_of(shape: impl Fn([f64; 2]) -> Place) -> Vec<u8> {
+        pixels()
+            .iter()
+            .map(|samples| {
+                samples
+                    .iter()
+                    .filter(|at| shape(**at) == Place::Inside)
+                    .count() as u8
+            })
+            .collect()
+    }
+
+    /// **No standard sample lies on an edge of a line's rectangle or of its parallelogram**. Each
+    /// such sample would be a tie of that rule, which a device breaks by its own rule, and the
+    /// recording would hold that device's tie-break rather than Metal's rule.
     #[test]
-    fn no_standard_sample_lies_on_a_rectangle_edge() {
-        for (name, [a, b]) in LINES {
-            let [ax, ay] = a.map(f64::from);
-            let [dx, dy] = [f64::from(b[0]) - ax, f64::from(b[1]) - ay];
-            let length = dx * dx + dy * dy;
-            for py in 0..SIZE[1] {
-                for px in 0..SIZE[0] {
-                    for [sx, sy] in STANDARD {
-                        let [rx, ry] = [f64::from(px) + sx - ax, f64::from(py) + sy - ay];
-                        let across = dx * ry - dy * rx;
-                        let along = dx * rx + dy * ry;
-                        assert_ne!(
-                            4.0 * across * across,
-                            length,
-                            "{name}: the sample ({sx}, {sy}) of pixel ({px}, {py}) is half a \
-                             width from the segment"
-                        );
-                        assert!(
-                            along != 0.0 && along != length,
-                            "{name}: the sample ({sx}, {sy}) of pixel ({px}, {py}) is on an end"
-                        );
-                    }
+    fn no_standard_sample_lies_on_an_edge() {
+        for (name, ends) in LINES {
+            for (at, samples) in pixels().iter().enumerate() {
+                for point in samples {
+                    assert_ne!(
+                        rectangle(ends, *point),
+                        Place::Edge,
+                        "{name}: {point:?} of pixel {at} is on the rectangle's edge"
+                    );
+                    assert_ne!(
+                        parallelogram(ends, *point),
+                        Place::Edge,
+                        "{name}: {point:?} of pixel {at} is on the parallelogram's edge"
+                    );
                 }
             }
+        }
+    }
+
+    /// The table the recording holds for the line `name`.
+    fn recorded(name: &str) -> Vec<u8> {
+        let recording = crate::recording::read(NAME).expect("the recording");
+        for answer in &recording.answers {
+            for outcome in &answer.outcomes {
+                let node = outcome
+                    .transcript
+                    .root
+                    .child(name)
+                    .and_then(|line| line.child("coverage"))
+                    .expect("the line's coverage");
+                if let Value::Bytes(bytes) = &node.observed.value {
+                    return bytes.clone();
+                }
+            }
+        }
+        panic!("the recorded table of {name}");
+    }
+
+    /// **Metal covers the standard samples inside each line's parallelogram**, every count of all
+    /// three recorded tables, and the rectangle of width 1 is a different answer: it gives the
+    /// horizontal's and the vertical's tables, which are the parallelogram's too, and differs from
+    /// the diagonal's at 8 pixels.
+    #[test]
+    fn metal_covers_the_samples_inside_the_lines_parallelogram() {
+        for (name, ends) in LINES {
+            let metal = recorded(name);
+            assert_eq!(
+                table_of(|point| parallelogram(ends, point)),
+                metal,
+                "{name}: the parallelogram's table"
+            );
+            let boxed = table_of(|point| rectangle(ends, point));
+            let differ = boxed
+                .iter()
+                .zip(&metal)
+                .filter(|(ours, theirs)| ours != theirs)
+                .count();
+            let expected = match name {
+                "diagonal" => 8,
+                _ => 0,
+            };
+            assert_eq!(
+                differ, expected,
+                "{name}: pixels where the rectangle differs"
+            );
         }
     }
 
