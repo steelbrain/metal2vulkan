@@ -2931,7 +2931,6 @@ fn the_interface_states_whether_the_function_writes_textures() {
 fn the_interface_states_what_the_function_reaches_beyond_its_bound_slots() {
     let p = crate::pipeline::testing::profile("lavapipe").expect("profile");
     // Entry, then reads, writes, storage textures and any reach beyond the bound slots.
-    let reach_only = (false, false, false, true);
     for (stem, entry, (reads, writes, storage, handles)) in [
         ("handles", "select_read", (false, false, false, false)),
         ("handles", "select_null_write", (false, false, false, false)),
@@ -2973,12 +2972,6 @@ fn the_interface_states_what_the_function_reaches_beyond_its_bound_slots() {
             "rd_tally_fragment",
             (true, true, false, true),
         ),
-        ("unbound_handles", "uh_sampler", reach_only),
-        ("unbound_handles", "uh_query", reach_only),
-        ("unbound_handles", "uh_null", reach_only),
-        ("unbound_handles", "uh_null_merge", reach_only),
-        ("unbound_handles", "uh_fence", reach_only),
-        ("unbound_handles", "uh_lod", reach_only),
     ] {
         let Some(bc) = fixture(stem) else {
             return;
@@ -3011,6 +3004,38 @@ fn the_interface_states_what_the_function_reaches_beyond_its_bound_slots() {
                 "{entry}: pipeline"
             );
         }
+    }
+}
+
+/// Each function of `unbound_handles` reaches a resource through a handle an argument buffer holds
+/// without a texel read or write through a texture loaded from it: a sampler beside a bound
+/// texture, a width query, a null test (of the handle, and of it merged with the null texture), a
+/// fence and a level-of-detail calculation. The analysis a compile runs states the reach of each,
+/// and no unbound read or write. It is read from the analysis, before selection, since a bound
+/// texture sampled through an argument buffer's sampler is refused there (`ArgumentBufferTextures`).
+#[test]
+fn an_operation_through_a_handle_from_memory_reaches_beyond_the_bound_slots() {
+    let p = crate::pipeline::testing::profile("lavapipe").expect("profile");
+    let Some(bc) = fixture("unbound_handles") else {
+        return;
+    };
+    let none = FunctionConstantValues::defaults();
+    for entry in [
+        "uh_sampler",
+        "uh_query",
+        "uh_null",
+        "uh_null_merge",
+        "uh_fence",
+        "uh_lod",
+    ] {
+        let m = &mut crate::pipeline::testing::meter();
+        let e = crate::pipeline::testing::specialized_entry(&bc, entry, &none, &[], m)
+            .unwrap_or_else(|e| panic!("{entry}: {e}"));
+        let memory = crate::memory::plan::analyze_memory(&e, &p, m)
+            .unwrap_or_else(|e| panic!("{entry}: memory: {e}"));
+        let u = super::unbound::unbound(&e, &memory);
+        let facts = (u.reads, u.writes, u.storage_textures, u.handles);
+        assert_eq!(facts, (false, false, false, true), "{entry}");
     }
 }
 
