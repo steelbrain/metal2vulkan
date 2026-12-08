@@ -43,7 +43,7 @@ use std::time::{Duration, Instant};
 /// How long [`Done::wait`] waits on the GPU at a time before it checks for a loss, how long
 /// [`wait_through`] pauses after a failed call before it calls again, and how long a submission
 /// that failed for want of memory waits for the block-maker thread's frees before its retry
-/// (`crate::submit`).
+/// (`crate::submit`), as does a take's allocation that did (`crate::memory::allocate_spilling`).
 pub(crate) const LOSS_POLL: Duration = Duration::from_millis(100);
 
 /// Calls `wait`, a host wait on what the GPU has pending, again until it succeeds or the device

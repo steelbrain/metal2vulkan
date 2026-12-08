@@ -2860,8 +2860,11 @@ pub enum Limit {
     /// memory, each staging buffer of [`Texture::replace_region`](crate::Texture::replace_region)
     /// and [`Texture::get_bytes`](crate::Texture::get_bytes), the parameter ring's blocks and the
     /// zero source count one while they live ([`Gauges::blocks`](crate::Gauges::blocks)). Vulkan
-    /// leaves an allocation past the count undefined, so the runtime counts its own. Metal has no
-    /// counterpart: its allocations are bounded by memory alone.
+    /// leaves an allocation past the count undefined, so the runtime counts its own. An idle
+    /// allocation of the pool counts too: a block's allocation, or a texture's own, that meets the
+    /// count is refused only where the count is still reached once the pool has freed its idle
+    /// allocations whose work completed. Metal has no counterpart: its allocations are bounded by
+    /// memory alone.
     ///
     /// Basis: device (the device's `maxMemoryAllocationCount`).
     MemoryAllocations {

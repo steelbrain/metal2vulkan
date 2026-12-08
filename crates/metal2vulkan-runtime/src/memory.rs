@@ -755,7 +755,9 @@ impl Allocation {
 /// age, one at a time, once the work committed before it went idle completed ([`Wait`]); so wait
 /// the frees of imported and exported blocks, and the objects released under work in flight
 /// ([`Pool::release`]). A submission that failed for want of memory asks it to free every idle
-/// allocation it weighs at once, whatever its age ([`Pool::free_idle_now`]).
+/// allocation it weighs at once, whatever its age ([`Pool::free_idle_now`]), and so does a take's
+/// allocation that did; the thread's own allocation that did frees them in a pass of its own
+/// ([`allocate_spilling`]).
 pub(crate) struct Pool {
     state: Mutex<State>,
     /// Signalled whenever the state changes, for the block-maker thread and for takers waiting
@@ -772,6 +774,11 @@ pub(crate) struct Pool {
     /// for one to free ([`retired`](Self::retired)).
     rounds: AtomicU64,
     awaiting: AtomicBool,
+    /// The frees of memory the pool made, by any thread, each counted once its `vkFreeMemory`
+    /// returned: its allocations, and the memory given back to it to free (imported and exported
+    /// blocks, [`Loose`]). An allocation whose first call failed for want of memory is made again
+    /// only where this rose ([`allocate_spilling`]).
+    freed: AtomicU64,
     mappings: Option<Arc<dyn BlockMappings>>,
     /// The device's counters: the idle bytes, the allocations made and the long reuses.
     counters: Counters,
@@ -1062,6 +1069,7 @@ impl Pool {
             retire_waits: AtomicU64::new(0),
             rounds: AtomicU64::new(0),
             awaiting: AtomicBool::new(false),
+            freed: AtomicU64::new(0),
             mappings,
             counters,
             granule: GRANULE.max(granularity.next_power_of_two()),
@@ -1127,7 +1135,8 @@ impl Pool {
     /// keeps them), and waits for its answer up to `deadline`: true once a pass of the thread that
     /// began after the ask has found nothing more to free, false at the deadline or where the
     /// thread is stopped. An allocation whose work is not yet complete stays. For a submission
-    /// that failed for want of memory (`crate::submit`), ahead of its retry.
+    /// that failed for want of memory (`crate::submit`), ahead of its retry; and for a take's
+    /// allocation that did ([`allocate_spilling`]).
     pub(crate) fn free_idle_now(&self, deadline: Instant) -> bool {
         let mut state = self.lock();
         state.free_asked += 1;
@@ -1145,6 +1154,16 @@ impl Pool {
                 _ => return false,
             };
         }
+    }
+
+    /// The frees of memory the pool made so far, by any thread.
+    fn memory_frees(&self) -> u64 {
+        self.freed.load(Ordering::SeqCst)
+    }
+
+    /// One more free of memory the pool made: its `vkFreeMemory` returned.
+    fn memory_freed(&self) {
+        self.freed.fetch_add(1, Ordering::SeqCst);
     }
 
     /// What memory given back now waits for: every command buffer committed so far, nothing where
@@ -1382,7 +1401,8 @@ impl Pool {
         site: Site,
     ) -> Result<Memory, Error> {
         let started = crate::host_time();
-        let mut allocation = make_allocation(core, class, len.max(ALLOCATION_LEN), Some(site))?;
+        let length = len.max(ALLOCATION_LEN);
+        let mut allocation = make_allocation(core, class, length, Some(site), Caller::Taker)?;
         let made = crate::host_time();
         allocation.made = (started, made.saturating_sub(started));
         let bytes = allocation.len;
@@ -1876,7 +1896,7 @@ pub(crate) fn buffer_alignment(device: &ash::Device) -> u64 {
 /// `None` where it was not made or not mapped.
 fn ahead(core: &Core, class: MemoryClass) -> Option<Allocation> {
     let started = crate::host_time();
-    let mut allocation = make_allocation(core, class, ALLOCATION_LEN, None).ok()?;
+    let mut allocation = make_allocation(core, class, ALLOCATION_LEN, None, Caller::Maker).ok()?;
     allocation.made = (started, crate::host_time() - started);
     (core.counters).timed(Part::MakerMake, allocation.len, allocation.made.1, true);
     let (allocation, mapped) = core.pool.map_made(core, allocation, class, false);
@@ -2005,78 +2025,17 @@ pub(crate) fn run(core: Arc<Core>) {
             pool.changed.notify_all();
             continue;
         }
-        // The idle rule, both classes: the next allocation to free; first, a preprocess region
-        // idle for the idle age, and a ring block. Asked to free them now, every idle one is due.
+        // The idle rule, both classes. Asked to free them now, every idle one is due.
         let now = match asked > state.free_answered {
             true => u64::MAX,
             false => crate::host_time(),
         };
-        let mut wake: Option<Duration> = None;
-        match (core.indirect.as_ref()).and_then(|indirect| indirect.due(now)) {
-            Some(Ok(region)) => {
-                drop(state);
-                // SAFETY: an idle region is in no pending work.
-                unsafe { free_loose(&core, region.into_loose()) };
-                state = pool.lock();
-                continue;
-            }
-            Some(Err(at)) => wake = Some(Duration::from_nanos(at.saturating_sub(now))),
-            None => {}
-        }
-        // Then a parameter ring block past the first, idle for the idle age.
-        match core.ring.due(now) {
-            Some(Ok(block)) => {
-                drop(state);
-                // SAFETY: every chunk of the block is free, so no pending work reads it.
-                unsafe { free_loose(&core, block) };
-                state = pool.lock();
-                continue;
-            }
-            Some(Err(at)) => {
-                let due = Duration::from_nanos(at.saturating_sub(now));
-                wake = Some(wake.map_or(due, |wake| wake.min(due)));
-            }
-            None => {}
-        }
-        let mut gone = None;
-        for class in MemoryClass::ALL {
-            let due = match pool.rule(&state, class, now) {
-                Rule::Free(memory) => {
-                    let Some(mut wait) = state.find(class, memory).map(|a| a.wait) else {
-                        continue;
-                    };
-                    pool.awaiting.store(true, Ordering::SeqCst);
-                    drop(state);
-                    let over = wait.over(&core);
-                    state = pool.lock();
-                    match state.find(class, memory) {
-                        // Still idle: no take landed in it while the lock was dropped.
-                        Some(allocation) if allocation.live == 0 && over => {}
-                        Some(allocation) => {
-                            allocation.wait = wait;
-                            held |= allocation.live == 0;
-                            continue;
-                        }
-                        None => continue,
-                    }
-                    gone = state.take_out(class, memory);
-                    pool.settle(&mut state, class);
-                    break;
-                }
-                Rule::KeepUntil(at) => Duration::from_nanos(at.saturating_sub(now)),
-                Rule::Keep => continue,
-            };
-            wake = Some(wake.map_or(due, |wake| wake.min(due)));
-        }
-        if let Some(allocation) = gone {
-            pool.changed.notify_all();
-            drop(state);
-            let class = allocation.class;
-            free_idle(&core, allocation);
-            state = pool.lock();
-            state.freed_at[class.index()] = crate::host_time();
-            continue;
-        }
+        let step;
+        (state, step) = idle_step(&core, state, now, &mut held);
+        let wake = match step {
+            Idle::Freed => continue,
+            Idle::Wake(wake) => wake,
+        };
         if held && pool.rounds.load(Ordering::SeqCst) != round {
             continue;
         }
@@ -2138,6 +2097,112 @@ fn ripe<'a, T>(
     (state, None)
 }
 
+/// What a step of the idle rule did ([`idle_step`]).
+enum Idle {
+    /// It freed one thing: a preprocess region, a parameter ring block or an idle allocation.
+    Freed,
+    /// It freed nothing: the next is due this long from the step's time, or nothing it weighs is
+    /// idle (`None`).
+    Wake(Option<Duration>),
+}
+
+/// One step of the idle rule, both classes, at `now` ([`host_time`](crate::host_time); `u64::MAX`
+/// makes every idle one due, whatever its age): it frees a preprocess region idle for the idle
+/// age; else a parameter ring block past the first, idle for the idle age; else the next
+/// allocation the rule gives ([`Pool::rule`]) whose wait is over, a class whose next one waits for
+/// work moving on to the other and setting `held`. The pool's lock is dropped for each free. On
+/// the block-maker thread: in its pass ([`run`]), and in its own pass for an allocation it makes
+/// that failed for want of memory ([`free_idle_inline`]).
+fn idle_step<'a>(
+    core: &'a Core,
+    mut state: MutexGuard<'a, State>,
+    now: u64,
+    held: &mut bool,
+) -> (MutexGuard<'a, State>, Idle) {
+    let pool = &core.pool;
+    let mut wake: Option<Duration> = None;
+    match (core.indirect.as_ref()).and_then(|indirect| indirect.due(now)) {
+        Some(Ok(region)) => {
+            drop(state);
+            // SAFETY: an idle region is in no pending work.
+            unsafe { free_loose(core, region.into_loose()) };
+            return (pool.lock(), Idle::Freed);
+        }
+        Some(Err(at)) => wake = Some(Duration::from_nanos(at.saturating_sub(now))),
+        None => {}
+    }
+    match core.ring.due(now) {
+        Some(Ok(block)) => {
+            drop(state);
+            // SAFETY: every chunk of the block is free, so no pending work reads it.
+            unsafe { free_loose(core, block) };
+            return (pool.lock(), Idle::Freed);
+        }
+        Some(Err(at)) => {
+            let due = Duration::from_nanos(at.saturating_sub(now));
+            wake = Some(wake.map_or(due, |wake| wake.min(due)));
+        }
+        None => {}
+    }
+    let mut gone = None;
+    for class in MemoryClass::ALL {
+        let due = match pool.rule(&state, class, now) {
+            Rule::Free(memory) => {
+                let Some(mut wait) = state.find(class, memory).map(|a| a.wait) else {
+                    continue;
+                };
+                pool.awaiting.store(true, Ordering::SeqCst);
+                drop(state);
+                let over = wait.over(core);
+                state = pool.lock();
+                match state.find(class, memory) {
+                    // Still idle: no take landed in it while the lock was dropped.
+                    Some(allocation) if allocation.live == 0 && over => {}
+                    Some(allocation) => {
+                        allocation.wait = wait;
+                        *held |= allocation.live == 0;
+                        continue;
+                    }
+                    None => continue,
+                }
+                gone = state.take_out(class, memory);
+                pool.settle(&mut state, class);
+                break;
+            }
+            Rule::KeepUntil(at) => Duration::from_nanos(at.saturating_sub(now)),
+            Rule::Keep => continue,
+        };
+        wake = Some(wake.map_or(due, |wake| wake.min(due)));
+    }
+    let Some(allocation) = gone else {
+        return (state, Idle::Wake(wake));
+    };
+    pool.changed.notify_all();
+    drop(state);
+    let class = allocation.class;
+    free_idle(core, allocation);
+    let mut state = pool.lock();
+    state.freed_at[class.index()] = crate::host_time();
+    (state, Idle::Freed)
+}
+
+/// The block-maker thread's own pass for an allocation it makes that failed for want of memory
+/// ([`Caller::Maker`]), where an ask of the thread ([`Pool::free_idle_now`]) would wait for its own
+/// answer: it frees here, at once, what a pass that answers an ask frees, each idle preprocess
+/// region and parameter ring block and each idle allocation the idle rule weighs whose wait is
+/// over, whatever their age; the reserves stay, and no work is waited for.
+fn free_idle_inline(core: &Core) {
+    let mut state = core.pool.lock();
+    let mut held = false;
+    loop {
+        let step;
+        (state, step) = idle_step(core, state, u64::MAX, &mut held);
+        if let Idle::Wake(_) = step {
+            return;
+        }
+    }
+}
+
 /// On the block-maker thread: makes `internal` with the function a call that needs it makes it
 /// with, into the part of the device that holds it. A make that fails leaves it unmade: the call
 /// that needs it makes it on its own thread, where the allocation may succeed then.
@@ -2157,10 +2222,64 @@ fn make_internal(core: &Arc<Core>, internal: Internal) {
     };
 }
 
-/// [`allocate`] of `info`, and for Private memory, where the device-local type is out of device
-/// memory, of each other type `bits` allows in the device's order until one is not: the spill
-/// the plan decided, on the allocation's own error and never a budget poll. Returns the memory
-/// and whether it spilled. Each call is counted at `site`, where it names one.
+/// Who makes an allocation through [`allocate_spilling`], which decides how the pool's idle
+/// allocations are freed where its first call fails for want of memory: the block-maker thread,
+/// which answers the asks to free them, frees them itself; a taker asks it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Caller {
+    /// The block-maker thread's makes ahead of need ([`run`]), and each class's first allocation in
+    /// the device's making, before that thread starts ([`stock`]): it frees them in a pass of its
+    /// own ([`free_idle_inline`]), where an ask of the thread would wait for its own answer, or for
+    /// a thread not yet started.
+    Maker,
+    /// A take's allocation, or a texture's allocation of its own, on the consumer's thread: it asks
+    /// the block-maker thread ([`Pool::free_idle_now`]), waiting at most
+    /// [`LOSS_POLL`](crate::complete::LOSS_POLL) for its answer.
+    Taker,
+}
+
+impl Caller {
+    /// Frees the pool's idle allocations whose work completed, at once, as this caller frees them,
+    /// each class's reserve kept, waiting for no work.
+    fn free_idle(self, core: &Core) {
+        match self {
+            Caller::Maker => free_idle_inline(core),
+            Caller::Taker => {
+                (core.pool).free_idle_now(Instant::now() + crate::complete::LOSS_POLL);
+            }
+        }
+    }
+}
+
+/// Whether the first call of an allocation of `class` failed for want of what a free of the pool's
+/// idle allocations gives back: device memory; for a Shared allocation host memory too, its memory
+/// being the host's; or room under the device's count of allocations
+/// ([`Limit::MemoryAllocations`]), which an idle allocation counts against.
+fn short(class: MemoryClass, error: &Error) -> bool {
+    match error {
+        Error::Vulkan { result, .. } => {
+            *result == vk::Result::ERROR_OUT_OF_DEVICE_MEMORY
+                || (class == MemoryClass::Shared && *result == vk::Result::ERROR_OUT_OF_HOST_MEMORY)
+        }
+        Error::Limit(limit) => matches!(limit, Limit::MemoryAllocations { .. }),
+        _ => false,
+    }
+}
+
+/// [`allocate`] of `info` in its own type, the first, and for Private memory, where that type is
+/// out of device memory, of each other type `bits` allows in the device's order until one is not:
+/// the spill the plan decided, on the allocation's own error and never a budget poll. Returns the
+/// memory and whether it spilled. Each call is counted at `site`, where it names one.
+///
+/// Where the first call fails for want of memory (out of device memory, a Shared allocation's out
+/// of host memory too, or the device's count of allocations reached), the pool's idle allocations
+/// whose work completed are freed first, at once, as `caller` frees them ([`Caller`]): each
+/// class's reserve stays, and no work is waited for, so memory that work in flight holds is not
+/// given back. Where the pool freed memory since this call began, by any thread, the first type
+/// is called once more
+/// ([`Metrics::allocation_retries`](crate::Metrics::allocation_retries)), and only where that
+/// call fails too does the allocation spill or fail as the first would have. Where the pool freed
+/// nothing, no second call is made.
 ///
 /// # Safety
 ///
@@ -2171,6 +2290,7 @@ pub(crate) unsafe fn allocate_spilling(
     bits: u32,
     info: &vk::MemoryAllocateInfo<'_>,
     site: Option<Site>,
+    caller: Caller,
 ) -> Result<(vk::DeviceMemory, bool), Error> {
     let out = |result: &Result<vk::DeviceMemory, Error>| {
         result.as_ref().is_err_and(Error::is_out_of_device_memory)
@@ -2181,16 +2301,28 @@ pub(crate) unsafe fn allocate_spilling(
     // The device tests' device at its count: their lower cap, where they set one.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     let max = core.spill_max_allocations();
-    #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
-    // SAFETY: the caller's.
-    let mut result = unsafe { allocate(&core.device, &core.counters, max, info, site) };
-    // The device tests' full device fails the first type before the driver is called.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    let mut result = match core.fails_first(class) {
-        Some(error) => Err(error),
+    let first_call = || {
+        // The device tests' full device fails the first type before the driver is called.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let Some(error) = core.fails_first(class) {
+            return Err(error);
+        }
         // SAFETY: the caller's.
-        None => unsafe { allocate(&core.device, &core.counters, max, info, site) },
+        unsafe { allocate(&core.device, &core.counters, max, info, site) }
     };
+    // A free of the pool's from here on, by any thread, may have made room for a second call.
+    let frees = core.pool.memory_frees();
+    let mut result = first_call();
+    if result.as_ref().is_err_and(|error| short(class, error)) {
+        caller.free_idle(core);
+        if core.pool.memory_frees() > frees {
+            core.counters.count(Metric::AllocationRetries);
+            result = first_call();
+            if result.is_ok() {
+                core.counters.count(Metric::AllocationRetriesMade);
+            }
+        }
+    }
     if class == MemoryClass::Shared {
         return result.map(|memory| (memory, false));
     }
@@ -2261,6 +2393,7 @@ fn make_allocation(
     class: MemoryClass,
     len: u64,
     site: Option<Site>,
+    caller: Caller,
 ) -> Result<Allocation, Error> {
     let device = &core.device;
     let (id, freed_at) = {
@@ -2290,7 +2423,7 @@ fn make_allocation(
     // SAFETY: the floor chose the memory type for buffers of this usage on this device, and
     // `bufferDeviceAddress` is enabled; a spill takes a type the buffer's requirements allow.
     let (memory, spilled) =
-        match unsafe { allocate_spilling(core, class, bits, &allocate_info, site) } {
+        match unsafe { allocate_spilling(core, class, bits, &allocate_info, site, caller) } {
             Ok(made) => made,
             Err(error) => {
                 // SAFETY: the buffer is unused.
@@ -2973,6 +3106,7 @@ fn free_own(core: &Core, memory: &Memory, release: Option<Release>) {
     // SAFETY: as above; nothing else is bound to the memory.
     unsafe { free(&core.device, memory.memory) };
     core.counters.fall(Gauge::Blocks);
+    core.pool.memory_freed();
     match memory.own {
         Some(Own::Export { bytes, .. }) => core.counters.export_freed(bytes),
         Some(Own::Surface { .. }) => {
@@ -3046,6 +3180,7 @@ unsafe fn free_loose(core: &Core, loose: Loose) {
             counters.fall(Gauge::Blocks);
         }
     }
+    core.pool.memory_freed();
 }
 
 /// On the block-maker thread: frees an allocation the idle rule took out, after the consumer's
@@ -3086,6 +3221,7 @@ fn free_allocation(core: &Core, allocation: Allocation) {
         free(&core.device, allocation.memory);
     }
     core.counters.fall(Gauge::Blocks);
+    core.pool.memory_freed();
     (core.counters).fall_by(allocation.class.allocation_gauge(), allocation.len);
     if allocation.spilled {
         core.counters.fall_by(Gauge::SpilledBytes, allocation.len);

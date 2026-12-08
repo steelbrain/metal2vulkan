@@ -267,7 +267,10 @@ length and a range a buffer holds by the indirect command buffer's size, the mos
 (`indirect_execution_commands`), the same for a frame that executes the same ranges; the
 submissions whose `vkQueueSubmit2` answered out of memory and were retried (`submit_retries`), and
 the guest's command buffers that ended `OutOfMemory` when the retry answered so too
-(`command_buffers_out_of_memory`, Queues, command buffers and events below);
+(`command_buffers_out_of_memory`, Queues, command buffers and events below); the allocations whose
+first call failed for want of memory and that were made again after a free of the pool's idle
+allocations (`allocation_retries`), and those whose second call went (`allocation_retries_made`,
+Memory blocks and buffers below);
 `gauges()` are live counts per kind of resource, every one zero after teardown, and
 `handles_out`, 1 while a handle of the device is out (Teardown). They are relaxed atomics, always
 on. What an encoder's commands count arrives when the encoder ends.
@@ -383,6 +386,16 @@ in its memory.
   Iris Xe, so in those plays no recorder of steady use took the releasing reset. Its CPU cost per
   frame is not resolved: on the Iris Xe the instructions per frame moved less than the plays' own
   spread of 22%.
+- An allocation of the pool, or a texture's allocation of its own, whose call in its own memory
+  type fails for want of memory (out of device memory; a Shared one's out of host memory too; or
+  the device's `maxMemoryAllocationCount` reached, below) first has the pool free its idle
+  allocations whose work completed, at once, whatever their age, each class's reserve kept and no
+  work waited for: a call on the consumer's thread asks the block-maker thread and waits at most
+  100 ms for its answer, and the block-maker thread frees them in its own pass for its own makes.
+  Where the pool gave memory back since the call began, the call is made once more in the same
+  type (`Metrics::allocation_retries`, and `allocation_retries_made` for those that went); only
+  where that fails too does a Private allocation spill (below) and any other fail with the call's
+  error. Where the pool gave nothing back, no second call is made.
 - A Private allocation takes the device-local Private type. Where that allocation itself fails
   out of device memory (never a budget poll), it takes the next memory type the resource allows,
   in the device's order: `BlockInfo::device_local` is false for such a block, and
@@ -398,7 +411,9 @@ in its memory.
   parameter ring's blocks and the zero source. Vulkan leaves an
   allocation past the count undefined and does not promise `VK_ERROR_TOO_MANY_OBJECTS` for it, so
   the runtime counts its own: one more past it is `Limit::MemoryAllocations`, refused before the
-  driver is called; `Gauges::blocks` counts those live. The limit is about 4.29 billion on RADV,
+  driver is called; `Gauges::blocks` counts those live. An idle allocation counts against it too,
+  so an allocation of the pool or a texture's own that meets it is refused only where the count is
+  still reached after the pool's idle allocations are freed (above). The limit is about 4.29 billion on RADV,
   NVIDIA's Linux driver and ANV, 8,401,685 on Intel's Windows driver for the UHD Graphics 630, and
   4,096, Vulkan's minimum, on Mesa's Mac driver.
 - A block's bytes are undefined, new or taken again: the runtime zeroes nothing ahead of need, and
@@ -1775,6 +1790,11 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   8 of the 9 submits of 5.3 to 22.6 ms waited behind a make. The runtime keeps its one unit length
   on every device, since a shorter unit would move makes onto the take path (a take longer than a
   unit allocates on the caller's thread), and it keeps no memory to avoid the call.
+- An allocation that fails for want of memory frees only the pool's idle allocations whose work
+  completed before its second call, and waits for no work: memory that a command buffer in flight
+  still holds (an allocation idle since a block given back under it, a release waiting for it) is
+  not given back first, so such an allocation spills or fails as it does with nothing idle. Each
+  class's reserve, one idle 16 MiB unit, stays too.
 - On a full discrete card a Private block the consumer takes goes to another memory type, host
   memory where the card has no other device-local type, and the kernels that read a Managed
   buffer's device copy placed there read it across the host link:
