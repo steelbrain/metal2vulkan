@@ -4118,11 +4118,11 @@ pub struct Metrics {
     /// allocation: no spill and no error. Metal counts none.
     pub allocation_retries_made: u64,
     /// Recordings of the runtime's own command buffers on the submit thread (an upload's begin, a
-    /// hand-over of memory another API shares, the moves of heap textures from undefined, those a
-    /// withdrawn submission's command buffers made and those the checks of a segment found owed)
-    /// whose Vulkan call answered out of host or device memory and that the submit thread made
-    /// again, once, from a new begin, after a free of the pool's idle allocations: one each,
-    /// whether the second went or failed too. Metal counts none.
+    /// hand-over of memory another API shares, the moves of heap textures from undefined that a
+    /// withdrawn submission's command buffers made) whose Vulkan call answered out of host or
+    /// device memory and that the submit thread made again, once, from a new begin, after a free
+    /// of the pool's idle allocations: one each, whether the second went or failed too. Metal
+    /// counts none.
     pub record_retries: u64,
     /// Takes from the pool on the consumer's threads, each whole: a block of
     /// [`Device::take_block`](crate::Device::take_block) and a texture block, carved from a free

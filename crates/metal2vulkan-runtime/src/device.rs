@@ -1358,7 +1358,8 @@ impl Device {
     /// [`CommandBufferError::OutOfMemory`](crate::CommandBufferError::OutOfMemory). Nor is a
     /// recording of the runtime's own that answers out of memory once, which is made again
     /// ([`Metrics::record_retries`](crate::Metrics::record_retries)); an upload's
-    /// `vkEndCommandBuffer` is the exception ([`DeviceLoss`]).
+    /// `vkEndCommandBuffer` and the recording of the moves a segment's checks find owed are the
+    /// exceptions ([`DeviceLoss`]).
     pub fn loss(&self) -> Option<DeviceLoss> {
         self.shared.core.work.lock().loss()
     }

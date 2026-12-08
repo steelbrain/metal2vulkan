@@ -156,12 +156,14 @@ pub enum CommandBufferError {
 /// [`CommandBufferError::OutOfMemory`] with the device alive: it is a loss only where the call of
 /// the runtime's own work that follows fails too. A recording of the runtime's own that answers
 /// out of memory (an upload begun for copies, a hand-over of memory another API shares, the moves
-/// of heap textures from undefined) is made again once from a new begin, after a free of the
-/// pool's idle allocations ([`Metrics::record_retries`](crate::Metrics::record_retries)): it is a
-/// loss where that second recording fails too. The `vkEndCommandBuffer` of an upload, whose
-/// commands earlier calls recorded, is not made again: it is a loss at its first failure, where
-/// Metal would end one command buffer `OutOfMemory` (the runtime's known gaps). `call` can also
-/// be the consumer's own
+/// of heap textures from undefined that a withdrawn command buffer made) is made again once from a
+/// new begin, after a free of the pool's idle allocations
+/// ([`Metrics::record_retries`](crate::Metrics::record_retries)): it is a loss where that second
+/// recording fails too. Two are not made again, each a loss at its first failure, where Metal
+/// would end one command buffer `OutOfMemory` (the runtime's known gaps): the `vkEndCommandBuffer`
+/// of an upload, whose commands earlier calls recorded, and the recording of the moves a segment's
+/// checks find owed as it is staged, which runs under the work lock that the free of idle
+/// allocations needs. `call` can also be the consumer's own
 /// Vulkan call on the device, such as `vkQueuePresentKHR`, whose loss the consumer reports with a
 /// `DeviceLoss` it makes of that call's name and result ([`Device::report_loss`]).
 ///
