@@ -1136,7 +1136,10 @@ impl Pool {
     /// began after the ask has found nothing more to free, false at the deadline or where the
     /// thread is stopped. An allocation whose work is not yet complete stays. For a call that
     /// failed for want of memory, ahead of its retry, on any thread but the block-maker thread,
-    /// whose own allocation frees them in a pass of its own ([`allocate_spilling`]).
+    /// whose own allocation frees them in a pass of its own ([`allocate_spilling`]). The caller
+    /// must not hold the work lock: the pass that answers takes it to learn what memory given back
+    /// waits for (`Wait::over`, through `Work::settled`), so under it the pass cannot answer: the
+    /// ask waits out `deadline` and answers false.
     pub(crate) fn free_idle_now(&self, deadline: Instant) -> bool {
         let mut state = self.lock();
         state.free_asked += 1;
