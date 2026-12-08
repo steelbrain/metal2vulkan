@@ -2047,9 +2047,11 @@ fn a_narrow_mask_after_a_signed_clamp_is_an_and() {
 /// Metal's `round`: halves away from zero, and every zero result `+0` (`round(-0.3)` and
 /// `round(-0)` are `+0` on the M3, case a5cb5181), where C99's keeps the operand's sign.
 fn metal_round(x: f64) -> f64 {
-    match x.round() {
-        r if r == 0.0 => 0.0,
-        r => r,
+    let r = x.round();
+    if r == 0.0 {
+        0.0
+    } else {
+        r
     }
 }
 
