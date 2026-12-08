@@ -3125,9 +3125,10 @@ fn check_places(
 /// import, for a format and usage the device makes linear images of (for that dma-buf, where the
 /// image binds in its memory), with every format feature its optimal image has that the usage
 /// uses in each format it lists for its views ([`linear_keeps`]), and, where its image is
-/// extended for its views' storage (`Plan::extended`), extended too. Where the texture is the counted copy, why ([`OverCause`]). Where it lies in place in a
-/// block of the runtime's own, whether its linear image takes the colour attachment usage for
-/// a pass's resolves (`Plan::linear_resolves`).
+/// extended for its views' storage (`Plan::extended`), extended too. Where the texture is the
+/// counted copy, why ([`OverCause`]). Where it lies in place in a block of the runtime's own,
+/// whether its linear image takes the colour attachment usage for a pass's resolves
+/// (`Plan::linear_resolves`).
 fn check_over(
     core: &Core,
     d: &TextureDescriptor,
