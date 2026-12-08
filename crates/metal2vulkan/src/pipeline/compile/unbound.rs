@@ -18,7 +18,11 @@
 //!
 //! Some operations are both, whatever their operands: an indirect command buffer's operations
 //! (its records are only reached through an argument buffer), ray tracing, and a call the
-//! entry cannot see into (a visible function's, an unknown intrinsic).
+//! entry cannot see into (a visible function's, an unknown intrinsic). A call of the entry's
+//! control-point function, the declaration a post-tessellation vertex function's patch metadata
+//! names (`air.patch_control_point_function`), whose body Metal makes from the vertex descriptor,
+//! is neither, and reaches nothing past the slots: it reads the control point's attributes from
+//! the stage-in buffers, which are bound vertex-buffer slots.
 //!
 //! Of the texture operations through such a texture, those that may reach it through its storage
 //! image are storage accesses: a write, an atomic, and a read or block read the operation does
@@ -206,6 +210,11 @@ pub(super) fn unbound(e: &air::Entry, memory: &MemoryPlan) -> Unbound {
                         }
                         _ => out.add(buffers, buffers),
                     },
+                    // The control-point function the patch metadata names: its fetch reads the
+                    // control point's attributes from the stage-in buffers, bound vertex-buffer
+                    // slots (`lower::tessellation`), and its operands are an index and the
+                    // control-point input.
+                    Callee::Direct(f) if e.ep.is_control_point_function(*f) => {}
                     Callee::Direct(_)
                     | Callee::Indirect { .. }
                     | Callee::UnknownIntrinsic(_)

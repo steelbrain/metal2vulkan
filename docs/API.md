@@ -1518,7 +1518,9 @@ for dependency in &pipeline.dependencies {
   buffer's resources, an address stored in a buffer, a resource ID), an indirect command buffer,
   ray tracing, or a call the function cannot see into. Metal requires such resources to be
   declared with `useResource` or `useHeap`. With each slot's `access`, they are what a compute
-  encoder needs to place a barrier only on a hazard.
+  encoder needs to place a barrier only on a hazard. A post-tessellation vertex function's fetch
+  of a control point reads its stage-in buffers, which are bound slots: it counts toward none of
+  these facts, nor the two below.
 - `interface.unbound_storage_textures` says, provably, whether a pipeline's functions may reach
   a texture through its storage image through anything but their bound slots: a texture write or
   atomic, or a read the operation does not declare `access::sample` or `access::read`, through a
