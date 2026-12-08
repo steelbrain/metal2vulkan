@@ -18,7 +18,10 @@
 //!   unannounced bytes past the texture as it wrote them; of two textures over one range, the
 //!   second read after the first is written sees the first's texels; a texture written and
 //!   released copies nothing back once its buffer is released, its image freed then; one written
-//!   and released goes back before a kernel that reads its buffer, which sees its texels.
+//!   and released goes back before a kernel that reads its buffer, which sees its texels. After a
+//!   kernel wrote such a texture, a didModifyRange over its whole range, committed alone in its
+//!   submission, copies it in alone (no copy back, whose bytes the capture overwrites); one over
+//!   part of its range copies it back first, its texels standing around that part.
 //! - A kernel that declares a Managed buffer read-write and never touches it owes the texture over
 //!   its device copy no copy: the compiled interface's uses decide, not the declaration.
 //! - Over a Shared buffer, what a draw or a dispatch reaches decides, read at the command, the
@@ -539,6 +542,110 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 !3 = !{i32 0, !\"air.texture\", !\"air.location_index\", i32 0, i32 1, !\"air.write\", !\"air.arg_type_name\", !\"texture2d<float, write>\", !\"air.arg_name\", !\"t\"}
 !4 = !{i32 1, !\"air.thread_position_in_grid\", !\"air.arg_type_name\", !\"uint2\", !\"air.arg_name\", !\"g\"}
 ";
+
+    /// A `didModifyRange:` over the whole range of a texture over a Managed buffer's device copy in
+    /// an image of its own, after a kernel wrote the texture, committed in a command buffer alone
+    /// in its submission that reads the texture: the capture's copies overwrite every byte the
+    /// texture's copy back would write before anything reads them, so the commit copies the
+    /// texture in alone, and the texture shows the consumer's bytes. One over part of its range
+    /// keeps the copy back, whose texels stand outside that part.
+    #[test]
+    fn every_device_copies_back_no_texels_a_modify_of_their_whole_range_overwrites() {
+        let bitcode = match llvm_assemble_text(FILL) {
+            Ok(bitcode) => bitcode,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("fill: {error:?}"),
+        };
+        let library = Library::from_air(&bitcode).expect("the library");
+        let function = library.function("fill").expect("the kernel");
+        let kernel = ComputePipelineDescriptor::new(StageSource::Function(
+            FunctionDescriptor::new(function),
+        ));
+        each_device_in_both_forms("modify over managed", |name, _, device| {
+            if device.core().unified_memory() {
+                println!("modify over managed: {name}: no device copy, the Shared rule");
+                return;
+            }
+            let fill = (device
+                .new_compute_pipeline_state(&kernel, crate::tests::no_constexpr_samplers))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let pitch = pitch(&device);
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let buffer =
+                (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, LEN, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let mut want: Vec<u8> = (0..LEN).map(|i| (i % 241) as u8).collect();
+            write(&buffer, &want);
+            (buffer.did_modify_range(0, LEN)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let mut d = descriptor();
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            let texture = (buffer.new_texture(&d, Some(4096), 0, pitch))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                texture.managed_over().is_some(),
+                "{name}: an image of its own over the device copy"
+            );
+            let scratch = plain(name, &device, &texels(0));
+            let written = || {
+                run(name, &queue, |cb| {
+                    let mut encoder =
+                        (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+                    encoder.set_compute_pipeline_state(&fill).expect("a state");
+                    encoder.set_texture(Some(&texture), 0).expect("a texture");
+                    (encoder.dispatch_threads([WIDTH, HEIGHT, 1], [WIDTH, HEIGHT, 1]))
+                        .expect("a dispatch");
+                    encoder.end_encoding();
+                });
+            };
+            let committed = || {
+                let before = copies(&device);
+                run(name, &queue, |cb| blit(cb, &texture, &scratch));
+                copies(&device) - before
+            };
+            committed();
+
+            // The whole range: the texture shows the consumer's bytes.
+            written();
+            want = (0..LEN).map(|i| (i % 239) as u8).collect();
+            write(&buffer, &want);
+            (buffer.did_modify_range(0, LEN)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let whole = committed();
+            assert!(
+                image(name, &scratch) == rows(&want, 0, pitch),
+                "{name}: the consumer's bytes after a modify of the whole range"
+            );
+
+            // Part of its range, the second row's first 16 bytes: the kernel's texels around them.
+            written();
+            want[pitch as usize..pitch as usize + 16].fill(0xEE);
+            write(&buffer, &want);
+            (buffer.did_modify_range(pitch, 16)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let part = committed();
+            let mut expected = [51, 102, 153, 204].repeat(TEXELS / 4);
+            expected[ROW as usize..ROW as usize + 16].fill(0xEE);
+            assert!(
+                image(name, &scratch) == expected,
+                "{name}: the kernel's texels around a modify of part of the range"
+            );
+            println!(
+                "modify over managed: {name}: copies at the commit after a kernel's write and a \
+                 modify of the whole range {whole}, of part of it {part}"
+            );
+            assert_eq!(whole, 1, "{name}: the whole range: its copy in alone");
+            assert_eq!(
+                part, 2,
+                "{name}: part of it: its copy back, then its copy in"
+            );
+            drop((texture, buffer));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
 
     /// A synchronize after a command wrote a texture over a Managed buffer's device copy puts the
     /// texels in the consumer's bytes, as Metal's does, the texture sharing the buffer's storage:
