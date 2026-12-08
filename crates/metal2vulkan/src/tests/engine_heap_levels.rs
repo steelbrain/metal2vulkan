@@ -327,3 +327,84 @@ fn a_run_of_members_with_a_write_one_stays_refused() {
         }
     }
 }
+
+/// The kernel `heap_levels_nested` over `struct Inner { texture2d_array<uint, inner> t; }; struct
+/// R { texture2d_array<uint, outer> a; Inner in; };`, as `xcrun metal` writes such a layout (the
+/// nested struct a member of its own `air.struct_type_info`, its ids from 1): it loads `r.in.t`,
+/// the nested struct's own member at byte 8, and stores its level count at `gid`.
+fn nested_kernel(outer: &str, inner: &str) -> String {
+    format!(
+        r#"%struct.Inner = type {{ ptr addrspace(1) }}
+%struct.R = type {{ ptr addrspace(1), %struct.Inner }}
+define void @heap_levels_nested(ptr addrspace(2) %r, ptr addrspace(1) %dst, i32 %gid) {{
+  %pt = getelementptr inbounds %struct.R, ptr addrspace(2) %r, i64 0, i32 1, i32 0
+  %t = load ptr addrspace(1), ptr addrspace(2) %pt, align 8
+  %n = call i32 @air.get_num_mip_levels_texture_2d_array(ptr addrspace(1) %t)
+  %p = getelementptr inbounds i32, ptr addrspace(1) %dst, i32 %gid
+  store i32 %n, ptr addrspace(1) %p, align 4
+  ret void
+}}
+declare i32 @air.get_num_mip_levels_texture_2d_array(ptr addrspace(1))
+!air.kernel = !{{!0}}
+!air.version = !{{!9}}
+!air.language_version = !{{!10}}
+!0 = !{{ptr @heap_levels_nested, !1, !2}}
+!1 = !{{}}
+!2 = !{{!3, !7, !8}}
+!3 = !{{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 16, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !4, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"R", !"air.arg_name", !"r"}}
+!4 = !{{i32 0, i32 8, i32 0, !"texture2d_array<uint, {outer}>", !"a", !"air.indirect_argument", !5, !"air.struct_type_info", !6, i32 8, i32 8, i32 0, !"Inner", !"in", !"air.indirect_argument", i32 1}}
+!5 = !{{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.{outer}", !"air.arg_type_name", !"texture2d_array<uint, {outer}>", !"air.arg_name", !"a"}}
+!6 = !{{i32 0, i32 8, i32 0, !"texture2d_array<uint, {inner}>", !"t", !"air.indirect_argument", !11}}
+!11 = !{{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.{inner}", !"air.arg_type_name", !"texture2d_array<uint, {inner}>", !"air.arg_name", !"t"}}
+!7 = !{{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"dst"}}
+!8 = !{{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}}
+!9 = !{{i32 2, i32 8, i32 0}}
+!10 = !{{!"Metal", i32 4, i32 0, i32 0}}
+"#
+    )
+}
+
+/// A texture member inside a struct nested in the argument buffer takes its access from the
+/// nested struct's own layout, the one the load's offset resolves to (`memory::handles`,
+/// `loaded_member`): its level count is refused where that member is `write`, and compiles where
+/// it is `read_write`, declaring the sampled class of its shape beside the storage class, on every
+/// profile the identity domains derive. The argument buffer's own first member, which the kernel
+/// never loads, is of the other access each time, so an access read from the outer layout's member
+/// of the same index answers the other way.
+#[test]
+fn a_nested_structs_member_access_decides_its_level_count() {
+    for (outer, inner, refused) in [
+        ("read_write", "write", true),
+        ("write", "read_write", false),
+    ] {
+        let Some(bc) = assemble("nested", &nested_kernel(outer, inner)) else {
+            return;
+        };
+        let entry = "heap_levels_nested";
+        if refused {
+            for (stem, p) in identity_profiles() {
+                let e = compile_kept(&bc, entry, &p)
+                    .map(|_| ())
+                    .expect_err(&format!("{inner} in {outer}: {stem}"));
+                let text = format!("{e}");
+                assert!(
+                    text.contains("Lowering(Texture)") && text.contains("NotImplemented"),
+                    "{inner} in {outer}: {stem}: {text}"
+                );
+            }
+            continue;
+        }
+        let want = |access, format| (access, ImageDim::D2, true, SampledType::Float, format);
+        for (stem, got) in classes(&bc, entry) {
+            let what = format!("{inner} in {outer}: {stem}: {got:?}");
+            assert!(
+                got.contains(&want(ImageAccess::Storage, StorageFormatClass::Unknown)),
+                "{what}"
+            );
+            assert!(
+                got.contains(&want(ImageAccess::Sampled, StorageFormatClass::NotStorage)),
+                "{what}"
+            );
+        }
+    }
+}
