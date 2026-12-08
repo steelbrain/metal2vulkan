@@ -407,7 +407,7 @@ fn twice(test: &str, scenario: Scenario, call: Call) {
             return;
         };
         assert_eq!(
-            ran.left + ran.retries,
+            u64::from(ran.left) + ran.retries,
             1,
             "{name}: {call:?}: the second failure taken by a retry ({}) or left ({})",
             ran.retries,
