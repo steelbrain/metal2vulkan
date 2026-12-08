@@ -1235,6 +1235,63 @@ fn type_tokens_round_trip() {
     }
 }
 
+/// The debug markers full debug info writes, `llvm.dbg.value` and `llvm.dbg.declare`, are dropped
+/// when declared `void (metadata, metadata, metadata)`; another type is a mismatch, and every other
+/// member of the family (`llvm.dbg.assign`, `llvm.dbg.label`, a suffixed name) stays outside the
+/// closed set, so a call to it is refused for its metadata operands.
+#[test]
+fn the_debug_markers_full_debug_info_writes_are_dropped() {
+    let mut t = TypeTable::new();
+    let m = &mut meter();
+    let (void, md, i64s) = (
+        t.intern(Type::Void, m).unwrap(),
+        t.intern(Type::Metadata, m).unwrap(),
+        t.intern(Type::Int(64), m).unwrap(),
+    );
+    let mut decl = |ret, params: &[TypeId]| {
+        t.intern(
+            Type::Function {
+                ret,
+                params: params.into(),
+                vararg: false,
+            },
+            m,
+        )
+        .unwrap()
+    };
+    let three = decl(void, &[md, md, md]);
+    let two = decl(void, &[md, md]);
+    // LLVM 5 and older: an `i64` offset between the location and the variable.
+    let offset = decl(void, &[md, i64s, md, md]);
+    let returning = decl(md, &[md, md, md]);
+    for (name, dropped) in [
+        (&b"llvm.dbg.value"[..], Dropped::DbgValue),
+        (b"llvm.dbg.declare", Dropped::DbgDeclare),
+    ] {
+        assert_eq!(
+            classify(name, sym(), three, &t).unwrap(),
+            DeclClass::Drop(dropped)
+        );
+        for ty in [two, offset, returning] {
+            assert_eq!(classify(name, sym(), ty, &t).unwrap(), DeclClass::Mismatch);
+        }
+    }
+    for name in [
+        &b"llvm.dbg.assign"[..],
+        b"llvm.dbg.label",
+        b"llvm.dbg.value.p0",
+        b"llvm.dbg.addr",
+    ] {
+        let class = classify(name, sym(), three, &t).unwrap();
+        assert!(
+            matches!(class, DeclClass::Unknown | DeclClass::Mismatch),
+            "{}: {class:?}",
+            String::from_utf8_lossy(name)
+        );
+        assert!(!matches!(class, DeclClass::Drop(_)));
+    }
+}
+
 #[test]
 fn dropped_family_names_only_the_markers_decode_drops() {
     use super::{dropped_family, Dropped};
@@ -1251,6 +1308,13 @@ fn dropped_family_names_only_the_markers_decode_drops() {
         dropped_family("llvm.experimental.noalias.scope.decl"),
         Some(Dropped::NoAliasScopeDecl)
     );
+    assert_eq!(dropped_family("llvm.dbg.value"), Some(Dropped::DbgValue));
+    assert_eq!(
+        dropped_family("llvm.dbg.declare"),
+        Some(Dropped::DbgDeclare)
+    );
+    assert_eq!(dropped_family("llvm.dbg.assign"), None);
+    assert_eq!(dropped_family("llvm.dbg.label"), None);
     assert_eq!(dropped_family("llvm.agx3.yield"), Some(Dropped::AgxYield));
     assert_eq!(dropped_family("llvm.agx3.yield.i16"), None);
     assert_eq!(dropped_family("llvm.agx3.igemm.v8i32.i64.i64.v8i32"), None);

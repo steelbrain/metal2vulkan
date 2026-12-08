@@ -776,18 +776,109 @@ fn function_metadata_continues_the_module_numbering() {
         // Function metadata does not leak into the module.
         assert_eq!(t.parts.metadata.len(), 6);
     }
-    // A reference past the function's metadata, and `LocalAsMetadata` of an argument.
+    // A reference past the function's metadata.
     let e = with_md(&[(3, vec![11])], 7).unwrap_err();
     assert_eq!(bitcode_kind(&e), Some(&BitcodeError::BadMetadata), "{e}");
-    let e = with_md(&[(2, vec![0, 5])], 7).unwrap_err();
-    assert_eq!(
-        unsupported_feature(&e),
-        Some(&Feature::BitcodeRecord {
-            block: codes::METADATA_BLOCK,
-            code: 2
-        }),
-        "{e}"
-    );
+    // `LocalAsMetadata` of an argument (`i32 %n`) and of an instruction the body defined (`i32
+    // %9`) decodes; of either at a type it does not have (`%n` as a pointer, the `i1` `%10` as an
+    // `i32`), or of a value nothing defines (11), is a bad reference.
+    with_md(&[(2, vec![0, 5]), (2, vec![0, 9])], 7).unwrap();
+    for record in [vec![3, 5], vec![0, 10], vec![0, 11]] {
+        let e = with_md(&[(2, record.clone())], 7).unwrap_err();
+        assert_eq!(
+            bitcode_kind(&e),
+            Some(&BitcodeError::BadValueRef),
+            "{record:?}: {e}"
+        );
+    }
+}
+
+/// `@k()` with a local kept in memory and a call to the debug marker `name`, declared `void
+/// (metadata, metadata, metadata)`, naming it, written as LLVM writes a function with full debug
+/// info: the function's own `METADATA` block, before the body, holds `!0`, the marker's location
+/// (`METADATA_VALUE` `location`: a bitcode type and a value id), and `!1` and `!2`, empty nodes for
+/// its variable and expression. Types: 0 `void`, 1 `metadata`, 2 the marker's, 3 `i32`, 4 `void
+/// ()`, 5 `ptr`. Values: `@k` 0, the marker 1, the local constant `i32 1` 2, then the body:
+///
+/// ```text
+/// %3 = alloca i32, i32 1, align 4
+/// call void @<name>(metadata !0, metadata !1, metadata !2)
+/// ret void
+/// ```
+fn debug_marker_module(name: &[u8], location: [u64; 2]) -> Vec<u8> {
+    let strtab = [&b"k"[..], name].concat();
+    let size = name.len() as u64;
+    stream(2, 0, &strtab, |w| {
+        block(
+            w,
+            codes::TYPE_BLOCK,
+            &[
+                (1, vec![6]),
+                (2, vec![]),
+                (16, vec![]),
+                (21, vec![0, 0, 1, 1, 1]),
+                (7, vec![32]),
+                (21, vec![0, 0]),
+                (25, vec![0]),
+            ],
+        );
+        w.unabbrev(8, &[0, 1, 4, 0, 0, 0, 0, 0, 0]);
+        w.unabbrev(8, &[1, size, 2, 0, 1, 0, 0, 0, 0]);
+        w.enter(u64::from(codes::FUNCTION_BLOCK), 4);
+        w.unabbrev(1, &[1]);
+        block(w, codes::CONSTANTS_BLOCK, &[(1, vec![3]), (4, vec![2])]);
+        block(
+            w,
+            codes::METADATA_BLOCK,
+            &[(2, location.to_vec()), (3, vec![]), (3, vec![])],
+        );
+        w.unabbrev(19, &[3, 3, 2, (1 << 6) | 3]);
+        // The metadata operands are relative to the next value number, 4: `!0` is 4 - 0.
+        w.unabbrev(34, &[0, 1 << 15, 2, rel(4, 1), 4, 3, 2]);
+        w.unabbrev(10, &[]);
+        w.end();
+    })
+}
+
+/// A call to `llvm.dbg.declare` or `llvm.dbg.value` (which execute nothing) is dropped: its
+/// metadata operands are checked to name metadata, and its location, the alloca the body defines
+/// after the metadata that names it, must be an instruction of the type the metadata gives. A
+/// location of another type, or one no instruction defines, is a bad reference, and another member
+/// of the family (`llvm.dbg.assign`, `llvm.dbg.label`) is no marker: its call's metadata operands
+/// are refused.
+#[test]
+fn debug_marker_calls_are_dropped_and_their_locations_checked() {
+    let alloca = [5, 3];
+    for name in [&b"llvm.dbg.declare"[..], b"llvm.dbg.value"] {
+        let t = decode(&debug_marker_module(name, alloca)).unwrap();
+        let module = verify_module_level(&t).unwrap();
+        let body = body_of(&t);
+        let kinds: Vec<_> = body.insts.values().map(|i| i.kind.opcode()).collect();
+        assert_eq!(
+            kinds,
+            [crate::ir::Opcode::Alloca, crate::ir::Opcode::Ret],
+            "{}",
+            print(&module)
+        );
+        // A location of another type than the alloca's, and one past every value.
+        for location in [[3, 3], [5, 9]] {
+            let e = decode(&debug_marker_module(name, location)).unwrap_err();
+            assert_eq!(
+                bitcode_kind(&e),
+                Some(&BitcodeError::BadValueRef),
+                "{location:?}: {e}"
+            );
+        }
+    }
+    for name in [&b"llvm.dbg.assign"[..], b"llvm.dbg.label"] {
+        let e = decode(&debug_marker_module(name, alloca)).unwrap_err();
+        assert_eq!(
+            unsupported_feature(&e),
+            Some(&Feature::Instruction { code: 34 }),
+            "{}: {e}",
+            String::from_utf8_lossy(name)
+        );
+    }
 }
 
 /// How a module spells its `llvm.lifetime.*` declarations.

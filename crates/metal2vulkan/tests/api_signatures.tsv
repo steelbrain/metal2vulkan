@@ -7977,6 +7977,8 @@ variant	metal2vulkan-air::intrinsics::DerivativeOp::Dfdy	Dfdy
 variant	metal2vulkan-air::intrinsics::DerivativeOp::Fwidth	Fwidth
 variant	metal2vulkan-air::intrinsics::Dropped::AgxYield	AgxYield
 variant	metal2vulkan-air::intrinsics::Dropped::Assume	Assume
+variant	metal2vulkan-air::intrinsics::Dropped::DbgDeclare	DbgDeclare
+variant	metal2vulkan-air::intrinsics::Dropped::DbgValue	DbgValue
 variant	metal2vulkan-air::intrinsics::Dropped::LifetimeEnd	LifetimeEnd
 variant	metal2vulkan-air::intrinsics::Dropped::LifetimeStart	LifetimeStart
 variant	metal2vulkan-air::intrinsics::Dropped::NoAliasScopeDecl	NoAliasScopeDecl
@@ -8536,6 +8538,7 @@ variant	metal2vulkan-air::ir::Linkage::Private	Private
 variant	metal2vulkan-air::ir::Linkage::WeakAny	WeakAny
 variant	metal2vulkan-air::ir::Linkage::WeakOdr	WeakOdr
 variant	metal2vulkan-air::ir::Md::Debug	Debug
+variant	metal2vulkan-air::ir::Md::Local	Local
 variant	metal2vulkan-air::ir::Md::Node	Node { distinct: bool, ops: Box<[Option<MdId>]> }
 variant	metal2vulkan-air::ir::Md::String	String(Sym)
 variant	metal2vulkan-air::ir::Md::Value	Value(ConstId)

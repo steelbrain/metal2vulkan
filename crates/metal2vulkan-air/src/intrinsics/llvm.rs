@@ -302,7 +302,8 @@ pub enum LlvmIntrinsic {
 }
 
 /// The markers decode drops: semantic no-ops when their facts are not exploited (dropping a
-/// lifetime marker only extends a lifetime), and the AGX yield, whose only effect is a delay.
+/// lifetime marker only extends a lifetime), the debug markers, which execute nothing, and the
+/// AGX yield, whose only effect is a delay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Dropped {
     /// `llvm.lifetime.start`: the start of an object's lifetime.
@@ -313,6 +314,19 @@ pub enum Dropped {
     Assume,
     /// `llvm.experimental.noalias.scope.decl`: a noalias scope declaration for alias analysis.
     NoAliasScopeDecl,
+    /// `llvm.dbg.value`: `void (metadata, metadata, metadata)`, a debug marker telling the debugger
+    /// that a source variable (the second operand) holds a value (the first, under the expression
+    /// the third names) from here on. Full debug info (`xcrun metal -g`) writes one for a local
+    /// kept in registers. A debug marker executes nothing: it reads and writes no memory and
+    /// returns nothing (LLVM's "Source Level Debugging with LLVM"), so dropping it is by structure,
+    /// the program unchanged, not a near-equivalent.
+    DbgValue,
+    /// `llvm.dbg.declare`: `void (metadata, metadata, metadata)`, a debug marker telling the
+    /// debugger that a source variable (the second operand) lives at an address (the first, under
+    /// the expression the third names) for its whole scope. Full debug info writes one for a
+    /// local kept in memory (an `alloca`). It executes nothing, as [`Dropped::DbgValue`] does, so
+    /// dropping it is by structure too.
+    DbgDeclare,
     /// `llvm.agx3.yield`: `void (i16 n)`, the calling thread pausing for a time that grows with
     /// `n` (the backoff of a spin loop; the refinement). Measured on an M3 Max and an M4: it reads
     /// and writes nothing (every word of a kernel that yields between its arithmetic, stores and
@@ -377,6 +391,8 @@ pub(super) const BASES: &[(&str, Base)] = &[
         "experimental.noalias.scope.decl",
         Base::Drop(Dropped::NoAliasScopeDecl),
     ),
+    ("dbg.value", Base::Drop(Dropped::DbgValue)),
+    ("dbg.declare", Base::Drop(Dropped::DbgDeclare)),
 ];
 
 /// The marker family an `llvm.*` symbol name belongs to when decode drops its calls, judged from
@@ -617,6 +633,17 @@ pub(super) fn parse(
                     count(0)?;
                     check(
                         params.len() == 1 && matches!(types.get(param(0)?), Some(Type::Metadata)),
+                    )?;
+                }
+                // `void (metadata, metadata, metadata)`: the location, the variable and the
+                // expression.
+                Dropped::DbgValue | Dropped::DbgDeclare => {
+                    count(0)?;
+                    check(
+                        params.len() == 3
+                            && params
+                                .iter()
+                                .all(|&p| matches!(types.get(p), Some(Type::Metadata))),
                     )?;
                 }
                 // `void (i16)`: the operand sets only the delay.

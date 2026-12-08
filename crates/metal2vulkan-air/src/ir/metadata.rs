@@ -22,6 +22,11 @@ pub enum Md {
     },
     /// A debug-info record, not interpreted.
     Debug,
+    /// A function's argument or instruction wrapped as metadata (`LocalAsMetadata`), as a debug
+    /// marker names the variable's location. The IR does not model it: decode checks the value it
+    /// names and keeps none. Only a function's own metadata holds one, and decode drops that with
+    /// the function; a module's metadata never does.
+    Local,
 }
 
 /// A named metadata list (`!air.kernel = !{...}`).

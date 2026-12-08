@@ -122,7 +122,7 @@ pub(super) fn tok(m: &Module, op: Option<MdId>) -> Option<Tok<'_>> {
         Md::String(s) => Tok::Str(m.symbols().get(*s)?),
         Md::Value(c) => value_tok(m, *c)?,
         Md::Node { .. } => Tok::Node(id),
-        Md::Debug => return None,
+        Md::Debug | Md::Local => return None,
     })
 }
 
