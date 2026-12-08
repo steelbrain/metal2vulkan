@@ -262,8 +262,8 @@ mod on_device {
 
             if let Some(library) = &library {
                 store_through(name, &at, library, &buffer);
-                for (word, bytes) in now.chunks_exact_mut(4).enumerate() {
-                    bytes.copy_from_slice(&(word as u32).to_le_bytes());
+                for (word, bytes) in now.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    *bytes = (word as u32).to_le_bytes();
                 }
                 let addressed = at.reads(name, &texture, 2, &rows(&now, pitch));
                 println!(
