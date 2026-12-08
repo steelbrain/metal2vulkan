@@ -50,6 +50,15 @@ fn counted(device: &Device, before: &Metrics) -> (u64, u64) {
     )
 }
 
+/// The line each test prints: what it saw, and the counters from `before` to now.
+fn report(name: &str, device: &Device, before: &Metrics, saw: &str) {
+    let (retries, out_of_memory) = counted(device, before);
+    println!(
+        "failed submit: {name}: {saw}: submit_retries +{retries}, \
+         command_buffers_out_of_memory +{out_of_memory}"
+    );
+}
+
 /// One failed `vkQueueSubmit2`: the retry goes, the fill lands, one retry and no command buffer
 /// out of memory counted, and the device lives.
 #[test]
@@ -76,7 +85,7 @@ fn a_submission_failed_once_for_memory_goes_on_its_retry() {
             "{name}: (retries, out of memory)"
         );
         assert_eq!(device.loss(), None, "{name}: the device lives");
-        println!("failed submit: {name}: retried once, and the retry went");
+        report(name, &device, &before, "retried once, and the retry went");
         drop((command_buffer, queue, target, arena, device));
     });
 }
@@ -147,7 +156,12 @@ fn a_submission_failed_twice_for_memory_ends_its_command_buffer() {
         );
         assert_eq!(word(&later_target), 9, "{name}: its fill ran");
         within(name, || event.signaled_value() == 6);
-        println!("failed submit: {name}: out of memory twice, the device alive");
+        report(
+            name,
+            &device,
+            &before,
+            "out of memory twice, the device alive",
+        );
         drop((
             failed,
             later,
@@ -217,7 +231,12 @@ fn a_group_sent_apart_ends_the_members_from_its_failed_part() {
             "{name}: (retries, out of memory)"
         );
         assert_eq!(device.loss(), None, "{name}: the device lives");
-        println!("failed submit: {name}: the members from the failed part ended out of memory");
+        report(
+            name,
+            &device,
+            &before,
+            &format!("the members from the failed part ended out of memory, {calls} calls"),
+        );
         drop((members, queue, targets, arena, device));
     });
 }
@@ -237,6 +256,7 @@ fn a_new_texture_the_failed_command_buffer_wrote_reads_zero() {
         let texture =
             (device.new_texture(&d, Some(4096))).unwrap_or_else(|e| panic!("{name}: {e}"));
         let core = device.core();
+        let before = device.counters().metrics();
         core.fail_submits.store(2, Relaxed);
         let failed = queue.command_buffer().expect("a command buffer");
         let mut pass = RenderPassDescriptor::default();
@@ -262,7 +282,8 @@ fn a_new_texture_the_failed_command_buffer_wrote_reads_zero() {
         (texture.get_bytes(&mut read, u64::from(side) * 4, 0, whole, 0, 0))
             .unwrap_or_else(|e| panic!("{name}: a host read: {e}"));
         assert!(read.iter().all(|&byte| byte == 0), "{name}: zero: {read:?}");
-        println!("failed submit: {name}: the texture the failed pass was to clear reads zero");
+        let saw = "the texture the failed pass was to clear reads zero";
+        report(name, &device, &before, saw);
         drop((failed, texture, queue, device));
     });
 }
@@ -308,7 +329,7 @@ fn a_heap_texture_the_failed_command_buffer_moved_in_place_is_moved_for_its_next
             origin: [0; 3],
         };
         let size = [side, side, 1];
-        let start = moves();
+        let (start, before) = (moves(), device.counters().metrics());
         let failed = queue.command_buffer().expect("a command buffer");
         let mut blit = failed.blit_command_encoder().expect("a blit encoder");
         (blit.fill_buffer(&b, 0..b.length(), 0xa5)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -332,7 +353,11 @@ fn a_heap_texture_the_failed_command_buffer_moved_in_place_is_moved_for_its_next
         assert_eq!(run(name, &later), None, "{name}: the read completes");
         assert_eq!(moves() - start, 2, "{name}: the read moves nothing");
         assert_eq!(device.loss(), None, "{name}: the device lives");
-        println!("failed submit: {name}: the heap texture moved in the failed one's place");
+        let saw = format!(
+            "the heap texture moved in the failed one's place, heap_moves +{}",
+            moves() - start
+        );
+        report(name, &device, &before, &saw);
         drop((failed, later, t, b, source, out, arena, queue));
         (device.release_block(block)).unwrap_or_else(|e| panic!("{name}: {e}"));
     });

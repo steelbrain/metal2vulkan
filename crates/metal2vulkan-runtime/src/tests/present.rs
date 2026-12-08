@@ -1060,7 +1060,12 @@ mod on_device {
             });
             // SAFETY: nothing signalled or waited on it.
             unsafe { device.raw().device.destroy_semaphore(ready, None) };
-            println!("{name}: a presenting command buffer out of memory, never scheduled");
+            println!(
+                "{name}: a presenting command buffer out of memory, never scheduled: \
+                 submit_retries +{}, command_buffers_out_of_memory +{}",
+                after.submit_retries - before.submit_retries,
+                after.command_buffers_out_of_memory - before.command_buffers_out_of_memory
+            );
         });
     }
 
