@@ -61,7 +61,7 @@ fn no_plane_in_place_takes_the_optimal_tiling() {
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::buffer::BufferObject;
     use crate::submit::IN_FLIGHT;
     use crate::tests::command::on_device::{behind_busy, each_device, finished, within};
@@ -155,7 +155,7 @@ mod on_device {
     }
 
     /// The opaque handle of this host.
-    const OPAQUE: ExportHandle = match cfg!(windows) {
+    pub(crate) const OPAQUE: ExportHandle = match cfg!(windows) {
         true => ExportHandle::OpaqueWin32,
         false => ExportHandle::OpaqueFd,
     };
@@ -222,7 +222,7 @@ mod on_device {
     }
 
     /// A Shared buffer of `len` bytes on `device`, and its bytes.
-    fn shared(device: &Device, len: u64) -> (crate::Block, crate::Buffer) {
+    pub(crate) fn shared(device: &Device, len: u64) -> (crate::Block, crate::Buffer) {
         let block = device
             .take_block(MemoryClass::Shared, len)
             .expect("a block");
@@ -231,21 +231,21 @@ mod on_device {
     }
 
     /// `buffer`'s bytes.
-    fn bytes_of(buffer: &crate::Buffer) -> &[u8] {
+    pub(crate) fn bytes_of(buffer: &crate::Buffer) -> &[u8] {
         let contents = buffer.contents().expect("Shared");
         // SAFETY: the buffer's bytes, which no pending command reaches.
         unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }
     }
 
     /// Runs `f` on `buffer`'s bytes to write them.
-    fn fill(buffer: &crate::Buffer, f: impl FnOnce(&mut [u8])) {
+    pub(crate) fn fill(buffer: &crate::Buffer, f: impl FnOnce(&mut [u8])) {
         let contents = buffer.contents().expect("Shared");
         // SAFETY: the buffer's bytes, which no pending command reaches and nothing else borrows.
         f(unsafe { std::slice::from_raw_parts_mut(contents.as_ptr(), buffer.length() as usize) })
     }
 
     /// The other API's buffer over the surface's memory.
-    struct Imported {
+    pub(crate) struct Imported {
         buffer: vk::Buffer,
         memory: vk::DeviceMemory,
         len: u64,
@@ -253,7 +253,7 @@ mod on_device {
 
     /// The surface's handle imported into `other` as a buffer of the export's size, bound to an
     /// allocation dedicated to it.
-    fn import(other: &Device, handle: ExportHandle, export: SurfaceExport) -> Imported {
+    pub(crate) fn import(other: &Device, handle: ExportHandle, export: SurfaceExport) -> Imported {
         let raw = other.raw();
         let ash = raw.device;
         let len = export.export.size;
@@ -354,16 +354,16 @@ mod on_device {
     }
 
     /// The other API's side: its device, queue and import.
-    struct Other {
-        device: Device,
-        queue: CommandQueue,
-        import: Imported,
-        external: u32,
+    pub(crate) struct Other {
+        pub(crate) device: Device,
+        pub(crate) queue: CommandQueue,
+        pub(crate) import: Imported,
+        pub(crate) external: u32,
     }
 
     impl Other {
         /// Writes `bytes`'s whole length into the import, then releases it.
-        fn write(&self, name: &str, bytes: &crate::Buffer) {
+        pub(crate) fn write(&self, name: &str, bytes: &crate::Buffer) {
             let (from, offset) = bytes.device_range();
             let family = self.device.raw().queue_family_index;
             let (import, len, external) = (self.import.buffer, self.import.len, self.external);

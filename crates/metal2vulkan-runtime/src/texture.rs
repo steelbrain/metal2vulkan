@@ -1712,11 +1712,11 @@ impl Device {
                 let Some(unit) = plan.unit.filter(|unit| unit.block == [1, 1]) else {
                     break;
                 };
-                let Some((pitch, _, _)) = linear_layout(core, &d, &shape, &plan) else {
+                let Some((layout, _)) = linear_layout(core, &d, &shape, &plan) else {
                     break;
                 };
                 texel = u64::from(unit.bytes);
-                rows.push((u64::from(width * unit.bytes), pitch));
+                rows.push((u64::from(width * unit.bytes), layout.row_pitch));
             }
             if rows.len() < WIDTHS.len() {
                 continue;
@@ -1733,7 +1733,7 @@ impl Device {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn linear_memory_alignment(&self, d: &TextureDescriptor) -> Option<u64> {
         let (shape, plan, _) = self.prepare(d).ok()?;
-        linear_layout(self.core(), d, &shape, &plan).map(|(_, _, align)| align)
+        linear_layout(self.core(), d, &shape, &plan).map(|(_, align)| align)
     }
 
     /// For the device tests: the bytes from its first texel that the device's linear image of `d`
@@ -1741,7 +1741,19 @@ impl Device {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn linear_subresource_size(&self, d: &TextureDescriptor) -> Option<u64> {
         let (shape, plan, _) = self.prepare(d).ok()?;
-        linear_layout(self.core(), d, &shape, &plan).map(|(_, size, _)| size)
+        linear_layout(self.core(), d, &shape, &plan).map(|(layout, _)| layout.size)
+    }
+
+    /// For the device tests: the subresource layout of the device's linear image of `d` and its
+    /// memory alignment, the layout [`Device::minimum_linear_texture_alignment`] reads its pitch
+    /// from; `None` where the device makes none.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn linear_layout_of(
+        &self,
+        d: &TextureDescriptor,
+    ) -> Option<(vk::SubresourceLayout, u64)> {
+        let (shape, plan, _) = self.prepare(d).ok()?;
+        linear_layout(self.core(), d, &shape, &plan)
     }
 
     /// `MTLHeap`'s `newTextureWithDescriptor:`, at `index`: a texture as [`Device::new_texture`]
@@ -3542,15 +3554,15 @@ pub(crate) fn in_reach(size: u64, reach: Option<u64>) -> bool {
     reach.is_none_or(|reach| size <= reach)
 }
 
-/// The row pitch, the subresource's size and the memory alignment of a linear image of `d`,
-/// `shape` and `plan`, where the device makes one: the image is made, read and destroyed, never
-/// bound.
+/// The subresource layout (its offset, size and row pitch among them) and the memory alignment
+/// of a linear image of `d`, `shape` and `plan`, where the device makes one: the image is made,
+/// read and destroyed, never bound.
 fn linear_layout(
     core: &Core,
     d: &TextureDescriptor,
     shape: &Shape,
     plan: &Plan,
-) -> Option<(u64, u64, u64)> {
+) -> Option<(vk::SubresourceLayout, u64)> {
     let max = linear_extent(core, shape, plan, None)?;
     if d.width > max.width || d.height > max.height {
         return None;
@@ -3576,7 +3588,7 @@ fn linear_layout(
         device.destroy_image(image, None);
         (layout, requirements)
     };
-    Some((layout.row_pitch, layout.size, requirements.alignment))
+    Some((layout, requirements.alignment))
 }
 
 /// The checks a texture's descriptor and a view's both take, with the shape and the usage taken:
