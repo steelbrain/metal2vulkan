@@ -90,7 +90,7 @@ impl Refusal {
             Refusal::BufferCopyOverlap { .. } => RefusalBasis::MetalDocumented,
             Refusal::AttachmentUsage { .. } => RefusalBasis::MetalDocumented,
             Refusal::ResolveTexture => RefusalBasis::MetalDocumented,
-            Refusal::ResolveFormat { .. } => RefusalBasis::MetalDocumented,
+            Refusal::ResolveFormat { .. } => RefusalBasis::MetalMeasured,
             Refusal::AttachmentPlace { .. } => RefusalBasis::MetalMeasured,
             Refusal::AttachmentFormat { .. } => RefusalBasis::MetalDocumented,
             Refusal::NoAttachmentPass { .. } => RefusalBasis::MetalMeasured,

@@ -1139,8 +1139,11 @@ pub enum Refusal {
     ResolveTexture,
     /// A resolve of a render pass color attachment of an integer pixel format.
     ///
-    /// Basis: metal-documented (Metal's validation asserts that an integer color format "cannot
-    /// be a MSAA resolve target", and plain Metal writes values no sample holds).
+    /// Basis: metal-measured (on an Apple M3 Max, macOS 27.0.1, Metal's API validation asserts
+    /// that `MTLPixelFormatRGBA32Uint` "cannot be a MSAA resolve target" at 4 samples, and plain
+    /// Metal writes values no sample holds: the conformance probe `msaa_32bit_formats`,
+    /// `int-resolve`; `MTLRenderPass.h` names no resolve of an integer color format, and the other
+    /// integer formats and sample counts are unmeasured).
     ResolveFormat {
         /// The attachment's pixel format.
         pixel_format: PixelFormat,
