@@ -1,0 +1,160 @@
+//! A render pipeline state whose vertex descriptor has a layout of `MTLBufferLayoutStrideDynamic`
+//! draws each vertex at the stride the encoder bound its buffer with
+//! (`setVertexBuffer:offset:attributeStride:atIndex:` and its forms), through fixed-function vertex
+//! input and through the shader's fetch of a state made for indirect command buffers, as an Apple
+//! M3 Max draws it (the conformance crate's `vertex-stride-*` recordings).
+
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod on_device {
+    use crate::tests::command::on_device::each_device;
+    use crate::tests::draw::on_device::{library, pass, run, state, target, Buffers};
+    use crate::{
+        Buffer, ColorAttachmentDescriptor, CullMode, Device, Error, FunctionDescriptor,
+        PixelFormat, PrimitiveType, RenderCommandEncoder, RenderPipelineDescriptor, StageSource,
+        TextureUsage,
+    };
+    use metal2vulkan::metal::VertexFormat;
+    use metal2vulkan::pipeline::{
+        VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
+    };
+    use metal2vulkan_devtools::engine_dir;
+
+    /// The fixture's vertex function: `out[vid] = (v, vid)`, `v` its one `uint` attribute.
+    const ENTRY: &str = "icb_render_stride_template";
+
+    /// The vertex buffer index the attribute's layout reads; 0 is the function's `out`.
+    const ATTRIBUTES: u32 = 1;
+
+    /// Vertices each draw fetches.
+    const VERTICES: u32 = 4;
+
+    /// Bytes of `out` one draw writes: a `uint2` a vertex.
+    const SEGMENT: u64 = VERTICES as u64 * 8;
+
+    /// The words the attribute buffer holds, `0x10 + e` at element `e`.
+    const ELEMENTS: u32 = 64;
+
+    fn ok<T>(name: &str, result: Result<T, Error>) -> T {
+        result.unwrap_or_else(|error| panic!("{name}: {error}"))
+    }
+
+    /// The attribute bytes: `0x10 + e` at element `e`.
+    fn attribute_bytes() -> Vec<u8> {
+        (0..ELEMENTS)
+            .flat_map(|e| (0x10 + e).to_le_bytes())
+            .collect()
+    }
+
+    /// The fixture's state, rasterization disabled, into an `RGBA32Uint` target, its attribute at
+    /// a layout of `MTLBufferLayoutStrideDynamic`; made for indirect command buffers where
+    /// `pulled`, which fetches the attribute in the shader.
+    fn descriptor(fixture: &crate::Library, pulled: bool) -> RenderPipelineDescriptor {
+        let function = (fixture.function(ENTRY)).expect("the function");
+        let mut d =
+            RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(function)));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+        d.rasterization_enabled = false;
+        d.support_indirect_command_buffers = pulled;
+        let mut vertex = VertexDescriptor::new();
+        let attribute = VertexAttributeDescriptor::new(VertexFormat::UInt, 0, ATTRIBUTES);
+        vertex.attributes.insert(0, attribute);
+        (vertex.layouts).insert(ATTRIBUTES, VertexBufferLayoutDescriptor::new(None));
+        d.vertex_descriptor = Some(vertex);
+        d
+    }
+
+    /// One encoder over an `RGBA32Uint` target drawing through `state` as `body` encodes it, run
+    /// to completion.
+    fn drawn(
+        name: &str,
+        device: &Device,
+        d: &RenderPipelineDescriptor,
+        body: impl FnOnce(&mut RenderCommandEncoder),
+    ) {
+        let state = state(name, device, d);
+        let color = target(device, PixelFormat::RGBA32Uint, TextureUsage::RENDER_TARGET);
+        let queue = device.new_command_queue(4).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut e = ok(
+            name,
+            command_buffer.render_command_encoder(&pass(&color, None)),
+        );
+        ok(name, e.set_render_pipeline_state(&state));
+        e.set_cull_mode(CullMode::None);
+        body(&mut e);
+        e.end_encoding();
+        run(name, &command_buffer);
+    }
+
+    /// The words of Shared `buffer`, `words` of them, once the work that wrote them finished.
+    fn words(buffer: &Buffer, words: usize) -> Vec<u32> {
+        let contents = buffer.contents().expect("a Shared buffer");
+        // SAFETY: the buffer holds `words` words, which the finished draws wrote and whose writes
+        // reach the host.
+        unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), words) }.to_vec()
+    }
+
+    /// Each draw binds `out` at its own segment and the attributes at a stride of its own, by each
+    /// stride-taking bind: 4 and 8 by `set_vertex_buffer_with_attribute_stride`, 12 from bind
+    /// offset 4 by `set_vertex_buffer_offset_with_attribute_stride`, 8 by
+    /// `set_vertex_bytes_with_attribute_stride`, and 0. Every vertex of every draw writes the
+    /// element its stride reaches, `(0x10 + (offset + v · stride) / 4, v)`, through fixed-function
+    /// vertex input and through a state made for indirect command buffers alike.
+    #[test]
+    fn every_device_draws_each_vertex_at_the_stride_its_bind_set() {
+        let Some(library) = library(&engine_dir().join("icb_render_stride_template.ll")) else {
+            return;
+        };
+        // Each draw: its bind offset and stride.
+        const DRAWS: [(u64, u64); 5] = [(0, 4), (0, 8), (4, 12), (0, 8), (0, 0)];
+        let mut want = Vec::new();
+        for (at, (offset, stride)) in DRAWS.into_iter().enumerate() {
+            for v in 0..u64::from(VERTICES) {
+                let element = (offset + v * stride) / 4;
+                want.extend([0x10 + element as u32, v as u32]);
+            }
+            assert_eq!(want.len() as u64, (at as u64 + 1) * SEGMENT / 4);
+        }
+        each_device("vertex_strides", |name, _, device| {
+            for pulled in [false, true] {
+                let label = format!("{name}, pulled {pulled}");
+                let mut buffers = Buffers::new(&device);
+                let attributes = buffers.of(&device, &attribute_bytes());
+                let out = buffers.of(&device, &vec![0xee; DRAWS.len() * SEGMENT as usize]);
+                drawn(&label, &device, &descriptor(&library, pulled), |e| {
+                    let draw = |e: &mut RenderCommandEncoder, at: u64| {
+                        ok(&label, e.set_vertex_buffer(Some(&out), at * SEGMENT, 0));
+                        ok(
+                            &label,
+                            e.draw_primitives(PrimitiveType::Point, 0, VERTICES, 1, 0),
+                        );
+                    };
+                    let attribute_stride = |e: &mut RenderCommandEncoder, stride| {
+                        e.set_vertex_buffer_with_attribute_stride(
+                            Some(&attributes),
+                            0,
+                            stride,
+                            ATTRIBUTES,
+                        )
+                    };
+                    ok(&label, attribute_stride(e, 4));
+                    draw(e, 0);
+                    ok(&label, attribute_stride(e, 8));
+                    draw(e, 1);
+                    let moved = e.set_vertex_buffer_offset_with_attribute_stride(4, 12, ATTRIBUTES);
+                    ok(&label, moved);
+                    draw(e, 2);
+                    let bytes =
+                        e.set_vertex_bytes_with_attribute_stride(&attribute_bytes(), 8, ATTRIBUTES);
+                    ok(&label, bytes);
+                    draw(e, 3);
+                    ok(&label, attribute_stride(e, 0));
+                    draw(e, 4);
+                });
+                let got = words(&out, want.len());
+                assert_eq!(got, want, "{label}: each vertex's element and id");
+            }
+            println!("{name}: each vertex at its bind's stride, fixed-function and pulled");
+        });
+    }
+}

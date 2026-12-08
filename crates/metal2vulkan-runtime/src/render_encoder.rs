@@ -367,8 +367,8 @@ impl Facts {
         self.vertex.clear();
         for &(binding, index) in &draws.bindings {
             let (buffer, offset) = match tables[VERTEX].buffers.get(index as usize) {
-                Some(Bound::Buffer { buffer, offset }) => vertex_range(index, buffer, *offset)?,
-                Some(Bound::Bytes(placed, _)) => (placed.buffer, placed.offset),
+                Some(Bound::Buffer { buffer, offset, .. }) => vertex_range(index, buffer, *offset)?,
+                Some(Bound::Bytes(placed, ..)) => (placed.buffer, placed.offset),
                 Some(Bound::Empty) | None => {
                     return Err(Error::Refused(Refusal::NoBufferAtIndex { index }))
                 }
@@ -564,7 +564,9 @@ fn update_offset(bound: &mut u64, offset: u64, dirty: &mut u32, slot: usize) {
     }
 }
 
-/// What a buffer slot holds.
+/// What a buffer slot holds. A binding carries the stride its call bound it with, the
+/// `attributeStride` (0 for a plain bind, as plain Metal reads a vertex layout of
+/// `MTLBufferLayoutStrideDynamic` bound so), which such a layout at the slot fetches at.
 #[derive(Clone, Default)]
 enum Bound {
     #[default]
@@ -572,9 +574,10 @@ enum Bound {
     Buffer {
         buffer: Lent<Buffer>,
         offset: u64,
+        stride: u64,
     },
-    /// A `set_*_bytes` copy in the parameter ring, and its length.
-    Bytes(Placed, u32),
+    /// A `set_*_bytes` copy in the parameter ring, its length, and its stride.
+    Bytes(Placed, u32, u64),
 }
 
 /// One function's argument tables: their objects borrowed from what the command buffer keeps
@@ -623,6 +626,14 @@ impl Tables {
         }
     }
 
+    /// The stride buffer slot `slot`'s binding carries, 0 where nothing is bound.
+    fn stride(&self, slot: u32) -> u64 {
+        match self.buffers.get(slot as usize) {
+            Some(Bound::Buffer { stride, .. } | Bound::Bytes(_, _, stride)) => *stride,
+            Some(Bound::Empty) | None => 0,
+        }
+    }
+
     /// The texture bound at `slot`, where one is.
     fn texture(&self, slot: u32) -> Option<&Arc<TextureInner>> {
         self.textures.get(slot as usize)?.as_deref()
@@ -632,8 +643,10 @@ impl Tables {
     /// where none is bound.
     fn address(&self, slot: u32, nil: u64) -> u64 {
         match self.buffers.get(slot as usize) {
-            Some(Bound::Buffer { buffer, offset }) => buffer.gpu_address().wrapping_add(*offset),
-            Some(Bound::Bytes(placed, _)) => placed.address,
+            Some(Bound::Buffer { buffer, offset, .. }) => {
+                buffer.gpu_address().wrapping_add(*offset)
+            }
+            Some(Bound::Bytes(placed, ..)) => placed.address,
             Some(Bound::Empty) | None => nil,
         }
     }
@@ -643,10 +656,10 @@ impl Tables {
     /// bound.
     fn bounds(&self, slot: u32) -> [u8; 8] {
         match self.buffers.get(slot as usize) {
-            Some(Bound::Buffer { buffer, offset }) => {
+            Some(Bound::Buffer { buffer, offset, .. }) => {
                 crate::encoder::bounds(buffer.length(), *offset)
             }
-            Some(Bound::Bytes(_, length)) => crate::encoder::bounds(u64::from(*length), 0),
+            Some(Bound::Bytes(_, length, _)) => crate::encoder::bounds(u64::from(*length), 0),
             Some(Bound::Empty) | None => [0; 8],
         }
     }
@@ -666,7 +679,7 @@ fn update_offsets(
         while slots != 0 {
             let slot = slots.trailing_zeros();
             slots &= slots - 1;
-            let Bound::Buffer { buffer, offset } = &table.buffers[slot as usize] else {
+            let Bound::Buffer { buffer, offset, .. } = &table.buffers[slot as usize] else {
                 return false;
             };
             for &used in layout.uses(stage, slot) {
@@ -1484,7 +1497,7 @@ impl RenderCommandEncoder {
             let FieldValue::BufferAddress { slot, mask } = value else {
                 continue;
             };
-            if let Some(Bound::Buffer { buffer, offset }) =
+            if let Some(Bound::Buffer { buffer, offset, .. }) =
                 self.tables[table].buffers.get(slot as usize)
             {
                 let at = buffer.gpu_address().wrapping_add(*offset);
@@ -1539,7 +1552,24 @@ impl RenderCommandEncoder {
         offset: u64,
         index: u32,
     ) -> Result<(), Error> {
-        self.set_buffer(VERTEX, buffer, offset, index)
+        self.set_buffer(VERTEX, buffer, offset, 0, index)
+    }
+
+    /// `setVertexBuffer:offset:attributeStride:atIndex:`
+    /// (`setVertexBuffers:offsets:attributeStrides:withRange:` is a loop of it): `buffer` bound as
+    /// [`set_vertex_buffer`](Self::set_vertex_buffer) binds it, with `stride`, at which the vertex
+    /// descriptor's layout of `MTLBufferLayoutStrideDynamic` whose buffer index is `index` fetches
+    /// its elements at each later draw.
+    ///
+    /// Err: as [`set_vertex_buffer`](Self::set_vertex_buffer).
+    pub fn set_vertex_buffer_with_attribute_stride(
+        &mut self,
+        buffer: Option<&Buffer>,
+        offset: u64,
+        stride: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.set_buffer(VERTEX, buffer, offset, stride, index)
     }
 
     /// `setFragmentBuffer:offset:atIndex:` (`setFragmentBuffers:offsets:withRange:` is a loop of
@@ -1552,14 +1582,17 @@ impl RenderCommandEncoder {
         offset: u64,
         index: u32,
     ) -> Result<(), Error> {
-        self.set_buffer(FRAGMENT, buffer, offset, index)
+        self.set_buffer(FRAGMENT, buffer, offset, 0, index)
     }
 
+    /// Binds `buffer` at `offset` with `stride` at slot `index` of `table`
+    /// ([`set_vertex_buffer_with_attribute_stride`](Self::set_vertex_buffer_with_attribute_stride)).
     fn set_buffer(
         &mut self,
         table: usize,
         buffer: Option<&Buffer>,
         offset: u64,
+        stride: u64,
         index: u32,
     ) -> Result<(), Error> {
         let slot = slot(index)?;
@@ -1568,10 +1601,16 @@ impl RenderCommandEncoder {
                 if let Bound::Buffer {
                     buffer: held,
                     offset: at,
+                    stride: kept,
                 } = &mut self.tables[table].buffers[slot]
                 {
                     if held.address() == buffer.address() {
                         update_offset(at, offset, &mut self.dirty_offsets[table], slot);
+                        // Another stride changes what a draw binds and pushes for the slot.
+                        if *kept != stride {
+                            *kept = stride;
+                            self.changed();
+                        }
                         return Ok(());
                     }
                 }
@@ -1584,6 +1623,7 @@ impl RenderCommandEncoder {
                     // buffer commits.
                     buffer: unsafe { building.lend_buffer(buffer) },
                     offset,
+                    stride,
                 }
             }
             None => Bound::Empty,
@@ -1598,21 +1638,54 @@ impl RenderCommandEncoder {
     /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Refusal::NoBufferAtIndex`]
     /// where no buffer is bound there.
     pub fn set_vertex_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error> {
-        self.set_buffer_offset(VERTEX, offset, index)
+        self.set_buffer_offset(VERTEX, offset, 0, index)
+    }
+
+    /// `setVertexBufferOffset:attributeStride:atIndex:`: the buffer bound at `index` moved to
+    /// `offset`, as [`set_vertex_buffer_offset`](Self::set_vertex_buffer_offset) moves it, with
+    /// `stride` in place of the slot's, read as
+    /// [`set_vertex_buffer_with_attribute_stride`](Self::set_vertex_buffer_with_attribute_stride)
+    /// reads it.
+    ///
+    /// Err: as [`set_vertex_buffer_offset`](Self::set_vertex_buffer_offset).
+    pub fn set_vertex_buffer_offset_with_attribute_stride(
+        &mut self,
+        offset: u64,
+        stride: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.set_buffer_offset(VERTEX, offset, stride, index)
     }
 
     /// `setFragmentBufferOffset:atIndex:`.
     ///
     /// Err: as [`set_vertex_buffer_offset`](Self::set_vertex_buffer_offset).
     pub fn set_fragment_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error> {
-        self.set_buffer_offset(FRAGMENT, offset, index)
+        self.set_buffer_offset(FRAGMENT, offset, 0, index)
     }
 
-    fn set_buffer_offset(&mut self, table: usize, offset: u64, index: u32) -> Result<(), Error> {
+    /// Moves the buffer bound at slot `index` of `table` to `offset`, with `stride`
+    /// ([`set_vertex_buffer_offset_with_attribute_stride`](Self::set_vertex_buffer_offset_with_attribute_stride)).
+    fn set_buffer_offset(
+        &mut self,
+        table: usize,
+        offset: u64,
+        stride: u64,
+        index: u32,
+    ) -> Result<(), Error> {
         let slot = slot(index)?;
         match &mut self.tables[table].buffers[slot] {
-            Bound::Buffer { offset: bound, .. } => {
+            Bound::Buffer {
+                offset: bound,
+                stride: kept,
+                ..
+            } => {
                 update_offset(bound, offset, &mut self.dirty_offsets[table], slot);
+                // Another stride changes what a draw binds and pushes for the slot.
+                if *kept != stride {
+                    *kept = stride;
+                    self.changed();
+                }
                 Ok(())
             }
             _ => Err(Error::Refused(Refusal::NoBufferAtIndex { index })),
@@ -1628,7 +1701,22 @@ impl RenderCommandEncoder {
     /// [`Limit::MemoryAllocations`] where the ring's next block would take the device past its
     /// allocation count; [`Error::Vulkan`] where the ring cannot grow.
     pub fn set_vertex_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error> {
-        self.set_bytes(VERTEX, bytes, index)
+        self.set_bytes(VERTEX, bytes, 0, index)
+    }
+
+    /// `setVertexBytes:length:attributeStride:atIndex:`: the bytes copied and bound as
+    /// [`set_vertex_bytes`](Self::set_vertex_bytes) copies and binds them, with `stride`, read as
+    /// [`set_vertex_buffer_with_attribute_stride`](Self::set_vertex_buffer_with_attribute_stride)
+    /// reads it.
+    ///
+    /// Err: as [`set_vertex_bytes`](Self::set_vertex_bytes).
+    pub fn set_vertex_bytes_with_attribute_stride(
+        &mut self,
+        bytes: &[u8],
+        stride: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.set_bytes(VERTEX, bytes, stride, index)
     }
 
     /// `setFragmentBytes:length:atIndex:`, as [`set_vertex_bytes`](Self::set_vertex_bytes) for
@@ -1636,10 +1724,18 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`set_vertex_bytes`](Self::set_vertex_bytes).
     pub fn set_fragment_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error> {
-        self.set_bytes(FRAGMENT, bytes, index)
+        self.set_bytes(FRAGMENT, bytes, 0, index)
     }
 
-    fn set_bytes(&mut self, table: usize, bytes: &[u8], index: u32) -> Result<(), Error> {
+    /// Copies `bytes` and binds the copy with `stride` at slot `index` of `table`
+    /// ([`set_vertex_bytes_with_attribute_stride`](Self::set_vertex_bytes_with_attribute_stride)).
+    fn set_bytes(
+        &mut self,
+        table: usize,
+        bytes: &[u8],
+        stride: u64,
+        index: u32,
+    ) -> Result<(), Error> {
         let slot = slot(index)?;
         if bytes.len() as u64 > CHUNK {
             return Err(Error::Limit(Limit::BytesLength {
@@ -1649,7 +1745,7 @@ impl RenderCommandEncoder {
         }
         let placed = self.building().write_ring_placed(bytes)?;
         // At most one chunk, 64 KiB.
-        self.tables[table].buffers[slot] = Bound::Bytes(placed, bytes.len() as u32);
+        self.tables[table].buffers[slot] = Bound::Bytes(placed, bytes.len() as u32, stride);
         self.changed();
         Ok(())
     }
@@ -1804,14 +1900,14 @@ impl RenderCommandEncoder {
         offset: u64,
         index: u32,
     ) -> Result<(), Error> {
-        self.set_buffer(OBJECT, buffer, offset, index)
+        self.set_buffer(OBJECT, buffer, offset, 0, index)
     }
 
     /// `setObjectBufferOffset:atIndex:`.
     ///
     /// Err: as [`set_vertex_buffer_offset`](Self::set_vertex_buffer_offset).
     pub fn set_object_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error> {
-        self.set_buffer_offset(OBJECT, offset, index)
+        self.set_buffer_offset(OBJECT, offset, 0, index)
     }
 
     /// `setObjectBytes:length:atIndex:`, as [`set_vertex_bytes`](Self::set_vertex_bytes) for a
@@ -1819,7 +1915,7 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`set_vertex_bytes`](Self::set_vertex_bytes).
     pub fn set_object_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error> {
-        self.set_bytes(OBJECT, bytes, index)
+        self.set_bytes(OBJECT, bytes, 0, index)
     }
 
     /// `setObjectTexture:atIndex:` (`setObjectTextures:withRange:` is a loop of it), as
@@ -1877,14 +1973,14 @@ impl RenderCommandEncoder {
         offset: u64,
         index: u32,
     ) -> Result<(), Error> {
-        self.set_buffer(MESH, buffer, offset, index)
+        self.set_buffer(MESH, buffer, offset, 0, index)
     }
 
     /// `setMeshBufferOffset:atIndex:`.
     ///
     /// Err: as [`set_vertex_buffer_offset`](Self::set_vertex_buffer_offset).
     pub fn set_mesh_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error> {
-        self.set_buffer_offset(MESH, offset, index)
+        self.set_buffer_offset(MESH, offset, 0, index)
     }
 
     /// `setMeshBytes:length:atIndex:`, as [`set_vertex_bytes`](Self::set_vertex_bytes) for a
@@ -1892,7 +1988,7 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`set_vertex_bytes`](Self::set_vertex_bytes).
     pub fn set_mesh_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error> {
-        self.set_bytes(MESH, bytes, index)
+        self.set_bytes(MESH, bytes, 0, index)
     }
 
     /// `setMeshTexture:atIndex:` (`setMeshTextures:withRange:` is a loop of it), as
@@ -3712,7 +3808,7 @@ impl RenderCommandEncoder {
                 match value {
                     FieldValue::BufferAddress { slot, mask } => {
                         match self.tables[table].buffers.get(slot as usize) {
-                            Some(Bound::Buffer { buffer, offset }) if !executes => {
+                            Some(Bound::Buffer { buffer, offset, .. }) if !executes => {
                                 check_alignment(slot, mask, buffer, *offset)?
                             }
                             Some(Bound::Buffer { .. } | Bound::Bytes(..)) => {}
