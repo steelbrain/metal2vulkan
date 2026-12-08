@@ -2413,6 +2413,7 @@ pub(crate) fn retire(
         input_sets,
         coherence: _,
         invalid_resource: _,
+        unbound: _,
     } = gpu;
     if let Some(recorder) = recorder {
         core.recorders.give_back(core, recorder);
