@@ -24,9 +24,9 @@ use crate::tests::command::on_device::{
 };
 use crate::{
     BufferLayout, ClearColor, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue,
-    Device, HeapRange, HostBytes, LoadAction, MemoryClass, Metrics, PixelFormat, Region,
-    RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor, TexturePlace, TextureType,
-    TextureUsage,
+    Device, HeapRange, HostBytes, IndexClass, LoadAction, MemoryClass, Metrics, PixelFormat,
+    Region, RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor, TexturePlace,
+    TextureType, TextureUsage,
 };
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -93,7 +93,9 @@ fn a_submission_failed_twice_for_memory_ends_its_command_buffer() {
         let event = shared_event(&device);
         let side = 4;
         let d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, side, side);
-        let texture = (device.new_texture(&d, None)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+        let texture =
+            (device.new_texture(&d, Some(4096))).unwrap_or_else(|e| panic!("{name}: {e}"));
         let whole = Region {
             origin: [0; 3],
             size: [side, side, 1],
@@ -231,7 +233,9 @@ fn a_new_texture_the_failed_command_buffer_wrote_reads_zero() {
             TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, side, side);
         d.usage = TextureUsage::RENDER_TARGET;
         let queue = queue(&device);
-        let texture = (device.new_texture(&d, None)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+        let texture =
+            (device.new_texture(&d, Some(4096))).unwrap_or_else(|e| panic!("{name}: {e}"));
         let core = device.core();
         core.fail_submits.store(2, Relaxed);
         let failed = queue.command_buffer().expect("a command buffer");

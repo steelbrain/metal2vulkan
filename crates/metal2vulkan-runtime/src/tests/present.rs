@@ -985,12 +985,14 @@ mod on_device {
             let queue = device.new_command_queue(4).expect("a queue");
             let stand_in = StandIn::new(&device, &info);
             let ready = semaphore(&device);
+            // A colour render target, at an index of its own.
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
             // SAFETY: the stand-in is made with `info` on the device, in the undefined layout,
             // and is destroyed as a swapchain may be, below.
             let drawable = unsafe {
                 device.new_drawable_texture(
                     &descriptor(TextureUsage::RENDER_TARGET),
-                    None,
+                    Some(4096),
                     stand_in.image,
                     &info,
                 )
