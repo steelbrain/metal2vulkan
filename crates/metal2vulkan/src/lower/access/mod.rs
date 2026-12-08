@@ -61,9 +61,11 @@
 //!
 //! **Dynamic roots** ([`dynamic`]): pointers loaded from memory (buffers and pointer cells that do
 //! not forward) or made from integers, pointers whose address escapes, and every pointer sharing a
-//! root component with them, are wide fat pointers `u64vec2(root, offset)` resolved through the
-//! root table's resident set and accessed by device address, contained, with root-0 accesses
-//! counted under isolation; a stored or converted pointer is its guest address.
+//! root component with them, are wide pointers: the `u64` device address of the byte each names,
+//! which is also its Metal address. An access through one is at that address as given, with no
+//! root table, search, bounds check or count, apart from the null floor (an access under 64 KiB
+//! loads the zero range and stores nothing) and a speculative load, which is its slot's access;
+//! a stored or converted pointer is its Metal address.
 //!
 //! **Handles** ([`handle`]): texture and sampler values with static candidates are `u32` handle
 //! indices (`memory::handles`); a `select`, `phi`, `freeze`, or cast of them is integer arithmetic,

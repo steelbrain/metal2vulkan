@@ -103,7 +103,11 @@
 //! partial threadgroup's do. An object or mesh entry's wrapper (`lower::mesh`) still runs on every
 //! invocation, so its barriers and its `OpEmitMeshTasksEXT` or `OpSetMeshOutputsEXT` stay in the
 //! workgroup's uniform control flow. A mesh function's region states no grid and no flag: Metal
-//! rounds a mesh grid down to whole threadgroups, so a mesh threadgroup is never partial.
+//! rounds a mesh grid down to whole threadgroups, so a mesh threadgroup is never partial
+//! (`MTLRenderCommandEncoder.h`, SDK 27.0: "For mesh shaders, threadsPerGrid is rounded down to
+//! the neareset multiple of threadsPerMeshThreadgroup (in each dimension)"; the conformance case
+//! `mesh-grid-draws`, recorded on the M3 Max, rows `grid-threads-10x3-by-4x2` and
+//! `grid-threads-3x1-by-4`).
 //!
 //! **Partial object threadgroups** ([`DispatchPlan::partial_groups`]). Metal's `drawMeshThreads`
 //! with an object function launches the object threadgroups its threads fill, rounded up, the
@@ -701,7 +705,8 @@ pub fn plan_kernel(cx: &mut SelectCx<'_>, tier: Tier) -> Result<DispatchPlan, Er
         crate::pipeline::sym::Stage::Object => {
             cx.facts.insert(RuntimeFact::PartialObjectThreadgroups);
         }
-        // A mesh threadgroup is never partial: Metal rounds a mesh grid down to whole ones.
+        // A mesh threadgroup is never partial: Metal rounds a mesh grid down to whole ones
+        // (`MTLRenderCommandEncoder.h`; the module docs).
         _ => {}
     }
     let grid_edge = partial_groups && grid_edge(cx);
