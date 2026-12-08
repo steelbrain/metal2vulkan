@@ -398,12 +398,21 @@ fn once(test: &str, scenario: Scenario, calls: &[Call]) {
 }
 
 /// `call` failing twice at `scenario`'s site: the device is lost, and its loss names the call.
+/// Each armed failure is taken by a retry or left: where the site records again, the retry takes
+/// the second and the loss is its; where it does not, the first is the loss and the second is
+/// left.
 fn twice(test: &str, scenario: Scenario, call: Call) {
     each_device(test, |name, _, device| {
         let Some(ran) = scenario(name, &device, 0, Some((call, 2))) else {
             return;
         };
-        assert_eq!(ran.left, 0, "{name}: {call:?}: both calls failed");
+        assert_eq!(
+            ran.left + ran.retries,
+            1,
+            "{name}: {call:?}: the second failure taken by a retry ({}) or left ({})",
+            ran.retries,
+            ran.left
+        );
         assert!(
             !ran.completed,
             "{name}: {call:?}: the work did not complete"
