@@ -230,6 +230,7 @@ pub mod vertex_constant_step;
 pub mod vertex_fetch_reach;
 pub mod vertex_formats;
 pub mod vertex_step_rate;
+pub mod vertex_stride_binds;
 pub mod viewport_cuts;
 pub mod visibility;
 pub mod visible_tables;
@@ -591,6 +592,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.extend(compute_encoder_commands::all());
     cases.extend(attribute_strides::all());
     cases.extend(vertex_attribute_strides::all());
+    cases.extend(vertex_stride_binds::all());
     cases.extend(vertex_fetch_reach::all());
     cases.extend(vertex_constant_step::all());
     cases.extend(vertex_step_rate::all());
