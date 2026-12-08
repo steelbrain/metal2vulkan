@@ -468,14 +468,13 @@ in its memory.
   "Committed before" is the order the runtime is handed: a consumer that forwards a guest's
   releases (of memory, textures or samplers) hands each one over after every commit the guest made
   before it, or the guest's earlier work can meet memory and objects already freed.
-  So a program that keeps committing gives back what it stopped using within 250 ms plus the
-  frees ahead of it and the work in flight at its release that may reach past what it keeps. A
-  command buffer that may reach past what it keeps and waits at an event
-  (`CommandBuffer::encode_wait_for_event`) holds every such free released after its commit until
-  it retires, as a free waits for those command buffers committed before it in commit order; one
-  that reaches only what it keeps holds none (Known gaps of memory blocks).
-  The
-  harness's own rows `idle_frees` and `idle_frees_under_commits` hold each free, measured alone,
+  So a program that keeps committing gives back what it stopped using within 250 ms plus the frees
+  ahead of it and the work in flight at its release that may reach past what it keeps. A command
+  buffer that may reach past what it keeps and waits at an event
+  (`CommandBuffer::encode_wait_for_event`) holds every such free released after its commit until it
+  retires, as a free waits for those command buffers committed before it in commit order; one that
+  reaches only what it keeps holds none (Known gaps of memory blocks). The harness's own rows
+  `idle_frees` and `idle_frees_under_commits` hold each free, measured alone,
   to begin within 25 ms of its idle age, with no commits and with one every 2 ms. It frees
   between the allocations it makes, never beside one. Each class keeps a reserve that the idle
   rule does not free: its last idle 16 MiB allocation in the order the allocations were made, its
@@ -830,10 +829,9 @@ An imported block is Shared, and is the whole of an allocation of its own, whose
 counts against the device's allocations; `Gauges::imports` counts those live. The block lives
 until its last handle and its last buffer, command buffer or upload are gone, and every command
 buffer committed before then that may reach past what it keeps has retired (one may reach it by
-address alone; Memory blocks and buffers); then the block-maker
-thread frees its memory, which ends the import, and runs `release`, Metal's deallocator, after it
-(at teardown, on the thread that tears down). Neither `BlockMappings` hook runs for an imported
-block.
+address alone; Memory blocks and buffers); then the block-maker thread frees its memory, which
+ends the import, and runs `release`, Metal's deallocator, after it (at teardown, on the thread
+that tears down). Neither `BlockMappings` hook runs for an imported block.
 
 Each live import costs every submission host time in the driver, whether that submission uses it
 or not. On Mesa's AMD driver (RADV), every imported or exportable allocation is on a device-wide
@@ -1384,7 +1382,7 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   slots, an execution of an indirect command buffer), whatever memory or object it frees: such a
   command buffer reaches resources no encoder call named, so nothing says which. A guest that
   holds such a command buffer uncompleted (a long job, a wait on an event it does not signal) pins
-  every free and release on the device committed after it, and its memory grows until that
+  every free and release made on the device after its commit, and its memory grows until that
   command buffer completes. Every command buffer completes on one progress timeline, so a free
   that waits for such a command buffer submitted behind a long one that reaches only what it
   keeps waits for that one too.
