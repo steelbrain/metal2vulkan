@@ -2646,10 +2646,9 @@ category, and says what makes an operation carry the note and what may differ. E
   an infinity `+0`); a `half` function's signed zeros and NaN signs its `float` instruction's
   (`half` `sin(-0)` is `-0`, where Metal answers `+0`), and on every device a `half` `fmod`'s zero
   remainder its `float` remainder's (`half` `fmod(-2, 0.5)` is `-0`, where Metal answers `+0`);
-  `pow`, `powr` and `atan2` C99's special values by the device's comparisons around its instruction
-  (`pow(x, 1)` the device's `Pow`, where Metal answers `x`; an `f32` denormal operand as the device
-  reads it); and `round` C99's from the device's `Trunc` on every device (`round(-0.3)` is `-0`,
-  where Metal answers `+0`).
+  and `pow`, `powr` and `atan2` C99's special values by the device's comparisons around its
+  instruction (`pow(x, 1)` the device's `Pow`, where Metal answers `x`; an `f32` denormal operand as
+  the device reads it).
 - `metal2vulkan-degrade-native-division` (precision). `PrecisionNote::NativeDivision`: Native device
   maths: a precise `float` or `half` division, or Metal's fast division or reciprocal, is the
   device's `OpFDiv`, on every device: within Vulkan's 2.5 ulp, where

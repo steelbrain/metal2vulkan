@@ -1197,11 +1197,10 @@ pub enum PrecisionNote {
     /// function's zeros' and NaNs' signs its `float` instruction's (Metal's `half` `sin`, `tan`
     /// and `asin` of `-0` are `+0`, its `half` `asin` NaN takes the operand's sign), and on every
     /// device a `half` `fmod`'s zero remainder its `float` remainder's, the dividend's sign
-    /// (`half` `fmod(-2, 0.5)` is `-0`, where Metal answers `+0`); `pow`, `powr` and `atan2`
+    /// (`half` `fmod(-2, 0.5)` is `-0`, where Metal answers `+0`); and `pow`, `powr` and `atan2`
     /// C99's special values around the device's instruction, decided by the device's
     /// comparisons, so `pow(x, 1)` is the device's `Pow` (Metal answers `x`) and an `f32`
-    /// denormal operand reads as the device reads it; and `round` C99's, from the device's
-    /// `Trunc`, on every device (`round(-0.3)` is `-0`, where Metal answers `+0`).
+    /// denormal operand reads as the device reads it.
     /// **Recorded bound:** Vulkan's precision table for the instruction, where Metal promises 4 to
     /// 6 ulp precise and its fast-math table fast (MSL Tables 8.1, 8.2): `Exp2` and `Exp` 3 + 2·|x|
     /// ulp; `Log2` and `Log` 3 ulp outside `[0.5, 2]` and `2^-21` absolute inside; `Pow` inherited

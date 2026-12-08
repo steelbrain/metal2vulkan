@@ -4818,8 +4818,8 @@ fn mix_is_the_devices_fmix_on_every_profile() {
 /// returns the operand), and `sqrt`, noted `PrecisionNote::NativeNanEncoding`. `round` and `fract`
 /// return a NaN operand itself on Metal, and `asin`'s domain error takes the operand's sign: each
 /// the device's NaN on every profile, noted. None is selected.
-/// `round`'s zero is C99's (`-0` for `round(-0.3)`, where Metal answers `+0`), and `fract` of an
-/// infinity the device's `Fract`'s NaN (Metal's: `+0`, and `0x3BFF` with every flag).
+/// `round`'s zero is Metal's (`+0` for `round(-0.3)`, case a5cb5181), and `fract` of an infinity
+/// the device's `Fract`'s NaN (Metal's: `+0`, and `0x3BFF` with every flag).
 #[test]
 fn half_functions_answer_the_device_s_nan() {
     let hx = oh("hx", 0xFE01);
@@ -4852,7 +4852,7 @@ fn half_functions_answer_the_device_s_nan() {
         half_nan_kernel(
             "half_round_to_zero",
             format!("{tenth}  %s = call fast half @air.round.f16(half %hx)\n"),
-            Some(0x8000),
+            Some(0x0000),
         ),
         half_nan_kernel(
             "half_fract_flagged",

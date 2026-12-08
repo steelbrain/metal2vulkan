@@ -2044,10 +2044,13 @@ fn a_narrow_mask_after_a_signed_clamp_is_an_and() {
     }
 }
 
-/// `round`'s composition: halves away from zero, a zero result the operand's sign (C99's
-/// `round(-0.3)` is `-0`, where Metal answers `+0`: `PrecisionNote::NativeTranscendentals`).
-fn c99_round(x: f64) -> f64 {
-    x.round()
+/// Metal's `round`: halves away from zero, and every zero result `+0` (`round(-0.3)` and
+/// `round(-0)` are `+0` on the M3, case a5cb5181), where C99's keeps the operand's sign.
+fn metal_round(x: f64) -> f64 {
+    match x.round() {
+        r if r == 0.0 => 0.0,
+        r => r,
+    }
 }
 
 /// `median3(a, b, c)` of operand bits `b` as `min(max(c, min(a, b)), max(a, b))` of the device's
@@ -2084,7 +2087,7 @@ fn float_ref(op: FloatFn, bits: u8, a: &[u64]) -> Option<u64> {
         FloatFn::Floor => r(x(0).floor()),
         FloatFn::Ceil => r(x(0).ceil()),
         FloatFn::Trunc => r(x(0).trunc()),
-        FloatFn::Round => r(c99_round(x(0))),
+        FloatFn::Round => r(metal_round(x(0))),
         FloatFn::Rint => r(x(0).round_ties_even()),
         FloatFn::Fract | FloatFn::FastFract => {
             // `Fract`'s `x - floor(x)`, rounded once: a NaN at a NaN or an infinity.
@@ -2244,7 +2247,7 @@ fn copysign_moves_exactly_the_sign_bit() {
 
 /// The exactly specified float functions answer their instructions' answers: the device's own
 /// for `fabs`, `sign`, `fract`, `median3` and `mix` (`FAbs`, `FSign`, `Fract`, `NMin`/`NMax`,
-/// `FMix`), and C99's `round` of the device's `Trunc`.
+/// `FMix`), and Metal's `round` of the device's `Trunc`.
 #[test]
 fn exact_float_functions_answer_their_instructions() {
     let fns = [
@@ -2328,8 +2331,8 @@ fn exact_float_functions_answer_their_instructions() {
 /// the fast `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh` and `atanh` (the instruction alone, with no
 /// flush past Metal's last evaluated quadrant and no MSL Table 8.2 formula), `fabs`, `sign`,
 /// `fract` and `fast::fract` (`FAbs`, `FSign`, `Fract`, with no bit operation), `median3` (`NMin`
-/// and `NMax` alone), `mix` (`FMix`) and `fast::sqrt` (`Sqrt`). `round` is C99's from the device's
-/// `Trunc`.
+/// and `NMax` alone), `mix` (`FMix`) and `fast::sqrt` (`Sqrt`). `round` is Metal's from the
+/// device's `Trunc`.
 #[test]
 fn functions_with_an_instruction_are_that_instruction() {
     use crate::spv::GlslStd450Op as G;

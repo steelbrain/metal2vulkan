@@ -1047,7 +1047,7 @@ fn narrow_float_functions_on(f: Form, vals: &[u64]) {
                     FloatFn::Floor => x(0).floor(),
                     FloatFn::Ceil => x(0).ceil(),
                     FloatFn::Trunc => x(0).trunc(),
-                    FloatFn::Round => c99_round(x(0)),
+                    FloatFn::Round => metal_round(x(0)),
                     FloatFn::Rint => x(0).round_ties_even(),
                     // The device's `Fract`: a NaN at a NaN and an infinity.
                     FloatFn::Fract if !x(0).is_finite() => f64::NAN,
