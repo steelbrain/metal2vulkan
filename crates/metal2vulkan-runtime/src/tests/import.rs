@@ -489,23 +489,30 @@ pub(crate) mod on_device {
     }
 
     /// A loss while an import's release waits for other work does not keep the release from
-    /// running: host memory imported into a Shared block nothing uses, given back while a fill of
-    /// another block is in flight behind busy work, so its release waits for the fill's
-    /// submission to complete. At the loss, once the busy work is let go, the device's idle wait
-    /// covers the fill: the fill ends DeviceLost in flight, and what waited for its progress value
-    /// goes, the release among it. The completion side's mark of that value is printed.
+    /// running: host memory imported into a Shared block nothing uses, given back while a command
+    /// buffer that fills another block and may reach past what it keeps (a read through a
+    /// `gpuAddress` stored in memory, `ab_address`) is in flight behind busy work, so its release
+    /// waits for that submission to complete. At the loss, once the busy work is let go, the
+    /// device's idle wait covers the fill: the fill ends DeviceLost in flight, and what waited for
+    /// its progress value goes, the release among it. The completion side's mark of that value is
+    /// printed.
     #[test]
     fn every_device_runs_a_release_waiting_on_other_work_after_a_loss() {
+        use crate::tests::argument_tier::on_device::{library, reach_by_address, state};
         let loss = DeviceLoss {
             call: "vkQueuePresentKHR",
             result: vk::Result::ERROR_DEVICE_LOST,
             fault: None,
+        };
+        let Some(pointers) = library("ab_pointers") else {
+            return;
         };
         each_device("release_behind_other_work", |name, _, device| {
             let Some(alignment) = (device.core().imports.host.as_ref()).map(|(_, at)| *at) else {
                 println!("release after a loss: {name}: imports no host memory; not run");
                 return;
             };
+            let read = state(name, &device, &pointers, "ab_address");
             let other = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
             let target = (device.new_buffer(other.id, 0, 4096, None)).expect("a buffer");
             let busy = Busy::new(&device);
@@ -514,6 +521,7 @@ pub(crate) mod on_device {
             let mut encoder = filled.blit_command_encoder().expect("an encoder");
             encoder.fill_buffer(&target, 0..4096, 0x5a).expect("a fill");
             encoder.end_encoding();
+            let read_out = reach_by_address(name, &device, &read, &filled);
             let before = device.counters().metrics().submissions;
             filled.commit().expect("a commit");
             within("the fill's submission", || {
@@ -549,7 +557,7 @@ pub(crate) mod on_device {
                 marked,
                 device.core().done.completed()
             );
-            drop((busy, filled, queue, target, other, device));
+            drop((busy, filled, read_out, read, queue, target, other, device));
             free(mapping);
         });
     }

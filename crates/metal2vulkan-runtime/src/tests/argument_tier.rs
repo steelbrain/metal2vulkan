@@ -27,7 +27,7 @@
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::{
         ArgumentBuffersTier, Block, Buffer, CommandBuffer, CommandBufferStatus, CommandQueue,
@@ -38,7 +38,7 @@ mod on_device {
     use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 
     /// The fixture `name`'s library, or None where `llvm-as` is missing.
-    fn library(name: &str) -> Option<Library> {
+    pub(crate) fn library(name: &str) -> Option<Library> {
         match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
             Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
             Err(AssembleError::Missing(why)) => {
@@ -50,7 +50,12 @@ mod on_device {
     }
 
     /// The state of `entry`, each texture read's sampler at index 0.
-    fn state(name: &str, device: &Device, library: &Library, entry: &str) -> ComputePipelineState {
+    pub(crate) fn state(
+        name: &str,
+        device: &Device,
+        library: &Library,
+        entry: &str,
+    ) -> ComputePipelineState {
         let function = library.function(entry).expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
@@ -536,9 +541,8 @@ mod on_device {
     }
 
     /// Records on `queue`, uncommitted, a command buffer that may reach past what it keeps
-    /// (`crate::command::Unbound::Pipeline`): it waits for `event` to reach 1, then reads a buffer
-    /// through a `gpuAddress` the CPU wrote (`ab_address`), which no encoder call names, into the
-    /// buffer it returns beside it, `ab_address`'s answer once it completes ([`read_by_address`]).
+    /// (`crate::command::Unbound::Pipeline`): it waits for `event` to reach 1, then
+    /// [`reach_by_address`], whose buffer it returns beside it.
     fn reaching(
         name: &str,
         device: &Device,
@@ -546,6 +550,22 @@ mod on_device {
         queue: &CommandQueue,
         event: &SharedEvent,
     ) -> (CommandBuffer, Buffer) {
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        (command_buffer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+        let out = reach_by_address(name, device, read, &command_buffer);
+        (command_buffer, out)
+    }
+
+    /// Encodes in `command_buffer` a dispatch of `read`, `ab_address`'s state, that reads a buffer
+    /// through a `gpuAddress` the CPU wrote, which no encoder call names, so the command buffer
+    /// may reach past what it keeps (`crate::command::Unbound::Pipeline`). Returns the buffer it
+    /// writes, `ab_address`'s answer once it completes ([`read_by_address`]).
+    pub(crate) fn reach_by_address(
+        name: &str,
+        device: &Device,
+        read: &ComputePipelineState,
+        command_buffer: &CommandBuffer,
+    ) -> Buffer {
         let mut shared = Shared::new(device);
         let read_from = shared.of(
             device,
@@ -553,8 +573,6 @@ mod on_device {
         );
         let held = shared.of(device, &(read_from.gpu_address() + 8).to_le_bytes());
         let out = shared.of(device, &u32_bytes((0..THREADS).map(|_| 0)));
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        (command_buffer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
         let mut encoder =
             (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
         encoder.set_compute_pipeline_state(read).expect("a state");
@@ -563,7 +581,7 @@ mod on_device {
         (encoder.dispatch_threadgroups([2, 1, 1], [THREADS / 2, 1, 1]))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         encoder.end_encoding();
-        (command_buffer, out)
+        out
     }
 
     /// What [`reaching`]'s command buffer writes, once it completed.
@@ -860,7 +878,7 @@ mod on_device {
             let queue = device.new_command_queue(2).expect("a queue");
             let (first, first_out) = reaching(name, &device, &read, &queue, &event);
             first.commit().expect("a commit");
-            let mark = core.pool.commits();
+            let mark = core.pool.unbound_commits();
             let live = counters.gauges().textures;
             drop(texture);
             let waiting = counters.gauges().releases_waiting;
