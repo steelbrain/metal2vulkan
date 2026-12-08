@@ -211,6 +211,8 @@ impl Printer<'_, '_> {
             }
             Some(Md::Node { .. }) => Ok(format!("!{}", id.raw())),
             Some(Md::Debug) => Err(WriteError::Unsupported(Unspellable::DebugMetadata)),
+            // Only a function's own metadata holds one, and a module never does.
+            Some(Md::Local) => Err(bad("function-local metadata in a module")),
             None => Err(bad("metadata id out of range")),
         }
     }
