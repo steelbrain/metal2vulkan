@@ -2648,7 +2648,9 @@ category, and says what makes an operation carry the note and what may differ. E
   remainder its `float` remainder's (`half` `fmod(-2, 0.5)` is `-0`, where Metal answers `+0`);
   and `pow`, `powr` and `atan2` C99's special values by the device's comparisons around its
   instruction (`pow(x, 1)` the device's `Pow`, where Metal answers `x`; an `f32` denormal operand as
-  the device reads it).
+  the device reads it). `round` is not among them: it answers Metal's bits on every device, a zero
+  result `+0` (`round(-0.3)` and `round(-0.0)` are `+0`; the validation case
+  `round-answers-the-sign-of-a-zero-it-rounds-to`).
 - `metal2vulkan-degrade-native-division` (precision). `PrecisionNote::NativeDivision`: Native device
   maths: a precise `float` or `half` division, or Metal's fast division or reciprocal, is the
   device's `OpFDiv`, on every device: within Vulkan's 2.5 ulp, where
