@@ -486,7 +486,7 @@ impl Facts {
         self.managed = (draws.buffers.iter())
             .any(|&(table, slot, _)| tables[table].buffer(slot).is_some_and(copied))
             || (draws.bindings.iter())
-                .any(|&(_, index)| tables[VERTEX].buffer(index).is_some_and(copied))
+                .any(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index).is_some_and(copied))
             || (draws.textures.iter()).any(|&(table, slot, access)| {
                 access.writes()
                     && (tables[table].texture(slot)).is_some_and(|t| t.managed_over().is_some())
@@ -4960,7 +4960,7 @@ impl RenderCommandEncoder {
         let building = (self.building.as_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         let vertex_reads = (draws.bindings.iter())
-            .filter_map(|&(_, index)| tables[VERTEX].buffer(index))
+            .filter_map(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index))
             .chain(index.into_iter().flatten().map(BufferObject::object))
             .chain(factors);
         let copies = match overs {
@@ -5114,7 +5114,10 @@ impl RenderCommandEncoder {
             .map(|(buffer, _)| &**buffer);
         (draws.buffers.iter())
             .filter_map(|&(table, slot, _)| tables[table].buffer(slot))
-            .chain((draws.bindings.iter()).filter_map(|&(_, index)| tables[VERTEX].buffer(index)))
+            .chain(
+                (draws.bindings.iter())
+                    .filter_map(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index)),
+            )
             .chain(index.into_iter().flatten().map(BufferObject::object))
             .chain(factors)
             .any(managed)
