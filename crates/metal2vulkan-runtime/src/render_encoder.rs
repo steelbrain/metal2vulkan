@@ -1589,7 +1589,9 @@ impl RenderCommandEncoder {
     /// descriptor's layout of `MTLBufferLayoutStrideDynamic` whose buffer index is `index` fetches
     /// its elements at each later draw. A layout of a stride of its own fetches at that stride
     /// whatever the bind's, as an M3 Max fetches it (the conformance suite's `vertex-stride-*`
-    /// cases).
+    /// cases, recorded with Metal's API validation off: the validation layer stops a draw after
+    /// this call on such a layout, and one at `MTLAttributeStrideStatic` on a layout of
+    /// `MTLBufferLayoutStrideDynamic`, and the runtime draws both as plain Metal does).
     ///
     /// A state made for indirect command buffers fetches its attributes in its shader, at the
     /// stride's low 32 bits: every stride reads as Metal reads it, `MTLAttributeStrideStatic`

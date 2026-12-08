@@ -5464,7 +5464,11 @@ cache is answered compile-required on both.
     of 0, as an Apple M3 Max on macOS 27.0.1 read it (`vertex-stride-plain-binds`). Each draw
     binds such a binding through `vkCmdBindVertexBuffers2` with its stride, and the content's other
     bindings with their descriptor's. A layout of a stride of its own fetches at it whatever the
-    bind's stride, as Metal does (`vertex-stride-fixed-layout`). A draw at a stride Vulkan's
+    bind's stride, as Metal does (`vertex-stride-fixed-layout`). Basis: the M3 Max's answers
+    (`vertex-stride-*`) were recorded with Metal's API validation off; the validation layer stops
+    a draw at `MTLAttributeStrideStatic` on a layout of `MTLBufferLayoutStrideDynamic` and a draw
+    after any stride setter on a layout of a stride of its own, and the runtime draws both as
+    plain Metal does. A draw at a stride Vulkan's
     vertex input does not fetch at is refused (Known gaps of render encoders); a state made for
     indirect command buffers fetches at every stride (Indirect command buffers).
 - What has no fixed-function equivalent on the floor is refused at creation by the translator,
