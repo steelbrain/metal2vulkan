@@ -3415,7 +3415,9 @@ fn submit(
             let upload = match Upload::hand_over(core, handed, hand) {
                 Ok(upload) => upload,
                 Err(loss) => {
-                    ok = ok.and(Err(loss));
+                    if ok.is_ok() {
+                        ok = Err(loss);
+                    }
                     return None;
                 }
             };
