@@ -602,6 +602,93 @@ mod on_device {
         });
     }
 
+    /// Sets an event to 1 as it drops, at a test's end or in its panic, so a command buffer held
+    /// at a wait for that value completes and the device's teardown does not wait for it.
+    struct Unblock<'a>(&'a crate::SharedEvent);
+
+    impl Drop for Unblock<'_> {
+        fn drop(&mut self) {
+            self.0.set_signaled_value(1);
+        }
+    }
+
+    /// A release waits for no command buffer in flight that cannot reach what it frees
+    /// (`crate::memory::Wait`). A command buffer that only waits on an event keeps nothing and
+    /// runs no pipeline. It is committed before the last handles drop of a 17 MiB Shared block (an
+    /// allocation of its own) and of a texture at an index. With the event unset, an ask to free
+    /// every idle allocation now frees the block's allocation, and the index is vacated: the
+    /// Shared allocation bytes and the descriptor-slot gauges fall while the command buffer is
+    /// still held, and the reaper then frees the texture's image. Then the event is set and the
+    /// command buffer completes.
+    #[test]
+    fn every_device_frees_a_release_under_work_that_cannot_reach_it() {
+        use crate::tests::command::on_device::{shared_event, within, PATIENCE};
+        use crate::CommandBufferStatus;
+        const LEN: u64 = 17 << 20;
+        each_device("argument_tier_unreached_release", |name, _, device| {
+            let (counters, core) = (device.counters(), device.core());
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 2, 2);
+            d.usage = TextureUsage::SHADER_READ;
+            let texture =
+                (device.new_texture(&d, Some(1))).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let block = (device.take_block(MemoryClass::Shared, LEN)).expect("a block of its own");
+            let allocation = block.allocation;
+            let len = (core.pool.allocations(MemoryClass::Shared).into_iter())
+                .find(|&(id, ..)| id == allocation)
+                .map(|(_, len, ..)| len)
+                .expect("the block's allocation");
+            let queue = device.new_command_queue(2).expect("a queue");
+            // A command buffer completed after them carries and retires what their making left
+            // in flight.
+            let first = queue.command_buffer().expect("a command buffer");
+            first.commit().expect("a commit");
+            finished(name, &first);
+            let event = shared_event(&device);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            (command_buffer.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+            command_buffer.commit().expect("a commit");
+            let unblock = Unblock(&event);
+            let before = counters.gauges();
+            drop((texture, block));
+            assert!(
+                core.pool
+                    .free_idle_now(std::time::Instant::now() + PATIENCE),
+                "{name}: the block-maker thread's answer"
+            );
+            let after = counters.gauges();
+            let status = command_buffer.status();
+            assert!(
+                !matches!(
+                    status,
+                    CommandBufferStatus::Completed | CommandBufferStatus::Error
+                ),
+                "{name}: the command buffer is held at its wait: {status:?}"
+            );
+            assert!(
+                !(core.pool.allocations(MemoryClass::Shared).iter())
+                    .any(|&(id, ..)| id == allocation),
+                "{name}: the block's allocation is freed under work that cannot reach it"
+            );
+            assert_eq!(
+                (after.shared_allocation_bytes, after.descriptor_slots),
+                (
+                    before.shared_allocation_bytes - len,
+                    before.descriptor_slots - 1
+                ),
+                "{name}: the Shared allocation bytes and the descriptor slots under the held work"
+            );
+            within("the reaper's free of the image", || {
+                let gauges = counters.gauges();
+                gauges.releases_waiting == 0 && gauges.textures < before.textures
+            });
+            drop(unblock);
+            finished(name, &command_buffer);
+            println!("{name}: a release freed under work that cannot reach it");
+        });
+    }
+
     /// A release waits for no command buffer committed after it (`crate::memory::Wait`): a
     /// texture at an index is released under a command buffer that waits on an event, which is
     /// then set, and that command buffer completes. A second command buffer, committed after,
