@@ -1,0 +1,175 @@
+target triple = "air64_v28-apple-macosx26.0.0"
+source_filename = "-"
+; datalayout DataLayout { endian: Little, pointers: {0: PointerSpec { size_bits: 64, abi_bits: 64, pref_bits: 64, index_bits: 64 }}, ints: {1: AlignSpec { abi_bits: 8, pref_bits: 8 }, 8: AlignSpec { abi_bits: 8, pref_bits: 8 }, 16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }}, floats: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }}, vectors: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 24: AlignSpec { abi_bits: 32, pref_bits: 32 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 48: AlignSpec { abi_bits: 64, pref_bits: 64 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 96: AlignSpec { abi_bits: 128, pref_bits: 128 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }, 192: AlignSpec { abi_bits: 256, pref_bits: 256 }, 256: AlignSpec { abi_bits: 256, pref_bits: 256 }, 512: AlignSpec { abi_bits: 512, pref_bits: 512 }, 1024: AlignSpec { abi_bits: 1024, pref_bits: 1024 }}, aggregate: AlignSpec { abi_bits: 0, pref_bits: 64 }, native_ints: [8, 16, 32], stack_align_bits: None, alloca_space: 0, program_space: 0, globals_space: 0, mangling: None, fn_ptr_align: None, non_integral: [] }
+%t4 = type void (ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), ptr addrspace(1), i32)
+%t8 = type <4 x i32> (<4 x i16>)
+%t10 = type float (float)
+%t12 = type half (half)
+%t14 = type <4 x float> (<4 x float>)
+%t16 = type <4 x half> (<4 x half>)
+%t18 = type [2 x i32]
+c8 = %t18 [27, 2]
+
+define %t4 @f0 "round_signed_zeros" memory(ModRef, NoModRef, NoModRef) "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins"="" "no-trapping-math"="true" "stack-protector-buffer-size"="8" %a0( Ref nocapture "air-buffer-no-alias"="" ) %a1( Ref nocapture "air-buffer-no-alias"="" ) %a2( Ref nocapture "air-buffer-no-alias"="" ) %a3( Ref nocapture "air-buffer-no-alias"="" ) %a4( Mod nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = zext %a5 to i64
+  %i1 = getelementptr inbounds float, %a0, %i0
+  %i2 = load float, %i1, align 4
+  %i3 = tail call float @f2 [air Math(Math { f: Round, precision: Precise, ty: NumTy { elem: F32, lanes: 1 } })](%i2)
+  %i4 = getelementptr inbounds i32, %a4, %i0
+  %i5 = bitcast %i4 to ptr addrspace(1)
+  store %i3, %i5, align 4
+  %i7 = getelementptr inbounds half, %a1, %i0
+  %i8 = load half, %i7, align 2
+  %i9 = tail call half @f3 [air Math(Math { f: Round, precision: Precise, ty: NumTy { elem: F16, lanes: 1 } })](%i8)
+  %i10 = bitcast %i9 to i16
+  %i11 = zext %i10 to i32
+  %i12 = add i32 %a5, i32 8
+  %i13 = zext %i12 to i64
+  %i14 = getelementptr inbounds i32, %a4, %i13
+  store %i11, %i14, align 4
+  %i16 = icmp ult %a5, i32 2
+  br %i16, bb1, bb2
+bb1:
+  %i18 = getelementptr inbounds <4 x float>, %a2, %i0
+  %i19 = load <4 x float>, %i18, align 16
+  %i20 = tail call <4 x float> @f4 [air Math(Math { f: Round, precision: Precise, ty: NumTy { elem: F32, lanes: 4 } })](%i19)
+  %i21 = bitcast %i20 to <4 x i32>
+  %i22 = getelementptr inbounds <4 x half>, %a3, %i0
+  %i23 = load <4 x half>, %i22, align 8
+  %i24 = tail call <4 x half> @f5 [air Math(Math { f: Round, precision: Precise, ty: NumTy { elem: F16, lanes: 4 } })](%i23)
+  %i25 = bitcast %i24 to <4 x i16>
+  %i26 = tail call <4 x i32> @f1 [air Convert(Convert { dst: NumTy { elem: I32, lanes: 4 }, dst_kind: Unsigned, src: NumTy { elem: I16, lanes: 4 }, src_kind: Unsigned, src_fp8: None, rounding: None, saturate: false })](%i25)
+  %i27 = shl nuw nsw i32 %a5, i32 2
+  %i28 = add nuw nsw i32 %i27, i32 16
+  %i29 = extractelement %i21, i64 0
+  %i30 = zext %i28 to i64
+  %i31 = getelementptr inbounds i32, %a4, %i30
+  store %i29, %i31, align 4
+  %i33 = extractelement %i21, i64 1
+  %i34 = add nuw nsw i32 %i27, i32 17
+  %i35 = zext %i34 to i64
+  %i36 = getelementptr inbounds i32, %a4, %i35
+  store %i33, %i36, align 4
+  %i38 = extractelement %i21, i64 2
+  %i39 = add nuw nsw i32 %i27, i32 18
+  %i40 = zext %i39 to i64
+  %i41 = getelementptr inbounds i32, %a4, %i40
+  store %i38, %i41, align 4
+  %i43 = extractelement %i21, i64 3
+  %i44 = add nuw nsw i32 %i27, i32 19
+  %i45 = zext %i44 to i64
+  %i46 = getelementptr inbounds i32, %a4, %i45
+  store %i43, %i46, align 4
+  %i48 = extractelement %i26, i64 0
+  %i49 = add nuw nsw i32 %i27, i32 24
+  %i50 = zext %i49 to i64
+  %i51 = getelementptr inbounds i32, %a4, %i50
+  store %i48, %i51, align 4
+  %i53 = extractelement %i26, i64 1
+  %i54 = add nuw nsw i32 %i27, i32 25
+  %i55 = zext %i54 to i64
+  %i56 = getelementptr inbounds i32, %a4, %i55
+  store %i53, %i56, align 4
+  %i58 = extractelement %i26, i64 2
+  %i59 = add nuw nsw i32 %i27, i32 26
+  %i60 = zext %i59 to i64
+  %i61 = getelementptr inbounds i32, %a4, %i60
+  store %i58, %i61, align 4
+  %i63 = extractelement %i26, i64 3
+  %i64 = add nuw nsw i32 %i27, i32 27
+  %i65 = zext %i64 to i64
+  %i66 = getelementptr inbounds i32, %a4, %i65
+  store %i63, %i66, align 4
+  br bb2
+bb2:
+  ret void
+}
+
+declare %t8 @f1 "air.convert.u.v4i32.u.v4i16" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t10 @f2 "air.round.f32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t12 @f3 "air.round.f16" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t14 @f4 "air.round.v4f32" memory(NoModRef, NoModRef, NoModRef)
+
+declare %t16 @f5 "air.round.v4f16" memory(NoModRef, NoModRef, NoModRef)
+!md0 = !"SDK Version"
+!md1 = !"wchar_size"
+!md2 = !"frame-pointer"
+!md3 = !"air.max_device_buffers"
+!md4 = !"air.max_constant_buffers"
+!md5 = !"air.max_threadgroup_buffers"
+!md6 = !"air.max_textures"
+!md7 = !"air.max_read_write_textures"
+!md8 = !"air.max_samplers"
+!md9 = !"air.buffer"
+!md10 = !"air.location_index"
+!md11 = !"air.read"
+!md12 = !"air.address_space"
+!md13 = !"air.arg_type_size"
+!md14 = !"air.arg_type_align_size"
+!md15 = !"air.arg_type_name"
+!md16 = !"float"
+!md17 = !"air.arg_name"
+!md18 = !"xf"
+!md19 = !"half"
+!md20 = !"xh"
+!md21 = !"float4"
+!md22 = !"vf"
+!md23 = !"half4"
+!md24 = !"vh"
+!md25 = !"air.read_write"
+!md26 = !"uint"
+!md27 = !"out"
+!md28 = !"air.thread_position_in_grid"
+!md29 = !"t"
+!md30 = !"air.compile.denorms_disable"
+!md31 = !"air.compile.fast_math_disable"
+!md32 = !"air.compile.framebuffer_fetch_enable"
+!md33 = !"Apple metal version 32023.922 (metalfe-32023.922.4)"
+!md34 = !"Metal"
+!md35 = i32 2
+!md36 = %t18 c8
+!md37 = i32 1
+!md38 = i32 4
+!md39 = i32 7
+!md40 = i32 31
+!md41 = i32 128
+!md42 = i32 8
+!md43 = i32 16
+!md44 = ptr addrspace(0) @f0
+!md45 = i32 0
+!md46 = i32 3
+!md47 = i32 5
+!md48 = !{!md35, !md0, !md36}
+!md49 = !{!md37, !md1, !md38}
+!md50 = !{!md39, !md2, !md35}
+!md51 = !{!md39, !md3, !md40}
+!md52 = !{!md39, !md4, !md40}
+!md53 = !{!md39, !md5, !md40}
+!md54 = !{!md39, !md6, !md41}
+!md55 = !{!md39, !md7, !md42}
+!md56 = !{!md39, !md8, !md43}
+!md57 = !{}
+!md58 = !{!md45, !md9, !md10, !md45, !md37, !md11, !md12, !md37, !md13, !md38, !md14, !md38, !md15, !md16, !md17, !md18}
+!md59 = !{!md37, !md9, !md10, !md37, !md37, !md11, !md12, !md37, !md13, !md35, !md14, !md35, !md15, !md19, !md17, !md20}
+!md60 = !{!md35, !md9, !md10, !md35, !md37, !md11, !md12, !md37, !md13, !md43, !md14, !md43, !md15, !md21, !md17, !md22}
+!md61 = !{!md46, !md9, !md10, !md46, !md37, !md11, !md12, !md37, !md13, !md42, !md14, !md42, !md15, !md23, !md17, !md24}
+!md62 = !{!md38, !md9, !md10, !md38, !md37, !md25, !md12, !md37, !md13, !md38, !md14, !md38, !md15, !md26, !md17, !md27}
+!md63 = !{!md47, !md28, !md15, !md26, !md17, !md29}
+!md64 = !{!md58, !md59, !md60, !md61, !md62, !md63}
+!md65 = !{!md44, !md57, !md64}
+!md66 = !{!md30}
+!md67 = !{!md31}
+!md68 = !{!md32}
+!md69 = !{!md33}
+!md70 = !{!md35, !md42, !md45}
+!md71 = !{!md34, !md38, !md45, !md45}
+!"llvm.module.flags" = !{!md48, !md49, !md50, !md51, !md52, !md53, !md54, !md55, !md56}
+!"air.kernel" = !{!md65}
+!"air.compile_options" = !{!md66, !md67, !md68}
+!"llvm.ident" = !{!md69}
+!"air.version" = !{!md70}
+!"air.language_version" = !{!md71}
