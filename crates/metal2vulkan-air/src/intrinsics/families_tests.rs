@@ -2439,6 +2439,55 @@ fn texture_immediates_bind() {
     assert_eq!(t.access, Some(Access::ReadWrite));
 }
 
+/// An AIR 2.8 barrier's scope operand is its memory scope, and its name its execution scope, as
+/// in AIR 2.9: Metal's `metal_compute` header writes `simdgroup_barrier(flags)` before MSL 3.2 as
+/// `__metal_simdgroup_barrier(flags, seq_cst, __METAL_MEMORY_SCOPE_THREADGROUP__)`, which the
+/// compiler emits as `air.simdgroup.barrier(flags, 1)`, and from MSL 3.2 passes any
+/// `thread_scope` (0, 1, 2 or 4) as either barrier's last operand.
+#[test]
+fn an_air_2_8_barrier_s_operand_is_its_memory_scope() {
+    let mut c = Consts::new();
+    for (name, barrier, own) in [
+        (
+            "air.wg.barrier",
+            BarrierName::Threadgroup,
+            ThreadScope::Threadgroup,
+        ),
+        (
+            "air.simdgroup.barrier",
+            BarrierName::Simdgroup,
+            ThreadScope::Simdgroup,
+        ),
+    ] {
+        let decl = DeclClass::Air(air(name));
+        for (raw, memory) in [
+            (0, ThreadScope::Thread),
+            (1, ThreadScope::Threadgroup),
+            (2, ThreadScope::Device),
+            (4, ThreadScope::Simdgroup),
+        ] {
+            let args = [c.i32(2), c.i32(raw)];
+            let Ok(Bound::Air(AirIntrinsic::Sync(s))) = bind(decl, &args, &c.table) else {
+                panic!("{name} scope {raw}");
+            };
+            assert_eq!(
+                s,
+                Sync::Barrier {
+                    name: barrier,
+                    flags: MemFlags {
+                        threadgroup: true,
+                        ..MemFlags::default()
+                    },
+                    order: None,
+                    scope: own,
+                    memory,
+                },
+                "{name} scope {raw}"
+            );
+        }
+    }
+}
+
 #[test]
 fn barrier_and_fence_immediates_bind() {
     let mut c = Consts::new();
@@ -2464,28 +2513,14 @@ fn barrier_and_fence_immediates_bind() {
         }
     );
     assert_eq!(s.barrier_order(), Some(MemoryOrder::SeqCst));
-    // The AIR 2.8 scope is the operand's, whichever intrinsic spells it, and is also the memory
-    // scope.
-    let args = [c.i32(0), c.i32(1)];
-    let Ok(Bound::Air(AirIntrinsic::Sync(s))) = bind(sg, &args, &c.table) else {
-        panic!("bind");
-    };
-    assert!(matches!(
-        s,
-        Sync::Barrier {
-            name: BarrierName::Simdgroup,
-            scope: ThreadScope::Threadgroup,
-            memory: ThreadScope::Threadgroup,
-            ..
-        }
-    ));
-    // Unknown flag bits and non-barrier scopes stay unknown.
+    // Unknown flag bits, and scopes outside `thread_scope`'s four, stay unknown.
     for args in [
         [c.i32(32), c.i32(1)],
-        [c.i32(1), c.i32(2)],
+        [c.i32(1), c.i32(3)],
         [c.i32(1), c.i32(7)],
     ] {
         assert_eq!(bind(wg, &args, &c.table), Ok(Bound::Unknown));
+        assert_eq!(bind(sg, &args, &c.table), Ok(Bound::Unknown));
     }
     let v = Value::Arg(crate::ir::ArgIdx::new(0));
     assert_eq!(
@@ -3029,7 +3064,8 @@ fn air_2_9_barriers_read_their_order() {
                 "{name} scope {raw}: {s:?}"
             );
         }
-        // The same barrier in both forms: the 2.8 form's order is `seq_cst`.
+        // The same barrier in both forms: the 2.8 form's order is `seq_cst`, and its scopes are
+        // the 2.9 form's.
         let (Ok(Bound::Air(AirIntrinsic::Sync(a))), Ok(Bound::Air(AirIntrinsic::Sync(b)))) = (
             bind(old, &[c.i32(2), c.i32(4)], &c.table),
             bind(new, &[c.i32(2), c.i32(5), c.i32(4)], &c.table),
@@ -3037,6 +3073,7 @@ fn air_2_9_barriers_read_their_order() {
             panic!("{name}");
         };
         assert_eq!(a.barrier_order(), b.barrier_order());
+        assert_eq!(a.alternative(), Some(b));
         // `consume` (1) and values past `seq_cst` have no Metal spelling, nor a scope past the
         // simdgroup's or a flag past `mem_object_data`.
         for args in [

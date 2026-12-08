@@ -1,19 +1,20 @@
 //! `lower::sync::barrier`: barriers, `air.atomic.fence`, and derivatives.
 //!
 //! - **Barriers** (`air.wg.barrier`, `air.simdgroup.barrier`). The execution scope is the one
-//!   `air::intrinsics::sync` decodes (an AIR 2.8 barrier's scope operand, never its spelling; an
-//!   AIR 2.9 barrier's name): a threadgroup barrier is `OpControlBarrier(Workgroup, …)`, compute
-//!   only (a threadgroup barrier in a render stage is tile shading); a simdgroup barrier is
-//!   `OpControlBarrier(Subgroup, …)` in any stage, and makes the function's simd class cross-lane,
-//!   so the subgroup tier pins 32 lanes. Metal's `mem_flags` order the named memories among the
-//!   threads of the barrier's memory scope: the execution scope for an AIR 2.8 barrier, and for an
-//!   AIR 2.9 one its `thread_scope` operand (`Subgroup`, `Workgroup`, compute only, or `Device`,
-//!   reported to the memory-model family as a fence's is; `thread_scope_thread` orders nothing
-//!   another thread observes, a pure execution barrier). The semantics are the barrier's order with
-//!   `UniformMemory` (`mem_device`), `WorkgroupMemory` (`mem_threadgroup`, and
-//!   `mem_threadgroup_imageblock`: a kernel's explicit imageblock is staged in the threadgroup
-//!   arena, and a render stage's is refused), and `ImageMemory` (`mem_texture`); `WorkgroupMemory`
-//!   also for `mem_object_data` in an object or mesh function, whose payload it names
+//!   `air::intrinsics::sync` decodes, the barrier's name in both AIR forms: a threadgroup barrier
+//!   is `OpControlBarrier(Workgroup, …)`, compute only (a threadgroup barrier in a render stage is
+//!   tile shading); a simdgroup barrier is `OpControlBarrier(Subgroup, …)` in any stage, and makes
+//!   the function's simd class cross-lane, so the subgroup tier pins 32 lanes. Metal's `mem_flags`
+//!   order the named memories among the threads of the barrier's memory scope, its scope operand
+//!   in both forms (`Subgroup`, `Workgroup`, compute only, or `Device`, reported to the
+//!   memory-model family as a fence's is; `thread_scope_thread` orders nothing another thread
+//!   observes, a pure execution barrier). MSL before 3.2 writes every `simdgroup_barrier` with
+//!   the threadgroup's memory scope, in a kernel `OpControlBarrier(Subgroup, Workgroup, …)`. The
+//!   semantics are the barrier's order with `UniformMemory` (`mem_device`), `WorkgroupMemory`
+//!   (`mem_threadgroup`, and `mem_threadgroup_imageblock`: a kernel's explicit imageblock is
+//!   staged in the threadgroup arena, and a render stage's is refused), and `ImageMemory`
+//!   (`mem_texture`); `WorkgroupMemory` also for `mem_object_data` in an object or mesh function,
+//!   whose payload it names
 //!   (`SPV_EXT_mesh_shader` makes `WorkgroupMemory` cover `TaskPayloadWorkgroupEXT`), and nothing
 //!   in any other stage; no flag is a pure execution barrier (`None` semantics). The order is
 //!   `AcquireRelease` for `seq_cst` (as in Vulkan, and every AIR 2.8 barrier is `seq_cst`) and
@@ -124,8 +125,8 @@ pub fn semantics(flags: MemFlags, order: MemoryOrder, model: BarrierModel) -> Se
 pub struct Barrier {
     /// `Workgroup` or `Subgroup`: the execution scope.
     pub scope: Scope,
-    /// The memory scope: `scope`, unless an AIR 2.9 barrier's `thread_scope` names another and
-    /// the barrier orders memory.
+    /// The memory scope: the barrier's scope operand where the barrier orders memory, `scope`
+    /// where it orders none.
     pub memory: Scope,
     pub flags: MemFlags,
     /// The barrier's order at the Vulkan order.
