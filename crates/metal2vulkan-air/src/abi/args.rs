@@ -235,6 +235,24 @@ impl Attrs {
         }
     }
 
+    /// A fragment input's interpolation: [`Self::interpolation`], and flat where it states
+    /// `air.center` and `air.flat`, in either order (Apple's Metal shader converter writes that
+    /// pair on integer varyings). Flat takes the provoking vertex's value, so the centre key
+    /// chooses nothing. `air.centroid` and `air.sample` beside `air.flat` stay refused:
+    /// `air.sample` asks for per-sample execution, which flat would drop.
+    fn fragment_input_interpolation(&self, site: &Site) -> Result<Interpolation, Error> {
+        match (
+            self.flat,
+            self.sampling,
+            self.access,
+            self.interpolant,
+            self.perspective,
+        ) {
+            (true, Some(Sampling::Center), None, false, None) => Ok(Interpolation::Flat),
+            _ => self.require_interpolation(site),
+        }
+    }
+
     fn require_interpolation(&self, site: &Site) -> Result<Interpolation, Error> {
         self.interpolation(site)?
             .ok_or_else(|| site.err(AbiError::MissingKey, Some(Key::Center.name())))
@@ -834,7 +852,7 @@ impl<'m> Cx<'m, '_> {
                 let key = kept_bytes(n.word.as_deref().unwrap_or_default(), self.meter)?;
                 ParamRole::FragmentInput(Varying {
                     key: UserKey(key),
-                    interpolation: a.require_interpolation(site)?,
+                    interpolation: a.fragment_input_interpolation(site)?,
                 })
             }
             Key::RenderTarget if !indirect => {
