@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1434 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 9382 |
+| ledger rows (a case whose gap is recorded) | 9388 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -11508,4 +11508,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `unmatched-varyings` | Nothing: both sides refuse the pipeline, and only the error's type differs. The vertex function writes a `float4` at `user(locn0)` and the fragment function rea… |
 | `xr10-surface-planes` | The device's own answer (rule 1): a kernel's read of an `RGB10A8_2P_XR10` texture over a `b3a8` surface's two planes (`Buffer::new_ycbcr_texture`) takes each te… |
 | `xr10-surface-planes-gather-w` | The device's own answer (rule 1): a gather of alpha from an `RGB10A8_2P_XR10` texture over a `b3a8` surface's two planes (`Buffer::new_ycbcr_texture`) gathers e… |
+| `line-multisample-coverage` | The gap multisample-line-coverage: Metal (Apple M3 Max, macOS 27.0.1) covers the standard samples inside a line's non-strict parallelogram (vkspec 34.11.1, Non … |
+| `line-multisample-coverage` | The gap multisample-line-coverage: Metal (Apple M3 Max, macOS 27.0.1) covers the standard samples inside a line's non-strict parallelogram (vkspec 34.11.1, Non … |
+| `line-multisample-coverage` | The gap multisample-line-coverage: Metal (Apple M3 Max, macOS 27.0.1) covers the standard samples inside a line's non-strict parallelogram (vkspec 34.11.1, Non … |
+| `line-multisample-coverage` | The gap multisample-line-coverage: Metal (Apple M3 Max, macOS 27.0.1) covers the standard samples inside a line's non-strict parallelogram (vkspec 34.11.1, Non … |
+| `line-multisample-coverage` | The gap multisample-line-coverage: Metal (Apple M3 Max, macOS 27.0.1) covers the standard samples inside a line's non-strict parallelogram (vkspec 34.11.1, Non … |
+| `line-multisample-coverage` | The gap multisample-line-coverage: Metal (Apple M3 Max, macOS 27.0.1) covers the standard samples inside a line's non-strict parallelogram (vkspec 34.11.1, Non … |
 
