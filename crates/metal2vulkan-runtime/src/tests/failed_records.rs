@@ -432,18 +432,17 @@ fn once(test: &str, scenario: Scenario, calls: &[Call]) {
 }
 
 /// `call` failing twice at `scenario`'s site: the device is lost, and its loss names the call.
-/// Each armed failure is taken by a retry or left: where the site records again, the retry takes
-/// the second and the loss is its; where it does not, the first is the loss and the second is
-/// left.
+/// Where the site records again, its retry takes the second failure, and is not retried: one
+/// retry at most. Where it does not, the first failure is the loss, and the second is left or
+/// taken by a later recording of the same submission (a release after a failed acquire).
 fn twice(test: &str, scenario: Scenario, call: Call) {
     each_device(test, |name, _, device| {
         let Some(ran) = scenario(name, &device, 0, Some((call, 2))) else {
             return;
         };
-        assert_eq!(
-            u64::from(ran.left) + ran.retries,
-            1,
-            "{name}: {call:?}: the second failure taken by a retry ({}) or left ({})",
+        assert!(
+            ran.retries <= 1,
+            "{name}: {call:?}: one retry at most, {} counted ({} failures left)",
             ran.retries,
             ran.left
         );
