@@ -1682,6 +1682,7 @@ impl Building {
     /// Whether the graphics pipeline `pipeline` needs binding in the current command buffer, and
     /// whether it is the command buffer's first, before which set 1 is bound at the graphics bind
     /// point; it is bound from now.
+    ///
     /// A pipeline whose vertex binding strides are static (`strides` false) leaves every binding
     /// without a dynamic stride once bound.
     pub(crate) fn bind_graphics(&mut self, pipeline: vk::Pipeline, strides: bool) -> (bool, bool) {
@@ -1689,11 +1690,29 @@ impl Building {
         let needed = self.drawn != Some(pipeline);
         self.drawn = Some(pipeline);
         if needed && !strides {
-            for (.., stride) in &mut self.vertex {
-                *stride = None;
-            }
+            self.forget_strides();
         }
         (needed, first)
+    }
+
+    /// The runtime's own graphics pipeline `pipeline` is bound in the current command buffer
+    /// outside a render encoder (a sample copy's draw, `crate::blit::samples`): a draw after it
+    /// binds its own pipeline again, and its vertex buffers with their strides, which the bind of
+    /// a pipeline whose strides are static leaves undefined. Set 1 stays as it was bound: the own
+    /// pipeline is of the device's layout, and its bind disturbs no set, so a command buffer whose
+    /// first graphics pipeline it is still binds set 1 at its first draw.
+    pub(crate) fn own_graphics_bound(&mut self, pipeline: vk::Pipeline) {
+        if self.drawn.is_some() {
+            self.drawn = Some(pipeline);
+        }
+        self.forget_strides();
+    }
+
+    /// Every vertex binding the command buffer holds, as bound with no dynamic stride.
+    fn forget_strides(&mut self) {
+        for (.., stride) in &mut self.vertex {
+            *stride = None;
+        }
     }
 
     /// Whether vertex buffer `binding` needs binding to `buffer` at `offset`, with `stride` as
