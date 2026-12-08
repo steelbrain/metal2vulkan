@@ -1909,8 +1909,8 @@ fn a_stage_in_attribute_s_location_may_carry_its_user_key() {
 
 /// A fragment input states its interpolation in full at every AIR version, so a sampling key
 /// without a perspective key is incomplete there and refused, except `air.center` with `air.flat`
-/// in either order, which reads flat (Apple's Metal shader converter writes it on integer
-/// varyings). `air.centroid` alone is the spelling AIR 1.6 to 2.1 write on an `air.vertex_output`
+/// in either order and no other interpolation key, which reads flat, as Metal reads it.
+/// `air.centroid` alone is the spelling AIR 1.6 to 2.1 write on an `air.vertex_output`
 /// (`a_vertex_output_accepts_the_interpolation_keys_older_air_states_on_it`): accepting it there
 /// must not make it readable here, where the interpolation is what the rasterizer is set from.
 #[test]

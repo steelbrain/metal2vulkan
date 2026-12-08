@@ -235,11 +235,12 @@ impl Attrs {
         }
     }
 
-    /// A fragment input's interpolation: [`Self::interpolation`], and flat where it states
-    /// `air.center` and `air.flat`, in either order (Apple's Metal shader converter writes that
-    /// pair on integer varyings). Flat takes the provoking vertex's value, so the centre key
-    /// chooses nothing. `air.centroid` and `air.sample` beside `air.flat` stay refused:
-    /// `air.sample` asks for per-sample execution, which flat would drop.
+    /// A fragment input's interpolation: [`Self::interpolation`], and flat where its only
+    /// interpolation keys are `air.center` and `air.flat`, in either order, which Metal reads as
+    /// flat on a `float` input as on a `uint` one (the conformance probe `flat_center_keys.m`).
+    /// Flat takes the provoking vertex's value, so the centre key chooses nothing. `air.centroid`
+    /// and `air.sample` beside `air.flat` stay refused: `air.sample` asks for per-sample
+    /// execution, which flat would drop.
     fn fragment_input_interpolation(&self, site: &Site) -> Result<Interpolation, Error> {
         match (
             self.flat,

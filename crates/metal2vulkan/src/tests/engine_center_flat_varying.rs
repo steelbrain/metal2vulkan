@@ -1,9 +1,9 @@
-//! A fragment input whose interpolation states `air.center` and `air.flat` reads as flat.
+//! A fragment input whose only interpolation keys are `air.center` and `air.flat`, in either
+//! order, reads as flat, as Metal reads it (the conformance probe `flat_center_keys.m`).
 //!
-//! The owned fixture `fragment_converter_flat_integer` writes the pair as Apple's Metal shader
-//! converter writes it on integer varyings, on a `uint` and, in the other order, on a `float`: an
-//! integer input is flat whatever its keys say, so the float one is what tells flat from smooth.
-//! `llvm-as` assembles the fixture; a missing tool skips visibly.
+//! The owned fixture `fragment_center_flat` states the pair on a `uint` and, in the other order,
+//! on a `float`: an integer input is flat whatever its keys say, so the float one is what tells
+//! flat from smooth. `llvm-as` assembles the fixture; a missing tool skips visibly.
 
 use crate::pipeline::testing::{
     compile, fixtures_dir, link_and_validate, llvm_assemble, profile, AssembleError,
@@ -14,7 +14,7 @@ use crate::pipeline::testing::{
 /// profiles.
 #[test]
 fn a_centre_key_beside_flat_compiles() {
-    let path = fixtures_dir().join("fragment_converter_flat_integer.ll");
+    let path = fixtures_dir().join("fragment_center_flat.ll");
     let bc = match llvm_assemble(&path) {
         Ok(b) => b,
         Err(AssembleError::Missing(why)) => {
@@ -24,7 +24,7 @@ fn a_centre_key_beside_flat_compiles() {
         Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the fixture: {why}"),
     };
     let p = profile("nvidia-rtx50-linux").expect("profile");
-    let a = compile(&bc, "converter_flat_integer", &p).unwrap_or_else(|e| panic!("{e}"));
+    let a = compile(&bc, "center_flat", &p).unwrap_or_else(|e| panic!("{e}"));
     let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("L3: {e}"));
     // The ids of the 32-bit float scalar type, of Input pointers to it, of Input variables of
     // those pointers, and of Flat-decorated ids.
