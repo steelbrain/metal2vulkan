@@ -400,10 +400,12 @@ pub(crate) enum Metric {
     AllocationRetries,
     /// [`Metrics::allocation_retries_made`].
     AllocationRetriesMade,
+    /// [`Metrics::record_retries`].
+    RecordRetries,
 }
 
 /// The number of [`Metric`]s.
-const METRICS: usize = Metric::AllocationRetriesMade as usize + 1;
+const METRICS: usize = Metric::RecordRetries as usize + 1;
 
 /// Every [`Metric`], in its order: each at its own index.
 const METRIC_ORDER: [Metric; METRICS] = [
@@ -501,6 +503,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::CommandBuffersOutOfMemory,
     Metric::AllocationRetries,
     Metric::AllocationRetriesMade,
+    Metric::RecordRetries,
 ];
 
 // Each metric of the order is at its own index.
@@ -1062,6 +1065,7 @@ struct Atomics {
     command_buffers_out_of_memory: AtomicU64,
     allocation_retries: AtomicU64,
     allocation_retries_made: AtomicU64,
+    record_retries: AtomicU64,
     /// Each [`Part`]'s calls, at its index: their count, bytes, total and longest nanoseconds,
     /// and those over each of [`OVER_NANOS`].
     parts: [[AtomicU64; 7]; PARTS],
@@ -1308,6 +1312,7 @@ impl Counters {
             Metric::CommandBuffersOutOfMemory => &a.command_buffers_out_of_memory,
             Metric::AllocationRetries => &a.allocation_retries,
             Metric::AllocationRetriesMade => &a.allocation_retries_made,
+            Metric::RecordRetries => &a.record_retries,
         }
     }
 
@@ -2568,6 +2573,7 @@ impl Counters {
             command_buffers_out_of_memory: a.command_buffers_out_of_memory.load(Relaxed),
             allocation_retries: a.allocation_retries.load(Relaxed),
             allocation_retries_made: a.allocation_retries_made.load(Relaxed),
+            record_retries: a.record_retries.load(Relaxed),
             takes: part(Part::Take),
             take_lock_waits: part(Part::TakeLock),
             take_makes: part(Part::TakeMake),
@@ -4111,6 +4117,13 @@ pub struct Metrics {
     /// Of [`allocation_retries`](Self::allocation_retries), those whose second call made the
     /// allocation: no spill and no error. Metal counts none.
     pub allocation_retries_made: u64,
+    /// Recordings of the runtime's own command buffers on the submit thread (an upload's begin, a
+    /// hand-over of memory another API shares, the moves of heap textures from undefined, those a
+    /// withdrawn submission's command buffers made and those the checks of a segment found owed)
+    /// whose Vulkan call answered out of host or device memory and that the submit thread made
+    /// again, once, from a new begin, after a free of the pool's idle allocations: one each,
+    /// whether the second went or failed too. Metal counts none.
+    pub record_retries: u64,
     /// Takes from the pool on the consumer's threads, each whole: a block of
     /// [`Device::take_block`](crate::Device::take_block) and a texture block, carved from a free
     /// range or from an allocation the take made ([`take_makes`](Self::take_makes)); their bytes

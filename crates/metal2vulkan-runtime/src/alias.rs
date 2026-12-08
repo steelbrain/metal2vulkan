@@ -62,7 +62,7 @@ use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::hazard::{Access, HeapId};
 use crate::memory::BlockId;
-use crate::record::{memory_barrier, Reach, Recorder};
+use crate::record::{end_own, memory_barrier, next_own, Reach, Recorder};
 use ash::vk;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, DefaultHasher};
@@ -569,7 +569,7 @@ pub(crate) fn stage(
         Some(recorder) => recorder,
         None => recorder.insert(core.recorders.take(device).map_err(lost)?),
     };
-    let command = recorder.next(device).map_err(lost)?;
+    let command = next_own(core, recorder).map_err(lost)?;
     let earlier = [memory_barrier(Reach::Commands)];
     let dependency = vk::DependencyInfo::default()
         .memory_barriers(&earlier)
@@ -577,11 +577,8 @@ pub(crate) fn stage(
     // SAFETY: the command buffer is recording, and only the submit thread has it; the command
     // buffer it leads keeps each texture until it retires; a move from undefined names no layout
     // the image must be in.
-    unsafe {
-        device.cmd_pipeline_barrier2(command, &dependency);
-        device.end_command_buffer(command)
-    }
-    .map_err(DeviceLoss::of("vkEndCommandBuffer"))?;
+    unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
+    end_own(core, command).map_err(DeviceLoss::of("vkEndCommandBuffer"))?;
     core.counters.count(Metric::OtherBarriers);
     for _ in &moves {
         core.counters.count(Metric::HeapMoves);

@@ -426,7 +426,7 @@ impl Upload {
     fn begin(core: &Core, number: u64) -> Result<Upload, Error> {
         let device = &core.device;
         let mut recorder = core.recorders.take(device)?;
-        match recorder.next(device) {
+        match record::next_own(core, &mut recorder) {
             Ok(command) => Ok(Upload {
                 recorder,
                 command,
@@ -452,6 +452,13 @@ impl Upload {
                 Err(error)
             }
         }
+    }
+
+    /// Ends the upload's command buffer, its end timestamp the last command
+    /// ([`times::end_own`], [`record::end_own`]).
+    fn end(&self, core: &Core) -> Result<(), vk::Result> {
+        times::end_own(&core.device, self.command, self.stamps);
+        record::end_own(core, self.command)
     }
 
     /// Records `homes`, images' moves from undefined to their home layouts
@@ -661,9 +668,8 @@ impl Upload {
         if !acquire {
             upload.held.extend(handed.iter().map(Handed::held));
         }
-        times::end_own(device, upload.command, upload.stamps);
-        // SAFETY: as above.
-        let ended = unsafe { device.end_command_buffer(upload.command) }
+        let ended = upload
+            .end(core)
             .map_err(DeviceLoss::of("vkEndCommandBuffer"));
         (Some(upload), ended)
     }
@@ -3221,10 +3227,9 @@ fn submit(
     // submission completes: one barrier, at the end of the last.
     if let Some((last, earlier)) = uploads.split_last_mut() {
         for upload in earlier {
-            times::end_own(device, upload.command, upload.stamps);
-            // SAFETY: the upload's command buffer was recording under the work lock, which
-            // `close` took it out under.
-            let ended = unsafe { device.end_command_buffer(upload.command) };
+            // The upload's command buffer was recording under the work lock, which `close` took
+            // it out under.
+            let ended = upload.end(core);
             ok = ok.and(ended.map_err(DeviceLoss::of("vkEndCommandBuffer")));
         }
         // Each texture over a buffer in an image of its own that a segment leans on takes the
@@ -3241,9 +3246,7 @@ fn submit(
         (last.held).extend(backs.into_iter().map(|(_, _, image)| Held::Texture(image)));
         record::barrier(device, last.command, Reach::Host);
         core.counters.count(Metric::UploadBarriers);
-        times::end_own(device, last.command, last.stamps);
-        // SAFETY: as above.
-        let ended = unsafe { device.end_command_buffer(last.command) };
+        let ended = last.end(core);
         ok = ok.and(ended.map_err(DeviceLoss::of("vkEndCommandBuffer")));
     }
     // Everything a part's command buffers or uploads use of memory another API shares is the
@@ -3722,10 +3725,7 @@ fn withdraw(
                 &mut |metric| counters.count(metric),
             );
         }
-        times::end_own(device, upload.command, upload.stamps);
-        // SAFETY: as above.
-        let ended = unsafe { device.end_command_buffer(upload.command) };
-        if let Err(result) = ended {
+        if let Err(result) = upload.end(core) {
             ok = Err(DeviceLoss::of("vkEndCommandBuffer")(result));
         }
         staged.command =

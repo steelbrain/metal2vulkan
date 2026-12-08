@@ -350,6 +350,16 @@ pub(crate) struct Core {
     /// driver before [`fail_submits`](Self::fail_submits) takes the next.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) pass_submits: std::sync::atomic::AtomicU32,
+    /// For the device tests: how many more begins of an upload's command buffer
+    /// (`submit::Upload::begin`) fail as `vkBeginCommandBuffer` out of device memory, in place of
+    /// the driver's calls, the upload's recorder taken and given back.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fail_record_begins: std::sync::atomic::AtomicU32,
+    /// For the device tests: how many more ends of an upload's command buffer
+    /// (`submit::Upload::end`) fail as `vkEndCommandBuffer` out of device memory, in place of the
+    /// driver's call.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fail_record_ends: std::sync::atomic::AtomicU32,
     /// For the device tests: where nonzero, the private arena's budget in place of the device's
     /// ([`Core::arena_budget`]), so a small dispatch splits.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1057,6 +1067,10 @@ impl Device {
             fail_submits: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             pass_submits: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            fail_record_begins: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            fail_record_ends: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             arena_budget: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
