@@ -7149,10 +7149,8 @@ pass's end orders its writes before every later command.
   - That program's part of 64 commands of three vertex words and one fragment word takes 69,888
     preprocess bytes on the 2080, against 57,600 with the vertex words in one token (21% more);
     567,808 against 557,568 on lavapipe; and 19,712 either way on the XTX.
-  - On an RX 7900 XTX (RADV), one execution of 512 such commands in parts of 64: the execute call
-    took 338,352 user-space instructions against 339,490 with one token for each run of words (0.34%
-    fewer), and the command buffer 271.6 us of GPU time against 280.3 us, which reads as not worse,
-    since the runs-of-words form ran first in the same hold (medians of 9).
+  - The execute call's user-space instructions and the command buffer's GPU time, against one
+    token for each run of words, are not measured in an optimised build.
   - NVIDIA's driver has no right form to compare against.
 - On Mesa's CPU device (lavapipe, Mesa 26.2.6) the size
   `vkGetGeneratedCommandsMemoryRequirementsEXT` reports for a draw layout is quadratic in the
