@@ -1397,6 +1397,21 @@ fn address_alignment(cx: &SelectCx<'_>, plan: &SlotPlan) -> Option<u32> {
 /// reached through no other argument: every buffer argument of the AIR it emits carries it.
 const BUFFER_NO_ALIAS: &[u8] = b"air-buffer-no-alias";
 
+/// Whether parameter `param` of `e`'s function carries [`BUFFER_NO_ALIAS`]: the memory of the
+/// buffer argument it is is reached through no other argument.
+pub(super) fn unaliased(e: &crate::air::Entry, param: u32) -> bool {
+    let module = &e.module;
+    module
+        .func(e.func)
+        .and_then(|f| f.params.get(param as usize))
+        .is_some_and(|p| {
+            p.attrs
+                .strings
+                .iter()
+                .any(|&(key, _)| module.symbols().get(key) == Some(BUFFER_NO_ALIAS))
+        })
+}
+
 /// The memory-plan slots whose memory nothing in the module writes, among those read through a
 /// storage view (`lowering`) or, under the identity domains, through their device address: a
 /// plain buffer argument the AIR declares unaliased ([`BUFFER_NO_ALIAS`]) that no store or atomic
@@ -1411,18 +1426,10 @@ fn unwritten_slots(
     lowering: &[Option<SlotLowering>],
     sources: &[SlotRef],
 ) -> BTreeSet<usize> {
-    let module = &cx.entry.module;
-    let Some(func) = module.func(cx.entry.func) else {
+    if cx.entry.module.func(cx.entry.func).is_none() {
         return BTreeSet::new();
-    };
-    let unaliased = |param: u32| {
-        func.params.get(param as usize).is_some_and(|p| {
-            p.attrs
-                .strings
-                .iter()
-                .any(|&(key, _)| module.symbols().get(key) == Some(BUFFER_NO_ALIAS))
-        })
-    };
+    }
+    let unaliased = |param: u32| unaliased(cx.entry, param);
     cx.memory
         .slots
         .iter()
