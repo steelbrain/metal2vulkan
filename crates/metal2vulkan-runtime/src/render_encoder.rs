@@ -922,7 +922,7 @@ pub struct RenderCommandEncoder {
     /// own: every use is while the encoder is open, and so while `building` holds that handle.
     core: Uncounted<Core>,
     /// What the command buffer records, held while the encoder is open.
-    building: Option<Building>,
+    building: Option<Box<Building>>,
     /// The checked pass, for its second barrier and to begin its rendering again.
     pass: Pass,
     /// The command buffer the pass records into.
@@ -1394,7 +1394,7 @@ impl RenderCommandEncoder {
             self.set_base(lent);
             return Ok(());
         };
-        let building = (self.building.as_ref())
+        let building = (self.building.as_deref())
             .expect("an encoder holds its command buffer's recording until it ends");
         let (drawn, failed) = match state.for_pass(&building.device, (lacked, arrays), &self.pass) {
             Ok(made) => (made, None),
@@ -1561,7 +1561,7 @@ impl RenderCommandEncoder {
         let drawn = match (words, srgb, chroma.any()) {
             (0, [0, 0], false) => base,
             _ => {
-                let device = &(self.building.as_ref())
+                let device = &(self.building.as_deref())
                     .expect("an encoder holds its command buffer's recording until it ends")
                     .device;
                 let made = base.for_draws(device, (words, srgb, chroma))?;
@@ -2532,7 +2532,8 @@ impl RenderCommandEncoder {
     ///
     /// Err: [`Error::Vulkan`] where the command buffer cannot record.
     fn results_owed(&mut self) -> Result<(), Error> {
-        let (Some(buffer), Some(building)) = (&self.visibility, self.building.as_mut()) else {
+        let (Some(buffer), Some(building)) = (&self.visibility, self.building.as_deref_mut())
+        else {
             return Ok(());
         };
         let written = [(Reached::Buffer(buffer.span()), Access::Write)];
@@ -2755,7 +2756,7 @@ impl RenderCommandEncoder {
     /// Err: [`Error::Vulkan`] where the device makes no pool for set 3.
     fn inputs_written(&mut self) -> Result<(), Error> {
         let core = &*self.core;
-        let building = (self.building.as_mut())
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         if self.inputs.is_none() {
             let set = building.input_set(core)?;
@@ -2799,7 +2800,7 @@ impl RenderCommandEncoder {
     /// [`Metrics::attachment_in_place_reads`](crate::Metrics::attachment_in_place_reads).
     fn in_place_ordered(&mut self) {
         let core = &*self.core;
-        let building = (self.building.as_mut())
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         if self.in_place_owed {
             let barrier = [vk::MemoryBarrier2::default()
@@ -2838,7 +2839,7 @@ impl RenderCommandEncoder {
     /// copy owes its copy back again. A copy back that took one leaves it so no longer.
     fn attachments_written(&mut self) {
         let pass = &self.pass;
-        let building = (self.building.as_mut())
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         let resolves = || (pass.resolving.then(|| pass.resolves()).into_iter()).flatten();
         let textures =
@@ -3854,7 +3855,7 @@ impl RenderCommandEncoder {
             && (draws.usages.iter())
                 .any(|&(table, slot, _)| self.tables[table].memoryless >> slot & 1 == 1)
         {
-            (self.building.as_mut())
+            (self.building.as_deref_mut())
                 .expect("an encoder holds its command buffer's recording until it ends")
                 .invalid_resource();
             return Ok(());
@@ -3924,7 +3925,7 @@ impl RenderCommandEncoder {
             // The Shared memory its bound slots write, once for the facts: the bindings are the
             // same until they change, which finds the facts again (`crate::coherence`).
             if self.facts.host {
-                if let Some(held) = (self.building.as_mut()).and_then(Building::coherence) {
+                if let Some(held) = (self.building.as_deref_mut()).and_then(Building::coherence) {
                     for range in shared_writes(draws, &self.tables, held.atom) {
                         held.wrote(Some(range));
                     }
@@ -4030,7 +4031,7 @@ impl RenderCommandEncoder {
         let strides = draws.strides;
         let planes = draws.planes;
         let inputs = draws.inputs && own_inputs;
-        let building = (self.building.as_ref())
+        let building = (self.building.as_deref())
             .expect("an encoder holds its command buffer's recording until it ends");
         // An execution's shape and its preprocess region, before anything is recorded.
         let execution = match (call, kinds) {
@@ -4138,7 +4139,7 @@ impl RenderCommandEncoder {
             && (commands
                 || (self.pipeline.as_ref())
                     .is_some_and(|state| state.inner.compiled.draws.reads_unbound));
-        let building = (self.building.as_mut())
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         if unslotted {
             building.count(Metric::UnslottedAttachmentReads);
@@ -4324,7 +4325,7 @@ impl RenderCommandEncoder {
         }
         let core = &*self.core;
         let device = &core.device;
-        let building = (self.building.as_mut())
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         // SAFETY: as above; the push bytes lie in the layout's one push range, of `PUSH_STAGES`;
         // every vertex binding the pipeline reads is bound inside its buffer, the ones the
@@ -5056,7 +5057,7 @@ impl RenderCommandEncoder {
                 self.in_place = found.in_place;
                 self.push_filled = false;
                 if found.reads {
-                    (self.building.as_mut())
+                    (self.building.as_deref_mut())
                         .expect("an encoder holds its command buffer's recording until it ends")
                         .count(Metric::AttachmentLoopReads);
                 }
@@ -5074,7 +5075,7 @@ impl RenderCommandEncoder {
         let factors = (self.factors.as_ref())
             .filter(|_| draws.patches && !commands)
             .map(|(buffer, _)| &**buffer);
-        let building = (self.building.as_mut())
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         let vertex_reads = (draws.bindings.iter())
             .filter_map(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index))
@@ -5160,7 +5161,7 @@ impl RenderCommandEncoder {
         if uses.is_empty() {
             return Ok(());
         }
-        let building = (self.building.as_mut())
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         let mut moves = building.aliases(&uses, true)?;
         drop(uses);
@@ -5253,7 +5254,7 @@ impl RenderCommandEncoder {
             return;
         };
         let draws = &state.inner.compiled.draws;
-        (self.building.as_mut())
+        (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends")
             .overs_after(
                 slots(draws, &self.tables, &self.declared.each, true, true),
@@ -5463,13 +5464,13 @@ impl RenderCommandEncoder {
         );
         if !self.begun {
             if !loaded {
-                let building = (self.building.as_mut())
+                let building = (self.building.as_deref_mut())
                     .expect("an encoder holds its command buffer's recording until it ends");
                 return record(building, &self.core);
             }
             self.rendering();
         }
-        let building = (self.building.as_mut())
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         let core = &*self.core;
         // SAFETY: the command buffer is inside the pass's rendering, which nothing else records

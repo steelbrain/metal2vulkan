@@ -130,7 +130,7 @@ pub struct BlitCommandEncoder {
     /// The device: each call borrows it, taking no reference of its own.
     core: Arc<Core>,
     /// What the command buffer records, held while the encoder is open.
-    building: Option<Building>,
+    building: Option<Box<Building>>,
 }
 
 impl CommandBuffer {
@@ -156,7 +156,7 @@ impl BlitCommandEncoder {
 
     /// The device and the recording, borrowed apart.
     fn parts(&mut self) -> (&Arc<Core>, &mut Building) {
-        let building = (self.building.as_mut())
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         (&self.core, building)
     }

@@ -220,8 +220,9 @@ pub(crate) struct CbState {
     /// Scheduled, and its scheduled handlers have returned (or it has none): waits for
     /// scheduling return.
     scheduled_ran: bool,
-    /// Until commit: what is recorded, and the device.
-    pub(crate) building: Option<Building>,
+    /// Until commit: what is recorded, and the device, boxed once at the command buffer's making,
+    /// so that an encoder's open and close move its box alone.
+    pub(crate) building: Option<Box<Building>>,
     /// Ended while enqueued and not yet committed (an abandon, a loss or a quiesce): the commit
     /// ends it with this error, behind its queue's work held or in flight.
     ended: Option<CommandBufferError>,
@@ -245,7 +246,7 @@ impl CbState {
             return Err(Error::Refused(Refusal::EncoderOpen));
         }
         self.building
-            .as_mut()
+            .as_deref_mut()
             .ok_or(Error::Refused(Refusal::Committed))
     }
 }
@@ -589,7 +590,7 @@ impl CommandBuffer {
                     error: None,
                     finished: false,
                     scheduled_ran: false,
-                    building: Some(Building {
+                    building: Some(Box::new(Building {
                         device,
                         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                         buffer_lends: 0,
@@ -633,7 +634,7 @@ impl CommandBuffer {
                         tally: Tally::default(),
                         presents: Vec::new(),
                         marks: None,
-                    }),
+                    })),
                     ended: None,
                     times: Times::default(),
                     encoding: false,
@@ -659,7 +660,7 @@ impl CommandBuffer {
 
     /// Takes what is being recorded for an encoder, until [`close_encoder`](Self::close_encoder).
     /// Err: [`Refusal::Committed`]; [`Refusal::EncoderOpen`].
-    pub(crate) fn open_encoder(&self) -> Result<Building, Error> {
+    pub(crate) fn open_encoder(&self) -> Result<Box<Building>, Error> {
         let mut state = self.state();
         state.open()?;
         state.encoding = true;
@@ -671,7 +672,7 @@ impl CommandBuffer {
 
     /// Gives back what an encoder recorded into, adding what it counted to the device's counters:
     /// once an encoder, so that no command it recorded wrote a counter the device's threads share.
-    pub(crate) fn close_encoder(&self, mut building: Building) {
+    pub(crate) fn close_encoder(&self, mut building: Box<Building>) {
         (building.device.core().counters).add(&mut building.tally);
         let mut state = self.state();
         state.building = Some(building);
@@ -908,7 +909,7 @@ impl CommandBuffer {
             stamps,
             presents,
             ..
-        } = building;
+        } = *building;
         state.times.kernel_start = times::host_time();
         state.stamps = stamps;
         // Its drawables are presented: the presentation engine's once it has run.
@@ -1189,7 +1190,7 @@ impl CommandBuffer {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn alias_checks_for_test(&self) -> Vec<usize> {
         let state = self.state();
-        let building = (state.building.as_ref()).expect("a command buffer not yet committed");
+        let building = (state.building.as_deref()).expect("a command buffer not yet committed");
         (building.gpu.segments.iter())
             .map(|segment| segment.aliased.as_ref().map_or(0, |part| part.checks()))
             .collect()
@@ -2519,7 +2520,7 @@ impl Drop for CbInner {
             stamps,
             presents,
             ..
-        }) = state.building.take()
+        }) = state.building.take().map(|building| *building)
         {
             // Its drawables stay acquired, for another present.
             for (drawable, _) in &presents {
