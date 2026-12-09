@@ -394,10 +394,11 @@ in its memory.
   allocations whose work completed, at once, whatever their age, each class's reserve kept and no
   work waited for. The call frees them itself, on its own thread: a take's or a texture's
   allocation on the consumer's thread, inside the consumer's call, and the block-maker thread's in
-  its own pass for its own makes. Where that free gave memory back, the call is made once more in
-  the same type (`Metrics::allocation_retries`, and `allocation_retries_made` for those that
-  went); only where that fails too does a Private allocation out of device memory spill (below),
-  and any other fail with the call's error. Where it gave nothing back, no second call is made.
+  its own pass for its own makes; then it waits for the frees of idle memory that another thread
+  had begun to end. Where either gave memory back, the call is made once more in the same type
+  (`Metrics::allocation_retries`, and `allocation_retries_made` for those that went); only where
+  that fails too does a Private allocation out of device memory spill (below), and any other fail
+  with the call's error. Where neither did, no second call is made.
   The consumer's call so spends its own thread on those frees, each idle allocation's
   `BlockMappings::unmap` and `vkFreeMemory`, and only where its allocation already failed.
 - A Private allocation takes the device-local Private type. Where that allocation itself fails

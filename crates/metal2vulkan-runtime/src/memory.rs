@@ -973,6 +973,11 @@ struct State {
     /// Per class, when the block-maker thread's last free of an idle allocation of it ended, in
     /// nanoseconds of [`host_time`](crate::host_time); 0 before one.
     freed_at: [u64; 2],
+    /// The frees of the idle rule in flight, on any thread ([`IdleFree`]), by number, and the
+    /// next number: an allocation that failed for want of memory waits for those in flight before
+    /// its retry ([`Pool::await_idle_frees`]). At most one a thread.
+    idle_freeing: Vec<u64>,
+    idle_free_next: u64,
     /// The asks to free every idle allocation now ([`Pool::free_idle_now`]), and those the
     /// block-maker thread answered: a pass of it that began after the ask freed what the idle
     /// rule weighs and each idle preprocess region and ring block, whatever its age.
@@ -1014,8 +1019,8 @@ struct State {
     /// For the device tests: the block-maker thread is making an allocation ahead of need.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     ahead_making: bool,
-    /// For the device tests: the calls waiting for a free of the idle rule's in flight on another
-    /// thread to end ([`Pool::idle_free_waiters`]).
+    /// For the device tests: the calls in [`Pool::await_idle_frees`] waiting for a free of the
+    /// idle rule in flight to end ([`Pool::idle_free_waiters`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     idle_free_waiters: usize,
 }
@@ -1125,6 +1130,8 @@ impl Pool {
                 held: VecDeque::new(),
                 failed: [false, false],
                 freed_at: [0, 0],
+                idle_freeing: Vec::new(),
+                idle_free_next: 0,
                 free_asked: 0,
                 free_answered: 0,
                 // The device's fixed-size internals: the block-maker thread's first work.
@@ -1256,6 +1263,32 @@ impl Pool {
                 _ => return false,
             };
         }
+    }
+
+    /// Waits until every free of the idle rule in flight now, on any thread, has ended
+    /// ([`IdleFree`]): true where one was in flight. For an allocation that failed for want of
+    /// memory, after its own pass ([`allocate_spilling`]), so its retry meets the memory that a
+    /// free begun before it gives back. No deadline: a free in flight is finite, and the thread
+    /// making it has dropped the pool's lock and holds none that such a call holds.
+    fn await_idle_frees(&self) -> bool {
+        let mut state = self.lock();
+        let next = state.idle_free_next;
+        let in_flight = |state: &State| (state.idle_freeing.iter()).any(|&id| id < next);
+        if !in_flight(&state) {
+            return false;
+        }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        {
+            state.idle_free_waiters += 1;
+        }
+        while in_flight(&state) {
+            state = self.wait(state);
+        }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        {
+            state.idle_free_waiters -= 1;
+        }
+        true
     }
 
     /// What memory given back now waits for: every command buffer committed so far that may reach
@@ -1460,8 +1493,8 @@ impl Pool {
         hold
     }
 
-    /// For the device tests: the calls waiting now for a free of the idle rule's in flight on
-    /// another thread to end, ahead of their retry.
+    /// For the device tests: the calls waiting now for a free of the idle rule in flight to end,
+    /// ahead of their retry ([`await_idle_frees`](Self::await_idle_frees)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn idle_free_waiters(&self) -> usize {
         self.lock().idle_free_waiters
@@ -2366,9 +2399,11 @@ fn idle_step<'a>(
     let mut wake: Option<Duration> = None;
     match (core.indirect.as_ref()).and_then(|indirect| indirect.due(now)) {
         Some(Ok(region)) => {
+            let free = IdleFree::begin(pool, &mut state);
             drop(state);
             // SAFETY: an idle region is in no pending work.
             unsafe { free_loose(core, region.into_loose()) };
+            drop(free);
             return (pool.lock(), Idle::Freed);
         }
         Some(Err(at)) => wake = Some(Duration::from_nanos(at.saturating_sub(now))),
@@ -2376,9 +2411,11 @@ fn idle_step<'a>(
     }
     match core.ring.due(now) {
         Some(Ok(block)) => {
+            let free = IdleFree::begin(pool, &mut state);
             drop(state);
             // SAFETY: every chunk of the block is free, so no pending work reads it.
             unsafe { free_loose(core, block) };
+            drop(free);
             return (pool.lock(), Idle::Freed);
         }
         Some(Err(at)) => {
@@ -2423,13 +2460,44 @@ fn idle_step<'a>(
     let Some(allocation) = gone else {
         return (state, Idle::Wake(wake));
     };
+    let free = IdleFree::begin(pool, &mut state);
     pool.changed.notify_all();
     drop(state);
     let class = allocation.class;
     free_idle(core, allocation);
+    drop(free);
     let mut state = pool.lock();
     state.freed_at[class.index()] = crate::host_time();
     (state, Idle::Freed)
+}
+
+/// A free of the idle rule in flight ([`idle_step`]): from the hold of the pool's lock in which
+/// what it frees left the pool (an idle allocation, preprocess region or parameter ring block) to
+/// the free's end, its `vkFreeMemory` returned or its unmap panicked. It ends as it drops, off the
+/// pool's lock, and wakes the calls that wait for it ([`Pool::await_idle_frees`]).
+struct IdleFree<'a> {
+    pool: &'a Pool,
+    id: u64,
+}
+
+impl<'a> IdleFree<'a> {
+    /// One more in flight, under `state`, `pool`'s lock.
+    fn begin(pool: &'a Pool, state: &mut State) -> IdleFree<'a> {
+        let id = state.idle_free_next;
+        state.idle_free_next += 1;
+        state.idle_freeing.push(id);
+        IdleFree { pool, id }
+    }
+}
+
+impl Drop for IdleFree<'_> {
+    fn drop(&mut self) {
+        let mut state = self.pool.lock();
+        if let Some(at) = (state.idle_freeing.iter()).position(|&id| id == self.id) {
+            state.idle_freeing.swap_remove(at);
+        }
+        self.pool.changed.notify_all();
+    }
 }
 
 /// The pass of an allocation that failed for want of memory ([`allocate_spilling`]), on its own
@@ -2497,11 +2565,12 @@ fn short(class: MemoryClass, error: &Error) -> bool {
 /// of host memory too, or the device's count of allocations reached), the pool's idle allocations
 /// whose work completed are freed first, at once, on this thread ([`free_idle_inline`]): each
 /// class's reserve stays, and no work is waited for, so memory that work in flight holds is not
-/// given back. Where that free gave memory back, the first type is called once more
-/// ([`Metrics::allocation_retries`](crate::Metrics::allocation_retries)), and only where that
-/// call fails too does the allocation spill or fail as the first would have. Where it freed
-/// nothing, no second call is made. The caller holds neither the pool's lock nor the work lock,
-/// which that free takes.
+/// given back. Then the frees of them that another thread has in flight are waited for
+/// ([`Pool::await_idle_frees`]). Where either gave memory back, the first type is called once
+/// more ([`Metrics::allocation_retries`](crate::Metrics::allocation_retries)), and only where that
+/// call fails too does the allocation spill or fail as the first would have. Where neither did,
+/// no second call is made. The caller holds neither the pool's lock nor the work lock, which that
+/// free takes.
 ///
 /// # Safety
 ///
@@ -2532,11 +2601,14 @@ pub(crate) unsafe fn allocate_spilling(
         unsafe { allocate(&core.device, &core.counters, max, info, site) }
     };
     let mut result = first_call();
-    if result.as_ref().is_err_and(|error| short(class, error)) && free_idle_inline(core) {
-        core.counters.count(Metric::AllocationRetries);
-        result = first_call();
-        if result.is_ok() {
-            core.counters.count(Metric::AllocationRetriesMade);
+    if result.as_ref().is_err_and(|error| short(class, error)) {
+        let freed = free_idle_inline(core);
+        if core.pool.await_idle_frees() || freed {
+            core.counters.count(Metric::AllocationRetries);
+            result = first_call();
+            if result.is_ok() {
+                core.counters.count(Metric::AllocationRetriesMade);
+            }
         }
     }
     if class == MemoryClass::Shared {
