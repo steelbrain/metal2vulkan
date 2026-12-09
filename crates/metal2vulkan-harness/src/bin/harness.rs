@@ -35,8 +35,8 @@
 use metal2vulkan_harness::authored::{Create, Makes, Own, FIRST_THREADGROUP};
 use metal2vulkan_harness::plan::Plan;
 use metal2vulkan_harness::run::{
-    count_instructions, matrix_time, percentile, run_each, steady, CreateReport, Harness, Report,
-    Runs, Session, Warmup, FROM_IDLE,
+    count_instructions, matrix_median, matrix_time, median, percentile, run_each, steady,
+    CreateReport, Harness, Report, Runs, Session, Warmup, FROM_IDLE,
 };
 use metal2vulkan_harness::{authored, description, rt, Error, Failed, Result, Storage, Waits};
 use std::path::{Path, PathBuf};
@@ -475,15 +475,19 @@ fn warmup(warmup: &Warmup) -> String {
 }
 
 /// The matrix lines of a workload's gauges at the timed runs they were read after, and of its
-/// [`steady`] time where it has one.
+/// [`steady`] time and its median run ([`median`]) where it has them: `harness-<runtime>/<name>`,
+/// the time the matrix judges, and `harness-p50-<runtime>/<name>` beside it.
 fn matrix(
     runtime: &str,
     name: &str,
-    time: Option<f64>,
+    (time, middle): (Option<f64>, Option<f64>),
     gauges: &[(u32, Vec<(&'static str, u64)>)],
 ) {
     if let Some(time) = time {
         println!("M2V-MATRIX time harness-{runtime}/{name} {time:.3}");
+    }
+    if let Some(us) = middle {
+        println!("M2V-MATRIX time harness-p50-{runtime}/{name} {us:.3}");
     }
     for (point, values) in gauges {
         for (gauge, value) in values {
@@ -577,7 +581,7 @@ fn print_create(runtime: &str, create: &Create, report: &CreateReport, store: &s
     matrix(
         runtime,
         create.name,
-        steady(&report.create_us),
+        (steady(&report.create_us), median(&report.create_us)),
         &report.gauges,
     );
     if let Some(us) = report.device_first_us {
@@ -697,10 +701,12 @@ fn print(runtime: &str, name: &str, report: &Report) {
     } else {
         "a run's last command buffer's commit-to-complete time"
     };
-    let time = matrix_time(report);
+    let (time, middle) = (matrix_time(report), matrix_median(report));
+    let shown = |time: Option<f64>| time.map_or("-".to_owned(), |us| format!("{us:.1}"));
     println!(
-        "{name:<17} {runtime:<8} matrix time {} us: {judged}; wall p50 {} us",
-        time.map_or("-".to_owned(), |us| format!("{us:.1}")),
+        "{name:<17} {runtime:<8} matrix time {} us: {judged}, its median run {} us; wall p50 {} us",
+        shown(time),
+        shown(middle),
         us(&report.wall_us, 50),
     );
     // A run's GPU time at the 50th percentile, beside the matrix time and on its scale; none for
@@ -716,7 +722,7 @@ fn print(runtime: &str, name: &str, report: &Report) {
         );
     }
     match report.scaled_to {
-        None => matrix(runtime, name, time, &report.gauges),
+        None => matrix(runtime, name, (time, middle), &report.gauges),
         Some(scaled) => {
             let from = scaled.base_us.map_or_else(
                 || "as given".to_owned(),
@@ -727,7 +733,8 @@ fn print(runtime: &str, name: &str, report: &Report) {
                 scaled.size, scaled.base
             );
             println!("M2V-MATRIX size harness-{runtime}/{name} {}", scaled.size);
-            matrix(runtime, name, time.map(|us| us * at_base), &report.gauges);
+            let based = |time: Option<f64>| time.map(|us| us * at_base);
+            matrix(runtime, name, (based(time), based(middle)), &report.gauges);
         }
     }
     if !report.throughput_us.is_empty() {
@@ -738,6 +745,9 @@ fn print(runtime: &str, name: &str, report: &Report) {
         println!("{name:<17} {runtime:<8} latency from idle {show} us, one run in flight");
         if let Some(us) = idle {
             println!("M2V-MATRIX time harness-{runtime}/{name}{FROM_IDLE} {us:.3}");
+        }
+        if let Some(us) = median(&report.from_idle_us) {
+            println!("M2V-MATRIX time harness-p50-{runtime}/{name}{FROM_IDLE} {us:.3}");
         }
     }
     for (count, value) in &report.counts {

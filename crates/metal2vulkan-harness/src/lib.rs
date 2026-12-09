@@ -98,6 +98,7 @@
 //!
 //! ```text
 //! M2V-MATRIX time harness-<runtime>/<workload> <steady us>
+//! M2V-MATRIX time harness-p50-<runtime>/<workload> <its median run's us>
 //! M2V-MATRIX time harness-gpu-<runtime>/<workload> <GPU us at the 50th percentile>
 //! M2V-MATRIX gauge harness-<runtime>/<workload>/<gauge>@100 <value>
 //! M2V-MATRIX gauge harness-<runtime>/<workload>/<gauge>@200 <value>
@@ -115,8 +116,11 @@
 //! in flight, each from just before its first `commit` to its last completed handler. The GPU time (the table's `steady` column, and the
 //! `harness-gpu-` record: a run's GPU time at the 50th percentile, on the matrix time's scale,
 //! for a plan workload whose runs wrote one) is a diagnostic and decides no row. A creation workload's time is the steady time of its creation
-//! calls. A workload the device sizes ([`plan::Scaled`]) prints the size it ran at on a line of
-//! its own and as its `M2V-MATRIX size harness-<runtime>/<workload> <size>` record, and its matrix
+//! calls. Beside each steady time, a latency from idle's and a creation workload's included, the
+//! `harness-p50-` record is the median of the same runs ([`run::median`]), on the same scale,
+//! which decides no row either: one well above the steady time says the runs took two levels.
+//! A workload the device sizes ([`plan::Scaled`]) prints the size it ran at on a line of its own
+//! and as its `M2V-MATRIX size harness-<runtime>/<workload> <size>` record, and its matrix
 //! time is that time scaled to its base size, so its row keeps one scale whatever size it ran at.
 //! The first runtime that runs it sizes it, and the others in the process run it at that size;
 //! `--size NAME=N` gives the size instead, timing no base, so a runtime timed in another process

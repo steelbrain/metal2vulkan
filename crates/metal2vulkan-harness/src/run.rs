@@ -97,30 +97,44 @@ pub fn steady(times: &[f64]) -> Option<f64> {
         .min_by(f64::total_cmp)
 }
 
+/// The median of a row's timed runs' `times`, the run at the 50th percentile, with at least
+/// [`LEAST_TIMED`] runs, as [`steady`] takes them: recorded beside the steady time, never in its
+/// place. A median well above the steady time says the runs took two levels, the steady window
+/// the lower one.
+pub fn median(times: &[f64]) -> Option<f64> {
+    (times.len() >= LEAST_TIMED)
+        .then(|| percentile(times, 50))
+        .flatten()
+}
+
 /// The time the matrix judges a plan's row by, in microseconds: what a program waits on, timed
 /// on the host. Where the plan's runs are frames ([`Plan::frames`]), the [`steady`] time of
 /// their throughput ([`Report::throughput_us`]), the time each frame adds with two in flight;
 /// their latency from idle ([`Report::from_idle_us`]) is a row of its own. Else, where the plan
 /// times each command buffer's commit to its completed handler ([`Plan::commit_to_complete`]),
-/// the [`steady`] time of each run's last command buffer's commit-to-complete time
-/// ([`commit_to_complete`]). Else the [`steady`] time of the runs' wall times
+/// the [`steady`] time of each run's last command buffer's commit-to-complete time: a program
+/// that waits for its run waits for its last command buffer, and the earlier ones' lateness
+/// ([`Report::late_us`]) is a column of its own. Else the [`steady`] time of the runs' wall times
 /// ([`Report::wall_us`]). A run's GPU time ([`Report::gpu_us`]) decides no row.
 pub fn matrix_time(report: &Report) -> Option<f64> {
-    if !report.throughput_us.is_empty() {
-        return steady(&report.throughput_us);
-    }
-    match report.commit_us.last() {
-        None => steady(&report.wall_us),
-        Some(_) => commit_to_complete(report),
-    }
+    steady(matrix_runs(report))
 }
 
-/// The [`steady`] time of each run's last command buffer's commit-to-complete time, where the
-/// plan times it ([`Plan::commit_to_complete`]): a program that waits for its run waits for its
-/// last command buffer, and the earlier ones' lateness ([`Report::late_us`]) is a column of its
-/// own.
-pub fn commit_to_complete(report: &Report) -> Option<f64> {
-    report.commit_us.last().and_then(|last| steady(last))
+/// The [`median`] of the runs [`matrix_time`] takes its steady time of: a plan row's median run,
+/// beside its matrix time.
+pub fn matrix_median(report: &Report) -> Option<f64> {
+    median(matrix_runs(report))
+}
+
+/// The runs [`matrix_time`] takes its steady time of, in microseconds each.
+fn matrix_runs(report: &Report) -> &[f64] {
+    if !report.throughput_us.is_empty() {
+        return &report.throughput_us;
+    }
+    report
+        .commit_us
+        .last()
+        .map_or(&report.wall_us, Vec::as_slice)
 }
 
 /// The untimed runs before a workload's timed ones.
