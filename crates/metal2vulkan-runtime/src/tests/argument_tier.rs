@@ -866,10 +866,16 @@ pub(crate) mod on_device {
             (first.encode_wait_for_event(first_event.as_event(), 1)).expect("a wait");
             first.commit().expect("a commit");
             let first_unblock = Unblock(&first_event);
+            let ahead = device.core().pool.hold_ahead();
             let (second, out) = reaching(name, &device, &read, &second_queue, &second_event);
             second.commit().expect("a commit");
             let second_unblock = Unblock(&second_event);
+            assert!(
+                !device.core().pool.stocked(MemoryClass::Shared),
+                "{name}: the reading buffers' take left no wholly free Shared unit"
+            );
             let before = counters.gauges();
+            drop(ahead);
             drop((texture, block));
             assert!(
                 kept(name, &device, allocation),

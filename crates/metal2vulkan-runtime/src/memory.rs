@@ -821,6 +821,20 @@ impl Drop for IdleClockHold<'_> {
     }
 }
 
+/// For the device tests: the block-maker thread's makes ahead of need held
+/// ([`Pool::hold_ahead`]) until this drops, which lets them go on and wakes the thread to make
+/// what a class wanted meanwhile.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) struct AheadHold<'a>(&'a Pool);
+
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+impl Drop for AheadHold<'_> {
+    fn drop(&mut self) {
+        self.0.lock().ahead_held = false;
+        self.0.changed.notify_all();
+    }
+}
+
 /// What the block-maker thread makes for the device's other parts besides the pool's
 /// allocations: the runtime's fixed-size internals, off every caller's thread. The device's making
 /// asks it for the zero source, the parameter ring's first block and the staging region, its first
@@ -985,6 +999,12 @@ struct State {
     /// For the device tests: the calls in [`Pool::await_made`] waiting for an internal.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     waiting: usize,
+    /// For the device tests: the makes ahead of need are held ([`Pool::hold_ahead`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    ahead_held: bool,
+    /// For the device tests: the block-maker thread is making an allocation ahead of need.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    ahead_making: bool,
 }
 
 thread_local! {
@@ -1109,6 +1129,10 @@ impl Pool {
                 returned: HashSet::new(),
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 waiting: 0,
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                ahead_held: false,
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                ahead_making: false,
             }),
             changed: Condvar::new(),
             in_flight: AtomicU64::new(0),
@@ -1395,6 +1419,38 @@ impl Pool {
         let was = (self.held_clock).swap(crate::host_time().max(1), Ordering::SeqCst);
         assert_eq!(was, 0, "the idle clock is held already");
         IdleClockHold(self)
+    }
+
+    /// For the device tests: holds the block-maker thread's makes ahead of need until the hold
+    /// drops, once a make it began before the hold has joined the pool, within the tests'
+    /// patience. A class that holds no wholly free unit meanwhile ([`State::whole`]) gets none:
+    /// the allocation gauges move only with the takes, give-backs and frees made under the hold.
+    /// The thread's other work goes on: its internals, the frees of what is given back and of idle
+    /// allocations, and its answers to [`free_idle_now`](Self::free_idle_now).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn hold_ahead(&self) -> AheadHold<'_> {
+        let patience = crate::tests::command::on_device::PATIENCE;
+        let deadline = Instant::now() + patience;
+        let mut state = self.lock();
+        assert!(
+            !state.ahead_held,
+            "the makes ahead of need are held already"
+        );
+        state.ahead_held = true;
+        drop(state);
+        // Made before the wait, so a panic in it lets the makes go on.
+        let hold = AheadHold(self);
+        let mut state = self.lock();
+        while state.ahead_making {
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                !left.is_zero(),
+                "timed out waiting for the block-maker thread's make ahead of need"
+            );
+            state = self.wait_for(state, left);
+        }
+        drop(state);
+        hold
     }
 
     /// For the device tests: `now`, or the time they hold the idle clock at
@@ -2119,10 +2175,21 @@ pub(crate) fn run(core: Arc<Core>) {
         }
         let wanted = (MemoryClass::ALL.into_iter())
             .find(|&class| !state.failed[class.index()] && !state.whole(class));
+        // The device tests' hold of the makes ahead of need, where they hold it.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let wanted = wanted.filter(|_| !state.ahead_held);
         if let Some(class) = wanted {
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            {
+                state.ahead_making = true;
+            }
             drop(state);
             let made = ahead(&core, class);
             state = pool.lock();
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            {
+                state.ahead_making = false;
+            }
             match made {
                 // Idle from now: the reserve, which the idle rule does not weigh.
                 Some(mut allocation) => {
