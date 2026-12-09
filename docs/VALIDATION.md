@@ -312,6 +312,12 @@ changes the harness sets the base for the next.
 | `size` | The size a harness row whose size follows the device ran at (`long_4cb`) | Never: it says what work the row's times measured |
 | `locks` | The lock budget's locked instructions per million added commands (`lock_budget/draw`, `lock_budget/bound_draw`, `lock_budget/dispatch`; rt's `tests::locks`), the whole process's in user space, on a node whose matrix setup names its CPU's event in `M2V_LOCK_EVENT` (`cpu_core/r21d0,cpu_atom/r21d0` on an Intel hybrid CPU, one per core type, summed; `r1e25`), in an optimised build | The test fails past 0.25 per added command, on every node alike; on a node whose setup names the event, a GPU leg missing any of the three fails; elsewhere, and in an unoptimised build, each budget test passes counting nothing and prints `INSTRUCTIONS-NOT-MEASURED LOCKS <test>: <why>` and `M2V-MATRIX uncounted lock_budget/<key>`, which the leg's line shows as `not counted` |
 
+No round in the lab runs `scripts/matrix/results.py` today, so four of these comparisons are
+applied nowhere: an `instructions` count against the base's 1% band and the instructions gate's
+stored counts (`scripts/matrix/instructions.tsv`, below), the `gauge` rule (`@200` against
+`@100`, `@drop` at 0), the cross-GPU outliers of `time`, and equal replay totals
+(`EQUAL_METRICS`).
+
 Every cache has a test that fills it past its capacity and records its gauge.
 
 Two kinds of harness record are parked (`PARKED_RECORDS` in `scripts/matrix/results.py`): the
@@ -352,6 +358,7 @@ left out (`.../others_per_run`): they swing by millions of instructions per run 
 most 1.03 times its stored count (`scripts/matrix/instructions.tsv`: one count per row where the
 legs agree within 3%, else one per driver family). A stored count only ratchets down: a leg more
 than 1% under it is named, and nothing raises it without a ruling; a row with none stored is named.
+The file stores no count today.
 A run that records its whole count but not its own fails the row. Every row records its
 counts; only these are gated on them.
 
