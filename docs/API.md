@@ -3504,9 +3504,8 @@ named states the rule in full.
 - **An access past a kernel's threadgroup memory reads 0 and stores where the program reads
   nothing, as Metal does on Apple silicon, with three differences; undefined in Metal.** Metal
   states nothing of an access past the threadgroup memory it allocates. Measured on an Apple M3
-  Max (macOS 27.0.1, build 26A434; the oracle recordings of jobs m3-max-95599 and m3-max-95616,
-  authored kernels of five `[[threadgroup(n)]]` arguments, and of job m3-max-95658, kernels of
-  three local arrays beside one argument), Metal lays a kernel's local arrays and then its
+  Max (macOS 27.0.1, build 26A434; authored kernels of five `[[threadgroup(n)]]` arguments, and
+  kernels of three local arrays beside one argument), Metal lays a kernel's local arrays and then its
   arguments out in one allocation, each argument where the previous one ends, so a write past one
   lands in the next; it keeps a write up to the allocation's total rounded up to 64 bytes and
   reads it back, and it drops a write past that, which reads 0, in every threadgroup and every
@@ -3524,7 +3523,7 @@ named states the rule in full.
     argument's end may read back here where Metal drops it.
   - A kernel-local array held as a typed object (section 3, Threadgroup memory) contains an
     access past its own end, which MSL leaves undefined and Metal lands in the neighbouring local
-    array or argument (job m3-max-95658), to the object: a store is dropped and a load's value is
+    array or argument (measured on the same Mac), to the object: a store is dropped and a load's value is
     unspecified.
 
 **Queues and command buffers**
