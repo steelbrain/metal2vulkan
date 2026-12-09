@@ -197,10 +197,37 @@ class RuleTests(unittest.TestCase):
             "range, a row whose check failed)"])
 
     def test_a_parked_metric_is_compared_with_nothing(self):
-        # A second process's counts and the return row's are recorded and judged by nothing.
-        again, most = "harness-again-new/frame/passes_per_run", "harness-new/returns_to_fixed/most_bytes"
+        # A second process's counts are recorded and judged by nothing, its return row's among them.
+        again, most = "harness-again-new/frame/passes_per_run", "harness-again-new/returns_to_fixed/most_bytes"
         base = recs(metric={again: 4, most: 100})
         self.assertEqual(self.problems(recs(metric={again: 9, most: 900}), base), [])
+
+    def test_the_return_row_s_most_bytes_holds_its_bound_and_one_unit_of_its_base(self):
+        most, unit, bound = "harness-new/returns_to_fixed/most_bytes", 16 << 20, 535_625_728
+        self.assertEqual(self.problems(recs(metric={most: bound}), None), [])
+        self.assertEqual(self.problems(recs(metric={most: bound + 1}), None),
+                         [f"metric {most}: {bound + 1} past its bound {bound}"])
+        base = recs(metric={most: 484_507_648})
+        for now in (484_507_648, 484_507_648 + unit, 484_507_648 - unit):
+            self.assertEqual(self.problems(recs(metric={most: now}), base), [], now)
+        for now in (484_507_648 + unit + 1, 484_507_648 + 2 * unit, 484_507_648 - 2 * unit):
+            self.assertEqual(self.problems(recs(metric={most: now}), base),
+                             [f"metric {most}: 484507648 -> {now}: moved more than one 16 MiB unit"], now)
+        self.assertEqual(self.problems(recs(metric={most: bound + unit}), recs(metric={most: bound - unit})),
+                         [f"metric {most}: {bound + unit} past its bound {bound}",
+                          f"metric {most}: {bound - unit} -> {bound + unit}: moved more than one 16 MiB unit"])
+        # Its time stays recorded and unjudged.
+        self.assertTrue("harness-new/returns_to_fixed/took".startswith(results.PARKED_RECORDS))
+        self.assertFalse(most.startswith(results.PARKED_RECORDS))
+
+    def test_the_round_shows_each_card_s_most_bytes_beside_its_base_s(self):
+        most = "harness-new/returns_to_fixed/most_bytes"
+        self.assertEqual(results.most_bytes_line({most: 518_848_512}, {most: 502_071_296}, "a" * 40),
+                         "returns_to_fixed most_bytes 518848512, base 502071296 at aaaaaaaaaa (bound 535625728)")
+        self.assertEqual(results.most_bytes_line({most: 518_848_512}, {}, None),
+                         "returns_to_fixed most_bytes 518848512, no base (bound 535625728)")
+        self.assertEqual(results.most_bytes_line({}, {most: 1}, "a" * 40),
+                         "returns_to_fixed most_bytes: not recorded")
 
     def test_the_harness_s_instructions_are_not_compared_to_the_base(self):
         # The instructions gate judges them (harness_budget); a driver's threads swing the whole count.
