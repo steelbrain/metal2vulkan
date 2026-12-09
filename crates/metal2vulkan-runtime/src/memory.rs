@@ -2521,12 +2521,14 @@ pub(crate) fn stock(core: &Core) {
 /// The block-maker thread, until the device's teardown or a quiesce stops it. Off every caller's
 /// path, in order: it takes up each internal asked of it and makes it ([`Internal`]), the
 /// device's fixed-size ones first of all, so an ask made during a make is made after it; it
-/// frees each imported or exported block given back, then runs an import's release; it makes an
+/// frees one thing given back whose wait is over, an imported or exported block (then it runs an
+/// import's release), other memory of the device's own, or an object held for work; it makes an
 /// allocation of a class that holds no wholly free unit ([`State::whole`]), having the consumer
-/// map it before it joins the pool; and it frees each idle allocation that is due ([`idle_due`]),
-/// after the consumer's unmap of it, one at a time, and each preprocess region and parameter ring
-/// block the idle rules of their own give it ([`crate::indirect::Indirect::due`],
-/// [`crate::ring::Ring::due`]). Once the device is quiet ([`QUIET_NANOS`]) it frees everything
+/// map it before it joins the pool; and it frees an idle allocation that is due ([`idle_due`]),
+/// after the consumer's unmap of it, or a preprocess region or parameter ring block the idle rules
+/// of their own give it ([`crate::indirect::Indirect::due`], [`crate::ring::Ring::due`]). Each
+/// pass frees at most one thing given back and then weighs the idle rule, so what is idle goes
+/// while releases keep coming, one free a pass of each. Once the device is quiet ([`QUIET_NANOS`]) it frees everything
 /// idle, the reserves, the staging region and the ring's idle blocks past the first included, and
 /// makes nothing ahead of need until the device's next event. Each of its allocations and frees
 /// starts once the submit calls inside the driver as its previous one returned have returned
@@ -2595,62 +2597,68 @@ pub(crate) fn run(core: Arc<Core>) {
             pool.changed.notify_all();
             continue;
         }
-        let own;
-        (state, own) = ripe(
-            &core,
-            state,
-            |state| &mut state.owned,
-            OWNED,
-            &mut held,
-            true,
-        );
-        if let Some(((memory, release), free)) = own {
-            drop(state);
-            free_own(&core, &memory, release);
-            if let Some(free) = free {
+        // One free of memory given back a pass, at most: the owned blocks, then the loose memory,
+        // then the objects held for work. The idle rule takes its turn in the same pass, so idle
+        // memory goes while releases keep coming.
+        let gave = 'given: {
+            let own;
+            (state, own) = ripe(
+                &core,
+                state,
+                |state| &mut state.owned,
+                OWNED,
+                &mut held,
+                true,
+            );
+            if let Some(((memory, release), free)) = own {
+                drop(state);
+                free_own(&core, &memory, release);
+                if let Some(free) = free {
+                    free.ended();
+                }
+                core.counters.fall(Gauge::ReleasesWaiting);
+                core.counters.fall_by(Gauge::UnfreedBytes, memory.len);
+                state = pool.lock();
+                break 'given true;
+            }
+            if let Some(loose) = state.loose.pop_front() {
+                let free = Freeing::begin(pool, &mut state);
+                drop(state);
+                let bytes = loose.bytes();
+                // SAFETY: as given back.
+                unsafe { free_loose(&core, loose) };
                 free.ended();
+                core.counters.fall(Gauge::ReleasesWaiting);
+                core.counters.fall_by(Gauge::UnfreedBytes, bytes);
+                state = pool.lock();
+                break 'given true;
             }
-            core.counters.fall(Gauge::ReleasesWaiting);
-            core.counters.fall_by(Gauge::UnfreedBytes, memory.len);
-            state = pool.lock();
-            continue;
-        }
-        if let Some(loose) = state.loose.pop_front() {
-            let free = Freeing::begin(pool, &mut state);
-            drop(state);
-            let bytes = loose.bytes();
-            // SAFETY: as given back.
-            unsafe { free_loose(&core, loose) };
-            free.ended();
-            core.counters.fall(Gauge::ReleasesWaiting);
-            core.counters.fall_by(Gauge::UnfreedBytes, bytes);
-            state = pool.lock();
-            continue;
-        }
-        let object;
-        (state, object) = ripe(
-            &core,
-            state,
-            |state| &mut state.held,
-            HELD,
-            &mut held,
-            false,
-        );
-        if let Some(((object, _), _)) = object {
-            drop(state);
-            // An index goes here, before the gauge falls, so every released index is vacated once
-            // nothing waits; an object goes to the reaper.
-            match object {
-                Free::TextureIndex(..)
-                | Free::TexelIndex(..)
-                | Free::SamplerIndex(..)
-                | Free::LevelElements(_) => crate::reaper::free(&core, object),
-                _ => core.reaper.give(Job::Free(object)),
+            let object;
+            (state, object) = ripe(
+                &core,
+                state,
+                |state| &mut state.held,
+                HELD,
+                &mut held,
+                false,
+            );
+            if let Some(((object, _), _)) = object {
+                drop(state);
+                // An index goes here, before the gauge falls, so every released index is vacated
+                // once nothing waits; an object goes to the reaper.
+                match object {
+                    Free::TextureIndex(..)
+                    | Free::TexelIndex(..)
+                    | Free::SamplerIndex(..)
+                    | Free::LevelElements(_) => crate::reaper::free(&core, object),
+                    _ => core.reaper.give(Job::Free(object)),
+                }
+                core.counters.fall(Gauge::ReleasesWaiting);
+                state = pool.lock();
+                break 'given true;
             }
-            core.counters.fall(Gauge::ReleasesWaiting);
-            state = pool.lock();
-            continue;
-        }
+            false
+        };
         // Quiet, the device keeps nothing ahead of need until its next event.
         let wanted = (MemoryClass::ALL.into_iter())
             .find(|&class| !quiet && !state.failed[class.index()] && !state.whole(class));
@@ -2694,6 +2702,11 @@ pub(crate) fn run(core: Arc<Core>) {
             Idle::Freed => continue,
             Idle::Wake(wake) => wake,
         };
+        // A pass that freed memory given back did something: the next looks again, and no ask is
+        // answered before a pass that finds nothing to do.
+        if gave {
+            continue;
+        }
         if held && pool.rounds.load(Ordering::SeqCst) != round {
             continue;
         }
