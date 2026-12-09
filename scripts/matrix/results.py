@@ -177,12 +177,16 @@ HARNESS_FAILED = re.compile(r"^\s*M2V-FAILED (\S+)\s*$")
 #: The output options of a nextest run whose records a leg keeps: every test's captured output,
 #: a passing test's as well, printed after the run's summary line, where KEEP reads it.
 NEXTEST_OUT = "--success-output final --failure-output final"
+#: The words that open a device test's card line: the line naming the form its device took (the
+#: row_tail exchange's QXCARD; the simd NaN test's NANCARD, NANEMU and NANQUAD), that path's
+#: evidence that it ran on the card.
+CARD_LINES = ("QXCARD", "NANCARD", "NANEMU", "NANQUAD")
 #: The awk program a NEXTEST_OUT run's output goes through before a leg keeps it: every line through
 #: the summary line, then the output of a test that did not pass whole, and of a passing test's
-#: output its records alone.
+#: output its records and its card lines alone.
 KEEP = r"""f == 0 { print; if ($0 ~ /^ *Summary \[/) f = 1; next }
 /^ +[A-Z][A-Z-]* +\[ *[0-9.]+s\]/ { k = ($1 != "PASS") }
-k || /M2V-MATRIX / { print }"""
+k || /M2V-MATRIX / || /^ *(""" + "|".join(CARD_LINES) + r""") / { print }"""
 
 
 def empty_records():
