@@ -1366,13 +1366,17 @@ impl NewRuntime {
     }
 
     /// How a Managed buffer of `call` plays: as a Shared buffer for a one-copy stream, the
-    /// runtime's Managed buffer for a two-copy one; refused where the player was not told.
+    /// runtime's Managed buffer for a two-copy one; refused where neither the stream's
+    /// `m2v.deviceIdentity` record nor `--managed` told the player, the refusal saying which
+    /// `--managed` form a recording device of each kind takes.
     fn managed_form(&mut self, call: &Call) -> Result<ManagedCopies, PlayError> {
         let copies = self.managed.ok_or_else(|| {
             refuse(
                 call,
-                "a Managed buffer, and the stream's Managed form (one copy or two: the \
-                 recording device's hasUnifiedMemory) was not given",
+                "a Managed buffer, and the stream has no m2v.deviceIdentity record to say how \
+                 the recording device kept one: play it with --managed one-copy where that \
+                 device had unified memory (hasUnifiedMemory), --managed two-copy where it had \
+                 not",
             )
         })?;
         self.managed_buffers += 1;
