@@ -1,11 +1,11 @@
 //! The runtime's churn rows ([`OwnRow::ChurnAllDay`], [`OwnRow::ChurnRest`]): every kind of a
 //! group made and released together in each of [`ITERATIONS`] iterations, and the device's gauges
 //! read once it settled and went quiet after the 100th and the 200th, once it settled with no
-//! quiet wait after the 400th and the 600th, and after its device dropped ([`super::own::run`]),
-//! as the matrix's gauge records of the row. An object kept past an iteration grows a gauge from
-//! the 100th to the 200th; one kept past the device's drop leaves a gauge above 0 there; idle
-//! memory the runtime keeps without bound while the program runs grows one from the 400th to the
-//! 600th.
+//! quiet wait after the 700th and the 1,200th, and after its device dropped
+//! ([`super::own::run`]), as the matrix's gauge records of the row. An object kept past an
+//! iteration grows a gauge from the 100th to the 200th; one kept past the device's drop leaves a
+//! gauge above 0 there; idle memory the runtime keeps without bound while the program runs grows
+//! one from the 700th to the 1,200th.
 //!
 //! An iteration commits one command buffer that uses what it made, waits for it, and releases
 //! everything it made before the next begins, so a settled read sees only what the device keeps
@@ -16,12 +16,13 @@
 //! not reach, and frees all of it, the staging region included, once the device is quiet, nothing
 //! in flight and no event for a second. So the leak reads, after the 100th and the 200th, wait for
 //! no idle memory too, past that second: the memory pool's allocations they read (`blocks`) are
-//! those its caches hold. The busy reads, after the 400th and the 600th, wait for no idle memory:
-//! each comes more than [`IDLE_EVENTS`] events after the quiet read after the 200th, as the row
-//! counts them at least (its takes and its command buffers scheduled), or the row fails, so what
-//! they read is the idle memory the runtime's rule holds while the program runs, past its events. Memory given back and still not freed when
-//! the wait runs out fails the row, naming the gauge and its value; another wait that runs out is
-//! named on the row's line and the read taken as it stood.
+//! those its caches hold. The busy reads, after the 700th and the 1,200th, do not wait for idle
+//! memory to go: each comes more than [`IDLE_EVENTS`] events after the quiet read after the 200th,
+//! as the row counts them at least (its takes and its command buffers scheduled), or the row
+//! fails, so what they read is the idle memory the runtime's rule holds while the program runs,
+//! past its events. Memory given back and still not freed when the wait runs out fails the row,
+//! naming the gauge and its value; another wait that runs out is named on the row's line and the
+//! read taken as it stood.
 //!
 //! A kind the device does not make (an import, an export or a route it does not offer, a draw it
 //! refuses) is left out from the first iteration on, and the row names it with the reason; its
@@ -46,10 +47,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// The iterations of a churn row; those after which it reads the gauges once the device is quiet
-/// (the leak reads); and those after which it reads them with no quiet wait (the busy reads).
-const ITERATIONS: u32 = 600;
+/// (the leak reads); and those after which it reads them with no quiet wait (the busy reads), 500
+/// and 1,000 iterations past the second quiet read: on the RX 7900 XTX the rows counted at least
+/// 3 events an iteration (`churn_all_day`) and 5 (`churn_rest`), so 1,500 or more by the first.
+const ITERATIONS: u32 = 1200;
 const READ_AFTER: [u32; 2] = [100, 200];
-const BUSY_AFTER: [u32; 2] = [400, 600];
+const BUSY_AFTER: [u32; 2] = [700, 1200];
 
 /// The longest a read waits for the device to settle, and how far apart its two agreeing reads
 /// are.
@@ -278,7 +281,7 @@ fn churn(
         lines,
         times: Vec::new(),
         metrics: Vec::new(),
-        gauges: ["100", "200", "400", "600"]
+        gauges: ["100", "200", "700", "1200"]
             .into_iter()
             .zip(reads)
             .collect(),

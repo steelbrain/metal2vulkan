@@ -4,7 +4,7 @@
 //! waiting stays within what the work in flight accounts for (`releases_under_work`), and a
 //! queue's command buffers beside another queue's backlog complete, each waiter after its
 //! signaller (`two_queues`); each churn row's gauges hold still from its 100th iteration to its
-//! 200th, read quiet, and from its 400th to its 600th, read with no quiet wait, and read 0 once its
+//! 200th, read quiet, and from its 700th to its 1,200th, read with no quiet wait, and read 0 once its
 //! device dropped (`churn_all_day`, `churn_rest`); long Private
 //! lengths taken again at a slow program's pace are made once and never freed (`slow_reuse`);
 //! and an idle device comes back to no Private memory within the row's patience, its time and
@@ -115,7 +115,7 @@ fn returns_to_fixed_comes_back_within_its_patience_and_records_how_soon() {
 }
 
 /// `row`'s report, its lines printed under `name`, its gauges held as the matrix judges them:
-/// each still from `@100` to `@200` and from `@400` to `@600`, but the memory pool's `blocks`,
+/// each still from `@100` to `@200` and from `@700` to `@1200`, but the memory pool's `blocks`,
 /// which may only fall, and each 0 at `@drop`.
 fn churned(name: &str, row: OwnRow) {
     let device = rt::system_default(None).unwrap();
@@ -132,7 +132,7 @@ fn churned(name: &str, row: OwnRow) {
             .clone()
     };
     // Each pair held as the matrix holds it: the quiet reads, then the busy ones.
-    let moved: Vec<String> = [("100", "200"), ("400", "600")]
+    let moved: Vec<String> = [("100", "200"), ("700", "1200")]
         .into_iter()
         .flat_map(|(first, second)| {
             let (first, second) = (at(first), at(second));
@@ -152,14 +152,14 @@ fn churned(name: &str, row: OwnRow) {
         .collect();
     assert!(
         moved.is_empty() && live.is_empty(),
-        "{name}: from the 100th iteration to the 200th, or the 400th to the 600th: {moved:?}; \
+        "{name}: from the 100th iteration to the 200th, or the 700th to the 1,200th: {moved:?}; \
          live at the device's drop: {live:?}"
     );
 }
 
 /// The runtime's row `churn_all_day`: the kinds a long-running VM makes and releases all day, made
 /// and released together in each iteration, leave the device's gauges still from the 100th
-/// iteration to the 200th, read quiet, and from the 400th to the 600th, read with no quiet wait,
+/// iteration to the 200th, read quiet, and from the 700th to the 1,200th, read with no quiet wait,
 /// and none live once its device dropped.
 #[test]
 fn churn_all_day_holds_every_gauge_still_and_frees_all_at_the_drop() {

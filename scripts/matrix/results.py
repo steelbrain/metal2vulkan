@@ -18,11 +18,11 @@ from pathlib import Path
 #: `size` is the size a harness row whose size follows the device ran at, which nothing judges.
 KINDS = ("metric", "instructions", "gauge", "time", "size", "locks")
 #: A gauge's key ends in the point it was read at.
-GAUGE_POINTS = ("100", "200", "400", "600", "drop")
+GAUGE_POINTS = ("100", "200", "700", "1200", "drop")
 #: The pairs of points a gauge holds still between, first and second: loop iterations 100 and
-#: 200, and the churn rows' busy reads after their 400th and 600th iterations, each more than
+#: 200, and the churn rows' busy reads after their 700th and 1,200th iterations, each more than
 #: 1,024 of the device's events after their quiet read after the 200th.
-FLAT_PAIRS = (("100", "200"), ("400", "600"))
+FLAT_PAIRS = (("100", "200"), ("700", "1200"))
 #: The runtime's memory pool's gauges, by their last key component: its `VkDeviceMemory`
 #: allocations. The pool frees an idle allocation once 250 ms and 1,024 of the device's events
 #: have passed since it went idle (memory.rs's IDLE_AGE_NANOS, IDLE_EVENTS), so allocations an

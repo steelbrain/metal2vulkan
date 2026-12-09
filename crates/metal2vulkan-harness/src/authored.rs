@@ -394,7 +394,7 @@ pub enum OwnRow {
     /// each of B's to end after its signaller, or the row fails.
     TwoQueues,
     /// The kinds a long-running VM makes and releases all day, made and released together in each
-    /// of 600 iterations: a host memory import with a buffer over it, an exported block with a
+    /// of 1,200 iterations: a host memory import with a buffer over it, an exported block with a
     /// buffer over it, a video surface of each decoder route the device exports (a dma-buf at the
     /// VA-API layout, the host's opaque handle at NVIDIA's), as the replay player's video
     /// surfaces are made, with a view of each plane at an index, its buffer and plane 0 kept past
@@ -408,11 +408,11 @@ pub enum OwnRow {
     /// usage). Its gauges ([`OwnReport::gauges`]) are read settled and quiet, the device's idle
     /// memory freed, after the 100th and the 200th iterations; settled with no quiet wait, each
     /// more than 1,024 of the device's events after the quiet read after the 200th, after the
-    /// 400th and the 600th; and after its device drops.
+    /// 700th and the 1,200th; and after its device drops.
     ///
     /// [`OwnReport::gauges`]: crate::run::OwnReport::gauges
     ChurnAllDay,
-    /// The other kinds a program makes, made and released together in each of 600 iterations: a
+    /// The other kinds a program makes, made and released together in each of 1,200 iterations: a
     /// compute pipeline state of one of 40 contents in turn, more than the device keeps stage
     /// entries for; a pass that draws under a `Counting` visibility mode into a target of 4
     /// samples and resolves it into a texture over a Shared buffer (a resolve image, where the
