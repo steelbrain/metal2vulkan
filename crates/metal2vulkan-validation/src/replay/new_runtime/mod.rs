@@ -3480,6 +3480,7 @@ impl Backend for NewRuntime {
             ("buffer_sets_held", metrics.buffer_sets_held),
             ("segment_end_barriers", metrics.segment_end_barriers),
             ("upload_barriers", metrics.upload_barriers),
+            ("submit_barriers", metrics.submit_barriers),
             ("other_barriers", metrics.other_barriers),
             ("bytes_copied", metrics.bytes_copied),
             ("heap_moves", metrics.heap_moves),
@@ -3495,6 +3496,11 @@ impl Backend for NewRuntime {
             ("over_copy_bytes_imported", metrics.over_copy_bytes_imported),
             ("over_copy_bytes_private", metrics.over_copy_bytes_private),
             ("over_copy_bytes_shared", metrics.over_copy_bytes_shared),
+            ("managed_over_releases", metrics.managed_over_releases),
+            (
+                "managed_over_release_copies",
+                metrics.managed_over_release_copies,
+            ),
             ("rendering_interrupts", metrics.rendering_interrupts),
             ("over_copies_host_memory", metrics.over_copies_host_memory),
             (

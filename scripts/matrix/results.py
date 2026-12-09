@@ -44,11 +44,15 @@ EQUAL_METRICS = ("replay-", "harness-new/idle_frees")
 #: grouping of command buffers into submissions, by NAME: a command buffer goes alone while its
 #: queue has room and joins a held group while it has none, and room comes from completions, so
 #: two plays of one stream at one commit on one card differ by a few (70,525 and 70,526
-#: submissions on the RTX 5080). Each fails only where it differs from the base's by more than
-#: PLAY_BAND either way, where a change to what a frame or an upload submits moves it by
-#: thousands; the round shows it beside the base's every time (play_band_lines).
+#: submissions on the RTX 5080). They are the submissions, and the barriers the submit thread
+#: records as it sends one (`submit_barriers`: the moves home of the textures its uploads keep,
+#: its last upload's end, and the like), whose count follows which submission takes an upload.
+#: Each fails only where it differs from the base's by more than PLAY_BAND either way, where a
+#: change to what a frame or an upload submits moves it by thousands; the round shows it beside the
+#: base's every time (play_band_lines). The barriers recorded at the program's calls
+#: (`encode_barriers`) stay exact.
 PLAY_RECORDS = "replay-rt/"
-PLAY_BANDED = ("submissions",)
+PLAY_BANDED = ("submissions", "submit_barriers")
 PLAY_BAND = 0.001
 #: A GPU's slowdown over the base fails past this multiple of the median slowdown...
 TIME_OUTLIER = 1.25
