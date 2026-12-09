@@ -608,10 +608,13 @@ fn unbound_facts(
     facts
 }
 
-/// A control-point fetch adds no reach, and takes none away: `ob3_control_point` with its first
-/// store made through an address it loads from its bound `out` buffer (a shape derived here from
-/// the fixture's text) writes past its bound slots and reaches past them, as any function that
-/// stores through a loaded address does, and reads nothing past them (its load is through `out`).
+/// A control-point fetch adds no reach, and takes none away: `ob3_control_point` with an address
+/// it loads from its bound `out` buffer (shapes derived here from the fixture's text) reaches past
+/// its bound slots, as any function that takes a loaded address does, and reads or writes past
+/// them as it uses that address. Its first store made through the address writes past them and
+/// reads nothing past them (its load is through `out`); a load through the address added to the
+/// value of its first store reads past them and writes nothing past them (each store is through
+/// `out`).
 #[test]
 fn a_control_point_fetch_beside_a_loaded_address_stays_wide() {
     let text = std::fs::read_to_string(engine_dir().join("ob3_control_point.ll")).expect("fixture");
@@ -622,16 +625,26 @@ fn a_control_point_fetch_beside_a_loaded_address_stays_wide() {
         (1, 1),
         "the fixture changed"
     );
-    let loaded = "  %loaded = load ptr addrspace(1), ptr addrspace(1) %4, align 8\n  \
-                  store i32 %7, ptr addrspace(1) %loaded, align 4\n";
-    let text =
-        (text.replace(store, loaded)).replace(param, "ptr addrspace(1) noundef captures(none)");
-    let Some(bc) = assemble_text("loaded", &text) else {
-        return;
-    };
+    let address = "  %loaded = load ptr addrspace(1), ptr addrspace(1) %4, align 8\n";
+    let stored = format!("{address}  store i32 %7, ptr addrspace(1) %loaded, align 4\n");
+    let read = format!(
+        "{address}  %read = load i32, ptr addrspace(1) %loaded, align 4\n  \
+         %sum = add i32 %7, %read\n  \
+         store i32 %sum, ptr addrspace(1) %10, align 4\n"
+    );
     let p = prof("lavapipe");
-    let facts = unbound_facts(&bc, "ob3_control_point", &p, ob3_projection());
-    assert_eq!(facts, (false, true, false, true));
+    for (name, shape, want) in [
+        ("stored", stored, (false, true, false, true)),
+        ("read", read, (true, false, false, true)),
+    ] {
+        let text =
+            (text.replace(store, &shape)).replace(param, "ptr addrspace(1) noundef captures(none)");
+        let Some(bc) = assemble_text(name, &text) else {
+            return;
+        };
+        let facts = unbound_facts(&bc, "ob3_control_point", &p, ob3_projection());
+        assert_eq!(facts, want, "{name}");
+    }
 }
 
 /// A field Metal marks unused (`air.arg_unused`) is zero and unfetched also when its struct is used

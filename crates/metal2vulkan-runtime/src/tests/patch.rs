@@ -10,8 +10,9 @@
 //!   second, whose first edge factor is 0, is culled. The pass is one submission, its barrier and
 //!   its pass, and makes no pipeline and copies no byte of the runtime's own.
 //! - the same patches with their control points copied into the bound vertex buffer by a blit
-//!   earlier in the command buffer: the fetch reads the copied bytes, and the state reads, writes
-//!   and reaches nothing past its bound slots.
+//!   earlier in the command buffer: the fetch reads the copied bytes, the pass's first barrier
+//!   ordering the copy before it, and the state reads, writes and reaches nothing past its bound
+//!   slots.
 //! - the same patches of a post-tessellation function whose fields pass its push window (16 more
 //!   buffer arguments, written here): its parameter block survives the control stage's placement
 //!   of the vertex stage, and every buffer's address and bounds reach the function from it.
@@ -485,7 +486,10 @@ BUFFER_META"#;
     /// patches draw as that test's (control points of zero would cover no pixel). The state's
     /// functions read, write and reach nothing past their bound slots, since the control-point
     /// fetch reads only its stage-in buffers: the copy reaches the fetch through the bound vertex
-    /// buffer alone.
+    /// buffer alone. What orders the copy before the fetch is the pass's first barrier, which runs
+    /// the pass after every earlier command of its command buffer whatever its state's facts and
+    /// slots (`crate::render_encoder`): the pass records one, and the texels go wrong only
+    /// without it.
     #[test]
     fn every_device_fetches_control_points_a_blit_wrote_before_the_pass() {
         let Some(libraries) = libraries() else {
@@ -514,6 +518,8 @@ BUFFER_META"#;
                 TextureUsage::RENDER_TARGET,
             );
             let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            let before = counters.metrics();
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut blit = (command_buffer.blit_command_encoder()).expect("a blit encoder");
             (blit.copy_from_buffer_to_buffer(&staged, 0, &points, 0, staged.length()))
@@ -529,6 +535,12 @@ BUFFER_META"#;
             draw(encoder.draw_patches(3, 0, 2, None, 1, 0));
             encoder.end_encoding();
             run(name, &command_buffer);
+            let after = counters.metrics();
+            assert_eq!(
+                after.pass_start_barriers - before.pass_start_barriers,
+                1,
+                "{name}: the pass's first barrier, after the copy"
+            );
             let want = texels(|_, y| if y < 4 { GREEN } else { BLACK });
             assert_eq!(read(&color, 4), want, "{name}: the texels");
             println!("{name}: control points a blit copied before the pass fetched");
