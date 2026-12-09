@@ -701,7 +701,6 @@ labels! {
     OwnThreadWaits = "own_thread_waits",
     PassCountsCopyFirst = "pass_counts_copy_first",
     PassCountsFirstDraw = "pass_counts_first_draw",
-    PassCountsHeldRecords = "pass_counts_held_records",
     PassCountsNoDraw = "pass_counts_no_draw",
     PassCountsOverCopies = "pass_counts_over_copies",
     PassCountsQueryFirst = "pass_counts_query_first",

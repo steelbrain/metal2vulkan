@@ -822,7 +822,6 @@ fn judged_counts() -> Counters {
         ("bytes_copied", 7),
         ("blocks_made", 9),
         ("rendering_interrupts", 4),
-        ("held_state_records", 1),
     ])
 }
 
@@ -855,8 +854,6 @@ fn the_judged_metrics_total_the_play_with_the_submit_thread_s_barriers_apart() {
         "M2V-MATRIX metric replay-rt/a_b/whole/renderings_before_first_draw 0",
         "M2V-MATRIX metric replay-rt/a_b/whole/renderings_not_begun 0",
         "M2V-MATRIX metric replay-rt/a_b/whole/repeated_state_sets 0",
-        "M2V-MATRIX metric replay-rt/a_b/whole/held_state_records 2",
-        "M2V-MATRIX metric replay-rt/a_b/whole/held_state_records_at_first_draws 0",
         "M2V-MATRIX metric replay-rt/a_b/whole/over_copies_before_clears 0",
         "M2V-MATRIX metric replay-rt/a_b/whole/over_copy_bytes_before_clears 0",
     ];

@@ -21,7 +21,6 @@ use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
 use crate::render::RenderPipelineState;
-use crate::render_encoder::HeldState;
 use crate::ring::{Placed, Writes};
 use crate::sampler::SamplerState;
 use crate::texture::{Attachment, Image, OverCopy, Texture, TextureInner, TextureObject};
@@ -333,10 +332,6 @@ pub(crate) struct Building {
     /// dynamic strides undefined (Vulkan's dynamic state). Vulkan keeps a binding across
     /// renderings and pipeline binds of one command buffer.
     vertex: Vec<(u32, vk::Buffer, u64, Option<u64>)>,
-    /// The dynamic state the current segment's command buffer holds as the render encoders'
-    /// draws recorded it, which a draw that records a value again counts
-    /// ([`Metrics::held_state_records`](crate::Metrics::held_state_records)).
-    held_state: HeldState,
     /// What the encoders counted since the last one ended, added to the device's counters as each
     /// ends ([`CommandBuffer::close_encoder`]).
     tally: Tally,
@@ -635,7 +630,6 @@ impl CommandBuffer {
                         pushed: Pushed::default(),
                         host_written: false,
                         vertex: Vec::new(),
-                        held_state: HeldState::default(),
                         tally: Tally::default(),
                         presents: Vec::new(),
                         marks: None,
@@ -1312,7 +1306,6 @@ impl Building {
         self.planes = [false; 2];
         self.pushed = Pushed::default();
         self.vertex.clear();
-        self.held_state = HeldState::default();
         Ok(command)
     }
 
@@ -1770,21 +1763,12 @@ impl Building {
     /// binds its own pipeline again, and its vertex buffers with their strides, which the bind of
     /// a pipeline whose strides are static leaves undefined. Set 1 stays as it was bound: the own
     /// pipeline is of the device's layout, and its bind disturbs no set, so a command buffer whose
-    /// first graphics pipeline it is still binds set 1 at its first draw. The dynamic state the
-    /// draws recorded is forgotten: the own pipeline sets its own, and its bind leaves undefined
-    /// what it holds static.
+    /// first graphics pipeline it is still binds set 1 at its first draw.
     pub(crate) fn own_graphics_bound(&mut self, pipeline: vk::Pipeline) {
         if self.drawn.is_some() {
             self.drawn = Some(pipeline);
         }
         self.forget_strides();
-        self.held_state = HeldState::default();
-    }
-
-    /// The dynamic state the current segment's command buffer holds as the render encoders'
-    /// draws recorded it.
-    pub(crate) fn held_state(&mut self) -> &mut HeldState {
-        &mut self.held_state
     }
 
     /// Every vertex binding the command buffer holds, as bound with no dynamic stride.

@@ -416,10 +416,6 @@ pub(crate) enum Metric {
     RenderingsBeforeFirstDraw,
     /// [`Metrics::repeated_state_sets`].
     RepeatedStateSets,
-    /// [`Metrics::held_state_records`].
-    HeldStateRecords,
-    /// [`Metrics::held_state_records_at_first_draws`].
-    HeldStateRecordsAtFirstDraws,
     /// [`Metrics::over_copies_before_clears`].
     OverCopiesBeforeClears,
     /// [`Metrics::over_copy_bytes_before_clears`].
@@ -533,8 +529,6 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::RecordRetries,
     Metric::RenderingsBeforeFirstDraw,
     Metric::RepeatedStateSets,
-    Metric::HeldStateRecords,
-    Metric::HeldStateRecordsAtFirstDraws,
     Metric::OverCopiesBeforeClears,
     Metric::OverCopyBytesBeforeClears,
     Metric::RenderingsNotBegun,
@@ -1122,8 +1116,6 @@ struct Atomics {
     record_retries: AtomicU64,
     renderings_before_first_draw: AtomicU64,
     repeated_state_sets: AtomicU64,
-    held_state_records: AtomicU64,
-    held_state_records_at_first_draws: AtomicU64,
     over_copies_before_clears: AtomicU64,
     over_copy_bytes_before_clears: AtomicU64,
     renderings_not_begun: AtomicU64,
@@ -1391,8 +1383,6 @@ impl Counters {
             Metric::RecordRetries => &a.record_retries,
             Metric::RenderingsBeforeFirstDraw => &a.renderings_before_first_draw,
             Metric::RepeatedStateSets => &a.repeated_state_sets,
-            Metric::HeldStateRecords => &a.held_state_records,
-            Metric::HeldStateRecordsAtFirstDraws => &a.held_state_records_at_first_draws,
             Metric::OverCopiesBeforeClears => &a.over_copies_before_clears,
             Metric::OverCopyBytesBeforeClears => &a.over_copy_bytes_before_clears,
             Metric::RenderingsNotBegun => &a.renderings_not_begun,
@@ -2719,8 +2709,6 @@ impl Counters {
             record_retries: a.record_retries.load(Relaxed),
             renderings_before_first_draw: a.renderings_before_first_draw.load(Relaxed),
             repeated_state_sets: a.repeated_state_sets.load(Relaxed),
-            held_state_records: a.held_state_records.load(Relaxed),
-            held_state_records_at_first_draws: a.held_state_records_at_first_draws.load(Relaxed),
             over_copies_before_clears: a.over_copies_before_clears.load(Relaxed),
             over_copy_bytes_before_clears: a.over_copy_bytes_before_clears.load(Relaxed),
             renderings_not_begun: a.renderings_not_begun.load(Relaxed),
@@ -4352,18 +4340,6 @@ pub struct Metrics {
     /// (once saturated) and `set_blend_color`. Each marks its state to be recorded at the next
     /// draw, as a call that changes it does. Metal counts none.
     pub repeated_state_sets: u64,
-    /// Dynamic state commands (`vkCmdSet*`) that a render encoder's draws recorded with the value
-    /// the Vulkan command buffer held already from an earlier draw in it: of the viewports, the
-    /// scissors, the cull mode, the front face, the depth and stencil tests (each command and
-    /// face), the stencil references, the blend constants, the depth bias and its enable, the
-    /// topology and the primitive restart. The command buffer's values are those the runtime's
-    /// draws recorded in it since it began, forgotten where the runtime binds a graphics pipeline
-    /// of its own in it (a sample copy's draw). Metal counts none.
-    pub held_state_records: u64,
-    /// Of [`held_state_records`](Self::held_state_records), those at a render encoder's first
-    /// draw, which records every dynamic state: each encoder starts with all of them to record,
-    /// whatever an earlier encoder of the command buffer left. Metal counts none.
-    pub held_state_records_at_first_draws: u64,
     /// Of the copies into a texture over a buffer in an image of its own by the Shared rules
     /// ([`over_copies`](Self::over_copies)), those a render encoder's begin records into one
     /// whose load action is `Clear` or `DontCare` over its whole image (the pass's Vulkan render

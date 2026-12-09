@@ -703,8 +703,6 @@ contract (below) where the surface is made, and each check matches where the sta
   before the encoder's first draw, and its `renderings_not_begun` the render encoders that began
   none (no draw, no clear, no resolve and no visibility result query). Its `repeated_state_sets`
   counts the dynamic state setter calls that set the value the encoder held;
-  `held_state_records` the dynamic state commands draws recorded with the value their Vulkan
-  command buffer held, and `held_state_records_at_first_draws` those at an encoder's first draw;
   and `over_copies_before_clears` and `over_copy_bytes_before_clears` the copies into a texture
   over a buffer in an image of its own that a pass whose load writes it whole would overwrite,
   which the runtime makes none of (`Metrics::renderings_before_first_draw` and the rest). The
@@ -1379,8 +1377,7 @@ metric replay-rt/STEM/RANGE/NAME N` (`STEM` the first segment's stem, whitespace
 `pipelines_created`, of `new_textures_zeroed`, the new textures zeroed by a clear
 (`texture_clears`), and `new_texture_zeroed_bytes`, their bytes, and of `rendering_interrupts`,
 `renderings_before_first_draw`, `renderings_not_begun`, `repeated_state_sets`,
-`held_state_records`, `held_state_records_at_first_draws`, `over_copies_before_clears` and
-`over_copy_bytes_before_clears`), which the matrix's rule (`scripts/matrix/results.py`) holds
+`over_copies_before_clears` and `over_copy_bytes_before_clears`), which the matrix's rule (`scripts/matrix/results.py`) holds
 equal to the base's, but for `submissions` and `submit_barriers`, which it holds within 0.1% of
 the base's either way, failing a play whose base has a record it lacks: those two follow the
 runtime's grouping of command buffers into submissions, which depends on completions by design,

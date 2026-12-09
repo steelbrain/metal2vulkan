@@ -44,7 +44,7 @@ pub const HELD: [(&str, &str); 4] = [
 /// ends and begins again, those it begins none of, and the work the values already held would
 /// spare (`renderings_before_first_draw` and the rest), are counts of what the runtime recorded,
 /// as the passes and barriers are.
-const JUDGED: [(&str, &[&str], &[&str]); 16] = [
+const JUDGED: [(&str, &[&str], &[&str]); 14] = [
     ("submissions", &["submissions"], &[]),
     ("passes", &["passes"], &[]),
     (
@@ -65,12 +65,6 @@ const JUDGED: [(&str, &[&str], &[&str]); 16] = [
     ),
     ("renderings_not_begun", &["renderings_not_begun"], &[]),
     ("repeated_state_sets", &["repeated_state_sets"], &[]),
-    ("held_state_records", &["held_state_records"], &[]),
-    (
-        "held_state_records_at_first_draws",
-        &["held_state_records_at_first_draws"],
-        &[],
-    ),
     (
         "over_copies_before_clears",
         &["over_copies_before_clears"],

@@ -1621,8 +1621,6 @@ field	metal2vulkan-runtime::Metrics.held_release_starts	pub held_release_starts:
 field	metal2vulkan-runtime::Metrics.held_releases	pub held_releases: u64
 field	metal2vulkan-runtime::Metrics.held_start_gap_nanos	pub held_start_gap_nanos: u64
 field	metal2vulkan-runtime::Metrics.held_starts	pub held_starts: u64
-field	metal2vulkan-runtime::Metrics.held_state_records	pub held_state_records: u64
-field	metal2vulkan-runtime::Metrics.held_state_records_at_first_draws	pub held_state_records_at_first_draws: u64
 field	metal2vulkan-runtime::Metrics.home_lock_waits	pub home_lock_waits: Timed
 field	metal2vulkan-runtime::Metrics.idle_frees_by_age	pub idle_frees_by_age: [u64; 6]
 field	metal2vulkan-runtime::Metrics.idle_frees_by_cause	pub idle_frees_by_cause: IdleFrees

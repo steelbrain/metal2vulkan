@@ -3512,11 +3512,6 @@ impl Backend for NewRuntime {
             ),
             ("renderings_not_begun", metrics.renderings_not_begun),
             ("repeated_state_sets", metrics.repeated_state_sets),
-            ("held_state_records", metrics.held_state_records),
-            (
-                "held_state_records_at_first_draws",
-                metrics.held_state_records_at_first_draws,
-            ),
             (
                 "over_copies_before_clears",
                 metrics.over_copies_before_clears,

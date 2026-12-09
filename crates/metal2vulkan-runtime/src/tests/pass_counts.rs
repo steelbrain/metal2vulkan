@@ -15,9 +15,6 @@
 //!   before the first draw.
 //! - `Metrics::repeated_state_sets`: the viewport, scissor, cull, winding, stencil reference and
 //!   blend colour setters' calls that set the value the encoder holds.
-//! - `Metrics::held_state_records` and `Metrics::held_state_records_at_first_draws`: the dynamic
-//!   state a draw records with the value its Vulkan command buffer holds, at an encoder's first
-//!   draw after an earlier encoder's, and after a repeated cull mode; none in a new command buffer.
 //! - `Metrics::renderings_not_begun`: an encoder with no draw begins its rendering only for a
 //!   clear, a resolve or a visibility result query (each once), a colour's, a multisample
 //!   colour's and a depth and stencil target's, a loaded depth beside a cleared stencil among
@@ -497,94 +494,6 @@ mod on_device {
             );
             println!("M2V-MATRIX metric {label}/repeated_state_sets {repeated}");
             println!("pass_counts: {name}: {repeated} of 20 setter calls repeated the value held");
-            drop(color);
-        });
-    }
-
-    /// The dynamic state commands a draw records with the value its Vulkan command buffer holds
-    /// from an earlier draw in it (`Metrics::held_state_records`): none at the command buffer's
-    /// first draw; at a draw after a repeated cull mode, the cull mode (1); at a second encoder's
-    /// first draw, every command an encoder's first draw records under Metal's default state
-    /// (`Metrics::held_state_records_at_first_draws`, 21: the viewport, the scissor, the cull
-    /// mode, the front face, the depth test's three, the stencil test's enable and each face's
-    /// operations, compare mask and write mask, each face's reference, the blend constants, the
-    /// depth bias and its enable, the topology and the primitive restart); and none at an
-    /// encoder's first draw in a new command buffer.
-    #[test]
-    fn every_device_counts_state_a_draw_records_with_the_value_its_command_buffer_holds() {
-        let Some(library) = examples() else {
-            return;
-        };
-        let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        let label = Label::PassCountsHeldRecords;
-        each_device(label, |name, _, device| {
-            let plain = state(name, &device, &plain);
-            let mut buffers = Buffers::new(&device);
-            let (positions, colors) = vertices(&device, &mut buffers);
-            let color = target(
-                &device,
-                PixelFormat::RGBA8Unorm,
-                TextureUsage::RENDER_TARGET,
-            );
-            let queue = device.new_command_queue(4).expect("a queue");
-            let counters = device.counters();
-            settled(&device);
-            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
-            let held = |from: &Metrics, to: &Metrics| {
-                [
-                    to.held_state_records - from.held_state_records,
-                    to.held_state_records_at_first_draws - from.held_state_records_at_first_draws,
-                ]
-            };
-            // An encoder that draws once, or once, repeats the cull mode, and draws again.
-            let draws = |command_buffer: &CommandBuffer, load, repeat: bool| {
-                let mut encoder = (command_buffer.render_command_encoder(&pass_of(&color, load)))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-                ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
-                ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
-                ok(encoder.set_render_pipeline_state(&plain));
-                ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
-                if repeat {
-                    encoder.set_cull_mode(CullMode::None);
-                    ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
-                }
-                encoder.end_encoding();
-            };
-            let before = counters.metrics();
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            draws(&command_buffer, LoadAction::Clear, true);
-            let first = counters.metrics();
-            draws(&command_buffer, LoadAction::Load, false);
-            run(name, &command_buffer);
-            let second = counters.metrics();
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            draws(&command_buffer, LoadAction::Load, false);
-            run(name, &command_buffer);
-            let after = counters.metrics();
-            assert_eq!(
-                held(&before, &first),
-                [1, 0],
-                "{name}: the command buffer's first encoder: commands recorded with the value \
-                 held, and of them at its first draw"
-            );
-            assert_eq!(
-                held(&first, &second),
-                [21, 21],
-                "{name}: a second encoder's first draw: commands recorded with the value held, \
-                 and of them at its first draw"
-            );
-            assert_eq!(
-                held(&second, &after),
-                [0, 0],
-                "{name}: a new command buffer's first draw: commands recorded with the value held"
-            );
-            let [records, at_first] = held(&before, &after);
-            println!("M2V-MATRIX metric {label}/held_state_records {records}");
-            println!("M2V-MATRIX metric {label}/held_state_records_at_first_draws {at_first}");
-            println!(
-                "pass_counts: {name}: {records} state commands recorded with the value held, \
-                 {at_first} at an encoder's first draw"
-            );
             drop(color);
         });
     }
