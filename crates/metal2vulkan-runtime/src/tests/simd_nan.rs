@@ -458,11 +458,11 @@ done:
         let ty = kernel.ty;
         let (w, threads) = (pass.width(), pass.threads());
         let mut out = Vec::new();
-        for t in threads..N {
-            if got[t] != UNSET {
+        for (t, &w) in got.iter().enumerate().skip(threads) {
+            if w != UNSET {
                 out.push(format!(
-                    "{} {} ({pass:?}): thread {t}, past the threads: {:#010x}",
-                    kernel.name, case.name, got[t]
+                    "{} {} ({pass:?}): thread {t}, past the threads: {w:#010x}",
+                    kernel.name, case.name
                 ));
             }
         }
