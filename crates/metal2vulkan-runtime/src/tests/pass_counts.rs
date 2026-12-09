@@ -476,6 +476,8 @@ mod on_device {
             let mut d = TextureDescriptor::new(TextureType::Type2D, format, WIDE, ROWS);
             d.usage = TextureUsage::RENDER_TARGET;
             let index = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, index, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
             let over = (buffer.new_texture(&d, Some(index), 0, pitch))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let Some((_, copy)) = over.copied_over() else {
