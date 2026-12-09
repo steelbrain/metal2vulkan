@@ -5,16 +5,16 @@
 //!   `float4`), the arena is a `Workgroup` `float` array of its own words: one access chain and one
 //!   typed load or store per lane, with no check. A static arena and one of `[[threadgroup(n)]]`
 //!   regions both. Every answer is exact, in both scheduling orders.
-//! - No threadgroup access is contained: a composed arena's (an `int` word's) and a typed
-//!   threadgroup object's carry no check.
-//! - The array is Metal's allocation: a region filling `maxComputeSharedMemorySize` is planned, one
-//!   byte more is refused, and a static arena's array is its own words. An arena filling the limit
-//!   answers every word.
+//! - No arena access is checked: a composed arena's (an `int` word's) accesses and atomic take
+//!   the arena's sink, and a typed threadgroup object's index its flat sink.
+//! - The array is Metal's allocation rounded up to 64 bytes, and the sink past it within the
+//!   device's limit: a region filling `maxComputeSharedMemorySize` is planned, one byte more is
+//!   refused, and a static arena's array is its own words and the sink's. An arena filling the
+//!   limit answers every word.
 //! - A load or store at a constant offset outside the arena is a zero load or no store, in either
 //!   form of the arena.
 //!
-//! An access past threadgroup memory at a run-time offset is undefined, in Metal as here; no test
-//! reads one.
+//! Accesses past threadgroup memory at run-time offsets are `engine_threadgroup_in_range`'s.
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
@@ -443,8 +443,9 @@ fn an_arena_of_float_accesses_is_a_float_array_through_from_queries() {
             assert_eq!(a.kernel.static_threadgroup_bytes, metal, "{what}");
             let s = shape(&a.module.words);
             assert_eq!(s.float_arrays, vec![Some(32)], "{what}: {s:?}");
+            // The 64 words and the 4-word sink past them.
             if entry == "tg_static" {
-                assert_eq!(s.lengths, vec![64], "{what}: {s:?}");
+                assert_eq!(s.lengths, vec![68], "{what}: {s:?}");
             }
             assert_eq!(s.chains, 12, "{what}: {s:?}");
             let (plan, m) = typed_module(bc, entry, &prof).expect("module");
@@ -464,10 +465,10 @@ fn an_arena_of_float_accesses_is_a_float_array_through_from_queries() {
 }
 
 /// Whether `census` names a contained threadgroup access: a checked arena access or atomic, or a
-/// clamped typed threadgroup object's.
+/// sunk typed threadgroup object's.
 fn contains_threadgroup(census: &BTreeMap<String, (u32, u64)>) -> bool {
     census.keys().any(|k| {
-        k.starts_with("access.threadgroup") && (k.ends_with(".checked") || k.ends_with(".clamped"))
+        k.starts_with("access.threadgroup") && (k.ends_with(".checked") || k.ends_with(".sunk"))
             || k.starts_with("access.atomic.threadgroup") && k.ends_with(".checked")
     })
 }
@@ -518,11 +519,11 @@ declare i32 @air.atomic.local.add.u.i32(ptr addrspace(3), i32, i32, i32, i1)
 !5 = !{i32 2, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
 "#;
 
-/// No threadgroup access is contained through `from_queries` ([`COMPOSED`]): its composed arena's
-/// loads, stores and atomic, and its typed threadgroup object's accesses, carry no check; word 0
-/// is the 64 threads' atomic adds.
+/// No threadgroup arena access is checked through `from_queries` ([`COMPOSED`]): its composed
+/// arena's loads, stores and atomic take the arena's sink, with no check, and a typed threadgroup
+/// object's access takes its flat sink; word 0 is the 64 threads' atomic adds.
 #[test]
-fn no_threadgroup_access_is_contained_through_from_queries() {
+fn threadgroup_arena_accesses_and_typed_ones_take_their_sinks_through_from_queries() {
     let Some(bc) = assemble("tg_composed", COMPOSED) else {
         return;
     };
@@ -539,7 +540,18 @@ fn no_threadgroup_access_is_contained_through_from_queries() {
         let tg = plan.families.access.local.tg.as_ref().expect("an arena");
         assert_eq!(tg.words, TgWords::Composed, "{what}");
         let census = plan.census();
-        assert!(!contains_threadgroup(&census), "{what}: {census:?}");
+        let unsunk = [
+            "access.threadgroup.typed_load",
+            "access.threadgroup.typed_store",
+        ];
+        assert!(
+            !census.keys().any(|k| {
+                let tg = k.starts_with("access.threadgroup")
+                    || k.starts_with("access.atomic.threadgroup");
+                (tg && k.ends_with(".checked")) || unsunk.contains(&k.as_str())
+            }),
+            "{what}: {census:?}"
+        );
         assert_eq!(
             run_both(&m, &resources_of(&plan, &length, 128)),
             want,
@@ -566,8 +578,9 @@ fn an_arena_filling_the_limit_answers_every_word_in_range() {
             link_and_validate(&a, &prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
             let s = shape(&a.module.words);
             assert_eq!(s.float_arrays, vec![Some(32)], "{what}: {s:?}");
+            // Two words short of the limit round up to it, and the sink takes its last 4 words.
             if !region {
-                assert_eq!(s.lengths, vec![n], "{what}: {s:?}");
+                assert_eq!(s.lengths, vec![n + 2], "{what}: {s:?}");
             }
             let (plan, m) = typed_module(&bc, entry, &prof).expect("module");
             let length = [(SpecKey::TgLength(0), u64::from(4 * n))];

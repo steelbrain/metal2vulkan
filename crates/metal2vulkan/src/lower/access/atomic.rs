@@ -1312,6 +1312,15 @@ pub fn emit(
             if !*contained && local::outside_arena(fb, off, &decl, u64::from(bytes))? {
                 o.yields().then(|| konst(fb, word, 0)).transpose()?
             } else {
+                // One the IR does not prove in range meets the arena's sink, and yields 0 past
+                // the end (`local::sunk`).
+                let (off, past) = match *contained {
+                    false => match local::sunk(fb, off, &decl, u64::from(bytes))? {
+                        Some((at, inb)) => (at, Some(inb)),
+                        None => (off, None),
+                    },
+                    true => (off, None),
+                };
                 let two = k32(fb, 2)?;
                 let w = fb.binary(BinOp::ShiftRightLogical, off, two)?;
                 let at = At {
@@ -1335,9 +1344,18 @@ pub fn emit(
                     (Some(inb), Some(kept)) => Some(fb.binary(BinOp::LogicalAnd, inb, kept)?),
                     (inb, kept) => inb.or(kept),
                 };
-                match guard {
+                let result = match guard {
                     Some(guard) => guarded(fb, guard, at, o)?,
                     None => apply(fb, at, o)?,
+                };
+                match (result, past) {
+                    (Some(r), Some(inb)) => {
+                        let ty = fb.value_ty(r)?;
+                        let zero = fb.module().constant(Constant::Null { ty })?;
+                        let zero = fb.module().const_value(zero)?;
+                        Some(fb.select(inb, r, zero)?)
+                    }
+                    (r, _) => r,
                 }
             }
         }

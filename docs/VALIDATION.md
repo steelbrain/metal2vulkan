@@ -671,8 +671,8 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   domains': a buffer reached through a pointer loaded from an argument buffer is
   the address the pointer holds, which nothing checks (the runtime's README states it), so such a
   case is refused as `not_supported{uncontained:unchecked loaded_pointer}`; threadgroup memory,
-  whose accesses no profile checks (one past it is undefined, as in Metal), is refused the same
-  way as `not_supported{uncontained:unchecked threadgroup}`; and an argument
+  whose accesses past it the arena's sink keeps in it but no check bounds as the read rule
+  states (docs/API.md, "Threadgroup memory"), is refused the same way as `not_supported{uncontained:unchecked threadgroup}`; and an argument
   buffer's texture array is the descriptor arrays its resource ids' masked indices read
   (`resource-id:shader`), a read past it a texel of a bound texture or zero. Each buffer target,
   and the buffer a texture-buffer target is made over, sits between guards of its declared reach

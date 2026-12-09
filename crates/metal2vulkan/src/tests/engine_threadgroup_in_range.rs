@@ -12,9 +12,11 @@
 //! - **Kernel-local arrays.** The typed-object oracle's kernel (job m3-max-95658): three local
 //!   arrays, each a flat typed object, keep the M3's words where its stores stay inside one array
 //!   (a store past an inner level lands in the next row), and a store past an array's end is
-//!   dropped and its load reads 0, every other array intact.
+//!   dropped, every other array and every leaf in range intact; a load past an end completes, its
+//!   value unspecified (the sink leaf's).
 //! - **A padded tile.** A `float tile[32][33]` is one flat `Workgroup` array, its leaves and the
-//!   sink leaf: each access one bounded index, no division, Metal's flat rows inside it.
+//!   sink leaf: each access one index under exactly one `UMin`, with no compare, select or
+//!   division, Metal's flat rows inside it ([`flat_accesses`]).
 //! - **The limit.** An arena of exactly lavapipe's `maxComputeSharedMemorySize` has no room past
 //!   it: a store past its end may change its last bytes, and a load past it reads 0. On a
 //!   device with room the sink lies past the arena and no word of it changes.
@@ -151,13 +153,14 @@ fn run_checked(
     Ok(run_both(m, res))
 }
 
-/// The SPIR-V opcodes [`unbounded_chains`] reads.
+/// The SPIR-V opcodes [`unbounded_chains`] and [`flat_accesses`] read.
 mod op {
     pub const EXT_INST_IMPORT: u32 = 11;
     pub const EXT_INST: u32 = 12;
     pub const CONSTANT: u32 = 43;
     pub const CONSTANT_NULL: u32 = 46;
     pub const VARIABLE: u32 = 59;
+    pub const LOAD: u32 = 61;
     pub const ACCESS_CHAIN: u32 = 65;
     pub const IN_BOUNDS_ACCESS_CHAIN: u32 = 66;
     pub const PTR_ACCESS_CHAIN: u32 = 67;
@@ -167,6 +170,9 @@ mod op {
     pub const TYPE_ARRAY: u32 = 28;
     pub const TYPE_POINTER: u32 = 32;
     pub const DIVISIONS: [u32; 5] = [134, 135, 137, 138, 139];
+    pub const SELECT: u32 = 169;
+    /// `OpIEqual` to `OpSLessThanEqual`, the integer compares.
+    pub const COMPARES: std::ops::RangeInclusive<u32> = 170..=179;
     pub const WORKGROUP: u32 = 4;
     pub const GLSL_UMIN: u32 = 38;
 }
@@ -687,8 +693,10 @@ fn locals_kernel(ix: [u32; 4]) -> String {
 /// What [`LOCALS`] at `ix` reads back on the M3 (job m3-max-95658) where its stores stay inside
 /// one array, and what it reads here where one passes an array's end: the arrays' own words, the
 /// marker `5000002` at `m`'s flat leaf `16 ix[1] + ix[2]` where that lies inside `m` (Metal's flat
-/// memory: `m[0][19]` is `m[1][3]`), and the three loads: 0 past `a`, the marker or 0 at `m`.
-fn locals_words(ix: [u32; 4]) -> Vec<u32> {
+/// memory: `m[0][19]` is `m[1][3]`), and the three loads: the marker at `m` where its leaf is
+/// inside, and `None`, any value, for a load past an array's end (the sink leaf's, which MSL
+/// leaves unspecified).
+fn locals_words(ix: [u32; 4]) -> Vec<Option<u32>> {
     let f = |v: f32| v.to_bits();
     let mut w: Vec<u32> = (0..64).map(|t| f(1e6 + t as f32)).collect();
     w.extend((0..64).map(|t| f(2e6 + t as f32)));
@@ -698,9 +706,15 @@ fn locals_words(ix: [u32; 4]) -> Vec<u32> {
     if inside {
         w[128 + leaf] = f(5_000_002.0);
     }
-    w.extend([0, if inside { f(5_000_002.0) } else { 0 }, 0]);
-    w.resize(256, 0);
+    let mut w: Vec<Option<u32>> = w.into_iter().map(Some).collect();
+    w.extend([None, inside.then(|| f(5_000_002.0)), None]);
+    w.resize(256, Some(0));
     w
+}
+
+/// Whether `got` holds `want`'s words, `None` matching any word.
+fn holds(got: &[u32], want: &[Option<u32>]) -> bool {
+    got.len() == want.len() && got.iter().zip(want).all(|(g, w)| w.is_none_or(|w| w == *g))
 }
 
 /// Kernel-local threadgroup arrays indexed past their levels (the typed-object oracle, job
@@ -709,9 +723,11 @@ fn locals_words(ix: [u32; 4]) -> Vec<u32> {
 /// M3's stores stay inside one array, the words are the M3's: a store past `m`'s inner level lands
 /// in its next row (`m[0][16]` in `m[1][0]`, `m[0][19]` in `m[1][3]`, `m[1][20]` in `m[2][4]`), and
 /// its load reads the store back; a store past `a`'s end, which the M3 drops too (`a` ends its
-/// 768 bytes), changes nothing and its load reads 0. A store past `m`'s end, which the M3 lands
-/// in `b[0]`, is dropped here and its load reads 0, every word of `b` intact (docs/API.md,
-/// "Threadgroup memory"). Every chain into the arrays indexes with a bounded index.
+/// 768 bytes), changes nothing. A store past `m`'s end, which the M3 lands in `b[0]`, is dropped
+/// here, every word of `b` intact (docs/API.md, "Threadgroup memory"). A load past an array's end
+/// completes, its value unspecified. Each array is one flat `Workgroup` array of its 64 leaves
+/// and the sink leaf, each access one index under exactly one `UMin`, with no compare, select or
+/// division ([`flat_accesses`]).
 #[test]
 fn kernel_local_arrays_keep_metals_flat_rows_and_drop_what_passes_their_ends() {
     for ix in [
@@ -735,9 +751,11 @@ fn kernel_local_arrays_keep_metals_flat_rows_and_drop_what_passes_their_ends() {
             assert_eq!(local.typed.len(), 3, "{what}: three typed objects");
             let got = run_checked(&m, &resources_of(&plan, &[], 256))
                 .unwrap_or_else(|trap| panic!("{what}: {trap}"));
-            assert_eq!(got, locals_words(ix), "{what}");
+            let want = locals_words(ix);
+            assert!(holds(&got, &want), "{what}: got {got:?}, want {want:?}");
             let open = unbounded_chains(&a.module.words);
             assert!(open.is_empty(), "{what}: unbounded chains {open:?}");
+            flat_accesses(&a.module.words).assert_flat(&[65, 65, 65], &what);
         }
     }
 }
@@ -803,18 +821,73 @@ copy:
 }
 "#;
 
-/// The `Workgroup` variables of `words` whose type is an array of `float`s, each with its length,
-/// the access chains into them (each chain's index count), and whether the module holds a
-/// division or remainder of any kind.
-fn float_arrays(words: &[u32]) -> (Vec<u64>, Vec<usize>, bool) {
+/// The typed accesses of a module into its `Workgroup` arrays of `float`s (the flat typed
+/// objects of the kernels here), read from its words.
+#[derive(Debug)]
+struct FlatAccesses {
+    /// Each such array's length, in id order.
+    lens: Vec<u64>,
+    /// Each access chain into one: its index count, and how many GLSL `UMin`s its last index
+    /// passes through before a value that is not one (0 for a constant).
+    chains: Vec<(usize, u32)>,
+    /// A compare of the value a chain's outermost `UMin` bounds with that `UMin`'s bound (the
+    /// `index < leaves` a load's select would take).
+    compared: bool,
+    /// A `Select` takes a value loaded through such a chain.
+    selected: bool,
+    /// The module holds a division or remainder of any kind.
+    divides: bool,
+}
+
+impl FlatAccesses {
+    /// Each array is flat, its lengths `lens` (sorted), and each access one index under exactly
+    /// one `UMin` (or a constant), with no compare, select or division.
+    fn assert_flat(&self, lens: &[u64], what: &str) {
+        let mut got = self.lens.clone();
+        got.sort_unstable();
+        assert_eq!(got, lens, "{what}: the flat arrays and their sink leaves");
+        assert!(!self.chains.is_empty(), "{what}: chains into them");
+        assert!(
+            self.chains.iter().all(|(n, _)| *n == 1),
+            "{what}: one index a chain: {:?}",
+            self.chains
+        );
+        assert!(
+            self.chains.iter().all(|(_, umins)| *umins <= 1),
+            "{what}: one UMin an index: {:?}",
+            self.chains
+        );
+        assert!(
+            self.chains.iter().any(|(_, umins)| *umins == 1),
+            "{what}: a bounded run-time index: {:?}",
+            self.chains
+        );
+        assert!(!self.compared, "{what}: a compare of an index");
+        assert!(!self.selected, "{what}: a select of a loaded value");
+        assert!(!self.divides, "{what}: a division or remainder");
+    }
+}
+
+/// The [`FlatAccesses`] of `words`.
+fn flat_accesses(words: &[u32]) -> FlatAccesses {
     let (mut floats, mut arrays, mut ptrs) = (BTreeSet::new(), BTreeMap::new(), BTreeMap::new());
-    let mut consts = BTreeMap::new();
+    let (mut consts, mut glsl, mut umins) = (BTreeMap::new(), BTreeSet::new(), BTreeMap::new());
     let (mut vars, mut chains, mut divides) = (BTreeMap::new(), Vec::new(), false);
+    let (mut loads, mut selects, mut compares) = (Vec::new(), Vec::new(), Vec::new());
     let mut i = 5;
     while i < words.len() {
         let (n, code) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
         let w = &words[i..(i + n.max(1)).min(words.len())];
         match code {
+            op::EXT_INST_IMPORT => {
+                let name: Vec<u8> = w[2..].iter().flat_map(|x| x.to_le_bytes()).collect();
+                if name.starts_with(b"GLSL.std.450") {
+                    glsl.insert(w[1]);
+                }
+            }
+            op::EXT_INST if w.len() >= 7 && glsl.contains(&w[3]) && w[4] == op::GLSL_UMIN => {
+                umins.insert(w[2], (w[5], w[6]));
+            }
             op::TYPE_FLOAT if w.len() >= 3 && w[2] == 32 => {
                 floats.insert(w[1]);
             }
@@ -831,8 +904,11 @@ fn float_arrays(words: &[u32]) -> (Vec<u64>, Vec<usize>, bool) {
                 vars.insert(w[2], w[1]);
             }
             op::ACCESS_CHAIN | op::IN_BOUNDS_ACCESS_CHAIN => {
-                chains.push((w[3], w.len() - 4));
+                chains.push((w[2], w[3], w[4..].to_vec()));
             }
+            op::LOAD if w.len() >= 4 => loads.push((w[2], w[3])),
+            op::SELECT if w.len() >= 6 => selects.extend([w[4], w[5]]),
+            c if op::COMPARES.contains(&c) && w.len() >= 5 => compares.push((w[3], w[4])),
             c if op::DIVISIONS.contains(&c) => divides = true,
             _ => {}
         }
@@ -851,20 +927,47 @@ fn float_arrays(words: &[u32]) -> (Vec<u64>, Vec<usize>, bool) {
             }
         }
     }
-    let indices = chains
+    let depth = |mut id: u32| {
+        let mut n = 0;
+        while let Some(&(x, _)) = umins.get(&id) {
+            (id, n) = (x, n + 1);
+        }
+        n
+    };
+    let into: Vec<_> = chains
         .iter()
-        .filter(|(base, _)| of_floats.contains(base))
-        .map(|(_, n)| *n)
+        .filter(|(_, base, _)| of_floats.contains(base))
         .collect();
-    (lens, indices, divides)
+    let bounded: BTreeSet<(u32, u32)> = into
+        .iter()
+        .filter_map(|(_, _, ix)| ix.last().and_then(|i| umins.get(i)).copied())
+        .collect();
+    let ptr_ids: BTreeSet<u32> = into.iter().map(|(id, _, _)| *id).collect();
+    let loaded: BTreeSet<u32> = loads
+        .iter()
+        .filter(|(_, p)| ptr_ids.contains(p))
+        .map(|(v, _)| *v)
+        .collect();
+    FlatAccesses {
+        lens,
+        chains: into
+            .iter()
+            .map(|(_, _, ix)| (ix.len(), ix.last().map_or(0, |i| depth(*i))))
+            .collect(),
+        compared: compares
+            .iter()
+            .any(|&(a, b)| bounded.contains(&(a, b)) || bounded.contains(&(b, a))),
+        selected: selects.iter().any(|v| loaded.contains(v)),
+        divides,
+    }
 }
 
 /// A padded two-level tile ([`TILE`], `float tile[32][33]`) is one flat `Workgroup` array of its
 /// 1,056 leaves and the sink leaf, `[1057 x float]`, on every profile: each access chain into it
-/// takes one index, a bounded one (`UMin`), the module holds no division or remainder, and the
-/// interpreter run at 32 lanes holds Metal's flat rows inside the tile (`tile[0][38]` is
-/// `tile[1][5]`, oracle job m3-max-95658's rule for `m[0][19]`) and drops a store past it, whose
-/// load reads 0.
+/// takes one index under exactly one `UMin`, with no compare, select, division or remainder
+/// ([`flat_accesses`]), and the interpreter run at 32 lanes holds Metal's flat rows inside the
+/// tile (`tile[0][38]` is `tile[1][5]`, oracle job m3-max-95658's rule for `m[0][19]`) and drops a
+/// store past it, every leaf intact; the load past it completes, its value unspecified.
 #[test]
 fn a_two_level_tile_is_one_flat_array_each_access_one_bounded_index() {
     let kernel = format!(
@@ -876,28 +979,23 @@ fn a_two_level_tile_is_one_flat_array_each_access_one_bounded_index() {
     let Some(bc) = assemble("tg_tile", &kernel) else {
         return;
     };
-    let mut want: Vec<u32> = (0..64).map(|t| (1e6 + t as f32).to_bits()).collect();
-    want[37] = 5_000_001f32.to_bits();
-    want.resize(256, 0);
-    want[128] = 5_000_001f32.to_bits();
+    let mut want: Vec<Option<u32>> = (0..64).map(|t| Some((1e6 + t as f32).to_bits())).collect();
+    want[37] = Some(5_000_001f32.to_bits());
+    want.resize(256, Some(0));
+    want[128] = Some(5_000_001f32.to_bits());
+    // The load past the tile: any value.
+    want[129] = None;
     for stem in PROFILES {
         let what = format!("tg_tile on {stem}");
         let prof = queried(stem);
         let a = compile(&bc, "tg_tile", &prof).unwrap_or_else(|e| panic!("{what}: {e}"));
         link_and_validate(&a, &prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-        let (lens, indices, divides) = float_arrays(&a.module.words);
-        assert_eq!(lens, [1057], "{what}: the flat tile and its sink leaf");
-        assert!(!indices.is_empty(), "{what}: chains into the tile");
-        assert!(
-            indices.iter().all(|n| *n == 1),
-            "{what}: one index a chain: {indices:?}"
-        );
-        assert!(!divides, "{what}: a division or remainder");
+        flat_accesses(&a.module.words).assert_flat(&[1057], &what);
         let open = unbounded_chains(&a.module.words);
         assert!(open.is_empty(), "{what}: unbounded chains {open:?}");
         let (plan, m) = typed_module(&bc, "tg_tile", &prof).expect("module");
         let got = run_checked(&m, &resources_of(&plan, &[], 256))
             .unwrap_or_else(|trap| panic!("{what}: {trap}"));
-        assert_eq!(got, want, "{what}");
+        assert!(holds(&got, &want), "{what}: got {got:?}, want {want:?}");
     }
 }

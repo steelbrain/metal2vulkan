@@ -566,6 +566,24 @@ fn guarded_barrier(
     Ok(())
 }
 
+/// The bytes of the scratch [`declare`] makes for `words` per lane (at least one) in a `stage`
+/// entry: `4 · words · ((N + 31) & ~31)`, an `OpSpecConstantOp` of the local-size constants, which
+/// the threadgroup arena's room leaves beside it (`memory::arena::TgShape::scratch`).
+pub fn scratch_bytes(mb: &mut ModuleBuilder, stage: Stage, words: u32) -> BResult<ConstId> {
+    let u32_ = u32_ty(mb)?;
+    let [sx, sy, sz] = SpecKey::dispatch_keys(stage)
+        .local
+        .map(|k| mb.spec(k, u32_, ConstBits(1)));
+    let xy = mb.spec_op(SpecOp::IMul, u32_, &[sx?, sy?])?;
+    let threads = mb.spec_op(SpecOp::IMul, u32_, &[xy, sz?])?;
+    let up = konst(mb, SIMD_WIDTH - 1)?;
+    let mask = konst(mb, !(SIMD_WIDTH - 1))?;
+    let padded = mb.spec_op(SpecOp::IAdd, u32_, &[threads, up])?;
+    let padded = mb.spec_op(SpecOp::BitwiseAnd, u32_, &[padded, mask])?;
+    let per_lane = konst(mb, words.saturating_mul(4))?;
+    mb.spec_op(SpecOp::IMul, u32_, &[padded, per_lane])
+}
+
 /// Declare the workgroup word a predicated kernel outside the emulated tier votes in.
 pub fn declare_vote(mb: &mut ModuleBuilder) -> BResult<GlobalId> {
     let u32_ = u32_ty(mb)?;

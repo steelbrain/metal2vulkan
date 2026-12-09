@@ -43,30 +43,38 @@
 //! arena is a whole, aligned `float` word ([`Leaf::float_words`]), with no atomic, memory
 //! intrinsic or pointer cell in it, and its simdgroups are not emulated, the arena is a `float`
 //! array of its own words ([`choose_words`]). An access is one `OpLoad` or `OpStore` of a `float`
-//! per lane, at the word index `off / 4` and the words after it: no branch, no select and no
-//! bitcast. Every other kernel's arena keeps its `u32` words.
+//! per lane, at the word index `off / 4` and the words after it (the offset clamped as below): no
+//! branch and no bitcast. Every other kernel's arena keeps its `u32` words.
 //!
-//! **Bounds** of an arena access are checked unless the arena is threadgroup memory on a profile
-//! whose `ThreadgroupMemory` is `Native` ([`contained`]): there no threadgroup access is contained, an arena's, its atomics', memory
-//! intrinsics', pointer cells' and imageblock's alike, nor a typed threadgroup object's index, and
-//! one past the memory is undefined, as in Metal (no robustness feature covers arenas). An
-//! unchecked load, store or atomic at a constant offset outside the arena, which lies outside every
-//! object in it and may lie past its words, where no access chain may index with a constant, is a
-//! zero load, no store, or an atomic that writes nothing and yields zero, as a contained one is
-//! (the atomic in `atomic`). Contained,
-//! with `inb` the normative check against the arena's exact byte
-//! size, a load reads at `select(inb, off, 0)` and yields `select(inb, v, 0)`, and a store sits in
-//! a builder-closed `if_(inb)`. A dereference of a null private pointer (undefined in Metal) reads
-//! or writes the kept first word, or an object's bytes at a field's offset: inside the arena. A
-//! typed access's dynamic indices are **bounded** (`memory::alloca`), so the access never leaves
-//! its object: a thread's own
-//! object's (an alloca's) are checked against their levels' lengths, a load past a level reading
-//! zero and a store past one sitting in a builder-closed `if_` that drops it; a threadgroup
-//! object's, where threadgroup memory is contained ([`contained`]), and a constant object's are
-//! each clamped to the level's last element. A constant index is in range by
-//! construction. Each dynamic index is the defining `getelementptr`'s own operand where the GEP's
-//! dynamic indices line up one to one with the path's dynamic levels (`lined_up`), and is
-//! recovered from the pointer's offset otherwise.
+//! **Bounds.** A private or payload arena's access is checked ([`contained`]): with `inb` the
+//! normative check against the arena's exact byte size, a load reads at `select(inb, off, 0)` and
+//! yields `select(inb, v, 0)`, and a store sits in a builder-closed `if_(inb)`. A threadgroup
+//! arena's access, its atomics', memory intrinsics', pointer cells' and imageblock's alike, stays
+//! inside the arena's array by its **sink** (`memory::arena`): an access the IR does not prove in
+//! range takes the offset `umin(off, sink)`, so a store past the arena's end meets the sink, and a
+//! load, or an atomic's result, takes `select(inb, v, 0)` with `inb` the normative check against
+//! the end, so it reads 0 past it, as Metal on Apple silicon does ([`sunk`]); no branch. The proof
+//! is structural: a constant offset whose bytes end within an end that is a plain constant (an arena
+//! without `[[threadgroup(n)]]` regions or an imageblock); there the access is the bare one. With
+//! regions the end is a specialization constant, and a constant offset's clamp and select fold
+//! when the pipeline is made. A load, store or atomic at a constant offset outside the arena,
+//! which lies outside every object in it and may lie past its words, where no access chain may
+//! index with a constant, is a zero load, no store, or an atomic that writes nothing and yields
+//! zero (the atomic in `atomic`). A dereference of a null private pointer (undefined in Metal)
+//! reads or writes the kept first word, or an object's bytes at a field's offset: inside the
+//! arena. A typed access's dynamic indices are **bounded** (`memory::alloca`), so the access never
+//! leaves its object: a thread's own object's (an alloca's) are checked against their levels'
+//! lengths, a load past a level reading zero and a store past one sitting in a builder-closed
+//! `if_` that drops it; a constant object's are each clamped to the level's last element. A typed
+//! threadgroup object some access indexes dynamically is **flat** (`memory::plan::FlatShared`):
+//! its variable is its leaves and one sink leaf after them, and each access's one index is its
+//! leaf, the pointer's offset over the leaf's size (Metal's flat memory inside the object: an
+//! index past an inner level reaches the next row's leaf), which takes `umin(leaf, leaves)`, a
+//! load's as a store's, with no compare, select or branch ([`TypedAccess::sunk`]): a load past the
+//! object reads the sink leaf, whose value is unspecified. A constant index
+//! is in range by construction. Each other dynamic index is the defining `getelementptr`'s own
+//! operand where the GEP's dynamic indices line up one to one with the path's dynamic levels
+//! (`lined_up`), and is recovered from the pointer's offset otherwise.
 //!
 //! The offset shape of a typed access is read from its pointer's definitions: an alloca or a global
 //! address is `Exact(0)`, a GEP adds its constant and a dynamic multiple of each of its strides
@@ -114,12 +122,12 @@ use crate::device::requirements::VkFeature;
 use crate::error::{AccessCause, Capability, Error, Feature, Limit, LowerFamily, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{Plan, SelectCx};
-use crate::memory::alloca::{self, Init, Shape, Step, Strides, TypedPath, TypedTy};
+use crate::memory::alloca::{self, DynLevel, Init, Shape, Step, Strides, TypedPath, TypedTy};
 use crate::memory::arena::{self, Arena, ArenaDecl, ArenaMem, TgDecl, TgShape, TgWords};
 use crate::memory::contain;
 use crate::memory::fragment;
 use crate::memory::leaf::{self, k32, Leaf, WordOps};
-use crate::memory::plan::ArenaObject;
+use crate::memory::plan::{ArenaObject, FlatShared};
 use crate::memory::provenance::{map_entry_bytes, ConstForm, OffsetRange, PrivForm, Repr, Root};
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::Stage;
@@ -188,9 +196,9 @@ pub struct TypedAccess {
     /// where its dynamic indices line up one to one with the path's dynamic levels
     /// (`lined_up`); `None` recovers each from the pointer's offset.
     pub indices: Option<Vec<(ValueId, IndexForm)>>,
-    /// Each dynamic index is bounded (for a typed threadgroup object where threadgroup memory is,
-    /// [`contained`]): checked against its level's length where the
-    /// access is [`checked`](Self::checked), clamped to its level's last element otherwise.
+    /// Each dynamic index is bounded: checked against its level's length where the access is
+    /// [`checked`](Self::checked), sunk past a flat threadgroup object's leaves where it is
+    /// [`sunk`](Self::sunk), clamped to its level's last element otherwise.
     pub clamped: bool,
     /// A volatile access: its load or store carries `Volatile`.
     pub volatile: bool,
@@ -206,11 +214,21 @@ pub struct TypedAccess {
 impl TypedAccess {
     /// A contained access of a thread's own typed object (an alloca) is checked: a load past a
     /// level reads zero and a store past one is dropped, so a store never changes an element it
-    /// does not address, as Metal's store past the array changes none of the array's. A threadgroup
-    /// or constant object's contained access, and a thread-local global's, clamps each index to
-    /// its level's last element (`memory::alloca`).
+    /// does not address, as Metal's store past the array changes none of the array's. A
+    /// threadgroup object's is [`sunk`](Self::sunk). A constant object's contained access, and a
+    /// thread-local global's, clamps each index to its level's last element (`memory::alloca`).
     pub fn checked(&self) -> bool {
         self.clamped && matches!(self.home, Home::Alloca(_))
+    }
+
+    /// A contained access of a typed threadgroup object, which is flat (`memory::plan::FlatShared`)
+    /// wherever an access indexes it, is sunk: its one level, the object's leaves, takes
+    /// `umin(index, leaves)`, the sink leaf past them, a load's as a store's, with no compare,
+    /// select or branch: a store past the object meets the sink and changes no leaf of it, and a
+    /// load past it reads the sink leaf, a value MSL leaves unspecified (what a store past the
+    /// object left there, else the zero of the variable's null initializer, [`zero_threadgroup`]).
+    pub fn sunk(&self) -> bool {
+        self.clamped && matches!(self.home, Home::Shared(_))
     }
 
     fn words(&self) -> u32 {
@@ -421,13 +439,13 @@ impl LocalStrategy {
             L::TypedLoad(a) => match (a.home, a.clamped) {
                 (Home::Constant(_), true) => "access.constant.load.clamped",
                 (Home::Constant(_), false) => "access.constant.load",
-                (Home::Shared(_), true) => "access.threadgroup.typed_load.clamped",
+                (Home::Shared(_), true) => "access.threadgroup.typed_load.sunk",
                 (Home::Shared(_), false) => "access.threadgroup.typed_load",
                 (_, true) => "access.typed.load.clamped",
                 (_, false) => "access.typed.load",
             },
             L::TypedStore(a) => match (a.home, a.clamped) {
-                (Home::Shared(_), true) => "access.threadgroup.typed_store.clamped",
+                (Home::Shared(_), true) => "access.threadgroup.typed_store.sunk",
                 (Home::Shared(_), false) => "access.threadgroup.typed_store",
                 (_, true) => "access.typed.store.clamped",
                 (_, false) => "access.typed.store",
@@ -556,6 +574,51 @@ fn shared_global<'a>(cx: &'a SelectCx<'_>, i: u32) -> Result<&'a crate::air::ir:
         .ok_or_else(|| cx.invariant("a typed threadgroup object out of range"))
 }
 
+/// The flat form of typed threadgroup object `home` (`memory::plan::SharedPlan::flat`).
+fn shared_flat(cx: &SelectCx<'_>, home: Home) -> Option<FlatShared> {
+    match home {
+        Home::Shared(i) => cx.memory.typed_shared.get(i as usize)?.flat,
+        _ => None,
+    }
+}
+
+/// The path of an access of type `ty` into a flat threadgroup object `f` whose path in the
+/// object's own nested type is `nested`: one level over the object's leaves (`offset /
+/// leaf_bytes`, recovered from the pointer's offset), or that leaf as a constant where the
+/// access's offset is one, then a vector leaf's component where the access is one, the nested
+/// path's last step. Inside the object that is Metal's flat memory: an index past an inner level
+/// reaches the leaf the offset addresses.
+fn flat_path(
+    nested: TypedPath,
+    f: FlatShared,
+    shape: Shape,
+    ty: TypeId,
+) -> Result<TypedPath, Error> {
+    let component = match ty == f.leaf {
+        true => None,
+        false => match nested.steps.last() {
+            Some(Step::Const(c)) => Some(Step::Const(*c)),
+            _ => return Err(refuse(AccessCause::AccessType)),
+        },
+    };
+    let leaf = match (nested.dynamic().next(), shape) {
+        (None, Shape::Exact(c)) => {
+            let at = u64::try_from(c).map_err(|_| refuse(AccessCause::AccessType))?
+                / u64::from(f.leaf_bytes);
+            Step::Const(u32::try_from(at).map_err(|_| refuse(AccessCause::OffsetWidth))?)
+        }
+        (None, Shape::Strided { .. }) => return Err(refuse(AccessCause::AccessType)),
+        (Some(_), _) => Step::Dyn(DynLevel {
+            start: 0,
+            stride: f.leaf_bytes,
+            len: f.leaves,
+        }),
+    };
+    Ok(TypedPath {
+        steps: std::iter::once(leaf).chain(component).collect(),
+    })
+}
+
 /// The bytes of workgroup memory the function's static threadgroup objects take: the arena's
 /// static part where the function declares the arena, and each typed threadgroup object's
 /// (`memory::plan::SharedPlan::bytes`). `None` when it takes none.
@@ -600,7 +663,11 @@ fn use_home(cx: &mut SelectCx<'_>, home: Home, m: &mut Meter) -> Result<(), Erro
     if let Home::Shared(_) = home {
         zero_threadgroup(cx)?;
     }
-    let (ty, count) = object(cx, home)?;
+    // A flat threadgroup object is its leaves and the sink leaf after them.
+    let (ty, count) = match shared_flat(cx, home) {
+        Some(f) => (f.leaf, u64::from(f.leaves) + 1),
+        None => object(cx, home)?,
+    };
     let tt = alloca::typed_ty(cx.entry, cx.profile, ty, fragments(cx, home), m)??;
     // A refusal past the shape releases it.
     let (count, init) = match count_and_init(cx, home, count, &tt, m) {
@@ -810,14 +877,38 @@ pub(super) fn composed(cx: &mut SelectCx<'_>, arena: Arena) {
 
 /// The form of the threadgroup arena, once every instruction is selected under `tier`: of `float`
 /// words where every access was a whole, aligned `float` word and the simdgroups are not emulated
-/// (the module docs); else composed.
+/// (the module docs); else composed. And the room its array may take (`TgShape::room`): the
+/// entry's workgroup limit less its wrapper's words and the payload sharing that limit, the typed
+/// threadgroup objects and a predicated walk's vote word, and less the emulated tier's scratch,
+/// whose size the threadgroup's specialization gives (`TgShape::scratch`).
 pub(crate) fn choose_words(cx: &mut SelectCx<'_>, tier: crate::device::subgroup::Tier) {
+    use crate::device::subgroup::Tier;
+    let w = crate::lower::mesh::workgroup_limit(cx);
+    let mut room = w.available.saturating_sub(w.wrapper);
+    if let Some(s) = w.shared {
+        room = room.min(
+            s.available
+                .saturating_sub(s.payload)
+                .saturating_sub(w.wrapper),
+        );
+    }
+    let simd = &cx.families.simd;
+    let vote = simd.predication.as_ref().is_some_and(|p| p.vote_word);
+    if vote && tier != Tier::Emulated {
+        room = room.saturating_sub(u64::from(crate::lower::simd::divergent::VOTE_BYTES));
+    }
+    let scratch = (tier == Tier::Emulated && simd.exchange_words > 0)
+        .then_some((cx.stage, simd.exchange_words));
+    room = room.saturating_sub(cx.memory.typed_shared_bytes());
     let Some(tg) = cx.families.access.local.tg.as_mut() else {
         return;
     };
-    if tg.words != TgWords::Floats || tier == crate::device::subgroup::Tier::Emulated {
+    if tg.words != TgWords::Floats || tier == Tier::Emulated {
         tg.words = TgWords::Composed;
     }
+    // Whole words, so the sink and the array's end are.
+    tg.room = room & !3;
+    tg.scratch = scratch;
 }
 
 /// The refusal of a store into `arena` the function may not write: a mesh function's payload is
@@ -1240,7 +1331,7 @@ pub(crate) fn access(
 }
 
 /// Whether an access of `arena` is bounds-checked (the module docs): unless the arena is
-/// threadgroup memory, which no profile checks.
+/// threadgroup memory, whose accesses its sink keeps in range instead ([`sunk`]).
 pub(crate) fn contained(_: &SelectCx<'_>, arena: Arena) -> bool {
     arena != Arena::Threadgroup
 }
@@ -1639,12 +1730,17 @@ fn typed_access(
             (path, fragment, None)
         }
     };
-    // A typed threadgroup object's index is contained as the arena's accesses are ([`contained`]).
-    let shared = matches!(home, Home::Shared(_)) && !contained(cx, Arena::Threadgroup);
-    let clamped = path.dynamic().next().is_some() && !shared;
-    let indices = match reader {
-        Some(at) => lined_up(cx, at, ptr, &path, (obj, count), m)?,
-        None => None,
+    // A flat threadgroup object's access indexes its leaves, from the pointer's offset.
+    let flat = shared_flat(cx, home);
+    let path = match flat {
+        Some(f) => flat_path(path, f, shape, ty)?,
+        None => path,
+    };
+    // Every dynamic index stays inside its object (`TypedAccess::clamped`).
+    let clamped = path.dynamic().next().is_some();
+    let indices = match (reader, flat) {
+        (Some(at), None) => lined_up(cx, at, ptr, &path, (obj, count), m)?,
+        _ => None,
     };
     let ptr = local_ptr(cx, ptr, home)?;
     let value = stored_value(cx, value)?;
@@ -2099,13 +2195,32 @@ pub(super) fn emit_access_at(
             Some(_) => Ok(None),
         };
     }
+    // The threadgroup arena's access the IR does not prove in range meets its sink, and a load
+    // of it reads 0 past the end ([`sunk`]).
+    let (off, past) = match a.contained {
+        false => match sunk(fb, off, &decl, u64::from(leaf.bytes))? {
+            Some((at, inb)) => (at, Some(inb)),
+            None => (off, None),
+        },
+        true => (off, None),
+    };
     if decl.floats {
-        return float_words(cx, fb, (a, decl, ops), off, stored);
+        let v = float_words(cx, fb, (a, decl, ops), off, stored)?;
+        return match (v, past) {
+            (Some(v), Some(inb)) => leaf::contained(fb, &leaf, inb, v).map(Some),
+            (v, _) => Ok(v),
+        };
     }
     if !a.contained {
-        return match stored {
-            None => leaf::load(fb, &mut mem, &leaf, off).map(Some),
-            Some(v) => leaf::store(fb, &mut mem, &leaf, off, v).map(|_| None),
+        return match (stored, past) {
+            (None, past) => {
+                let v = leaf::load(fb, &mut mem, &leaf, off)?;
+                match past {
+                    Some(inb) => leaf::contained(fb, &leaf, inb, v).map(Some),
+                    None => Ok(Some(v)),
+                }
+            }
+            (Some(v), _) => leaf::store(fb, &mut mem, &leaf, off, v).map(|_| None),
         };
     }
     let size = fb.module().const_value(decl.size)?;
@@ -2160,9 +2275,41 @@ pub(super) fn outside_arena(
     Ok(size < bytes || off > size - bytes)
 }
 
+/// The threadgroup arena's clamp of a `bytes`-byte access at `off` (`memory::arena`'s sink): `None`
+/// where the IR proves the access in range, a constant offset whose bytes end within the arena's
+/// end where that end is a plain constant (an arena without regions); else `umin(off, bound)`
+/// (`arena::clamp_bound`: the end, or at the device's limit the array's last `bytes` bytes), the
+/// offset the access takes, and the normative check of `off` against the end
+/// (`contain::in_bounds`), the condition under which a load keeps its value (it reads 0 past the
+/// end). Every other arena has no sink: `None`.
+pub(super) fn sunk(
+    fb: &mut FunctionBuilder<'_>,
+    off: SValue,
+    decl: &ArenaDecl,
+    bytes: u64,
+) -> BResult<Option<(SValue, SValue)>> {
+    let Some(array) = decl.array else {
+        return Ok(None);
+    };
+    if let (Some(o), Some(ConstBits(end))) = (
+        fb.const_scalar(off)?,
+        fb.module().consts().scalar_bits(decl.size),
+    ) {
+        if end >= bytes && o <= end - bytes {
+            return Ok(None);
+        }
+    }
+    let bound = arena::clamp_bound(fb.module(), decl.size, array, bytes)?;
+    let bound = fb.module().const_value(bound)?;
+    let at = fb.glsl(GlslOp::UMin, &[off, bound])?;
+    let end = fb.module().const_value(decl.size)?;
+    let inb = contain::in_bounds(fb, off, end, bytes)?;
+    Ok(Some((at, inb)))
+}
+
 /// Load or store (`stored`) `a`'s leaf, whole `float` words, at byte offset `off` of an arena of
 /// `float` words (`ArenaDecl::floats`, the module docs): lane `j` of `lanes` at word
-/// `off / 4 + j`, one typed access each, uncontained.
+/// `off / 4 + j`, one typed access each; `off` is already clamped to the sink ([`sunk`]).
 fn float_words(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -2216,9 +2363,10 @@ fn float_words(
 /// (`TypedAccess::indices`), or is recovered from the pointer's offset level by level (`(rem -
 /// start) / stride`, the next level's `rem` being `(rem - start) % stride`, `memory::alloca`).
 /// When `a.clamped`, a checked access's condition is every level's `idx < len`, a load reading
-/// each level at `select(idx < len, idx, 0)` (a store's chain is built under the condition); any
-/// other access clamps each index to its level's last element, `min(idx, len - 1)`. Either way the
-/// chain never leaves the object.
+/// each level at `select(idx < len, idx, 0)` (a store's chain is built under the condition); a
+/// sunk access ([`TypedAccess::sunk`]) takes `umin(idx, len)`, the flat object's sink leaf past
+/// its leaves, with no condition; any other access clamps each index to its level's last element,
+/// `min(idx, len - 1)`. Either way the chain never leaves the object.
 fn chain_indices(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -2288,6 +2436,12 @@ fn chain_indices(
         };
         if !a.clamped {
             out.push(idx);
+            continue;
+        }
+        if a.sunk() {
+            // The flat object's leaf, or the sink leaf past them, for a load as for a store.
+            let len = k32(fb, d.len)?;
+            out.push(fb.glsl(GlslOp::UMin, &[idx, len])?);
             continue;
         }
         if !checked {

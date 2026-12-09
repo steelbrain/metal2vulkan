@@ -870,10 +870,10 @@ fn a_spec_op_unsigned_less_than_compares_its_operands() {
     }
 }
 
-/// A threadgroup arena whose specialized size is under `MIN_ARENA_BYTES` (no static part and a
-/// region of 0 or 16 bytes, or a 4-byte static part and a 0-byte region) is 8 words on the
-/// interpreter, as Vulkan sizes it from the serialized `OpSpecConstantOp`s, so every word a
-/// contained 32-byte load at offset 0 reads is inside the array.
+/// A threadgroup arena's array is its end, Metal's specialized size rounded up to 64 bytes, and
+/// its 32-byte sink after it, on the interpreter as Vulkan sizes it from the serialized
+/// `OpSpecConstantOp`s: at least 8 words, so every word a 32-byte load clamped to the sink reads is
+/// inside the array.
 #[test]
 fn a_small_specialized_threadgroup_arena_is_floored_at_eight_words() {
     use crate::memory::arena::{declare_threadgroup, TgShape, MIN_ARENA_BYTES};
@@ -887,6 +887,8 @@ fn a_small_specialized_threadgroup_arena_is_floored_at_eight_words() {
                 tile: false,
                 fragment: None,
                 words: Default::default(),
+                room: u64::from(u32::MAX),
+                scratch: None,
             };
             Ok(declare_threadgroup(mb, &shape, false)?
                 .decl
@@ -906,8 +908,8 @@ fn a_small_specialized_threadgroup_arena_is_floored_at_eight_words() {
             "static {static_size}, region {len}"
         );
     }
-    // Past the floor the array is exactly the specialized size: 48 bytes are 12 words.
-    let m = workgroup_words_kernel(13, |mb| {
+    // The array is the rounded end and the sink: 48 bytes are 64 and 32 more, 24 words.
+    let m = workgroup_words_kernel(25, |mb| {
         let shape = TgShape {
             static_size: 0,
             regions: vec![(0, 0)],
@@ -915,6 +917,8 @@ fn a_small_specialized_threadgroup_arena_is_floored_at_eight_words() {
             tile: false,
             fragment: None,
             words: Default::default(),
+            room: u64::from(u32::MAX),
+            scratch: None,
         };
         Ok(declare_threadgroup(mb, &shape, false)?
             .decl
@@ -925,7 +929,7 @@ fn a_small_specialized_threadgroup_arena_is_floored_at_eight_words() {
     res.spec.insert(SpecKey::TgLength(0), 48);
     match run(&m, &cfg(1, SubgroupSize::W32, Order::Forward), res) {
         Err(InterpError::Trap(t)) => {
-            assert_eq!(t.kind, TrapKind::IndexOutOfRange { index: 12, len: 12 });
+            assert_eq!(t.kind, TrapKind::IndexOutOfRange { index: 24, len: 24 });
         }
         other => panic!("{other:?}"),
     }

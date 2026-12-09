@@ -3929,7 +3929,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   bytes, is at most the device's `maxComputeSharedMemorySize` (`Limit::ThreadgroupMemory`), where
   Metal's is its `maxThreadgroupMemoryLength`, which `Device::max_threadgroup_memory_length`
   answers with room for a partial threadgroup's vote word. A kernel's access past its threadgroup
-  memory is undefined, as in Metal, and the runtime does not confine it.
+  memory stays inside the module's workgroup memory: a load past it reads 0 and a store meets the
+  arena's sink, as Metal on Apple silicon keeps it, and an access past a local array the
+  translator holds as a typed object stays inside that object, a store dropped and a load's value
+  unspecified (docs/API.md, "Threadgroup memory", in section 3 and in the accepted differences).
 - Threadgroup memory, a function's declared threadgroup variables and its `[[threadgroup(n)]]`
   arguments, reads zero in every threadgroup until the program writes it, as an Apple GPU reads it
   (the translator's null initializers, docs/API.md, "Threadgroup memory before the program writes

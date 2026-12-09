@@ -16,9 +16,10 @@
 //!   `device_drops_texel_writes`): a texel buffer is checked in the shader; an image's reads are
 //!   left to `robustImageAccess2` and its writes to `robustImageAccess` at either level, each
 //!   otherwise checked in the shader. A thread-local array is a typed object whose index is checked
-//!   against its length in the shader in every leg. The threadgroup arena is checked nowhere: no profile checks a threadgroup access, and one past the
-//!   memory is undefined, as in Metal (docs/API.md, "Threadgroup memory"), so the candidate does
-//!   not run a case reaching past it ([`Check::Unchecked`]). A loaded pointer is the address it
+//!   against its length in the shader in every leg. Threadgroup memory keeps every access in its
+//!   own memory (the arena's sink and a typed object's clamp, docs/API.md, "Threadgroup memory"),
+//!   but no check reads an access past it as this contract's read rule states, so the candidate
+//!   does not run a case reaching past it ([`Check::Unchecked`]). A loaded pointer is the address it
 //!   holds, which nothing checks, so the candidate does not run the case ([`Check::Unchecked`]),
 //!   and a loaded resource id's index is masked onto the descriptor arrays, whose elements no live
 //!   texture owns are null descriptors. An attribute buffer is fetched by fixed-function vertex
@@ -121,7 +122,8 @@ pub enum Check {
     /// Nothing checks the access: neither the shader nor the device's robustness bounds it (a
     /// pointer loaded from memory is the device address it holds, used as given; fixed-function
     /// vertex input on a device without buffer robustness fetches past its buffer what the device
-    /// gives; and no profile checks a threadgroup access). A run would reach
+    /// gives; and threadgroup memory, whose accesses past it the arena's sink keeps in it but no
+    /// check bounds as the read rule states). A run would reach
     /// memory no binding gave the case, so the candidate refuses the case before it makes the
     /// pipeline (`NotSupported::Uncontained`).
     Unchecked,
@@ -461,9 +463,10 @@ pub fn containment(
             }
             _ => Err(format!("{} is not a buffer slot", target.resource.label())),
         },
-        // No profile checks a threadgroup access, the arena's or a typed threadgroup object's
-        // index: one past the memory is undefined, as in Metal (docs/API.md, "Threadgroup
-        // memory"), and reads what the device holds there.
+        // No check bounds a threadgroup access as the read rule states: the arena's sink keeps an
+        // access past the memory in it, a load there reading 0 and a store landing in the sink,
+        // and a typed threadgroup object's index is clamped to its last element (docs/API.md,
+        // "Threadgroup memory").
         OutOfBoundsResource::ThreadgroupMemory { .. } => made(
             ContainmentForm::Threadgroup,
             Medium::Arena,

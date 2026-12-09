@@ -277,8 +277,23 @@ pub struct SharedPlan {
     pub global: GlobalId,
     pub ty: TypeId,
     /// The variable's bytes of workgroup memory, an upper bound
-    /// ([`super::alloca::TypedTy::held_bytes`] rounded up to 16).
+    /// ([`super::alloca::TypedTy::held_bytes`] rounded up to 16), its sink leaf included.
     pub bytes: u64,
+    /// The flat form of an object some access indexes at an offset that is not one constant
+    /// (`RootUse::indexed`): its type a nest of arrays over one scalar or vector leaf, declared as
+    /// `leaves + 1` leaves, the last the sink (`lower::access::local`).
+    pub flat: Option<FlatShared>,
+}
+
+/// A typed threadgroup object declared flat ([`SharedPlan::flat`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FlatShared {
+    /// The leaf: the scalar or vector type the nest of arrays holds.
+    pub leaf: TypeId,
+    /// The object's leaves: the product of its arrays' lengths.
+    pub leaves: u32,
+    /// The leaf's size in Metal's layout, a power of two.
+    pub leaf_bytes: u32,
 }
 
 /// Where a program-scope constant, or a thread-local global, lives.
@@ -1529,6 +1544,38 @@ impl Planner<'_> {
         Ok(arena)
     }
 
+    /// The flat form of a threadgroup object of type `ty` ([`FlatShared`]): `ty` a nest of one or
+    /// more arrays over one scalar or vector leaf whose size in Metal's layout is a power of two,
+    /// its leaves at most `u32::MAX - 1`. `None` for any other type.
+    fn flat_shared(&self, ty: TypeId) -> Option<FlatShared> {
+        let types = self.e.module.types();
+        let (mut leaf, mut leaves, mut depth) = (ty, 1u64, 0u32);
+        while let Some(Type::Array { elem, len }) = types.get(leaf) {
+            leaves = leaves.checked_mul(*len)?;
+            leaf = *elem;
+            depth += 1;
+            if depth > super::alloca::MAX_DEPTH {
+                return None;
+            }
+        }
+        let scalar_or_vector = match types.get(leaf) {
+            Some(Type::Vector { elem, .. }) => types
+                .get(*elem)
+                .is_some_and(|t| t.is_float() || matches!(t, Type::Int(_))),
+            Some(t) => t.is_float() || matches!(t, Type::Int(_)),
+            None => false,
+        };
+        let leaf_bytes = self.layouts.alloc_size(leaf)?;
+        let leaves = u32::try_from(leaves)
+            .ok()
+            .filter(|n| *n > 0 && *n < u32::MAX)?;
+        (depth > 0 && scalar_or_vector && leaf_bytes.is_power_of_two()).then_some(FlatShared {
+            leaf,
+            leaves,
+            leaf_bytes: u32::try_from(leaf_bytes).ok()?,
+        })
+    }
+
     /// The static threadgroup globals held as typed objects, and the arena of the rest (`full`
     /// when none is typed).
     ///
@@ -1552,7 +1599,11 @@ impl Planner<'_> {
     /// held object takes at most twice its own bytes (no 8-bit leaf held in four times them).
     /// Without a threadgroup pointer of no known object (`Root::Dynamic`: loaded, or an integer
     /// address), as such a pointer could address any byte of Metal's layout. The objects take
-    /// their unshared type size from `room`, as typed allocas do.
+    /// their unshared type size from `room`, as typed allocas do. An object some access indexes
+    /// at an offset that is not one constant is typed only where it is a nest of arrays over one
+    /// scalar or vector leaf of a power-of-two size, declared flat with one sink leaf after its
+    /// own ([`FlatShared`]); any other such object (a struct, or arrays of one) stays in the
+    /// arena, whose sink contains it.
     fn typed_threadgroup(
         &self,
         full: ArenaLayout,
@@ -1588,6 +1639,13 @@ impl Planner<'_> {
                 if !plain || self.e.module.types().holds_pointer(ty) {
                     continue;
                 }
+                let flat = match u.indexed {
+                    true => match self.flat_shared(ty) {
+                        Some(f) => Some(f),
+                        None => continue,
+                    },
+                    false => None,
+                };
                 let Some(shape) = super::alloca::typed_ty(self.e, self.p, ty, false, m)?.ok()
                 else {
                     continue;
@@ -1595,11 +1653,17 @@ impl Planner<'_> {
                 let unshared = shape.unshared();
                 let held = shape.held_bytes(m);
                 shape.release(m);
-                let bytes = held?.checked_next_multiple_of(16).unwrap_or(u64::MAX);
+                let held = held?;
                 let twice = e.size.saturating_mul(2).checked_next_multiple_of(16);
-                if twice.is_none_or(|t| bytes > t) {
+                if twice.is_none_or(|t| held.checked_next_multiple_of(16).is_none_or(|b| b > t)) {
                     continue;
                 }
+                // A flat object's sink: one more leaf, in its held form.
+                let sink = flat.map_or(0, |f| held / u64::from(f.leaves));
+                let bytes = held
+                    .saturating_add(sink)
+                    .checked_next_multiple_of(16)
+                    .unwrap_or(u64::MAX);
                 let Some(grown) = total.checked_add(bytes).filter(|t| *t <= available) else {
                     continue;
                 };
@@ -1613,6 +1677,7 @@ impl Planner<'_> {
                     global: g,
                     ty,
                     bytes,
+                    flat,
                 });
             }
             Ok(())

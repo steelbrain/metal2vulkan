@@ -216,8 +216,9 @@ fn workgroup_variables(m: &TypedModule) -> usize {
         .count()
 }
 
-/// The `half` array is one `Workgroup` variable of 64 held elements: plain typed stores and loads
-/// (no arena, no word atomic), and every stored bit pattern reads back exactly.
+/// The `half` array is one `Workgroup` variable, flat: its 64 held elements and the sink after
+/// them. Plain typed stores and loads, each index sunk past the elements (no arena, no word
+/// atomic), and every stored bit pattern reads back exactly.
 #[test]
 fn a_half_threadgroup_array_is_a_typed_workgroup_object() {
     let Some(bc) = assemble("halves", &halves("halves", "", "")) else {
@@ -231,9 +232,10 @@ fn a_half_threadgroup_array_is_a_typed_workgroup_object() {
         assert_eq!(local.tg, None, "{stem}: no arena");
         assert_eq!(local.typed.len(), 1, "{stem}");
         let census = plan.census();
+        // Each index sunk past the array.
         for name in [
-            "access.threadgroup.typed_store",
-            "access.threadgroup.typed_load",
+            "access.threadgroup.typed_store.sunk",
+            "access.threadgroup.typed_load.sunk",
         ] {
             assert!(census.contains_key(name), "{stem}: {name} in {census:?}");
         }
