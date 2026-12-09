@@ -567,13 +567,13 @@ entry:
     /// kernel's buffers, the form [`BOUND_SET_BYTES_INSTRUCTIONS`] holds.
     const ADDRESS_SET_BYTES_INSTRUCTIONS: u64 = 2_775;
 
-    /// The same on a device that binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`),
-    /// here a control: 4 000, below the fewest any card measured, so every card fails it. At
-    /// the runtime of 3312511ae1 an Iris Xe measured 14 955 (ANV on Mesa 26.2.6, Linux), an RTX
+    /// The same on a device that binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`):
+    /// the most measured, an Iris Xe's 14 955 (ANV on Mesa 26.2.6, Linux), measured at the runtime
+    /// of 3312511ae1, plus a tenth, rounded up. The rest measured fewer at that runtime: an RTX
     /// 3090 13 653 and an RTX 2080 11 673 (NVIDIA 620.70.06), an RTX 5080 Laptop GPU 13 570
     /// (NVIDIA 615.71.09), and an RX 550 4 363, a Radeon 780M 4 249 and an RX 7900 XTX 4 245
     /// (RADV on Mesa 26.2.6).
-    const BOUND_SET_BYTES_INSTRUCTIONS: u64 = 4_000;
+    const BOUND_SET_BYTES_INSTRUCTIONS: u64 = 16_451;
 
     /// The user-space instructions a dispatch retires on the encoding thread with its own
     /// `set_bytes` before it, 512 such pairs in one serial encoder of one threadgroup of
