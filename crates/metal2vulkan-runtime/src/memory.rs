@@ -809,13 +809,28 @@ pub(crate) struct Pool {
     /// dropped ([`gate_window`](Self::gate_window)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     window: Mutex<Option<WindowGate>>,
+    /// For the device tests: the gate an allocation whose first call failed for want of memory
+    /// meets once before its own pass ([`gate_failed`](Self::gate_failed)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    failed: Mutex<Option<WindowGate>>,
 }
 
-/// For the device tests: a gate in the window where a step of the idle rule ([`idle_step`]) has
-/// dropped the pool's lock to learn whether an allocation's wait is over: the step sends on the
+/// For the device tests: a gate in a window of the pool's, where a step of the idle rule
+/// ([`idle_step`]) has dropped the pool's lock to learn whether an allocation's wait is over, or
+/// where an allocation's first call failed ([`allocate_spilling`]): the thread there sends on the
 /// first as it arrives, then waits on the second until the test sends or drops its end.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) type WindowGate = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
+
+/// For the device tests: meets the gate in `slot`, where one is set, and takes it away.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+fn meet(slot: &Mutex<Option<WindowGate>>) {
+    let gate = lock(slot).take();
+    if let Some((arrived, go)) = gate {
+        let _ = arrived.send(());
+        let _ = go.recv();
+    }
+}
 
 /// For the device tests: the idle clock held ([`Pool::hold_idle_clock`]) until this drops, which
 /// lets it go on and wakes the block-maker thread to weigh what reached the idle age meanwhile.
@@ -1214,6 +1229,8 @@ impl Pool {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             window: Mutex::new(None),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            failed: Mutex::new(None),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             held_clock: AtomicU64::new(0),
         }
     }
@@ -1567,11 +1584,15 @@ impl Pool {
     /// set, and takes it away.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     fn meet_window(&self) {
-        let gate = lock(&self.window).take();
-        if let Some((arrived, go)) = gate {
-            let _ = arrived.send(());
-            let _ = go.recv();
-        }
+        meet(&self.window);
+    }
+
+    /// For the device tests: the next allocation whose first call fails for want of memory
+    /// ([`allocate_spilling`]) meets `gate` once, after that failure and before its own pass, as
+    /// [`gate_window`](Self::gate_window)'s step meets its gate.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn gate_failed(&self, gate: WindowGate) {
+        *lock(&self.failed) = Some(gate);
     }
 
     /// For the device tests: `now`, or the time they hold the idle clock at
@@ -2717,6 +2738,9 @@ pub(crate) unsafe fn allocate_spilling(
     };
     let mut result = first_call();
     if result.as_ref().is_err_and(|error| short(class, error)) {
+        // The device tests' gate between the failure and the pass, where they set one.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        meet(&core.pool.failed);
         let freed = free_idle_inline(core);
         if core.pool.await_frees() || freed {
             core.counters.count(Metric::AllocationRetries);

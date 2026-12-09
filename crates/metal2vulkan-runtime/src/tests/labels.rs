@@ -78,6 +78,7 @@ labels! {
     AllocationRetryAskInWindow = "allocation_retry_ask_in_window",
     AllocationRetryCount = "allocation_retry_count",
     AllocationRetryFill = "allocation_retry_fill",
+    AllocationRetryFreeBeforePass = "allocation_retry_free_before_pass",
     AllocationRetryFreeInFlight = "allocation_retry_free_in_flight",
     AllocationRetryGivenBackInFlight = "allocation_retry_given_back_in_flight",
     AllocationRetryLateMaker = "allocation_retry_late_maker",

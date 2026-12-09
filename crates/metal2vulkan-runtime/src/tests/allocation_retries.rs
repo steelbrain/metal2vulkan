@@ -41,6 +41,9 @@
 //! - (j) As (i), with nothing idle, while the block-maker thread's free of memory given back to it
 //!   (`Pool::give_back_loose`) is in flight, held so: the take waits for that free, and its retry
 //!   goes.
+//! - (k) As (i), with the block-maker thread's free let go and ended after the take's first call
+//!   failed and before its own pass (`Pool::gate_failed`): nothing is in flight or idle when the
+//!   pass runs, and the retry goes, as that free came after the first call.
 
 use crate::memory::IDLE_AGE_NANOS;
 use crate::submit_calls::SubmitCalls;
@@ -784,4 +787,70 @@ fn a_shared_allocation_out_of_memory_waits_for_a_given_back_free_in_flight() {
             });
         },
     );
+}
+
+/// (k) A Shared take whose first call fails once out of host memory, while the block-maker
+/// thread's free of the one idle allocation, asked of it and held inside its `vkFreeMemory`
+/// (`SubmitCalls::hold_frees`), is let go and ends between that failure and the take's own pass:
+/// the take is held there by the test's gate (`Pool::gate_failed`) until the free has ended. Its
+/// pass then finds nothing idle and nothing in flight; the free ended after its first call began,
+/// so its second call is made, and goes in the Shared type.
+#[test]
+fn a_shared_allocation_out_of_memory_retries_after_a_free_ended_before_its_pass() {
+    each_device(Label::AllocationRetryFreeBeforePass, |name, _, device| {
+        let core = device.core();
+        let pool = &core.pool;
+        settle(&device);
+        let unit = MemoryClass::Shared.block_len();
+        // The makes ahead of need held: the take alone meets the stand-in.
+        let _ahead = pool.hold_ahead();
+        // The idle clock held: the idle allocation is due only to the ask.
+        let _clock = pool.hold_idle_clock();
+        let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
+        let before = device.counters().metrics();
+        let frees = HeldFrees::new(&core.submit_calls);
+        let (arrived, at_gate) = mpsc::channel();
+        let (go, gate) = mpsc::channel::<()>();
+        pool.gate_failed((arrived, gate));
+        thread::scope(|scope| {
+            let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
+            within("the block-maker thread's free in flight", || {
+                core.submit_calls.freeing() && !holds(&device, MemoryClass::Shared, allocation)
+            });
+            core.fail_shared.store(1, Relaxed);
+            let take = scope.spawn(|| device.take_block(MemoryClass::Shared, 3 * unit));
+            (at_gate.recv_timeout(PATIENCE))
+                .unwrap_or_else(|_| panic!("{name}: the take at the gate after its failure"));
+            // The free goes on and ends, and the block-maker thread answers, before the pass.
+            drop(frees);
+            assert!(
+                ask.join().expect("the ask"),
+                "{name}: the block-maker thread's answer"
+            );
+            drop(go);
+            let taken = take.join().expect("the take");
+            assert_eq!(
+                core.fail_shared.load(Relaxed),
+                0,
+                "{name}: the first call failed"
+            );
+            let block = taken.unwrap_or_else(|error| {
+                let met = met(&device, &before, MemoryClass::Shared, allocation);
+                panic!("{name}: the take, a free ended before its pass: {error}; {met}")
+            });
+            assert!(block.contents.is_some(), "{name}: a Shared block, mapped");
+            assert_eq!(
+                counted(&device, &before),
+                (1, 1, 1),
+                "{name}: (retries, retries made, allocations freed)"
+            );
+            report(
+                name,
+                &device,
+                &before,
+                "a free ended before the pass counted, and the retry went",
+            );
+            release(name, &device, block);
+        });
+    });
 }
