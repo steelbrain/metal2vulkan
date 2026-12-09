@@ -63,10 +63,11 @@ fn two_queues_complete_each_waiter_after_its_signaller() {
 /// The runtime's row `returns_to_fixed` passes its check: the textures and Private blocks of the
 /// runtime's own return test, released at once, leave the device at its fixed Private memory
 /// within a minute; it records its time, `took`, and its count, `most_bytes`. The count is read
-/// once the block-maker thread made the class's reserve after the takes, so a second device's
-/// run of the row counts what the first's did, wherever that thread had got when the last take
-/// returned (read at once, two processes' counts differed by 16 MiB on the RX 7900 XTX and on
-/// the RTX 2080).
+/// once the block-maker thread made the class's reserve after the takes, so it holds the reserve
+/// wherever that thread had got when the last take returned. A take that no free range fits
+/// makes a unit of its own while that thread may be making one ahead, so a second device's count
+/// is within one unit of the first's, as the matrix holds it to its base's, not equal to it (on
+/// lavapipe, two devices in one process counted 496,893,952 and 480,116,736 bytes).
 #[test]
 fn returns_to_fixed_comes_back_within_its_patience_and_records_how_soon() {
     let run = || {
@@ -81,10 +82,14 @@ fn returns_to_fixed_comes_back_within_its_patience_and_records_how_soon() {
     let times: Vec<&str> = report.times.iter().map(|(what, _)| *what).collect();
     let metrics: Vec<&str> = report.metrics.iter().map(|(what, _)| *what).collect();
     assert_eq!((times, metrics), (vec!["took"], vec!["most_bytes"]));
-    assert_eq!(
-        run().metrics,
-        report.metrics,
-        "a second device's most_bytes"
+    let most = |metrics: &[(&str, u64)]| match metrics {
+        [("most_bytes", bytes)] => *bytes,
+        other => panic!("{other:?}"),
+    };
+    let (first, second) = (most(&report.metrics), most(&run().metrics));
+    assert!(
+        first.abs_diff(second) <= metal2vulkan_runtime::MemoryClass::Private.block_len(),
+        "a second device's most_bytes, {second}, is more than one unit from the first's, {first}"
     );
 }
 
