@@ -983,6 +983,50 @@ mod tests {
         );
     }
 
+    /// The thread counter counts its thread whole beside flexible events of that thread that
+    /// outnumber its units' counters, opened before it: its events are pinned, which the kernel
+    /// schedules before every flexible one, so the flexible ones it turns over on the counters
+    /// never take theirs (an i9-13900H refused a harness row's count of the runtime's threads as
+    /// multiplexed while their events were flexible).
+    #[test]
+    fn the_thread_counter_counts_whole_beside_flexible_events_that_outnumber_the_counters() {
+        if !counters_offered() {
+            assert!(
+                ThreadInstructions::new(&[this_thread().expect("Linux")]).is_err(),
+                "the host offers no counters, yet a counter opened"
+            );
+            return;
+        }
+        let cpus = allowed_cpus();
+        let expected = 2 * ITERATIONS * cpus.len() as u64;
+        let (id_tx, id_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let worker = std::thread::spawn(move || {
+            id_tx.send(this_thread().expect("Linux")).expect("the id");
+            go_rx.recv().expect("the go");
+            for &cpu in &cpus {
+                pin(&[cpu]);
+                fixed_loop(ITERATIONS);
+            }
+        });
+        let id = id_rx.recv().expect("the worker's id");
+        let flexible = crowd(libc::pid_t::try_from(id).expect("a thread id"), false);
+        let counter = ThreadInstructions::new(&[id]).expect("the host offers counters");
+        let before = counter.read().expect("reading the counters");
+        go_tx.send(()).expect("the go");
+        worker.join().expect("the loop's thread");
+        let counted = counter
+            .read()
+            .expect("reading the counters beside the flexible events")
+            - before;
+        drop((counter, flexible));
+        // The wait for the go, the pinning and the thread's end add their own instructions.
+        assert!(
+            (expected..expected + expected / 20).contains(&counted),
+            "{counted} user-space instructions counted for {expected}"
+        );
+    }
+
     /// A raw event counts as `perf` names it: `rc0`, the instructions retired on Intel's and on
     /// AMD's x86 cores alike (Intel's architectural event 0xc0, AMD's PMCx0C0), on the performance
     /// cores' unit where the CPU has one, counts a thread's fixed loop, started after it opened, on
@@ -1033,20 +1077,23 @@ mod tests {
         );
     }
 
-    /// Pinned instructions events on each core type's unit, more than any unit has counters.
+    /// Instructions events on each core type's unit, more than any unit has counters.
     const CROWD: usize = 64;
 
-    /// [`CROWD`] pinned user-space instructions events on each core type's unit, of thread
-    /// `thread` (0: the calling one), counting from now: the kernel schedules a pinned event
-    /// before every flexible one and every pinned one opened after it, so these take every
-    /// counter of the thread's unit wherever it runs.
-    fn crowd(thread: libc::pid_t) -> Vec<std::fs::File> {
+    /// [`CROWD`] user-space instructions events on each core type's unit, of thread `thread` (0:
+    /// the calling one), counting from now, `pinned` or flexible. The kernel schedules a pinned
+    /// event before every flexible one and every pinned one opened after it, so pinned ones take
+    /// every counter of the thread's unit wherever it runs; flexible ones take the counters the
+    /// pinned events leave, turned over (multiplexed) between them and every flexible event opened
+    /// after them.
+    fn crowd(thread: libc::pid_t, pinned: bool) -> Vec<std::fs::File> {
         use super::linux::{open_on, EXCLUDE_HV, EXCLUDE_KERNEL, PINNED, TYPE_HARDWARE};
         let units = super::linux::core_events().expect("the units");
         let mut events = Vec::with_capacity(units.len() * CROWD);
+        let pinned = if pinned { PINNED } else { 0 };
         for config in units {
             for _ in 0..CROWD {
-                let flags = PINNED | EXCLUDE_KERNEL | EXCLUDE_HV;
+                let flags = pinned | EXCLUDE_KERNEL | EXCLUDE_HV;
                 events.push(
                     open_on(thread, TYPE_HARDWARE, config, flags)
                         .unwrap_or_else(|error| panic!("a crowding event: {error}")),
@@ -1059,7 +1106,11 @@ mod tests {
     /// A counter the kernel cannot keep on its unit's counter refuses its count rather than
     /// count short: with every counter of every core type taken by pinned events opened before
     /// it, each counter's count of the fixed loop on every CPU its thread may use is refused, as
-    /// one that could not be scheduled (a pinned counter) or one multiplexed (the others).
+    /// one that could not be scheduled (a pinned counter) or one multiplexed (the others). The
+    /// thread counter, whose events are pinned, refuses its count as one that could not be
+    /// scheduled both while its thread lives (a read gives end-of-file) and once its thread ended
+    /// (the exit state hides the error from a read, and the events' running times fall short of
+    /// the thread's clock).
     #[test]
     fn a_counter_crowded_off_its_units_refuses_rather_than_count_short() {
         if !counters_offered() {
@@ -1093,14 +1144,14 @@ mod tests {
             ),
         };
 
-        let taken = crowd(0);
+        let taken = crowd(0, true);
         let mut counter = InstructionCounter::new().expect("the host offers counters");
         let count = (counter.measure(|| on_every_cpu(&cpus))).map(|((), count)| count);
         pin(&cpus);
         refused("InstructionCounter", count, expected);
         drop((counter, taken));
 
-        let taken = crowd(0);
+        let taken = crowd(0, true);
         let process = ProcessInstructions::new().expect("the host offers counters");
         let count = (process.read()).and_then(|before| {
             on_every_cpu(&cpus);
@@ -1112,21 +1163,45 @@ mod tests {
 
         let (id_tx, id_rx) = std::sync::mpsc::channel();
         let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let (ran_tx, ran_rx) = std::sync::mpsc::channel::<()>();
+        let (end_tx, end_rx) = std::sync::mpsc::channel::<()>();
         let worker_cpus = cpus.clone();
         let worker = std::thread::spawn(move || {
             id_tx.send(this_thread().expect("Linux")).expect("the id");
             go_rx.recv().expect("the go");
             on_every_cpu(&worker_cpus);
+            ran_tx.send(()).expect("the loop's end");
+            end_rx.recv().expect("the end");
         });
         let id = id_rx.recv().expect("the worker's id");
-        let taken = crowd(libc::pid_t::try_from(id).expect("a thread id"));
+        let taken = crowd(libc::pid_t::try_from(id).expect("a thread id"), true);
         let threads = ThreadInstructions::new(&[id]).expect("the host offers counters");
-        let before = threads.read();
         go_tx.send(()).expect("the go");
+        ran_rx.recv().expect("the loop's end");
+        let running = threads.read();
+        end_tx.send(()).expect("the end");
         worker.join().expect("the loop's thread");
-        let count = before.and_then(|before| Ok(threads.read()? - before));
-        refused("ThreadInstructions", count, expected);
+        let ended = threads.read();
         drop((threads, taken));
+        for (what, count) in [
+            ("ThreadInstructions, its thread running", running),
+            ("ThreadInstructions, its thread ended", ended),
+        ] {
+            match count {
+                Err(error) => {
+                    let error = error.to_string();
+                    assert!(
+                        error.starts_with("counter could not be scheduled"),
+                        "{what}: refused for another cause: {error}"
+                    );
+                    println!("{what}: refused: {error}");
+                }
+                Ok(count) => panic!(
+                    "{what}: {count} user-space instructions counted for {expected}, with every \
+                     counter taken and no word of it"
+                ),
+            }
+        }
 
         let hybrid = Path::new("/sys/bus/event_source/devices/cpu_core").exists();
         let name = if hybrid { "cpu_core/rc0/u" } else { "rc0" };
@@ -1142,7 +1217,7 @@ mod tests {
             false => cpus.clone(),
         };
         pin(&unit_cpus);
-        let taken = crowd(0);
+        let taken = crowd(0, true);
         let event = ProcessEvent::new(name).expect("the host offers counters");
         let count = (event.read()).and_then(|before| {
             on_every_cpu(&unit_cpus);
