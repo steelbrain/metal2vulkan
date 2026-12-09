@@ -321,14 +321,22 @@ per leg. A line that opens with `M2V-MATRIX ` and is not a record (a key with a 
 of one table (`crates/metal2vulkan-runtime/src/tests/labels.rs`): each name is lower-case letters,
 digits and `_`, each row is named by one test, and a both-forms test's second run, through the
 two-copy view, prints under its label with `_two_copies` after it; the table's own tests fail
-where two tests could print one key, and a test that runs one label twice on a device fails. The base is the leg's records at the nearest first-parent ancestor of this commit among
-the last 20 commits whose records the round keeps, each suite against the same suite's; a leg with
+where two tests could print one key, and a test that runs one label twice on a device fails.
+
+Each suite of a leg is judged against its base: the same suite's records at the nearest first-parent
+ancestor of this commit, among the last 20 commits whose records the round keeps, that holds the
+leg in that suite, so a later record without the suite hides nothing (`suite_bases`); a leg with
 none is judged by the rules that need no base. `instructions` and `time` are compared only with a
 base measured on the same node (`NODE_KINDS`): a count follows the node's CPU, and a time its host
-too. Times, and the harness's own records (keys
-starting `harness-`), are compared only when the base's `crates/metal2vulkan-harness` tree is this
-commit's: the harness's warm-up, windows and workloads are part of the measurement, so a commit that
-changes the harness sets the base for the next.
+too. The harness's suites take their base only from a record under this commit's harness key, a
+digest of the files of `crates/metal2vulkan-harness` but its tests (`tests/` and `src/tests.rs`,
+which the timed binary cannot hold; `harness_key`): the harness's warm-up, windows and workloads are
+part of the measurement, so a commit that changes any other file of the crate, a comment included,
+sets the base for the next. A round whose harness times go unjudged prints why, one of three
+(`UNJUDGED`): `harness key changed`, `fewer than 3 legs with a base` or `first round`, and stores
+that verdict in its commit's record. A round whose harness times go unjudged where its base round's
+(the nearest ancestor whose rounds ran the harness) went unjudged too fails its matrix item with
+`two unjudged pin rounds in a row: <base sha> <reason>, <this sha> <reason>`.
 
 | Kind | What it counts | Fails when |
 |---|---|---|
@@ -368,7 +376,7 @@ What the matrix does not judge yet:
   recorded until a bound for it is ruled, the minute being the check's guard against a device that
   never comes back, no bound on how soon;
 - the time of a harness row whose ratio to the base cannot be read on at least 3 GPUs, which the
-  matrix item names;
+  matrix item names with its reason;
 - lavapipe and the Windows host's and the Mac's legs, which run no harness suite.
 
 Each card and row named above with its spread is a hole in the matrix, so that list only shrinks:
