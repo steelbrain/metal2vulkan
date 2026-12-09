@@ -2847,12 +2847,13 @@ category, and says what makes an operation carry the note and what may differ. E
   one on the subgroup tiers is the device's `OpGroupNonUniformFMin` or `OpGroupNonUniformFMax` over
   the active lanes, each NaN lane's operand replaced by the reduction's identity (`+inf` for the
   minimum, `-inf` for the maximum) where the call does not carry `nnan`, and a quad one, or a
-  simdgroup one on the emulated tier, a fold of the device's `NMin` or `NMax`. The result is an active lane's operand, Metal's but at the same three ties: a
-  NaN's bits, `+0` beside `-0` (either zero), and an `f32` denormal compared by its value. Where
-  every active lane holds a NaN, SPIR-V makes the device's subgroup reduction poison, so the lanes
-  vote on their NaN operands and each lane answers its own NaN; the quad and emulated folds answer
-  the device's pick of two NaNs. Metal answers a NaN there, its bits not measured. A call that
-  carries `nnan` takes no vote: MSL leaves its NaN operand undefined.
+  simdgroup one on the emulated tier, a fold of the device's `NMin` or `NMax`. The result is an
+  active lane's operand, Metal's but at the same three ties: a NaN's bits, `+0` beside `-0` (either
+  zero), and an `f32` denormal compared by its value. Where every active lane holds a NaN, SPIR-V
+  makes the device's subgroup reduction poison, so the lanes vote on their NaN operands and each
+  lane answers its own NaN; the quad and emulated folds answer the device's pick of two NaNs. Metal
+  answers a NaN there, its bits not measured. A call that carries `nnan` takes no vote: MSL leaves
+  its NaN operand undefined.
 - `metal2vulkan-degrade-native-dot` (precision). `PrecisionNote::NativeDot`: Native device maths:
   Metal's `dot` on `float` and `half` is the device's `OpDot` (a `half` one summed in `float` and
   rounded once to `half`, or the device's 16-bit `OpDot` where the module computes `half` in 16
