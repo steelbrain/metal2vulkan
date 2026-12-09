@@ -32,20 +32,30 @@ INSTRUCTIONS_BAND = 0.01
 #: where the base has it and the leg does not: the replay player's judged totals of a play on the
 #: runtime (`replay-rt/STREAM/RANGE/NAME`, the validation crate's `judged_records`), each shown
 #: equal between two plays of one stream at one commit on one card, which a play that did not
-#: finish its range does not print.
-EQUAL_METRICS = ("replay-",)
+#: finish its range does not print; and the harness's idle rows' counts
+#: (`harness-new/idle_frees/...`, `harness-new/idle_frees_under_commits/...`): their frees, a
+#: number each row makes, and each bucket of idle time when a free began, every free in the one
+#: of 250 to 275 ms on every card in the rounds' stored runs, which a row whose check failed does
+#: not print.
+EQUAL_METRICS = ("replay-", "harness-new/idle_frees")
 #: A GPU's slowdown over the base fails past this multiple of the median slowdown...
 TIME_OUTLIER = 1.25
 #: ...of at least this many GPUs.
 TIME_MIN_GPUS = 3
 
-#: Record keys, by prefix, whose gauge @100-to-@200 flatness and cross-GPU time outliers are parked
-#: (a gauge's @drop still fails): the harness's warm first-use records (harness-new-warm/, the
-#: matrix's harness_runs), as the cold ones, timed on a fresh driver cache, are the gated ones, and
-#: a warm one reads the entries the cold run just wrote, a fraction of a millisecond on Mesa; and
-#: the rows' GPU times (harness-gpu-<runtime>/, HARNESS_GPU), which harness_rows shows and nothing
-#: judges.
-PARKED_RECORDS = ("harness-new-warm/", "harness-gpu-")
+#: A second harness process's records on the same card at the same commit,
+#: `harness-again-<runtime>/...` and `harness-again-gpu-<runtime>/...`: the round's second harness
+#: item, whose output goes through the sed program AGAIN_KEEP, measures each row's spread between
+#: two processes, from which a row's first bar is set.
+HARNESS_AGAIN = "harness-again-"
+AGAIN_KEEP = r"s#^M2V-MATRIX \([a-z]*\) harness-#M2V-MATRIX \1 harness-again-#"
+#: Record keys, by prefix, whose gauge @100-to-@200 flatness, metric base comparison and cross-GPU
+#: time outliers are parked, recorded and judged by nothing (a gauge's @drop still fails): the
+#: rows' GPU times (harness-gpu-<runtime>/, HARNESS_GPU), which harness_rows shows; a second
+#: process's records on the same card at the same commit (HARNESS_AGAIN), which measure the spread
+#: between processes; and the return row's (`harness-new/returns_to_fixed/`), recorded until a
+#: bound for it is ruled.
+PARKED_RECORDS = ("harness-gpu-", HARNESS_AGAIN, "harness-new/returns_to_fixed/")
 
 #: The phrase that opens the subject of a commit allowed to change the golden table's output: the
 #: translator's output through `Device::from_queries` moves only in such a commit. Only the
@@ -301,11 +311,13 @@ def record_problems(leg, records, base):
     if base is not None:
         for key, value in sorted(records["metric"].items()):
             was = base["metric"].get(key)
-            if was is not None and (value != was if key.startswith(EQUAL_METRICS) else value > was):
+            if (was is not None and not key.startswith(PARKED_RECORDS)
+                    and (value != was if key.startswith(EQUAL_METRICS) else value > was)):
                 problems.append(f"metric {key}: {was} -> {value}")
         for key, was in sorted(base["metric"].items()):
             if key.startswith(EQUAL_METRICS) and key not in records["metric"]:
-                problems.append(f"metric {key}: {was} -> none: the play did not finish its range")
+                problems.append(f"metric {key}: {was} -> none: recorded at the base and not now (a play "
+                                "that did not finish its range, a row whose check failed)")
         for key, value in sorted(records["instructions"].items()):
             was = base["instructions"].get(key)
             if (was is not None and not key.startswith(PARKED_RECORDS + ("harness-",))
@@ -317,11 +329,14 @@ def record_problems(leg, records, base):
 def records_missing(leg):
     """A problem for each suite of LEG whose tests ran and that printed no record: a run without
     NEXTEST_OUT, or whose output skipped KEEP, prints none, and every rule would pass it unjudged. A
-    record a test said it did not count (UNCOUNTED) is one printed; a suite that ran no test (a
-    play's, the harness command's) is not held to this."""
-    return [f"suite {name}: {suite['run']} tests ran and printed no record"
+    record a test said it did not count (UNCOUNTED) is one printed. A suite that runs no test (a
+    play's) is held to this where its runner marks that it ran (`ran`): the harness command's,
+    whose every row prints records."""
+    return [f"suite {name}: " + (f"{suite['run']} tests ran" if suite["run"] else "ran")
+            + " and printed no record"
             for name, suite in leg["suites"].items()
-            if suite["run"] and not any(suite["records"].values()) and not suite.get("uncounted")]
+            if (suite["run"] or suite.get("ran")) and not any(suite["records"].values())
+            and not suite.get("uncounted")]
 
 
 def golden_table_moved(leg, messages):
@@ -364,8 +379,9 @@ def outliers_to_retime(found):
     """The legs of FOUND (outlier_keys) whose harness is timed once more before an outlier fails
     them: those with an outlier of a harness row's time on the runtime (HARNESS_NEW), one
     pass of which never fails a leg on its own. Returns {leg: its outliers in FOUND}, time_outliers's
-    FIRST once they are timed again."""
-    return {leg: keys for leg, keys in found.items() if any(key.startswith(HARNESS_NEW) for key in keys)}
+    FIRST once they are timed again. A PARKED_RECORDS key retimes nothing: nothing judges it."""
+    return {leg: keys for leg, keys in found.items()
+            if any(key.startswith(HARNESS_NEW) and not key.startswith(PARKED_RECORDS) for key in keys)}
 
 
 #: A host can give each process a level of its own: on an RTX 3090 on a 20 Gb/s Thunderbolt 3 link,
@@ -391,9 +407,10 @@ RETIME_ROWS = 8
 def alone_rows(keys):
     """The rows a leg's second pass re-times alone (HARNESS_ALONE) for KEYS, its first pass's
     outliers (outliers_to_retime's {key: (slowdown, median, legs)}): its harness rows' on the
-    runtime (HARNESS_NEW), the furthest out first, at most RETIME_ROWS."""
+    runtime (HARNESS_NEW) that are not parked (PARKED_RECORDS), the furthest out first, at most
+    RETIME_ROWS."""
     rows = sorted(((ratio / median, key[len(HARNESS_NEW):]) for key, (ratio, median, _) in keys.items()
-                   if key.startswith(HARNESS_NEW)), reverse=True)
+                   if key.startswith(HARNESS_NEW) and not key.startswith(PARKED_RECORDS)), reverse=True)
     return [row for _, row in rows[:RETIME_ROWS]]
 
 
@@ -486,38 +503,36 @@ HARNESS_BUDGET = 1.03
 
 
 def read_counts(text):
-    """The stored instruction counts' TEXT: `#` comments, a header of `row` and driver families
-    (a GPU leg id's vendor, `10de`, or `all` for every leg), then per line a row and its count in
-    each, `-` for none. Returns {family: {row: count}}."""
-    counts, families = {}, None
+    """The stored instruction counts' TEXT: `#` comments, a header of `row` and cards (a GPU leg's
+    PCI vendor:device, card_of), then per line a row and its count on each card, `-` for none.
+    Returns {card: {row: count}}."""
+    counts, cards = {}, None
     for line in text.splitlines():
         if not line.strip() or line.startswith("#"):
             continue
         cells = line.split()
-        if families is None:
-            families = cells[1:]
+        if cards is None:
+            cards = cells[1:]
             continue
-        for family, cell in zip(families, cells[1:]):
+        for card, cell in zip(cards, cells[1:]):
             if cell != "-":
-                counts.setdefault(family, {})[cells[0]] = int(cell)
+                counts.setdefault(card, {})[cells[0]] = int(cell)
     return counts
 
 
 #: The runtime's own threads' instructions per timed run (OWN_PER_RUN) that each WALL_ROWS
-#: row is held to (`instructions.tsv`, beside this file): one count per row where the legs' counts
-#: lie within 3% of each other, else one per driver family. A count only ratchets down: a landing
+#: row is held to (`instructions.tsv`, beside this file): one count per card and row, from an
+#: optimised build, stored for a row whose counts at one commit lie within INSTRUCTIONS_BAND of
+#: each other on every card, a row they spread wider for being named with its spread and not
+#: gated. A count only ratchets down: a landing
 #: that lowers a row's count by more than 1% stores the lower one, and nothing raises it without a
 #: ruling.
 STORED_INSTRUCTIONS = read_counts((Path(__file__).resolve().parent / "instructions.tsv").read_text())
 
 
 def stored_count(leg_id, row):
-    """ROW's stored count on LEG_ID: its driver family's, else every leg's, else None."""
-    family = leg_id.split(":")[0]
-    for column in (family, "all"):
-        if row in STORED_INSTRUCTIONS.get(column, {}):
-            return STORED_INSTRUCTIONS[column][row]
-    return None
+    """ROW's stored count on LEG_ID's card (card_of), else None."""
+    return STORED_INSTRUCTIONS.get(card_of(leg_id), {}).get(row)
 
 
 def instruction_gate(leg_id, row, records):
@@ -554,7 +569,7 @@ FROM_IDLE = "_from_idle"
 
 
 #: The harness's creation rows, by the start of their names. A leg times them apart from the
-#: other rows (the matrix's harness_runs): the process that times the others skips them, and they
+#: other rows (the round's harness items): the process that times the others skips them, and they
 #: run after it in a process of their own on a fresh driver cache and store, so no row before them
 #: moves their times.
 HARNESS_CREATES = "create_"

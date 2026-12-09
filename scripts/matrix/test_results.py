@@ -181,9 +181,26 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(self.problems(recs(metric={key: 5, "a/passes": 2}), base),
                          [f"metric {key}: 4 -> 5"])
         self.assertEqual(self.problems(recs(metric={"a/passes": 2}), base),
-                         [f"metric {key}: 4 -> none: the play did not finish its range"])
+                         [f"metric {key}: 4 -> none: recorded at the base and not now (a play that did "
+                          "not finish its range, a row whose check failed)"])
         self.assertEqual(self.problems(recs(metric={key: 4}), base), [])
         self.assertEqual(self.problems(recs(metric={key: 9}), None), [])
+
+    def test_an_idle_row_s_counts_fail_on_any_change_and_where_the_leg_lacks_them(self):
+        # Their frees, a number each row makes, and each bucket of idle time, every free on time.
+        frees, late = "harness-new/idle_frees_under_commits/frees", "harness-new/idle_frees/frees_275_350"
+        base = recs(metric={frees: 2, late: 0})
+        self.assertEqual(self.problems(recs(metric={frees: 2, late: 0}), base), [])
+        self.assertEqual(self.problems(recs(metric={frees: 1, late: 0}), base), [f"metric {frees}: 2 -> 1"])
+        self.assertEqual(self.problems(recs(metric={frees: 2}), base), [
+            f"metric {late}: 0 -> none: recorded at the base and not now (a play that did not finish its "
+            "range, a row whose check failed)"])
+
+    def test_a_parked_metric_is_compared_with_nothing(self):
+        # A second process's counts and the return row's are recorded and judged by nothing.
+        again, most = "harness-again-new/frame/passes_per_run", "harness-new/returns_to_fixed/most_bytes"
+        base = recs(metric={again: 4, most: 100})
+        self.assertEqual(self.problems(recs(metric={again: 9, most: 900}), base), [])
 
     def test_the_harness_s_instructions_are_not_compared_to_the_base(self):
         # The instructions gate judges them (harness_budget); a driver's threads swing the whole count.
@@ -257,17 +274,32 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(failing, {})
         self.assertEqual(list(parked), ["d"])
 
-    def test_a_warm_first_use_outlier_is_parked_and_a_cold_one_fails(self):
-        # The harness's second run on the cache its first wrote keeps its first-use records warm.
-        cold = "harness-new/authored/first_use_wait_total"
-        warm = "harness-new-warm/authored/first_use_wait_total"
-        bases = {leg: {cold: 5000, warm: 400} for leg in "abcd"}
-        times = {leg: {cold: 5000, warm: 400} for leg in "abc"}
-        times["d"] = {cold: 20000, warm: 4000}
+    def test_a_second_process_s_outlier_is_parked_and_the_first_s_fails(self):
+        # The second harness process on the same card measures the spread between processes.
+        first = "harness-new/authored/first_use_wait_total"
+        again = results.HARNESS_AGAIN + "new/authored/first_use_wait_total"
+        bases = {leg: {first: 5000, again: 5000} for leg in "abcd"}
+        times = {leg: {first: 5000, again: 5000} for leg in "abc"}
+        times["d"] = {first: 20000, again: 20000}
         failing, parked = results.time_outliers(times, bases)
         self.assertEqual((list(failing), list(parked)), (["d"], ["d"]))
-        self.assertEqual([cold in line for line in failing["d"]], [True])
-        self.assertEqual([warm in line for line in parked["d"]], [True])
+        self.assertEqual([first in line for line in failing["d"]], [True])
+        self.assertEqual([again in line for line in parked["d"]], [True])
+        # A parked row's outlier retimes nothing.
+        found = results.outlier_keys({**times, "d": {again: 20000}}, bases)
+        self.assertEqual(results.outliers_to_retime(found), {})
+        self.assertEqual(results.alone_rows(found["d"]), [])
+
+    def test_the_second_process_s_records_take_keys_of_their_own(self):
+        lines = ["M2V-MATRIX time harness-new/alu 9.5", "M2V-MATRIX time harness-gpu-new/alu 8.0",
+                 "M2V-MATRIX gauge harness-new/device/blocks@drop 0", "M2V-FAILED harness-new/alu"]
+        out = subprocess.run(["sed", results.AGAIN_KEEP], input="\n".join(lines) + "\n", capture_output=True,
+                             text=True, check=True).stdout.splitlines()
+        self.assertEqual(out, ["M2V-MATRIX time harness-again-new/alu 9.5",
+                               "M2V-MATRIX time harness-again-gpu-new/alu 8.0",
+                               "M2V-MATRIX gauge harness-again-new/device/blocks@drop 0",
+                               "M2V-FAILED harness-new/alu"])
+        self.assertTrue(all(line.split()[2].startswith(results.PARKED_RECORDS) for line in out[:3]))
 
     def test_a_harness_row_s_outlier_in_one_pass_fails_only_where_a_second_pass_agrees(self):
         alu, frame, bandwidth = (f"{results.HARNESS_NEW}{row}" for row in ("alu", "frame", "bandwidth"))
@@ -397,6 +429,9 @@ class RuleTests(unittest.TestCase):
         play = leg_of(recs())
         play["suites"]["rt"]["run"] = 0
         self.assertEqual(results.records_missing(play), [])
+        # The harness command's, marked as run, is: each of its rows prints records.
+        play["suites"]["rt"]["ran"] = True
+        self.assertEqual(results.records_missing(play), ["suite rt: ran and printed no record"])
 
     def test_time_needs_three_gpus(self):
         bases = {"a": {"t": 100}, "b": {"t": 100}}
@@ -469,7 +504,7 @@ class HarnessBudgetTests(unittest.TestCase):
         # judges nothing: the runtime's own count is the one gated.
         with mock.patch.object(results, "STORED_INSTRUCTIONS", {}):
             self.assertEqual(self.budget("10de:1e87", counted), ([], [gate.format(61000, "none stored")]))
-        with mock.patch.object(results, "STORED_INSTRUCTIONS", {"all": {"frame": 60000}}):
+        with mock.patch.object(results, "STORED_INSTRUCTIONS", {"10de:1e87": {"frame": 60000}}):
             # Within 1.03 times the stored count: nothing to say.
             self.assertEqual(self.budget("10de:1e87", counted), ([], []))
             over = dict(counted, **{"harness-new/frame/own_per_run": 61900})
@@ -483,26 +518,33 @@ class HarnessBudgetTests(unittest.TestCase):
             no_own = {key: value for key, value in counted.items() if "own" not in key and "others" not in key}
             self.assertEqual(self.budget("10de:1e87", no_own)[0], [
                 "harness budget frame: instructions new 161000 per run, but no count of its own threads"])
-        # A driver family's count before every leg's.
-        with mock.patch.object(results, "STORED_INSTRUCTIONS", {"all": {"frame": 60000},
-                                                                "1002": {"frame": 70000}}):
+        # One count per card: another card's count, of its vendor or not, is none of this one's.
+        with mock.patch.object(results, "STORED_INSTRUCTIONS", {"10de:2204": {"frame": 60000},
+                                                                "1002:744c": {"frame": 70000}}):
             self.assertEqual(results.stored_count("1002:744c", "frame"), 70000)
             self.assertEqual(results.stored_count("10de:2204", "frame"), 60000)
+            self.assertIsNone(results.stored_count("10de:1e87", "frame"))
+            self.assertIsNone(results.stored_count("1002:15bf", "frame"))
         # A leg with no counts (Windows, or a refused counter) has no gate.
         self.assertEqual(self.budget("8086:3e9b", {}), ([], []))
 
-    def test_the_stored_counts_table_reads_per_family_and_row(self):
-        text = "# a comment\nrow  all  1002\nframe  61253  -\nburst_160  -  90000\n"
-        self.assertEqual(results.read_counts(text), {"all": {"frame": 61253}, "1002": {"burst_160": 90000}})
-        for family, rows in results.STORED_INSTRUCTIONS.items():
-            self.assertRegex(family, r"^(all|[0-9a-f]{4})$")
-            self.assertTrue(all(row.startswith(results.WALL_ROWS) for row in rows), family)
+    def test_the_stored_counts_table_reads_per_card_and_row(self):
+        text = "# a comment\nrow  10de:2204  1002:744c\nframe  61253  -\nburst_160  -  90000\n"
+        self.assertEqual(results.read_counts(text), {"10de:2204": {"frame": 61253},
+                                                     "1002:744c": {"burst_160": 90000}})
+        for card, rows in results.STORED_INSTRUCTIONS.items():
+            self.assertRegex(card, r"^[0-9a-f]{4}:[0-9a-f]{4}$")
+            self.assertTrue(all(row.startswith(results.WALL_ROWS) for row in rows), card)
+        # The table says its counts are an optimised build's, and one per card.
+        header = (Path(results.__file__).with_name("instructions.tsv")).read_text()
+        self.assertIn("Optimised-build counts only", header)
+        self.assertIn("One count per card and row", header)
 
     def test_an_extra_leg_takes_its_card_s_stored_counts(self):
         extra = results.extra_leg_id("1002:744c", "node-b")
         self.assertEqual(results.card_of(extra), "1002:744c")
         self.assertEqual(results.card_of("1002:744c"), "1002:744c")
-        with mock.patch.object(results, "STORED_INSTRUCTIONS", {"1002": {"frame": 70000}}):
+        with mock.patch.object(results, "STORED_INSTRUCTIONS", {"1002:744c": {"frame": 70000}}):
             self.assertEqual(results.stored_count(extra, "frame"), 70000)
 
     def test_the_verdict_line_names_the_suites_records_base_and_problems(self):
