@@ -256,11 +256,9 @@ RUSTFLAGS='-Dwarnings --cfg m2v_gpu' cargo nextest run --release -p metal2vulkan
 
 ## The matrix
 
-`scripts/matrix/matrix run SHA` checks one commit on every lab GPU, on lavapipe and on the Windows
-host at once, through the lab's potluck cluster, and attaches the results to the commit as a git
-note under `refs/notes/matrix`: one JSON document per commit, kept in the local repository and
-never pushed. `scripts/matrix/matrix show SHA` prints a note's verdicts, one line per leg.
-CONTRIBUTING.md says how to run it.
+The matrix checks one commit on every lab GPU, on lavapipe and on the Windows host at once.
+`scripts/matrix/results.py` holds its reading of a leg's output and its rules; the tree holds no
+runner for it.
 
 A leg is one GPU, named by its PCI `vendor:device`, or `lavapipe`, or `lint`. Each GPU runs on one node, and
 the nodes run at once; a node with several leg GPUs runs their device tests in turn in one job that
@@ -383,7 +381,7 @@ time than their threads ran (the kernel multiplexed one, or could not place a pi
 refused, never returned: the budget test fails with "counter multiplexed" or "counter could not
 be scheduled", and the harness's run fails.
 
-The rules and the sizing of the matrix's jobs have their own tests, which need no cluster:
+The rules have their own tests, which need no cluster:
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/matrix
