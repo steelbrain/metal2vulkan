@@ -9,8 +9,14 @@
 //!   M3 Max, macOS 27.0.1, build 26A434) reads back the words Metal wrote there: the arguments in
 //!   order in one arena, a write past argument 2 landing in arguments 3 and 4 and in the arena's
 //!   end rounded up to 64 bytes, zeros past it.
+//! - **Kernel-local arrays.** The typed-object oracle's kernel (job m3-max-95658): three local
+//!   arrays, each a flat typed object, keep the M3's words where its stores stay inside one array
+//!   (a store past an inner level lands in the next row), and a store past an array's end is
+//!   dropped and its load reads 0, every other array intact.
+//! - **A padded tile.** A `float tile[32][33]` is one flat `Workgroup` array, its leaves and the
+//!   sink leaf: each access one bounded index, no division, Metal's flat rows inside it.
 //! - **The limit.** An arena of exactly lavapipe's `maxComputeSharedMemorySize` has no room past
-//!   it: a store past its end may change its last 16 bytes, and a load past it reads 0. On a
+//!   it: a store past its end may change its last bytes, and a load past it reads 0. On a
 //!   device with room the sink lies past the arena and no word of it changes.
 //! - **Structure.** Every access chain into a zero-initialized `Workgroup` variable (the
 //!   program's threadgroup memory) indexes with a constant or with an index taken from a `UMin`
@@ -157,6 +163,10 @@ mod op {
     pub const PTR_ACCESS_CHAIN: u32 = 67;
     pub const IADD: u32 = 128;
     pub const SHIFT_RIGHT_LOGICAL: u32 = 194;
+    pub const TYPE_FLOAT: u32 = 22;
+    pub const TYPE_ARRAY: u32 = 28;
+    pub const TYPE_POINTER: u32 = 32;
+    pub const DIVISIONS: [u32; 5] = [134, 135, 137, 138, 139];
     pub const WORKGROUP: u32 = 4;
     pub const GLSL_UMIN: u32 = 38;
 }
@@ -190,7 +200,12 @@ fn unbounded_chains(words: &[u32]) -> Vec<(u32, u32)> {
             }
             _ => {}
         }
-        if w.len() >= 3 {
+        // The definitions the walk reads, each `type, result, operands`.
+        if matches!(
+            code,
+            op::CONSTANT | op::CONSTANT_NULL | op::EXT_INST | op::IADD | op::SHIFT_RIGHT_LOGICAL
+        ) && w.len() >= 3
+        {
             defs.insert(w[2], (code, w[3..].to_vec()));
         }
         i += n.max(1);
@@ -565,5 +580,324 @@ fn an_arena_at_the_limit_keeps_its_words_but_the_last_sink_wide_ones() {
         }
         let spread: Vec<u32> = (0..64).map(|t| 128 * t).collect();
         assert_eq!(&got[68..], &spread[..], "{what}: words in range");
+    }
+}
+
+/// The oracle's `typed` kernel (job m3-max-95658) as AIR: three kernel-local arrays, `float a[64]`,
+/// `float b[64]` and `float m[4][16]`, typed `Workgroup` objects. 64 threads: thread `t` stores
+/// `1000000 + t` at `a[t]`, `2000000 + t` at `b[t]` and `3000000 + t` at `m[t / 16][t % 16]`;
+/// after a barrier thread 0 stores `5000001` at `a[I0]`, `5000002` at `m[I1][I2]` and `5000003` at
+/// `a[I3]`, each index `I` the word `out[255]` (0, which the translation cannot know) plus a
+/// constant; after another, thread 63 reads the three back into `out[192]` to `out[194]`, and
+/// every thread copies `a[t]`, `b[t]` and `m[t / 16][t % 16]` to `out[t]`, `out[64 + t]` and
+/// `out[128 + t]`.
+const LOCALS: &str = r#"@a = internal addrspace(3) global [64 x float] undef, align 4
+@b = internal addrspace(3) global [64 x float] undef, align 4
+@m = internal addrspace(3) global [4 x [16 x float]] undef, align 4
+
+define void @tg_locals(ptr addrspace(1) %out, i32 %t) {
+entry:
+  %ti = zext i32 %t to i64
+  %ft = uitofp i32 %t to float
+  %va = fadd float %ft, 1.000000e+06
+  %vb = fadd float %ft, 2.000000e+06
+  %vm = fadd float %ft, 3.000000e+06
+  %pa = getelementptr inbounds [64 x float], ptr addrspace(3) @a, i64 0, i64 %ti
+  store float %va, ptr addrspace(3) %pa, align 4
+  %pb = getelementptr inbounds [64 x float], ptr addrspace(3) @b, i64 0, i64 %ti
+  store float %vb, ptr addrspace(3) %pb, align 4
+  %r = lshr i32 %t, 4
+  %c = and i32 %t, 15
+  %ri = zext i32 %r to i64
+  %ci = zext i32 %c to i64
+  %pm = getelementptr inbounds [4 x [16 x float]], ptr addrspace(3) @m, i64 0, i64 %ri, i64 %ci
+  store float %vm, ptr addrspace(3) %pm, align 4
+  tail call void @air.wg.barrier(i32 2, i32 1)
+  %zp = getelementptr inbounds i32, ptr addrspace(1) %out, i64 255
+  %z = load i32, ptr addrspace(1) %zp, align 4
+  %i0 = add i32 %z, I0
+  %i1 = add i32 %z, I1
+  %i2 = add i32 %z, I2
+  %i3 = add i32 %z, I3
+  %i0z = zext i32 %i0 to i64
+  %i1z = zext i32 %i1 to i64
+  %i2z = zext i32 %i2 to i64
+  %i3z = zext i32 %i3 to i64
+  %sa = getelementptr inbounds [64 x float], ptr addrspace(3) @a, i64 0, i64 %i0z
+  %sm = getelementptr inbounds [4 x [16 x float]], ptr addrspace(3) @m, i64 0, i64 %i1z, i64 %i2z
+  %sf = getelementptr inbounds [64 x float], ptr addrspace(3) @a, i64 0, i64 %i3z
+  %first = icmp eq i32 %t, 0
+  br i1 %first, label %st, label %stored
+st:
+  store float 5.000001e+06, ptr addrspace(3) %sa, align 4
+  store float 5.000002e+06, ptr addrspace(3) %sm, align 4
+  store float 5.000003e+06, ptr addrspace(3) %sf, align 4
+  br label %stored
+stored:
+  tail call void @air.wg.barrier(i32 2, i32 1)
+  %last = icmp eq i32 %t, 63
+  br i1 %last, label %ld, label %copy
+ld:
+  %la = load float, ptr addrspace(3) %sa, align 4
+  %lm = load float, ptr addrspace(3) %sm, align 4
+  %lf = load float, ptr addrspace(3) %sf, align 4
+  %ba = bitcast float %la to i32
+  %bm = bitcast float %lm to i32
+  %bf = bitcast float %lf to i32
+  %o192 = getelementptr inbounds i32, ptr addrspace(1) %out, i64 192
+  store i32 %ba, ptr addrspace(1) %o192, align 4
+  %o193 = getelementptr inbounds i32, ptr addrspace(1) %out, i64 193
+  store i32 %bm, ptr addrspace(1) %o193, align 4
+  %o194 = getelementptr inbounds i32, ptr addrspace(1) %out, i64 194
+  store i32 %bf, ptr addrspace(1) %o194, align 4
+  br label %copy
+copy:
+  %xa = load float, ptr addrspace(3) %pa, align 4
+  %xb = load float, ptr addrspace(3) %pb, align 4
+  %xm = load float, ptr addrspace(3) %pm, align 4
+  %ya = bitcast float %xa to i32
+  %yb = bitcast float %xb to i32
+  %ym = bitcast float %xm to i32
+  %oa = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %ti
+  store i32 %ya, ptr addrspace(1) %oa, align 4
+  %t64 = add i64 %ti, 64
+  %ob = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %t64
+  store i32 %yb, ptr addrspace(1) %ob, align 4
+  %t128 = add i64 %ti, 128
+  %om = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %t128
+  store i32 %ym, ptr addrspace(1) %om, align 4
+  ret void
+}
+"#;
+
+/// [`LOCALS`] at the indices `(I0, I1, I2, I3)`, as kernel `tg_locals`.
+fn locals_kernel(ix: [u32; 4]) -> String {
+    let mut body = LOCALS.to_owned();
+    for (k, i) in ix.iter().enumerate() {
+        body = body.replace(&format!("I{k}\n"), &format!("{i}\n"));
+    }
+    format!(
+        "{body}{}!2 = !{{!3, !4}}\n!3 = {}\n!4 = {}\n",
+        TAIL.replace("NAME", "tg_locals"),
+        OUT_MD.replace("IX", "0"),
+        TID_MD.replace("IX", "1"),
+    )
+}
+
+/// What [`LOCALS`] at `ix` reads back on the M3 (job m3-max-95658) where its stores stay inside
+/// one array, and what it reads here where one passes an array's end: the arrays' own words, the
+/// marker `5000002` at `m`'s flat leaf `16 ix[1] + ix[2]` where that lies inside `m` (Metal's flat
+/// memory: `m[0][19]` is `m[1][3]`), and the three loads: 0 past `a`, the marker or 0 at `m`.
+fn locals_words(ix: [u32; 4]) -> Vec<u32> {
+    let f = |v: f32| v.to_bits();
+    let mut w: Vec<u32> = (0..64).map(|t| f(1e6 + t as f32)).collect();
+    w.extend((0..64).map(|t| f(2e6 + t as f32)));
+    w.extend((0..64).map(|t| f(3e6 + t as f32)));
+    let leaf = (16 * ix[1] + ix[2]) as usize;
+    let inside = leaf < 64;
+    if inside {
+        w[128 + leaf] = f(5_000_002.0);
+    }
+    w.extend([0, if inside { f(5_000_002.0) } else { 0 }, 0]);
+    w.resize(256, 0);
+    w
+}
+
+/// Kernel-local threadgroup arrays indexed past their levels (the typed-object oracle, job
+/// m3-max-95658, Apple M3 Max, macOS 27.0.1, build 26A434): each array is a flat typed object,
+/// its leaves and a sink leaf, and runs in the interpreter at 32 lanes without a trap. Where the
+/// M3's stores stay inside one array, the words are the M3's: a store past `m`'s inner level lands
+/// in its next row (`m[0][16]` in `m[1][0]`, `m[0][19]` in `m[1][3]`, `m[1][20]` in `m[2][4]`), and
+/// its load reads the store back; a store past `a`'s end, which the M3 drops too (`a` ends its
+/// 768 bytes), changes nothing and its load reads 0. A store past `m`'s end, which the M3 lands
+/// in `b[0]`, is dropped here and its load reads 0, every word of `b` intact (docs/API.md,
+/// "Threadgroup memory"). Every chain into the arrays indexes with a bounded index.
+#[test]
+fn kernel_local_arrays_keep_metals_flat_rows_and_drop_what_passes_their_ends() {
+    for ix in [
+        [64, 0, 16, 300],
+        [70, 0, 19, 1000],
+        [127, 1, 20, 4096],
+        [128, 3, 16, 191],
+    ] {
+        let kernel = locals_kernel(ix);
+        let Some(bc) = assemble("tg_locals", &kernel) else {
+            return;
+        };
+        for stem in PROFILES {
+            let what = format!("tg_locals at {ix:?} on {stem}");
+            let prof = queried(stem);
+            let a = compile(&bc, "tg_locals", &prof).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let (plan, m) = typed_module(&bc, "tg_locals", &prof).expect("module");
+            let local = &plan.families.access.local;
+            assert_eq!(local.tg, None, "{what}: no arena");
+            assert_eq!(local.typed.len(), 3, "{what}: three typed objects");
+            let got = run_checked(&m, &resources_of(&plan, &[], 256))
+                .unwrap_or_else(|trap| panic!("{what}: {trap}"));
+            assert_eq!(got, locals_words(ix), "{what}");
+            let open = unbounded_chains(&a.module.words);
+            assert!(open.is_empty(), "{what}: unbounded chains {open:?}");
+        }
+    }
+}
+
+/// A padded two-level tile, `float tile[32][33]`, as AIR: 64 threads, thread `t` storing
+/// `1000000 + t` at `tile[t / 32][t % 32]`; after a barrier thread 0 stores `5000001` at
+/// `tile[0][38]` (past the inner level, in the object: Metal's flat memory makes it `tile[1][5]`)
+/// and `5000002` at `tile[32][0]` (past the object), each index `out[255]` (0) plus a constant;
+/// after another, thread 63 reads both back into `out[128]` and `out[129]`, and every thread
+/// copies `tile[t / 32][t % 32]` to `out[t]`.
+const TILE: &str = r#"@tile = internal addrspace(3) global [32 x [33 x float]] undef, align 4
+
+define void @tg_tile(ptr addrspace(1) %out, i32 %t) {
+entry:
+  %ti = zext i32 %t to i64
+  %ft = uitofp i32 %t to float
+  %v = fadd float %ft, 1.000000e+06
+  %r = lshr i32 %t, 5
+  %c = and i32 %t, 31
+  %ri = zext i32 %r to i64
+  %ci = zext i32 %c to i64
+  %p = getelementptr inbounds [32 x [33 x float]], ptr addrspace(3) @tile, i64 0, i64 %ri, i64 %ci
+  store float %v, ptr addrspace(3) %p, align 4
+  tail call void @air.wg.barrier(i32 2, i32 1)
+  %zp = getelementptr inbounds i32, ptr addrspace(1) %out, i64 255
+  %z = load i32, ptr addrspace(1) %zp, align 4
+  %i0 = add i32 %z, 0
+  %i1 = add i32 %z, 38
+  %i2 = add i32 %z, 32
+  %i3 = add i32 %z, 0
+  %i0z = zext i32 %i0 to i64
+  %i1z = zext i32 %i1 to i64
+  %i2z = zext i32 %i2 to i64
+  %i3z = zext i32 %i3 to i64
+  %s0 = getelementptr inbounds [32 x [33 x float]], ptr addrspace(3) @tile, i64 0, i64 %i0z, i64 %i1z
+  %s1 = getelementptr inbounds [32 x [33 x float]], ptr addrspace(3) @tile, i64 0, i64 %i2z, i64 %i3z
+  %first = icmp eq i32 %t, 0
+  br i1 %first, label %st, label %stored
+st:
+  store float 5.000001e+06, ptr addrspace(3) %s0, align 4
+  store float 5.000002e+06, ptr addrspace(3) %s1, align 4
+  br label %stored
+stored:
+  tail call void @air.wg.barrier(i32 2, i32 1)
+  %last = icmp eq i32 %t, 63
+  br i1 %last, label %ld, label %copy
+ld:
+  %l0 = load float, ptr addrspace(3) %s0, align 4
+  %l1 = load float, ptr addrspace(3) %s1, align 4
+  %b0 = bitcast float %l0 to i32
+  %b1 = bitcast float %l1 to i32
+  %o128 = getelementptr inbounds i32, ptr addrspace(1) %out, i64 128
+  store i32 %b0, ptr addrspace(1) %o128, align 4
+  %o129 = getelementptr inbounds i32, ptr addrspace(1) %out, i64 129
+  store i32 %b1, ptr addrspace(1) %o129, align 4
+  br label %copy
+copy:
+  %x = load float, ptr addrspace(3) %p, align 4
+  %y = bitcast float %x to i32
+  %o = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %ti
+  store i32 %y, ptr addrspace(1) %o, align 4
+  ret void
+}
+"#;
+
+/// The `Workgroup` variables of `words` whose type is an array of `float`s, each with its length,
+/// the access chains into them (each chain's index count), and whether the module holds a
+/// division or remainder of any kind.
+fn float_arrays(words: &[u32]) -> (Vec<u64>, Vec<usize>, bool) {
+    let (mut floats, mut arrays, mut ptrs) = (BTreeSet::new(), BTreeMap::new(), BTreeMap::new());
+    let mut consts = BTreeMap::new();
+    let (mut vars, mut chains, mut divides) = (BTreeMap::new(), Vec::new(), false);
+    let mut i = 5;
+    while i < words.len() {
+        let (n, code) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
+        let w = &words[i..(i + n.max(1)).min(words.len())];
+        match code {
+            op::TYPE_FLOAT if w.len() >= 3 && w[2] == 32 => {
+                floats.insert(w[1]);
+            }
+            op::TYPE_ARRAY if w.len() >= 4 => {
+                arrays.insert(w[1], (w[2], w[3]));
+            }
+            op::TYPE_POINTER if w.len() >= 4 => {
+                ptrs.insert(w[1], (w[2], w[3]));
+            }
+            op::CONSTANT if w.len() >= 4 => {
+                consts.insert(w[2], u64::from(w[3]));
+            }
+            op::VARIABLE if w.len() >= 5 && w[3] == op::WORKGROUP => {
+                vars.insert(w[2], w[1]);
+            }
+            op::ACCESS_CHAIN | op::IN_BOUNDS_ACCESS_CHAIN => {
+                chains.push((w[3], w.len() - 4));
+            }
+            c if op::DIVISIONS.contains(&c) => divides = true,
+            _ => {}
+        }
+        i += n.max(1);
+    }
+    let mut lens = Vec::new();
+    let mut of_floats = BTreeSet::new();
+    for (var, ptr) in &vars {
+        let Some(&(_, pointee)) = ptrs.get(ptr) else {
+            continue;
+        };
+        if let Some(&(elem, len)) = arrays.get(&pointee) {
+            if floats.contains(&elem) {
+                lens.push(consts.get(&len).copied().unwrap_or(0));
+                of_floats.insert(*var);
+            }
+        }
+    }
+    let indices = chains
+        .iter()
+        .filter(|(base, _)| of_floats.contains(base))
+        .map(|(_, n)| *n)
+        .collect();
+    (lens, indices, divides)
+}
+
+/// A padded two-level tile ([`TILE`], `float tile[32][33]`) is one flat `Workgroup` array of its
+/// 1,056 leaves and the sink leaf, `[1057 x float]`, on every profile: each access chain into it
+/// takes one index, a bounded one (`UMin`), the module holds no division or remainder, and the
+/// interpreter run at 32 lanes holds Metal's flat rows inside the tile (`tile[0][38]` is
+/// `tile[1][5]`, oracle job m3-max-95658's rule for `m[0][19]`) and drops a store past it, whose
+/// load reads 0.
+#[test]
+fn a_two_level_tile_is_one_flat_array_each_access_one_bounded_index() {
+    let kernel = format!(
+        "{TILE}{}!2 = !{{!3, !4}}\n!3 = {}\n!4 = {}\n",
+        TAIL.replace("NAME", "tg_tile"),
+        OUT_MD.replace("IX", "0"),
+        TID_MD.replace("IX", "1"),
+    );
+    let Some(bc) = assemble("tg_tile", &kernel) else {
+        return;
+    };
+    let mut want: Vec<u32> = (0..64).map(|t| (1e6 + t as f32).to_bits()).collect();
+    want[37] = 5_000_001f32.to_bits();
+    want.resize(256, 0);
+    want[128] = 5_000_001f32.to_bits();
+    for stem in PROFILES {
+        let what = format!("tg_tile on {stem}");
+        let prof = queried(stem);
+        let a = compile(&bc, "tg_tile", &prof).unwrap_or_else(|e| panic!("{what}: {e}"));
+        link_and_validate(&a, &prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+        let (lens, indices, divides) = float_arrays(&a.module.words);
+        assert_eq!(lens, [1057], "{what}: the flat tile and its sink leaf");
+        assert!(!indices.is_empty(), "{what}: chains into the tile");
+        assert!(
+            indices.iter().all(|n| *n == 1),
+            "{what}: one index a chain: {indices:?}"
+        );
+        assert!(!divides, "{what}: a division or remainder");
+        let open = unbounded_chains(&a.module.words);
+        assert!(open.is_empty(), "{what}: unbounded chains {open:?}");
+        let (plan, m) = typed_module(&bc, "tg_tile", &prof).expect("module");
+        let got = run_checked(&m, &resources_of(&plan, &[], 256))
+            .unwrap_or_else(|trap| panic!("{what}: {trap}"));
+        assert_eq!(got, want, "{what}");
     }
 }
