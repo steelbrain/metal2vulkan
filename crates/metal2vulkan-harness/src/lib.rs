@@ -198,13 +198,12 @@
 //! `M2V-MATRIX gauge harness-<runtime>/<row>/<gauge>@100`, `@200`, `@busy1`, `@busy2` and
 //! `@drop`, which the matrix judges as it judges every gauge: still from `@100` to `@200` and
 //! from `@busy1` to `@busy2`, and 0 at `@drop`. The busy reads leave out the memory pool's
-//! allocations (`blocks`), which an idle one's free moves at a time no read fixes, and give in
-//! their place the most of them read after each iteration over the first half of the iterations
-//! past the first busy read to the second (`most_blocks@busy1`) and over the second half
-//! (`most_blocks@busy2`), which the matrix holds as it holds `blocks`: the second may not be
-//! above the first. Their gauges are
-//! the harness's and those its workloads' records leave out: the pool's allocations in use
-//! (`allocations_in_use`), imports, exports, surface imports and
+//! allocations (`blocks`), which an idle one's free moves at a time no read fixes, and which,
+//! read with no wait, count memory given back and waiting for the block-maker thread; the rows
+//! print, as no record, the most of them after each iteration over each half of the span between
+//! and what made it up. Their gauges are the harness's and those its workloads' records leave
+//! out: the pool's allocations in use (`allocations_in_use`), the parameter ring's blocks
+//! (`ring_blocks`), imports, exports, surface imports and
 //! buffers, plane stand-ins, shadows, stage entries, resolve images, textures copied over,
 //! occlusion pools and indirect command buffers; the bytes of the preprocess regions executions
 //! of indirect command buffers hold, 0 once their command buffers completed; and what the device

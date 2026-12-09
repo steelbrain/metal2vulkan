@@ -409,9 +409,8 @@ pub enum OwnRow {
     /// memory freed, after the 100th and the 200th iterations; settled with no quiet wait at two
     /// busy reads, the first after the first iteration past 1,280 of the device's events since the
     /// quiet read after the 200th (its 1,024 idle events and a margin of 256), the second as many
-    /// iterations past it or after the 1,200th, the later, the pool's allocations in use among
-    /// them and, in place of its allocations, the most of them after each iteration over each half
-    /// of the span between; and after its device drops.
+    /// iterations past it or after the 1,200th, the later, the pool's allocations in use and the
+    /// ring's blocks among them and its allocations left out; and after its device drops.
     ///
     /// [`OwnReport::gauges`]: crate::run::OwnReport::gauges
     ChurnAllDay,

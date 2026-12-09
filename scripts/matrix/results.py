@@ -29,9 +29,8 @@ FLAT_PAIRS = (("100", "200"), ("busy1", "busy2"))
 #: have passed since it went idle (memory.rs's IDLE_AGE_NANOS, IDLE_EVENTS), so allocations an
 #: earlier workload left idle may go between a later one's iterations 100 and 200. Such a gauge
 #: fails only if it rises between the points of a pair (FLAT_PAIRS); at @drop it is 0 like any
-#: other. `most_blocks` is the churn rows' most allocations after each iteration over each half of
-#: their busy reads' span, held the same way.
-POOL_GAUGES = ("blocks", "most_blocks")
+#: other.
+POOL_GAUGES = ("blocks",)
 #: `instructions` may grow by this fraction over the base before it fails.
 INSTRUCTIONS_BAND = 0.01
 #: Record keys, by prefix, whose `metric` fails where it differs from the base's either way, and

@@ -403,25 +403,24 @@ class RuleTests(unittest.TestCase):
             "gauge harness-new/long_4cb/blocks: 8 at iteration 100, 9 at 200"])
 
     def test_a_churn_row_s_busy_reads_are_held_as_its_quiet_reads_are(self):
-        # Its busy reads, past the idle events with no quiet wait: a pool gauge, the most over a
-        # half of the span among them, may fall, not rise; any other gauge, the allocations in use
-        # among them, holds still; a pair is judged apart from the other.
+        # Its busy reads, past the idle events with no quiet wait: each gauge, the allocations in
+        # use and the ring's blocks among them, holds still, falling as well as rising; a pair is
+        # judged apart from the other.
         row = "harness-new/churn_all_day"
-        held = {f"{row}/blocks@100": 7, f"{row}/blocks@200": 7, f"{row}/most_blocks@busy1": 9,
-                f"{row}/most_blocks@busy2": 8, f"{row}/allocations_in_use@busy1": 2,
-                f"{row}/allocations_in_use@busy2": 2}
+        held = {f"{row}/blocks@100": 7, f"{row}/blocks@200": 7,
+                f"{row}/allocations_in_use@busy1": 2, f"{row}/allocations_in_use@busy2": 2,
+                f"{row}/ring_blocks@busy1": 1, f"{row}/ring_blocks@busy2": 1}
         self.assertEqual(self.problems(recs(gauge=held), None), [])
-        rose = dict(held, **{f"{row}/most_blocks@busy2": 10,
-                             f"{row}/allocations_in_use@busy2": 3})
+        rose = dict(held, **{f"{row}/allocations_in_use@busy2": 3, f"{row}/ring_blocks@busy2": 2})
         self.assertEqual(self.problems(recs(gauge=rose), None), [
             f"gauge {row}/allocations_in_use: 2 at busy1, 3 at busy2",
-            f"gauge {row}/most_blocks: 9 at busy1, 10 at busy2"])
+            f"gauge {row}/ring_blocks: 1 at busy1, 2 at busy2"])
         fell = dict(held, **{f"{row}/allocations_in_use@busy2": 1})
         self.assertEqual(self.problems(recs(gauge=fell), None), [
             f"gauge {row}/allocations_in_use: 2 at busy1, 1 at busy2"])
         # @busy1 is never compared with @200, nor @busy2 read alone.
         self.assertEqual(self.problems(recs(gauge={f"{row}/blocks@200": 7,
-                                                   f"{row}/most_blocks@busy1": 9,
+                                                   f"{row}/ring_blocks@busy1": 1,
                                                    f"{row}/allocations_in_use@busy2": 5}),
                                        None), [])
         self.assertEqual(results.GAUGE_POINTS, ("100", "200", "busy1", "busy2", "drop"))
