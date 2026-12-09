@@ -19,6 +19,7 @@
 use std::collections::BTreeMap;
 
 use super::engine_access::{assemble_file, check_l3, eight_threads, kslot, views_of};
+use super::engine_store_quad_exchange::exchanges;
 use super::engine_word_phases::{
     bound_identity_profiles, bounds_word, identity_profiles, slot_word, ZERO_UNMAPPED,
 };
@@ -59,7 +60,7 @@ fn word_stores(k: &str) -> usize {
 
 /// The stores of `m` into buffer memory (a descriptor view or a device address): those of a 4-lane
 /// vector, and all the others.
-fn stores(m: &TypedModule) -> (usize, usize) {
+pub(super) fn stores(m: &TypedModule) -> (usize, usize) {
     let mut wide = 0;
     let mut other = 0;
     for n in m.blocks().iter().flat_map(|b| &b.insts) {
@@ -211,9 +212,11 @@ fn identity_forms() -> Vec<(String, DeviceProfile)> {
 /// Under the identity domains, each kernel's four stores of one row's `float`s are one 16-byte
 /// store where their first word's address is a multiple of 16, and four word stores elsewhere, on
 /// every committed profile in each form: the module stores one 4-lane vector beside the word
-/// stores of the other arm and of the kernel's other ways, `out` has its word view and its `uvec4`
-/// view where the kernel binds its buffers (none at its device address), and on the interpreter
-/// every word of `out` is the kernel's.
+/// stores of the other arm and of the kernel's other ways, and where the kernel binds its buffers
+/// on a device whose compute stage runs ballots and shuffles a second one, the other arm's unit
+/// shared with the neighbouring lane (the exchange, `tests::engine_store_quad_exchange`); `out` has
+/// its word view and its `uvec4` view where the kernel binds its buffers (none at its device
+/// address), and on the interpreter every word of `out` is the kernel's.
 #[test]
 fn four_word_stores_of_one_block_are_one_sixteen_byte_store_where_aligned() {
     let Some(bc) = assemble_file(FIXTURE) else {
@@ -230,9 +233,14 @@ fn four_word_stores_of_one_block_are_one_sixteen_byte_store_where_aligned() {
             let what = format!("{what} {k}");
             check_l3(&bc, k, p, &what);
             let (plan, m) = typed_module(&bc, k, p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let vectors = if p.binds_kernel_buffers() && exchanges(p) {
+                2
+            } else {
+                1
+            };
             assert_eq!(
                 stores(&m),
-                (1, word_stores(k)),
+                (vectors, word_stores(k)),
                 "{what}: (vector, word) stores"
             );
             let views = if p.binds_kernel_buffers() { 2 } else { 0 };
