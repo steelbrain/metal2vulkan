@@ -4997,13 +4997,23 @@ cache is answered compile-required on both.
   integer `simd_reduce` is within 1.7% on the four.
 - A kernel's four word stores at consecutive words of one 16-byte block are one 16-byte store where
   the invocation's address is a multiple of 16, and stay four word stores elsewhere. Into a Shared
-  buffer on an RTX 3090 (NVIDIA 620.70.06), a kernel storing rows of 27,728 floats bound 8 bytes
-  past a multiple of 16 takes 4.7 ms at the 50th percentile, against 2.1 ms bound at a multiple of
-  16. Two 8-byte stores in place of the four word stores took 21.9 ms there, so the word stores
-  stay. A recorded guest kernel's stream puts about 37% of the bytes it stores in such rows. On a
-  second RTX 3090 a row of 27,730 floats is bimodal, about 3.6 ms and 25 ms at its 10th and 50th
-  percentiles, where rows of 27,729 and 27,732 floats are steady at 3.3 to 4.2 ms, and one 16-byte
-  store at the word's own offset in place of the four word stores made no difference.
+  buffer, which is host memory on a discrete NVIDIA card, those word stores are slow. The harness's
+  `row_tail` rows store rows of floats four a thread, one row in four starting at a multiple of 16;
+  at the 50th percentile of their GPU time:
+  - rows of 27,729 floats take 26-28 ms on an RTX 2080, 243-249 ms on an RTX 5080 Laptop GPU and
+    0.9 ms on an RX 7900 XTX (RADV); on an RTX 3090 they take 3.7 ms in some processes and
+    55.7-57.7 ms in others (the cause of the level is not identified);
+  - rows of 27,730 floats take 20.3 ms on the RTX 2080, 148-156 ms on the RTX 5080 Laptop GPU and
+    19.1-21.0 ms on the RTX 3090, whose 10th percentile is 2.4-2.6 ms in the same processes;
+  - rows of 49 floats take 27-30 ms on the RTX 2080, 187-200 ms on the RTX 5080 Laptop GPU and
+    3.3 ms or 32-36 ms by process on the RTX 3090, and 0.2-0.5 ms on the three NVIDIA cards when
+    they are stored into Private memory;
+  - rows of 224 floats, every one at a multiple of 16, take 3.3 ms, 0.24 ms, 0.9 ms and 2.1 ms on
+    the RTX 2080, the RTX 5080 Laptop GPU, the RX 7900 XTX and the RTX 3090.
+  Two 8-byte stores in place of the four word stores took 21.9 ms on an RTX 3090 for rows of 27,728
+  floats bound 8 bytes past a multiple of 16, and one 16-byte store at the word's own offset made no
+  difference to rows of 27,730 floats there, so the word stores stay. A recorded guest kernel's
+  stream puts about 37% of the bytes it stores in such rows.
 - A kernel bound below its argument's alignment (an argument of 8 or 16 bytes at a multiple of 4)
   runs a relaxed form of the kernel, whose accesses of that buffer claim 4-byte alignment. A build
   that took that form for every such argument, bound so or not, ran the harness's four `constant_*`
