@@ -42,20 +42,22 @@
 //! there uncounted). The windows' edges, the counters' own switching, lie outside the innermost
 //! window, so a loss within them alone is not seen.
 //!
-//! [`InstructionCounter`] pins its events: the kernel schedules a pinned event before every
-//! flexible one and never multiplexes it, and where it cannot place it on a CPU of its unit it puts
+//! [`InstructionCounter`] pins its events. The kernel schedules a pinned event before every
+//! flexible one and never multiplexes it; where it cannot place one on a CPU of its unit, it puts
 //! it in an error state, where it counts nothing and a read gives end-of-file (perf_event_open(2),
-//! `pinned`); such a count is refused as "counter could not be scheduled". A unit's pinned event
-//! waits, enabled and not in error, while its thread runs on another core type, the filter above
-//! returning before the pinned check. The other counters do not pin, since their events can leave
-//! the error state unseen, and their times alone refuse a short count: an event in error gains no
-//! time (`__perf_update_times`), and when its thread ends the kernel puts it in the exit state in
-//! the error state's place (`__event_disable` keeps the lower of the two), after which a read gives
-//! the count and the times as they stood at the error, short and consistent, which a counter of
-//! threads that may end ([`ThreadInstructions`]) would take; an inherited event in error is not
-//! seen even while its thread runs, since the read of the event the program opened checks that
-//! event's state alone (`__perf_read`), and `inherit_event` makes a new thread's event off where
-//! the parent's is in error ([`ProcessInstructions`], [`ProcessEvent`]).
+//! `pinned`). That read is refused as "counter could not be scheduled". While its thread runs on
+//! another core type, a unit's pinned event waits, not in error: the filter above returns before
+//! `merge_sched_in`'s pinned check.
+//!
+//! The other counters do not pin, because their events can leave the error state unseen. An event
+//! in error gains no time. When its thread ends, the kernel puts it in the exit state in the error
+//! state's place (`__event_disable` keeps the lower of the two), and a read then gives the count
+//! and the times as they stood at the error: short, but consistent. A counter of threads that may
+//! end ([`ThreadInstructions`]) would take that count. An inherited event in error is not seen at
+//! all: the read of the event the program opened checks that event's state alone (`__perf_read`),
+//! and `inherit_event` starts a new thread's event off where the parent's is in error
+//! ([`ProcessInstructions`], [`ProcessEvent`]). Unpinned, an event kept off its counter goes on
+//! gaining enabled time and no running time, and the times refuse the count.
 //!
 //! Only Linux offers the counters (read here on its little-endian targets): elsewhere
 //! [`InstructionCounter::new`], [`ProcessInstructions::new`], [`ThreadInstructions::new`] and
