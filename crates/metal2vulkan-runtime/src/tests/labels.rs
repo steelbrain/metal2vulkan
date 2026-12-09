@@ -944,12 +944,20 @@ fn every_label_is_a_key_part_of_its_own() {
     );
 }
 
-/// The lines of `text` that name a row as `Label::<variant>`, as (variant, line number, enclosing
-/// function and whether it is a test), line comments removed. The enclosing function is the
+/// A source's naming of a row: `Label::<variant>` at a line.
+#[derive(Debug, PartialEq)]
+struct Use {
+    variant: String,
+    line: usize,
+    /// The function it is in and whether that is a test; none at a module's level.
+    function: Option<(String, bool)>,
+}
+
+/// The lines of `text` that name a row as `Label::<variant>` ([`Use`]), line comments removed. The enclosing function is the
 /// nearest `fn` line above the use, indented less than it, whose closing `}` at its own indent
 /// (rustfmt's layout) is not above the use; a use at a module's level, as a test-making macro's
 /// rows, has none.
-fn uses(text: &str) -> Vec<(String, usize, Option<(String, bool)>)> {
+fn uses(text: &str) -> Vec<Use> {
     let lines: Vec<&str> = text.lines().collect();
     let indent = |line: &str| line.len() - line.trim_start().len();
     let function = |at: usize| {
@@ -987,7 +995,11 @@ fn uses(text: &str) -> Vec<(String, usize, Option<(String, bool)>)> {
             if variant.starts_with(|c: char| c.is_ascii_uppercase())
                 && !code[..start].ends_with(|c: char| c.is_alphanumeric() || c == '_')
             {
-                out.push((variant, at + 1, function(at)));
+                out.push(Use {
+                    variant,
+                    line: at + 1,
+                    function: function(at),
+                });
             }
         }
     }
@@ -1018,7 +1030,12 @@ fn every_label_is_named_by_one_test() {
         }
         let text = std::fs::read_to_string(path)
             .unwrap_or_else(|error| panic!("reading {}: {error}", path.display()));
-        for (variant, line, function) in uses(&text) {
+        for Use {
+            variant,
+            line,
+            function,
+        } in uses(&text)
+        {
             let Some(places) = named.get_mut(&variant) else {
                 continue;
             };
@@ -1112,16 +1129,17 @@ fn the_scan_finds_each_use_and_its_function() {
                 \x20   a_test: Label::Row, 1;\n\
                 }\n";
     let found = uses(text);
+    let named = |variant: &str, line, function: Option<(&str, bool)>| Use {
+        variant: variant.to_owned(),
+        line,
+        function: function.map(|(name, test)| (name.to_owned(), test)),
+    };
     assert_eq!(
         found,
         [
-            (
-                "Draws".to_owned(),
-                3,
-                Some(("every_device_draws".to_owned(), true))
-            ),
-            ("Helped".to_owned(), 7, Some(("helper".to_owned(), false))),
-            ("Row".to_owned(), 11, None),
+            named("Draws", 3, Some(("every_device_draws", true))),
+            named("Helped", 7, Some(("helper", false))),
+            named("Row", 11, None),
         ]
     );
 }
