@@ -34,7 +34,7 @@ use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
 
 /// Profiles of four drivers.
-const PROFILES: [&str; 4] = [
+pub(super) const PROFILES: [&str; 4] = [
     "moltenvk-m3",
     "lavapipe",
     "amd-780m-radv",
@@ -49,11 +49,11 @@ fn queried_device(stem: &str) -> Device {
     Device::from_queries(desc).expect("device")
 }
 
-fn queried(stem: &str) -> DeviceProfile {
+pub(super) fn queried(stem: &str) -> DeviceProfile {
     queried_device(stem).profile().clone()
 }
 
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
+pub(super) fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!(
         "m2v-tg-floats-{}-{}-{name}",
@@ -133,7 +133,7 @@ const BODY: &str = r#"  %w = and i32 %t, 63
   ret void
 "#;
 
-const TAIL: &str = r#"
+pub(super) const TAIL: &str = r#"
 declare void @air.wg.barrier(i32, i32)
 
 !air.kernel = !{!0}
@@ -145,9 +145,9 @@ declare void @air.wg.barrier(i32, i32)
 !1 = !{}
 "#;
 
-const OUT_MD: &str = r#"!{i32 IX, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}"#;
+pub(super) const OUT_MD: &str = r#"!{i32 IX, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}"#;
 
-const TID_MD: &str = r#"!{i32 IX, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}"#;
+pub(super) const TID_MD: &str = r#"!{i32 IX, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}"#;
 
 /// `BODY` over a static `[words x float]` global, whose `float4` and `float2` loads keep it in the
 /// arena (they are not its element).
@@ -269,7 +269,7 @@ fn resources(plan: &Plan, spec: &[(SpecKey, u64)]) -> Resources {
 }
 
 /// Output buffer 0 of `out_words` zero words, 64 threads, and `spec` besides.
-fn resources_of(plan: &Plan, spec: &[(SpecKey, u64)], out_words: usize) -> Resources {
+pub(super) fn resources_of(plan: &Plan, spec: &[(SpecKey, u64)], out_words: usize) -> Resources {
     let mut s = BTreeMap::new();
     s.extend(crate::pipeline::threadgroup_constants([64, 1, 1]));
     s.extend(spec.iter().copied());
@@ -305,7 +305,7 @@ fn resources_of(plan: &Plan, spec: &[(SpecKey, u64)], out_words: usize) -> Resou
 }
 
 /// The output words, in both scheduling orders (which must agree).
-fn run_both(m: &TypedModule, res: &Resources) -> Vec<u32> {
+pub(super) fn run_both(m: &TypedModule, res: &Resources) -> Vec<u32> {
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
