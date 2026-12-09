@@ -1454,6 +1454,7 @@ impl Drop for TextureInner {
                     // submission makes (`crate::over::ManagedOvers`).
                     Some(_) => {
                         if named.buffer.over_entries().release(self.id) {
+                            core.counters.count(Metric::ManagedOverReleases);
                             core.work.owe_back(&named.buffer);
                         }
                     }

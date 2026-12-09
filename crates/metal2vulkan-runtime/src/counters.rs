@@ -1227,6 +1227,11 @@ impl Counters {
         self.metric(metric).fetch_add(1, Relaxed);
     }
 
+    /// Counts `n` more of `metric`.
+    pub(crate) fn count_by(&self, metric: Metric, n: u64) {
+        self.metric(metric).fetch_add(n, Relaxed);
+    }
+
     /// Adds what `tally` counted, and leaves it at zero: one atomic add for each metric it
     /// counted, and none where it counted nothing.
     pub(crate) fn add(&self, tally: &mut Tally) {
@@ -3671,9 +3676,10 @@ pub struct Metrics {
     /// released first drops its own uncopied ([`Gauges::managed_overs_released`]). Metal has no
     /// counterpart: its texture over a buffer shares the buffer's storage.
     pub managed_over_releases: u64,
-    /// Of [`over_copies`](Self::over_copies), the copies back the upload leading a submission makes
-    /// for textures released owing one ([`managed_over_releases`](Self::managed_over_releases)):
-    /// one for each such texture whose buffer still lived.
+    /// The copies back taken into the upload that leads a submission for textures released owing
+    /// one ([`managed_over_releases`](Self::managed_over_releases)): one for each such texture
+    /// whose buffer still lived. That upload makes each, counted in
+    /// [`over_copies`](Self::over_copies) too.
     pub managed_over_release_copies: u64,
     /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in host memory's
     /// import ([`Device::import_host_memory`](crate::Device::import_host_memory)) at its uses: on a

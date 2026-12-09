@@ -445,7 +445,8 @@ pub(crate) unsafe fn record(
 /// one pair of barriers, counted in `cause`, one of the barrier causes. A copy into an image moves
 /// it from the undefined layout, discarding what it held: its one region writes the image's whole
 /// level and slice, of its only aspect, the colour one (`texture::over_texel` refuses any other
-/// texture over a buffer). A copy back moves it from home, which keeps its texels.
+/// texture over a buffer). A copy back moves it from home, which keeps its texels. Answers how
+/// many barriers it recorded: none where `copies` is empty, else the two.
 ///
 /// # Safety
 ///
@@ -457,11 +458,11 @@ pub(crate) unsafe fn record_side(
     into: bool,
     cause: Metric,
     counters: &Counters,
-) {
+) -> u64 {
     use vk::AccessFlags2 as A;
     use vk::PipelineStageFlags2 as S;
     if copies.is_empty() {
-        return;
+        return 0;
     }
     let (layout, access) = match into {
         true => (vk::ImageLayout::TRANSFER_DST_OPTIMAL, A::TRANSFER_WRITE),
@@ -550,6 +551,7 @@ pub(crate) unsafe fn record_side(
     }
     counters.count(cause);
     counters.count(cause);
+    2
 }
 
 /// A copy back a reader of a Managed buffer's device copy takes ([`ManagedOvers::backs`]): the

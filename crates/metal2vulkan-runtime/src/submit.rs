@@ -88,6 +88,7 @@ use crate::staging::{At, Oldest, Region, Stage, Staging, REGION_LEN};
 use crate::texture::{Homing, Image, OverCopy, Restoring, TextureInner, TextureObject, Zeroing};
 use crate::times;
 use ash::vk;
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
@@ -496,13 +497,15 @@ impl Upload {
     /// (each such image's move counted in
     /// [`Metrics::external_acquires`](crate::Metrics::external_acquires)), and where any is
     /// zeroed, its zeroing after that barrier and its move home in a second, each counted in
-    /// `core`'s counters; the upload holds each image.
-    fn home(&mut self, core: &Core, homes: &[Homing]) {
+    /// `core`'s counters; the upload holds each image. Answers how many barriers it recorded but
+    /// that second one ([`Metrics::texture_clear_barriers`](crate::Metrics::texture_clear_barriers)
+    /// counts it), for a caller that counts them again.
+    fn home(&mut self, core: &Core, homes: &[Homing]) -> u64 {
         let (restored, homes): (Vec<&Homing>, Vec<&Homing>) =
             homes.iter().partition(|home| home.restore.is_some());
-        self.restore(core, &restored);
+        let restores = self.restore(core, &restored);
         if homes.is_empty() {
-            return;
+            return restores;
         }
         let device = &core.device;
         let barrier = |moves: &[vk::ImageMemoryBarrier2<'static>],
@@ -522,11 +525,12 @@ impl Upload {
         for _ in &acquires {
             core.counters.count(Metric::ExternalAcquires);
         }
+        let recorded = restores + 1;
         let zeroings: Vec<&Zeroing> = (homes.iter())
             .filter_map(|home| home.zero.as_ref())
             .collect();
         if zeroings.is_empty() {
-            return;
+            return recorded;
         }
         // Made before the upload holds an image whose zeroing copies from it (`Work::home`).
         let zeros = fill::made(core);
@@ -539,6 +543,7 @@ impl Upload {
         let moves: Vec<_> = zeroings.iter().map(|zeroing| zeroing.home).collect();
         barrier(moves.as_slice(), &[]);
         core.counters.count(Metric::TextureClearBarriers);
+        recorded
     }
 
     /// Records `restored`, the moves home of images in place over host memory's import
@@ -551,17 +556,18 @@ impl Upload {
     /// same pages may meet; and a barrier from the write-backs to every later command and the
     /// host. Each copy counts as an over-copy of host memory ([`Counters::over_copied`]), and the
     /// upload holds each block until it retires. Nothing of the consumer's runs between a save and
-    /// its write-back: they are in this one command buffer.
-    fn restore(&mut self, core: &Core, restored: &[&Homing]) {
+    /// its write-back: they are in this one command buffer. Answers how many barriers it recorded.
+    fn restore(&mut self, core: &Core, restored: &[&Homing]) -> u64 {
         let restores: Vec<&Restoring> = (restored.iter())
             .filter_map(|home| home.restore.as_ref())
             .collect();
         if restores.is_empty() {
-            return;
+            return 0;
         }
         type Stage = vk::PipelineStageFlags2;
         type Access = vk::AccessFlags2;
         let (device, command) = (&core.device, self.command);
+        let recorded = Cell::new(0);
         let barrier = |moves: &[vk::ImageMemoryBarrier2<'static>],
                        (from, wrote): (Stage, Access),
                        (to, reach): (Stage, Access)| {
@@ -577,6 +583,7 @@ impl Upload {
             // render pass; each image is the device's and held by the upload.
             unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
             core.counters.count(Metric::UploadBarriers);
+            recorded.set(recorded.get() + 1);
         };
         let copy = |from: (vk::Buffer, u64), to: (vk::Buffer, u64), restore: &Restoring| {
             let region = [vk::BufferCopy {
@@ -626,6 +633,7 @@ impl Upload {
                 .map(|restore| Held::Block(Arc::clone(&restore.scratch))),
         );
         (self.restores).extend(restores.iter().map(|restore| Arc::clone(&restore.shared)));
+        recorded.get()
     }
 
     /// A new upload that hands `handed`, resources in memory another API shares, over
@@ -680,6 +688,7 @@ impl Upload {
         for _ in 0..barriers {
             core.counters.count(Metric::UploadBarriers);
         }
+        core.counters.count_by(Metric::SubmitBarriers, barriers);
         core.counters.count(match acquire {
             true => Metric::ExternalAcquires,
             false => Metric::ExternalReleases,
@@ -1997,7 +2006,8 @@ impl WorkState {
             }
         }
         if let (false, Some(last)) = (homes.is_empty(), taken.last_mut()) {
-            last.home(core, &homes);
+            let recorded = last.home(core, &homes);
+            core.counters.count_by(Metric::SubmitBarriers, recorded);
             last.entries += 1;
             last.held.extend(held);
         }
@@ -2585,9 +2595,13 @@ impl WorkState {
         // the device copies they write, and the entries go (`crate::over::ManagedOvers`).
         let owed: Vec<Weak<BufferInner>> = lock(&core.work.owed).drain(..).collect();
         for buffer in owed.iter().filter_map(Weak::upgrade) {
+            let before = batch.backs.len();
             if buffer.over_entries().released_backs(&mut batch.backs) {
                 batch.released.push(buffer);
             }
+            let taken = (batch.backs.len() - before) as u64;
+            core.counters
+                .count_by(Metric::ManagedOverReleaseCopies, taken);
         }
         batch.take(taken);
         // One progress value, or, where it goes member by member, one for each part, the last
@@ -3216,6 +3230,7 @@ fn order_fills(core: &Core, uploads: &[Upload]) {
         if let (Some(before), true) = (index.checked_sub(1), first.iter().any(meets)) {
             record::barrier(&core.device, uploads[before].command, Reach::Commands);
             core.counters.count(Metric::UploadBarriers);
+            core.counters.count(Metric::SubmitBarriers);
             open.clear();
         }
         if upload.leading.is_some() {
@@ -3349,14 +3364,16 @@ fn submit(
         unsafe {
             let copies: Vec<OverCopy> = backs.iter().map(|(_, copy, _)| *copy).collect();
             let (cause, counters) = (Metric::UploadBarriers, &core.counters);
-            over::record_side(device, last.command, &copies, false, cause, counters);
-            over::record_side(device, last.command, &overs, true, cause, counters);
+            let sides = over::record_side(device, last.command, &copies, false, cause, counters)
+                + over::record_side(device, last.command, &overs, true, cause, counters);
+            counters.count_by(Metric::SubmitBarriers, sides);
         }
         (last.held).extend(backs.into_iter().map(|(_, _, image)| Held::Texture(image)));
         let copies = owed.iter().filter_map(|buffer| buffer.held().1.cloned());
         (last.held).extend(copies.map(Held::Copy));
         record::barrier(device, last.command, Reach::Host);
         core.counters.count(Metric::UploadBarriers);
+        core.counters.count(Metric::SubmitBarriers);
         let ended = last.end(core);
         ok = ok.and(ended.map_err(DeviceLoss::of("vkEndCommandBuffer")));
     }
@@ -3849,6 +3866,9 @@ fn withdraw(
         };
         for metric in counts {
             core.counters.count(metric);
+            if matches!(metric, Metric::UploadBarriers) {
+                core.counters.count(Metric::SubmitBarriers);
+            }
         }
         staged.command =
             Some(vk::CommandBufferSubmitInfo::default().command_buffer(upload.command));
