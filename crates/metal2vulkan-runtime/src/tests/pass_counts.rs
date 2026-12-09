@@ -8,7 +8,11 @@
 //!   draw; into the target's shadow, which takes the clear colour, or in place through the input
 //!   attachment, none; an encoder whose first draw reads its loaded target ends none, the move or
 //!   the copy going before its rendering; one whose read comes after a draw ends none before its
-//!   first. Each pass's texels are read back.
+//!   first. Each pass's texels are read back. A copy back of a render target over a buffer that
+//!   the first draw needs ends one only where the pass clears the target, so that the copy reads
+//!   the clear; after a load it goes before the rendering. A visibility result mode set before the
+//!   first draw begins the rendering once, and the draw ends none. No other cause begins it
+//!   before the first draw.
 //! - `Metrics::repeated_state_sets`: the viewport, scissor, cull, winding, stencil reference and
 //!   blend colour setters' calls that set the value the encoder holds.
 //! - `Metrics::held_state_records` and `Metrics::held_state_records_at_first_draws`: the dynamic
@@ -711,6 +715,184 @@ mod on_device {
             );
             drop((over, buffer, command_buffer, queue));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A render target over a Shared buffer in an image of its own (`OverCause::Pitch`), whose
+    /// pass's first draw reads the buffer as its vertices' colours, so the draw copies the
+    /// image's texels back into the buffer first. Where the pass loads the target, that copy
+    /// reads nothing the load writes: it goes before the rendering, which begins once, at the
+    /// draw (`Metrics::rendering_interrupts` and `Metrics::renderings_before_first_draw` 0).
+    /// Where the pass clears it, the copy reads what the clear writes: the rendering begins
+    /// first and ends once before the first draw (1 and 1), as it began and ended before the lazy
+    /// begin. The clear's texel bytes, `00 00 80 3f`, are the float 1.0: a draw of the colours
+    /// copied after the clear covers the target in white, where colours copied before it (the
+    /// buffer's zeros) would leave it 0. Each pass's target is read back through its buffer.
+    #[test]
+    fn every_device_begins_twice_only_for_a_first_draws_copy_of_what_its_load_clears() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        let label = Label::PassCountsCopyFirst;
+        each_device(label, |name, _, device| {
+            let format = PixelFormat::RGBA8Unorm;
+            let align = (device.minimum_linear_texture_alignment(format))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let pitch = (u64::from(WIDE) * 4).next_multiple_of(align) + align;
+            let len = u64::from(ROWS - 1) * pitch + u64::from(WIDE) * 4;
+            let block = (device.take_block(MemoryClass::Shared, AT + len))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffer = (device.new_buffer(block.id, AT, len, None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut d = TextureDescriptor::new(TextureType::Type2D, format, WIDE, ROWS);
+            d.usage = TextureUsage::RENDER_TARGET;
+            let index = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, index, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let over = (buffer.new_texture(&d, Some(index), 0, pitch))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            if over.copied_over().is_none() {
+                panic!("{name}: a render target one rounding past the pitch is in place");
+            }
+            let plain = state(name, &device, &plain);
+            let mut buffers = Buffers::new(&device);
+            let (positions, _) = vertices(&device, &mut buffers);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            settled(&device);
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            // After a fill of the buffer with zeros, `load`'s pass of the target, whose one draw
+            // covers it in the colours the buffer holds at the draw: renderings ended, and of
+            // them before its first draw; and the buffer's first row once the command buffer ran.
+            let drawn = |load: LoadAction| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut blit = (command_buffer.blit_command_encoder())
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                (blit.fill_buffer(&buffer, 0..len, 0)).unwrap_or_else(|e| panic!("{name}: {e}"));
+                blit.end_encoding();
+                let mut d = pass_of(&over, load);
+                d.color_attachments[0].clear_color =
+                    ClearColor::new(0.0, 0.0, 128.0 / 255.0, 63.0 / 255.0);
+                let before = counters.metrics();
+                let mut encoder = (command_buffer.render_command_encoder(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_render_pipeline_state(&plain));
+                ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                ok(encoder.set_vertex_buffer(Some(&buffer), 0, 1));
+                ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                encoder.end_encoding();
+                let after = counters.metrics();
+                run(name, &command_buffer);
+                let counts = [
+                    after.rendering_interrupts - before.rendering_interrupts,
+                    after.renderings_before_first_draw - before.renderings_before_first_draw,
+                ];
+                (counts, bytes_of(&buffer)[..WIDE as usize * 4].to_vec())
+            };
+            let (loaded, zeros) = drawn(LoadAction::Load);
+            assert_eq!(
+                loaded,
+                [0, 0],
+                "{name}: a loading pass whose first draw copies its target back first: renderings \
+                 ended, and of them before its first draw"
+            );
+            assert_eq!(
+                zeros,
+                vec![0u8; WIDE as usize * 4],
+                "{name}: the loaded zeros, drawn in the zeros copied back"
+            );
+            let (cleared, white) = drawn(LoadAction::Clear);
+            assert_eq!(
+                cleared,
+                [1, 1],
+                "{name}: a clearing pass whose first draw copies its target back first: renderings \
+                 ended, and of them before its first draw"
+            );
+            assert_eq!(
+                white,
+                vec![255u8; WIDE as usize * 4],
+                "{name}: the draw's colours, the clear's bytes copied back after the clear"
+            );
+            println!(
+                "M2V-MATRIX metric {label}/renderings_before_first_draw {}",
+                cleared[1]
+            );
+            println!(
+                "pass_counts: {name}: a first draw's copy back of its target: {} renderings ended \
+                 before it after a load, {} after a clear",
+                loaded[1], cleared[1]
+            );
+            drop((over, buffer, queue));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A visibility result mode set before an encoder's first draw begins its rendering, whose
+    /// query the rendering holds, once: the draw ends none (`Metrics::rendering_interrupts` and
+    /// `Metrics::renderings_before_first_draw` 0). The draw covers the loaded target, so its
+    /// `Boolean` result is not 0.
+    #[test]
+    fn every_device_begins_once_for_a_visibility_query_before_its_first_draw() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        let label = Label::PassCountsQueryFirst;
+        each_device(label, |name, _, device| {
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let plain = state(name, &device, &plain);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let results = buffers.of(&device, &[0; 16]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            settled(&device);
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let mut d = pass_of(&color, LoadAction::Load);
+            d.visibility_result_buffer = Some(results.clone());
+            let before = counters.metrics();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&d))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            ok(encoder.set_visibility_result_mode(VisibilityResultMode::Boolean, 0));
+            ok(encoder.set_render_pipeline_state(&plain));
+            ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+            encoder.end_encoding();
+            let after = counters.metrics();
+            run(name, &command_buffer);
+            let counts = [
+                after.rendering_interrupts - before.rendering_interrupts,
+                after.renderings_before_first_draw - before.renderings_before_first_draw,
+            ];
+            assert_eq!(
+                counts,
+                [0, 0],
+                "{name}: a visibility query set before the first draw: renderings ended, and of \
+                 them before its first draw"
+            );
+            let result = bytes_of(&results)[..8].to_vec();
+            assert_ne!(
+                result,
+                vec![0u8; 8],
+                "{name}: the Boolean result of a draw over the whole target"
+            );
+            println!(
+                "M2V-MATRIX metric {label}/rendering_interrupts {}",
+                counts[0]
+            );
+            println!(
+                "pass_counts: {name}: a visibility query before the first draw: {} renderings \
+                 ended",
+                counts[0]
+            );
+            drop((color, results, queue));
         });
     }
 }
