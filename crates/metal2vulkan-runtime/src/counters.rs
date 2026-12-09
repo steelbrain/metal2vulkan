@@ -730,6 +730,8 @@ pub(crate) enum Gauge {
     ManagedOversReleased,
     /// [`Gauges::unfreed_bytes`].
     UnfreedBytes,
+    /// [`Gauges::frees_in_flight`].
+    FreesInFlight,
     /// [`Gauges::unsubmitted_command_buffers`].
     UnsubmittedCommandBuffers,
     /// [`Gauges::releases_behind_unsubmitted`].
@@ -1216,6 +1218,7 @@ struct Atomics {
     releases_waiting: AtomicU64,
     managed_overs_released: AtomicU64,
     unfreed_bytes: AtomicU64,
+    frees_in_flight: AtomicU64,
     unsubmitted_command_buffers: AtomicU64,
     releases_behind_unsubmitted: AtomicU64,
     indirect_command_buffers: AtomicU64,
@@ -2303,6 +2306,7 @@ impl Counters {
             Gauge::ReleasesWaiting => &a.releases_waiting,
             Gauge::ManagedOversReleased => &a.managed_overs_released,
             Gauge::UnfreedBytes => &a.unfreed_bytes,
+            Gauge::FreesInFlight => &a.frees_in_flight,
             Gauge::UnsubmittedCommandBuffers => &a.unsubmitted_command_buffers,
             Gauge::ReleasesBehindUnsubmitted => &a.releases_behind_unsubmitted,
             Gauge::IndirectCommandBuffers => &a.indirect_command_buffers,
@@ -2841,6 +2845,7 @@ impl Counters {
             releases_waiting: a.releases_waiting.load(Relaxed),
             managed_overs_released: a.managed_overs_released.load(Relaxed),
             unfreed_bytes: a.unfreed_bytes.load(Relaxed),
+            frees_in_flight: a.frees_in_flight.load(Relaxed),
             unsubmitted_command_buffers: a.unsubmitted_command_buffers.load(Relaxed),
             releases_behind_unsubmitted: a.releases_behind_unsubmitted.load(Relaxed),
             indirect_command_buffers: a.indirect_command_buffers.load(Relaxed),
@@ -4940,6 +4945,15 @@ pub struct Gauges {
     /// only from then, and in [`texture_own_bytes`](Self::texture_own_bytes) until its free. Metal
     /// has no counterpart.
     pub unfreed_bytes: u64,
+    /// The memory pool's frees in flight, on the block-maker thread or the thread of an allocation
+    /// short of memory: each from where what it frees left the pool's hands (an idle allocation
+    /// taken out of the pool, a parameter ring block out of the ring, an idle preprocess region,
+    /// the staging region, or memory given back whose wait is over) to its `vkFreeMemory`'s return,
+    /// the consumer's [`BlockMappings::unmap`](crate::BlockMappings::unmap) of an allocation
+    /// included. An idle allocation leaves the idle bytes as its free begins and
+    /// [`blocks`](Self::blocks) as it ends, so while this is above 0, `blocks` counts memory
+    /// that nothing holds any more. Metal has no counterpart.
+    pub frees_in_flight: u64,
     /// Command buffers committed and not yet scheduled, as the submit thread last looked: each
     /// waits in its queue's list, its last segment not yet joined to a submission, held at an
     /// event's wait no one has met yet, behind such a one or an enqueued command buffer not yet

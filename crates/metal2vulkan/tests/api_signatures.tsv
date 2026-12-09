@@ -1401,6 +1401,7 @@ field	metal2vulkan-runtime::Gauges.events	pub events: u64
 field	metal2vulkan-runtime::Gauges.export_bytes	pub export_bytes: u64
 field	metal2vulkan-runtime::Gauges.exports	pub exports: u64
 field	metal2vulkan-runtime::Gauges.framebuffers	pub framebuffers: u64
+field	metal2vulkan-runtime::Gauges.frees_in_flight	pub frees_in_flight: u64
 field	metal2vulkan-runtime::Gauges.handles_out	pub handles_out: u64
 field	metal2vulkan-runtime::Gauges.import_bytes	pub import_bytes: u64
 field	metal2vulkan-runtime::Gauges.imports	pub imports: u64

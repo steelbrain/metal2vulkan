@@ -167,13 +167,15 @@ mod on_device {
     /// it and the thread the map ran on, and each unmap, the thread it ran on and the
     /// allocation's first byte read through the mapping the consumer was told of. While `refuse`
     /// is set, it maps nothing. Where `panic` is armed, the armed hook's next run on the
-    /// block-maker thread panics there ([`Hook::panic_if_armed`]).
+    /// block-maker thread panics there ([`Hook::panic_if_armed`]); where `park` is set, the next
+    /// unmap there waits inside the hook for the test's word, then unmaps.
     #[derive(Default)]
     struct Hook {
         mapped: Mutex<Vec<Mapped>>,
         unmapped: Mutex<Vec<Unmapped>>,
         refuse: AtomicBool,
         panic: Mutex<Option<Armed>>,
+        park: Mutex<Option<Park>>,
         /// The allocation the armed hook panicked over.
         panicked_over: Mutex<Option<AllocationId>>,
     }
@@ -189,6 +191,13 @@ mod on_device {
     struct Armed {
         hooked: Hooked,
         inside: mpsc::Sender<()>,
+        word: mpsc::Receiver<()>,
+    }
+
+    /// An unmap parked on the block-maker thread: it tells the test which allocation it is
+    /// inside, then waits for the test's word, within the tests' patience.
+    struct Park {
+        inside: mpsc::Sender<AllocationId>,
         word: mpsc::Receiver<()>,
     }
 
@@ -231,6 +240,12 @@ mod on_device {
 
         fn unmap(&self, allocation: AllocationId) {
             self.panic_if_armed(Hooked::Unmap, allocation);
+            if thread::current().name() == Some("m2v-blocks") {
+                if let Some(park) = lock(&self.park).take() {
+                    let _ = park.inside.send(allocation);
+                    let _ = park.word.recv_timeout(PATIENCE);
+                }
+            }
             let contents = (lock(&self.mapped).iter())
                 .find(|mapped| mapped.allocation == allocation)
                 .and_then(|mapped| mapped.contents);
@@ -1460,6 +1475,70 @@ mod on_device {
                     blocks.len()
                 );
             }
+            drop(clock);
+            drop(device);
+            assert_each_unmapped_once(name, &hook);
+        }
+    }
+
+    /// A free of the pool's in flight counts in `Gauges::frees_in_flight` from where its memory
+    /// left the pool to its `vkFreeMemory`'s return. A long Private allocation, idle past the idle
+    /// age and the idle events, is freed on the block-maker thread, whose unmap of it parks in the
+    /// consumer's hook: there the allocation has left the Private idle bytes while `blocks` still
+    /// counts it, and the gauge reads 1, so a read that waits for no idle bytes and no free in
+    /// flight never takes it for memory still held. Once the free ends the gauge reads 0 and
+    /// `blocks` one fewer.
+    #[test]
+    fn every_device_counts_a_free_in_flight_until_its_memory_is_freed() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let hook = Arc::new(Hook::default());
+            let device = device_with(&hook, physical, name);
+            let (core, counters) = (device.core(), device.counters());
+            let clock = core.pool.hold_idle_clock();
+            let len = MemoryClass::Private.block_len() + 1;
+            let block = (device.take_block(MemoryClass::Private, len))
+                .unwrap_or_else(|error| panic!("{name}: a long Private block: {error}"));
+            let (id, long) = (block.id, block.allocation);
+            device.release_block(block).expect("a release");
+            wait_until("the block given back", || core.pool.holds(id));
+            core.pool.await_pass();
+            let before = counters.gauges();
+            assert_eq!(before.frees_in_flight, 0, "{name}: before the free");
+            let (inside, at) = mpsc::channel();
+            let (word, waits) = mpsc::channel();
+            *lock(&hook.park) = Some(Park {
+                inside,
+                word: waits,
+            });
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
+            let parked = at.recv_timeout(PATIENCE);
+            let parked = parked.unwrap_or_else(|_| panic!("{name}: no free began"));
+            assert_eq!(parked, long, "{name}: the long allocation's free");
+            let during = counters.gauges();
+            assert!(
+                during.private_idle_bytes < before.private_idle_bytes,
+                "{name}: the Private idle bytes in the free, {} of {}",
+                during.private_idle_bytes,
+                before.private_idle_bytes
+            );
+            assert_eq!(
+                (during.frees_in_flight, during.blocks),
+                (1, before.blocks),
+                "{name}: in the free, its unmap parked"
+            );
+            word.send(()).expect("the parked unmap waits");
+            wait_until("the free's end", || counters.gauges().frees_in_flight == 0);
+            core.pool.await_pass();
+            let after = counters.gauges();
+            assert_eq!(
+                (after.frees_in_flight, after.blocks),
+                (0, before.blocks - 1),
+                "{name}: once the free ended"
+            );
             drop(clock);
             drop(device);
             assert_each_unmapped_once(name, &hook);
