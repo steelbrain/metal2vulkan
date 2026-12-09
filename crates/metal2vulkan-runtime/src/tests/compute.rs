@@ -375,28 +375,25 @@ pub(crate) mod on_device {
 
     /// The most user-space instructions a dispatch of [`slots_kernel`]'s four textures and eight
     /// buffers may retire on the encoding thread, its slots set once before the dispatches, on a
-    /// device opened without the validation layer, its count the runtime's and the driver's:
-    /// lavapipe's 73 450 (Mesa 26.2.6) plus a tenth (`copy_over`'s bound of a draw past kept
-    /// textures). In the test build lavapipe measures 73 445 on Mesa 26.2.6 and 73 625 on Mesa
-    /// 26.2.4, and the cards fewer: an RTX 5080 Laptop GPU 59 244, an RTX 2080 58 374, an Iris Xe
-    /// 57 456 and an RX 7900 XTX 56 457. It is the bar on the work every dispatch pays whatever
-    /// its slots, which the difference the next two hold cancels.
-    const DISPATCH_INSTRUCTIONS: u64 = 80_795;
+    /// device opened without the validation layer, its count the runtime's and the driver's, in an
+    /// optimised build: the most measured, an RTX 5080 Laptop GPU's 6 197 (NVIDIA 615.71.09), plus
+    /// a tenth (`copy_over`'s bound of a draw past kept textures). The rest measured fewer: an RTX
+    /// 2080 5 556 (NVIDIA 620.70.06), an Iris Xe 4 404 (ANV on Mesa 26.2.6), a Radeon 780M 3 625
+    /// (RADV on Mesa 26.2.6) and lavapipe 3 153 (Mesa 26.2.4). It is the bar on the work every
+    /// dispatch pays whatever its slots, which the difference the next two hold cancels.
+    const DISPATCH_INSTRUCTIONS: u64 = 6_816;
 
     /// The most user-space instructions a dispatch of four textures and eight buffers may retire
     /// past a dispatch of one buffer, each with its slots set once, on a device that binds a
-    /// kernel's buffers (`DeviceProfile::binds_kernel_buffers`): the most measured in the test
-    /// build, the RTX 2080's 28 299 (58 374 less 30 075, NVIDIA 620.70.06), plus a tenth. The rest
-    /// of the form measured less: an RTX 5080 Laptop GPU 28 289 (59 244 less 30 955, NVIDIA
-    /// 615.71.09), an RX 7900 XTX 28 008 (56 457 less 28 449, RADV on Mesa 26.2.6) and an Iris Xe
-    /// 28 001 (57 456 less 29 455, ANV on Mesa 26.2.6).
-    const BOUND_SLOTS_INSTRUCTIONS: u64 = 31_128;
+    /// kernel's buffers (`DeviceProfile::binds_kernel_buffers`), in an optimised build: the most
+    /// measured, the RTX 5080 Laptop GPU's 1 774 (6 197 less 4 423), plus a tenth. The rest of the
+    /// form measured less: an RTX 2080 1 763 (5 556 less 3 793), an Iris Xe 1 565 (4 404 less
+    /// 2 839) and a Radeon 780M 1 543 (3 625 less 2 082).
+    const BOUND_SLOTS_INSTRUCTIONS: u64 = 1_951;
 
-    /// The same on a device that reaches a kernel's buffers at their addresses: the most measured
-    /// in the test build, lavapipe's 44 171 on Mesa 26.2.6 (73 445 less 29 274), plus a tenth.
-    /// Lavapipe on Mesa 26.2.4 measures 44 107 (73 625 less 29 518), each the same at 256-bit and
-    /// 128-bit vectors.
-    const ADDRESS_SLOTS_INSTRUCTIONS: u64 = 48_588;
+    /// The same on a device that reaches a kernel's buffers at their addresses, in an optimised
+    /// build: lavapipe's 1 423 on Mesa 26.2.4 (3 153 less 1 730), plus a tenth.
+    const ADDRESS_SLOTS_INSTRUCTIONS: u64 = 1_565;
 
     /// The user-space instructions a dispatch retires on the encoding thread, 512 dispatches in
     /// one encoder after its slots are set once, of a kernel of four textures and eight buffers and
@@ -409,14 +406,14 @@ pub(crate) mod on_device {
     /// every dispatch for each slot shows in the difference, which the driver's cost of a dispatch
     /// of any slots leaves out. The one-buffer kernel takes none of the four textures, so the
     /// difference holds the textures' work too, which a reference of the same four would cancel.
-    /// Printed per dispatch, and held, where the kernel offers the counter (Linux).
+    /// Printed per dispatch, and held, in an optimised build where the kernel offers the counter
+    /// (Linux; `crate::tests::budget`).
     ///
-    /// The three bars are counts of the test build, at opt-level 0 on the dated nightly
-    /// `rust-toolchain.toml` pins, so they guard growth in the work's structure, not the product's
-    /// cost: a release build of the same test on lavapipe (Mesa 26.2.4) retires 3 126 for the
-    /// twelve slots and 1 703 for the one buffer, 1 423 past it (about 129 a slot). A toolchain
-    /// bump measures the bars again, on lavapipe and on a card of the bound form, in the commit
-    /// that moves the pin.
+    /// The three bars are counts of an optimised build on the dated nightly
+    /// `rust-toolchain.toml` pins. Each device measured the same in two runs, within one
+    /// instruction, and lavapipe the same in two fresh builds whose locks held serde 1.0.229 and
+    /// 1.0.230. A toolchain bump measures the bars again, on lavapipe and on a card of the bound
+    /// form, in the commit that moves the pin.
     #[test]
     fn every_device_dispatches_twelve_slots_within_the_instruction_budget() {
         use crate::{
