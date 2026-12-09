@@ -131,8 +131,11 @@ mod on_device {
             assert_eq!(submissions(), before, "{name}: textures made and released");
 
             // Whole-texture copies of 4,000,000 bytes, twice the staging region's length, into four
-            // textures in turn: the region is the only allocation, the textures being placed in
-            // the texture block, and the upload goes each time its copies take half the region.
+            // textures in turn: the copies add no allocation of the pool (the staging region is an
+            // allocation of its own, outside it), and the upload goes each time its copies take
+            // half the region. The ceiling is counted once the four are placed: their texture
+            // blocks are the textures', not the copies', and how many they take is the device's
+            // (four fit one 16 MiB block on lavapipe; a card's padded images take a second).
             let side = 1000;
             let call = u64::from(side * side * 4);
             let calls = 2 * REGION_LEN / call + 3;
@@ -144,7 +147,7 @@ mod on_device {
                         .unwrap_or_else(|error| panic!("{name}: {error}"))
                 })
                 .collect();
-            let ceiling = base + 1;
+            let ceiling = in_use();
             let pattern = |seed: u64| -> Vec<u8> {
                 (0..call)
                     .map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed as u8))
