@@ -79,10 +79,14 @@ pub(super) fn exec(p: &Prog<'_>, l: &mut Lane, sh: &mut Shared, node: &InstNode)
             b,
             contract: Contraction::Allowed | Contraction::Forbidden,
         } => binary(p, *op, *a, &*l.get_ref(p, *a)?, &*l.get_ref(p, *b)?)?,
+        // An object's poison moves to the result only where it is selected (SPIR-V's `OpSelect`:
+        // "Components of Object 1 and Object 2 that are poison will not propagate to the result
+        // if they are not selected"); a poison condition is read.
         Inst::Select { cond, t: tv, f } => {
             let c = l.get_ref(p, *cond)?;
             let (x, y) = (l.get_ref(p, *tv)?, l.get_ref(p, *f)?);
             match &*c {
+                Val::Poison => return Err(TrapKind::Poison.err()),
                 Val::S(c) => {
                     if *c != 0 {
                         x.into_owned()
@@ -140,11 +144,11 @@ pub(super) fn exec(p: &Prog<'_>, l: &mut Lane, sh: &mut Shared, node: &InstNode)
                 let mut comps = Vec::with_capacity(parts.len());
                 for part in parts.iter() {
                     match &*l.get_ref(p, *part)? {
-                        Val::S(x) => comps.push(*x),
-                        v => comps.extend(v.comps()?),
+                        x @ (Val::S(_) | Val::Poison) => comps.push(x.clone()),
+                        v => comps.extend(v.lanes()?),
                     }
                 }
-                Val::from_comps(comps)
+                Val::from_lanes(comps)
             } else {
                 let mut vals = Vec::with_capacity(parts.len());
                 for part in parts.iter() {
@@ -187,16 +191,17 @@ pub(super) fn exec(p: &Prog<'_>, l: &mut Lane, sh: &mut Shared, node: &InstNode)
             insert(vec, &[k as u32], get(l, *component)?)?
         }
         Inst::VectorShuffle { a, b, components } => {
-            let mut all = l.get_ref(p, *a)?.comps()?;
-            all.extend(l.get_ref(p, *b)?.comps()?);
+            let mut all = l.get_ref(p, *a)?.lanes()?;
+            all.extend(l.get_ref(p, *b)?.lanes()?);
             let mut out = Vec::with_capacity(components.len());
             for c in components.iter() {
                 out.push(
-                    *all.get(*c as usize)
+                    all.get(*c as usize)
+                        .cloned()
                         .ok_or_else(|| malformed("shuffle component"))?,
                 );
             }
-            Val::from_comps(out)
+            Val::from_lanes(out)
         }
         Inst::Undef => t.zero(res_ty()?)?,
         // An element of an array of samplers (`sched`): a sampler, stateless in the model.

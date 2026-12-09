@@ -246,6 +246,8 @@ pub(super) fn store(t: &Tys<'_>, mem: &mut Mem<'_>, p: Ptr, ty: TypeId, v: &Val)
         let bits = match v {
             Val::S(x) => *x,
             Val::P(q) if q.root == Root::Physical => q.off,
+            // SPIR-V carries a stored poison into memory; the model stops at the store.
+            Val::Poison => return Err(TrapKind::Poison.err()),
             _ => return Err(malformed("storing a non-scalar as a scalar")),
         };
         let bytes = bits.to_le_bytes();

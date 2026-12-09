@@ -21,8 +21,15 @@
 //! uninitialized `Workgroup` bytes (the arena is poison-tracked per bit), non-uniform barriers,
 //! out-of-range composite and access-chain indices, integer division by zero and signed overflow,
 //! over-wide shifts and bit fields, out-of-range float-to-integer conversions, subgroup reads of
-//! inactive lanes, `OpUnreachable`, and exhausting the step bound (so non-terminating output is a
-//! failed test, not a hang).
+//! inactive lanes, `OpUnreachable`, a read of a poison value, and exhausting the step bound (so
+//! non-terminating output is a failed test, not a hang).
+//!
+//! **Poison** is a value (`value::Val::Poison`, one per scalar component) where an instruction's
+//! text makes its result poison and the result is not otherwise a trap here: a floating-point
+//! minimum or maximum reduction whose values the invocation uses are all NaN (`group`). It moves
+//! where a value moves, through phis, composite operations, calls and returns, and an `OpSelect`,
+//! which keeps it out of its result when it does not select it, as SPIR-V's text says; any other
+//! use of it traps ([`TrapKind::Poison`]).
 //!
 //! **Arithmetic** is exact: integer, bit, and composite operations bit for bit, and IEEE-754 float
 //! operations with round-to-nearest-even per operation (via `f64`, where double rounding is
@@ -209,6 +216,12 @@ pub enum TrapKind {
     /// An operation whose result Vulkan leaves undefined (named), e.g. `FindLSB` of an empty
     /// ballot.
     Undefined(&'static str),
+    /// A poison value was read: an instruction used it other than by moving it (a phi, a
+    /// composite operation, a call's argument or return, an `OpSelect`'s object), such as
+    /// arithmetic, a comparison, a conversion, a store, a branch or an index. SPIR-V propagates
+    /// poison through most of these and makes the rest undefined; a test reads either as a
+    /// failure, so the model stops at the first.
+    Poison,
     /// An operation whose result Vulkan lets the implementation choose among several values, and
     /// the choices differ here (named), e.g. a coarse derivative over a group whose rows differ.
     ImplementationChoice(&'static str),

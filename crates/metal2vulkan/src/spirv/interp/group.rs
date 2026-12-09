@@ -3,7 +3,8 @@
 //! The tangle is the set of lanes executing the instruction together (see `sched`). Reading a
 //! value from a lane outside it, or outside the subgroup, is undefined in SPIR-V and traps here
 //! ([`TrapKind::InactiveLane`]); so does a non-uniform `Broadcast` lane id. Reductions and scans
-//! combine values in increasing lane order, rounding each float operation.
+//! combine values in increasing lane order, rounding each float operation; a float minimum or
+//! maximum whose values the lane uses are all NaN is poison (`nan_poison`), as SPIR-V's text says.
 
 use crate::spirv::ids::Value;
 use crate::spirv::ir::{BinOp, GroupArith, GroupInst, GroupOperation, QuadDirection, ShuffleOp};
@@ -129,16 +130,24 @@ pub(super) fn exec(p: &Prog<'_>, op: &GroupInst, size: u32, lanes: &[&Lane]) -> 
                 Ok(acc)
             };
             per_lane(&|id| {
-                let r = match group {
-                    GroupOperation::Reduce => fold(&|_| true)?,
+                // The lanes whose values lane `id` uses: the tangle, or its part in `id`'s cluster.
+                let used = |k: u32| match group {
+                    GroupOperation::Reduce => true,
                     GroupOperation::ClusteredReduce { size: c, .. } => {
                         let c = (*c).max(1);
-                        fold(&|k| k / c == id / c)?
+                        k / c == id / c
                     }
                 };
-                match r {
-                    Some(v) => Ok(v),
-                    None => identity(*aop, n.width, &from(&vals, i64::from(id))?),
+                let r = match fold(&used)? {
+                    Some(v) => v,
+                    None => identity(*aop, n.width, &from(&vals, i64::from(id))?)?,
+                };
+                match aop {
+                    GroupArith::FMin | GroupArith::FMax => {
+                        let mine = vals.iter().filter(|(k, _)| used(*k)).map(|(_, v)| v);
+                        nan_poison(n.width, r, mine)
+                    }
+                    _ => Ok(r),
                 }
             })
         }
@@ -201,6 +210,35 @@ fn arith(op: GroupArith, w: u8, a: &Val, b: &Val) -> IResult<Val> {
         }),
         GroupArith::FMin => map2(a, b, |x, y| float::bin(w, x, y, f64::min)),
         GroupArith::FMax => map2(a, b, |x, y| float::bin(w, x, y, f64::max)),
+    }
+}
+
+/// `r` with poison in each component where every value of `used` is a NaN: SPIR-V's
+/// `OpGroupNonUniformFMin` and `OpGroupNonUniformFMax`, "If all Value(s) that are used by the
+/// current invocation are NaN, then the result is poison", per component, as each component of a
+/// vector is its own reduction.
+fn nan_poison<'v>(w: u8, r: Val, used: impl Iterator<Item = &'v Val>) -> IResult<Val> {
+    let mut all: Option<Vec<bool>> = None;
+    for v in used {
+        let nans = v
+            .comps()?
+            .into_iter()
+            .map(|c| float::to_f64(c, w).map(f64::is_nan))
+            .collect::<IResult<Vec<bool>>>()?;
+        all = Some(match all {
+            None => nans,
+            Some(a) => a.iter().zip(&nans).map(|(x, y)| *x && *y).collect(),
+        });
+    }
+    match all {
+        Some(all) if all.contains(&true) => Ok(Val::from_lanes(
+            r.lanes()?
+                .into_iter()
+                .zip(all)
+                .map(|(x, nan)| if nan { Val::Poison } else { x })
+                .collect(),
+        )),
+        _ => Ok(r),
     }
 }
 

@@ -1,6 +1,6 @@
 //! Interpreter self-tests on hand-built modules: arithmetic, memory, control flow, calls, barriers
-//! and the Q3 model, subgroup operations with maximal reconvergence at widths 32 and 64, both
-//! scheduling orders, and every trap class.
+//! and the Q3 model, subgroup operations with maximal reconvergence at widths 32 and 64, poison,
+//! both scheduling orders, and every trap class.
 
 use super::*;
 use crate::pipeline::sym::{Axis, ResourceKind, ResourceSlot, SpecKey, Stage};
@@ -20,6 +20,7 @@ mod derivative;
 mod float_props;
 mod harness;
 mod memory;
+mod poison;
 mod structured_trace;
 mod subgroup;
 
