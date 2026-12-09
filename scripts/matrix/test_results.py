@@ -522,6 +522,45 @@ class HarnessKeyTests(unittest.TestCase):
             results.harness_key("not a listing line\n")
 
 
+def stored(key=None, **legs):
+    """A stored document of LEGS ({leg: suite names}) under the harness KEY."""
+    doc = {"legs": {leg: {"suites": {name: {"records": recs()} for name in names}} for leg, names in legs.items()}}
+    if key is not None:
+        doc[results.HARNESS_KEY] = key
+    return doc
+
+
+class SuiteBaseTests(unittest.TestCase):
+    LEG = "1002:744c"
+
+    def bases(self, ancestors, suites=("rt", "harness"), key="k", any_key=False):
+        found = results.suite_bases(self.LEG, list(suites), ancestors, key, any_key)
+        return {name: sha for name, (sha, _) in found.items()}
+
+    def test_a_later_record_without_the_harness_suite_does_not_hide_its_base(self):
+        ancestors = [("c3", stored("k", **{self.LEG: ["rt"]})),
+                     ("c2", stored("k", **{self.LEG: ["rt", "harness"]}))]
+        self.assertEqual(self.bases(ancestors), {"rt": "c3", "harness": "c2"})
+
+    def test_each_suite_takes_the_nearest_record_holding_the_leg_in_it(self):
+        ancestors = [("c4", stored("k", other=["rt", "harness"])),
+                     ("c3", stored("k", **{self.LEG: ["harness"]})),
+                     ("c2", stored("k", **{self.LEG: ["rt"]})),
+                     ("c1", stored("k", **{self.LEG: ["rt", "harness"]}))]
+        self.assertEqual(self.bases(ancestors), {"rt": "c2", "harness": "c3"})
+        self.assertEqual(self.bases(ancestors[:1]), {})
+
+    def test_a_harness_suite_takes_its_base_under_the_same_key_alone(self):
+        ancestors = [("c3", stored("other", **{self.LEG: ["rt", "harness", "harness-again"]})),
+                     ("c2", {"harness_tree": "k", **stored(**{self.LEG: ["harness"]})}),
+                     ("c1", stored("k", **{self.LEG: ["harness", "harness-again"]}))]
+        self.assertEqual(self.bases(ancestors, ("rt", "harness", "harness-again")),
+                         {"rt": "c3", "harness": "c1", "harness-again": "c1"})
+        self.assertEqual(self.bases(ancestors, key="new"), {"rt": "c3"})
+        self.assertEqual(self.bases(ancestors, key=None), {"rt": "c3"})
+        self.assertEqual(self.bases(ancestors, key="new", any_key=True), {"rt": "c3", "harness": "c3"})
+
+
 class HarnessBudgetTests(unittest.TestCase):
     def budget(self, leg_id, counts, times=None):
         times = times or {"harness-new/frame": 101.0, "harness-new/alu": 101.0}

@@ -252,6 +252,23 @@ def harness_key(listing):
     return hashlib.sha1("\n".join(sorted(kept)).encode()).hexdigest() if listing.strip() else None
 
 
+#: The suites of the round's harness items (round.py's HARNESS_KINDS), whose records the harness
+#: measured.
+HARNESS_SUITES = ("harness", "harness-again", "harness-retime")
+
+
+def suite_bases(leg_id, suites, ancestors, key, any_key=False):
+    """Each of SUITES' base for LEG_ID, {suite: (sha, document)}, from ANCESTORS, the stored
+    documents of the commit's first-parent ancestors as (sha, document), nearest first: the
+    nearest document holding LEG_ID, each suite against the same suite there (a suite it does not
+    hold has none). KEY and ANY_KEY are the harness key and whether any key serves."""
+    for sha, doc in ancestors:
+        held = doc.get("legs", {}).get(leg_id)
+        if held is not None:
+            return {name: (sha, doc) for name in suites if name in held.get("suites", {})}
+    return {}
+
+
 #: The kinds a base measured on another node does not compare: a count of instructions follows the
 #: node's CPU, and a time its host too (HARNESS_ALONE's RTX 3090 on a Thunderbolt link).
 NODE_KINDS = ("instructions", "time")
