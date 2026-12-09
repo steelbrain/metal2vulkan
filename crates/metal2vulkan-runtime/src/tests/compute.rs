@@ -414,9 +414,10 @@ pub(crate) mod on_device {
     /// The three bars are counts of an optimised build on the dated nightly
     /// `rust-toolchain.toml` pins. Lavapipe, RADV and ANV measured the same in every run, within
     /// two instructions, and lavapipe the same in two fresh builds whose locks held serde 1.0.229
-    /// and 1.0.230. NVIDIA's drivers did too but for one run of an RTX 2080's four, which read
-    /// 5 721 and 1 843 against 5 555 to 5 558 and 1 762 to 1 765. A toolchain bump measures the
-    /// bars again, on lavapipe and on a card of the bound form, in the commit that moves the pin.
+    /// and 1.0.230. NVIDIA's drivers did too but for an RTX 2080, which read either 5 555 to
+    /// 5 558 and 1 762 to 1 765, or 5 720 to 5 721 and 1 843, from one run to another. A toolchain
+    /// bump measures the bars again, on lavapipe and on a card of the bound form, in the commit
+    /// that moves the pin.
     #[test]
     fn every_device_dispatches_twelve_slots_within_the_instruction_budget() {
         use crate::{
