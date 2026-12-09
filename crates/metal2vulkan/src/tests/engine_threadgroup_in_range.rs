@@ -139,7 +139,7 @@ const ATOMIC_DECL: &str =
     "declare i32 @air.atomic.local.add.u.i32(ptr addrspace(3), i32, i32, i32, i1)\n";
 
 /// The interpreter's run of `m` at 32 lanes in both scheduling orders, or the first trap.
-fn run_checked(
+pub(super) fn run_checked(
     m: &crate::spirv::ir::TypedModule,
     res: &crate::spirv::interp::Resources,
 ) -> Result<Vec<u32>, String> {
@@ -189,7 +189,7 @@ mod op {
 /// words have no initializer) with an index that is neither a constant nor bounded: an index is
 /// bounded where it is a GLSL `UMin`, or a constant shift right or a sum with a constant of a
 /// bounded index. Each entry is the chain's result id and the index's.
-fn unbounded_chains(words: &[u32]) -> Vec<(u32, u32)> {
+pub(super) fn unbounded_chains(words: &[u32]) -> Vec<(u32, u32)> {
     let mut defs: BTreeMap<u32, (u32, Vec<u32>)> = BTreeMap::new();
     let mut glsl = BTreeSet::new();
     let mut roots = BTreeSet::new();
@@ -720,7 +720,7 @@ fn locals_words(ix: [u32; 4]) -> Vec<Option<u32>> {
 }
 
 /// Whether `got` holds `want`'s words, `None` matching any word.
-fn holds(got: &[u32], want: &[Option<u32>]) -> bool {
+pub(super) fn holds(got: &[u32], want: &[Option<u32>]) -> bool {
     got.len() == want.len() && got.iter().zip(want).all(|(g, w)| w.is_none_or(|w| w == *g))
 }
 

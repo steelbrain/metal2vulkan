@@ -198,6 +198,7 @@ mod engine_texture_unk;
 mod engine_thread_local;
 mod engine_threadgroup_floats;
 mod engine_threadgroup_in_range;
+mod engine_threadgroup_vector_component;
 mod engine_tiny_products;
 mod engine_trip_carries;
 mod engine_typed_clamp;
