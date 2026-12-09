@@ -621,7 +621,7 @@ fn an_ask_made_while_the_block_maker_s_pass_has_the_lock_dropped_is_answered_at_
 /// free of the one idle allocation is in flight: the thread, asked to free every idle allocation
 /// now, took it out of the pool and is held inside its free (`SubmitCalls::hold_frees`). The
 /// take's own pass finds nothing to free; it waits for that free to end, which the test lets go
-/// once the take waits for it (`Pool::idle_free_waiters`) or has returned, and its second call
+/// once the take waits for it (`Pool::free_waiters`) or has returned, and its second call
 /// goes in the Shared type.
 #[test]
 fn a_shared_allocation_out_of_memory_waits_for_a_free_in_flight_and_goes_on_its_retry() {
@@ -648,7 +648,7 @@ fn a_shared_allocation_out_of_memory_waits_for_a_free_in_flight_and_goes_on_its_
             let letgo = scope.spawn(move || {
                 within(
                     "the take waiting for the free in flight, or returned",
-                    || pool.idle_free_waiters() > 0 || returned.load(SeqCst),
+                    || pool.free_waiters() > 0 || returned.load(SeqCst),
                 );
                 drop(frees);
             });
@@ -691,7 +691,7 @@ fn a_shared_allocation_out_of_memory_waits_for_a_free_in_flight_and_goes_on_its_
 /// allocation, given back as a staging buffer of a copy's own (`Pool::give_back_loose`), which the
 /// thread took from its queue and is held inside the free of (`SubmitCalls::hold_frees`). The
 /// take's own pass finds nothing to free; it waits for that free to end, which the test lets go
-/// once the take waits for it (`Pool::idle_free_waiters`) or has returned, and its second call
+/// once the take waits for it (`Pool::free_waiters`) or has returned, and its second call
 /// goes in the Shared type.
 #[test]
 fn a_shared_allocation_out_of_memory_waits_for_a_given_back_free_in_flight() {
@@ -748,7 +748,7 @@ fn a_shared_allocation_out_of_memory_waits_for_a_given_back_free_in_flight() {
                 let letgo = scope.spawn(move || {
                     within(
                         "the take waiting for the free in flight, or returned",
-                        || pool.idle_free_waiters() > 0 || returned.load(SeqCst),
+                        || pool.free_waiters() > 0 || returned.load(SeqCst),
                     );
                     drop(frees);
                 });

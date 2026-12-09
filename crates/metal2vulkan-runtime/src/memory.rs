@@ -973,11 +973,13 @@ struct State {
     /// Per class, when the block-maker thread's last free of an idle allocation of it ended, in
     /// nanoseconds of [`host_time`](crate::host_time); 0 before one.
     freed_at: [u64; 2],
-    /// The frees of the idle rule in flight, on any thread ([`IdleFree`]), by number, and the
-    /// next number: an allocation that failed for want of memory waits for those in flight before
-    /// its retry ([`Pool::await_idle_frees`]). At most one a thread.
-    idle_freeing: Vec<u64>,
-    idle_free_next: u64,
+    /// The frees of the pool's in flight, on any thread ([`Freeing`]), by number, the next
+    /// number, and the frees ended so far whose `vkFreeMemory` returned: an allocation that failed
+    /// for want of memory waits for those in flight before its retry ([`Pool::await_frees`]). At
+    /// most one a thread.
+    freeing: Vec<u64>,
+    free_next: u64,
+    frees_done: u64,
     /// The asks to free every idle allocation now ([`Pool::free_idle_now`]), and those the
     /// block-maker thread answered: a pass of it that began after the ask freed what the idle
     /// rule weighs and each idle preprocess region and ring block, whatever its age.
@@ -1019,10 +1021,10 @@ struct State {
     /// For the device tests: the block-maker thread is making an allocation ahead of need.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     ahead_making: bool,
-    /// For the device tests: the calls in [`Pool::await_idle_frees`] waiting for a free of the
-    /// idle rule in flight to end ([`Pool::idle_free_waiters`]).
+    /// For the device tests: the calls in [`Pool::await_frees`] waiting for a free in flight to
+    /// end ([`Pool::free_waiters`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    idle_free_waiters: usize,
+    free_waiters: usize,
 }
 
 thread_local! {
@@ -1169,8 +1171,9 @@ impl Pool {
                 held: VecDeque::new(),
                 failed: [false, false],
                 freed_at: [0, 0],
-                idle_freeing: Vec::new(),
-                idle_free_next: 0,
+                freeing: Vec::new(),
+                free_next: 0,
+                frees_done: 0,
                 free_asked: 0,
                 free_answered: 0,
                 // The device's fixed-size internals: the block-maker thread's first work.
@@ -1193,7 +1196,7 @@ impl Pool {
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 ahead_making: false,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                idle_free_waiters: 0,
+                free_waiters: 0,
             }),
             changed: Condvar::new(),
             in_flight: AtomicU64::new(0),
@@ -1304,30 +1307,35 @@ impl Pool {
         }
     }
 
-    /// Waits until every free of the idle rule in flight now, on any thread, has ended
-    /// ([`IdleFree`]): true where one was in flight. For an allocation that failed for want of
-    /// memory, after its own pass ([`allocate_spilling`]), so its retry meets the memory that a
-    /// free begun before it gives back. No deadline: a free in flight is finite, and the thread
-    /// making it has dropped the pool's lock and holds none that such a call holds.
-    fn await_idle_frees(&self) -> bool {
+    /// Waits until every free of the pool's in flight now, on any thread, has ended
+    /// ([`Freeing`]): true where a free ended meanwhile whose `vkFreeMemory` returned. For an
+    /// allocation that failed for want of memory, after its own pass ([`allocate_spilling`]), so
+    /// its retry meets the memory that a free begun before it gives back: of an idle allocation,
+    /// preprocess region or ring block, or of the memory given back to the block-maker thread. No
+    /// deadline: a free in flight is finite, and the thread making it holds none of the locks such
+    /// a call holds. It has dropped the pool's lock; on the block-maker thread it waits only for
+    /// the submit calls inside the driver (`SubmitCalls::free`), which never wait for it; and an
+    /// idle allocation's free runs the consumer's [`BlockMappings::unmap`] first, which never
+    /// waits for a lock that a thread inside a runtime call holds.
+    fn await_frees(&self) -> bool {
         let mut state = self.lock();
-        let next = state.idle_free_next;
-        let in_flight = |state: &State| (state.idle_freeing.iter()).any(|&id| id < next);
+        let (next, done) = (state.free_next, state.frees_done);
+        let in_flight = |state: &State| (state.freeing.iter()).any(|&id| id < next);
         if !in_flight(&state) {
             return false;
         }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         {
-            state.idle_free_waiters += 1;
+            state.free_waiters += 1;
         }
         while in_flight(&state) {
             state = self.wait(state);
         }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         {
-            state.idle_free_waiters -= 1;
+            state.free_waiters -= 1;
         }
-        true
+        state.frees_done > done
     }
 
     /// What memory given back now waits for: every command buffer committed so far that may reach
@@ -1532,11 +1540,11 @@ impl Pool {
         hold
     }
 
-    /// For the device tests: the calls waiting now for a free of the idle rule in flight to end,
-    /// ahead of their retry ([`await_idle_frees`](Self::await_idle_frees)).
+    /// For the device tests: the calls waiting now for a free in flight to end, ahead of their
+    /// retry ([`await_frees`](Self::await_frees)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn idle_free_waiters(&self) -> usize {
-        self.lock().idle_free_waiters
+    pub(crate) fn free_waiters(&self) -> usize {
+        self.lock().free_waiters
     }
 
     /// For the device tests: the asks to free every idle allocation now made so far
@@ -2002,6 +2010,23 @@ impl State {
         }
     }
 
+    /// One more free in flight ([`Freeing`]): its number.
+    fn free_begin(&mut self) -> u64 {
+        let id = self.free_next;
+        self.free_next += 1;
+        self.freeing.push(id);
+        id
+    }
+
+    /// The free in flight that `id` numbers ended, its `vkFreeMemory` returned where `freed`. The
+    /// caller wakes the calls that wait for it.
+    fn free_end(&mut self, id: u64, freed: bool) {
+        if let Some(at) = (self.freeing.iter()).position(|&each| each == id) {
+            self.freeing.swap_remove(at);
+        }
+        self.frees_done += u64::from(freed);
+    }
+
     /// Whether `internal` is asked of the block-maker thread or being made there.
     fn pending(&self, internal: Internal) -> bool {
         self.asked[internal.index()] || self.making == Some(internal)
@@ -2252,28 +2277,47 @@ pub(crate) fn run(core: Arc<Core>) {
             continue;
         }
         let own;
-        (state, own) = ripe(&core, state, |state| &mut state.owned, OWNED, &mut held);
-        if let Some((memory, release)) = own {
+        (state, own) = ripe(
+            &core,
+            state,
+            |state| &mut state.owned,
+            OWNED,
+            &mut held,
+            true,
+        );
+        if let Some(((memory, release), free)) = own {
             drop(state);
             free_own(&core, &memory, release);
+            if let Some(free) = free {
+                free.ended();
+            }
             core.counters.fall(Gauge::ReleasesWaiting);
             core.counters.fall_by(Gauge::UnfreedBytes, memory.len);
             state = pool.lock();
             continue;
         }
         if let Some(loose) = state.loose.pop_front() {
+            let free = Freeing::begin(pool, &mut state);
             drop(state);
             let bytes = loose.bytes();
             // SAFETY: as given back.
             unsafe { free_loose(&core, loose) };
+            free.ended();
             core.counters.fall(Gauge::ReleasesWaiting);
             core.counters.fall_by(Gauge::UnfreedBytes, bytes);
             state = pool.lock();
             continue;
         }
         let object;
-        (state, object) = ripe(&core, state, |state| &mut state.held, HELD, &mut held);
-        if let Some((object, _)) = object {
+        (state, object) = ripe(
+            &core,
+            state,
+            |state| &mut state.held,
+            HELD,
+            &mut held,
+            false,
+        );
+        if let Some(((object, _), _)) = object {
             drop(state);
             // An index goes here, before the gauge falls, so every released index is vacated once
             // nothing waits; an object goes to the reaper.
@@ -2384,24 +2428,35 @@ const OWNED: usize = 1;
 /// thread, taking one after another, hands on each that is in one round. Where the oldest still
 /// waits for a command buffer to be submitted ([`Wait::Commits`]), every entry of the queue waits
 /// behind it: their count goes to [`State::behind`] at `slot`, and 0 where the queue is empty or
-/// its oldest waits for no submission.
+/// its oldest waits for no submission. Where the queue's entries are memory to free (`frees`), the
+/// oldest is a free in flight from the hold of the pool's lock that took it out ([`Freeing`]),
+/// which the entry taken out carries; one that goes back ends it with no free.
 fn ripe<'a, T>(
     core: &'a Core,
     mut state: MutexGuard<'a, State>,
     queue: fn(&mut State) -> &mut VecDeque<(T, Wait)>,
     slot: usize,
     held: &mut bool,
-) -> (MutexGuard<'a, State>, Option<T>) {
+    frees: bool,
+) -> (MutexGuard<'a, State>, Option<(T, Option<Freeing<'a>>)>) {
     let Some((item, mut wait)) = queue(&mut state).pop_front() else {
         state.set_behind(&core.counters, slot, 0);
         return (state, None);
     };
+    let free = frees.then(|| state.free_begin());
     core.pool.awaiting.store(true, Ordering::SeqCst);
     drop(state);
     let over = wait.over(core);
     let mut state = core.pool.lock();
     if over {
-        return (state, Some(item));
+        return (
+            state,
+            Some((item, free.map(|id| Freeing::of(&core.pool, id)))),
+        );
+    }
+    if let Some(id) = free {
+        state.free_end(id, false);
+        core.pool.changed.notify_all();
     }
     let unsubmitted = matches!(wait, Wait::Commits(_));
     queue(&mut state).push_front((item, wait));
@@ -2440,11 +2495,11 @@ fn idle_step<'a>(
     let mut wake: Option<Duration> = None;
     match (core.indirect.as_ref()).and_then(|indirect| indirect.due(now)) {
         Some(Ok(region)) => {
-            let free = IdleFree::begin(pool, &mut state);
+            let free = Freeing::begin(pool, &mut state);
             drop(state);
             // SAFETY: an idle region is in no pending work.
             unsafe { free_loose(core, region.into_loose()) };
-            drop(free);
+            free.ended();
             return (pool.lock(), Idle::Freed);
         }
         Some(Err(at)) => wake = Some(Duration::from_nanos(at.saturating_sub(now))),
@@ -2452,11 +2507,11 @@ fn idle_step<'a>(
     }
     match core.ring.due(now) {
         Some(Ok(block)) => {
-            let free = IdleFree::begin(pool, &mut state);
+            let free = Freeing::begin(pool, &mut state);
             drop(state);
             // SAFETY: every chunk of the block is free, so no pending work reads it.
             unsafe { free_loose(core, block) };
-            drop(free);
+            free.ended();
             return (pool.lock(), Idle::Freed);
         }
         Some(Err(at)) => {
@@ -2501,42 +2556,56 @@ fn idle_step<'a>(
     let Some(allocation) = gone else {
         return (state, Idle::Wake(wake));
     };
-    let free = IdleFree::begin(pool, &mut state);
+    let free = Freeing::begin(pool, &mut state);
     pool.changed.notify_all();
     drop(state);
     let class = allocation.class;
     free_idle(core, allocation);
-    drop(free);
+    free.ended();
     let mut state = pool.lock();
     state.freed_at[class.index()] = crate::host_time();
     (state, Idle::Freed)
 }
 
-/// A free of the idle rule in flight ([`idle_step`]): from the hold of the pool's lock in which
-/// what it frees left the pool (an idle allocation, preprocess region or parameter ring block) to
-/// the free's end, its `vkFreeMemory` returned or its unmap panicked. It ends as it drops, off the
-/// pool's lock, and wakes the calls that wait for it ([`Pool::await_idle_frees`]).
-struct IdleFree<'a> {
+/// A free of the pool's in flight: from the hold of the pool's lock in which what it frees left
+/// the pool to the free's end. What it frees: an idle allocation, preprocess region or parameter
+/// ring block of the idle rule's ([`idle_step`]), on any thread, or memory given back to the
+/// block-maker thread, an imported or exported block or [`Loose`] memory ([`run`]). It ends as it
+/// drops, off the pool's lock, counted as memory given back where its `vkFreeMemory` returned
+/// ([`ended`](Self::ended)), not where its unmap panicked, and wakes the calls that wait for it
+/// ([`Pool::await_frees`]).
+struct Freeing<'a> {
     pool: &'a Pool,
     id: u64,
+    freed: bool,
 }
 
-impl<'a> IdleFree<'a> {
+impl<'a> Freeing<'a> {
     /// One more in flight, under `state`, `pool`'s lock.
-    fn begin(pool: &'a Pool, state: &mut State) -> IdleFree<'a> {
-        let id = state.idle_free_next;
-        state.idle_free_next += 1;
-        state.idle_freeing.push(id);
-        IdleFree { pool, id }
+    fn begin(pool: &'a Pool, state: &mut State) -> Freeing<'a> {
+        let id = state.free_begin();
+        Freeing::of(pool, id)
+    }
+
+    /// The free in flight that `id` numbers ([`State::free_begin`]).
+    fn of(pool: &'a Pool, id: u64) -> Freeing<'a> {
+        Freeing {
+            pool,
+            id,
+            freed: false,
+        }
+    }
+
+    /// Its `vkFreeMemory` returned: it ends, counted as memory given back.
+    fn ended(mut self) {
+        self.freed = true;
     }
 }
 
-impl Drop for IdleFree<'_> {
+impl Drop for Freeing<'_> {
     fn drop(&mut self) {
         let mut state = self.pool.lock();
-        if let Some(at) = (state.idle_freeing.iter()).position(|&id| id == self.id) {
-            state.idle_freeing.swap_remove(at);
-        }
+        state.free_end(self.id, self.freed);
         self.pool.changed.notify_all();
     }
 }
@@ -2610,8 +2679,9 @@ fn short(class: MemoryClass, error: &Error) -> bool {
 /// of host memory too, or the device's count of allocations reached), the pool's idle allocations
 /// whose work completed are freed first, at once, on this thread ([`free_idle_inline`]): each
 /// class's reserve stays, and no work is waited for, so memory that work in flight holds is not
-/// given back. Then the frees of them that another thread has in flight are waited for
-/// ([`Pool::await_idle_frees`]). Where either gave memory back, the first type is called once
+/// given back. Then the frees of the pool's that another thread has in flight are waited for
+/// ([`Pool::await_frees`]): of idle memory, or of memory given back to the block-maker thread.
+/// Where either gave memory back, the first type is called once
 /// more ([`Metrics::allocation_retries`](crate::Metrics::allocation_retries)), and only where that
 /// call fails too does the allocation spill or fail as the first would have. Where neither did,
 /// no second call is made. The caller holds neither the pool's lock nor the work lock, which that
@@ -2648,7 +2718,7 @@ pub(crate) unsafe fn allocate_spilling(
     let mut result = first_call();
     if result.as_ref().is_err_and(|error| short(class, error)) {
         let freed = free_idle_inline(core);
-        if core.pool.await_idle_frees() || freed {
+        if core.pool.await_frees() || freed {
             core.counters.count(Metric::AllocationRetries);
             result = first_call();
             if result.is_ok() {
