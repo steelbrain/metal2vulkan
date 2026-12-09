@@ -1583,10 +1583,11 @@ mod on_device {
     }
 
     /// The idle rule takes its turn while memory given back keeps the block-maker thread's queue
-    /// busy. A long Shared allocation is left idle; the thread is held inside its free of one
+    /// busy. A long Shared allocation is left idle and moved past its idle age on the held idle
+    /// clock, which awaits a pass of the thread; the thread is then held inside its free of one
     /// buffer given back (`SubmitCalls::hold_frees`) while `QUEUED` more are given back behind
-    /// it, and the idle allocation is moved past due by both measures, the idle age on the held
-    /// idle clock and the idle events. Let go, the thread frees the idle allocation within `TURNS`
+    /// it, and the idle events pass, which await nothing. Let go, the thread frees the idle
+    /// allocation within `TURNS`
     /// of its frees of what was given back: its unmap, parked in the consumer's hook, finds at
     /// least `QUEUED + 1 - TURNS` of them still waiting. A thread that frees everything given
     /// back before it weighs the idle rule keeps idle memory for as long as releases keep coming,
@@ -1615,8 +1616,20 @@ mod on_device {
             device.release_block(block).expect("a release");
             wait_until("the block given back", || core.pool.holds(id));
             core.pool.await_pass();
+            // Before the hold: a move of the held clock awaits a pass, which a thread held inside a
+            // free cannot run.
+            clock.advance(IDLE_AGE_NANOS);
             let waiting = counters.gauges().releases_waiting;
+            // The frees go on again however the test ends, so the device's teardown never waits on
+            // a held one.
+            struct Held<'a>(&'a crate::submit_calls::SubmitCalls);
+            impl Drop for Held<'_> {
+                fn drop(&mut self) {
+                    self.0.hold_frees(false);
+                }
+            }
             core.submit_calls.hold_frees(true);
+            let held = Held(&core.submit_calls);
             give_back_loose(core);
             wait_until("the block-maker thread inside the first free", || {
                 core.submit_calls.freeing()
@@ -1630,9 +1643,8 @@ mod on_device {
                 inside,
                 word: waits,
             });
-            clock.advance(IDLE_AGE_NANOS);
             pass_events(&device, IDLE_EVENTS);
-            core.submit_calls.hold_frees(false);
+            drop(held);
             let parked = at.recv_timeout(PATIENCE);
             let left = counters.gauges().releases_waiting - waiting;
             word.send(()).ok();
