@@ -382,12 +382,21 @@ done:
     }
 
     /// The tier of the module a threadgroup of [`N`] threads runs on `state`: the emulated one
-    /// where the state's module runs any size or [`N`] is not whole groups of its subgroup, else
-    /// `Direct` for whole groups of 32 lanes and `Cluster32` for 64 or 128.
+    /// where the state's module runs any size or [`N`] is not whole groups of its subgroup;
+    /// `Quads at the device's size` for a quad-only kernel that takes its quads from the subgroup
+    /// at the size the device gives (`ALLOW_VARYING_SUBGROUP_SIZE`, whole groups of the largest
+    /// size); else `Direct` for whole groups of 32 lanes and `Cluster32` for 64 or 128.
     fn tier(state: &ComputePipelineState) -> &'static str {
-        match state.inner.compiled.whole.interface.multiples[..] {
+        use ash::vk;
+
+        let interface = &state.inner.compiled.whole.interface;
+        let varying = interface
+            .stage_flags
+            .contains(vk::PipelineShaderStageCreateFlags::ALLOW_VARYING_SUBGROUP_SIZE);
+        match interface.multiples[..] {
             [] => "Emulated",
             [m] if !(N as u32).is_multiple_of(m) => "Emulated",
+            [_] if varying => "Quads at the device's size",
             [32] => "Direct",
             [64] | [128] => "Cluster32",
             ref other => panic!("whole groups of {other:?}"),
