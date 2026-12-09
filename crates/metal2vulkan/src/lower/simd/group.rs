@@ -746,8 +746,9 @@ pub(super) fn post(fb: &mut FunctionBuilder<'_>, g: &GroupPlan, r: SValue) -> BR
 ///   `OpSelect`. SPIR-V's `OpGroupNonUniformFMin` and `OpGroupNonUniformFMax` choose the number of
 ///   a NaN and a number (section 3.3.24), and the Vulkan spec lists their precision as "Correct
 ///   result" and assumes no `NotNaN` for them where the entry declares `SignedZeroInfNanPreserve`
-///   at their width, which it does here (`arith::fp_env`); yet two of the cards the device tests
-///   run on answered a NaN or another lane's number there under that mode. The identity changes
+///   at their width, which it does here (`arith::fp_env`); yet a device can answer a NaN or
+///   another lane's number there under that mode (the runtime's `simd_nan` device test shows
+///   which). The identity changes
 ///   no answer the instruction owes: a minimum over numbers and `+inf` is the minimum of the
 ///   numbers, `+inf` where those are `+inf` alone, and a maximum likewise.
 /// - **NaN lanes alone.** The instruction then sees only identities and answers one, where SPIR-V
