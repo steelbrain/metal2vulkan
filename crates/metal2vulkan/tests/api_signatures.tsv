@@ -1635,6 +1635,8 @@ field	metal2vulkan-runtime::Metrics.maker_waits	pub maker_waits: u64
 field	metal2vulkan-runtime::Metrics.maker_yield_nanos	pub maker_yield_nanos: u64
 field	metal2vulkan-runtime::Metrics.maker_yields	pub maker_yields: u64
 field	metal2vulkan-runtime::Metrics.managed_bytes_captured	pub managed_bytes_captured: u64
+field	metal2vulkan-runtime::Metrics.managed_over_release_copies	pub managed_over_release_copies: u64
+field	metal2vulkan-runtime::Metrics.managed_over_releases	pub managed_over_releases: u64
 field	metal2vulkan-runtime::Metrics.mesh_draws_launched	pub mesh_draws_launched: u64
 field	metal2vulkan-runtime::Metrics.mesh_object_grids_in_pieces	pub mesh_object_grids_in_pieces: u64
 field	metal2vulkan-runtime::Metrics.mesh_object_grids_whole	pub mesh_object_grids_whole: u64
@@ -1769,6 +1771,7 @@ field	metal2vulkan-runtime::Metrics.stamps_not_available	pub stamps_not_availabl
 field	metal2vulkan-runtime::Metrics.stencil_bit_draws	pub stencil_bit_draws: u64
 field	metal2vulkan-runtime::Metrics.submissions	pub submissions: u64
 field	metal2vulkan-runtime::Metrics.submissions_during_frees	pub submissions_during_frees: u64
+field	metal2vulkan-runtime::Metrics.submit_barriers	pub submit_barriers: u64
 field	metal2vulkan-runtime::Metrics.submit_call_max_nanos	pub submit_call_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.submit_call_nanos	pub submit_call_nanos: u64
 field	metal2vulkan-runtime::Metrics.submit_call_nanos_during_frees	pub submit_call_nanos_during_frees: u64

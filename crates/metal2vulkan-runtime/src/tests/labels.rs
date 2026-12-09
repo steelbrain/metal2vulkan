@@ -821,6 +821,7 @@ labels! {
     StorageLevelsFull = "storage_levels_full",
     StorageLevelsRebind = "storage_levels_rebind",
     StoredSlotPointers = "stored_slot_pointers",
+    SubmitBarriers = "submit_barriers",
     Surface = "surface",
     SurfaceApart = "surface_apart",
     SurfaceBusy = "surface_busy",

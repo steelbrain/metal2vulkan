@@ -71,9 +71,10 @@ impl Call {
 }
 
 /// The counts a test compares between a run with a failure and one without, by name.
-const COUNTED: [&str; 7] = [
+const COUNTED: [&str; 8] = [
     "barriers",
     "upload_barriers",
+    "submit_barriers",
     "other_barriers",
     "heap_moves",
     "external_acquires",
@@ -81,10 +82,11 @@ const COUNTED: [&str; 7] = [
     "over_copies",
 ];
 
-fn counted(m: &Metrics) -> [u64; 7] {
+fn counted(m: &Metrics) -> [u64; 8] {
     [
         m.barriers,
         m.upload_barriers,
+        m.submit_barriers,
         m.other_barriers,
         m.heap_moves,
         m.external_acquires,
@@ -98,7 +100,7 @@ struct Ran {
     /// Its work completed as it does with no failure.
     completed: bool,
     /// [`COUNTED`] from just before the run's call to its end.
-    counts: [u64; 7],
+    counts: [u64; 8],
     /// The retries counted meanwhile.
     retries: u64,
     /// The armed calls still to fail at its end.

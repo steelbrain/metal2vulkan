@@ -521,7 +521,9 @@ mod on_device {
     /// at rounds 100 and 200, once the frees in flight have run. One more submission, which reads
     /// nothing of the buffer, makes the last one's copy back, counted in `Metrics::over_copies`,
     /// and keeps none. A texture written and released, then its buffer released before any
-    /// submission, goes uncopied with the buffer.
+    /// submission, goes uncopied with the buffer. Each of the 201 releases owes a copy back
+    /// (`Metrics::managed_over_releases`), and 200 copies are made for them
+    /// (`Metrics::managed_over_release_copies`), none for the last.
     #[test]
     fn every_device_bounds_the_released_textures_a_managed_buffer_keeps() {
         each_device_in_both_forms(Label::OverManagedReleased, |name, _, device| {
@@ -545,6 +547,11 @@ mod on_device {
             let event = device.new_shared_event().expect("a shared event");
             let textures = || device.counters().gauges().textures;
             let kept = || device.counters().gauges().managed_overs_released;
+            let released = || {
+                let m = device.counters().metrics();
+                (m.managed_over_releases, m.managed_over_release_copies)
+            };
+            let start = released();
             let base = textures();
             let mut at = Vec::new();
             for round in 1..=ROUNDS {
@@ -615,6 +622,16 @@ mod on_device {
             assert_eq!(kept(), 0, "{name}: dropped with its buffer");
             run(name, &queue, |cb| blit(cb, &written, &scratch));
             assert_eq!(copies(&device), before, "{name}: nothing copied back");
+            let end = released();
+            let counted = (end.0 - start.0, end.1 - start.1);
+            println!(
+                "over managed released: {name}: releases owing a copy back, copies {counted:?}"
+            );
+            assert_eq!(
+                counted,
+                (u64::from(ROUNDS) + 1, u64::from(ROUNDS)),
+                "{name}: the releases owing a copy back, and the copies made for them"
+            );
             drop((written, scratch, event, queue));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
         });

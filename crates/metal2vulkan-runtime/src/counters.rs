@@ -244,6 +244,8 @@ pub(crate) enum Metric {
     SegmentEndBarriers,
     /// [`Metrics::upload_barriers`].
     UploadBarriers,
+    /// [`Metrics::submit_barriers`].
+    SubmitBarriers,
     /// [`Metrics::other_barriers`].
     OtherBarriers,
     /// [`Metrics::pipelines_created`].
@@ -348,6 +350,10 @@ pub(crate) enum Metric {
     ExportedBlocksAddressed,
     /// [`Metrics::texture_clear_barriers`].
     TextureClearBarriers,
+    /// [`Metrics::managed_over_releases`].
+    ManagedOverReleases,
+    /// [`Metrics::managed_over_release_copies`].
+    ManagedOverReleaseCopies,
     /// [`Metrics::attachment_loop_reads`].
     AttachmentLoopReads,
     /// [`Metrics::attachment_in_place_reads`].
@@ -425,6 +431,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::DispatchOtherBarriers,
     Metric::SegmentEndBarriers,
     Metric::UploadBarriers,
+    Metric::SubmitBarriers,
     Metric::OtherBarriers,
     Metric::PipelinesCreated,
     Metric::BlocksMade,
@@ -477,6 +484,8 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::TwoPlaneLaunches,
     Metric::ExportedBlocksAddressed,
     Metric::TextureClearBarriers,
+    Metric::ManagedOverReleases,
+    Metric::ManagedOverReleaseCopies,
     Metric::AttachmentLoopReads,
     Metric::AttachmentInPlaceReads,
     Metric::InPassBarriers,
@@ -894,6 +903,7 @@ struct Atomics {
     dispatch_other_barriers: AtomicU64,
     segment_end_barriers: AtomicU64,
     upload_barriers: AtomicU64,
+    submit_barriers: AtomicU64,
     other_barriers: AtomicU64,
     bytes_copied: AtomicU64,
     bytes_zeroed: AtomicU64,
@@ -903,6 +913,8 @@ struct Atomics {
     texture_clears: AtomicU64,
     texture_clear_bytes: AtomicU64,
     texture_clear_barriers: AtomicU64,
+    managed_over_releases: AtomicU64,
+    managed_over_release_copies: AtomicU64,
     cache_bytes_written: AtomicU64,
     pipelines_created: AtomicU64,
     first_use_waits: AtomicU64,
@@ -1247,6 +1259,7 @@ impl Counters {
             Metric::DispatchOtherBarriers => &a.dispatch_other_barriers,
             Metric::SegmentEndBarriers => &a.segment_end_barriers,
             Metric::UploadBarriers => &a.upload_barriers,
+            Metric::SubmitBarriers => &a.submit_barriers,
             Metric::OtherBarriers => &a.other_barriers,
             Metric::PipelinesCreated => &a.pipelines_created,
             Metric::BlocksMade => &a.blocks_made,
@@ -1299,6 +1312,8 @@ impl Counters {
             Metric::TwoPlaneLaunches => &a.two_plane_launches,
             Metric::ExportedBlocksAddressed => &a.exported_blocks_addressed,
             Metric::TextureClearBarriers => &a.texture_clear_barriers,
+            Metric::ManagedOverReleases => &a.managed_over_releases,
+            Metric::ManagedOverReleaseCopies => &a.managed_over_release_copies,
             Metric::AttachmentLoopReads => &a.attachment_loop_reads,
             Metric::AttachmentInPlaceReads => &a.attachment_in_place_reads,
             Metric::InPassBarriers => &a.in_pass_barriers,
@@ -2355,6 +2370,7 @@ impl Counters {
             dispatch_other_barriers: rest,
             segment_end_barriers: segment_end,
             upload_barriers: upload,
+            submit_barriers: a.submit_barriers.load(Relaxed),
             other_barriers: other,
             bytes_copied: a.bytes_copied.load(Relaxed),
             bytes_zeroed: a.bytes_zeroed.load(Relaxed),
@@ -2364,6 +2380,8 @@ impl Counters {
             texture_clears: a.texture_clears.load(Relaxed),
             texture_clear_bytes: a.texture_clear_bytes.load(Relaxed),
             texture_clear_barriers: a.texture_clear_barriers.load(Relaxed),
+            managed_over_releases: a.managed_over_releases.load(Relaxed),
+            managed_over_release_copies: a.managed_over_release_copies.load(Relaxed),
             pipelines_created: a.pipelines_created.load(Relaxed),
             first_use_waits: a.first_use_waits.load(Relaxed),
             first_use_wait_nanos: a.first_use_wait_nanos.load(Relaxed),
@@ -3024,6 +3042,19 @@ pub struct Metrics {
     /// ([`plane_copies_in`](Self::plane_copies_in)), and the in-pass barriers of in-place reads
     /// ([`in_pass_barriers`](Self::in_pass_barriers)).
     pub other_barriers: u64,
+    /// Of [`upload_barriers`](Self::upload_barriers), those the submit thread records as it
+    /// sends a submission: the moves home of the textures its uploads keep (with the saves and
+    /// write-backs around those in place over host memory's import), a barrier between two of its
+    /// uploads whose zero fills meet, the two around each side of the copies of textures over a
+    /// buffer its leading upload carries, the end of its last upload, and in uploads of their own,
+    /// the hand-overs of memory another API shares and the moves of a command buffer withdrawn
+    /// from it. The barrier after the zeroing of the textures it moves home counts in
+    /// [`texture_clear_barriers`](Self::texture_clear_barriers) and not here. Which submission
+    /// takes an upload follows the grouping of command buffers into submissions, which depends on
+    /// completions, so two runs of one program may count these differently; the rest of
+    /// [`barriers`](Self::barriers), less `texture_clear_barriers`, are those recorded at the
+    /// program's calls.
+    pub submit_barriers: u64,
     /// Bytes the runtime copied for a call: `replace_region` and `get_bytes` staging, the copies
     /// between a texture over a buffer and its image of its own
     /// ([`over_copy_bytes`](Self::over_copy_bytes)), the copies of attachments' images into their
@@ -3632,6 +3663,18 @@ pub struct Metrics {
     /// shaders reach are in Shared memory ([`MemoryClass::Shared`], `MTLStorageModeShared`), an
     /// imported block's among them; the rest are over a Managed buffer's device copy.
     pub over_copy_bytes_shared: u64,
+    /// Textures over a Managed buffer's device copy, each in an image of its own
+    /// ([`Buffer::new_texture`](crate::Buffer::new_texture) on a device without unified memory),
+    /// released owing the copy back of texels a command wrote, counted at each such release: the
+    /// upload that leads the next submission makes the copy
+    /// ([`managed_over_release_copies`](Self::managed_over_release_copies)), and a buffer
+    /// released first drops its own uncopied ([`Gauges::managed_overs_released`]). Metal has no
+    /// counterpart: its texture over a buffer shares the buffer's storage.
+    pub managed_over_releases: u64,
+    /// Of [`over_copies`](Self::over_copies), the copies back the upload leading a submission makes
+    /// for textures released owing one ([`managed_over_releases`](Self::managed_over_releases)):
+    /// one for each such texture whose buffer still lived.
+    pub managed_over_release_copies: u64,
     /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in host memory's
     /// import ([`Device::import_host_memory`](crate::Device::import_host_memory)) at its uses: on a
     /// discrete or virtual device
