@@ -122,6 +122,7 @@ use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
 use crate::over::{self, Reached};
 use crate::pass::{
     layout_barrier, ops, resolving, LoadAction, Pass, RenderPassDescriptor, StoreAction, Target,
+    MAX_COLOR_ATTACHMENTS,
 };
 use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
@@ -253,6 +254,119 @@ const BIAS: u32 = 64;
 const STENCIL: u32 = 128;
 const LOCATIONS: u32 = 256;
 const ALL: u32 = 511;
+
+/// The dynamic state a Vulkan command buffer holds as the render encoders' draws in it recorded
+/// it, each `None` until a draw records it, held by the command buffer's recording
+/// (`Building::held_state`) from its begin, and forgotten where the runtime binds a graphics
+/// pipeline of its own: a draw that records a value again counts it
+/// ([`Metrics::held_state_records`](crate::Metrics::held_state_records)). It changes nothing a
+/// draw records.
+#[derive(Default)]
+pub(crate) struct HeldState {
+    /// The viewports' fields' bits, the count set.
+    viewports: Option<([[u32; 6]; MAX_VIEWPORTS], usize)>,
+    /// The scissors' offsets and extents, the count set.
+    scissors: Option<([(i32, i32, u32, u32); MAX_VIEWPORTS], usize)>,
+    cull: Option<vk::CullModeFlags>,
+    front: Option<vk::FrontFace>,
+    depth_test: Option<bool>,
+    depth_write: Option<bool>,
+    depth_compare: Option<vk::CompareOp>,
+    stencil_test: Option<bool>,
+    /// Each face's stencil operations and compare operation, compare mask and write mask: front,
+    /// then back.
+    stencil_ops: [Option<(vk::StencilOp, vk::StencilOp, vk::StencilOp, vk::CompareOp)>; 2],
+    compare_masks: [Option<u32>; 2],
+    write_masks: [Option<u32>; 2],
+    /// Each face's stencil reference: front, then back.
+    references: [Option<u32>; 2],
+    /// The blend constants' bits.
+    blend: Option<[u32; 4]>,
+    /// The depth bias's constant, clamp and slope factor's bits.
+    bias: Option<[u32; 3]>,
+    bias_enable: Option<bool>,
+    topology: Option<vk::PrimitiveTopology>,
+    restart: Option<bool>,
+}
+
+impl HeldState {
+    /// Whether `viewports` are the ones held, and as many; they are from now.
+    fn viewports(&mut self, viewports: &[vk::Viewport]) -> bool {
+        let mut bits = [[0; 6]; MAX_VIEWPORTS];
+        for (at, v) in bits.iter_mut().zip(viewports) {
+            *at = [v.x, v.y, v.width, v.height, v.min_depth, v.max_depth].map(f32::to_bits);
+        }
+        held(&mut self.viewports, (bits, viewports.len()))
+    }
+
+    /// Whether `scissors` are the ones held, and as many; they are from now.
+    fn scissors(&mut self, scissors: &[vk::Rect2D]) -> bool {
+        let mut rects = [(0, 0, 0, 0); MAX_VIEWPORTS];
+        for (at, r) in rects.iter_mut().zip(scissors) {
+            *at = (r.offset.x, r.offset.y, r.extent.width, r.extent.height);
+        }
+        held(&mut self.scissors, (rects, scissors.len()))
+    }
+}
+
+/// Whether `value` is the one `slot` holds; `slot` holds it from now.
+fn held<T: PartialEq>(slot: &mut Option<T>, value: T) -> bool {
+    let held = slot.as_ref() == Some(&value);
+    *slot = Some(value);
+    held
+}
+
+/// The views of a pass's attachments in their places: each colour attachment's at its index,
+/// each second plane's past the colours', then the depth attachment's and the stencil
+/// attachment's, a null view where there is none.
+type AttachmentViews = [vk::ImageView; 2 * MAX_COLOR_ATTACHMENTS + 2];
+
+/// [`AttachmentViews`] of `pass`.
+fn attachment_views(pass: &Pass) -> AttachmentViews {
+    let view = |t: Option<&Target>| t.map_or(vk::ImageView::null(), |t| t.attachment.view);
+    let mut views = [vk::ImageView::null(); 2 * MAX_COLOR_ATTACHMENTS + 2];
+    let (colors, rest) = views.split_at_mut(MAX_COLOR_ATTACHMENTS);
+    for (at, t) in colors.iter_mut().zip(&pass.colors) {
+        *at = view(t.as_ref());
+    }
+    let (planes, tests) = rest.split_at_mut(MAX_COLOR_ATTACHMENTS);
+    for (at, t) in planes.iter_mut().zip(&pass.planes) {
+        *at = t.attachment.view;
+    }
+    tests[0] = view(pass.depth.as_ref());
+    tests[1] = view(pass.stencil.as_ref());
+    views
+}
+
+/// A render encoder's pass as it ended, where it resolved nothing: what the next encoder of its
+/// command buffer, opened right after it, compares its own pass with
+/// ([`Metrics::fusable_passes`](crate::Metrics::fusable_passes)).
+pub(crate) struct EndedPass {
+    /// The Vulkan command buffer its rendering ended in.
+    command: vk::CommandBuffer,
+    views: AttachmentViews,
+    /// Metal's area and the layers.
+    area: [u32; 2],
+    layers: u32,
+    /// Its end recorded the barrier that moves its attachments home.
+    homed: bool,
+}
+
+impl EndedPass {
+    /// Whether `pass`, of the next encoder, renders the same attachments over the same area and
+    /// layers, at least one, and loads every one.
+    fn fuses(&self, pass: &Pass) -> bool {
+        let none = [vk::ImageView::null(); 2 * MAX_COLOR_ATTACHMENTS + 2];
+        let mut targets = (pass.colors.iter().flatten())
+            .chain(&pass.planes)
+            .chain(&pass.depth)
+            .chain(&pass.stencil);
+        self.views != none
+            && self.views == attachment_views(pass)
+            && (self.area, self.layers) == (pass.area, pass.layers)
+            && targets.all(|t| t.load == vk::AttachmentLoadOp::LOAD)
+    }
+}
 
 /// An image the pass moved whole to the feedback layout, which its second barrier moves home.
 struct Moved {
@@ -1216,6 +1330,16 @@ fn begin(
             .map(|texture| (TextureObject::object(texture).placement(), Access::Write));
         building.places(places)?;
     }
+    // The copies in owed of the attachments the pass clears whole, which the clear overwrites
+    // (`Metrics::over_copies_before_clears`): counted, and made as any other.
+    if building.copies_over() {
+        for t in pass.targets().filter(|t| t.clears_whole(pass.reach)) {
+            if let Some(copy) = building.over_copy_in(TextureObject::object(&t.texture)) {
+                building.count(Metric::OverCopiesBeforeClears);
+                building.count_by(Metric::OverCopyBytesBeforeClears, copy.bytes);
+            }
+        }
+    }
     building.overs_before(overs(), false)?;
     let opens = building.opens_command_buffer();
     let command = building.ordered_command()?;
@@ -1267,7 +1391,8 @@ fn begin(
     // A pass that opens its command buffer and moves no attachment needs no first barrier: each
     // earlier command buffer on the queue ended with one that orders it before every later
     // command.
-    if !(opens && away.is_empty()) {
+    let started = !(opens && away.is_empty());
+    if started {
         // SAFETY: the command buffer records outside any render pass and keeps each attachment's
         // texture until it retires; each attachment is in its home layout between commands,
         // which the barrier moves to the layout the pass names.
@@ -1280,6 +1405,16 @@ fn begin(
             );
         }
         building.count(Metric::PassStartBarriers);
+    }
+    // Where the encoder before this one ended its pass right before it, in this command buffer,
+    // on the same attachments, and this pass loads them all: two renderings one could hold, with
+    // the barriers between them (`Metrics::fusable_passes`).
+    if let Some(before) = building.take_pass_before() {
+        if before.command == command && before.fuses(&pass) {
+            building.count(Metric::FusablePasses);
+            let barriers = u64::from(before.homed) + u64::from(started);
+            building.count_by(Metric::FusablePassBarriers, barriers);
+        }
     }
     // A stand-in the pass loads takes the plane's render area, after the barrier that ordered
     // the plane's earlier writes before it, and then moves to the attachment layout: a copy Metal
@@ -2152,6 +2287,9 @@ impl RenderCommandEncoder {
     /// render area.
     pub fn set_viewport(&mut self, viewport: Viewport) -> Result<(), Error> {
         let v = self.checked(viewport)?;
+        if self.viewport_count == 1 && self.viewports[0] == v {
+            self.building().count(Metric::RepeatedStateSets);
+        }
         self.viewports[0] = v;
         self.viewports_set(1);
         Ok(())
@@ -2253,19 +2391,29 @@ impl RenderCommandEncoder {
     /// which Metal's validation stops, is cut to it, as plain Metal cuts it; the pass's load and
     /// store reach past it to 32-pixel rounding (`RenderPassDescriptor::render_target_width`).
     pub fn set_scissor_rect(&mut self, rect: ScissorRect) {
-        self.scissors[0] = self.cut(rect);
+        let cut = self.cut(rect);
+        if self.scissor_count == 1 && self.scissors[0] == cut {
+            self.building().count(Metric::RepeatedStateSets);
+        }
+        self.scissors[0] = cut;
         self.scissor_count = 1;
         self.dirty |= VIEWPORT;
     }
 
     /// `setCullMode:`. Metal's default culls nothing.
     pub fn set_cull_mode(&mut self, mode: CullMode) {
+        if mode == self.cull_mode {
+            self.building().count(Metric::RepeatedStateSets);
+        }
         self.cull_mode = mode;
         self.dirty |= CULL;
     }
 
     /// `setFrontFacingWinding:`. Metal's default is clockwise.
     pub fn set_front_facing_winding(&mut self, winding: Winding) {
+        if winding == self.winding {
+            self.building().count(Metric::RepeatedStateSets);
+        }
         self.winding = winding;
         self.dirty |= FRONT;
     }
@@ -2304,13 +2452,21 @@ impl RenderCommandEncoder {
 
     /// `setStencilFrontReferenceValue:backReferenceValue:`, each saturated to 255.
     pub fn set_stencil_front_back_reference_value(&mut self, front: u32, back: u32) {
-        self.stencil_reference = [front.min(255), back.min(255)];
+        let reference = [front.min(255), back.min(255)];
+        if reference == self.stencil_reference {
+            self.building().count(Metric::RepeatedStateSets);
+        }
+        self.stencil_reference = reference;
         self.dirty |= REFERENCE;
     }
 
     /// `setBlendColorRed:green:blue:alpha:`. Metal's default is zero.
     pub fn set_blend_color(&mut self, red: f32, green: f32, blue: f32, alpha: f32) {
-        self.blend_color = [red, green, blue, alpha];
+        let color = [red, green, blue, alpha];
+        if color == self.blend_color {
+            self.building().count(Metric::RepeatedStateSets);
+        }
+        self.blend_color = color;
         self.dirty |= BLEND;
     }
 
@@ -2571,6 +2727,10 @@ impl RenderCommandEncoder {
         for (at, viewport) in checked.iter_mut().zip(viewports) {
             *at = self.checked(*viewport)?;
         }
+        let count = viewports.len();
+        if self.viewport_count == count && checked[..count] == self.viewports[..count] {
+            self.building().count(Metric::RepeatedStateSets);
+        }
         self.viewports = checked;
         self.viewports_set(viewports.len());
         Ok(())
@@ -2587,10 +2747,16 @@ impl RenderCommandEncoder {
                 kind: DrawKind::Viewports,
             }));
         }
-        for (at, rect) in rects.iter().enumerate() {
-            self.scissors[at] = self.cut(*rect);
+        let mut cut = self.scissors;
+        for (at, rect) in cut.iter_mut().zip(rects) {
+            *at = self.cut(*rect);
         }
-        self.scissor_count = rects.len();
+        let count = rects.len();
+        if self.scissor_count == count && cut[..count] == self.scissors[..count] {
+            self.building().count(Metric::RepeatedStateSets);
+        }
+        self.scissors = cut;
+        self.scissor_count = count;
         self.dirty |= VIEWPORT;
         Ok(())
     }
@@ -2612,7 +2778,10 @@ impl RenderCommandEncoder {
         action: StoreAction,
         index: usize,
     ) -> Result<(), Error> {
-        later_store(action, self.pass.colors.get(index).and_then(Option::as_ref))
+        later_store(
+            action,
+            self.pass.colors.get_mut(index).and_then(Option::as_mut),
+        )
     }
 
     /// `setDepthStoreAction:`: the store action of the depth attachment, as
@@ -2620,7 +2789,7 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`set_color_store_action`](Self::set_color_store_action).
     pub fn set_depth_store_action(&mut self, action: StoreAction) -> Result<(), Error> {
-        later_store(action, self.pass.depth.as_ref())
+        later_store(action, self.pass.depth.as_mut())
     }
 
     /// `setStencilStoreAction:`: the store action of the stencil attachment, as
@@ -2628,7 +2797,7 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`set_color_store_action`](Self::set_color_store_action).
     pub fn set_stencil_store_action(&mut self, action: StoreAction) -> Result<(), Error> {
-        later_store(action, self.pass.stencil.as_ref())
+        later_store(action, self.pass.stencil.as_mut())
     }
 
     /// `memoryBarrierWithScope:afterStages:beforeStages:` and
@@ -4254,12 +4423,19 @@ impl RenderCommandEncoder {
             let bit_draws = bits
                 .as_ref()
                 .map_or(&[][..], |(_, bit_draws)| bit_draws.draws());
+            // Its tests and references recorded with the values the command buffer holds
+            // already, counted as the encoder's other dynamic state is (`record_state`).
+            let first = self.recorded.is_none();
+            let mut again = 0;
             for at in 0..bit_draws.len().max(1) {
                 if let (Some(draw), Some((offset, _))) = (bit_draws.get(at), &bits) {
-                    record_tests(device, command, draw.tests, self.recorded, (true, true));
+                    let (tests, was) = (draw.tests, self.recorded);
+                    let held_state = building.held_state();
+                    again += record_tests(device, command, tests, was, (true, true), held_state);
                     self.recorded = Some(draw.tests);
                     if at == 0 || bit_draws[at - 1].reference != draw.reference {
-                        record_reference(device, command, draw.reference);
+                        let held_state = building.held_state();
+                        again += record_reference(device, command, draw.reference, held_state);
                     }
                     if at > 0 {
                         let offset = *offset;
@@ -4420,6 +4596,12 @@ impl RenderCommandEncoder {
                         }
                     }
                     (Call::Indexed { .. }, None) => {}
+                }
+            }
+            if again > 0 {
+                building.count_by(Metric::HeldStateRecords, again);
+                if first {
+                    building.count_by(Metric::HeldStateRecordsAtFirstDraws, again);
                 }
             }
         }
@@ -5156,7 +5338,9 @@ impl RenderCommandEncoder {
     /// `hidden`, and the encoder's again at the next draw that is not. A mesh draw has no
     /// primitives (`None`): its pipeline holds no input assembly, which leaves the encoder's
     /// recorded topology as it was (the specification's dynamic state rules), and it biases as
-    /// triangles do, Vulkan's depth bias biasing its polygons alone.
+    /// triangles do, Vulkan's depth bias biasing its polygons alone. Each command recorded with
+    /// the value the command buffer holds already is counted
+    /// ([`Metrics::held_state_records`](crate::Metrics::held_state_records)).
     ///
     /// # Safety
     ///
@@ -5166,14 +5350,29 @@ impl RenderCommandEncoder {
         primitives: Option<(vk::PrimitiveTopology, bool)>,
         hidden: bool,
     ) {
-        let device = &self.core.device;
-        let command = self.command;
         let dirty = self.dirty;
         self.dirty = 0;
+        // As many scissors as viewports, as Vulkan's with-count states require.
+        let count = self.viewport_count;
+        let scissors = (dirty & VIEWPORT != 0 || hidden != self.hidden).then(|| {
+            let mut scissors = [vk::Rect2D::default(); MAX_VIEWPORTS];
+            if !hidden {
+                for (at, scissor) in scissors[..count].iter_mut().enumerate() {
+                    *scissor = rect(self.drawn_through(at));
+                }
+            }
+            scissors
+        });
+        // The encoder's first draw, which records every state.
+        let first = self.recorded.is_none();
+        let device = &self.core.device;
+        let command = self.command;
+        let building = (self.building.as_mut())
+            .expect("an encoder holds its command buffer's recording until it ends");
+        let held_state = building.held_state();
+        let mut again = 0;
         // SAFETY: the command buffer records; each state is dynamic in every render pipeline.
         unsafe {
-            // As many scissors as viewports, as Vulkan's with-count states require.
-            let count = self.viewport_count;
             if dirty & VIEWPORT != 0 {
                 let mut viewports = [vk::Viewport::default(); MAX_VIEWPORTS];
                 for (at, viewport) in viewports.iter_mut().zip(&self.viewports[..count]) {
@@ -5184,15 +5383,11 @@ impl RenderCommandEncoder {
                     }
                 }
                 device.cmd_set_viewport_with_count(command, &viewports[..count]);
+                again += u64::from(held_state.viewports(&viewports[..count]));
             }
-            if dirty & VIEWPORT != 0 || hidden != self.hidden {
-                let mut scissors = [vk::Rect2D::default(); MAX_VIEWPORTS];
-                if !hidden {
-                    for (at, scissor) in scissors[..count].iter_mut().enumerate() {
-                        *scissor = rect(self.drawn_through(at));
-                    }
-                }
+            if let Some(scissors) = scissors {
                 device.cmd_set_scissor_with_count(command, &scissors[..count]);
+                again += u64::from(held_state.scissors(&scissors[..count]));
                 self.hidden = hidden;
             }
             if dirty & CULL != 0 {
@@ -5202,6 +5397,7 @@ impl RenderCommandEncoder {
                     CullMode::Back => vk::CullModeFlags::BACK,
                 };
                 device.cmd_set_cull_mode(command, mode);
+                again += u64::from(held(&mut held_state.cull, mode));
             }
             if dirty & FRONT != 0 {
                 let face = match self.winding {
@@ -5209,19 +5405,23 @@ impl RenderCommandEncoder {
                     Winding::CounterClockwise => vk::FrontFace::COUNTER_CLOCKWISE,
                 };
                 device.cmd_set_front_face(command, face);
+                again += u64::from(held(&mut held_state.front, face));
             }
             // Of the tests, the fields that differ from the ones last recorded; every field
             // before the first draw. A draw whose tests are not dirty copies none of them.
             if dirty & (DEPTH | STENCIL) != 0 {
                 let parts = (dirty & DEPTH != 0, dirty & STENCIL != 0);
-                record_tests(device, command, self.tests, self.recorded, parts);
+                let (tests, was) = (self.tests, self.recorded);
+                again += record_tests(device, command, tests, was, parts, held_state);
                 self.recorded = Some(self.tests);
             }
             if dirty & REFERENCE != 0 {
-                record_reference(device, command, self.stencil_reference);
+                again += record_reference(device, command, self.stencil_reference, held_state);
             }
             if dirty & BLEND != 0 {
                 device.cmd_set_blend_constants(command, &self.blend_color);
+                let bits = self.blend_color.map(f32::to_bits);
+                again += u64::from(held(&mut held_state.blend, bits));
             }
             // Metal biases triangles alone, where the bias or the slope scale is not zero.
             let [constant, slope, clamp] = self.depth_bias;
@@ -5236,14 +5436,19 @@ impl RenderCommandEncoder {
             let biased = triangles && (constant != 0.0 || slope != 0.0);
             if dirty & BIAS != 0 {
                 device.cmd_set_depth_bias(command, constant, clamp, slope);
+                let bits = [constant, clamp, slope].map(f32::to_bits);
+                again += u64::from(held(&mut held_state.bias, bits));
             }
             if dirty & BIAS != 0 || biased != self.biased {
                 device.cmd_set_depth_bias_enable(command, biased);
+                again += u64::from(held(&mut held_state.bias_enable, biased));
                 self.biased = biased;
             }
             if let Some((topology, restart)) = primitives.filter(|&p| self.topology != Some(p)) {
                 device.cmd_set_primitive_topology(command, topology);
                 device.cmd_set_primitive_restart_enable(command, restart);
+                again += u64::from(held(&mut held_state.topology, topology));
+                again += u64::from(held(&mut held_state.restart, restart));
                 self.topology = Some((topology, restart));
             }
             // A pass's own sample locations, once, before its first draw: the dynamic state of
@@ -5254,6 +5459,12 @@ impl RenderCommandEncoder {
                 (self.pass.positions.as_ref()).filter(|_| dirty & LOCATIONS != 0)
             {
                 positions.record(command);
+            }
+        }
+        if again > 0 {
+            building.count_by(Metric::HeldStateRecords, again);
+            if first {
+                building.count_by(Metric::HeldStateRecordsAtFirstDraws, again);
             }
         }
     }
@@ -5319,6 +5530,10 @@ impl RenderCommandEncoder {
         // into while the encoder holds it.
         unsafe { self.pass.end(&core.device, self.command) };
         building.count(Metric::RenderingInterrupts);
+        // A rendering that holds no draw: the encoder's first draw is still to come.
+        if !self.pass_drew {
+            building.count(Metric::RenderingsBeforeFirstDraw);
+        }
         let recorded = record(building, core);
         // SAFETY: the command buffer records outside any rendering and keeps each attachment's
         // texture until it retires; each attachment stays in the layout the pass renders it in,
@@ -5381,7 +5596,8 @@ impl RenderCommandEncoder {
                 building.count(Metric::Resolves);
             }
         }
-        if back.is_empty() {
+        let homed = !back.is_empty();
+        if !homed {
             // Nothing moves home: the barrier that orders the pass before later commands is the
             // segment's next command's, or its end's.
             building.owe_pass();
@@ -5447,6 +5663,28 @@ impl RenderCommandEncoder {
             (core.counters).plane_copied(false, s.bytes(self.pass.reach));
             building.owe_pass();
         }
+        // The copies back owed of the attachments whose store action is `DontCare`, which write
+        // undefined texels (`Metrics::over_backs_after_dont_care`): counted, and made as any
+        // other.
+        if building.copies_over() {
+            for t in self.pass.targets().filter(|t| t.discards) {
+                if let Some(copy) = building.over_back_owed(TextureObject::object(&t.texture)) {
+                    building.count(Metric::OverBacksAfterDontCare);
+                    building.count_by(Metric::OverBackBytesAfterDontCare, copy.bytes);
+                }
+            }
+        }
+        // The pass, for the encoder opened next to compare its own with, where it resolved
+        // nothing (`Metrics::fusable_passes`).
+        if !self.pass.resolving {
+            building.keep_ended_pass(EndedPass {
+                command: self.command,
+                views: attachment_views(&self.pass),
+                area: self.pass.area,
+                layers: self.pass.layers,
+                homed,
+            });
+        }
         self.command_buffer.close_encoder(building);
     }
 }
@@ -5478,7 +5716,8 @@ impl RenderCommandEncoder {
 }
 
 /// Records the fields of `tests` that differ from `was`, the tests last recorded (every field
-/// where none were), of its depth part and of its stencil part where `parts` says so.
+/// where none were), of its depth part and of its stencil part where `parts` says so: the
+/// commands recorded with the value the command buffer holds already (`h`), counted.
 ///
 /// # Safety
 ///
@@ -5489,24 +5728,30 @@ unsafe fn record_tests(
     t: Tests,
     was: Option<Tests>,
     (depth, stencil): (bool, bool),
-) {
+    h: &mut HeldState,
+) -> u64 {
     let both = [vk::StencilFaceFlags::FRONT, vk::StencilFaceFlags::BACK];
+    let mut again = 0;
     // SAFETY: by the caller.
     unsafe {
         if depth {
             if was.is_none_or(|w| w.depth_test != t.depth_test) {
                 device.cmd_set_depth_test_enable(command, t.depth_test);
+                again += u64::from(held(&mut h.depth_test, t.depth_test));
             }
             if was.is_none_or(|w| w.depth_write != t.depth_write) {
                 device.cmd_set_depth_write_enable(command, t.depth_write);
+                again += u64::from(held(&mut h.depth_write, t.depth_write));
             }
             if was.is_none_or(|w| w.depth_compare != t.depth_compare) {
                 device.cmd_set_depth_compare_op(command, t.depth_compare);
+                again += u64::from(held(&mut h.depth_compare, t.depth_compare));
             }
         }
         if stencil {
             if was.is_none_or(|w| w.stencil != t.stencil) {
                 device.cmd_set_stencil_test_enable(command, t.stencil);
+                again += u64::from(held(&mut h.stencil_test, t.stencil));
             }
             for (at, face) in both.iter().enumerate() {
                 let f = &t.faces[at];
@@ -5521,29 +5766,42 @@ unsafe fn record_tests(
                         f.depth_fail,
                         f.compare,
                     );
+                    again += u64::from(held(&mut h.stencil_ops[at], ops(f)));
                 }
                 if old.is_none_or(|o| o.compare_mask != f.compare_mask) {
                     device.cmd_set_stencil_compare_mask(command, *face, f.compare_mask);
+                    again += u64::from(held(&mut h.compare_masks[at], f.compare_mask));
                 }
                 if old.is_none_or(|o| o.write_mask != f.write_mask) {
                     device.cmd_set_stencil_write_mask(command, *face, f.write_mask);
+                    again += u64::from(held(&mut h.write_masks[at], f.write_mask));
                 }
             }
         }
     }
+    again
 }
 
-/// Records `reference`, each face's stencil reference.
+/// Records `reference`, each face's stencil reference: the commands recorded with the value the
+/// command buffer holds already (`held_state`), counted.
 ///
 /// # Safety
 ///
 /// As [`record_tests`].
-unsafe fn record_reference(device: &ash::Device, command: vk::CommandBuffer, reference: [u32; 2]) {
+unsafe fn record_reference(
+    device: &ash::Device,
+    command: vk::CommandBuffer,
+    reference: [u32; 2],
+    held_state: &mut HeldState,
+) -> u64 {
     let both = [vk::StencilFaceFlags::FRONT, vk::StencilFaceFlags::BACK];
-    for (face, reference) in both.iter().zip(reference) {
+    let mut again = 0;
+    for ((face, reference), slot) in both.iter().zip(reference).zip(&mut held_state.references) {
         // SAFETY: by the caller.
         unsafe { device.cmd_set_stencil_reference(command, *face, reference) };
+        again += u64::from(held(slot, reference));
     }
+    again
 }
 
 /// The topology of a draw of `primitive_type`, and whether it restarts strips.
@@ -5892,25 +6150,30 @@ fn around(
 /// A store action an encoder sets for an attachment its pass left unknown, `target` where the
 /// pass has that attachment: the pass stores it whatever the action, and resolves it where it
 /// names a resolve texture, so only an action the rendering could not have begun with is
-/// refused.
+/// refused. The target keeps whether the action is `DontCare` (`Target::discards`).
 ///
 /// Err: [`Refusal::ResolveTexture`] for an action that resolves an attachment that does not;
 /// [`Gap::RenderPass`] of [`RenderPassKind::LateStore`] for one that does not resolve an
 /// attachment that does; as [`ops`].
-fn later_store(action: StoreAction, target: Option<&Target>) -> Result<(), Error> {
+fn later_store(action: StoreAction, target: Option<&mut Target>) -> Result<(), Error> {
     let Some(target) = target else {
         return Ok(());
     };
     ops(LoadAction::Load, action)?;
     match (resolving(action, true)?, target.resolve.is_some()) {
         (true, false) if action != StoreAction::Unknown => {
-            Err(Error::Refused(Refusal::ResolveTexture))
+            return Err(Error::Refused(Refusal::ResolveTexture));
         }
-        (false, true) => Err(Error::Unsupported(Gap::RenderPass {
-            kind: RenderPassKind::LateStore,
-        })),
-        _ => Ok(()),
+        (false, true) => {
+            return Err(Error::Unsupported(Gap::RenderPass {
+                kind: RenderPassKind::LateStore,
+            }))
+        }
+        _ => {}
     }
+    // What Metal leaves of the attachment follows the action set; the device stores it alike.
+    target.discards = action == StoreAction::DontCare;
+    Ok(())
 }
 
 /// The slot of buffer index `index`.

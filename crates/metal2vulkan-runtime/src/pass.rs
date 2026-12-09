@@ -747,6 +747,10 @@ pub(crate) struct Target {
     pub(crate) layout: vk::ImageLayout,
     pub(crate) load: vk::AttachmentLoadOp,
     pub(crate) store: vk::AttachmentStoreOp,
+    /// Metal's store action is `DontCare`, the descriptor's or one the encoder set later: its
+    /// texels are undefined after the pass, which stores them as any other
+    /// ([`ops`]; `Metrics::over_backs_after_dont_care`).
+    pub(crate) discards: bool,
     pub(crate) clear: vk::ClearValue,
     /// Where its store action resolves, its resolve, boxed: a pass that resolves nothing moves
     /// no resolve's room.
@@ -760,6 +764,12 @@ impl Target {
     /// Whether the pass moves its image out of home and back.
     pub(crate) fn moves(&self) -> bool {
         self.layout != self.attachment.home
+    }
+
+    /// Whether its load clears its whole level: `Clear` over a Vulkan render area, `reach`
+    /// ([`Pass::reach`]), of the level's size.
+    pub(crate) fn clears_whole(&self, reach: [u32; 2]) -> bool {
+        self.load == vk::AttachmentLoadOp::CLEAR && reach == self.attachment.extent
     }
 
     /// The colour the pass clears it to, as its rendering's load clears it: `None` for an
@@ -1555,6 +1565,7 @@ fn target(
     clear: vk::ClearValue,
     resolve: Option<Box<Resolve>>,
 ) -> Result<Target, Error> {
+    let discards = store == StoreAction::DontCare;
     let (load, store) = ops(load, store)?;
     let layout = match attachment.home {
         vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL => vk::ImageLayout::ATTACHMENT_OPTIMAL,
@@ -1566,6 +1577,7 @@ fn target(
         layout,
         load,
         store,
+        discards,
         clear,
         resolve,
         stand_in: None,

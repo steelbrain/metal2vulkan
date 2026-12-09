@@ -401,6 +401,35 @@ impl Overs {
         self.ahead > 0
     }
 
+    /// The copy into `texture`'s image that a command using it now owes first
+    /// ([`before`](Self::before)), where it is a texture over a buffer in an image of its own: the
+    /// copy the command records where its image is stale, or, at its first use in the segment,
+    /// that copy or the submission's leading copy it leans on. Read alone, nothing changed: the
+    /// copies a pass's clear overwrites
+    /// ([`Metrics::over_copies_before_clears`](crate::Metrics::over_copies_before_clears)).
+    pub(crate) fn copy_in(&self, texture: &Arc<TextureInner>) -> Option<OverCopy> {
+        if !texture.copied_shared() {
+            return None;
+        }
+        let id = texture.id();
+        match self.used.iter().rposition(|used| used.texture == id) {
+            Some(at) => (self.used[at].image_stale).then_some(self.used[at].copy),
+            None => texture.copied_over().map(|(_, copy)| copy),
+        }
+    }
+
+    /// The copy back that `texture`, a texture over a buffer in an image of its own the segment
+    /// used, owes: a command wrote its image since its bytes last went back. Read alone, nothing
+    /// changed: the copies a pass's `DontCare` store leaves unneeded
+    /// ([`Metrics::over_backs_after_dont_care`](crate::Metrics::over_backs_after_dont_care)).
+    pub(crate) fn back_owed(&self, texture: &Arc<TextureInner>) -> Option<OverCopy> {
+        let id = texture.id();
+        (self.used.iter().rev())
+            .find(|used| used.texture == id)
+            .filter(|used| used.buffer_stale)
+            .map(|used| used.copy)
+    }
+
     /// At the segment's end: every image a command wrote goes back to its buffer (the copies,
     /// which the caller records), and the textures kept are those that lean on the leading copy.
     pub(crate) fn end(&mut self) -> Vec<OverCopy> {
