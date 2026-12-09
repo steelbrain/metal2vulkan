@@ -28,6 +28,8 @@ use crate::tests::labels::Label;
 use crate::{AllocationId, Block, Device, Error, Limit, MemoryClass, Metrics};
 use ash::vk;
 use std::sync::atomic::Ordering::Relaxed;
+use std::thread;
+use std::time::Duration;
 
 /// Waits until the device made its internals and holds a wholly free unit of each class, so the
 /// block-maker thread makes nothing while the test runs.
@@ -40,32 +42,25 @@ fn settle(device: &Device) {
 }
 
 /// Takes a block of `class` and `len` bytes, longer than a unit, so an allocation of its own, and
-/// gives it back: the allocation is idle, and the idle rule weighs it. Its number, and the host
-/// time just before the give-back.
-fn idle(name: &str, device: &Device, class: MemoryClass, len: u64) -> (AllocationId, u64) {
+/// gives it back: the allocation is idle, and the idle rule weighs it. Its number.
+fn idle(name: &str, device: &Device, class: MemoryClass, len: u64) -> AllocationId {
     let block = (device.take_block(class, len))
         .unwrap_or_else(|error| panic!("{name}: a block to give back: {error}"));
     let (id, allocation) = (block.id, block.allocation);
-    let released = crate::host_time();
     (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: a release: {error}"));
     within("the block given back", || device.core().pool.holds(id));
-    (allocation, released)
+    allocation
+}
+
+/// The test's thread late on purpose: it sleeps twice the idle age, so what it left idle is past
+/// the idle age by the clock when it goes on.
+fn late() {
+    thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
 }
 
 /// Whether the pool still holds `allocation` of `class`.
 fn holds(device: &Device, class: MemoryClass, allocation: AllocationId) -> bool {
     (device.core().pool.allocations(class).iter()).any(|&(id, ..)| id == allocation)
-}
-
-/// Checks that the test's take, which ended at `taken`, came within the idle age of the give-back
-/// at `released`: past it the block-maker thread may have freed the idle allocation itself.
-fn in_time(name: &str, released: u64, taken: u64) {
-    assert!(
-        taken - released < IDLE_AGE_NANOS,
-        "{name}: this test's thread took its block {} us after the give-back, past the idle age: \
-         the test, not the runtime, was late",
-        (taken - released) / 1000
-    );
 }
 
 /// The retries, the retries made and the idle allocations freed from `before` to now.
@@ -112,11 +107,12 @@ fn a_private_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() 
         let core = device.core();
         settle(&device);
         let unit = MemoryClass::Private.block_len();
-        let (allocation, released) = idle(name, &device, MemoryClass::Private, 2 * unit);
+        let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
+        // The red arm (temporary): this thread late past the idle age.
+        late();
         let before = device.counters().metrics();
         core.fail_private.store(1, Relaxed);
         let taken = device.take_block(MemoryClass::Private, 3 * unit);
-        in_time(name, released, crate::host_time());
         assert_eq!(
             core.fail_private.load(Relaxed),
             0,
@@ -210,11 +206,15 @@ fn a_shared_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() {
         let core = device.core();
         settle(&device);
         let unit = MemoryClass::Shared.block_len();
-        let (allocation, released) = idle(name, &device, MemoryClass::Shared, 2 * unit);
+        let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
+        late();
+        assert!(
+            holds(&device, MemoryClass::Shared, allocation),
+            "{name}: the idle allocation still in the pool, past the idle age"
+        );
         let before = device.counters().metrics();
         core.fail_shared.store(1, Relaxed);
         let taken = device.take_block(MemoryClass::Shared, 3 * unit);
-        in_time(name, released, crate::host_time());
         assert_eq!(
             core.fail_shared.load(Relaxed),
             0,
@@ -252,7 +252,9 @@ fn a_fill_past_capacity_ends_in_the_allocations_error() {
         settle(&device);
         let unit = MemoryClass::Shared.block_len();
         idle(name, &device, MemoryClass::Shared, 4 * unit);
-        let (fit, _) = idle(name, &device, MemoryClass::Shared, 2 * unit);
+        let fit = idle(name, &device, MemoryClass::Shared, 2 * unit);
+        // The red arm (temporary): this thread late past the idle age.
+        late();
         let before = device.counters().metrics();
         core.fail_shared.store(u32::MAX, Relaxed);
         let mut taken = Vec::new();
@@ -304,11 +306,12 @@ fn an_allocation_at_the_device_s_count_goes_once_an_idle_one_is_freed() {
             let blocks = device.counters().gauges().blocks;
             u32::try_from(blocks).expect("a count of allocations")
         };
-        let (allocation, released) = idle(name, &device, MemoryClass::Private, 2 * unit);
+        let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
+        // The red arm (temporary): this thread late past the idle age.
+        late();
         let before = device.counters().metrics();
         core.allocation_cap.store(live(), Relaxed);
         let taken = device.take_block(MemoryClass::Private, 3 * unit);
-        in_time(name, released, crate::host_time());
         let block = taken.unwrap_or_else(|error| panic!("{name}: the take at the count: {error}"));
         assert!(
             !holds(&device, MemoryClass::Private, allocation),
@@ -363,11 +366,12 @@ fn the_block_maker_s_make_out_of_memory_frees_an_idle_one_in_its_own_pass() {
             .filter(|&&(_, len, live, _)| len == unit && live == 0)
             .map(|&(id, ..)| id)
             .collect();
-        let (allocation, released) = idle(name, &device, MemoryClass::Private, 2 * unit);
+        let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
+        // The red arm (temporary): this thread late past the idle age.
+        late();
         let before = device.counters().metrics();
         core.fail_private.store(1, Relaxed);
         let taken = device.take_block(MemoryClass::Private, unit);
-        in_time(name, released, crate::host_time());
         let block = taken.unwrap_or_else(|error| panic!("{name}: the unit's take: {error}"));
         within("the block-maker thread's unit made", || {
             core.pool.stocked(MemoryClass::Private)
