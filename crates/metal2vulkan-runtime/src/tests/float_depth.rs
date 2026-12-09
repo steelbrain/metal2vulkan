@@ -17,6 +17,7 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::{floats, Buffers};
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, BufferLayout, CompareFunction, ComputePipelineDescriptor, DispatchType,
         FunctionDescriptor, HostBytes, IndexClass, Library, PixelFormat, Region, SamplerDescriptor,
@@ -75,7 +76,7 @@ mod on_device {
         let depths: Vec<f32> = (0..SIDE * SIDE).map(depth).collect();
         let bytes = floats(&depths);
         let lanes = lanes();
-        each_device("float_depth_upload", |name, _, device| {
+        each_device(Label::FloatDepthUpload, |name, _, device| {
             let ok = |result: Result<(), crate::Error>, what: &str| {
                 result.unwrap_or_else(|error| panic!("{name}: {what}: {error}"))
             };

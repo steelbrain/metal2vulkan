@@ -14,6 +14,7 @@ mod on_device {
     #[cfg(target_os = "linux")]
     use crate::tests::import::on_device::{memfd, udmabuf};
     use crate::tests::import::on_device::{releasing, wait_until};
+    use crate::tests::labels::Label;
     use crate::{Device, MemoryClass};
     use ash::vk;
     use std::alloc::Layout;
@@ -658,7 +659,7 @@ mod on_device {
     #[test]
     fn every_device_times_a_dma_buf_import_by_part() {
         let instance = crate::tests::validation::bare(&[]);
-        on_each_device("import_dma_bufs_time", &instance, |name, _, device| {
+        on_each_device(Label::ImportDmaBufsTime, &instance, |name, _, device| {
             let Some(granule) = device.dma_buf_granule() else {
                 println!("dma-buf import time: {name}: binds no dma-buf sparse; not timed");
                 return;
@@ -787,70 +788,76 @@ mod on_device {
     fn every_device_times_a_guest_view_dma_buf_import() {
         use std::os::fd::AsRawFd;
         let instance = crate::tests::validation::bare(&[]);
-        on_each_device("import_view_dma_bufs_time", &instance, |name, _, device| {
-            let Some(granule) = device.dma_buf_granule() else {
-                println!("view dma-buf import time: {name}: binds no dma-buf sparse; not timed");
-                return;
-            };
-            let chunk = (4u64 << 20).next_multiple_of(granule);
-            let file = 4 * chunk;
-            let memfd = memfd(file);
-            if udmabuf_runs(&memfd, &[(0, 4096)]).is_none() {
-                println!("view dma-buf import time: {name}: no UDMABUF_CREATE_LIST; not timed");
-                return;
-            }
-            // Every page of the memfd written first.
-            // SAFETY: a new shared mapping of the memfd's `file` bytes, unmapped below.
-            let whole = unsafe {
-                libc::mmap(
-                    std::ptr::null_mut(),
-                    file as usize,
-                    libc::PROT_READ | libc::PROT_WRITE,
-                    libc::MAP_SHARED,
-                    memfd.as_raw_fd(),
-                    0,
-                )
-            };
-            assert_ne!(whole, libc::MAP_FAILED, "a mapping");
-            for at in (0..file).step_by(4096) {
-                // SAFETY: `at` is inside the mapping.
-                unsafe { whole.cast::<u8>().add(at as usize).write(1) };
-            }
-            // SAFETY: the mapping above, which nothing uses any more.
-            assert_eq!(unsafe { libc::munmap(whole, file as usize) }, 0);
-            for queue in ["idle", "backlogged"] {
-                let stop = Arc::new(AtomicBool::new(false));
-                let worker =
-                    (queue == "backlogged").then(|| backlog(device.clone(), Arc::clone(&stop)));
-                if worker.is_some() {
-                    // The backlog builds before the first import.
-                    thread::sleep(std::time::Duration::from_millis(500));
+        on_each_device(
+            Label::ImportViewDmaBufsTime,
+            &instance,
+            |name, _, device| {
+                let Some(granule) = device.dma_buf_granule() else {
                     println!(
-                        "view dma-buf import time: {name}: threads {}",
-                        thread_names()
+                        "view dma-buf import time: {name}: binds no dma-buf sparse; not timed"
                     );
+                    return;
+                };
+                let chunk = (4u64 << 20).next_multiple_of(granule);
+                let file = 4 * chunk;
+                let memfd = memfd(file);
+                if udmabuf_runs(&memfd, &[(0, 4096)]).is_none() {
+                    println!("view dma-buf import time: {name}: no UDMABUF_CREATE_LIST; not timed");
+                    return;
                 }
-                for runs in [1013u64, 1] {
-                    let mut wholes = Vec::with_capacity(REPS);
-                    let mut creates = Vec::with_capacity(4 * REPS);
-                    let mut by_part = vec![Vec::with_capacity(REPS); DMA_PARTS.len()];
-                    for _ in 0..REPS {
-                        let (chunks, made) = view_chunks(&memfd, 2, chunk, runs);
-                        creates.extend(made);
-                        wholes.push(dma_whole(&device, chunks));
-                        let (chunks, made) = view_chunks(&memfd, 2, chunk, runs);
-                        creates.extend(made);
-                        let steps = dma_parts(&device, chunks);
-                        for (times, took) in by_part.iter_mut().zip(steps) {
-                            times.push(took);
-                        }
+                // Every page of the memfd written first.
+                // SAFETY: a new shared mapping of the memfd's `file` bytes, unmapped below.
+                let whole = unsafe {
+                    libc::mmap(
+                        std::ptr::null_mut(),
+                        file as usize,
+                        libc::PROT_READ | libc::PROT_WRITE,
+                        libc::MAP_SHARED,
+                        memfd.as_raw_fd(),
+                        0,
+                    )
+                };
+                assert_ne!(whole, libc::MAP_FAILED, "a mapping");
+                for at in (0..file).step_by(4096) {
+                    // SAFETY: `at` is inside the mapping.
+                    unsafe { whole.cast::<u8>().add(at as usize).write(1) };
+                }
+                // SAFETY: the mapping above, which nothing uses any more.
+                assert_eq!(unsafe { libc::munmap(whole, file as usize) }, 0);
+                for queue in ["idle", "backlogged"] {
+                    let stop = Arc::new(AtomicBool::new(false));
+                    let worker =
+                        (queue == "backlogged").then(|| backlog(device.clone(), Arc::clone(&stop)));
+                    if worker.is_some() {
+                        // The backlog builds before the first import.
+                        thread::sleep(std::time::Duration::from_millis(500));
+                        println!(
+                            "view dma-buf import time: {name}: threads {}",
+                            thread_names()
+                        );
                     }
-                    let sums: Vec<u128> = (0..REPS)
-                        .map(|rep| by_part.iter().map(|times| times[rep]).sum())
-                        .collect();
-                    let rest = median(&wholes).saturating_sub(median(&sums));
-                    let shape = format!("2 dma-bufs of {chunk} bytes, {runs} runs each, {queue}");
-                    println!(
+                    for runs in [1013u64, 1] {
+                        let mut wholes = Vec::with_capacity(REPS);
+                        let mut creates = Vec::with_capacity(4 * REPS);
+                        let mut by_part = vec![Vec::with_capacity(REPS); DMA_PARTS.len()];
+                        for _ in 0..REPS {
+                            let (chunks, made) = view_chunks(&memfd, 2, chunk, runs);
+                            creates.extend(made);
+                            wholes.push(dma_whole(&device, chunks));
+                            let (chunks, made) = view_chunks(&memfd, 2, chunk, runs);
+                            creates.extend(made);
+                            let steps = dma_parts(&device, chunks);
+                            for (times, took) in by_part.iter_mut().zip(steps) {
+                                times.push(took);
+                            }
+                        }
+                        let sums: Vec<u128> = (0..REPS)
+                            .map(|rep| by_part.iter().map(|times| times[rep]).sum())
+                            .collect();
+                        let rest = median(&wholes).saturating_sub(median(&sums));
+                        let shape =
+                            format!("2 dma-bufs of {chunk} bytes, {runs} runs each, {queue}");
+                        println!(
                         "view dma-buf import time: {name}: {shape}, granule {granule}: the whole \
                      call {}; its steps by hand summed {}; the rest (the whole's median less the \
                      steps') {:.3} ms; each UDMABUF_CREATE_LIST (outside the call) {}",
@@ -859,24 +866,25 @@ mod on_device {
                         rest as f64 / 1e6,
                         shown(&creates)
                     );
-                    for (part, times) in DMA_PARTS.iter().zip(&by_part) {
-                        println!(
-                            "view dma-buf import time: {name}: {shape}: {part} {}",
-                            shown(times)
-                        );
+                        for (part, times) in DMA_PARTS.iter().zip(&by_part) {
+                            println!(
+                                "view dma-buf import time: {name}: {shape}: {part} {}",
+                                shown(times)
+                            );
+                        }
                     }
-                }
-                stop.store(true, Ordering::Relaxed);
-                if let Some(worker) = worker {
-                    let commits = worker.join().expect("the backlog thread");
-                    println!(
+                    stop.store(true, Ordering::Relaxed);
+                    if let Some(worker) = worker {
+                        let commits = worker.join().expect("the backlog thread");
+                        println!(
                     "view dma-buf import time: {name}: the backlog committed {commits} fills of \
                      256 MiB; the device's submissions so far {}",
                     device.counters().metrics().submissions
                 );
+                    }
                 }
-            }
-        });
+            },
+        );
     }
 
     /// `Device::import_host_memory` of 12 KiB, 16 KiB, 17 MiB and 29 MiB of host memory of each
@@ -888,7 +896,7 @@ mod on_device {
     #[test]
     fn every_device_times_a_host_memory_import_by_part() {
         let instance = crate::tests::validation::bare(&[]);
-        on_each_device("import_host_memory_time", &instance, |name, _, device| {
+        on_each_device(Label::ImportHostMemoryTime, &instance, |name, _, device| {
             let Some(alignment) = (device.core().imports.host.as_ref()).map(|(_, at)| *at) else {
                 println!("import time: {name}: imports no host memory; not timed");
                 return;

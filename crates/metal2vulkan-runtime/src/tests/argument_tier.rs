@@ -29,6 +29,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::{
         ArgumentBuffersTier, Block, Buffer, CommandBuffer, CommandBufferStatus, CommandQueue,
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
@@ -170,7 +171,7 @@ pub(crate) mod on_device {
         let Some(library) = library("a8r_buffers") else {
             return;
         };
-        each_device("argument_tier_writable", |name, _, device| {
+        each_device(Label::ArgumentTierWritable, |name, _, device| {
             assert_eq!(
                 device.argument_buffers_support(),
                 ArgumentBuffersTier::Tier2,
@@ -239,7 +240,7 @@ pub(crate) mod on_device {
         let Some(library) = library("ab_tier2") else {
             return;
         };
-        each_device("argument_tier_gpu_written", |name, _, device| {
+        each_device(Label::ArgumentTierGpuWritten, |name, _, device| {
             let copy = state(name, &device, &library, "ab_copy");
             let read = state(name, &device, &library, "ab_read");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -282,7 +283,7 @@ pub(crate) mod on_device {
         let Some(library) = library("ab_tier2") else {
             return;
         };
-        each_device("argument_tier_private", |name, _, device| {
+        each_device(Label::ArgumentTierPrivate, |name, _, device| {
             let read = state(name, &device, &library, "ab_read");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -332,7 +333,7 @@ pub(crate) mod on_device {
         let Some(library) = library("ab_tier2") else {
             return;
         };
-        each_device("argument_tier_indexed", |name, _, device| {
+        each_device(Label::ArgumentTierIndexed, |name, _, device| {
             let read = state(name, &device, &library, "ab_indexed");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -426,7 +427,7 @@ pub(crate) mod on_device {
         let Some(library) = library("ab_pointers") else {
             return;
         };
-        each_device("argument_tier_pointer_members", |name, _, device| {
+        each_device(Label::ArgumentTierPointerMembers, |name, _, device| {
             let sum = state(name, &device, &library, "ab_sum");
             let mut shared = Shared::new(&device);
             let a = shared.of(&device, &u32_bytes((0..THREADS).map(|k| 0x1000 + k)));
@@ -456,7 +457,7 @@ pub(crate) mod on_device {
         let Some(library) = library("ab_pointers") else {
             return;
         };
-        each_device("argument_tier_stored_address", |name, _, device| {
+        each_device(Label::ArgumentTierStoredAddress, |name, _, device| {
             let read = state(name, &device, &library, "ab_address");
             let mut shared = Shared::new(&device);
             let read_from = shared.of(
@@ -484,11 +485,12 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_keeps_memory_read_by_address_alone_past_its_release_until_the_read_retires() {
         use crate::tests::command::on_device::shared_event;
+        use crate::tests::labels::Label;
         const LEN: u64 = 17 << 20;
         let Some(library) = library("ab_pointers") else {
             return;
         };
-        each_device("argument_tier_idle_free", |name, _, device| {
+        each_device(Label::ArgumentTierIdleFree, |name, _, device| {
             let read = state(name, &device, &library, "ab_address");
             let block = (device.take_block(MemoryClass::Shared, LEN)).expect("a block of its own");
             let far = (device.new_buffer(block.id, 0, LEN, Some(0))).expect("its buffer");
@@ -663,7 +665,7 @@ pub(crate) mod on_device {
         let Some(library) = library("ab_pointers") else {
             return;
         };
-        each_device("argument_tier_held_release", |name, _, device| {
+        each_device(Label::ArgumentTierHeldRelease, |name, _, device| {
             let counters = device.counters();
             let read = state(name, &device, &library, "ab_address");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -729,7 +731,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_frees_a_release_under_work_that_cannot_reach_it() {
         use crate::tests::command::on_device::{shared_event, within};
-        each_device("argument_tier_unreached_release", |name, _, device| {
+        each_device(Label::ArgumentTierUnreachedRelease, |name, _, device| {
             let counters = device.counters();
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -794,7 +796,7 @@ pub(crate) mod on_device {
         let Some(library) = library("ab_pointers") else {
             return;
         };
-        each_device("argument_tier_reaching_release", |name, _, device| {
+        each_device(Label::ArgumentTierReachingRelease, |name, _, device| {
             let counters = device.counters();
             let read = state(name, &device, &library, "ab_address");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -865,7 +867,7 @@ pub(crate) mod on_device {
         let Some(library) = library("ab_pointers") else {
             return;
         };
-        each_device("argument_tier_release_before_later", |name, _, device| {
+        each_device(Label::ArgumentTierReleaseBeforeLater, |name, _, device| {
             let (counters, core) = (device.counters(), device.core());
             let read = state(name, &device, &library, "ab_address");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -928,7 +930,7 @@ pub(crate) mod on_device {
         let Some(library) = library("ab_pointers") else {
             return;
         };
-        each_device("argument_tier_slot_address", |name, _, device| {
+        each_device(Label::ArgumentTierSlotAddress, |name, _, device| {
             let convert = state(name, &device, &library, "ab_slot_address");
             let mut shared = Shared::new(&device);
             let elements: Vec<u32> = (0..THREADS + 4).map(|k| 0x500 + 7 * k).collect();

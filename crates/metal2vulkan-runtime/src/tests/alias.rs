@@ -35,6 +35,7 @@ mod on_device {
         floats, input, kernels, libraries, place, place_at, read, write, write_rows, Buffers,
         Kernels, Placed,
     };
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CommandQueue,
@@ -113,7 +114,7 @@ mod on_device {
         let Some(libraries) = libraries() else {
             return;
         };
-        each_device("alias_order", |name, _, device| {
+        each_device(Label::AliasOrder, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -153,7 +154,7 @@ mod on_device {
         let Some(libraries) = libraries() else {
             return;
         };
-        each_device("alias_split", |name, _, device| {
+        each_device(Label::AliasSplit, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -192,7 +193,7 @@ mod on_device {
         let Some(libraries) = libraries() else {
             return;
         };
-        each_device("alias_in_place", |name, _, device| {
+        each_device(Label::AliasInPlace, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -224,7 +225,7 @@ mod on_device {
         let Some(libraries) = libraries() else {
             return;
         };
-        each_device("alias_released", |name, _, device| {
+        each_device(Label::AliasReleased, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -283,7 +284,7 @@ mod on_device {
         let Some(writes) = library(&fixtures_dir().join("examples/lost_writes.ll")) else {
             return;
         };
-        each_device("alias_draw", |name, _, device| {
+        each_device(Label::AliasDraw, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -355,7 +356,7 @@ mod on_device {
         let Some(libraries) = libraries() else {
             return;
         };
-        each_device("alias_apart", |name, _, device| {
+        each_device(Label::AliasApart, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -402,7 +403,7 @@ mod on_device {
     /// device's count of placements that take part is back where it was.
     #[test]
     fn every_device_takes_no_part_for_heap_buffers_that_meet_only_buffers() {
-        each_device("alias_buffers", |name, _, device| {
+        each_device(Label::AliasBuffers, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let (block, heap) = heap(name, &device);
@@ -457,7 +458,7 @@ mod on_device {
     /// placements at most. The buffers' bytes and the textures' are apart.
     #[test]
     fn every_device_looks_at_a_heap_s_textures_alone_to_place_a_buffer() {
-        each_device("alias_examined", |name, _, device| {
+        each_device(Label::AliasExamined, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 6))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let (block, heap) = heap(name, &device);
@@ -533,7 +534,7 @@ mod on_device {
     /// and a heap texture has none.
     #[test]
     fn every_device_keeps_a_host_write_into_a_stale_heap_texture_through_its_next_gpu_write() {
-        each_device("alias_host_write", |name, _, device| {
+        each_device(Label::AliasHostWrite, |name, _, device| {
             let done = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
             };
@@ -654,7 +655,7 @@ mod on_device {
         let Some(libraries) = libraries() else {
             return;
         };
-        each_device("alias_first_use", |name, _, device| {
+        each_device(Label::AliasFirstUse, |name, _, device| {
             let done = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
             };

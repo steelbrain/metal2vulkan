@@ -20,6 +20,7 @@
 mod on_device {
     use crate::tests::command::on_device::on_each_device;
     use crate::tests::draw::on_device::{library, run, Buffers, SIDE};
+    use crate::tests::labels::Label;
     use crate::{
         ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, HostBytes,
         LoadAction, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
@@ -324,7 +325,7 @@ mod on_device {
         // and the test expects the warning once for each such pass.
         let instance = crate::tests::validation::instance(&[]);
         let mut warned = 0;
-        on_each_device("layered", &instance, |name, _, device| {
+        on_each_device(Label::Layered, &instance, |name, _, device| {
             let core = device.core();
             if !core.feedback_loop {
                 warned += (PASSES.iter()).filter(|pass| pass.length <= 1).count();

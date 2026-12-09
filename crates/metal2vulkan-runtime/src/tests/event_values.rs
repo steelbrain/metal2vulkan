@@ -17,6 +17,7 @@ use crate::device::lock;
 use crate::tests::command::on_device::{
     each_device, fill, finished, shared_event, within, Arena, Busy, PATIENCE,
 };
+use crate::tests::labels::Label;
 use crate::{Buffer, CommandBuffer, CommandQueue, Device, Event, SharedEvent};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -96,7 +97,7 @@ fn settled(name: &str, device: &Device, event: &SharedEvent) -> (u64, u64) {
 /// 2, while the event reads Metal's values.
 #[test]
 fn the_semaphore_counts_signals_not_values() {
-    each_device("event_signals_counted", |name, _, device| {
+    each_device(Label::EventSignalsCounted, |name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         for (value, signals) in [(1u64 << 40, 1), (3 << 40, 2)] {
@@ -118,7 +119,7 @@ fn the_semaphore_counts_signals_not_values() {
 /// and a 9 is the semaphore's second signal.
 #[test]
 fn a_lower_signal_moves_neither_the_value_nor_the_semaphore() {
-    each_device("event_lower_signal", |name, _, device| {
+    each_device(Label::EventLowerSignal, |name, _, device| {
         let event = shared_event(&device);
         let (first, second) = (queue(&device), queue(&device));
         let mut kept = Vec::new();
@@ -146,7 +147,7 @@ fn a_lower_signal_moves_neither_the_value_nor_the_semaphore() {
 /// semaphore's 2, where Metal's values would move it from 7 to 2^40 + 1.
 #[test]
 fn a_host_set_between_two_gpu_signals_moves_the_semaphore_by_one() {
-    each_device("event_host_set_between", |name, _, device| {
+    each_device(Label::EventHostSetBetween, |name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let seven = signal(name, &device, &queue, event.as_event(), 7);
@@ -174,7 +175,7 @@ fn a_host_set_between_two_gpu_signals_moves_the_semaphore_by_one() {
 /// lands; a host set of 30 then meets a wait for 25 at once, with the semaphore still at 2.
 #[test]
 fn a_host_wait_is_met_by_a_later_signal_or_by_the_host_value() {
-    each_device("event_host_waits", |name, _, device| {
+    each_device(Label::EventHostWaits, |name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let busy = Busy::new(&device);
@@ -208,7 +209,7 @@ fn a_host_wait_is_met_by_a_later_signal_or_by_the_host_value() {
 /// once the GPU runs the semaphore reads 256 and the event 256 · 2^32.
 #[test]
 fn many_pending_signals_each_take_the_next_count() {
-    each_device("event_many_pending", |name, _, device| {
+    each_device(Label::EventManyPending, |name, _, device| {
         let mut arena = Arena::new(&device);
         let spacer = arena.buffer();
         let event = shared_event(&device);
@@ -250,7 +251,7 @@ fn many_pending_signals_each_take_the_next_count() {
 /// that the semaphore only rises.
 #[test]
 fn a_signal_not_above_what_is_known_is_dropped() {
-    each_device("event_signal_dropped", |name, _, device| {
+    each_device(Label::EventSignalDropped, |name, _, device| {
         let event = device.new_event().expect("an event");
         let (first, second) = (queue(&device), queue(&device));
         let busy = Busy::new(&device);
@@ -281,7 +282,7 @@ fn a_signal_not_above_what_is_known_is_dropped() {
 /// the value is 7.
 #[test]
 fn the_host_floor_takes_effect_at_once_and_never_on_the_semaphore() {
-    each_device("event_host_floor", |name, _, device| {
+    each_device(Label::EventHostFloor, |name, _, device| {
         let mut arena = Arena::new(&device);
         let (signalled, met, above) = (arena.buffer(), arena.buffer(), arena.buffer());
         let event = shared_event(&device);
@@ -338,7 +339,7 @@ fn the_host_floor_takes_effect_at_once_and_never_on_the_semaphore() {
 /// wait for 5 is met at once, and once the GPU's seven reaches the semaphore the value is still 9.
 #[test]
 fn a_host_set_above_a_pending_signal_reaches_every_wait_below_it() {
-    each_device("event_host_above", |name, _, device| {
+    each_device(Label::EventHostAbove, |name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let busy = Busy::new(&device);
@@ -370,7 +371,7 @@ fn a_host_set_above_a_pending_signal_reaches_every_wait_below_it() {
 /// on every device, whatever its `maxTimelineSemaphoreValueDifference`.
 #[test]
 fn the_largest_value_is_kept() {
-    each_device("event_largest_value", |name, _, device| {
+    each_device(Label::EventLargestValue, |name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let first = signal(name, &device, &queue, event.as_event(), u64::MAX);
@@ -396,7 +397,7 @@ fn the_largest_value_is_kept() {
 /// counts are printed.
 #[test]
 fn a_value_the_host_sees_is_one_a_host_wait_confirmed() {
-    each_device("event_confirmed_reads", |name, _, device| {
+    each_device(Label::EventConfirmedReads, |name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let counters = device.counters();
@@ -465,7 +466,7 @@ fn a_value_the_host_sees_is_one_a_host_wait_confirmed() {
 /// ([`a_value_the_host_sees_is_one_a_host_wait_confirmed`]). The counts are printed.
 #[test]
 fn each_value_a_gpu_signal_raises_is_confirmed_by_one_wait_before_the_host_sees_it() {
-    each_device("event_value_confirmed_once", |name, _, device| {
+    each_device(Label::EventValueConfirmedOnce, |name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let counters = device.counters();
@@ -492,7 +493,7 @@ fn each_value_a_gpu_signal_raises_is_confirmed_by_one_wait_before_the_host_sees_
 /// them all, in the order posted.
 #[test]
 fn the_first_notification_starts_the_thread() {
-    each_device("event_listener_order", |name, _, device| {
+    each_device(Label::EventListenerOrder, |name, _, device| {
         let event = shared_event(&device);
         event.set_signaled_value(1);
         let (send, receive) = mpsc::channel();

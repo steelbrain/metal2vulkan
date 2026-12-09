@@ -24,6 +24,7 @@
 
 use crate::memory::IDLE_AGE_NANOS;
 use crate::tests::command::on_device::{each_device, within};
+use crate::tests::labels::Label;
 use crate::{AllocationId, Block, Device, Error, Limit, MemoryClass, Metrics};
 use ash::vk;
 use std::sync::atomic::Ordering::Relaxed;
@@ -107,7 +108,7 @@ fn release(name: &str, device: &Device, block: Block) {
 /// block is device-local and nothing spilled.
 #[test]
 fn a_private_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() {
-    each_device("allocation_retry_private", |name, _, device| {
+    each_device(Label::AllocationRetryPrivate, |name, _, device| {
         let core = device.core();
         settle(&device);
         let unit = MemoryClass::Private.block_len();
@@ -152,7 +153,7 @@ fn a_private_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() 
 /// buffer takes, or fails out of device memory where it takes no other.
 #[test]
 fn an_allocation_out_of_memory_with_nothing_idle_spills_or_fails_as_before() {
-    each_device("allocation_retry_none_idle", |name, _, device| {
+    each_device(Label::AllocationRetryNoneIdle, |name, _, device| {
         let core = device.core();
         settle(&device);
         let before = device.counters().metrics();
@@ -205,7 +206,7 @@ fn an_allocation_out_of_memory_with_nothing_idle_spills_or_fails_as_before() {
 /// length present: the idle one is freed and the second call in the Shared type goes.
 #[test]
 fn a_shared_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() {
-    each_device("allocation_retry_shared", |name, _, device| {
+    each_device(Label::AllocationRetryShared, |name, _, device| {
         let core = device.core();
         settle(&device);
         let unit = MemoryClass::Shared.block_len();
@@ -246,7 +247,7 @@ fn a_shared_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() {
 /// allocation of another length is there to free.
 #[test]
 fn a_fill_past_capacity_ends_in_the_allocations_error() {
-    each_device("allocation_retry_fill", |name, _, device| {
+    each_device(Label::AllocationRetryFill, |name, _, device| {
         let core = device.core();
         settle(&device);
         let unit = MemoryClass::Shared.block_len();
@@ -295,7 +296,7 @@ fn a_fill_past_capacity_ends_in_the_allocations_error() {
 /// count, with nothing idle, the take is `Limit::MemoryAllocations` at the cap.
 #[test]
 fn an_allocation_at_the_device_s_count_goes_once_an_idle_one_is_freed() {
-    each_device("allocation_retry_count", |name, _, device| {
+    each_device(Label::AllocationRetryCount, |name, _, device| {
         let core = device.core();
         settle(&device);
         let unit = MemoryClass::Private.block_len();
@@ -354,7 +355,7 @@ fn an_allocation_at_the_device_s_count_goes_once_an_idle_one_is_freed() {
 /// the Private type with nothing spilled.
 #[test]
 fn the_block_maker_s_make_out_of_memory_frees_an_idle_one_in_its_own_pass() {
-    each_device("allocation_retry_maker", |name, _, device| {
+    each_device(Label::AllocationRetryMaker, |name, _, device| {
         let core = device.core();
         settle(&device);
         let unit = MemoryClass::Private.block_len();

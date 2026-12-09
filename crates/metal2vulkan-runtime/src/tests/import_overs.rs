@@ -19,6 +19,7 @@ mod on_device {
         descriptor, examples, pass, run, state, texels, vertices, Buffers, BLACK, GREEN, SIDE,
     };
     use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
+    use crate::tests::labels::Label;
     use crate::tests::layouts::{moves, no_external_preinitialized, Recording};
     use crate::texture::TextureObject;
     use crate::{
@@ -169,7 +170,7 @@ mod on_device {
         let Some(library) = examples() else {
             return;
         };
-        each_device("import_overs", |name, _, device| {
+        each_device(Label::ImportOvers, |name, _, device| {
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let pitch = ROW.next_multiple_of(answer);
@@ -276,7 +277,7 @@ mod on_device {
     #[test]
     fn every_device_names_a_texture_over_a_dma_buf_in_no_preinitialized_layout() {
         let _recording = Recording::start();
-        each_device("import_overs layouts", |name, _, device| {
+        each_device(Label::ImportOversLayouts, |name, _, device| {
             let handle = device.core().device.handle();
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -374,7 +375,7 @@ mod on_device {
             return;
         };
         let draw = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("import_overs draw", |name, _, device| {
+        each_device(Label::ImportOversDraw, |name, _, device| {
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let row = u64::from(SIDE) * 4;

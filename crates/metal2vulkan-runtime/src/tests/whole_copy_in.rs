@@ -15,6 +15,7 @@
 //!   repro of the same calls), and none with the move from undefined.
 
 use crate::tests::command::on_device::{each_device, finished};
+use crate::tests::labels::Label;
 use crate::texture::{Placed, TextureObject};
 use crate::{
     BufferLayout, CommandBufferStatus, Device, IndexClass, MemoryClass, PixelFormat, StorageMode,
@@ -59,7 +60,7 @@ fn discards(
 
 #[test]
 fn the_move_before_a_copy_in_starts_from_undefined_for_a_whole_subresource() {
-    each_device("whole_copy_in_moves", |name, _, device| {
+    each_device(Label::WholeCopyInMoves, |name, _, device| {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 8)).expect("indices");
         let read = TextureUsage::SHADER_READ;
         let make = |d: &TextureDescriptor, index: u32| {
@@ -156,7 +157,7 @@ fn advance(bytes: &mut [u8]) {
 
 #[test]
 fn whole_refills_of_a_render_target_each_read_back_whole() {
-    each_device("whole_copy_in_refills", |name, _, device| {
+    each_device(Label::WholeCopyInRefills, |name, _, device| {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 1)).expect("indices");
         let usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
         let d = private(PixelFormat::R8Unorm, [WIDTH, HEIGHT, 1], usage);

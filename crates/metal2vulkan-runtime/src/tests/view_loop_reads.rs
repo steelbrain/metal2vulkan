@@ -31,6 +31,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, read, run, state, target, Buffers, BLUE,
     };
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Error, IndexClass, LoadAction, PixelFormat, PrimitiveType, RenderPassDescriptor,
@@ -59,7 +60,7 @@ mod on_device {
         let format = PixelFormat::RGBA8UnormSRGB;
         let plain = descriptor(&library, "colored_fragment", format);
         let own = descriptor(&library, "own_pixel_fragment", format);
-        each_device("view_loop_reads", |name, _, device| {
+        each_device(Label::ViewLoopReads, |name, _, device| {
             let looped = device.core().feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

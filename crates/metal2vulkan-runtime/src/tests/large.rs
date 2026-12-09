@@ -16,6 +16,7 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished, Arena};
     use crate::tests::compute::on_device::{add, step, WORDS};
+    use crate::tests::labels::Label;
     use crate::{Buffer, CommandQueue, ComputePipelineState, Device, DispatchType, MemoryClass};
     use std::thread;
     use std::time::{Duration, Instant};
@@ -165,7 +166,7 @@ mod on_device {
     /// zero at its first, middle and last pages, and the writes after it read back.
     #[test]
     fn every_device_reads_and_writes_the_far_pages_of_a_buffer_of_over_half_a_gib() {
-        each_device("large_buffer", |name, _, device| {
+        each_device(Label::LargeBuffer, |name, _, device| {
             let kernels = Kernels::new(&device);
             let queue = device.new_command_queue(4).expect("a queue");
             let mut arena = Arena::new(&device);
@@ -187,7 +188,7 @@ mod on_device {
     /// until the work retired.
     #[test]
     fn every_device_keeps_a_buffer_of_over_half_a_gib_released_in_flight_until_its_work_retires() {
-        each_device("large_buffer_released", |name, _, device| {
+        each_device(Label::LargeBufferReleased, |name, _, device| {
             let kernels = Kernels::new(&device);
             let queue = device.new_command_queue(4).expect("a queue");
             let mut arena = Arena::new(&device);
@@ -260,7 +261,7 @@ mod on_device {
     #[test]
     fn every_device_takes_no_block_an_encoded_uncommitted_command_buffer_holds() {
         const SMALL: u64 = 4 << 20;
-        each_device("block_held_by_encoding", |name, _, device| {
+        each_device(Label::BlockHeldByEncoding, |name, _, device| {
             let kernels = Kernels::new(&device);
             let queue = device.new_command_queue(4).expect("a queue");
             let take = |len: u64| {

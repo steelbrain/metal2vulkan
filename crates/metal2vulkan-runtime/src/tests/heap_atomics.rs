@@ -37,6 +37,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::labels::Label;
     use crate::tests::storage_element::on_device::place_id;
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
@@ -500,7 +501,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d_array.u.v4i32(ptr ad
             Err(error) => panic!("the heap atomic kernels: {error:?}"),
         };
         let mut wrong = Vec::new();
-        each_device("heap texture atomics", |name, _, device| {
+        each_device(Label::HeapTextureAtomics, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 24))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut arena = Arena::new(&device);
@@ -654,7 +655,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d_array.u.v4i32(ptr ad
         // Texel `i` of slice `s` of the `RGBA8Uint` texture.
         let rgba = |s: u32, i: u32| [i, i + 16, i + 32 + 64 * s, 200 - i].map(|b| b as u8);
         let mut wrong = Vec::new();
-        each_device("heap atomic group members", |name, _, device| {
+        each_device(Label::HeapAtomicGroupMembers, |name, _, device| {
             let pipeline = state(&device, &library, "heap_mixed")
                 .unwrap_or_else(|error| panic!("{name}: heap_mixed: {error}"));
             // Both classes of the group are in the module: the atomic's R32 one and the formatless

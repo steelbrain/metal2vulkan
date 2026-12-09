@@ -11,6 +11,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::tests::spirv_instructions;
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
@@ -152,7 +153,7 @@ entry:
         ));
         let threads = INPUTS.len() as u32;
         let out_len = (INPUTS.len() * WORDS * 4) as u64;
-        each_device("signed_zeros", |name, _, device| {
+        each_device(Label::SignedZeros, |name, _, device| {
             let pipeline = (device.core().translator)
                 .compile_compute_pipeline(&descriptor, &Budget::standard())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

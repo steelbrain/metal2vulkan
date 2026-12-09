@@ -31,6 +31,7 @@
 //! `llvm-as` assembles them, and without it the tests skip visibly.
 
 use crate::tests::command::on_device::{each_device, finished};
+use crate::tests::labels::Label;
 use crate::tests::opencl_mode::{buffer, kernel_list, words, words_buffer};
 use crate::{
     Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
@@ -346,7 +347,7 @@ fn run(
 
 /// `v` on every device of the cfg's kind: every thread's value is [`want`]'s. A device whose
 /// value differs anywhere fails with the count of threads that differ and the first few.
-fn check(test: &str, v: Variant) {
+fn check(test: Label, v: Variant) {
     let library = match llvm_assemble_text(&module(v)) {
         Ok(air) => Library::from_air(&air).expect("the library"),
         Err(AssembleError::Missing(why)) => {
@@ -378,7 +379,7 @@ fn check(test: &str, v: Variant) {
 
 /// Each variant's test.
 macro_rules! variants {
-    ($($name:ident: $mode:ident, $sync:ident, $flags:literal, $carrier:ident;)*) => {
+    ($($name:ident: $label:path, $mode:ident, $sync:ident, $flags:literal, $carrier:ident;)*) => {
         $(
             #[test]
             fn $name() {
@@ -388,27 +389,27 @@ macro_rules! variants {
                     flags: $flags,
                     carrier: Carrier::$carrier,
                 };
-                check(stringify!($name), v);
+                check($label, v);
             }
         )*
     };
 }
 
 variants! {
-    a_barrier_of_mem_threadgroup_orders_threadgroup_data_across_waves: Plain, Barrier, 2, Threadgroup;
-    a_barrier_of_mem_device_orders_device_data_across_waves: Plain, Barrier, 1, Device;
-    a_barrier_of_both_mem_flags_orders_threadgroup_data_across_waves: Plain, Barrier, 3, Threadgroup;
-    a_barrier_of_both_mem_flags_orders_device_data_across_waves: Plain, Barrier, 3, Device;
-    a_fence_of_flags_1_orders_threadgroup_data_across_waves: Plain, Fence, 1, Threadgroup;
-    a_fence_of_flags_2_orders_device_data_across_waves: Plain, Fence, 2, Device;
-    a_fence_of_flags_3_orders_threadgroup_data_across_waves: Plain, Fence, 3, Threadgroup;
-    a_fence_of_flags_3_orders_device_data_across_waves: Plain, Fence, 3, Device;
-    opencl_mode_barrier_of_flags_1_orders_threadgroup_data_across_waves: OpenCl, Barrier, 1, Threadgroup;
-    opencl_mode_barrier_of_flags_2_orders_device_data_across_waves: OpenCl, Barrier, 2, Device;
-    opencl_mode_barrier_of_flags_3_orders_threadgroup_data_across_waves: OpenCl, Barrier, 3, Threadgroup;
-    opencl_mode_barrier_of_flags_3_orders_device_data_across_waves: OpenCl, Barrier, 3, Device;
-    opencl_mode_three_operand_barrier_of_flags_1_orders_threadgroup_data_across_waves: OpenCl, ThreeOperandBarrier, 1, Threadgroup;
-    opencl_mode_three_operand_barrier_of_flags_2_orders_device_data_across_waves: OpenCl, ThreeOperandBarrier, 2, Device;
-    opencl_mode_three_operand_barrier_of_flags_3_orders_threadgroup_data_across_waves: OpenCl, ThreeOperandBarrier, 3, Threadgroup;
-    opencl_mode_three_operand_barrier_of_flags_3_orders_device_data_across_waves: OpenCl, ThreeOperandBarrier, 3, Device;
+    a_barrier_of_mem_threadgroup_orders_threadgroup_data_across_waves: Label::ABarrierOfMemThreadgroupOrdersThreadgroupDataAcrossWaves, Plain, Barrier, 2, Threadgroup;
+    a_barrier_of_mem_device_orders_device_data_across_waves: Label::ABarrierOfMemDeviceOrdersDeviceDataAcrossWaves, Plain, Barrier, 1, Device;
+    a_barrier_of_both_mem_flags_orders_threadgroup_data_across_waves: Label::ABarrierOfBothMemFlagsOrdersThreadgroupDataAcrossWaves, Plain, Barrier, 3, Threadgroup;
+    a_barrier_of_both_mem_flags_orders_device_data_across_waves: Label::ABarrierOfBothMemFlagsOrdersDeviceDataAcrossWaves, Plain, Barrier, 3, Device;
+    a_fence_of_flags_1_orders_threadgroup_data_across_waves: Label::AFenceOfFlags1OrdersThreadgroupDataAcrossWaves, Plain, Fence, 1, Threadgroup;
+    a_fence_of_flags_2_orders_device_data_across_waves: Label::AFenceOfFlags2OrdersDeviceDataAcrossWaves, Plain, Fence, 2, Device;
+    a_fence_of_flags_3_orders_threadgroup_data_across_waves: Label::AFenceOfFlags3OrdersThreadgroupDataAcrossWaves, Plain, Fence, 3, Threadgroup;
+    a_fence_of_flags_3_orders_device_data_across_waves: Label::AFenceOfFlags3OrdersDeviceDataAcrossWaves, Plain, Fence, 3, Device;
+    opencl_mode_barrier_of_flags_1_orders_threadgroup_data_across_waves: Label::OpenclModeBarrierOfFlags1OrdersThreadgroupDataAcrossWaves, OpenCl, Barrier, 1, Threadgroup;
+    opencl_mode_barrier_of_flags_2_orders_device_data_across_waves: Label::OpenclModeBarrierOfFlags2OrdersDeviceDataAcrossWaves, OpenCl, Barrier, 2, Device;
+    opencl_mode_barrier_of_flags_3_orders_threadgroup_data_across_waves: Label::OpenclModeBarrierOfFlags3OrdersThreadgroupDataAcrossWaves, OpenCl, Barrier, 3, Threadgroup;
+    opencl_mode_barrier_of_flags_3_orders_device_data_across_waves: Label::OpenclModeBarrierOfFlags3OrdersDeviceDataAcrossWaves, OpenCl, Barrier, 3, Device;
+    opencl_mode_three_operand_barrier_of_flags_1_orders_threadgroup_data_across_waves: Label::OpenclModeThreeOperandBarrierOfFlags1OrdersThreadgroupDataAcrossWaves, OpenCl, ThreeOperandBarrier, 1, Threadgroup;
+    opencl_mode_three_operand_barrier_of_flags_2_orders_device_data_across_waves: Label::OpenclModeThreeOperandBarrierOfFlags2OrdersDeviceDataAcrossWaves, OpenCl, ThreeOperandBarrier, 2, Device;
+    opencl_mode_three_operand_barrier_of_flags_3_orders_threadgroup_data_across_waves: Label::OpenclModeThreeOperandBarrierOfFlags3OrdersThreadgroupDataAcrossWaves, OpenCl, ThreeOperandBarrier, 3, Threadgroup;
+    opencl_mode_three_operand_barrier_of_flags_3_orders_device_data_across_waves: Label::OpenclModeThreeOperandBarrierOfFlags3OrdersDeviceDataAcrossWaves, OpenCl, ThreeOperandBarrier, 3, Device;
 }

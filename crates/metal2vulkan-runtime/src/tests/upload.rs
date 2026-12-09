@@ -35,6 +35,7 @@ mod on_device {
         behind_busy, each_device, each_device_in_both_forms, finished, within, Busy, PATIENCE,
     };
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, BufferLayout, CommandBuffer, CommandBufferStatus, Device, DeviceOptions, Error,
         Gauges, IndexClass, MemoryClass, PixelFormat, Region, StorageMode, Texture,
@@ -530,7 +531,7 @@ mod on_device {
     /// it, and the new texture's move home completes with the next one's submission.
     #[test]
     fn every_device_puts_a_call_after_a_commit_in_the_next_commit_s_submission() {
-        each_device("upload cut", |name, _, device| {
+        each_device(Label::UploadCut, |name, _, device| {
             let core = device.core();
             device
                 .grant_indices(IndexClass::Texture, 4096, 2)
@@ -622,7 +623,7 @@ mod on_device {
     #[test]
     fn every_device_frees_an_image_its_upload_held_past_its_release_by_the_release_s_mark() {
         use std::sync::mpsc::channel;
-        each_device("upload held image", |name, _, device| {
+        each_device(Label::UploadHeldImage, |name, _, device| {
             let counters = device.counters();
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -715,7 +716,7 @@ mod on_device {
     /// image with a barrier of its own, as command buffer boundaries add no order.
     #[test]
     fn every_device_orders_a_copy_after_a_copy_in_two_uploads_of_one_submission() {
-        each_device("upload copy after copy", |name, _, device| {
+        each_device(Label::UploadCopyAfterCopy, |name, _, device| {
             let core = device.core();
             device
                 .grant_indices(IndexClass::Texture, 4096, 1)
@@ -815,7 +816,7 @@ mod on_device {
     #[test]
     fn every_device_counts_and_times_its_own_command_buffers() {
         use crate::tests::managed::on_device::new_managed;
-        each_device_in_both_forms("own command buffers", |name, _, device| {
+        each_device_in_both_forms(Label::OwnCommandBuffers, |name, _, device| {
             let counters = device.counters();
             let copies = !device.has_unified_memory();
             let timed = cfg!(m2v_cpu_icd);

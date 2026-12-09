@@ -17,6 +17,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, read, readable, run, state, Buffers, BLUE, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         ColorAttachmentDescriptor, Error, IndexClass, LoadAction, MemoryClass, PixelFormat,
@@ -48,7 +49,7 @@ mod on_device {
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         let first = descriptor(&library, "first_texel_fragment", PixelFormat::RGBA8Unorm);
-        each_device("in_place_reads", |name, _, device| {
+        each_device(Label::InPlaceReads, |name, _, device| {
             let looped = device.core().feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -165,7 +166,7 @@ mod on_device {
             "own_pixel_fragment",
             PixelFormat::RGBA8Unorm,
         ));
-        each_device("mixed_inputs", |name, _, device| {
+        each_device(Label::MixedInputs, |name, _, device| {
             let core = device.core();
             let looped = core.feedback_loop;
             (core.linear_inputs_refused).store(true, std::sync::atomic::Ordering::Relaxed);

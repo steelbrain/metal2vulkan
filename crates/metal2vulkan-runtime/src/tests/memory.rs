@@ -119,6 +119,7 @@ mod on_device {
     use crate::tests::command::on_device::{finished, PATIENCE};
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::labels::Label;
     use crate::{
         AllocationId, AllocationInfo, Block, BlockId, BlockInfo, BlockMappings, Buffer,
         CommandBufferStatus, ComputePipelineState, Device, DeviceOptions, DispatchType, Error,
@@ -436,7 +437,7 @@ mod on_device {
     }
 
     /// The matrix's leak records: each kind's live count after the device dropped.
-    fn print_gauges_at_drop(test: &str, gauges: Gauges) {
+    fn print_gauges_at_drop(test: Label, gauges: Gauges) {
         for (kind, value) in [("buffers", gauges.buffers), ("blocks", gauges.blocks)] {
             println!("M2V-MATRIX gauge {test}/{kind}@drop {value}");
         }
@@ -508,7 +509,7 @@ mod on_device {
             device.release_block(block).expect("a release");
             drop(device);
             let gauges = counters.gauges();
-            print_gauges_at_drop("buffer_2_gib", gauges);
+            print_gauges_at_drop(Label::Buffer2Gib, gauges);
             assert_eq!(gauges, Gauges::default(), "{name}: gauges after teardown");
             println!("memory: {name}: a buffer of 2 GiB made, 2 GiB and a byte refused");
         }
@@ -766,7 +767,7 @@ mod on_device {
             drop((view, whole, gpu, queue));
             drop(device);
             let gauges = counters.gauges();
-            print_gauges_at_drop("blocks_teardown", gauges);
+            print_gauges_at_drop(Label::BlocksTeardown, gauges);
             assert_eq!(gauges, Gauges::default(), "{name}: gauges after teardown");
             assert_each_unmapped_once(name, &hook);
             for unmapped in &hook.unmapped()[1..] {
@@ -2242,7 +2243,7 @@ mod on_device {
             drop(first);
             drop(device);
             wait_until("the teardown", || counters.gauges() == Gauges::default());
-            print_gauges_at_drop("memory_allocation_count", counters.gauges());
+            print_gauges_at_drop(Label::MemoryAllocationCount, counters.gauges());
             println!("memory: {name}: refused past {MAX} allocations");
         }
     }

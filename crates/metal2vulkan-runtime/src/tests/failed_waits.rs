@@ -13,6 +13,7 @@ use crate::tests::command::on_device::{
     each_device, fill, finished, shared_event, within, Arena, Busy, PATIENCE,
 };
 use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+use crate::tests::labels::Label;
 use crate::texture::TextureObject;
 use crate::{
     CommandBuffer, CommandBufferStatus, CommandQueue, Device, IndexClass, PixelFormat,
@@ -51,7 +52,7 @@ fn done(command_buffer: &CommandBuffer) -> bool {
 /// for, delivers the owed one: the listener runs while the gate still holds both fills.
 #[test]
 fn a_failed_wake_is_owed_to_the_next_wake() {
-    each_device("failed_wake_owed", |name, _, device| {
+    each_device(Label::FailedWakeOwed, |name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let event = shared_event(&device);
@@ -101,7 +102,7 @@ fn a_failed_wake_is_owed_to_the_next_wake() {
 /// return while the gate holds the fill, and returns once it opens.
 #[test]
 fn a_failed_idle_wait_is_made_again() {
-    each_device("failed_idle_wait", |name, _, device| {
+    each_device(Label::FailedIdleWait, |name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let queue = queue(&device);
@@ -147,7 +148,7 @@ fn a_failed_idle_wait_is_made_again() {
 /// place first, before the gate, shows the device makes one; elsewhere the test is not run.
 #[test]
 fn a_failed_restore_wait_is_made_again() {
-    each_device("failed_restore_wait", |name, _, device| {
+    each_device(Label::FailedRestoreWait, |name, _, device| {
         let Some(alignment) = (device.core().imports.host.as_ref()).map(|(_, at)| *at) else {
             println!("failed restore wait: {name}: imports no host memory; not run");
             return;

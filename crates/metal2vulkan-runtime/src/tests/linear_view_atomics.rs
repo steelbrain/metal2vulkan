@@ -33,6 +33,7 @@
 pub(crate) mod on_device {
     use crate::counters::OverCause;
     use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::labels::Label;
     use crate::tests::storage_element::on_device::place_id;
     use crate::tests::texture_buffers::on_device::{library, state};
     use crate::texture::{linear_losses, TextureObject};
@@ -369,7 +370,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
         let Some(library) = library("linear view atomics", llvm_assemble_text(KERNELS)) else {
             return;
         };
-        each_device("linear view atomics", |name, _, device| {
+        each_device(Label::LinearViewAtomics, |name, _, device| {
             let (slot, handle) = states(&device, &library);
             (device.core().linear_atomics_dropped).store(true, Ordering::Relaxed);
             let before = device.counters().metrics().over_copies_linear_features;
@@ -404,7 +405,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
         let Some(library) = library("linear view atomics", llvm_assemble_text(KERNELS)) else {
             return;
         };
-        each_device("linear view atomics", |name, _, device| {
+        each_device(Label::LinearViewAtomics, |name, _, device| {
             let (slot, handle) = states(&device, &library);
             let found = case(name, &device, (&slot, &handle));
             let line = match found.cause {

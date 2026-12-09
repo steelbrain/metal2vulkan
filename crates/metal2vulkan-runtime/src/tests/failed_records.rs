@@ -19,6 +19,7 @@
 //!   under the work lock, which the block-maker thread's free of idle memory takes.
 
 use crate::tests::command::on_device::{each_device, fill, finished, Arena};
+use crate::tests::labels::Label;
 use crate::texture::TextureObject;
 use crate::{
     Block, Buffer, BufferLayout, CommandBuffer, CommandBufferError, CommandQueue, Device,
@@ -407,7 +408,7 @@ fn staged(name: &str, device: &Device, _: u32, armed: Option<(Call, u32)>) -> Op
 /// Each of `calls` failing once at `scenario`'s site, each in a run of its own: the run completes,
 /// the device lives, one retry is counted, and every other count is the one a run with no failure
 /// counted.
-fn once(test: &str, scenario: Scenario, calls: &[Call]) {
+fn once(test: Label, scenario: Scenario, calls: &[Call]) {
     each_device(test, |name, _, device| {
         let Some(clean) = scenario(name, &device, 0, None) else {
             return;
@@ -437,7 +438,7 @@ fn once(test: &str, scenario: Scenario, calls: &[Call]) {
 /// Where the site records again, its retry takes the second failure, and is not retried: one
 /// retry at most. Where it does not, the first failure is the loss, and the second is left or
 /// taken by a later recording of the same submission (a release after a failed acquire).
-fn twice(test: &str, scenario: Scenario, call: Call) {
+fn twice(test: Label, scenario: Scenario, call: Call) {
     each_device(test, |name, _, device| {
         let Some(ran) = scenario(name, &device, 0, Some((call, 2))) else {
             return;
@@ -470,7 +471,7 @@ fn twice(test: &str, scenario: Scenario, call: Call) {
 
 /// `call` failing once at `scenario`'s site, which does not record again: the device is lost,
 /// its loss naming the call, with no retry counted.
-fn lost(test: &str, scenario: Scenario, call: Call) {
+fn lost(test: Label, scenario: Scenario, call: Call) {
     each_device(test, |name, _, device| {
         let Some(ran) = scenario(name, &device, 0, Some((call, 1))) else {
             return;
@@ -499,23 +500,27 @@ fn lost(test: &str, scenario: Scenario, call: Call) {
 
 #[test]
 fn a_making_whose_recording_failed_once_records_again() {
-    once("failed_record_making", making, &[Call::Begin, Call::End]);
+    once(Label::FailedRecordMaking, making, &[Call::Begin, Call::End]);
 }
 
 #[test]
 fn hand_overs_whose_recording_failed_once_record_again() {
-    once("failed_record_written", written, &[Call::Begin, Call::End]);
+    once(
+        Label::FailedRecordWritten,
+        written,
+        &[Call::Begin, Call::End],
+    );
 }
 
 #[test]
 fn a_side_upload_whose_begin_failed_once_begins_again() {
-    once("failed_record_side", side, &[Call::Begin]);
+    once(Label::FailedRecordSide, side, &[Call::Begin]);
 }
 
 #[test]
 fn withdrawn_moves_whose_recording_failed_once_record_again() {
     once(
-        "failed_record_withdrawn",
+        Label::FailedRecordWithdrawn,
         withdrawn,
         &[Call::Begin, Call::End],
     );
@@ -523,43 +528,43 @@ fn withdrawn_moves_whose_recording_failed_once_record_again() {
 
 #[test]
 fn staged_moves_whose_begin_failed_once_lose_the_device() {
-    lost("failed_record_staged_begin", staged, Call::Begin);
+    lost(Label::FailedRecordStagedBegin, staged, Call::Begin);
 }
 
 #[test]
 fn staged_moves_whose_end_failed_once_lose_the_device() {
-    lost("failed_record_staged_end", staged, Call::End);
+    lost(Label::FailedRecordStagedEnd, staged, Call::End);
 }
 
 #[test]
 fn a_making_whose_begin_failed_twice_loses_the_device() {
-    twice("failed_record_making_begin_twice", making, Call::Begin);
+    twice(Label::FailedRecordMakingBeginTwice, making, Call::Begin);
 }
 
 #[test]
 fn a_making_whose_end_failed_twice_loses_the_device() {
-    twice("failed_record_making_end_twice", making, Call::End);
+    twice(Label::FailedRecordMakingEndTwice, making, Call::End);
 }
 
 #[test]
 fn a_hand_over_whose_begin_failed_twice_loses_the_device() {
-    twice("failed_record_written_begin_twice", written, Call::Begin);
+    twice(Label::FailedRecordWrittenBeginTwice, written, Call::Begin);
 }
 
 #[test]
 fn a_hand_over_whose_end_failed_twice_loses_the_device() {
-    twice("failed_record_written_end_twice", written, Call::End);
+    twice(Label::FailedRecordWrittenEndTwice, written, Call::End);
 }
 
 #[test]
 fn a_side_upload_whose_begin_failed_twice_loses_the_device() {
-    twice("failed_record_side_begin_twice", side, Call::Begin);
+    twice(Label::FailedRecordSideBeginTwice, side, Call::Begin);
 }
 
 #[test]
 fn withdrawn_moves_whose_begin_failed_twice_lose_the_device() {
     twice(
-        "failed_record_withdrawn_begin_twice",
+        Label::FailedRecordWithdrawnBeginTwice,
         withdrawn,
         Call::Begin,
     );
@@ -567,14 +572,14 @@ fn withdrawn_moves_whose_begin_failed_twice_lose_the_device() {
 
 #[test]
 fn withdrawn_moves_whose_end_failed_twice_lose_the_device() {
-    twice("failed_record_withdrawn_end_twice", withdrawn, Call::End);
+    twice(Label::FailedRecordWithdrawnEndTwice, withdrawn, Call::End);
 }
 
 /// An upload of a host write into a texture, whose end fails once: it is not recorded again, so
 /// the device is lost, its loss naming `vkEndCommandBuffer`, with no retry counted.
 #[test]
 fn an_upload_whose_end_failed_once_loses_the_device() {
-    each_device("failed_record_upload_end", |name, _, device| {
+    each_device(Label::FailedRecordUploadEnd, |name, _, device| {
         let queue = queue(&device);
         let mut arena = Arena::new(&device);
         let target = arena.buffer();

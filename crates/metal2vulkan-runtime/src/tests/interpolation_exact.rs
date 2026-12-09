@@ -31,6 +31,7 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{descriptor, examples, floats, pass, run, Buffers, SIDE};
     use crate::tests::interpolation::on_device::made;
+    use crate::tests::labels::Label;
     use crate::{
         CullMode, Device, Error, Library, PixelFormat, PrimitiveType, Region, StageSource,
         StorageMode, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
@@ -442,7 +443,7 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         let (Some(examples), Some(fragments)) = (examples(), library()) else {
             return;
         };
-        each_device("interpolation_exact", |name, _, device| {
+        each_device(Label::InterpolationExact, |name, _, device| {
             let both = (&examples, &fragments);
             let mut measured = Measured::default();
             let mut refusable = Vec::new();
@@ -492,7 +493,7 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         let (Some(examples), Some(fragments)) = (examples(), library()) else {
             return;
         };
-        each_device("interpolation_exact_samples", |name, _, device| {
+        each_device(Label::InterpolationExactSamples, |name, _, device| {
             let both = (&examples, &fragments);
             let mut measured = Measured::default();
             let first = |function: &str| {
@@ -539,7 +540,7 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         let (Some(examples), Some(fragments)) = (examples(), library()) else {
             return;
         };
-        each_device("interpolation_alone", |name, _, device| {
+        each_device(Label::InterpolationAlone, |name, _, device| {
             let both = (&examples, &fragments);
             let mut measured = Measured::default();
             let mut refusable = Vec::new();

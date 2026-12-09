@@ -23,6 +23,7 @@ mod on_device {
     use crate::render::{Raster, WAITING};
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{descriptor, examples, forms, state};
+    use crate::tests::labels::Label;
     use crate::PixelFormat;
     use ash::vk;
     use std::sync::mpsc;
@@ -38,7 +39,7 @@ mod on_device {
             return;
         };
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("later_cells_points", |name, _, device| {
+        each_device(Label::LaterCellsPoints, |name, _, device| {
             let counters = device.counters();
             let state = state(name, &device, &plain);
             let compiled = &*state.inner.compiled;
@@ -98,7 +99,7 @@ mod on_device {
             return;
         };
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("later_cells_lines", |name, _, device| {
+        each_device(Label::LaterCellsLines, |name, _, device| {
             let counters = device.counters();
             let state = state(name, &device, &plain);
             let compiled = &*state.inner.compiled;

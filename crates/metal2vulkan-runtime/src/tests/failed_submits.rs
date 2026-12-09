@@ -22,6 +22,7 @@
 use crate::tests::command::on_device::{
     behind_busy, each_device, fill, finished, shared_event, within, word, Arena,
 };
+use crate::tests::labels::Label;
 use crate::{
     BufferLayout, ClearColor, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue,
     Device, HeapRange, HostBytes, IndexClass, LoadAction, MemoryClass, Metrics, PixelFormat,
@@ -63,7 +64,7 @@ fn report(name: &str, device: &Device, before: &Metrics, saw: &str) {
 /// out of memory counted, and the device lives.
 #[test]
 fn a_submission_failed_once_for_memory_goes_on_its_retry() {
-    each_device("failed_submit_retried", |name, _, device| {
+    each_device(Label::FailedSubmitRetried, |name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let queue = queue(&device);
@@ -95,7 +96,7 @@ fn a_submission_failed_once_for_memory_goes_on_its_retry() {
 /// event keeps its value, the device lives, and a later command buffer's fill and signal land.
 #[test]
 fn a_submission_failed_twice_for_memory_ends_its_command_buffer() {
-    each_device("failed_submit_twice", |name, _, device| {
+    each_device(Label::FailedSubmitTwice, |name, _, device| {
         let mut arena = Arena::new(&device);
         let (target, later_target) = (arena.buffer(), arena.buffer());
         let queue = queue(&device);
@@ -183,7 +184,7 @@ fn a_submission_failed_twice_for_memory_ends_its_command_buffer() {
 /// call for each of the two parts left).
 #[test]
 fn a_group_sent_apart_ends_the_members_from_its_failed_part() {
-    each_device("failed_submit_apart", |name, _, device| {
+    each_device(Label::FailedSubmitApart, |name, _, device| {
         let mut arena = Arena::new(&device);
         let targets = [arena.buffer(), arena.buffer(), arena.buffer()];
         let queue = queue(&device);
@@ -246,7 +247,7 @@ fn a_group_sent_apart_ends_the_members_from_its_failed_part() {
 /// command buffer was to make marks it written.
 #[test]
 fn a_new_texture_the_failed_command_buffer_wrote_reads_zero() {
-    each_device("failed_submit_zero", |name, _, device| {
+    each_device(Label::FailedSubmitZero, |name, _, device| {
         let side = 8;
         let mut d =
             TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, side, side);
@@ -295,7 +296,7 @@ fn a_new_texture_the_failed_command_buffer_wrote_reads_zero() {
 /// layout, which the layer checks.
 #[test]
 fn a_heap_texture_the_failed_command_buffer_moved_in_place_is_moved_for_its_next_read() {
-    each_device("failed_submit_heap", |name, _, device| {
+    each_device(Label::FailedSubmitHeap, |name, _, device| {
         let mut arena = Arena::new(&device);
         let (source, out) = (arena.buffer(), arena.buffer());
         let len = MemoryClass::Private.block_len();

@@ -51,6 +51,7 @@ use crate::tests::draw::on_device::{
     descriptor, examples, pass, read as texels_of, run, state, target, texels, vertices, Buffers,
     BLACK, GREEN,
 };
+use crate::tests::labels::Label;
 use crate::{
     BlitOption, Buffer, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device,
     DispatchType, FunctionDescriptor, IndexClass, Library, LoadAction, PixelFormat, PrimitiveType,
@@ -451,7 +452,7 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
 
 /// Runs `rows` on each device, each texture at an index of its own: every row the device makes a
 /// texture of, each printing what it read, and then checks each.
-fn each_device_runs(test: &str, rows: &[Row]) {
+fn each_device_runs(test: Label, rows: &[Row]) {
     let Some(library) = library() else {
         return;
     };
@@ -481,13 +482,13 @@ fn each_device_runs(test: &str, rows: &[Row]) {
 
 #[test]
 fn every_device_copies_bytes_into_and_out_of_each_sample_of_a_depth_or_stencil_texture() {
-    each_device_runs("multisample_bytes", &ROWS);
+    each_device_runs(Label::MultisampleBytes, &ROWS);
 }
 
 #[test]
 fn every_device_reads_the_clear_of_a_multisample_16_bit_depth_alone_and_outside_a_region_copied_in()
 {
-    each_device_runs("multisample_bytes_depth16_part", &DEPTH16_PART);
+    each_device_runs(Label::MultisampleBytesDepth16Part, &DEPTH16_PART);
 }
 
 /// Two render encoders draw the examples' top half in green through one state, each into a target
@@ -503,7 +504,7 @@ fn every_device_draws_through_its_state_after_a_sample_copy_in_its_command_buffe
     };
     let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
     let row = whole(PixelFormat::Depth16Unorm, 4, SIDE);
-    each_device("draw_after_sample_copy", |name, _, device| {
+    each_device(Label::DrawAfterSampleCopy, |name, _, device| {
         if !device.supports_texture_sample_count(row.samples) {
             println!("{name}: not run: the device makes no texture of 4 samples");
             return;

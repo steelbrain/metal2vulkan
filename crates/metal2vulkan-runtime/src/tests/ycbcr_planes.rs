@@ -24,6 +24,7 @@
 mod on_device {
     use crate::tests::chroma_pairs::on_device::byte;
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState, Device,
@@ -331,7 +332,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device("ycbcr planes probe", |name, _, device| {
+        each_device(Label::YcbcrPlanesProbe, |name, _, device| {
             let first = IndexClass::Texture.range().start;
             let _grant = (device.grant_indices(IndexClass::Texture, first, 32)).expect("a grant");
             let _sampler =
@@ -423,7 +424,7 @@ mod on_device {
     #[test]
     fn a_two_plane_surface_s_texture_lies_in_its_planes_and_answers_its_format() {
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
-        each_device("ycbcr planes make", |name, _, device| {
+        each_device(Label::YcbcrPlanesMake, |name, _, device| {
             let first = IndexClass::Texture.range().start;
             let _grant = (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
             let luma = Plane {
@@ -680,7 +681,7 @@ mod on_device {
         let Some(library) = swizzled() else {
             return;
         };
-        each_device("byte planes", |name, _, device| {
+        each_device(Label::BytePlanes, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 println!("PROBE byte-planes {name}: refused, no second-plane array");
                 return;
@@ -850,7 +851,7 @@ mod on_device {
             }
             Err(error) => panic!("px_edges.ll: {error:?}"),
         };
-        each_device("plane handle gather", |name, _, device| {
+        each_device(Label::PlaneHandleGather, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 println!("PROBE plane-handle-gather {name}: refused, no second-plane array");
                 return;
@@ -993,7 +994,7 @@ mod on_device {
         let Some(library) = swizzled() else {
             return;
         };
-        each_device("10-bit border", |name, _, device| {
+        each_device(Label::Format10BitBorder, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 println!("PROBE ten-bit-border {name}: refused, no second-plane array");
                 return;

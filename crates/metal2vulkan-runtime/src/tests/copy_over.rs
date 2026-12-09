@@ -51,6 +51,7 @@ mod on_device {
     };
     use crate::tests::compute::on_device::{add, step, WORDS};
     use crate::tests::draw::on_device as draw;
+    use crate::tests::labels::Label;
     use crate::tests::storage_element::on_device::{place_id, ARGUMENT_FRAGMENT};
     use crate::texture::TextureObject;
     use crate::{
@@ -184,7 +185,7 @@ mod on_device {
 
     #[test]
     fn every_device_copies_a_texture_over_a_shared_buffer_once_a_submission() {
-        each_device("over shared", |name, _, device| {
+        each_device(Label::OverShared, |name, _, device| {
             let pitch = pitch(&device);
             let cpu = (device.take_block(MemoryClass::Shared, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -297,7 +298,7 @@ mod on_device {
 
     #[test]
     fn every_device_copies_a_texture_over_a_managed_buffer_at_its_events() {
-        each_device_in_both_forms("over managed", |name, _, device| {
+        each_device_in_both_forms(Label::OverManaged, |name, _, device| {
             if device.core().unified_memory() {
                 println!("over managed: {name}: no device copy, the Shared rule");
                 return;
@@ -564,7 +565,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device_in_both_forms("modify over managed", |name, _, device| {
+        each_device_in_both_forms(Label::ModifyOverManaged, |name, _, device| {
             if device.core().unified_memory() {
                 println!("modify over managed: {name}: no device copy, the Shared rule");
                 return;
@@ -674,7 +675,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device_in_both_forms("synchronize over managed", |name, _, device| {
+        each_device_in_both_forms(Label::SynchronizeOverManaged, |name, _, device| {
             if device.core().unified_memory() {
                 println!("synchronize over managed: {name}: no device copy, the Shared rule");
                 return;
@@ -795,7 +796,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device_in_both_forms("over untouched", |name, _, device| {
+        each_device_in_both_forms(Label::OverUntouched, |name, _, device| {
             if device.core().unified_memory() {
                 println!("over untouched: {name}: no device copy, the Shared rule");
                 return;
@@ -880,7 +881,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             return;
         };
         let d = draw::descriptor(&library, "first_texel_fragment", PixelFormat::RGBA8Unorm);
-        each_device("over reached", |name, _, device| {
+        each_device(Label::OverReached, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let state = draw::state(name, &device, &d);
             let (cpu, buffer, texture) = copied(name, &device, TextureUsage::SHADER_READ);
@@ -988,7 +989,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         )));
         writing.color_attachments[0] =
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device("over declared", |name, _, device| {
+        each_device(Label::OverDeclared, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let plain = draw::state(name, &device, &plain);
             let writing = draw::state(name, &device, &writing);
@@ -1088,7 +1089,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(function)));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         d.rasterization_enabled = false;
-        each_device("over stored", |name, _, device| {
+        each_device(Label::OverStored, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let state = draw::state(name, &device, &d);
             let (cpu, buffer, texture) = copied(name, &device, TextureUsage::SHADER_READ);
@@ -1171,7 +1172,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         unbound.fragment = Some(function("read_argument_fragment"));
         unbound.color_attachments[0] =
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device("over read", |name, _, device| {
+        each_device(Label::OverRead, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let colored = draw::state(name, &device, &colored);
             let unbound = draw::state(name, &device, &unbound);
@@ -1254,7 +1255,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             return;
         };
         let d = draw::descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        let test = "over_kept_instructions";
+        let test = Label::OverKeptInstructions;
         each_device(test, |name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
@@ -1365,7 +1366,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     fn every_device_writes_past_many_written_buffers_at_no_cost() {
         const WRITTEN: u64 = 4096;
         const COUNTED: u32 = 512;
-        let test = "over_written_instructions";
+        let test = Label::OverWrittenInstructions;
         each_device(test, |name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;

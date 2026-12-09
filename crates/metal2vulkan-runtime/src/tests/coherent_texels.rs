@@ -20,6 +20,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, HostBytes, IndexClass,
         Library, MemoryClass, PixelFormat, Region, StageSource, StorageMode, TextureDescriptor,
@@ -105,7 +106,7 @@ declare void @air.store.device_coherent.i32.p1i32(i32, ptr addrspace(1))
         let Some(library) = library() else {
             return;
         };
-        each_device("coherent_texels", |name, _, device| {
+        each_device(Label::CoherentTexels, |name, _, device| {
             let function = library
                 .function("coherent_texel_handoff")
                 .expect("the function");
@@ -200,7 +201,7 @@ declare void @air.store.device_coherent.i32.p1i32(i32, ptr addrspace(1))
             }
             Err(error) => panic!("{}: {error:?}", path.display()),
         };
-        each_device("coherent_texels", |name, _, device| {
+        each_device(Label::CoherentTexels, |name, _, device| {
             let function =
                 (library.function("coherent_texture_handoff_seen")).expect("the function");
             let source = StageSource::Function(FunctionDescriptor::new(function));

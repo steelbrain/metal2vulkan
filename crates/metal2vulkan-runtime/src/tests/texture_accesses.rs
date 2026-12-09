@@ -11,6 +11,7 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{descriptor, examples, library, state};
+    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::{
         BindingAccess, ComputePipelineDescriptor, FunctionDescriptor, PixelFormat, Stage,
@@ -31,7 +32,7 @@ mod on_device {
             FunctionDescriptor::new(function),
         ));
         let drawn = descriptor(&examples, "first_texel_fragment", PixelFormat::RGBA8Unorm);
-        each_device("texture_accesses", |name, _, device| {
+        each_device(Label::TextureAccesses, |name, _, device| {
             let compute = (device.new_compute_pipeline_state(&kernel, no_constexpr_samplers))
                 .unwrap_or_else(|error| panic!("{name}: sample_down: {error}"));
             assert_eq!(

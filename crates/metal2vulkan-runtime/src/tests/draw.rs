@@ -138,6 +138,7 @@ fn a_viewport_is_vulkans_flipped_and_covers_its_own_pixels() {
 pub(crate) mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, finished, within};
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, ColorAttachmentDescriptor, CommandBuffer, CompareFunction, CullMode,
@@ -361,7 +362,7 @@ pub(crate) mod on_device {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("draw_triangles", |name, _, device| {
+        each_device(Label::DrawTriangles, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -456,7 +457,7 @@ pub(crate) mod on_device {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("viewport_past_bounds", |name, _, device| {
+        each_device(Label::ViewportPastBounds, |name, _, device| {
             let limits = &device.core().limits;
             let [low, high] = limits.viewport_bounds.map(f64::from);
             let [wide, tall] = limits.max_viewport.map(f64::from);
@@ -665,7 +666,7 @@ pub(crate) mod on_device {
             "depth_writing_fragment",
             PixelFormat::Depth32Float,
         );
-        each_device("draw_depth_range", |name, _, device| {
+        each_device(Label::DrawDepthRange, |name, _, device| {
             let plain = state(name, &device, &plain);
             let position = state(name, &device, &position);
             let position16 = state(name, &device, &position16);
@@ -974,7 +975,7 @@ pub(crate) mod on_device {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("draw_counts", |name, _, device| {
+        each_device(Label::DrawCounts, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -1038,11 +1039,11 @@ pub(crate) mod on_device {
         let Some(library) = examples() else {
             return;
         };
-        let Some(locks) = Locks::open("draw_locks", "draw") else {
+        let Some(locks) = Locks::open(Label::DrawLocks, "draw") else {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        locks.each_device("draw_locks", |name, _, device| {
+        locks.each_device(Label::DrawLocks, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -1080,11 +1081,11 @@ pub(crate) mod on_device {
         let Some(library) = examples() else {
             return;
         };
-        let Some(locks) = Locks::open("bind_locks", "bound_draw") else {
+        let Some(locks) = Locks::open(Label::BindLocks, "bound_draw") else {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        locks.each_device("bind_locks", |name, _, device| {
+        locks.each_device(Label::BindLocks, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -1130,7 +1131,7 @@ pub(crate) mod on_device {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("draw_lines", |name, _, device| {
+        each_device(Label::DrawLines, |name, _, device| {
             let state = state(name, &device, &d);
             // A line across row 2's centres, Metal's y up.
             let y = 1.0 - 2.5 / 4.0;
@@ -1197,7 +1198,7 @@ pub(crate) mod on_device {
         one.alpha_to_one = true;
         let note = crate::PrecisionNote::DeviceLineRasterization;
         assert_eq!(crate::RenderCommandEncoder::LINE_NOTE, note);
-        each_device("draw_line_rule", |name, _, device| {
+        each_device(Label::DrawLineRule, |name, _, device| {
             let y = 1.0 - 2.5 / 4.0;
             let mut buffers = Buffers::new(&device);
             let positions = buffers.of(&device, &floats(&[-1.0, y, 1.0, y]));
@@ -1270,7 +1271,7 @@ pub(crate) mod on_device {
         };
         let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.input_primitive_topology = PrimitiveTopologyClass::Line;
-        each_device("draw_line_class", |name, _, device| {
+        each_device(Label::DrawLineClass, |name, _, device| {
             let counters = device.counters();
             let made = counters.metrics();
             let state = state(name, &device, &d);
@@ -1338,7 +1339,7 @@ pub(crate) mod on_device {
             color.blending_enabled = true;
         }
         let want = texels(|_, y| if y < 4 { GREEN } else { BLACK });
-        each_device("render_answered_early", |name, _, device| {
+        each_device(Label::RenderAnsweredEarly, |name, _, device| {
             let counters = device.counters();
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -1459,7 +1460,7 @@ pub(crate) mod on_device {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("line_width", |name, _, device| {
+        each_device(Label::LineWidth, |name, _, device| {
             let state = state(name, &device, &d);
             // Lines across rows 2 and 0 through their centres, Metal's y up, then a triangle over
             // rows 4 to 7.
@@ -1575,7 +1576,7 @@ pub(crate) mod on_device {
         let mut classed = plain.clone();
         classed.input_primitive_topology = PrimitiveTopologyClass::Point;
         let marks = [(1, 1), (6, 2), (3, 6)];
-        each_device("draw_points", |name, _, device| {
+        each_device(Label::DrawPoints, |name, _, device| {
             let counters = device.counters();
             let sized = state(name, &device, &sized);
             let plain = state(name, &device, &plain);
@@ -1701,7 +1702,7 @@ pub(crate) mod on_device {
         ));
         let marks = [(1, 1), (6, 2), (3, 6)];
         let sizes = [0.0, -1.0, f32::NAN];
-        each_device("draw_point_sizes", |name, _, device| {
+        each_device(Label::DrawPointSizes, |name, _, device| {
             let sized = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let positions: Vec<f32> = marks.iter().flat_map(|&(x, y)| centre(x, y)).collect();
@@ -1763,7 +1764,7 @@ pub(crate) mod on_device {
         let mut sized = RenderPipelineDescriptor::new(function("rt6_point"));
         sized.fragment = Some(function("rt6_white"));
         sized.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device("draw_point_size_class", |name, _, device| {
+        each_device(Label::DrawPointSizeClass, |name, _, device| {
             for class in [
                 Class::Unspecified,
                 Class::Point,
@@ -1802,7 +1803,7 @@ pub(crate) mod on_device {
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let mut d = plain.clone();
         d.stencil_format = Some(PixelFormat::Stencil8);
-        each_device("draw_stencil", |name, _, device| {
+        each_device(Label::DrawStencil, |name, _, device| {
             let stenciled = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -1891,7 +1892,7 @@ pub(crate) mod on_device {
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let mut d = plain.clone();
         d.depth_format = Some(PixelFormat::Depth32Float);
-        each_device("draw_depth", |name, _, device| {
+        each_device(Label::DrawDepth, |name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 4)
                 .expect("a grant");
@@ -2015,7 +2016,7 @@ pub(crate) mod on_device {
         };
         let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.depth_format = Some(PixelFormat::Depth32Float);
-        each_device("draw_depth_tests", |name, _, device| {
+        each_device(Label::DrawDepthTests, |name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 4)
                 .expect("a grant");
@@ -2168,7 +2169,7 @@ pub(crate) mod on_device {
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let mut d = plain.clone();
         d.depth_format = Some(PixelFormat::Depth32Float);
-        each_device("draw_depth_instructions", |name, _, device| {
+        each_device(Label::DrawDepthInstructions, |name, _, device| {
             let plain_state = state(name, &device, &plain);
             let depth_state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
@@ -2310,7 +2311,7 @@ pub(crate) mod on_device {
         moved.output_winding_order = Winding::CounterClockwise;
         moved.control_point_index_type = TessellationControlPointIndexType::UInt32;
         moved.factor_scale_enabled = true;
-        each_device("draw_tessellation_ignored", |name, _, device| {
+        each_device(Label::DrawTessellationIgnored, |name, _, device| {
             for tessellation in [TessellationDescriptor::default(), moved] {
                 let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
                 d.tessellation = Some(tessellation);
@@ -2348,7 +2349,7 @@ pub(crate) mod on_device {
             color.source_alpha_blend_factor = BlendFactor::Source1Alpha;
             color.destination_alpha_blend_factor = BlendFactor::Zero;
         }
-        each_device("draw_dual_source", |name, _, device| {
+        each_device(Label::DrawDualSource, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -2409,7 +2410,7 @@ pub(crate) mod on_device {
         d.rasterization_enabled = false;
         // Three vertices from 2, two instances from 1: slots 10 to 12 and 18 to 20.
         let (start, count, instances, base) = (2u32, 3u32, 2u32, 1u32);
-        each_device("draw_vertex_stores", |name, _, device| {
+        each_device(Label::DrawVertexStores, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let color = target(
@@ -2465,7 +2466,7 @@ pub(crate) mod on_device {
         )));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         d.rasterization_enabled = false;
-        each_device("draw_amplification_count", |name, _, device| {
+        each_device(Label::DrawAmplificationCount, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let color = target(
@@ -2504,7 +2505,7 @@ pub(crate) mod on_device {
             return;
         };
         let d = descriptor(&library, "sampled_fragment", PixelFormat::RGBA16Float);
-        each_device("draw_sampled", |name, _, device| {
+        each_device(Label::DrawSampled, |name, _, device| {
             for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
                 (device.grant_indices(class, first, 4))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -2649,7 +2650,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         )));
         d.fragment = Some(StageSource::Function(fragment));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device("draw_absent_read", |name, _, device| {
+        each_device(Label::DrawAbsentRead, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -2693,7 +2694,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         let mut d = RenderPipelineDescriptor::new(function("icb_merged_vertex"));
         d.fragment = Some(function("icb_merged_fragment"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
-        each_device("draw_base_instance", |name, _, device| {
+        each_device(Label::DrawBaseInstance, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let mark = buffers.of(&device, &7u32.to_le_bytes());
@@ -2774,7 +2775,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             .flat_map(|[x, y]| [[*x, *y, 0.0, 1.0], red].concat())
             .collect();
         let records = floats(&records);
-        each_device("draw_stage_in", |name, _, device| {
+        each_device(Label::DrawStageIn, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let vertices = buffers.of(&device, &records);
@@ -2843,7 +2844,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             .flat_map(|[x, y]| [*x, *y, 0.0, 1.0])
             .collect();
         let positions = floats(&positions);
-        each_device("draw_unread_attribute", |name, _, device| {
+        each_device(Label::DrawUnreadAttribute, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let vertices = buffers.of(&device, &positions);
@@ -2906,7 +2907,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         let frame = floats(&[side, side, side, 0.0]);
         // Three marks of -2, each a `short` at the start of its 4-byte element.
         let marks: Vec<u8> = [(-2i16).to_le_bytes(), [0; 2]].concat().repeat(3);
-        each_device("draw_signed_attribute", |name, _, device| {
+        each_device(Label::DrawSignedAttribute, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let xy = buffers.of(&device, &positions);
@@ -3083,7 +3084,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             return;
         };
         let d = marked(&library, VertexStepFunction::Constant, 0);
-        each_device("draw_constant_step", |name, _, device| {
+        each_device(Label::DrawConstantStep, |name, _, device| {
             let state = state(name, &device, &d);
             let texels = two_instances(name, &device, &state, 1, Drawn::Direct)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -3113,7 +3114,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             return;
         };
         let d = marked(&library, VertexStepFunction::Constant, 0);
-        each_device("draw_indirect", |name, _, device| {
+        each_device(Label::DrawIndirect, |name, _, device| {
             let state = state(name, &device, &d);
             for drawn in [Drawn::Indirect { count: 2 }, Drawn::IndexedIndirect] {
                 let texels = two_instances(name, &device, &state, 1, drawn)
@@ -3156,7 +3157,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             return;
         };
         let d = marked(&library, VertexStepFunction::PerInstance, 2);
-        each_device("draw_step_rate", |name, _, device| {
+        each_device(Label::DrawStepRate, |name, _, device| {
             let core = device.core();
             let profile = core.translator.profile();
             let divides = profile.fragment().vertex_attribute_divisor
@@ -3215,7 +3216,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("draw_misaligned_address", |name, _, device| {
+        each_device(Label::DrawMisalignedAddress, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             // The top half's triangle in green, 16 bytes into each buffer.
@@ -3314,7 +3315,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             .collect();
         let top = [-1.0, 0.0, 3.0, 0.0, -1.0, 4.0];
         let colors = [GREEN; 3].concat();
-        each_device("draw_word_bound", |name, _, device| {
+        each_device(Label::DrawWordBound, |name, _, device| {
             let (plain, weighted) = (
                 state(name, &device, &plain),
                 state(name, &device, &weighted),
@@ -3410,7 +3411,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("draw_index_place", |name, _, device| {
+        each_device(Label::DrawIndexPlace, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -3484,7 +3485,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("draw_indirect_offset", |name, _, device| {
+        each_device(Label::DrawIndirectOffset, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -3605,7 +3606,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         let first = descriptor(&library, "first_texel_fragment", PixelFormat::RGBA8Unorm);
-        each_device("attachment_reads", |name, _, device| {
+        each_device(Label::AttachmentReads, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let looped = device.core().feedback_loop;
@@ -3790,7 +3791,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         };
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
-        each_device("loop_flags", |name, _, device| {
+        each_device(Label::LoopFlags, |name, _, device| {
             let looped = device.core().feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -3920,7 +3921,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         let mut d = RenderPipelineDescriptor::new(function("texture_vertex"));
         d.fragment = Some(function("plain_fragment"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device("vertex_loop_flags", |name, _, device| {
+        each_device(Label::VertexLoopFlags, |name, _, device| {
             let looped = device.core().feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -4008,7 +4009,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         };
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
-        each_device("attachment_clear", |name, _, device| {
+        each_device(Label::AttachmentClear, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let looped = device.core().feedback_loop;
@@ -4100,7 +4101,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             return;
         };
         let d = descriptor(&library, "first_level_fragment", PixelFormat::RGBA8Unorm);
-        each_device("attachment_levels", |name, _, device| {
+        each_device(Label::AttachmentLevels, |name, _, device| {
             let looped = device.core().feedback_loop;
             let counters = device.counters();
             let before = counters.metrics();
@@ -4176,7 +4177,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         };
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let other = descriptor(&library, "colored_fragment", PixelFormat::BGRA8Unorm);
-        each_device("draw_refused", |name, _, device| {
+        each_device(Label::DrawRefused, |name, _, device| {
             let state = state(name, &device, &plain);
             let other = self::state(name, &device, &other);
             let mut buffers = Buffers::new(&device);
@@ -4269,7 +4270,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("visibility_buffer", |name, _, device| {
+        each_device(Label::VisibilityBuffer, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -4363,7 +4364,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("index_buffers_kept", |name, _, device| {
+        each_device(Label::IndexBuffersKept, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -4460,7 +4461,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.raster_sample_count = 4;
         let one = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("draw_four_samples", |name, _, device| {
+        each_device(Label::DrawFourSamples, |name, _, device| {
             assert!(
                 device.supports_texture_sample_count(4),
                 "{name}: Vulkan requires 4"
@@ -4614,7 +4615,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             d
         };
         let (one, four) = (descriptor(1), descriptor(4));
-        each_device("draw_sample_count", |name, _, device| {
+        each_device(Label::DrawSampleCount, |name, _, device| {
             let one = state(name, &device, &one);
             let four = state(name, &device, &four);
             let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -4731,7 +4732,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             descriptor(1, 0),
             descriptor(4, 0b0101),
         );
-        each_device("private_sample_mask", |name, _, device| {
+        each_device(Label::PrivateSampleMask, |name, _, device| {
             let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let queue = device.new_command_queue(4).expect("a queue");
             for (d, expected) in [(&unmasked, 1), (&masked, 0)] {

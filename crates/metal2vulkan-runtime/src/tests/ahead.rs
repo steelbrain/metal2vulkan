@@ -15,6 +15,7 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, finished, within, Arena, Release};
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::labels::Label;
     use crate::{
         Device, DeviceOptions, DispatchType, Gauges, HostBytes, MemoryClass, Metrics, PixelFormat,
         Region, SiteAllocations, StorageMode, TextureDescriptor, TextureType, TextureUsage,
@@ -114,7 +115,7 @@ mod on_device {
     /// copies from the zero source allocate nothing on the caller's thread and wait for nothing.
     #[test]
     fn every_device_makes_its_internals_off_the_caller_s_thread() {
-        each_device("internals_off_the_caller", |name, _, device| {
+        each_device(Label::InternalsOffTheCaller, |name, _, device| {
             let core = device.core();
             let counters = device.counters();
             // What the device's making and the block-maker thread's first work left, read before

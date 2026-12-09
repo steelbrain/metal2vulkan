@@ -8,6 +8,7 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{library, pass, run, state, target, Buffers};
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, ColorAttachmentDescriptor, CullMode, Device, Error, FunctionDescriptor,
         PixelFormat, PrimitiveType, RenderCommandEncoder, RenderPipelineDescriptor, StageSource,
@@ -115,7 +116,7 @@ mod on_device {
             }
             assert_eq!(want.len() as u64, (at as u64 + 1) * SEGMENT / 4);
         }
-        each_device("vertex_strides", |name, _, device| {
+        each_device(Label::VertexStrides, |name, _, device| {
             for pulled in [false, true] {
                 let label = format!("{name}, pulled {pulled}");
                 let mut buffers = Buffers::new(&device);

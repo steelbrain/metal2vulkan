@@ -37,6 +37,7 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{library, read, run, state, Buffers, SIDE};
+    use crate::tests::labels::Label;
     use crate::{
         BufferLayout, ClearColor, ColorAttachmentDescriptor, ComputePipelineDescriptor, Device,
         DispatchType, FunctionDescriptor, HeapRange, IndexClass, Library, LoadAction, MemoryClass,
@@ -214,7 +215,7 @@ mod on_device {
         d.color_attachments[2] = Some(over_attachment());
         // The clear's codes: each value through `half`.
         let cleared = codes(CLEAR.map(|v| through_half(v as f32)));
-        each_device("two-plane targets", |name, _, device| {
+        each_device(Label::TwoPlaneTargets, |name, _, device| {
             let state = state(name, &device, &d);
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 4))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -329,7 +330,7 @@ mod on_device {
     #[test]
     fn every_device_refuses_a_read_two_plane_texture_of_another_type_or_swizzle() {
         use crate::{Gap, Refusal, TwoPlaneGap};
-        each_device("two-plane refusals", |name, _, device| {
+        each_device(Label::TwoPlaneRefusals, |name, _, device| {
             let refused = |d: &TextureDescriptor, want: Gap| {
                 let gap = |r: &Result<(), crate::Error>| matches!(r, Err(crate::Error::Unsupported(g)) if *g == want);
                 let made = device.new_texture_for_views(d).map(|_| ());
@@ -376,7 +377,7 @@ mod on_device {
             (TWO, PixelFormat::RGB10A82PXR10SRGB),
             (PixelFormat::BGRA10XR, PixelFormat::BGRA10XRSRGB),
         ];
-        each_device("extended-range sRGB twins", |name, _, device| {
+        each_device(Label::ExtendedRangeSRGBTwins, |name, _, device| {
             for (own, srgb) in twins {
                 let mut d = TextureDescriptor::new(TextureType::Type2D, srgb, SIDE, SIDE);
                 d.usage = TextureUsage::SHADER_READ;
@@ -408,7 +409,7 @@ mod on_device {
     #[test]
     fn every_device_answers_a_two_plane_copy_at_metal_s_texel_pitch_with_its_gap() {
         use crate::{Error, Gap, Refusal, TwoPlaneGap};
-        each_device("two-plane texel pitch", |name, _, device| {
+        each_device(Label::TwoPlaneTexelPitch, |name, _, device| {
             let (w, h) = (7u32, 3u32);
             let mut d = TextureDescriptor::new(TextureType::Type2D, TWO, w, h);
             d.usage = TextureUsage::SHADER_READ;
@@ -469,7 +470,7 @@ mod on_device {
                 groups.function(name).expect("the function"),
             ))
         };
-        each_device("two-plane odd target", |name, _, device| {
+        each_device(Label::TwoPlaneOddTarget, |name, _, device| {
             let mut d = TextureDescriptor::new(TextureType::Type2D, TWO, 71, 110);
             d.usage = TARGET;
             d.storage_mode = StorageMode::Private;
@@ -514,7 +515,7 @@ mod on_device {
         let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
             return;
         };
-        each_device("two-plane heap target", |name, _, device| {
+        each_device(Label::TwoPlaneHeapTarget, |name, _, device| {
             let block = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -668,7 +669,7 @@ mod on_device {
         d.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
         d.color_attachments[2] = Some(over_attachment());
         let cleared = codes(CLEAR.map(|v| through_half(v as f32)));
-        each_device("two-plane surface", |name, _, device| {
+        each_device(Label::TwoPlaneSurface, |name, _, device| {
             let state = state(name, &device, &d);
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));

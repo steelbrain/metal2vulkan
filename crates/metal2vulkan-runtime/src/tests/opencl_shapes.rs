@@ -41,6 +41,7 @@
 //! `llvm-as` assembles them, and without it the tests skip visibly.
 
 use crate::tests::command::on_device::{each_device, finished};
+use crate::tests::labels::Label;
 use crate::tests::opencl_mode::{
     buffer, floats, floats_buffer, kernel_list, library, state, words, words_buffer,
 };
@@ -214,7 +215,7 @@ fn opencl_mode_writes_through_an_identity_view_store_the_written_texels() {
     let want: Vec<u8> = (0..N as usize)
         .flat_map(|i| (0..4).map(move |c| (0x11 + 0x40 * c + i) as u8))
         .collect();
-    each_device("opencl-shapes-write", |name, _, device| {
+    each_device(Label::OpenclShapesWrite, |name, _, device| {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let write = state(&device, &write, "__entry_ocl_write");
@@ -358,7 +359,7 @@ fn opencl_mode_atomics_on_local_and_global_memory_lose_no_update() {
     };
     let threads = GROUPS * GROUP;
     let sum = |ids: std::ops::Range<u32>| ids.fold(0u32, u32::wrapping_add);
-    each_device("opencl-shapes-atomics", |name, _, device| {
+    each_device(Label::OpenclShapesAtomics, |name, _, device| {
         let atomics = state(&device, &atomics, "__entry_ocl_atomics");
         let g = words_buffer(&device, &[0; 2]);
         let per = words_buffer(&device, &vec![0xeeee_eeee; 2 * GROUPS as usize]);
@@ -510,7 +511,7 @@ fn opencl_mode_constant_samplers_read_through_metals_words() {
         std::array::from_fn(|c| ((u16::from(a[c]) + u16::from(b[c])) / 2) as u8)
     };
     let image: Vec<u8> = (0..N).flat_map(|i| texel(i % W, i / W)).collect();
-    each_device("opencl-shapes-sampler", |name, _, device| {
+    each_device(Label::OpenclShapesSampler, |name, _, device| {
         let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 2))

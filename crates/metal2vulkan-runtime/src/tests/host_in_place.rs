@@ -30,6 +30,7 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_in_both_forms};
     use crate::tests::draw::on_device::run;
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+    use crate::tests::labels::Label;
     use crate::tests::layouts::{moves, no_external_preinitialized, Recording};
     use crate::texture::TextureObject;
     use crate::{
@@ -109,7 +110,7 @@ mod on_device {
     #[test]
     fn every_device_keeps_a_texture_over_host_memory_in_place_after_one_restore() {
         let _recording = Recording::start();
-        each_device("host_in_place", |name, _, device| {
+        each_device(Label::HostInPlace, |name, _, device| {
             let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
                 println!("host_in_place: {name}: imports no host memory; skipped");
                 return;
@@ -320,7 +321,7 @@ mod on_device {
     /// `Metrics::textures_in_place_over_imports` where it is in place alone.
     #[test]
     fn each_device_takes_a_texture_over_host_memory_in_place_by_its_device_type() {
-        each_device_in_both_forms("host_by_type", |name, _, device| {
+        each_device_in_both_forms(Label::HostByType, |name, _, device| {
             let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
                 println!("host_by_type: {name}: imports no host memory; skipped");
                 return;
@@ -423,7 +424,7 @@ mod on_device {
     /// the frames' restore pairs and their bytes.
     #[test]
     fn each_device_restores_a_texture_over_host_memory_inside_its_make() {
-        each_device_in_both_forms("host_make", |name, _, device| {
+        each_device_in_both_forms(Label::HostMake, |name, _, device| {
             let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
                 println!("host_make: {name}: imports no host memory; skipped");
                 return;
@@ -807,7 +808,7 @@ mod on_device {
     /// place, with no call either.
     #[test]
     fn each_device_fences_a_host_writer_around_the_restore_alone() {
-        each_device_in_both_forms("host_fence", |name, _, device| {
+        each_device_in_both_forms(Label::HostFence, |name, _, device| {
             let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
                 println!("host_fence: {name}: imports no host memory; skipped");
                 return;

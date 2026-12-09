@@ -14,6 +14,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, read, readable, run, state, Buffers, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, CommandQueue, Device, DrawKind, Error, ExportHandle,
@@ -279,7 +280,7 @@ mod on_device {
         ) else {
             return;
         };
-        each_device("fetch", |name, _, device| {
+        each_device(Label::Fetch, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, DRAWS.len() as u32))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let looped = device.core().feedback_loop;
@@ -365,7 +366,7 @@ mod on_device {
         ) else {
             return;
         };
-        each_device("fetch_array", |name, _, device| {
+        each_device(Label::FetchArray, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 8))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             device.core().kernels.set_cap(1);
@@ -529,7 +530,7 @@ mod on_device {
         ) else {
             return;
         };
-        each_device("fetch_over", |name, _, device| {
+        each_device(Label::FetchOver, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, DRAWS.len() as u32))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let state = state(name, &device, &d);
@@ -626,7 +627,7 @@ mod on_device {
         let Some(d) = fetching("fragment_fetch", "fetch_ordered", PixelFormat::RGBA16Float) else {
             return;
         };
-        each_device("fetch_surface", |name, _, device| {
+        each_device(Label::FetchSurface, |name, _, device| {
             let first = IndexClass::Texture.range().start;
             let _grant = (device.grant_indices(IndexClass::Texture, first, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -772,7 +773,7 @@ mod on_device {
         ) else {
             return;
         };
-        each_device("fetch_render_target", |name, _, device| {
+        each_device(Label::FetchRenderTarget, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, DRAWS.len() as u32))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let feedback = device.core().feedback_loop;
@@ -907,7 +908,7 @@ mod on_device {
             ),
             ("an unknown usage", TextureUsage::empty()),
         ];
-        each_device("fetch_storage", |name, _, device| {
+        each_device(Label::FetchStorage, |name, _, device| {
             let count = (usages.len() * DRAWS.len()) as u32;
             (device.grant_indices(IndexClass::Texture, 4096, count))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1072,7 +1073,7 @@ mod on_device {
             pipeline("a8r_vertex", "a8r_fetch"),
         );
         let (cleared, filled) = (51u32, 204u32);
-        each_device("fetch_a8", |name, _, device| {
+        each_device(Label::FetchA8, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;

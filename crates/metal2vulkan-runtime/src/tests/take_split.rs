@@ -32,6 +32,7 @@ fn a_parts_longest_call_keeps_its_bytes_and_make() {
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, within};
+    use crate::tests::labels::Label;
     use crate::{
         MemoryClass, PixelFormat, StorageMode, TextureDescriptor, TextureType, TextureUsage, Timed,
     };
@@ -57,7 +58,7 @@ mod on_device {
 
     #[test]
     fn every_device_times_a_takes_parts_and_gauges_its_bytes() {
-        each_device("take_split", |name, _, device| {
+        each_device(Label::TakeSplit, |name, _, device| {
             settled(&device);
             let counters = device.counters();
             let len = MemoryClass::Shared.block_len() * 3 / 2;

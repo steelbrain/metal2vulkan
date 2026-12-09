@@ -35,6 +35,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, pass, read, run, target, vertices, Buffers, CONSTEXPR, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, BufferLayout, BytesPlace, CommandQueue, Device, Error, Gap, IndexClass,
         MemoryClass, PixelFormat, PrecisionNote, PrimitiveType, Refusal, Region, StorageMode,
@@ -161,7 +162,7 @@ mod on_device {
     /// copied byte.
     #[test]
     fn every_device_views_a_cube_s_faces_as_metal_casts_them() {
-        each_device("texture_views_of_cubes", |name, _, device| {
+        each_device(Label::TextureViewsOfCubes, |name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 16)
                 .expect("a grant");
@@ -221,7 +222,7 @@ mod on_device {
 
     #[test]
     fn every_device_views_levels_and_slices_of_a_texture() {
-        each_device("texture_views", |name, _, device| {
+        each_device(Label::TextureViews, |name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 32)
                 .expect("a grant");
@@ -530,7 +531,7 @@ mod on_device {
     /// bytes written through the view read back through the texture.
     #[test]
     fn every_device_views_a_texture_of_unknown_usage_as_a_same_size_format() {
-        each_device("unknown_usage_views", |name, _, device| {
+        each_device(Label::UnknownUsageViews, |name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 32)
                 .expect("a grant");
@@ -601,7 +602,7 @@ mod on_device {
             return;
         };
         let d = descriptor(&library, "sampled_fragment", PixelFormat::RGBA8Unorm);
-        each_device("a8_view_of_r8", |name, _, device| {
+        each_device(Label::A8ViewOfR8, |name, _, device| {
             for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
                 (device.grant_indices(class, first, 4))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -676,7 +677,7 @@ mod on_device {
     /// device makes at least one.
     #[test]
     fn every_device_notes_the_decode_of_a_block_compressed_texture_and_its_views() {
-        each_device("compressed_decode_note", |name, _, device| {
+        each_device(Label::CompressedDecodeNote, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 4096, 32)).expect("a grant");
             let next = std::cell::Cell::new(4096);
             let index = || {
@@ -729,7 +730,7 @@ mod on_device {
 
     #[test]
     fn every_device_views_a_managed_texture_s_named_bytes() {
-        each_device("managed texture views", |name, _, device| {
+        each_device(Label::ManagedTextureViews, |name, _, device| {
             let block = (device.take_block(MemoryClass::Shared, 1)).expect("a Shared block");
             let named = (device.new_buffer(block.id, 0, 4096, Some(0))).expect("a buffer");
             // A 4x4 2D array of 2 slices and 2 levels, each level and slice's rows 64 bytes
@@ -783,7 +784,7 @@ mod on_device {
 
     #[test]
     fn every_device_keeps_a_view_bound_after_its_parent_until_its_command_buffer_retires() {
-        each_device("view_retention", |name, _, device| {
+        each_device(Label::ViewRetention, |name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 32)
                 .expect("a grant");

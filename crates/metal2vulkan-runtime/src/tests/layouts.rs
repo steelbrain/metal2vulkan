@@ -1500,6 +1500,7 @@ fn a_first_move_from_the_general_layout_is_a_move_home_only_over_another_api_s_m
 mod on_device {
     use super::{barriers, forget, moves, named, submitted, Ordered, Recording, COPY_IN};
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, HostBytes, IndexClass, LoadAction, MemoryClass, PixelFormat,
@@ -1526,7 +1527,7 @@ mod on_device {
     #[test]
     fn a_texture_over_a_buffer_in_place_is_in_the_general_layout_in_every_command() {
         let _recording = Recording::start();
-        each_device("layouts", |name, _, device| {
+        each_device(Label::Layouts, |name, _, device| {
             let handle = device.core().device.handle();
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1682,7 +1683,7 @@ mod on_device {
     #[test]
     fn every_barrier_rt_records_is_counted() {
         let _recording = Recording::start();
-        each_device("barrier count", |name, _, device| {
+        each_device(Label::BarrierCount, |name, _, device| {
             let handle = device.core().device.handle();
             let causes = |m: &crate::Metrics| {
                 [
@@ -1783,7 +1784,7 @@ mod on_device {
     #[test]
     fn a_command_buffer_s_end_timestamp_follows_its_tail() {
         let _recording = Recording::start();
-        each_device("end stamp", |name, _, device| {
+        each_device(Label::EndStamp, |name, _, device| {
             let handle = device.core().device.handle();
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1858,7 +1859,7 @@ mod on_device {
     #[test]
     fn an_over_image_is_copied_in_from_undefined_and_back_from_home() {
         let _recording = Recording::start();
-        each_device("over copy layouts", |name, _, device| {
+        each_device(Label::OverCopyLayouts, |name, _, device| {
             let handle = device.core().device.handle();
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1955,7 +1956,7 @@ mod on_device {
     #[test]
     fn a_whole_copy_in_moves_from_undefined_through_each_entry_and_a_short_one_from_home() {
         let _recording = Recording::start();
-        each_device("whole copy in layouts", |name, _, device| {
+        each_device(Label::WholeCopyInLayouts, |name, _, device| {
             let handle = device.core().device.handle();
             let block = (device.take_block(MemoryClass::Shared, LEN))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

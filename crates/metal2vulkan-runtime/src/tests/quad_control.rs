@@ -43,6 +43,7 @@ mod on_device {
         descriptor, examples, floats, library, pass, read, run, target, vertices, Buffers,
         CONSTEXPR, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::tests::spirv_instructions;
     use crate::{
         Device, Error, FunctionDescriptor, IndexClass, Library, NumberedSampler, PixelFormat,
@@ -494,7 +495,11 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
     /// terminology is the same", and `quad_active_threads_mask` "sets the bits that represent
     /// active threads to 1". These functions neither return nor discard before their calls, so
     /// every helper is executing at each.
-    fn quad_readers(test: &str, functions: &[(&str, &[&str])], stage: impl Fn(&str, &str, &[u32])) {
+    fn quad_readers(
+        test: Label,
+        functions: &[(&str, &[&str])],
+        stage: impl Fn(&str, &str, &[u32]),
+    ) {
         let readers = match llvm_assemble_text(QUAD_READERS) {
             Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
             Err(AssembleError::Missing(why)) => {
@@ -578,7 +583,7 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
                 .function("fragment_quad_bitwise")
                 .expect("the function"),
         )));
-        each_device("quad_control", |name, _, device| {
+        each_device(Label::QuadControl, |name, _, device| {
             // The translator's profile has the feature only where device creation enabled its
             // extension.
             let listed = (device.extensions().iter())
@@ -648,7 +653,7 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
         d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
             fragment.function("quad_votes").expect("the function"),
         )));
-        each_device("quad_votes", |name, _, device| {
+        each_device(Label::QuadVotes, |name, _, device| {
             if !(device.core().translator.profile().enabled().features)
                 .contains(&VkFeature::ShaderQuadControl)
             {
@@ -715,7 +720,7 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
                 .function("quad_sum_after_a_return")
                 .expect("the function"),
         )));
-        each_device("quad_sum_after_a_return", |name, _, device| {
+        each_device(Label::QuadSumAfterAReturn, |name, _, device| {
             let core = device.core();
             if !(core.translator.profile().enabled().features)
                 .contains(&VkFeature::ShaderQuadControl)
@@ -834,7 +839,7 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
     #[test]
     fn every_device_s_quad_masks_and_scans_count_their_quads_helpers() {
         quad_readers(
-            "quad_masks_and_scans",
+            Label::QuadMasksAndScans,
             &MASKS_AND_SCANS,
             |name, function, ops| {
                 assert!(
@@ -855,7 +860,7 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
     /// helpers in every entry (section 9.31).
     #[test]
     fn every_device_s_quad_shuffles_read_their_quads_helpers() {
-        quad_readers("quad_shuffles", &SHUFFLES, |name, function, ops| {
+        quad_readers(Label::QuadShuffles, &SHUFFLES, |name, function, ops| {
             assert!(
                 !ops.contains(&OP_BALLOT),
                 "{name}: {function}'s fragment stage holds a ballot"
@@ -889,7 +894,7 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
                 .function("fragment_quad_bitwise")
                 .expect("the function"),
         )));
-        each_device("quad_target_cut", |name, _, device| {
+        each_device(Label::QuadTargetCut, |name, _, device| {
             if !(device.core().translator.profile().enabled().features)
                 .contains(&VkFeature::ShaderQuadControl)
             {

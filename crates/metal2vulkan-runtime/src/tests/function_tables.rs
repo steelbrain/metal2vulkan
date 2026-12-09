@@ -21,6 +21,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputeCommandEncoder, ComputePipelineDescriptor, DispatchType, Error,
         FunctionDescriptor, FunctionHandle, Library, LinkedFunction, Refusal, StageSource,
@@ -105,7 +106,7 @@ mod on_device {
         ));
         let add: Op = |a, b| a + b;
         let mul: Op = |a, b| a * b;
-        each_device("function_tables", |name, _, device| {
+        each_device(Label::FunctionTables, |name, _, device| {
             assert!(device.supports_function_pointers(), "{name}");
             let state = (device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))

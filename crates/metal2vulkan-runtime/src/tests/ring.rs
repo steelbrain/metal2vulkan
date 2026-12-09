@@ -61,6 +61,7 @@ mod on_device {
     use crate::tests::command::on_device::{
         each_device, each_device_with, within, Release, PATIENCE,
     };
+    use crate::tests::labels::Label;
     use crate::DeviceOptions;
     use std::sync::{mpsc, Arc, Barrier};
     use std::thread;
@@ -130,7 +131,7 @@ mod on_device {
 
     #[test]
     fn the_block_maker_thread_makes_the_ring_s_next_block_ahead_of_the_takes() {
-        each_device("ring_ahead", |name, _, device| {
+        each_device(Label::RingAhead, |name, _, device| {
             let core = device.core();
             let ring = &core.ring;
             let counters = device.counters();
@@ -194,7 +195,7 @@ mod on_device {
 
     #[test]
     fn where_the_block_maker_thread_makes_none_a_take_makes_the_block_off_the_lock() {
-        each_device_with("ring_off_the_lock", making_none, |name, _, device| {
+        each_device_with(Label::RingOffTheLock, making_none, |name, _, device| {
             let core = device.core();
             let ring = &core.ring;
             if settled(core).1 == 0 {
@@ -258,7 +259,7 @@ mod on_device {
 
     #[test]
     fn an_ask_made_once_the_ring_has_the_block_maker_thread_s_answer_is_answered() {
-        each_device_with("ring_ask_in_answer", making_none, |name, _, device| {
+        each_device_with(Label::RingAskInAnswer, making_none, |name, _, device| {
             let core = device.core();
             let ring = &core.ring;
             if settled(core).1 == 0 {
@@ -301,7 +302,7 @@ mod on_device {
     /// next take makes no block.
     #[test]
     fn the_ring_frees_a_burst_s_blocks_past_the_first_once_idle() {
-        each_device("ring_idle_free", |name, _, device| {
+        each_device(Label::RingIdleFree, |name, _, device| {
             let core = device.core();
             let counters = device.counters();
             core.pool.await_internals();
@@ -349,7 +350,7 @@ mod on_device {
     /// so it is not freed, and no block is made again.
     #[test]
     fn the_ring_in_steady_use_frees_and_makes_no_block() {
-        each_device("ring_steady", |name, _, device| {
+        each_device(Label::RingSteady, |name, _, device| {
             let core = device.core();
             let counters = device.counters();
             core.pool.await_internals();

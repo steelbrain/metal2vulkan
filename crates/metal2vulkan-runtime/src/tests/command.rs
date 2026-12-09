@@ -166,6 +166,7 @@ pub(crate) mod on_device {
     use crate::floor::{buffer_memory_bits, choose, BelowFloor};
     use crate::submit::{GROUP_RUN, IN_FLIGHT, UNSEEN_JOINS};
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::labels::Label;
     use crate::{
         host_time, AllocationId, AllocationInfo, Block, BlockMappings, Buffer, CommandBuffer,
         CommandBufferError, CommandBufferStatus, CommandQueue, Device, DeviceLoss, DeviceOptions,
@@ -228,17 +229,40 @@ pub(crate) mod on_device {
         }
     }
 
+    /// The labels this process has run on each device, as (label, device): within a test a label
+    /// runs once on a device, so the matrix records it prints are printed once (`tests::labels`).
+    static RAN: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+    /// Notes that `test` runs on `device`, and fails where it ran there before in this process: a
+    /// loop, or a second helper call, under one label prints each of its keys twice.
+    fn first_run(test: &str, device: &str) {
+        let run = (test.to_owned(), device.to_owned());
+        let repeated = {
+            let mut ran = lock(&RAN);
+            let repeated = ran.contains(&run);
+            if !repeated {
+                ran.push(run);
+            }
+            repeated
+        };
+        assert!(
+            !repeated,
+            "{device}: the label {test} ran on it twice, so its matrix records would print twice: \
+             give each run a label of its own"
+        );
+    }
+
     /// Opens each device of the cfg's kind, under the validation layer, waits for the block-maker
     /// thread's first work and the reaper's (the pipeline cache's seed), runs `body`, which drops
     /// the device, and checks that every gauge reaches zero.
-    pub(crate) fn each_device(test: &str, body: impl FnMut(&str, &Instance, Device)) {
+    pub(crate) fn each_device(test: Label, body: impl FnMut(&str, &Instance, Device)) {
         let instance = crate::tests::validation::instance(&[]);
         on_each_device(test, &instance, body);
     }
 
     /// [`each_device`] with `options` for each device.
     pub(crate) fn each_device_with(
-        test: &str,
+        test: Label,
         options: impl Fn() -> DeviceOptions,
         body: impl FnMut(&str, &Instance, Device),
     ) {
@@ -252,14 +276,17 @@ pub(crate) mod on_device {
     /// through the two-copy view (`DeviceOptions::two_copies`), where it keeps a device copy as
     /// a discrete GPU does and `has_unified_memory` answers false. The second run's name is the
     /// device's with ", two copies" after it.
-    pub(crate) fn each_device_in_both_forms(test: &str, body: impl FnMut(&str, &Instance, Device)) {
+    pub(crate) fn each_device_in_both_forms(
+        test: Label,
+        body: impl FnMut(&str, &Instance, Device),
+    ) {
         each_device_in_both_forms_with(test, DeviceOptions::default, body);
     }
 
     /// [`each_device_in_both_forms`] with `options` for each device, the two-copy view's run
     /// opened with them too.
     pub(crate) fn each_device_in_both_forms_with(
-        test: &str,
+        test: Label,
         options: impl Fn() -> DeviceOptions,
         mut body: impl FnMut(&str, &Instance, Device),
     ) {
@@ -270,7 +297,8 @@ pub(crate) mod on_device {
             let device =
                 Device::new(physical, options()).unwrap_or_else(|error| panic!("{name}: {error}"));
             let unified = device.has_unified_memory();
-            run_settled(test, &instance, name, device, &mut body);
+            first_run(test.name(), name);
+            run_settled(test.name(), &instance, name, device, &mut body);
             if !unified {
                 continue;
             }
@@ -281,8 +309,9 @@ pub(crate) mod on_device {
             let device =
                 Device::new(physical, view).unwrap_or_else(|error| panic!("{name}: {error}"));
             assert!(!device.has_unified_memory(), "{name}: two copies");
+            first_run(&test.two_copies(), name);
             let name = format!("{name}, two copies");
-            run_settled(test, &instance, &name, device, &mut body);
+            run_settled(&test.two_copies(), &instance, &name, device, &mut body);
         }
     }
 
@@ -305,7 +334,7 @@ pub(crate) mod on_device {
 
     /// [`each_device`] on `instance`.
     pub(crate) fn on_each_device(
-        test: &str,
+        test: Label,
         instance: &Instance,
         body: impl FnMut(&str, &Instance, Device),
     ) {
@@ -314,7 +343,7 @@ pub(crate) mod on_device {
 
     /// [`each_device_with`] on `instance`.
     fn open_each_device(
-        test: &str,
+        test: Label,
         instance: &Instance,
         options: impl Fn() -> DeviceOptions,
         mut body: impl FnMut(&str, &Instance, Device),
@@ -324,7 +353,8 @@ pub(crate) mod on_device {
         for (name, physical) in &devices {
             let device =
                 Device::new(physical, options()).unwrap_or_else(|error| panic!("{name}: {error}"));
-            run_settled(test, instance, name, device, &mut body);
+            first_run(test.name(), name);
+            run_settled(test.name(), instance, name, device, &mut body);
         }
     }
 
@@ -337,7 +367,7 @@ pub(crate) mod on_device {
     /// with the chosen types and `body` runs on it as in [`each_device_with`], given the viewed
     /// memory properties.
     pub(crate) fn each_device_under_the_view(
-        test: &str,
+        test: Label,
         mut body: impl FnMut(&str, &Instance, Device, &vk::PhysicalDeviceMemoryProperties),
     ) {
         let instance = crate::tests::validation::instance(&[]);
@@ -361,9 +391,14 @@ pub(crate) mod on_device {
             match (choose(&memory, usable), Device::new(physical, view)) {
                 (Ok(types), Ok(device)) => {
                     assert_eq!(device.memory_types(), types, "{name}");
-                    run_settled(test, &instance, name, device, |name, instance, device| {
-                        body(name, instance, device, &memory)
-                    });
+                    first_run(test.name(), name);
+                    run_settled(
+                        test.name(),
+                        &instance,
+                        name,
+                        device,
+                        |name, instance, device| body(name, instance, device, &memory),
+                    );
                 }
                 (Err(missing), Err(Error::BelowFloor(below))) => {
                     assert_eq!(below, BelowFloor { missing }, "{name}");
@@ -547,7 +582,7 @@ pub(crate) mod on_device {
             crate::cache::Caches::delay_next_seed(Duration::from_millis(200));
             DeviceOptions::default()
         };
-        each_device_with("seeded_before_the_body", delayed, |name, _, device| {
+        each_device_with(Label::SeededBeforeTheBody, delayed, |name, _, device| {
             let caches = &device.core().caches;
             assert!(caches.is_seeded(), "{name}: the body began before the seed");
             let bytes = device.counters().gauges().pipeline_cache_bytes;
@@ -565,7 +600,7 @@ pub(crate) mod on_device {
     /// and a value no submission has yet signalled as not reached, at once.
     #[test]
     fn every_device_tells_a_reached_progress_value_from_one_to_come_without_blocking() {
-        each_device("zero_timeout_wait", |name, _, device| {
+        each_device(Label::ZeroTimeoutWait, |name, _, device| {
             let core = Arc::clone(device.core());
             let progress = core.done.progress;
             // SAFETY: the progress semaphore is the device's.
@@ -595,7 +630,7 @@ pub(crate) mod on_device {
     /// Metal's refusals.
     #[test]
     fn every_device_runs_command_buffers_through_their_states_and_handlers() {
-        each_device("command_states", |name, instance, device| {
+        each_device(Label::CommandStates, |name, instance, device| {
             let mut arena = Arena::new(&device);
             let (a, b) = (arena.buffer(), arena.buffer());
             let queue = device.new_command_queue(64).expect("a queue");
@@ -696,7 +731,7 @@ pub(crate) mod on_device {
     /// enqueue order, and each has its own status, handlers and GPU times.
     #[test]
     fn every_device_runs_enqueued_command_buffers_in_enqueue_order_across_threads() {
-        each_device("command_enqueue_threads", |name, _, device| {
+        each_device(Label::CommandEnqueueThreads, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, b) = (arena.buffer(), arena.buffer());
             let queue = queue(&device);
@@ -778,7 +813,7 @@ pub(crate) mod on_device {
     /// on meanwhile; the same queue waits behind it.
     #[test]
     fn every_device_holds_a_command_buffer_from_its_waiting_segment_on() {
-        each_device("command_holds", |name, _, device| {
+        each_device(Label::CommandHolds, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, b, c, d) = (
                 arena.buffer(),
@@ -838,7 +873,7 @@ pub(crate) mod on_device {
     /// only `Device::new` makes a `Device`, and the runtime's threads hold its core, never one.
     #[test]
     fn every_device_refuses_configuration_after_start_and_tears_down_with_work_held() {
-        each_device("command_contract", |name, _, device| {
+        each_device(Label::CommandContract, |name, _, device| {
             let event = shared_event(&device);
             let queue = queue(&device);
             let held = queue.command_buffer().expect("a command buffer");
@@ -935,7 +970,7 @@ pub(crate) mod on_device {
     /// only segment waits on it.
     #[test]
     fn every_device_retires_every_chain_of_empty_fence_only_and_event_only_command_buffers() {
-        each_device("command_chain", |name, _, device| {
+        each_device(Label::CommandChain, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, b) = (arena.buffer(), arena.buffer());
             let ran = Arc::new(AtomicUsize::new(0));
@@ -1093,7 +1128,7 @@ pub(crate) mod on_device {
     /// GPU, where a group left held goes only once that one completes.
     #[test]
     fn every_device_sends_the_held_group_a_command_buffer_without_a_submission_retires_behind() {
-        each_device("command_unheld", |name, _, device| {
+        each_device(Label::CommandUnheld, |name, _, device| {
             let mut arena = Arena::new(&device);
             let a = arena.buffer();
             let event = shared_event(&device);
@@ -1143,7 +1178,7 @@ pub(crate) mod on_device {
     /// reaches it, so one would hang), and a GPU signal not above the host's value is left out.
     #[test]
     fn every_device_meets_a_wait_by_the_host_value_without_a_semaphore_wait() {
-        each_device("command_floor", |name, _, device| {
+        each_device(Label::CommandFloor, |name, _, device| {
             let (f, e) = (shared_event(&device), shared_event(&device));
             let queue = queue(&device);
 
@@ -1178,7 +1213,7 @@ pub(crate) mod on_device {
     /// each signal).
     #[test]
     fn every_device_takes_host_values_racing_gpu_signals() {
-        each_device("event_race", |name, _, device| {
+        each_device(Label::EventRace, |name, _, device| {
             let e = shared_event(&device);
             let (signals, waits) = (queue(&device), queue(&device));
             for value in 1..=200 {
@@ -1226,7 +1261,7 @@ pub(crate) mod on_device {
     /// holds the shared event's waiter at `Committed` instead, an accepted difference (docs/API.md).
     #[test]
     fn every_device_schedules_a_wait_for_an_event_s_value_as_it_is_submitted() {
-        each_device("event_wait_scheduled", |name, _, device| {
+        each_device(Label::EventWaitScheduled, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, b, c, d) = (
                 arena.buffer(),
@@ -1329,7 +1364,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_submits_a_shared_event_chain_across_two_queues_before_its_first_link_runs() {
         const LINKS: u32 = 5;
-        each_device("event_chain", |name, _, device| {
+        each_device(Label::EventChain, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffers: Vec<Buffer> = (0..=LINKS).map(|_| arena.buffer()).collect();
             let queues = [queue(&device), queue(&device)];
@@ -1487,7 +1522,7 @@ pub(crate) mod on_device {
     /// waiter is held once, counted in `Metrics::event_holds`.
     #[test]
     fn every_device_holds_a_signal_for_room_with_its_waiter_on_another_queue() {
-        each_device("event_signal_three_deep", |name, _, device| {
+        each_device(Label::EventSignalThreeDeep, |name, _, device| {
             let mut arena = Arena::new(&device);
             let plain = device.new_event().expect("an event");
             let shared = shared_event(&device);
@@ -1557,7 +1592,7 @@ pub(crate) mod on_device {
     /// for a value already reached, and for a host value.
     #[test]
     fn every_device_runs_a_listener_when_the_gpu_reaches_its_value_mid_buffer() {
-        each_device("event_listeners", |name, _, device| {
+        each_device(Label::EventListeners, |name, _, device| {
             let (e, f) = (shared_event(&device), shared_event(&device));
             let queue = queue(&device);
             let (sent, received) = mpsc::channel::<(u32, u64)>();
@@ -1604,7 +1639,7 @@ pub(crate) mod on_device {
     /// the one before ends is the group test's.)
     #[test]
     fn every_device_times_command_buffers_on_the_host_clock() {
-        each_device("command_times", |name, _, device| {
+        each_device(Label::CommandTimes, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             // Fewer places than command buffers, so pairs of queries are reused.
@@ -1676,7 +1711,7 @@ pub(crate) mod on_device {
     /// fall after the completed handler ran.
     #[test]
     fn every_device_places_gpu_times_by_the_completion_seen_and_keeps_their_span() {
-        each_device("command_times_late", |name, _, device| {
+        each_device(Label::CommandTimesLate, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = device.new_command_queue(4).expect("a queue");
@@ -1737,7 +1772,7 @@ pub(crate) mod on_device {
     /// completion and at most one more for each 100 ms it ran.
     #[test]
     fn every_device_calibrates_its_clock_once_a_period_at_a_completion() {
-        each_device("command_calibration", |name, _, device| {
+        each_device(Label::CommandCalibration, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
@@ -1779,19 +1814,19 @@ pub(crate) mod on_device {
     /// with no host wait to send it.
     #[test]
     fn every_device_runs_a_burst_in_submissions_of_sixteen_at_most() {
-        burst("command_burst", 64, 64);
+        burst(Label::CommandBurst, 64, 64);
     }
 
     /// The same burst through a queue of four places: each `command_buffer` past the fourth waits
     /// for one to retire, which sends nothing, and every command buffer completes in commit order.
     #[test]
     fn every_device_runs_a_burst_through_a_queue_of_four_places() {
-        burst("command_places", 64, 4);
+        burst(Label::CommandPlaces, 64, 4);
     }
 
     /// `count` command buffers, each filling the same word with its index, committed back to back
     /// on a queue of `places`, then read once the last completes, which the test polls for.
-    fn burst(test: &str, count: u32, places: u32) {
+    fn burst(test: Label, count: u32, places: u32) {
         each_device(test, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
@@ -2012,7 +2047,7 @@ pub(crate) mod on_device {
     /// "Queues, command buffers and events").
     #[test]
     fn every_device_submits_a_write_on_an_idle_queue_before_another_queues_later_read() {
-        each_device("command_cross_queue_order", |name, _, device| {
+        each_device(Label::CommandCrossQueueOrder, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (written, read) = (arena.buffer(), arena.buffer());
             let (busy_queue, writer_queue, reader_queue) =
@@ -2145,7 +2180,7 @@ pub(crate) mod on_device {
     /// after the fill before the wait.
     #[test]
     fn every_device_copies_an_idle_queues_fill_before_its_wait_into_a_later_sharer_it_sends() {
-        each_device("command_wait_split_sharer", |name, _, device| {
+        each_device(Label::CommandWaitSplitSharer, |name, _, device| {
             let (waiting, signalling) = (queue(&device), queue(&device));
             let seen = wait_split(name, &device, &waiting, &signalling, || {}, true, None);
             assert_eq!(
@@ -2161,7 +2196,7 @@ pub(crate) mod on_device {
     /// of it, so the copy still waits for its fill before the wait, as on Metal.
     #[test]
     fn every_device_copies_an_idle_queues_fill_before_its_wait_behind_busy_work() {
-        each_device("command_wait_split_busy", |name, _, device| {
+        each_device(Label::CommandWaitSplitBusy, |name, _, device| {
             let (busy_queue, waiting, signalling) =
                 (queue(&device), queue(&device), queue(&device));
             let mut seen = None;
@@ -2192,7 +2227,7 @@ pub(crate) mod on_device {
     /// the wait, as on Metal.
     #[test]
     fn every_device_copies_a_fill_before_its_wait_on_a_queue_whose_last_work_completed() {
-        each_device("command_wait_split_settled", |name, _, device| {
+        each_device(Label::CommandWaitSplitSettled, |name, _, device| {
             let (waiting, signalling) = (queue(&device), queue(&device));
             let busy = Busy::new(&device);
             let earlier = waiting.command_buffer().expect("a command buffer");
@@ -2295,7 +2330,7 @@ pub(crate) mod on_device {
     /// two of it: behind A1 and A2, the two A keeps on the `VkQueue`, B1 runs, then A3 to A5.
     #[test]
     fn every_device_runs_a_queues_command_buffer_ahead_of_another_queues_backlog() {
-        each_device("command_two_queues", |name, _, device| {
+        each_device(Label::CommandTwoQueues, |name, _, device| {
             let log = two_queues(name, &device, (true, 2), |_, _, _| {}, |_, _| {});
             assert_eq!(log, [0, 1, 6, 3, 4, 2], "{name}: the one run before each");
         });
@@ -2305,7 +2340,7 @@ pub(crate) mod on_device {
     /// then runs after A4.
     #[test]
     fn every_device_sends_a_queue_through_to_a_host_waits_command_buffer() {
-        each_device("command_two_queues_sent", |name, _, device| {
+        each_device(Label::CommandTwoQueuesSent, |name, _, device| {
             let body = |a: &CommandQueue, a_work: &[CommandBuffer]| {
                 a.send_now(&a_work[3]);
                 let work = &device.core().work;
@@ -2325,7 +2360,7 @@ pub(crate) mod on_device {
     /// tests and the fence's carry those.
     #[test]
     fn every_device_runs_a_wait_for_a_held_queues_signal_after_all_of_that_queue() {
-        each_device("command_two_queues_event", |name, _, device| {
+        each_device(Label::CommandTwoQueuesEvent, |name, _, device| {
             let event = shared_event(&device);
             let encode = |number: u32, command_buffer: &CommandBuffer, after: bool| {
                 match (number, after) {
@@ -2346,7 +2381,7 @@ pub(crate) mod on_device {
     /// and A2 as it does behind work that signals nothing.
     #[test]
     fn every_device_runs_a_queues_command_buffer_ahead_of_another_queues_signals() {
-        each_device("command_two_queues_signals", |name, _, device| {
+        each_device(Label::CommandTwoQueuesSignals, |name, _, device| {
             let event = shared_event(&device);
             let encode = |number: u32, command_buffer: &CommandBuffer, after: bool| {
                 if number <= 5 && after {
@@ -2367,7 +2402,7 @@ pub(crate) mod on_device {
     /// thread has looked at A3.
     #[test]
     fn every_device_holds_work_for_room_while_a_completed_handler_runs() {
-        each_device("command_room_in_a_round", |name, _, device| {
+        each_device(Label::CommandRoomInARound, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let (a, parked_queue, other) = (queue(&device), queue(&device), queue(&device));
@@ -2424,7 +2459,7 @@ pub(crate) mod on_device {
     /// splits a segment with commands), then signals; A3 to A5 wait for room whole.
     #[test]
     fn every_device_holds_for_room_a_command_buffer_whose_signal_follows_a_wait() {
-        each_device("command_two_queues_split_signals", |name, _, device| {
+        each_device(Label::CommandTwoQueuesSplitSignals, |name, _, device| {
             let (gate, event) = (shared_event(&device), shared_event(&device));
             let encode = |number: u32, command_buffer: &CommandBuffer, after: bool| {
                 if number <= 5 && after {
@@ -2444,7 +2479,7 @@ pub(crate) mod on_device {
     /// 20 ms or more. No clock of the test's bounds it from above.
     #[test]
     fn every_device_counts_a_commits_wait_for_the_submission_lock() {
-        each_device("command_lock_wait", |name, _, device| {
+        each_device(Label::CommandLockWait, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
@@ -2482,7 +2517,7 @@ pub(crate) mod on_device {
     /// whose longest is at least their mean.
     #[test]
     fn every_device_times_its_submit_calls_and_their_wait_for_the_queue_lock() {
-        each_device("command_queue_lock_wait", |name, _, device| {
+        each_device(Label::CommandQueueLockWait, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
@@ -2540,7 +2575,7 @@ pub(crate) mod on_device {
     /// (`every_device_holds_work_for_room_while_a_completed_handler_runs`).
     #[test]
     fn every_device_submits_what_has_room_while_a_completed_handler_runs() {
-        each_device("command_handler_holds_no_submission", |name, _, device| {
+        each_device(Label::CommandHandlerHoldsNoSubmission, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
@@ -2594,7 +2629,7 @@ pub(crate) mod on_device {
     /// its queue with nothing in flight, counts in neither.
     #[test]
     fn every_device_counts_a_held_group_s_start_and_not_one_sent_at_once() {
-        each_device("command_held_starts", |name, _, device| {
+        each_device(Label::CommandHeldStarts, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
@@ -2644,7 +2679,7 @@ pub(crate) mod on_device {
     /// commit, its kernel start, to its handlers' start, which lies before it is seen finished).
     #[test]
     fn every_device_counts_each_command_buffer_once_in_every_stage_histogram() {
-        each_device("command_stage_histograms", |name, _, device| {
+        each_device(Label::CommandStageHistograms, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
@@ -2734,7 +2769,7 @@ pub(crate) mod on_device {
     /// with no later commit and no host wait, runs once the first of them completes.
     #[test]
     fn every_device_sends_a_held_group_when_a_submission_completes() {
-        each_device("command_release", |name, _, device| {
+        each_device(Label::CommandRelease, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
@@ -2764,7 +2799,7 @@ pub(crate) mod on_device {
     /// submission a part.
     #[test]
     fn every_device_completes_a_command_buffer_whose_signals_fill_its_room() {
-        each_device("command_signal_parts", |name, _, device| {
+        each_device(Label::CommandSignalParts, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
@@ -2810,7 +2845,7 @@ pub(crate) mod on_device {
     /// and the retirements move it.
     #[test]
     fn every_device_joins_a_held_group_only_within_its_expected_run() {
-        each_device("command_group_run", |name, _, device| {
+        each_device(Label::CommandGroupRun, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             for (run, alone) in [(1_000_000, false), (GROUP_RUN + 1, true)] {
@@ -2866,7 +2901,7 @@ pub(crate) mod on_device {
     /// expected run before the busy work ended.
     #[test]
     fn every_device_sends_a_group_past_its_expected_run_member_by_member() {
-        each_device("command_group_apart", |name, _, device| {
+        each_device(Label::CommandGroupApart, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
@@ -2905,7 +2940,7 @@ pub(crate) mod on_device {
     /// expected run before or after it goes.
     #[test]
     fn every_device_joins_at_most_unseen_joins_to_a_group_while_none_retires() {
-        each_device("command_group_unseen", |name, _, device| {
+        each_device(Label::CommandGroupUnseen, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
@@ -2945,7 +2980,7 @@ pub(crate) mod on_device {
     /// third (`submit::room`).
     #[test]
     fn every_device_keeps_three_submissions_in_flight_and_holds_the_fourth() {
-        each_device("command_in_flight", |name, _, device| {
+        each_device(Label::CommandInFlight, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
@@ -2986,7 +3021,7 @@ pub(crate) mod on_device {
     /// shared end less each one's duration would overlap them.
     #[test]
     fn every_device_retires_a_group_in_commit_order_each_with_its_own_times() {
-        each_device("command_group_order", |name, _, device| {
+        each_device(Label::CommandGroupOrder, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffers = [arena.buffer(), arena.buffer(), arena.buffer()];
             let work = private(&device);
@@ -3091,7 +3126,7 @@ pub(crate) mod on_device {
     /// available while work naming its pool runs), and has its own GPU times.
     #[test]
     fn every_device_takes_again_the_pair_of_a_command_buffer_that_never_ran() {
-        each_device("command_pair_again", |name, _, device| {
+        each_device(Label::CommandPairAgain, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
@@ -3135,7 +3170,7 @@ pub(crate) mod on_device {
     /// when the gauge falls to zero.
     #[test]
     fn every_device_takes_pairs_from_timestamp_pools_it_makes_on_demand() {
-        each_device("command_pools", |name, _, device| {
+        each_device(Label::CommandPools, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let pools = || device.counters().gauges().timestamp_pools;
@@ -3191,7 +3226,7 @@ pub(crate) mod on_device {
     /// queue's command buffer runs and is timed, and their pairs come from one pool.
     #[test]
     fn every_device_times_command_buffers_of_300_live_queues_from_one_pool() {
-        each_device("command_queues_300", |name, _, device| {
+        each_device(Label::CommandQueues300, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queues: Vec<CommandQueue> = (0..300).map(|_| queue(&device)).collect();
@@ -3228,7 +3263,7 @@ pub(crate) mod on_device {
     /// timed, and the test says which path ran.
     #[test]
     fn every_device_runs_a_command_buffer_untimed_where_no_pool_is_made() {
-        each_device("command_untimed", |name, _, device| {
+        each_device(Label::CommandUntimed, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, b) = (arena.buffer(), arena.buffer());
             let raw = device.raw();
@@ -3309,7 +3344,7 @@ pub(crate) mod on_device {
     /// no submission.
     #[test]
     fn every_device_sends_a_held_group_at_the_wait_hint() {
-        each_device("command_send_now", |name, _, device| {
+        each_device(Label::CommandSendNow, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
@@ -3360,7 +3395,7 @@ pub(crate) mod on_device {
     /// handlers; the part already submitted ran, the rest never does, and the queue goes on.
     #[test]
     fn every_device_abandons_a_queues_held_and_unsubmitted_command_buffers() {
-        each_device("command_abandon", |name, _, device| {
+        each_device(Label::CommandAbandon, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, b, c, d) = (
                 arena.buffer(),
@@ -3788,7 +3823,7 @@ pub(crate) mod on_device {
     /// deadline's. The command buffer still completes, and the device then tears down.
     #[test]
     fn every_device_answers_false_to_a_quiesce_in_a_scheduled_handler() {
-        each_device("scheduled_quiesce", |name, _, device| {
+        each_device(Label::ScheduledQuiesce, |name, _, device| {
             let counters = device.counters();
             let mut arena = Arena::new(&device);
             let a = arena.buffer();
@@ -3827,7 +3862,7 @@ pub(crate) mod on_device {
     /// layer, as every device test.
     #[test]
     fn every_device_dropped_after_a_late_quiesce_joins_the_late_thread_first() {
-        each_device("late_quiesce_drop", |name, _, device| {
+        each_device(Label::LateQuiesceDrop, |name, _, device| {
             let counters = device.counters();
             let four: Vec<u64> = (counters.gauges().threads.iter())
                 .copied()
@@ -3898,7 +3933,7 @@ pub(crate) mod on_device {
     /// returns. The first waits for the completion thread, which a completed handler holds.
     #[test]
     fn every_device_answers_a_second_quiesce_at_once() {
-        each_device("second_quiesce", |name, _, device| {
+        each_device(Label::SecondQuiesce, |name, _, device| {
             let counters = device.counters();
             let mut arena = Arena::new(&device);
             let a = arena.buffer();
@@ -4059,7 +4094,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_refuses_each_call_that_waits_for_the_submit_thread_in_a_scheduled_handler() {
         use crate::{PixelFormat, Region, TextureDescriptor, TextureType, TextureUsage};
-        each_device("scheduled_refusals", |name, _, device| {
+        each_device(Label::ScheduledRefusals, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, b) = (arena.buffer(), arena.buffer());
             let private = device
@@ -4210,7 +4245,7 @@ pub(crate) mod on_device {
     /// queue is refused there and in a scheduled handler, on the submit thread.
     #[test]
     fn every_device_refuses_in_a_handler_each_wait_its_own_thread_would_have_to_end() {
-        each_device("own_thread_waits", |name, _, device| {
+        each_device(Label::OwnThreadWaits, |name, _, device| {
             let mut arena = Arena::new(&device);
             let a = arena.buffer();
             let event = shared_event(&device);
@@ -4358,7 +4393,7 @@ pub(crate) mod on_device {
             result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
             fault: None,
         };
-        each_device("device_loss", |name, instance, device| {
+        each_device(Label::DeviceLoss, |name, instance, device| {
             assert_eq!(device.loss(), None, "{name}: no loss before the loss");
             let (f, g) = (shared_event(&device), shared_event(&device));
             let queue = queue(&device);
@@ -4451,7 +4486,7 @@ pub(crate) mod on_device {
             result: vk::Result::SUCCESS,
             fault: None,
         };
-        each_device("reported_loss_as_given", |name, _, device| {
+        each_device(Label::ReportedLossAsGiven, |name, _, device| {
             let queue = queue(&device);
             device.report_loss(report.clone());
             assert_eq!(
@@ -4475,7 +4510,7 @@ pub(crate) mod on_device {
     /// that command buffer retires.
     #[test]
     fn every_device_keeps_a_released_block_until_its_last_command_buffer_retires() {
-        each_device("block_retention", |name, _, device| {
+        each_device(Label::BlockRetention, |name, _, device| {
             let block = device
                 .take_block(MemoryClass::Private, 1)
                 .expect("a Private block");
@@ -4506,7 +4541,7 @@ pub(crate) mod on_device {
     /// command buffer completes, then comes back to it.
     #[test]
     fn every_device_gives_back_a_dropped_block_once_its_last_command_buffer_retires() {
-        each_device("block_drop", |name, _, device| {
+        each_device(Label::BlockDrop, |name, _, device| {
             let f = shared_event(&device);
             let queue = queue(&device);
             let block = (device.take_block(MemoryClass::Shared, 1)).expect("a Shared block");
@@ -4537,7 +4572,7 @@ pub(crate) mod on_device {
     /// does nothing.
     #[test]
     fn every_device_gives_back_a_block_at_its_last_clone_and_frees_it_at_teardown() {
-        each_device("block_clones", |name, _, device| {
+        each_device(Label::BlockClones, |name, _, device| {
             let counters = device.counters();
             let pool = &device.core().pool;
             let block = (device.take_block(MemoryClass::Shared, 1)).expect("a Shared block");
@@ -4690,7 +4725,7 @@ pub(crate) mod on_device {
     /// completes at once, its times equal and not before its commit. Metal reports both so.
     #[test]
     fn every_device_completes_an_empty_command_buffer_without_a_submission() {
-        each_device("command_empty", |name, _, device| {
+        each_device(Label::CommandEmpty, |name, _, device| {
             let work = private(&device);
             let queue = queue(&device);
             let log = Log::default();
@@ -4764,7 +4799,7 @@ pub(crate) mod on_device {
     /// before its start returns.
     #[test]
     fn every_device_counts_its_four_threads_as_it_is_made() {
-        each_device("device_threads", |name, _, device| {
+        each_device(Label::DeviceThreads, |name, _, device| {
             let threads = device.counters().gauges().threads;
             let held = threads.iter().filter(|&&id| id != 0).count();
             assert_eq!(held, 4, "{name}: {threads:?}");
@@ -4778,7 +4813,7 @@ pub(crate) mod on_device {
     /// end equal and nonzero.
     #[test]
     fn every_device_keeps_its_gauges_flat_under_ten_thousand_empty_commits() {
-        each_device("command_empty_stream", |name, _, device| {
+        each_device(Label::CommandEmptyStream, |name, _, device| {
             let queue = queue(&device);
             let counters = device.counters();
             // The block-maker thread has made its ready blocks: the gauges hold still.
@@ -4844,7 +4879,7 @@ pub(crate) mod on_device {
     /// by then, which splits it where the completion happened to arrive.
     #[test]
     fn every_device_shares_submit_infos_within_a_group_and_records_what_it_records_alone() {
-        each_device("command_infos", |name, _, device| {
+        each_device(Label::CommandInfos, |name, _, device| {
             let queue = queue(&device);
             let mut arena = Arena::new(&device);
             let (a, b) = (arena.buffer(), arena.buffer());
@@ -4982,7 +5017,7 @@ pub(crate) mod on_device {
         use std::sync::atomic::AtomicU64;
         // L's GPU run aimed at: a span in `Metrics::gpu_end_to_handler`'s bucket 13.
         const TARGET: u64 = 10_000_000;
-        each_device("command_group_apart_signals", |name, _, device| {
+        each_device(Label::CommandGroupApartSignals, |name, _, device| {
             let mut arena = Arena::new(&device);
             let small = arena.buffer();
             let big = private(&device);
@@ -5105,7 +5140,7 @@ pub(crate) mod on_device {
     /// took on a loaded device.
     #[test]
     fn every_device_feeds_an_early_members_run_to_its_queue_as_the_last_retires() {
-        each_device("command_group_apart_feeds_late", |name, _, device| {
+        each_device(Label::CommandGroupApartFeedsLate, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (first, second) = (arena.buffer(), arena.buffer());
             let queue = queue(&device);
@@ -5187,7 +5222,7 @@ pub(crate) mod on_device {
     /// four.
     #[test]
     fn every_device_settles_an_early_members_shared_writes_at_its_own_completion() {
-        let test = "command_group_apart_settles";
+        let test = Label::CommandGroupApartSettles;
         each_device(test, early_member_settles);
         if cfg!(m2v_gpu) && !cfg!(m2v_shared_view) {
             each_device_under_the_view(test, |name, instance, device, _| {
@@ -5358,7 +5393,7 @@ pub(crate) mod on_device {
         const RUN: u64 = 10_000_000;
         // How long the completion thread is given to see the busy work complete behind the gate.
         const SEEN: Duration = Duration::from_secs(5);
-        each_device("command_group_apart_pokes", |name, _, device| {
+        each_device(Label::CommandGroupApartPokes, |name, _, device| {
             let mut arena = Arena::new(&device);
             let (first, second, third) = (arena.buffer(), arena.buffer(), arena.buffer());
             let (one, two) = (private(&device), private(&device));
@@ -5459,7 +5494,7 @@ pub(crate) mod on_device {
     /// command buffer completed, its write done.
     #[test]
     fn every_device_wakes_a_wait_begun_before_the_commit() {
-        each_device("command_wait_before_commit", |name, _, device| {
+        each_device(Label::CommandWaitBeforeCommit, |name, _, device| {
             let mut arena = Arena::new(&device);
             let written = arena.buffer();
             let queue = queue(&device);

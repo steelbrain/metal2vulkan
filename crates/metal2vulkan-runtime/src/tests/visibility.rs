@@ -32,6 +32,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, readable, run, state, target, Buffers, BLUE,
     };
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, ColorAttachmentDescriptor, DrawKind, Error, FunctionDescriptor, Gap, IndexClass,
@@ -97,7 +98,7 @@ mod on_device {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("visibility_counts", |name, _, device| {
+        each_device(Label::VisibilityCounts, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = triangles(&device, &mut buffers);
@@ -176,7 +177,7 @@ mod on_device {
     /// retires the device holds 16 again, and none once it drops.
     #[test]
     fn every_device_takes_back_and_bounds_its_occlusion_pools() {
-        each_device("visibility_pools", |name, _, device| {
+        each_device(Label::VisibilityPools, |name, _, device| {
             let mut buffers = Buffers::new(&device);
             let visibility = buffers.of(&device, &[0xaa; 8 * 301]);
             let color = target(
@@ -227,7 +228,7 @@ mod on_device {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("visibility_pools_flat", |name, _, device| {
+        each_device(Label::VisibilityPoolsFlat, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = triangles(&device, &mut buffers);
@@ -285,7 +286,7 @@ mod on_device {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("visibility_refusals", |name, _, device| {
+        each_device(Label::VisibilityRefusals, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = triangles(&device, &mut buffers);
@@ -371,7 +372,7 @@ mod on_device {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("visibility_accumulate", |name, _, device| {
+        each_device(Label::VisibilityAccumulate, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = triangles(&device, &mut buffers);
@@ -437,7 +438,7 @@ mod on_device {
         )));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         d.rasterization_enabled = false;
-        each_device("visibility_barrier", |name, _, device| {
+        each_device(Label::VisibilityBarrier, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let out = buffers.of(&device, &[0u8; 32 * 16]);
@@ -496,7 +497,7 @@ mod on_device {
         };
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
-        each_device("visibility_attachment_read", |name, _, device| {
+        each_device(Label::VisibilityAttachmentRead, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let plain = state(name, &device, &plain);

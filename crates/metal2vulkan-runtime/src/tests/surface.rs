@@ -66,6 +66,7 @@ pub(crate) mod on_device {
     use crate::submit::IN_FLIGHT;
     use crate::tests::command::on_device::{behind_busy, each_device, finished, within};
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::labels::Label;
     use crate::tests::layouts::{no_external_preinitialized, transfers, Recording, Transfer};
     use crate::texture::TextureObject;
     use crate::{
@@ -521,7 +522,7 @@ pub(crate) mod on_device {
     /// and the render round, each byte compared; the form and the make's wall time printed.
     #[test]
     fn every_device_carries_each_form_of_surface() {
-        each_device("surface", |name, instance, device| {
+        each_device(Label::Surface, |name, instance, device| {
             let counters = device.counters();
             let physical = (devices_of_the_cfgs_kind(instance).into_iter())
                 .map(|(_, physical)| physical)
@@ -913,7 +914,7 @@ pub(crate) mod on_device {
     /// acquire after the first has the release of the submission before it to match.
     #[test]
     fn every_device_reads_a_picture_written_after_its_read_with_no_release_call() {
-        each_device("surface_next_picture", |name, instance, device| {
+        each_device(Label::SurfaceNextPicture, |name, instance, device| {
             let counters = device.counters();
             let physical = (devices_of_the_cfgs_kind(instance).into_iter())
                 .map(|(_, physical)| physical)
@@ -1014,7 +1015,7 @@ pub(crate) mod on_device {
     /// and the same counts of the surface's make and its ready wait, which submits its making.
     #[test]
     fn every_device_counts_a_picture_loop_s_hand_overs() {
-        each_device("surface_loop", |name, instance, device| {
+        each_device(Label::SurfaceLoop, |name, instance, device| {
             let counters = device.counters();
             let physical = (devices_of_the_cfgs_kind(instance).into_iter())
                 .map(|(_, physical)| physical)
@@ -1184,7 +1185,7 @@ pub(crate) mod on_device {
     /// nothing here to check, and says so.
     #[test]
     fn every_device_hands_a_copy_form_block_over_in_the_first_part_of_a_group_sent_apart() {
-        each_device("surface_apart", |name, instance, device| {
+        each_device(Label::SurfaceApart, |name, instance, device| {
             let row = &ROWS[2];
             let handle = row.handle;
             let foreign = device
@@ -1319,7 +1320,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_names_an_exported_plane_in_no_preinitialized_layout() {
         let _recording = Recording::start();
-        each_device("surface_layouts", |name, _, device| {
+        each_device(Label::SurfaceLayouts, |name, _, device| {
             let vk_device = device.core().device.handle();
             let queue = device.new_command_queue(4).expect("a queue");
             let planes = &PICTURES[0].1;
@@ -1503,7 +1504,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_hands_an_exported_surface_s_planes_and_buffer_over_together() {
         let _recording = Recording::start();
-        each_device("surface_together", |name, _, device| {
+        each_device(Label::SurfaceTogether, |name, _, device| {
             let (rows, surfaces) = hand_overs(name, &device);
             for row in &rows {
                 for (part, handed) in &row.parts {
@@ -1549,7 +1550,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_hands_an_exported_plane_over_in_the_general_layout() {
         let _recording = Recording::start();
-        each_device("surface_general", |name, _, device| {
+        each_device(Label::SurfaceGeneral, |name, _, device| {
             let (rows, surfaces) = hand_overs(name, &device);
             let general = vk::ImageLayout::GENERAL;
             for row in &rows {
@@ -1947,7 +1948,7 @@ pub(crate) mod on_device {
     /// each freed before the next, the gauges the same at rounds 100 and 200.
     #[test]
     fn every_device_frees_a_surface_at_its_drop_with_its_making_unsent() {
-        each_device("surface_drop", |name, _, device| {
+        each_device(Label::SurfaceDrop, |name, _, device| {
             let counters = device.counters();
             let queue = device.new_command_queue(4).expect("a queue");
             let (picture, planes) = &PICTURES[0];
@@ -2086,7 +2087,7 @@ pub(crate) mod on_device {
     /// The copy form's ready point is its block's, and holds the same.
     #[test]
     fn every_device_completes_a_surface_s_making_before_its_ready_wait_returns() {
-        each_device("surface_ready_order", |name, _, device| {
+        each_device(Label::SurfaceReadyOrder, |name, _, device| {
             let core = device.core();
             let planes = &PICTURES[0].1;
             for row in &ROWS {
@@ -2177,7 +2178,7 @@ pub(crate) mod on_device {
     /// read back exactly through the luma's own texture. Printed: the form and the view's answer.
     #[test]
     fn every_device_views_a_surface_plane_in_another_format_through_a_swizzle() {
-        each_device("surface_views", |name, _, device| {
+        each_device(Label::SurfaceViews, |name, _, device| {
             let queue = device.new_command_queue(1).expect("a queue");
             let (picture, planes) = &PICTURES[0];
             let luma = planes[0];
@@ -2317,7 +2318,7 @@ pub(crate) mod on_device {
             }
             Err(error) => panic!("{}: {error:?}", ll.display()),
         };
-        each_device("surface_storage", |name, _, device| {
+        each_device(Label::SurfaceStorage, |name, _, device| {
             let queue = device.new_command_queue(1).expect("a queue");
             let function = library.function("fpv_rgbx_write_uint").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
@@ -2476,7 +2477,7 @@ pub(crate) mod on_device {
     /// waited for, and when the last fill completed, each from the make's start.
     #[test]
     fn every_device_times_a_surface_make_behind_a_busy_queue() {
-        each_device("surface_busy", |name, _, device| {
+        each_device(Label::SurfaceBusy, |name, _, device| {
             let len = 256 << 20;
             let block = (device.take_block(MemoryClass::Private, len)).expect("a block");
             let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");

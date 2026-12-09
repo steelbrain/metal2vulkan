@@ -11,6 +11,7 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::library;
+    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::{BindingAccess, ComputePipelineDescriptor, FunctionDescriptor, StageSource};
     use metal2vulkan_devtools::fixtures_dir;
@@ -34,7 +35,7 @@ mod on_device {
                 vec![(0, BindingAccess::ReadWrite), (1, BindingAccess::ReadOnly)],
             ),
         ];
-        each_device("buffer_accesses", |name, _, device| {
+        each_device(Label::BufferAccesses, |name, _, device| {
             for (kernel, want) in &cases {
                 let function = workloads.function(kernel).expect("the kernel");
                 let descriptor = ComputePipelineDescriptor::new(StageSource::Function(

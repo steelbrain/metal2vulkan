@@ -20,6 +20,7 @@
 //! completion.
 
 use crate::tests::command::on_device::{each_device, finished, PATIENCE};
+use crate::tests::labels::Label;
 use crate::{
     host_time, Block, Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, Device, Event,
     MemoryClass,
@@ -204,7 +205,7 @@ fn round(
 /// handlers, and A's completion-seen handler starts before any of B's.
 #[test]
 fn a_command_buffer_that_waited_for_another_queue_completes_after_it() {
-    each_device("completion_order", |name, _, device| {
+    each_device(Label::CompletionOrder, |name, _, device| {
         let (first, second) = (queue(&device), queue(&device));
         let (big_block, big) = private(&device, FILL);
         let (word_block, word) = private(&device, 256);
@@ -402,7 +403,7 @@ fn order_round(
 /// starts and returns on one counter, and each wait's return is logged after it.
 #[test]
 fn handlers_run_in_their_command_buffer_s_queue_s_and_signaller_s_order() {
-    each_device("handler_orders", |name, _, device| {
+    each_device(Label::HandlerOrders, |name, _, device| {
         let (first, second) = (queue(&device), queue(&device));
         let (block, buffer) = private(&device, 4096);
         let event = device.new_event().expect("an event");
@@ -556,7 +557,7 @@ fn run_queue_wait() -> Option<Duration> {
 /// for a CPU is printed (`ROUNDS`), and each round with a commit that long (`SLOW-ROUND`).
 #[test]
 fn a_commit_returns_while_other_queues_are_waited_for() {
-    each_device("commit_returns", |name, _, device| {
+    each_device(Label::CommitReturns, |name, _, device| {
         let runner = CommitRounds::new(name, &device);
         let rounds: Vec<Vec<(Duration, Duration)>> = (0..COMMIT_ROUNDS)
             .map(|round| runner.round(name, round))

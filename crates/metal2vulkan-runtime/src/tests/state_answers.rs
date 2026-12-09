@@ -17,6 +17,7 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{descriptor, examples, library, state};
+    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::{
         ColorAttachmentDescriptor, ComputePipelineDescriptor, FunctionDescriptor, PixelFormat,
@@ -47,7 +48,7 @@ mod on_device {
         };
         let mut drawn = descriptor(&examples, "first_texel_fragment", PixelFormat::R8Unorm);
         drawn.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::R32Float));
-        each_device("state_answers", |name, _, device| {
+        each_device(Label::StateAnswers, |name, _, device| {
             for (function, descriptor, length, required) in &kernels {
                 let compute = (device
                     .new_compute_pipeline_state(descriptor, no_constexpr_samplers))
@@ -90,7 +91,7 @@ mod on_device {
         };
         let first = descriptor(&examples, "first_texel_fragment", PixelFormat::R8Unorm);
         let colored = descriptor(&examples, "colored_fragment", PixelFormat::R8Unorm);
-        each_device("content_digest", |name, _, device| {
+        each_device(Label::ContentDigest, |name, _, device| {
             let digest = state(name, &device, &first).content_digest();
             let again = state(name, &device, &first).content_digest();
             assert_eq!(again, digest, "{name}: two states of one content");
@@ -117,7 +118,7 @@ mod on_device {
             return;
         };
         let first = descriptor(&examples, "first_texel_fragment", PixelFormat::R8Unorm);
-        each_device("allocated_size", |name, _, device| {
+        each_device(Label::AllocatedSize, |name, _, device| {
             // `block_scan` observes its threadgroup partition and keeps its plain module;
             // `sample_down` does not, and keeps its partial-threadgroups variant.
             for function in ["block_scan", "sample_down"] {

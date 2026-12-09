@@ -21,6 +21,7 @@
 //! the Radeon RX 7900 XTX and the RTX 2080, which would be all the count read.
 
 use crate::tests::budget;
+use crate::tests::labels::Label;
 use crate::{Device, Instance};
 use metal2vulkan_devtools::instructions::{pin_this_thread, ProcessEvent, NOT_MEASURED};
 
@@ -36,7 +37,7 @@ const BOUND: f64 = 0.25;
 
 /// The node's locked-instruction counter, for the whole process from its opening.
 pub(crate) struct Locks {
-    test: String,
+    test: Label,
     name: String,
     event: ProcessEvent,
 }
@@ -48,7 +49,7 @@ impl Locks {
     /// as not counted. Opened after the pin, so no thread of the process runs where its units do
     /// not count, and before the test makes its instance, so the runtime's and the driver's
     /// threads count.
-    pub(crate) fn open(test: &str, key: &str) -> Option<Locks> {
+    pub(crate) fn open(test: Label, key: &str) -> Option<Locks> {
         let reader = format!("LOCKS {test}");
         let name = if budget::optimised(&reader) {
             let name = std::env::var(EVENT).ok();
@@ -71,15 +72,14 @@ impl Locks {
                 .unwrap_or_else(|error| panic!("pinning to {name}'s CPUs: {error}"));
         }
         let event = open();
-        let test = test.to_owned();
         Some(Locks { test, name, event })
     }
 
     /// Each device of the cfg's kind, as `each_device` opens it, on an instance without the
     /// validation layer: the test fails where a device lists the layer active, since its locks
     /// would be the count.
-    pub(crate) fn each_device(&self, test: &str, body: impl FnMut(&str, &Instance, Device)) {
-        let instance = crate::tests::validation::unlayered(test);
+    pub(crate) fn each_device(&self, test: Label, body: impl FnMut(&str, &Instance, Device)) {
+        let instance = crate::tests::validation::unlayered(test.name());
         crate::tests::command::on_device::on_each_device(test, &instance, body);
     }
 
@@ -131,7 +131,7 @@ impl Locks {
             "M2V-MATRIX locks lock_budget/{key} {}",
             (added.max(0.0) * 1e6).round() as u64
         );
-        budget::measured(&self.test, device);
+        budget::measured(self.test.name(), device);
         assert!(
             added <= BOUND,
             "{device}: {added:.4} locked instructions per added {what}, over the budget's {BOUND}"

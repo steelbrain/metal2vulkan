@@ -636,6 +636,7 @@ mod on_device {
     #[test]
     fn every_device_reads_replace_region_bytes_in_place_once() {
         use crate::tests::command::on_device::each_device;
+        use crate::tests::labels::Label;
         use crate::HostBytes;
         use std::alloc::Layout;
         // Five texels of four bytes in each of three rows, the rows 32 bytes apart.
@@ -643,7 +644,7 @@ mod on_device {
         const USED: usize = 20;
         const ROWS: usize = 3;
         const LEN: usize = (ROWS - 1) * ROW + USED;
-        each_device("host_bytes", |name, _, device| {
+        each_device(Label::HostBytes, |name, _, device| {
             let mut d = descriptor(TextureType::Type2D, PixelFormat::RGBA8Unorm, [8, 4, 1]);
             d.storage_mode = StorageMode::Shared;
             // No shader usage, and no index of its own (a colour render target takes one at

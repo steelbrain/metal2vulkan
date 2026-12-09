@@ -12,6 +12,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, Device, DispatchType, FunctionDescriptor, IndexClass, Library,
         NumberedSampler, PixelFormat, Region, StageSource, Texture, TextureDescriptor, TextureType,
@@ -103,7 +104,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device("image reads out of range", |name, _, device| {
+        each_device(Label::ImageReadsOutOfRange, |name, _, device| {
             let function = library.function("oor_texture_reads").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                 FunctionDescriptor::new(function),

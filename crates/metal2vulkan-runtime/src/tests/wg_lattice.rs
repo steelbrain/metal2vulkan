@@ -11,6 +11,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
         StageSource,
@@ -87,7 +88,7 @@ entry:
             ([16, 16, 1], [64, 64, 1], true),
             ([8, 8, 1], [16, 16, 1], false),
         ];
-        each_device("wg_lattice", |name, _, device| {
+        each_device(Label::WgLattice, |name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             let mut bad = 0;
             for kernel in ["grid_words", "grid_words_oblivious"] {

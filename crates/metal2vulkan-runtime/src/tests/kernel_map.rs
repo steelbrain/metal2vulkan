@@ -50,6 +50,7 @@ fn the_map_holds_its_cap_and_forgets_the_least_recently_used() {
 mod on_device {
     use crate::kernel_map::KernelKey;
     use crate::tests::command::on_device::each_device;
+    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, Device, FunctionDescriptor, Library,
         StageSource,
@@ -148,7 +149,7 @@ mod on_device {
                 .function("icb_replay_grid_template")
                 .expect("the kernel"),
         ));
-        each_device("kernel_map_shared", |name, _, device| {
+        each_device(Label::KernelMapShared, |name, _, device| {
             let counters = device.counters();
             for (kernel, descriptor, lowerings, pipelines) in
                 [("tiled", &tiled, 1, 1), ("observing", &observing, 2, 0)]
@@ -241,7 +242,7 @@ mod on_device {
         let other_scale = other
             .function("linked_scale")
             .expect("the other linked_scale");
-        each_device("kernel_map_apart", |name, _, device| {
+        each_device(Label::KernelMapApart, |name, _, device| {
             let counters = device.counters();
             let one = state(name, &device, &vector(&constant, 1));
             let two = state(name, &device, &vector(&constant, 2));
@@ -271,7 +272,7 @@ mod on_device {
         let Some(constant) = products() else {
             return;
         };
-        each_device("kernel_map_past_cap", |name, _, device| {
+        each_device(Label::KernelMapPastCap, |name, _, device| {
             device.core().kernels.set_cap(2);
             let counters = device.counters();
             let gauges = || {

@@ -25,6 +25,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         floats, forms, library, pass, read, run, state, target, texels, Buffers, BLACK, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, ColorAttachmentDescriptor, DepthClipMode, DrawKind, Error, FunctionDescriptor, Gap,
         PixelFormat, PrimitiveType, RenderPipelineDescriptor, StageSource, TextureUsage,
@@ -98,7 +99,7 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(function("cfb_depth_vertex"));
         d.fragment = Some(function("cfb_depth_white"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device("raster", |name, _, device| {
+        each_device(Label::Raster, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let near = buffers.of(&device, &triangle(-0.5));
@@ -206,7 +207,7 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(function("cfb_depth_vertex"));
         d.fragment = Some(function("cfb_depth_white"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device("raw fill mode 2", |name, _, device| {
+        each_device(Label::RawFillMode2, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let positions = buffers.of(&device, &edge_triangle(0.5));

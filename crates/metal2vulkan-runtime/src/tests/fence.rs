@@ -16,6 +16,7 @@ mod on_device {
         behind_busy, each_device, finished, two_queues, within, word,
     };
     use crate::tests::draw::on_device::{pass, target};
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, BufferLayout, CommandBuffer, CommandBufferStatus, CommandQueue, Device,
         DispatchType, Fence, MemoryClass, Metrics, PixelFormat, SharedEvent, TextureDescriptor,
@@ -43,7 +44,7 @@ mod on_device {
 
     #[test]
     fn every_device_orders_a_wait_after_an_update_and_records_nothing_for_either() {
-        each_device("fences", |name, _, device| {
+        each_device(Label::Fences, |name, _, device| {
             let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
             let filled = (device.new_buffer(block.id, 0, 64, None)).expect("a buffer");
             let out = (device.new_buffer(block.id, 256, 64, None)).expect("a buffer");
@@ -244,7 +245,7 @@ mod on_device {
     /// going first, the wait's submission goes ahead of it and reads the words before the fill.
     #[test]
     fn every_device_orders_a_wait_on_another_queue_after_an_update_held_in_a_group() {
-        each_device("fence_group", |name, _, device| {
+        each_device(Label::FenceGroup, |name, _, device| {
             let (written, copy) = written_and_copy(&device);
             let fence = device.new_fence();
             behind_held_update(name, &device, |a, b| {
@@ -265,7 +266,7 @@ mod on_device {
     /// submitted by then. The held group goes first and the wait reads the update's write.
     #[test]
     fn every_device_orders_a_wait_released_from_an_event_after_an_update_held_in_a_group_since() {
-        each_device("fence_group_later", |name, _, device| {
+        each_device(Label::FenceGroupLater, |name, _, device| {
             let (written, copy) = written_and_copy(&device);
             let fence = device.new_fence();
             let event = device.new_shared_event().expect("a shared event");
@@ -288,7 +289,7 @@ mod on_device {
     #[test]
     fn every_device_orders_a_render_encoders_wait_on_another_queue_after_an_update_held_in_a_group()
     {
-        each_device("fence_group_render", |name, _, device| {
+        each_device(Label::FenceGroupRender, |name, _, device| {
             let (written, copy) = written_and_copy(&device);
             let fence = device.new_fence();
             let color = target(
@@ -321,7 +322,7 @@ mod on_device {
     /// (`two_queues`: A4 updates, B1 waits). Without that, B1 runs after A2.
     #[test]
     fn every_device_orders_a_wait_on_another_queue_after_an_update_held_for_room() {
-        each_device("fence_room", |name, _, device| {
+        each_device(Label::FenceRoom, |name, _, device| {
             let fence = device.new_fence();
             let encode = |number: u32, command_buffer: &CommandBuffer, after: bool| {
                 if let (4, true) | (6, false) = (number, after) {
@@ -347,7 +348,7 @@ mod on_device {
     /// retires in one.
     #[test]
     fn every_device_runs_a_wait_on_a_fence_never_updated_at_once() {
-        each_device("fence_never_updated", |name, _, device| {
+        each_device(Label::FenceNeverUpdated, |name, _, device| {
             let (written, copy) = written_and_copy(&device);
             let updated = device.new_fence();
             let never = device.new_fence();
@@ -409,7 +410,7 @@ mod on_device {
     /// Max). It takes no submission, so without the fence it would complete at once.
     #[test]
     fn every_device_completes_an_empty_wait_on_another_queue_after_the_update() {
-        each_device("fence_empty_wait", |name, _, device| {
+        each_device(Label::FenceEmptyWait, |name, _, device| {
             let (written, _) = written_and_copy(&device);
             let fence = device.new_fence();
             behind_held_update(name, &device, |a, b| {
@@ -443,7 +444,7 @@ mod on_device {
     /// signals, every one of the three completes, the wait first.
     #[test]
     fn every_device_runs_a_wait_on_another_queue_before_an_update_held_at_an_event_or_an_enqueue() {
-        each_device("fence_held", |name, _, device| {
+        each_device(Label::FenceHeld, |name, _, device| {
             let a = device.new_command_queue(8).expect("a queue");
             let b = device.new_command_queue(8).expect("a queue");
             let enqueued = a.command_buffer().expect("a command buffer");

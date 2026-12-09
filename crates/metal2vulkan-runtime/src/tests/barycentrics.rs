@@ -15,6 +15,7 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{floats, library, pass, read, run, target, Buffers, SIDE};
+    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, Error, FunctionDescriptor, PixelFormat, PrimitiveType,
         RenderPipelineDescriptor, StageSource, TextureUsage,
@@ -71,7 +72,7 @@ mod on_device {
         let clip: Vec<f32> = (CORNERS.iter().zip(W))
             .flat_map(|(&[x, y], w)| [x * w, y * w, 0.0, w].map(|v| v as f32))
             .collect();
-        each_device("barycentrics", |name, _, device| {
+        each_device(Label::Barycentrics, |name, _, device| {
             // The device names the extension only where device creation enabled its feature, and
             // the translator's profile has the feature exactly there.
             let listed = (device.extensions().iter())

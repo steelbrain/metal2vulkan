@@ -11,6 +11,7 @@
 //! `llvm-as` assembles them, and without it the test skips visibly.
 
 use crate::tests::command::on_device::{each_device, finished};
+use crate::tests::labels::Label;
 use crate::tests::opencl_mode::{bytes_buffer, words};
 use crate::{
     ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
@@ -148,7 +149,7 @@ fn a_barrier_and_a_fence_out_of_line_compute_what_metal_computes() {
     else {
         return;
     };
-    each_device("opencl-barrier", |name, _, device| {
+    each_device(Label::OpenclBarrier, |name, _, device| {
         let start = vec![0u32; WORDS as usize];
         for ((_, kernel), library) in kernels.iter().zip(&libraries) {
             let state = state(&device, library, kernel);

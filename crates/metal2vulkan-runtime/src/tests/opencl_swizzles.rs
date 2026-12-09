@@ -37,6 +37,7 @@
 //! `llvm-as` assembles them, and without it the tests skip visibly.
 
 use crate::tests::command::on_device::{each_device, finished};
+use crate::tests::labels::Label;
 use crate::tests::opencl_mode::{
     buffer, floats, floats_buffer, kernel_list, library, state, words, words_buffer,
 };
@@ -389,7 +390,7 @@ fn opencl_mode_queries_of_a_swizzled_write_only_image_answer_the_view() {
     let Some(query) = library(&query()) else {
         return;
     };
-    each_device("opencl-swizzles-query", |name, _, device| {
+    each_device(Label::OpenclSwizzlesQuery, |name, _, device| {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let query = state(&device, &query, "__entry_sw_query");
@@ -413,7 +414,7 @@ fn opencl_mode_writes_through_a_swizzled_image_store_the_value_as_written() {
     let Some(write) = library(&write()) else {
         return;
     };
-    each_device("opencl-swizzles-write", |name, _, device| {
+    each_device(Label::OpenclSwizzlesWrite, |name, _, device| {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let write = state(&device, &write, "__entry_sw_write");
@@ -439,7 +440,7 @@ fn opencl_mode_reads_of_a_swizzled_image_answer_the_swizzled_texel() {
     let Some(read) = library(&read()) else {
         return;
     };
-    each_device("opencl-swizzles-read", |name, _, device| {
+    each_device(Label::OpenclSwizzlesRead, |name, _, device| {
         let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 1))

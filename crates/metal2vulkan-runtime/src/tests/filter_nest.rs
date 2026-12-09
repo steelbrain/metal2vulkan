@@ -18,6 +18,7 @@ mod on_device {
         each_device, each_device_with, finished, within, Arena,
     };
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, Device, DeviceOptions, DispatchType, FunctionDescriptor, Gauges,
         IndexClass, Library, NumberedSampler, PixelFormat, Region, StageSource, TextureDescriptor,
@@ -221,7 +222,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
             return;
         };
         let mut dynamic = BTreeMap::new();
-        each_device("filter nest", |name, _, device| {
+        each_device(Label::FilterNest, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, CONSTEXPR, 1))
@@ -266,7 +267,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
             described: Some(no_offset_operand),
             ..DeviceOptions::default()
         };
-        each_device_with("filter nest switched", options, |name, _, device| {
+        each_device_with(Label::FilterNestSwitched, options, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 2, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, CONSTEXPR, 1))

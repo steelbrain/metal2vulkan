@@ -35,6 +35,7 @@ fn mipmaps_are_of_colour_renderable_filterable_formats() {
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::{
         BlitCommandEncoder, Device, Error, PixelFormat, Refusal, Region, StorageMode, Texture,
         TextureDescriptor, TextureType, TextureUsage,
@@ -83,7 +84,7 @@ mod on_device {
 
     #[test]
     fn every_device_makes_each_level_a_box_of_the_one_above() {
-        each_device("mipmaps", |name, _, device| {
+        each_device(Label::Mipmaps, |name, _, device| {
             let mipmapped = texture(name, &device, PixelFormat::RGBA8Unorm, LEVELS);
             // Texel (x, y)'s channel c, a pattern no box of four texels makes even.
             let first: Vec<u8> = (0..SIDE * SIDE * 4)

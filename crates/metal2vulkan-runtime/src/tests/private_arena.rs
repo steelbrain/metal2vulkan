@@ -25,6 +25,7 @@
 mod on_device {
     use crate::device::lock;
     use crate::tests::command::on_device::{each_device, each_device_with, finished, PATIENCE};
+    use crate::tests::labels::Label;
     use crate::{
         AllocationId, AllocationInfo, BlockMappings, Buffer, CommandBuffer, CommandQueue,
         ComputePipelineDescriptor, ComputePipelineState, Device, DeviceOptions, DispatchType,
@@ -191,7 +192,7 @@ entry:
                 _ => 1,
             };
             let small = per_piece * group;
-            each_device("private_arena", |name, _, device| {
+            each_device(Label::PrivateArena, |name, _, device| {
                 let arena = state(name, &device, &library, "arena");
                 let plain = state(name, &device, &library, "plain");
                 let block = (device.take_block(MemoryClass::Shared, 1 << 20)).expect("a block");
@@ -276,7 +277,7 @@ entry:
         let library = Library::from_air(&bitcode).expect("the library");
         // Two threadgroups' slots a piece: four pieces.
         let small = 2 * u64::from(THREADS) * u64::from(4 * n);
-        each_device("private_arena_order", |name, _, device| {
+        each_device(Label::PrivateArenaOrder, |name, _, device| {
             let arena = state(name, &device, &library, "arena");
             let plain = state(name, &device, &library, "plain");
             let block = (device.take_block(MemoryClass::Shared, 1 << 20)).expect("a block");
@@ -405,7 +406,7 @@ entry:
             block_mappings: Some(Arc::clone(&hook) as Arc<dyn BlockMappings>),
             ..DeviceOptions::default()
         };
-        each_device_with("private_arena_race", options, |name, _, device| {
+        each_device_with(Label::PrivateArenaRace, options, |name, _, device| {
             let arena = state(name, &device, &library, "arena");
             let block = (device.take_block(MemoryClass::Shared, 1 << 20)).expect("a block");
             let outs: Vec<Buffer> = (0..2)

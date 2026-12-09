@@ -396,6 +396,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, run, state, Buffers, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, CullMode, Device, DrawKind, Error, FunctionDescriptor, Gap,
         PixelFormat, PrimitiveType, Refusal, Region, RenderPassKind, RenderPipelineDescriptor,
@@ -572,7 +573,7 @@ mod on_device {
         let Some(library) = examples() else {
             return;
         };
-        each_device("default_sample_positions", |name, _, device| {
+        each_device(Label::DefaultSamplePositions, |name, _, device| {
             let mut buffers = Buffers::new(&device);
             let colors = buffers.of(&device, &floats(&[1.0; 12]));
             // A slanted edge from x 2.3 at the top to x 5.6 at the bottom, in pixels.
@@ -649,7 +650,7 @@ mod on_device {
         };
         let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.raster_sample_count = 4;
-        each_device("sample_positions", |name, _, device| {
+        each_device(Label::SamplePositions, |name, _, device| {
             if !answer(name, &device) {
                 println!("{name}: no custom positions; coverage not checked");
                 return;
@@ -751,7 +752,7 @@ mod on_device {
     /// What each device refuses of a pass's positions, and what it takes.
     #[test]
     fn every_device_refuses_the_positions_metal_refuses() {
-        each_device("sample_positions_refused", |name, _, device| {
+        each_device(Label::SamplePositionsRefused, |name, _, device| {
             let answer = answer(name, &device);
             let one = color(&device, 1);
             let four_samples = color(&device, 4);
@@ -853,7 +854,7 @@ mod on_device {
             *slot = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
         }
         d.raster_sample_count = 4;
-        each_device("sample_positions_at_sample", |name, _, device| {
+        each_device(Label::SamplePositionsAtSample, |name, _, device| {
             if !answer(name, &device) {
                 return;
             }

@@ -169,6 +169,7 @@ mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, finished, within, Arena};
     use crate::tests::compute::on_device::step;
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         ClearColor, CommandBuffer, Device, DispatchType, Error, Gap, IndexClass, Library,
@@ -266,7 +267,7 @@ mod on_device {
     /// made once and freed with its texture.
     #[test]
     fn every_device_clears_loads_and_stores_render_attachments() {
-        each_device("render_passes", |name, _, device| {
+        each_device(Label::RenderPasses, |name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 4)
                 .expect("a grant");
@@ -648,7 +649,7 @@ mod on_device {
         let Some(library) = crate::tests::draw::on_device::examples() else {
             return;
         };
-        each_device("pass_reach_clear", |name, _, device| {
+        each_device(Label::PassReachClear, |name, _, device| {
             let got = reach(name, &device, &library, Bound::Scissor8);
             texels_are(name, "the reach cleared", &got, |x, y| {
                 match x < 8 && y < 8 {
@@ -666,7 +667,7 @@ mod on_device {
         let Some(library) = crate::tests::draw::on_device::examples() else {
             return;
         };
-        each_device("pass_reach_draw", |name, _, device| {
+        each_device(Label::PassReachDraw, |name, _, device| {
             let got = reach(name, &device, &library, Bound::WholeLevel);
             texels_are(name, "drawn in Metal's area", &got, |x, y| {
                 match x < AREA && y < AREA {
@@ -684,7 +685,7 @@ mod on_device {
         let Some(library) = crate::tests::draw::on_device::examples() else {
             return;
         };
-        each_device("pass_reach_scissor", |name, _, device| {
+        each_device(Label::PassReachScissor, |name, _, device| {
             let got = reach(name, &device, &library, Bound::NoScissor);
             texels_are(name, "the default scissor", &got, |x, y| {
                 match x < AREA && y < AREA {
@@ -703,7 +704,7 @@ mod on_device {
     /// 8-bit unorm and sRGB ones are made on every device.
     #[test]
     fn every_device_notes_a_clear_of_a_normalized_attachment() {
-        each_device("clear notes", |name, _, device| {
+        each_device(Label::ClearNotes, |name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             let made = |pf, usage| {
                 let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 8, 8);
@@ -802,7 +803,7 @@ mod on_device {
     /// command buffer open.
     #[test]
     fn every_device_refuses_what_a_pass_does_not_build() {
-        each_device("render_pass_refusals", |name, _, device| {
+        each_device(Label::RenderPassRefusals, |name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 4)
                 .expect("a grant");

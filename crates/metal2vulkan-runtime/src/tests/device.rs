@@ -312,12 +312,13 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
 #[test]
 fn every_device_hands_out_no_block_at_an_address_off_16() {
     use crate::tests::command::on_device::each_device_with;
+    use crate::tests::labels::Label;
     use crate::{Error, Limit, MemoryClass};
     let placed_off = || DeviceOptions {
         placed_past: 4,
         ..DeviceOptions::default()
     };
-    each_device_with("placed_off_16", placed_off, |name, _, device| {
+    each_device_with(Label::PlacedOff16, placed_off, |name, _, device| {
         for class in [MemoryClass::Private, MemoryClass::Shared] {
             match device.take_block(class, 64 << 10) {
                 Ok(block) => {

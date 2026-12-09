@@ -24,6 +24,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, pass, read, run, target, vertices, Buffers, CONSTEXPR, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, CommandQueue, Device, Error, IndexClass, MemoryClass, PixelFormat,
@@ -165,7 +166,7 @@ mod on_device {
             return;
         };
         let sd = descriptor(&library, "sampled_fragment", PixelFormat::RGBA8Unorm);
-        each_device("in_place_views", |name, _, device| {
+        each_device(Label::InPlaceViews, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, FIRST, 8))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             (device.grant_indices(IndexClass::Sampler, 1, 4))

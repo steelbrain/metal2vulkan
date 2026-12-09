@@ -254,6 +254,7 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, finished, shared_event, Arena};
     use crate::tests::compute::on_device::step;
     use crate::tests::draw::on_device::{descriptor, examples, pass, run, state, target};
+    use crate::tests::labels::Label;
     use crate::{BoundState, CommandBufferError, DeviceLoss, DispatchType, PixelFormat};
     use crate::{RecentCommandBuffer, TextureUsage};
     use ash::vk;
@@ -284,7 +285,7 @@ mod on_device {
     /// wait is met. A commit after a loss, which ends at once, is not recorded.
     #[test]
     fn each_queue_names_its_last_command_buffers_and_the_states_they_set() {
-        each_device("fault_recent", |name, _, device| {
+        each_device(Label::FaultRecent, |name, _, device| {
             let mut arena = Arena::new(&device);
             let x = arena.buffer();
             let states = [step(&device), step(&device), step(&device)];
@@ -433,7 +434,7 @@ mod on_device {
     /// names those committed up to the loss, and none after it.
     #[test]
     fn a_device_names_its_last_command_buffers_after_a_loss_without_a_fault_report() {
-        each_device("fault_recent_read", |name, _, device| {
+        each_device(Label::FaultRecentRead, |name, _, device| {
             let mut arena = Arena::new(&device);
             let x = arena.buffer();
             let compute = step(&device);

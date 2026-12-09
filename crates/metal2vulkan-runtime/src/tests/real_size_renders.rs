@@ -75,6 +75,7 @@
 mod on_device {
     use crate::pass::Pass;
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::tests::real_size::on_device::{
         copy_in, copy_out, kernel, kernel_read, sampled, Cells, Pack, Readers,
     };
@@ -1056,7 +1057,7 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
             return;
         };
         assert!(BORDER.iter().all(|b| *b > 32 && b % 32 != 0), "{BORDER:?}");
-        each_device("real_size_block_renders", |name, _, device| {
+        each_device(Label::RealSizeBlockRenders, |name, _, device| {
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 10))
                 .unwrap_or_else(|error| panic!("{name}: a texture grant: {error}"));
@@ -1308,7 +1309,7 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
         let Some((packed, floats, own)) = libraries() else {
             return;
         };
-        each_device("real_size_two_target_loops", |name, _, device| {
+        each_device(Label::RealSizeTwoTargetLoops, |name, _, device| {
             let looped = device.core().feedback_loop;
             let readers = Readers::new(name, &device, &packed);
             let sample = kernel(name, &device, &floats, "float_sample");
@@ -1712,7 +1713,7 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
         let Some((packed, _, own)) = libraries() else {
             return;
         };
-        each_device("real_size_layers", |name, _, device| {
+        each_device(Label::RealSizeLayers, |name, _, device| {
             let readers = Readers::new(name, &device, &packed);
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, LAYERS.len() as u32))
@@ -1790,7 +1791,7 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
         let Some((packed, _, own)) = libraries() else {
             return;
         };
-        each_device("real_size_screens", |name, _, device| {
+        each_device(Label::RealSizeScreens, |name, _, device| {
             let looped = device.core().feedback_loop;
             let readers = Readers::new(name, &device, &packed);
             let first = IndexClass::Texture.range().start;

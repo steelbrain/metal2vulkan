@@ -90,6 +90,7 @@ fn a_copy_past_the_uniform_range_changes_the_dispatch_facts() {
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::library;
+    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
@@ -218,7 +219,7 @@ mod on_device {
         let Some(fixture) = fixture() else {
             return;
         };
-        each_device("constant_views", |name, _, device| {
+        each_device(Label::ConstantViews, |name, _, device| {
             let translator = device.translator();
             let profile = translator.profile();
             let range = u64::from(profile.limits().max_uniform_buffer_range);
@@ -281,7 +282,7 @@ mod on_device {
             return;
         };
         let offsets = [0, 1024];
-        each_device("constant_views_moved", |name, _, device| {
+        each_device(Label::ConstantViewsMoved, |name, _, device| {
             if !binds(name, &device) {
                 return;
             }
@@ -320,7 +321,7 @@ mod on_device {
         let Some(fixture) = fixture() else {
             return;
         };
-        each_device("constant_views_word_bound", |name, _, device| {
+        each_device(Label::ConstantViewsWordBound, |name, _, device| {
             if !binds(name, &device) {
                 return;
             }
@@ -347,7 +348,7 @@ mod on_device {
         let Some(fixture) = fixture() else {
             return;
         };
-        each_device("constant_views_off_alignment", |name, _, device| {
+        each_device(Label::ConstantViewsOffAlignment, |name, _, device| {
             if !binds(name, &device) {
                 return;
             }
@@ -380,7 +381,7 @@ mod on_device {
         let Some(fixture) = fixture() else {
             return;
         };
-        each_device("constant_views_refused", |name, _, device| {
+        each_device(Label::ConstantViewsRefused, |name, _, device| {
             if !binds(name, &device) {
                 return;
             }
@@ -423,7 +424,7 @@ mod on_device {
         };
         // A zero table leaves each thread's fold its index.
         let want: Vec<u32> = (0..THREADS).collect();
-        each_device("constant_views_unpadded", |name, _, device| {
+        each_device(Label::ConstantViewsUnpadded, |name, _, device| {
             if !binds(name, &device) {
                 return;
             }

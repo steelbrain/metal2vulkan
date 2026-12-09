@@ -8,6 +8,7 @@
 
 use crate::tests::command::on_device::{each_device, finished, within, Arena, Busy};
 use crate::tests::compute::on_device::step;
+use crate::tests::labels::Label;
 use crate::{
     host_time, Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, ComputePipelineState,
     Device, DispatchType, MemoryClass,
@@ -75,7 +76,7 @@ struct Reports {
 /// one ends, which a program sees as a stall of one queue behind another's frame.
 #[test]
 fn every_device_reports_a_short_command_buffer_while_a_long_one_after_it_runs() {
-    each_device("stamps_across_queues", |name, _, device| {
+    each_device(Label::StampsAcrossQueues, |name, _, device| {
         let state = step(&device);
         let buffer = words(&device);
         let (short_queue, long_queue) = (

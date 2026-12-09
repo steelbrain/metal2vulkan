@@ -63,6 +63,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, library, pass, run, state, target, Buffers,
     };
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, BufferLayout, CommandBuffer, ComputePipelineDescriptor, Device, DispatchType,
         Error, IndexBuffer, IndexClass, MemoryClass, Refusal, TextureDescriptor, TexturePlace,
@@ -148,7 +149,7 @@ mod on_device {
         ) else {
             return;
         };
-        each_device_in_both_forms("draw_offsets", |name, _, device| {
+        each_device_in_both_forms(Label::DrawOffsets, |name, _, device| {
             let exercise = || -> Result<(), Box<dyn std::error::Error>> {
                 let format = PixelFormat::RGBA8Unorm;
                 let mut desc = descriptor(&examples, "colored_fragment", format);

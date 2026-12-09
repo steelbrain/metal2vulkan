@@ -6,6 +6,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, Dispatch, DispatchType,
         Error, FunctionDescriptor, Gap, NumberedSampler, Refusal, StageSource,
@@ -66,7 +67,7 @@ mod on_device {
     /// as Metal's does (job m3-max-70002, probe `imageblock_size_rules.m`'s `never-set`).
     #[test]
     fn an_imageblock_never_sized_runs_one_by_one() {
-        each_device("imageblock_never_sized", |name, _, device| {
+        each_device(Label::ImageblockNeverSized, |name, _, device| {
             let Some(state) = extent_state(&device) else {
                 return;
             };
@@ -102,7 +103,7 @@ mod on_device {
     /// The state's imageblock length stays its typed gap.
     #[test]
     fn one_encoder_runs_each_imageblock_size_it_sets() {
-        each_device("imageblock_two_sizes", |name, _, device| {
+        each_device(Label::ImageblockTwoSizes, |name, _, device| {
             let Some(state) = extent_state(&device) else {
                 return;
             };
@@ -190,7 +191,7 @@ mod on_device {
     /// by 1024.
     #[test]
     fn the_encoder_refuses_the_imageblock_sizes_metal_refuses() {
-        each_device("imageblock_refusals", |name, _, device| {
+        each_device(Label::ImageblockRefusals, |name, _, device| {
             let queue = device.new_command_queue(1).expect("a queue");
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder =

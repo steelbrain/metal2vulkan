@@ -31,6 +31,7 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, within};
     use crate::tests::draw::on_device::{descriptor, examples, run, state, vertices, Buffers};
+    use crate::tests::labels::Label;
     use crate::{
         BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, CompareFunction,
         DepthStencilDescriptor, Device, Error, ExportHandle, FunctionDescriptor, IndexClass,
@@ -254,7 +255,7 @@ mod on_device {
     #[test]
     fn every_plane_in_place_renders_through_a_feature_its_tiling_defines() {
         type F = vk::FormatFeatureFlags2;
-        each_device("plane_census", |name, _, device| {
+        each_device(Label::PlaneCensus, |name, _, device| {
             let core = device.core();
             let enabled = core.linear_attachments;
             println!("plane census: {name}: linearColorAttachment enabled {enabled}");
@@ -392,7 +393,7 @@ mod on_device {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("linear_planes", |name, _, device| {
+        each_device(Label::LinearPlanes, |name, _, device| {
             let Some((surface, marked)) = rgba_surface(name, &device) else {
                 return;
             };
@@ -509,7 +510,7 @@ mod on_device {
     /// gauges back to zero, and `each_device` checks every gauge is zero at the device's drop.
     #[test]
     fn every_device_keeps_one_stand_in_for_a_plane_until_the_plane_drops() {
-        each_device("linear_plane_stand_ins", |name, _, device| {
+        each_device(Label::LinearPlaneStandIns, |name, _, device| {
             let Some((surface, marked)) = rgba_surface(name, &device) else {
                 return;
             };
@@ -565,7 +566,7 @@ mod on_device {
         };
         let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.depth_format = Some(PixelFormat::Depth32Float);
-        each_device("linear_plane_depth", |name, _, device| {
+        each_device(Label::LinearPlaneDepth, |name, _, device| {
             let Some((surface, marked)) = rgba_surface(name, &device) else {
                 return;
             };
@@ -745,7 +746,7 @@ entry:
             }
             Err(error) => panic!("the luma and chroma shaders: {error:?}"),
         };
-        each_device("linear_plane_beside", |name, _, device| {
+        each_device(Label::LinearPlaneBeside, |name, _, device| {
             if !device.core().exports.offers(OPAQUE) {
                 println!("linear plane beside: {name}: {OPAQUE:?} not exported");
                 return;

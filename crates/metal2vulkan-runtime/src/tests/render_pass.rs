@@ -122,6 +122,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, pass, read, run, state, target, texels, vertices, Buffers, BLUE,
     };
+    use crate::tests::labels::Label;
     use crate::{Error, PixelFormat, PrimitiveType, TextureUsage};
 
     /// A device with the attachment feedback loop renders through dynamic rendering alone, so it
@@ -134,7 +135,7 @@ mod on_device {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("render_pass_objects", |name, _, device| {
+        each_device(Label::RenderPassObjects, |name, _, device| {
             let looped = device.core().feedback_loop;
             let counters = device.counters();
             let drawn = state(name, &device, &d);

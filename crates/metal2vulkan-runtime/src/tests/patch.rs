@@ -57,6 +57,7 @@ mod on_device {
         descriptor, examples, floats, library, pass, read, run, state, target, texels, vertices,
         Buffers, BLACK, BLUE, GREEN, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, ColorAttachmentDescriptor, Device, DeviceOptions, Error, FunctionDescriptor, Gap,
         Library, PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal, RenderPipelineDescriptor,
@@ -434,7 +435,7 @@ BUFFER_META"#;
             return;
         };
         let d = patches(&libraries);
-        each_device("draw_patches", |name, _, device| {
+        each_device(Label::DrawPatches, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (points, tints, factors) = patch_buffers(&device, &mut buffers);
@@ -496,7 +497,7 @@ BUFFER_META"#;
             return;
         };
         let d = patches(&libraries);
-        each_device("draw_patches_copied_points", |name, _, device| {
+        each_device(Label::DrawPatchesCopiedPoints, |name, _, device| {
             let state = state(name, &device, &d);
             let draws = &state.inner.compiled.draws;
             assert_eq!(
@@ -574,7 +575,7 @@ BUFFER_META"#;
             .iter()
             .flat_map(|h| [FIVE.to_le_bytes(), [0; 2], h.to_le_bytes(), [0; 2]].concat())
             .collect();
-        each_device("draw_patches_constant_points", |name, _, device| {
+        each_device(Label::DrawPatchesConstantPoints, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (points, tints, factors) = patch_buffers(&device, &mut buffers);
@@ -618,7 +619,7 @@ BUFFER_META"#;
         let mut points = VertexBufferLayoutDescriptor::new(None);
         points.step_function = VertexStepFunction::PerPatchControlPoint;
         v.layouts.insert(0, points);
-        each_device("draw_patches_bound_stride", |name, _, device| {
+        each_device(Label::DrawPatchesBoundStride, |name, _, device| {
             let state = state(name, &device, &d);
             for stride in [24, 0] {
                 let mut buffers = Buffers::new(&device);
@@ -664,7 +665,7 @@ BUFFER_META"#;
             return;
         };
         let d = patches(&libraries);
-        each_device("draw_patches_indirect", |name, _, device| {
+        each_device(Label::DrawPatchesIndirect, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (points, tints, factors) = patch_buffers(&device, &mut buffers);
@@ -722,7 +723,7 @@ BUFFER_META"#;
         // One in half precision.
         const ONE: u16 = 0x3c00;
         let (count, instances, base) = (2u32, 2u32, 3u32);
-        each_device("draw_patches_base_instance", |name, _, device| {
+        each_device(Label::DrawPatchesBaseInstance, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let factors = buffers.of(
@@ -803,7 +804,7 @@ BUFFER_META"#;
         t.partition_mode = TessellationPartitionMode::Integer;
         t.max_tessellation_factor = 16;
         d.tessellation = Some(t);
-        each_device("draw_patches_primitive_ids", |name, _, device| {
+        each_device(Label::DrawPatchesPrimitiveIds, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let factor_bytes: Vec<u8> = (0..4).flat_map(|_| factors([FOUR; 3], FOUR)).collect();
@@ -898,7 +899,7 @@ BUFFER_META"#;
         d.tessellation = Some(t);
         // The patch index of each position past the buffer's first word.
         let pids = |p: u32| [9, 3, 0][p as usize];
-        each_device("draw_patches_primitive_ids_indexed", |name, _, device| {
+        each_device(Label::DrawPatchesPrimitiveIdsIndexed, |name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let factor_bytes: Vec<u8> = (0..4).flat_map(|_| factors([FOUR; 3], FOUR)).collect();
@@ -1049,7 +1050,7 @@ BUFFER_META"#;
             }
             slots
         };
-        each_device("draw_indexed_patches", |name, _, device| {
+        each_device(Label::DrawIndexedPatches, |name, _, device| {
             let mut buffers = Buffers::new(&device);
             let factor_bytes: Vec<u8> = (0..8u32)
                 .flat_map(|p| match culled(p) {
@@ -1182,7 +1183,7 @@ BUFFER_META"#;
         d.vertex = StageSource::Function(FunctionDescriptor::new(
             wide.function("tess_wide_points").expect("the function"),
         ));
-        each_device("draw_patches_spilled", |name, _, device| {
+        each_device(Label::DrawPatchesSpilled, |name, _, device| {
             let state = state(name, &device, &d);
             let draws = &state.inner.compiled.draws;
             let spilled: Vec<FieldValue> = (draws.fields.iter())
@@ -1275,9 +1276,9 @@ BUFFER_META"#;
                 Err(error) => panic!("the wide fragment {width}: {error:?}"),
             }
         }
-        let arms: [(&str, Options); 2] = [
-            ("draw_patches_full_range", DeviceOptions::default),
-            ("draw_patches_full_range_128", push_window_128),
+        let arms: [(Label, Options); 2] = [
+            (Label::DrawPatchesFullRange, DeviceOptions::default),
+            (Label::DrawPatchesFullRange128, push_window_128),
         ];
         for (test, options) in arms {
             each_device_with(test, options, |name, _, device| {
@@ -1401,7 +1402,7 @@ BUFFER_META"#;
         tessellation(&mut scaled).factor_scale_enabled = true;
         tessellation(&mut indexed).control_point_index_type =
             TessellationControlPointIndexType::UInt16;
-        each_device("draw_patches_refused", |name, _, device| {
+        each_device(Label::DrawPatchesRefused, |name, _, device| {
             for (case, d) in [("a per-instance step", &per_instance), ("a scale", &scaled)] {
                 let got = device.new_render_pipeline_state(d, crate::tests::no_constexpr_samplers);
                 assert!(
@@ -1550,7 +1551,7 @@ BUFFER_META"#;
         };
         let d = patches(&libraries);
         let plain = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
-        let test = "draw_patches_instructions";
+        let test = Label::DrawPatchesInstructions;
         each_device(test, |name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;

@@ -277,6 +277,7 @@ mod on_device {
         each_device, each_device_with, push_window_128, Options,
     };
     use crate::tests::draw::on_device::{library, pass, read, run, state, target, Buffers};
+    use crate::tests::labels::Label;
     use crate::{
         Buffer, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState,
         CullMode, Device, DeviceOptions, DispatchType, DrawKind, Error, FunctionDescriptor, Gap,
@@ -345,7 +346,7 @@ mod on_device {
     /// plain draw.
     #[test]
     fn every_device_names_the_command_types_it_refuses() {
-        each_device("icb_refused_types", |name, _, device| {
+        each_device(Label::IcbRefusedTypes, |name, _, device| {
             if device.core().indirect.is_none() {
                 println!("{name}: no VK_EXT_device_generated_commands");
                 return;
@@ -598,7 +599,7 @@ mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device("icb_encoded_draws", |name, _, device| {
+        each_device(Label::IcbEncodedDraws, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -761,7 +762,7 @@ mod on_device {
         let Some(plain) = library(&engine_dir().join("icb_merged_draws.ll")) else {
             return;
         };
-        each_device("icb_encoded_plain_draws", |name, _, device| {
+        each_device(Label::IcbEncodedPlainDraws, |name, _, device| {
             let mut d = descriptor(3, 0);
             d.command_types = IndirectCommandType::DRAW;
             let Some(commands) = commands(name, &device, &d, N) else {
@@ -895,7 +896,7 @@ mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device("icb_plain_and_indexed", |name, _, device| {
+        each_device(Label::IcbPlainAndIndexed, |name, _, device| {
             let state = flagged(
                 name,
                 &device,
@@ -1040,7 +1041,7 @@ mod on_device {
         let Some(ipatches) = library(&engine_dir().join("icb_merged_ipatches.ll")) else {
             return;
         };
-        each_device("icb_patch_pair", |name, _, device| {
+        each_device(Label::IcbPatchPair, |name, _, device| {
             let Some(indirect) = device.core().indirect.as_ref() else {
                 println!("{name}: no VK_EXT_device_generated_commands");
                 return;
@@ -1127,8 +1128,8 @@ mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        let test = "icb_execution_instructions";
-        let instance = crate::tests::validation::unlayered(test);
+        let test = Label::IcbExecutionInstructions;
+        let instance = crate::tests::validation::unlayered(test.name());
         crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
             let Some(mut counter) = crate::tests::budget::open(name) else {
                 return;
@@ -1355,12 +1356,12 @@ mod on_device {
             false => (
                 "icb_merged_patches",
                 IndirectCommandType::DRAW_PATCHES,
-                "icb_encoded_patch_draws",
+                Label::IcbEncodedPatchDraws,
             ),
             true => (
                 "icb_merged_ipatches",
                 IndirectCommandType::DRAW_INDEXED_PATCHES,
-                "icb_encoded_indexed_patch_draws",
+                Label::IcbEncodedIndexedPatchDraws,
             ),
         };
         let Some(patches) = library(&engine_dir().join(format!("{fixture}.ll"))) else {
@@ -1476,7 +1477,7 @@ mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device("icb_parts", |name, _, device| {
+        each_device(Label::IcbParts, |name, _, device| {
             let state = flagged(
                 name,
                 &device,
@@ -1595,7 +1596,7 @@ mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device("icb_visibility", |name, _, device| {
+        each_device(Label::IcbVisibility, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -1695,7 +1696,7 @@ mod on_device {
         let Some(rows) = library(&fixtures_dir().join("examples/texel_rows.ll")) else {
             return;
         };
-        each_device("icb_held_then_dispatch", |name, _, device| {
+        each_device(Label::IcbHeldThenDispatch, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -1803,7 +1804,7 @@ mod on_device {
         let Some(extras) = library(&engine_dir().join("icb_indexed_extras.ll")) else {
             return;
         };
-        each_device("icb_resets", |name, _, device| {
+        each_device(Label::IcbResets, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -1869,7 +1870,7 @@ mod on_device {
         let Some(extras) = library(&engine_dir().join("icb_indexed_extras.ll")) else {
             return;
         };
-        each_device("icb_nil_reset", |name, _, device| {
+        each_device(Label::IcbNilReset, |name, _, device| {
             let reset = kernel(name, &device, &extras, "icb_extras_reset");
             let mut buffers = Buffers::new(&device);
             // The encoder's command buffer word: a nil command buffer's resource ID.
@@ -1931,7 +1932,7 @@ mod on_device {
     /// at its cell. On NVIDIA's driver (620.70.06, an RTX 2080) runs of slot words in one push
     /// constant token lost the draws after leading empties (`crate::indirect::Tokens`).
     fn empties_in_a_part(
-        tag: &str,
+        tag: Label,
         empty: Empty,
         empties: std::ops::Range<u32>,
         executed: std::ops::Range<u32>,
@@ -2017,52 +2018,57 @@ mod on_device {
 
     #[test]
     fn every_device_draws_a_part_of_no_empties() {
-        empties_in_a_part("icb_empties_none", Empty::Reset, 0..0, 0..64);
+        empties_in_a_part(Label::IcbEmptiesNone, Empty::Reset, 0..0, 0..64);
     }
 
     #[test]
     fn every_device_draws_a_part_after_its_first_half_reset() {
-        empties_in_a_part("icb_empties_reset_0_31", Empty::Reset, 0..32, 0..64);
+        empties_in_a_part(Label::IcbEmptiesReset031, Empty::Reset, 0..32, 0..64);
     }
 
     #[test]
     fn every_device_draws_a_part_after_its_first_quarter_reset() {
-        empties_in_a_part("icb_empties_reset_0_15", Empty::Reset, 0..16, 0..64);
+        empties_in_a_part(Label::IcbEmptiesReset015, Empty::Reset, 0..16, 0..64);
     }
 
     #[test]
     fn every_device_draws_a_part_after_its_first_command_reset() {
-        empties_in_a_part("icb_empties_reset_0", Empty::Reset, 0..1, 0..64);
+        empties_in_a_part(Label::IcbEmptiesReset0, Empty::Reset, 0..1, 0..64);
     }
 
     #[test]
     fn every_device_draws_a_part_around_its_second_quarter_reset() {
-        empties_in_a_part("icb_empties_reset_16_31", Empty::Reset, 16..32, 0..64);
+        empties_in_a_part(Label::IcbEmptiesReset1631, Empty::Reset, 16..32, 0..64);
     }
 
     #[test]
     fn every_device_draws_a_part_before_its_second_half_reset() {
-        empties_in_a_part("icb_empties_reset_32_63", Empty::Reset, 32..64, 0..64);
+        empties_in_a_part(Label::IcbEmptiesReset3263, Empty::Reset, 32..64, 0..64);
     }
 
     #[test]
     fn every_device_draws_a_part_of_32_after_its_first_half_reset() {
-        empties_in_a_part("icb_empties_part_32", Empty::Reset, 0..16, 0..32);
+        empties_in_a_part(Label::IcbEmptiesPart32, Empty::Reset, 0..16, 0..32);
     }
 
     #[test]
     fn every_device_draws_a_part_of_16_after_its_first_half_reset() {
-        empties_in_a_part("icb_empties_part_16", Empty::Reset, 0..8, 0..16);
+        empties_in_a_part(Label::IcbEmptiesPart16, Empty::Reset, 0..8, 0..16);
     }
 
     #[test]
     fn every_device_draws_a_part_after_commands_of_no_instances() {
-        empties_in_a_part("icb_empties_no_instances", Empty::NoInstances, 0..32, 0..64);
+        empties_in_a_part(
+            Label::IcbEmptiesNoInstances,
+            Empty::NoInstances,
+            0..32,
+            0..64,
+        );
     }
 
     #[test]
     fn every_device_draws_a_part_after_commands_of_no_indices() {
-        empties_in_a_part("icb_empties_no_indices", Empty::NoIndices, 0..32, 0..64);
+        empties_in_a_part(Label::IcbEmptiesNoIndices, Empty::NoIndices, 0..32, 0..64);
     }
 
     #[test]
@@ -2073,7 +2079,7 @@ mod on_device {
         let Some(extras) = library(&engine_dir().join("icb_indexed_extras.ll")) else {
             return;
         };
-        each_device("icb_unchecked_slots", |name, _, device| {
+        each_device(Label::IcbUncheckedSlots, |name, _, device| {
             let Some(before) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -2145,9 +2151,9 @@ mod on_device {
         let Some(extras) = library(&engine_dir().join("icb_indexed_extras.ll")) else {
             return;
         };
-        let arms: [(&str, Options); 2] = [
-            ("icb_tokens", DeviceOptions::default),
-            ("icb_tokens_128", push_window_128),
+        let arms: [(Label, Options); 2] = [
+            (Label::IcbTokens, DeviceOptions::default),
+            (Label::IcbTokens128, push_window_128),
         ];
         for (test, options) in arms {
             each_device_with(test, options, |name, _, device| {
@@ -2227,7 +2233,7 @@ mod on_device {
         for v in 0..6 {
             data[1 + 2 * v] = 0xb0 + v as u32;
         }
-        each_device("icb_stage_in", |name, _, device| {
+        each_device(Label::IcbStageIn, |name, _, device| {
             let mut want = [0u32; 16];
             for v in 1..4u32 {
                 want[2 * v as usize..2 * v as usize + 2].copy_from_slice(&[0xb0 + v, v]);
@@ -2289,7 +2295,7 @@ mod on_device {
         let Some(tail) = library(&engine_dir().join("icb_encoder_tail.ll")) else {
             return;
         };
-        each_device("icb_encoder_count", |name, _, device| {
+        each_device(Label::IcbEncoderCount, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(1, 1), N) else {
                 return;
             };
@@ -2337,7 +2343,7 @@ mod on_device {
         let Some(tail) = library(&engine_dir().join("icb_encoder_tail.ll")) else {
             return;
         };
-        each_device("icb_encoder_bind", |name, _, device| {
+        each_device(Label::IcbEncoderBind, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -2446,7 +2452,7 @@ mod on_device {
         let Some(tail) = library(&engine_dir().join("icb_encoder_tail.ll")) else {
             return;
         };
-        each_device("icb_nil_bind", |name, _, device| {
+        each_device(Label::IcbNilBind, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -2535,7 +2541,7 @@ mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device("icb_caches", |name, _, device| {
+        each_device(Label::IcbCaches, |name, _, device| {
             let Some(_commands) = commands(name, &device, &descriptor(3, 1), 1) else {
                 return;
             };
@@ -2634,7 +2640,7 @@ mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device("icb_part_bytes", |name, _, device| {
+        each_device(Label::IcbPartBytes, |name, _, device| {
             let Some(_commands) = commands(name, &device, &descriptor(3, 1), 1) else {
                 return;
             };
@@ -2694,7 +2700,7 @@ mod on_device {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
         };
-        each_device("icb_pool", |name, _, device| {
+        each_device(Label::IcbPool, |name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };

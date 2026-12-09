@@ -27,6 +27,7 @@ mod on_device {
     use crate::tests::chroma_pairs::on_device::{buffer_of, byte, GROUP};
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::library;
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, DispatchType, FunctionDescriptor,
@@ -76,7 +77,7 @@ mod on_device {
             .collect();
         // Each output starts as NaNs, so a dispatch that wrote nothing fails the check.
         let unwritten = vec![0xff; 16 * n as usize];
-        each_device("4:2:2 linear sample time", |name, _, device| {
+        each_device(Label::Format422LinearSampleTime, |name, _, device| {
             let _grants =
                 [(IndexClass::Texture, 1), (IndexClass::Sampler, SAMPLER)].map(|(class, first)| {
                     (device.grant_indices(class, first, 2))

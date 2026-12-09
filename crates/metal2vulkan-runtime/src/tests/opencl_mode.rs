@@ -36,6 +36,7 @@
 //! visibly.
 
 use crate::tests::command::on_device::{each_device, finished};
+use crate::tests::labels::Label;
 use crate::{
     Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
     FunctionDescriptor, Library, MemoryClass, StageSource,
@@ -521,7 +522,7 @@ fn opencl_mode_kernels_compute_what_metal_computes() {
     ) else {
         return;
     };
-    each_device("opencl-mode", |name, _, device| {
+    each_device(Label::OpenclMode, |name, _, device| {
         let one = ([0; 3], 1);
 
         const N: usize = 1024;
@@ -674,7 +675,7 @@ fn opencl_mode_work_item_functions_read_the_dispatch() {
     let Some(items) = library(&items()) else {
         return;
     };
-    each_device("opencl-mode-items", |name, _, device| {
+    each_device(Label::OpenclModeItems, |name, _, device| {
         let items_state = state(&device, &items, "__entry_items");
         // Dimension 1, as the M3 Max ran it, and dimension 5, past the grid's.
         for d in [1u32, 5] {
@@ -835,7 +836,7 @@ fn opencl_mode_conversions_answer_what_metal_answers() {
     else {
         return;
     };
-    each_device("opencl-mode-conversions", |name, _, device| {
+    each_device(Label::OpenclModeConversions, |name, _, device| {
         let mut operands = 0;
         for ((form, dst, src, measured), cv) in CONVERSIONS.iter().zip(&libraries) {
             let (da, sa) = (size_of(dst), size_of(src));

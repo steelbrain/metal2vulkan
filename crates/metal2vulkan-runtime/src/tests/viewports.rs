@@ -14,6 +14,7 @@ mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{floats, library, pass, read, run, state, target, SIDE};
+    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, DrawKind, Error, FunctionDescriptor, Gap, PixelFormat,
         PrimitiveType, RenderPipelineDescriptor, ScissorRect, StageSource, TextureUsage, Viewport,
@@ -45,7 +46,7 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(function("rt6_select"));
         d.fragment = Some(function("rt6_viewport_read"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device("viewports", |name, _, device| {
+        each_device(Label::Viewports, |name, _, device| {
             let state = state(name, &device, &d);
             let color = target(
                 &device,
@@ -135,7 +136,7 @@ mod on_device {
         d.fragment = Some(function("rt6_viewport_read"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         d.depth_format = Some(PixelFormat::Depth32Float);
-        each_device("viewport_depths", |name, _, device| {
+        each_device(Label::ViewportDepths, |name, _, device| {
             let state = state(name, &device, &d);
             let color = target(
                 &device,

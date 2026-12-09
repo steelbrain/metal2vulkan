@@ -31,6 +31,7 @@ mod on_device {
     use crate::cache::{hex, read_record};
     use crate::tests::command::on_device::{each_device, within};
     use crate::tests::draw::on_device::{forms, ABSENT_READ};
+    use crate::tests::labels::Label;
     use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
     use crate::{
         ColorAttachmentDescriptor, Device, DeviceOptions, Error, FunctionDescriptor, Gap, Gauges,
@@ -126,7 +127,7 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(function("rt6_fill_vertex"));
         d.fragment = Some(function("rt6_fill_rgba16float"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float));
-        each_device("render_sample_id", |name, _, device| {
+        each_device(Label::RenderSampleId, |name, _, device| {
             let counters = device.counters();
             let before = counters.metrics();
             let made_state = state(name, &device, &d);
@@ -174,7 +175,7 @@ mod on_device {
             (vertex.layouts).insert(buffer, VertexBufferLayoutDescriptor::new(Some(stride)));
         }
         d.vertex_descriptor = Some(vertex);
-        each_device("render_post_process", |name, _, device| {
+        each_device(Label::RenderPostProcess, |name, _, device| {
             match device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers) {
                 Ok(made_state) => drop(made_state),
                 Err(error) => panic!("{name}: {error:?}"),
@@ -206,7 +207,7 @@ mod on_device {
             ("blended", blended),
             ("a stencil attachment and two colours", stencil),
         ];
-        each_device("render_shared", |name, _, device| {
+        each_device(Label::RenderShared, |name, _, device| {
             let counters = device.counters();
             let gauges = counters.gauges();
             let before = counters.metrics();
@@ -272,7 +273,7 @@ mod on_device {
             PixelFormat::RGBA16Float,
         ]
         .map(|color| descriptor(&library, "colored_fragment", color));
-        each_device("render_past_cap", |name, _, device| {
+        each_device(Label::RenderPastCap, |name, _, device| {
             device.core().kernels.set_cap(2);
             let counters = device.counters();
             let gauges = || {
@@ -335,7 +336,7 @@ mod on_device {
                 RenderPipelineKind::DepthStencilFormats,
             ),
         ];
-        each_device("render_refused", |name, _, device| {
+        each_device(Label::RenderRefused, |name, _, device| {
             let counters = device.counters();
             for (case, d, kind) in &cases {
                 let before = counters.metrics().pipelines_created;

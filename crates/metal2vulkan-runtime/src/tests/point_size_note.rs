@@ -13,6 +13,7 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{library, state};
+    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, FunctionDescriptor, PixelFormat, PrecisionNote,
         RenderPipelineDescriptor, StageSource,
@@ -41,7 +42,7 @@ mod on_device {
             d
         };
         let (sized, plain) = (descriptor("rt6_point"), descriptor("rt6_full"));
-        each_device("point_size_note", |name, _, device| {
+        each_device(Label::PointSizeNote, |name, _, device| {
             let largest = (device.core().translator.profile().limits()).max_point_size;
             let noted = |d| {
                 (state(name, &device, d).precision_notes())

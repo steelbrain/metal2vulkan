@@ -71,6 +71,7 @@ mod on_device {
     use crate::tests::draw::on_device::{
         floats, library, pass, read, run, state, target, Buffers, SIDE,
     };
+    use crate::tests::labels::Label;
     use crate::tests::spirv_instructions;
     use crate::{
         ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, PixelFormat,
@@ -106,7 +107,7 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(function("fragment_lanes_vertex"));
         d.fragment = Some(function("fragment_lane"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::R32Uint));
-        each_device("fragment_subgroup_size", |name, _, device| {
+        each_device(Label::FragmentSubgroupSize, |name, _, device| {
             let fragment = device.core().translator.profile().subgroups().fragment;
             if !(fragment.pinnable && fragment.fits(32)) {
                 println!(
@@ -162,7 +163,7 @@ mod on_device {
             .flat_map(|x| [x, x + 10000.0])
             .map(f32::to_bits)
             .collect();
-        each_device("fragment_simd_fills", |name, _, device| {
+        each_device(Label::FragmentSimdFills, |name, _, device| {
             let profile = device.core().translator.profile();
             let control = (profile.enabled().features).contains(&VkFeature::ShaderQuadControl);
             let fragment = profile.subgroups().fragment;

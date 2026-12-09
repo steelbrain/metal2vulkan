@@ -1419,6 +1419,7 @@ pub(crate) mod on_device {
     use crate::tests::command::on_device::{
         each_device, each_device_in_both_forms, finished, within,
     };
+    use crate::tests::labels::Label;
     use crate::{
         BlitCommandEncoder, Buffer, BufferLayout, BytesPlace, CommandBuffer, CommandBufferStatus,
         Device, DispatchType, Error, Gap, HeapRange, IndexClass, MemoryClass, PixelFormat, Refusal,
@@ -1601,7 +1602,7 @@ pub(crate) mod on_device {
     /// paid by the copy's first.
     #[test]
     fn every_device_copies_between_textures() {
-        each_device("blit_textures", |name, _, device| {
+        each_device(Label::BlitTextures, |name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 16)
                 .expect("a grant");
@@ -1879,7 +1880,7 @@ pub(crate) mod on_device {
     /// command.
     #[test]
     fn every_device_copies_within_one_subresource_of_a_texture_and_its_view() {
-        each_device("blit_within", |name, _, device| {
+        each_device(Label::BlitWithin, |name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 4)
                 .expect("a grant");
@@ -1993,7 +1994,7 @@ pub(crate) mod on_device {
     /// runtime's own; each slab after the first costs one barrier more than a copy's three.
     #[test]
     fn every_device_copies_overlapping_regions_from_the_source_before_the_copy() {
-        each_device("blit_overlapping", |name, _, device| {
+        each_device(Label::BlitOverlapping, |name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 4)
                 .expect("a grant");
@@ -2165,7 +2166,7 @@ pub(crate) mod on_device {
     fn every_device_copies_between_textures_over_one_buffer_from_the_source_before_the_copy() {
         use crate::texture::TextureObject;
         const HEIGHT: u32 = 4;
-        each_device("blit_over_one_buffer", |name, _, device| {
+        each_device(Label::BlitOverOneBuffer, |name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 5)
                 .expect("a grant");
@@ -2342,7 +2343,7 @@ pub(crate) mod on_device {
     {
         use crate::texture::TextureObject;
         const HEIGHT: u32 = 4;
-        each_device("blit_buffer_under_texture", |name, _, device| {
+        each_device(Label::BlitBufferUnderTexture, |name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 1)
                 .expect("a grant");
@@ -2537,7 +2538,7 @@ pub(crate) mod on_device {
         };
         const WIDTH: u32 = 64;
         const HEIGHT: u32 = 4;
-        each_device("blit_surface_buffer", |name, _, device| {
+        each_device(Label::BlitSurfaceBuffer, |name, _, device| {
             if !device.core().exports.offers(OPAQUE) {
                 println!("blit_surface_buffer: {name}: no {OPAQUE:?} export");
                 return;
@@ -2677,7 +2678,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_refuses_a_copy_between_heap_resources_whose_memory_meets() {
         const SIDE: u32 = 16;
-        each_device("blit_heap_aliases", |name, _, device| {
+        each_device(Label::BlitHeapAliases, |name, _, device| {
             let mut d =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
             d.storage_mode = StorageMode::Private;
@@ -2850,7 +2851,7 @@ pub(crate) mod on_device {
     /// segment's end reaching the host, and copies nothing of the runtime's own.
     #[test]
     fn every_device_copies_between_buffers_and_textures() {
-        each_device("blit_buffers", |name, _, device| {
+        each_device(Label::BlitBuffers, |name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 16)
                 .expect("a grant");
@@ -3092,7 +3093,7 @@ pub(crate) mod on_device {
     /// three barriers alone, the segment's end reaching the host.
     #[test]
     fn every_device_fills_a_range_of_a_buffer() {
-        each_device("blit_fill", |name, _, device| {
+        each_device(Label::BlitFill, |name, _, device| {
             let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
             let buffer = (device.new_buffer(block.id, 256, 64, Some(0))).expect("a buffer");
             let before = pattern(64, 21);
@@ -3137,7 +3138,7 @@ pub(crate) mod on_device {
     /// synchronize brings to the host.
     #[test]
     fn every_device_copies_between_buffers() {
-        each_device_in_both_forms("blit_buffer_to_buffer", |name, _, device| {
+        each_device_in_both_forms(Label::BlitBufferToBuffer, |name, _, device| {
             let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
             let source = (device.new_buffer(block.id, 0, 256, Some(0))).expect("a buffer");
             let destination = (device.new_buffer(block.id, 256, 256, Some(0))).expect("a buffer");
@@ -3227,7 +3228,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_copies_between_buffers_whose_bytes_meet_as_memmove() {
         const LEN: u64 = 4096;
-        each_device("blit_buffer_aliases", |name, _, device| {
+        each_device(Label::BlitBufferAliases, |name, _, device| {
             let block = (device.take_block(MemoryClass::Shared, LEN))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let heap = HeapRange {
@@ -3315,7 +3316,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_copies_between_buffers_at_any_offset_and_size() {
         const LEN: u64 = 65_536;
-        each_device("blit_buffer_any_offset", |name, _, device| {
+        each_device(Label::BlitBufferAnyOffset, |name, _, device| {
             let block = (device.take_block(MemoryClass::Shared, 2 * LEN)).expect("a Shared block");
             let source = (device.new_buffer(block.id, 0, LEN, Some(0))).expect("a buffer");
             let destination = (device.new_buffer(block.id, LEN, LEN, Some(0))).expect("a buffer");
@@ -3382,7 +3383,7 @@ pub(crate) mod on_device {
     /// end reaches the host. A synchronize of a texture without named bytes records nothing.
     #[test]
     fn every_device_synchronizes_a_managed_buffer() {
-        each_device_in_both_forms("blit_synchronize", |name, _, device| {
+        each_device_in_both_forms(Label::BlitSynchronize, |name, _, device| {
             let copied = !device.core().unified_memory();
             let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
             let before = pattern(64, 21);
@@ -3509,7 +3510,7 @@ pub(crate) mod on_device {
     /// it for dispatches.
     #[test]
     fn every_device_reaches_the_host_only_after_a_blit_writes_shared_memory() {
-        each_device("blit_host_reach", |name, _, device| {
+        each_device(Label::BlitHostReach, |name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 1)
                 .expect("a grant");
@@ -3571,7 +3572,7 @@ pub(crate) mod on_device {
     /// the runtime's own. Copies into the texture alone leave the named bytes as they were.
     #[test]
     fn every_device_synchronizes_a_managed_texture_into_its_named_bytes() {
-        each_device("blit_synchronize_texture", |name, _, device| {
+        each_device(Label::BlitSynchronizeTexture, |name, _, device| {
             let block = (device.take_block(MemoryClass::Shared, 8192)).expect("a Shared block");
             let named = (device.new_buffer(block.id, 0, 2048, Some(0))).expect("a buffer");
             let source = (device.new_buffer(block.id, 4096, 128, Some(0))).expect("a buffer");

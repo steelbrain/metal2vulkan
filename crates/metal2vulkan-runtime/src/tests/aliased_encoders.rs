@@ -19,6 +19,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
@@ -354,7 +355,7 @@ mod on_device {
     /// Runs `body` on every device of the cfg's kind with the kernels, two texture indices granted
     /// and the device's linear texture alignment for the format; nothing where `llvm-as` is
     /// missing.
-    fn each(test: &str, mut body: impl FnMut(&str, &Device, &Kernels, u64)) {
+    fn each(test: Label, mut body: impl FnMut(&str, &Device, &Kernels, u64)) {
         let (Some(rows), Some(words)) = (
             library("examples/texel_rows.ll"),
             library("harness/workloads.ll"),
@@ -377,7 +378,7 @@ mod on_device {
 
     #[test]
     fn two_textures_over_a_buffer_and_the_buffer_across_fenced_encoders_read_what_was_written() {
-        each("aliased encoders", |name, device, kernels, answer| {
+        each(Label::AliasedEncoders, |name, device, kernels, answer| {
             let own = ROW.next_multiple_of(answer);
             let in_place = run(name, device, kernels, own);
             // A pitch the device's linear image does not take: each texture in an image of its
@@ -392,7 +393,7 @@ mod on_device {
 
     #[test]
     fn textures_over_a_buffer_in_images_of_their_own_with_no_alias_take_no_copy_more() {
-        each("unaliased overs", |name, device, kernels, answer| {
+        each(Label::UnaliasedOvers, |name, device, kernels, answer| {
             let wider = ROW.next_multiple_of(answer) + answer.max(256);
             // The submission's leading copy into T2, and T2's copy back at the end.
             assert_eq!(

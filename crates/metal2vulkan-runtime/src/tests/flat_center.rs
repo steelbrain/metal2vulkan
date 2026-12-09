@@ -14,6 +14,7 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{pass, read, run, state, target, SIDE};
+    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, Error, FunctionDescriptor, Library, PixelFormat, PrimitiveType,
         RenderPipelineDescriptor, StageSource, TextureUsage,
@@ -112,7 +113,7 @@ define <4 x i32> @{name}(float %f, i32 %u) {{
             pipelines.push((name, d));
         }
         let want = [10.0f32.to_bits(), 11, 0, 0];
-        each_device("flat_center", |name, _, device| {
+        each_device(Label::FlatCenter, |name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             let mut misses = Vec::new();
             for (case, d) in &pipelines {
