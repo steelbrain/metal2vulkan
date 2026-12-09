@@ -209,6 +209,22 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(self.problems(recs(metric={"a/submissions": 2}), recs(metric={"a/submissions": 1})),
                          ["metric a/submissions: 1 -> 2"])
 
+    def test_a_play_s_submit_barriers_hold_the_band_and_its_encode_barriers_stay_exact(self):
+        # The submit thread's barriers follow the grouping as submissions do; those recorded at the
+        # program's calls do not.
+        submit, encode = "replay-rt/s/whole/submit_barriers", "replay-rt/s/whole/encode_barriers"
+        base = recs(metric={submit: 141_050, encode: 569_826})
+        for now in (141_050 - 141, 141_050 + 141):
+            self.assertEqual(self.problems(recs(metric={submit: now, encode: 569_826}), base), [], now)
+        now = 141_050 + 142
+        self.assertEqual(self.problems(recs(metric={submit: now, encode: 569_826}), base),
+                         [f"metric {submit}: 141050 -> {now} ({(now / 141_050 - 1) * 100:+.3f}%): past the "
+                          "0.1% band either way"])
+        self.assertEqual(self.problems(recs(metric={submit: 141_050, encode: 569_825}), base),
+                         [f"metric {encode}: 569826 -> 569825"])
+        self.assertEqual(results.play_band_lines({submit: 141_051, encode: 569_826}, base),
+                         [f"{submit} 141051, base 141050 (+0.001%), band 0.1% either way"])
+
     def test_the_round_shows_each_banded_play_count_beside_its_base_s(self):
         key = "replay-rt/s/whole/submissions"
         self.assertEqual(results.play_band_lines({key: 70_526, "replay-rt/s/whole/passes": 9}, {key: 70_525}),
