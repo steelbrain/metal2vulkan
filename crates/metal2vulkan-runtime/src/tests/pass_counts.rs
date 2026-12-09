@@ -1,20 +1,28 @@
-//! The counts of the work a render encoder records that one rendering, or the values already
-//! held, would spare, under a device cfg, on every device of the cfg's kind: each a metric the
-//! runtime counts beside its work and changes nothing of (`crate::Metrics`), and each printed as
-//! a matrix record under its test's label.
+//! The counts of the work a render encoder records, and of what its rendering's begin at the
+//! first command that needs it spares, under a device cfg, on every device of the cfg's kind:
+//! each a metric the runtime counts beside its work (`crate::Metrics`), and each printed as a
+//! matrix record under its test's label.
 //!
-//! - `Metrics::renderings_before_first_draw`: an encoder whose first draw reads its own target
-//!   through a texture ends its rendering before that draw, through the feedback loop or into the
-//!   target's shadow (none where the read goes in place through the input attachment); an
-//!   encoder whose read comes after a draw ends none before its first.
+//! - `Metrics::renderings_before_first_draw`: an encoder whose first draw reads its own cleared
+//!   target through the feedback loop begins its rendering for the clear and ends it before that
+//!   draw; into the target's shadow, which takes the clear colour, or in place through the input
+//!   attachment, none; an encoder whose first draw reads its loaded target ends none, the move or
+//!   the copy going before its rendering; one whose read comes after a draw ends none before its
+//!   first. Each pass's texels are read back.
 //! - `Metrics::repeated_state_sets`: the viewport, scissor, cull, winding, stencil reference and
 //!   blend colour setters' calls that set the value the encoder holds.
 //! - `Metrics::held_state_records` and `Metrics::held_state_records_at_first_draws`: the dynamic
 //!   state a draw records with the value its Vulkan command buffer holds, at an encoder's first
 //!   draw after an earlier encoder's, and after a repeated cull mode; none in a new command buffer.
+//! - `Metrics::renderings_not_begun`: an encoder with no draw begins its rendering only for a
+//!   clear, a resolve or a visibility result query (each once), a colour's, a multisample
+//!   colour's and a depth and stencil target's, a loaded depth beside a cleared stencil among
+//!   them, each texel read back; one that loads and stores, or does not care to store, begins
+//!   none.
 //! - `Metrics::over_copies_before_clears`: of a render target over a buffer in an image of its
-//!   own, the copy in that a pass clearing it whole overwrites, at its first use in a submission
-//!   and after a write of its buffer; not a pass that clears part of it, nor one that loads it.
+//!   own, none before a pass whose load writes it whole (`Clear` or `DontCare`), at its first use
+//!   in a submission or after a write of its buffer, each `Metrics::over_copies` counted and the
+//!   buffer's texels read back.
 //!
 //! `examples/runtime_examples`' `own_pixel_fragment` reads its texture at the fragment's own
 //! pixel and `colored_fragment` writes the vertices' colour. `llvm-as` assembles them; without it
@@ -25,14 +33,17 @@ mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{
-        descriptor, examples, readable, run, state, target, vertices, Buffers, SIDE,
+        descriptor, examples, read, readable, run, state, target, texels, vertices, Buffers, BLACK,
+        BLUE, GREEN, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        CommandBuffer, CullMode, Error, IndexClass, LoadAction, MemoryClass, Metrics, PixelFormat,
-        PrimitiveType, RenderPassDescriptor, ScissorRect, StoreAction, Texture, TextureDescriptor,
-        TextureType, TextureUsage, Viewport, Winding,
+        BlitOption, Buffer, BufferLayout, ClearColor, CommandBuffer, CullMode, Error, HostBytes,
+        IndexClass, LoadAction, MemoryClass, Metrics, PixelFormat, PrimitiveType, Region,
+        RenderPassDescriptor, RenderPipelineState, ScissorRect, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage, Viewport, VisibilityResultMode,
+        Winding,
     };
 
     /// `d`'s render command encoder on `command_buffer`, ended with nothing encoded.
@@ -52,13 +63,37 @@ mod on_device {
         d
     }
 
-    /// An encoder whose first draw reads its own target through a texture, at the fragment's own
-    /// pixel, ends the rendering it began before that draw, once, through the feedback loop (the
-    /// move to the feedback layout) or without it (the copy into the target's shadow), and in
-    /// place through the target's input attachment ends none: `Metrics::rendering_interrupts`
-    /// and `Metrics::renderings_before_first_draw` each grow by 1, or by 0 in place. An encoder
-    /// whose first draw renders and whose second reads ends a rendering after its first draw
-    /// (none in place): no rendering before its first draw. Each device prints its form.
+    /// `texture`'s `SIDE` by `SIDE` texels, each `texel`.
+    fn fill(texture: &Texture, texel: [u8; 4]) {
+        let bytes = texel.repeat((SIDE * SIDE) as usize);
+        let region = Region {
+            origin: [0; 3],
+            size: [SIDE, SIDE, 1],
+        };
+        let row = u64::from(SIDE * 4);
+        let image = row * u64::from(SIDE);
+        (texture.replace_region(region, 0, 0, HostBytes::from(&bytes[..]), row, image))
+            .expect("replace_region");
+    }
+
+    /// `SIDE` by `SIDE` texels, each `texel`.
+    fn texels_of(texel: [u8; 4]) -> Vec<u8> {
+        texel.repeat((SIDE * SIDE) as usize)
+    }
+
+    /// An encoder's rendering begins at its first draw: work its first draw records outside the
+    /// rendering first ends none, but where that work reads what the pass's load writes. Over a
+    /// target filled red, an encoder that clears it and whose first draw reads it at the
+    /// fragment's own pixel, adding green over the top half: through the feedback loop the move
+    /// to the feedback layout orders the clear before the read, so the rendering begins before the
+    /// move and ends once before the first draw (`Metrics::rendering_interrupts` and
+    /// `Metrics::renderings_before_first_draw` each 1); into the target's shadow, the shadow takes
+    /// the clear colour in place of a copy, and in place through the input attachment nothing is
+    /// recorded outside it, so neither ends one. Then an encoder that loads it and whose first
+    /// draw reads it, adding blue everywhere: the move or the copy into the shadow goes before
+    /// the rendering, which ends none. Then an encoder whose first draw renders and whose second
+    /// reads ends a rendering after its first draw (none in place): none before its first. Each
+    /// pass's texels are compared, and each device prints its form.
     #[test]
     fn every_device_counts_the_renderings_an_encoder_ends_before_its_first_draw() {
         let Some(library) = examples() else {
@@ -76,6 +111,7 @@ mod on_device {
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
+            fill(&color, [255, 0, 0, 255]);
             let in_place = !looped && color.takes_input();
             let queue = device.new_command_queue(4).expect("a queue");
             // The upload that moves the new target to its home layout, in a submission apart.
@@ -84,54 +120,76 @@ mod on_device {
             run(name, &upload);
             let counters = device.counters();
             settled(&device);
-            let command_buffer = queue.command_buffer().expect("a command buffer");
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
-            let before = counters.metrics();
-            // The first draw reads the target.
-            let mut encoder = (command_buffer
-                .render_command_encoder(&pass_of(&color, LoadAction::Clear)))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-            ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
-            ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
-            ok(encoder.set_fragment_texture(Some(&color), 0));
-            ok(encoder.set_render_pipeline_state(&own));
-            ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
-            encoder.end_encoding();
-            let first = counters.metrics();
-            // A draw, then one that reads the target.
-            let mut encoder = (command_buffer
-                .render_command_encoder(&pass_of(&color, LoadAction::Load)))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-            ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
-            ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
-            ok(encoder.set_fragment_texture(Some(&color), 0));
-            ok(encoder.set_render_pipeline_state(&plain));
-            ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
-            ok(encoder.set_render_pipeline_state(&own));
-            ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
-            encoder.end_encoding();
-            run(name, &command_buffer);
-            let after = counters.metrics();
+            // An encoder of `load` that draws the fixture's triangles `first` (3 each) with
+            // `states` in turn, run in a command buffer of its own.
+            let encode = |load: LoadAction, draws: &[(&RenderPipelineState, u32)]| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass_of(&color, load)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                ok(encoder.set_fragment_texture(Some(&color), 0));
+                for &(state, first) in draws {
+                    ok(encoder.set_render_pipeline_state(state));
+                    ok(encoder.draw_primitives(PrimitiveType::Triangle, first, 3, 1, 0));
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+            };
             let counts = |from: &Metrics, to: &Metrics| {
                 [
                     to.rendering_interrupts - from.rendering_interrupts,
                     to.renderings_before_first_draw - from.renderings_before_first_draw,
                 ]
             };
-            let ends = u64::from(!in_place);
             let form = match (looped, in_place) {
                 (true, _) => "the feedback loop",
                 (false, true) => "the input attachment, in place",
                 (false, false) => "the target's shadow",
             };
+            let before = counters.metrics();
+            // The first draw reads the cleared target: the top half green, the rest the clear's
+            // black.
+            encode(LoadAction::Clear, &[(&own, 0)]);
+            let cleared = counters.metrics();
+            let half = |top: [f32; 4], bottom: [f32; 4]| {
+                texels(move |_, y| match y < SIDE / 2 {
+                    true => top,
+                    false => bottom,
+                })
+            };
             assert_eq!(
-                counts(&before, &first),
-                [ends, ends],
-                "{name}: an encoder whose first draw reads its target through {form}: \
+                read(&color, 4),
+                half(GREEN, BLACK),
+                "{name}: the clear, read through {form} by the first draw, plus green"
+            );
+            // The first draw reads the loaded target: blue added everywhere.
+            encode(LoadAction::Load, &[(&own, 3)]);
+            let loaded = counters.metrics();
+            assert_eq!(
+                read(&color, 4),
+                half([0.0, 1.0, 1.0, 1.0], BLUE),
+                "{name}: the loaded texels, read through {form} by the first draw, plus blue"
+            );
+            // A draw, then one that reads the target.
+            encode(LoadAction::Load, &[(&plain, 3), (&own, 0)]);
+            let after = counters.metrics();
+            let ends = u64::from(!in_place);
+            assert_eq!(
+                counts(&before, &cleared),
+                [u64::from(looped); 2],
+                "{name}: an encoder whose first draw reads its cleared target through {form}: \
                  renderings ended, and of them before its first draw"
             );
             assert_eq!(
-                counts(&first, &after),
+                counts(&cleared, &loaded),
+                [0, 0],
+                "{name}: an encoder whose first draw reads its loaded target through {form}: \
+                 renderings ended, and of them before its first draw"
+            );
+            assert_eq!(
+                counts(&loaded, &after),
                 [ends, 0],
                 "{name}: an encoder that reads its target through {form} after a draw: \
                  renderings ended, and of them before its first draw"
@@ -143,7 +201,219 @@ mod on_device {
                 "pass_counts: {name}: reads through {form}: {interrupts} renderings ended, \
                  {empty} before an encoder's first draw"
             );
-            drop((color, command_buffer));
+            drop(color);
+        });
+    }
+
+    /// The bytes of a Shared buffer, as the host reads them.
+    fn bytes_of(buffer: &Buffer) -> Vec<u8> {
+        let contents = buffer.contents().expect("a Shared buffer");
+        // SAFETY: the buffer is alive, `length` bytes long, and no pending command reaches it.
+        unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
+    }
+
+    /// An encoder that ends with no draw begins its pass's rendering only where the rendering
+    /// does what Metal defines, once, and ends none inside it (`Metrics::rendering_interrupts`
+    /// 0); the others count in `Metrics::renderings_not_begun`. Over a colour target filled red,
+    /// a clear to blue stores blue; a load that stores, and one that does not care to store, begin
+    /// none, the stored texels red. A multisample target's clear to blue resolves into a target
+    /// filled red. A depth and stencil target's clear (depth 0.25, stencil 0x5a), then its load
+    /// of depth beside a clear of stencil (0xa5), each begin one, and a load of both begins none:
+    /// its depth reads back 0.25 and its stencil 0xa5. A visibility result mode set on a loading
+    /// pass writes its result, 0, over bytes of 0xff.
+    #[test]
+    fn every_device_begins_a_rendering_without_draws_only_where_it_owes_one() {
+        let label = Label::PassCountsNoDraw;
+        each_device(label, |name, _, device| {
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let resolved = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let red = [255, 0, 0, 255];
+            fill(&color, red);
+            fill(&resolved, red);
+            let samples = {
+                let mut d = TextureDescriptor::new(
+                    TextureType::Type2DMultisample,
+                    PixelFormat::RGBA8Unorm,
+                    SIDE,
+                    SIDE,
+                );
+                d.sample_count = 4;
+                d.usage = TextureUsage::RENDER_TARGET;
+                d.storage_mode = StorageMode::Private;
+                (device.new_texture_for_views(&d)).unwrap_or_else(|e| panic!("{name}: {e}"))
+            };
+            let tests = {
+                let format = PixelFormat::Depth32FloatStencil8;
+                let mut d = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
+                d.usage = TextureUsage::RENDER_TARGET;
+                d.storage_mode = StorageMode::Private;
+                (device.new_texture_for_views(&d)).unwrap_or_else(|e| panic!("{name}: {e}"))
+            };
+            let texels = (SIDE * SIDE) as usize;
+            let mut buffers = Buffers::new(&device);
+            let results = buffers.of(&device, &[0xff; 16]);
+            let depths = buffers.of(&device, &vec![0; 4 * texels]);
+            let stencils = buffers.of(&device, &vec![0; texels]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            settled(&device);
+            // `d`'s encoder, a Boolean visibility result mode at offset 0 set where `query`,
+            // ended with no draw in a command buffer of its own: renderings not begun, and those
+            // ended inside it.
+            let ended = |what: &str, d: &RenderPassDescriptor, query: bool| {
+                let before = counters.metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(d))
+                    .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                if query {
+                    (encoder.set_visibility_result_mode(VisibilityResultMode::Boolean, 0))
+                        .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let after = counters.metrics();
+                [
+                    after.renderings_not_begun - before.renderings_not_begun,
+                    after.rendering_interrupts - before.rendering_interrupts,
+                ]
+            };
+            let mut cleared = pass_of(&color, LoadAction::Clear);
+            cleared.color_attachments[0].clear_color = ClearColor::new(0.0, 0.0, 1.0, 1.0);
+            let blue = texels_of([0, 0, 255, 255]);
+            let mut not_stored = pass_of(&color, LoadAction::Load);
+            not_stored.color_attachments[0].store_action = StoreAction::DontCare;
+            let mut resolving = pass_of(&samples, LoadAction::Clear);
+            let c = &mut resolving.color_attachments[0];
+            c.clear_color = ClearColor::new(0.0, 0.0, 1.0, 1.0);
+            c.store_action = StoreAction::MultisampleResolve;
+            c.resolve_texture = Some(resolved.clone());
+            let tested = |depth: LoadAction, stencil: LoadAction, value: u32| {
+                let mut d = RenderPassDescriptor::default();
+                let a = &mut d.depth_attachment;
+                a.texture = Some(tests.clone());
+                a.load_action = depth;
+                a.store_action = StoreAction::Store;
+                a.clear_depth = 0.25;
+                let a = &mut d.stencil_attachment;
+                a.texture = Some(tests.clone());
+                a.load_action = stencil;
+                a.store_action = StoreAction::Store;
+                a.clear_stencil = value;
+                d
+            };
+            let mut queried = pass_of(&color, LoadAction::Load);
+            queried.visibility_result_buffer = Some(results.clone());
+            let cases = [
+                ("a colour cleared", &cleared, false, [0, 0]),
+                (
+                    "a colour loaded and stored",
+                    &pass_of(&color, LoadAction::Load),
+                    false,
+                    [1, 0],
+                ),
+                ("a colour loaded, not stored", &not_stored, false, [1, 0]),
+                (
+                    "a multisample colour cleared and resolved",
+                    &resolving,
+                    false,
+                    [0, 0],
+                ),
+                (
+                    "depth and stencil cleared",
+                    &tested(LoadAction::Clear, LoadAction::Clear, 0x5a),
+                    false,
+                    [0, 0],
+                ),
+                (
+                    "depth loaded, stencil cleared",
+                    &tested(LoadAction::Load, LoadAction::Clear, 0xa5),
+                    false,
+                    [0, 0],
+                ),
+                (
+                    "depth and stencil loaded",
+                    &tested(LoadAction::Load, LoadAction::Load, 0),
+                    false,
+                    [1, 0],
+                ),
+                ("a visibility result mode", &queried, true, [0, 0]),
+            ];
+            let mut not_begun = 0;
+            for (what, d, query, want) in cases {
+                let got = ended(what, d, query);
+                not_begun += got[0];
+                assert_eq!(
+                    got, want,
+                    "{name}: {what}, no draw: renderings not begun, and ended inside the encoder"
+                );
+                if what == "a colour cleared" {
+                    assert_eq!(read(&color, 4), blue, "{name}: {what}: the clear's blue");
+                    fill(&color, red);
+                }
+                if what == "a colour loaded and stored" {
+                    assert_eq!(read(&color, 4), texels_of(red), "{name}: {what}: red kept");
+                }
+            }
+            assert_eq!(
+                read(&resolved, 4),
+                blue,
+                "{name}: the resolve of the clear's blue"
+            );
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = (command_buffer.blit_command_encoder())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            for (out, unit, option) in [
+                (&depths, 4, BlitOption::DepthFromDepthStencil),
+                (&stencils, 1, BlitOption::StencilFromDepthStencil),
+            ] {
+                let row = u64::from(SIDE * unit);
+                let layout = BufferLayout {
+                    offset: 0,
+                    bytes_per_row: row,
+                    bytes_per_image: row * u64::from(SIDE),
+                };
+                (blit.copy_from_texture_to_buffer_with_options(
+                    &tests,
+                    TexturePlace::default(),
+                    [SIDE, SIDE, 1],
+                    out,
+                    layout,
+                    option,
+                ))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
+            blit.end_encoding();
+            run(name, &command_buffer);
+            assert_eq!(
+                bytes_of(&depths),
+                0.25f32.to_le_bytes().repeat(texels),
+                "{name}: the depth cleared, then loaded"
+            );
+            assert_eq!(
+                bytes_of(&stencils),
+                vec![0xa5; texels],
+                "{name}: the stencil cleared again beside the loaded depth, then loaded"
+            );
+            assert_eq!(
+                bytes_of(&results)[..8].to_vec(),
+                vec![0; 8],
+                "{name}: the visibility result of a pass with no draw"
+            );
+            println!("M2V-MATRIX metric {label}/renderings_not_begun {not_begun}");
+            println!(
+                "pass_counts: {name}: {not_begun} of 8 encoders with no draw began no rendering"
+            );
+            drop((
+                color, resolved, samples, tests, results, depths, stencils, queue,
+            ));
         });
     }
 
@@ -324,16 +594,20 @@ mod on_device {
     const ROWS: u32 = 4;
 
     /// A render target over a Shared buffer one linear rounding past the device's pitch, which
-    /// every device holds in an image of its own (`OverCause::Pitch`). In one command buffer, a
-    /// pass that clears part of it (8 pixels wide) counts nothing. In the next: a pass that clears
-    /// it whole and stores, its first use there (the submission's leading copy, which the clear
-    /// overwrites: `Metrics::over_copies_before_clears` 1); a pass that loads it and does not care
-    /// to store; a blit fill of the buffer (which takes the image's copy back, then makes the
-    /// image stale); a pass that clears it whole (its copy in: `Metrics::over_copies_before_clears`
-    /// 2); and a pass that loads it and stores, which counts nothing. Each count's bytes are the
-    /// texture's copy's.
+    /// every device holds in an image of its own (`OverCause::Pitch`), takes no copy in before a
+    /// pass whose load writes it whole, `Clear` or `DontCare` over its one level and slice
+    /// (`Metrics::over_copies_before_clears` 0 throughout, and its bytes). In one command
+    /// buffer, a pass that clears part of it (8 pixels wide): the submission's leading copy in,
+    /// and its copy back at the end (`Metrics::over_copies` 2). In the next: a pass that clears it
+    /// whole to blue and stores, its first use there, leaning on no leading copy; a pass that
+    /// loads it and does not care to store; a blit fill of the buffer, which takes the image's
+    /// copy back and makes the image stale; a pass that clears it whole to blue again, taking no
+    /// copy in; and a pass that loads it and stores; the copy back at the end (2 copies), the
+    /// buffer's texels the clear's blue. In a third: a blit fill of the buffer, then a pass that
+    /// does not care to load it and stores, its first use there, taking no copy in though the
+    /// fill wrote its buffer, and the copy back at the end (1 copy).
     #[test]
-    fn every_device_counts_copies_a_whole_clear_leaves_unneeded() {
+    fn every_device_copies_nothing_into_a_target_its_pass_writes_whole() {
         let label = Label::PassCountsOverCopies;
         each_device(label, |name, _, device| {
             let format = PixelFormat::RGBA8Unorm;
@@ -352,9 +626,9 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let over = (buffer.new_texture(&d, Some(index), 0, pitch))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let Some((_, copy)) = over.copied_over() else {
+            if over.copied_over().is_none() {
                 panic!("{name}: a render target one rounding past the pitch is in place");
-            };
+            }
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
             settled(&device);
@@ -362,8 +636,17 @@ mod on_device {
                 [
                     to.over_copies_before_clears - from.over_copies_before_clears,
                     to.over_copy_bytes_before_clears - from.over_copy_bytes_before_clears,
+                    to.over_copies - from.over_copies,
                 ]
             };
+            let fill = |command_buffer: &CommandBuffer| {
+                let mut blit = (command_buffer.blit_command_encoder())
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                (blit.fill_buffer(&buffer, 0..len, 0x5A)).unwrap_or_else(|e| panic!("{name}: {e}"));
+                blit.end_encoding();
+            };
+            let mut blue = pass_of(&over, LoadAction::Clear);
+            blue.color_attachments[0].clear_color = ClearColor::new(0.0, 0.0, 1.0, 1.0);
             let before = counters.metrics();
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut part = pass_of(&over, LoadAction::Clear);
@@ -373,35 +656,58 @@ mod on_device {
             let parted = counters.metrics();
             assert_eq!(
                 counted(&before, &parted),
-                [0; 2],
-                "{name}: a pass that clears part of the target"
+                [0, 0, 2],
+                "{name}: a pass that clears part of the target: copies in before a whole clear, \
+                 their bytes, and all copies"
             );
 
             let command_buffer = queue.command_buffer().expect("a command buffer");
-            encode(name, &command_buffer, &pass_of(&over, LoadAction::Clear));
+            encode(name, &command_buffer, &blue);
             let mut discarding = pass_of(&over, LoadAction::Load);
             discarding.color_attachments[0].store_action = StoreAction::DontCare;
             encode(name, &command_buffer, &discarding);
-            let mut blit = (command_buffer.blit_command_encoder())
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            (blit.fill_buffer(&buffer, 0..len, 0x5A)).unwrap_or_else(|e| panic!("{name}: {e}"));
-            blit.end_encoding();
-            encode(name, &command_buffer, &pass_of(&over, LoadAction::Clear));
+            fill(&command_buffer);
+            encode(name, &command_buffer, &blue);
             encode(name, &command_buffer, &pass_of(&over, LoadAction::Load));
             run(name, &command_buffer);
-            let after = counters.metrics();
-            let bytes = copy.bytes;
+            let cleared = counters.metrics();
             assert_eq!(
-                counted(&parted, &after),
-                [2, 2 * bytes],
-                "{name}: copies in before a whole clear and their bytes"
+                counted(&parted, &cleared),
+                [0, 0, 2],
+                "{name}: two whole clears: copies in before a whole clear, their bytes, and all \
+                 copies"
             );
-            let [clears, _] = counted(&before, &after);
+            let bytes = bytes_of(&buffer);
+            let row = |y: u32| {
+                let at = (u64::from(y) * pitch) as usize;
+                bytes[at..at + WIDE as usize * 4].to_vec()
+            };
+            for y in 0..ROWS {
+                assert_eq!(
+                    row(y),
+                    [0, 0, 255, 255].repeat(WIDE as usize),
+                    "{name}: the buffer's row {y} after the whole clears"
+                );
+            }
+
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            fill(&command_buffer);
+            let mut undefined = pass_of(&over, LoadAction::DontCare);
+            undefined.color_attachments[0].store_action = StoreAction::Store;
+            encode(name, &command_buffer, &undefined);
+            run(name, &command_buffer);
+            let after = counters.metrics();
+            assert_eq!(
+                counted(&cleared, &after),
+                [0, 0, 1],
+                "{name}: a whole pass that does not care to load after a fill: copies in before \
+                 a whole clear, their bytes, and all copies"
+            );
+            let [clears, _, _] = counted(&before, &after);
             let copies = after.over_copies - before.over_copies;
             println!("M2V-MATRIX metric {label}/over_copies_before_clears {clears}");
             println!(
-                "pass_counts: {name}: {clears} copies in before a whole clear, of {copies} copies \
-                 of {bytes} bytes"
+                "pass_counts: {name}: {clears} copies in before a whole clear, of {copies} copies"
             );
             drop((over, buffer, command_buffer, queue));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));

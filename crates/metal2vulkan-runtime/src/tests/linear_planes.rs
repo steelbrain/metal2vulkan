@@ -502,6 +502,76 @@ mod on_device {
         });
     }
 
+    /// A pass over a plane that ends with no draw begins its rendering only where it owes one
+    /// (`Metrics::renderings_not_begun` counts the others), once, and ends none inside it
+    /// (`Metrics::rendering_interrupts`), a marked plane in a mixed pass through its stand-in.
+    /// Over the plane cleared green beside another colour cleared blue: a pass that loads both
+    /// and stores them begins none, both kept; one that clears the plane red beside the other
+    /// loaded begins one, the plane red; and a multisample attachment clearing blue and
+    /// resolving into the plane begins one, the plane blue. Each texel is read back.
+    #[test]
+    fn every_device_renders_a_plane_pass_with_no_draw_only_where_it_owes_one() {
+        each_device(Label::LinearPlaneNoDraw, |name, _, device| {
+            let Some((surface, marked)) = rgba_surface(name, &device) else {
+                return;
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            let one = &surface.planes()[0];
+            let other = texture(&device, PixelFormat::RGBA8Unorm, 1);
+            let samples = texture(&device, PixelFormat::RGBA8Unorm, 4);
+            begin(name, "the plane alone", &queue, &plane_pass(one, GREEN));
+            begin(name, "the other alone", &queue, &plane_pass(&other, BLUE));
+            let mut kept = plane_pass(one, GREEN);
+            kept.color_attachments[0].load_action = LoadAction::Load;
+            let c = &mut kept.color_attachments[1];
+            c.texture = Some(other.clone());
+            c.load_action = LoadAction::Load;
+            c.store_action = StoreAction::Store;
+            let mut cleared = kept.clone();
+            cleared.color_attachments[0].load_action = LoadAction::Clear;
+            cleared.color_attachments[0].clear_color = clear(RED);
+            let mut resolved = RenderPassDescriptor::default();
+            let c = &mut resolved.color_attachments[0];
+            c.texture = Some(samples.clone());
+            c.load_action = LoadAction::Clear;
+            c.store_action = StoreAction::MultisampleResolve;
+            c.clear_color = clear(BLUE);
+            c.resolve_texture = Some(one.clone());
+            for (what, pass, not_begun, texel) in [
+                ("a plane and a colour loaded", &kept, 1, GREEN),
+                ("a plane cleared beside a colour loaded", &cleared, 0, RED),
+                (
+                    "a multisample colour resolved into the plane",
+                    &resolved,
+                    0,
+                    BLUE,
+                ),
+            ] {
+                let before = counters.metrics();
+                begin(name, what, &queue, pass);
+                let after = counters.metrics();
+                assert_eq!(
+                    [
+                        after.renderings_not_begun - before.renderings_not_begun,
+                        after.rendering_interrupts - before.rendering_interrupts,
+                    ],
+                    [not_begun, 0],
+                    "{name}: {what}, no draw, marked {marked}: renderings not begun, and ended \
+                     inside the encoder"
+                );
+                texels_are(name, what, &read(name, &device, &queue, one), |_, _| texel);
+                println!("linear planes: {name}: {what}, no draw, marked {marked}: exact");
+            }
+            texels_are(
+                name,
+                "the colour beside the plane",
+                &read(name, &device, &queue, &other),
+                |_, _| BLUE,
+            );
+        });
+    }
+
     /// The stand-ins' bound: one for each format of a marked plane that a pass mixing it renders,
     /// made at the first such pass and freed with the plane. Eight passes of a plane beside
     /// another colour attachment, each clearing the plane to its own value, read back and

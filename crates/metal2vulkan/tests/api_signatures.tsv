@@ -1741,6 +1741,7 @@ field	metal2vulkan-runtime::Metrics.render_records_stale	pub render_records_stal
 field	metal2vulkan-runtime::Metrics.render_weight_past_kernel_bound_max	pub render_weight_past_kernel_bound_max: u64
 field	metal2vulkan-runtime::Metrics.rendering_interrupts	pub rendering_interrupts: u64
 field	metal2vulkan-runtime::Metrics.renderings_before_first_draw	pub renderings_before_first_draw: u64
+field	metal2vulkan-runtime::Metrics.renderings_not_begun	pub renderings_not_begun: u64
 field	metal2vulkan-runtime::Metrics.repeated_state_sets	pub repeated_state_sets: u64
 field	metal2vulkan-runtime::Metrics.resolve_copies	pub resolve_copies: u64
 field	metal2vulkan-runtime::Metrics.resolve_copy_bytes	pub resolve_copy_bytes: u64

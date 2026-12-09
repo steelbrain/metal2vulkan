@@ -3592,12 +3592,13 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// the feedback layout, a barrier of its own. Through a copy, on a device without the loop,
     /// the pass's first such draw, the pass's first draw, clears the image's shadow to the pass's
     /// clear colour, and the one after the memory barrier copies what it reads into the shadow,
-    /// each between two barriers of their own, and the memory barrier records nothing. Either way
-    /// the rendering ends and begins again twice (`Metrics::rendering_interrupts`). In place, on a
-    /// device without the loop whose target takes the input usage, the read at the fragment's own
-    /// pixel goes through the pass's input attachment: nothing ends the rendering or is copied,
-    /// and the memory barrier's one barrier is inside the subpass. The copies, their bytes and the
-    /// live shadows are printed.
+    /// each between two barriers of their own, and the memory barrier records nothing. The
+    /// rendering ends and begins again twice through the loop, once through a copy, whose clear
+    /// of the shadow goes before the rendering begins (`Metrics::rendering_interrupts`). In
+    /// place, on a device without the loop whose target takes the input usage, the read at the
+    /// fragment's own pixel goes through the pass's input attachment: nothing ends the rendering
+    /// or is copied, and the memory barrier's one barrier is inside the subpass. The copies,
+    /// their bytes and the live shadows are printed.
     #[test]
     fn every_device_reads_its_attachment_through_a_texture_after_a_memory_barrier() {
         let Some(library) = examples() else {
@@ -3704,12 +3705,18 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     u64::from(in_place),
                     "{name} {case}: barriers inside the subpass"
                 );
-                // The rendering ended and began again twice inside the one pass: through the
-                // loop, around the move and around the memory barrier's barrier; through a copy,
-                // around the shadow's clear and around its copy. In place, never.
+                // The rendering ended and began again inside the one pass: through the loop,
+                // twice, around the move (the rendering begins before it, for the clear the read
+                // sees) and around the memory barrier's barrier; through a copy, once, around its
+                // copy, the shadow's clear going before the rendering begins. In place, never.
+                let interrupts = match (looped, in_place) {
+                    (_, true) => 0,
+                    (true, false) => 2,
+                    (false, false) => 1,
+                };
                 assert_eq!(
                     after.rendering_interrupts - before.rendering_interrupts,
-                    if in_place { 0 } else { 2 },
+                    interrupts,
                     "{name} {case}: renderings ended and begun again in the encoder"
                 );
                 // The whole target, after the memory barrier: its own pixels under a scissor over

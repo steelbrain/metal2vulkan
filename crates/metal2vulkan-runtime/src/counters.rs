@@ -424,10 +424,12 @@ pub(crate) enum Metric {
     OverCopiesBeforeClears,
     /// [`Metrics::over_copy_bytes_before_clears`].
     OverCopyBytesBeforeClears,
+    /// [`Metrics::renderings_not_begun`].
+    RenderingsNotBegun,
 }
 
 /// The number of [`Metric`]s.
-const METRICS: usize = Metric::OverCopyBytesBeforeClears as usize + 1;
+const METRICS: usize = Metric::RenderingsNotBegun as usize + 1;
 
 /// Every [`Metric`], in its order: each at its own index.
 const METRIC_ORDER: [Metric; METRICS] = [
@@ -535,6 +537,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::HeldStateRecordsAtFirstDraws,
     Metric::OverCopiesBeforeClears,
     Metric::OverCopyBytesBeforeClears,
+    Metric::RenderingsNotBegun,
 ];
 
 // Each metric of the order is at its own index.
@@ -1117,6 +1120,7 @@ struct Atomics {
     held_state_records_at_first_draws: AtomicU64,
     over_copies_before_clears: AtomicU64,
     over_copy_bytes_before_clears: AtomicU64,
+    renderings_not_begun: AtomicU64,
     /// Each [`Part`]'s calls, at its index: their count, bytes, total and longest nanoseconds,
     /// and those over each of [`OVER_NANOS`].
     parts: [[AtomicU64; 7]; PARTS],
@@ -1382,6 +1386,7 @@ impl Counters {
             Metric::HeldStateRecordsAtFirstDraws => &a.held_state_records_at_first_draws,
             Metric::OverCopiesBeforeClears => &a.over_copies_before_clears,
             Metric::OverCopyBytesBeforeClears => &a.over_copy_bytes_before_clears,
+            Metric::RenderingsNotBegun => &a.renderings_not_begun,
         }
     }
 
@@ -2706,6 +2711,7 @@ impl Counters {
             held_state_records_at_first_draws: a.held_state_records_at_first_draws.load(Relaxed),
             over_copies_before_clears: a.over_copies_before_clears.load(Relaxed),
             over_copy_bytes_before_clears: a.over_copy_bytes_before_clears.load(Relaxed),
+            renderings_not_begun: a.renderings_not_begun.load(Relaxed),
             takes: part(Part::Take),
             take_lock_waits: part(Part::TakeLock),
             take_makes: part(Part::TakeMake),
@@ -4351,6 +4357,14 @@ pub struct Metrics {
     pub over_copies_before_clears: u64,
     /// The bytes of [`over_copies_before_clears`](Self::over_copies_before_clears).
     pub over_copy_bytes_before_clears: u64,
+    /// Render encoders that ended without beginning their pass's rendering: one that drew
+    /// nothing, whose load actions clear nothing, that resolves nothing and that holds no
+    /// visibility result query records no `vkCmdBeginRendering` and `vkCmdEndRendering` pair (nor
+    /// a render pass object's begin and end), as such a rendering would leave nothing Metal
+    /// defines changed: its loads keep the texels, its stores store them, and a `DontCare` load
+    /// or store leaves them undefined. Its barriers, and the copies its attachments owe, are
+    /// recorded as any other pass's. No Metal counterpart: a Metal render encoder is one pass.
+    pub renderings_not_begun: u64,
     /// Takes from the pool on the consumer's threads, each whole: a block of
     /// [`Device::take_block`](crate::Device::take_block) and a texture block, carved from a free
     /// range or from an allocation the take made ([`take_makes`](Self::take_makes)); their bytes
