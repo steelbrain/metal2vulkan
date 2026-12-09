@@ -15,8 +15,9 @@
 //!   dropped, every other array and every leaf in range intact; a load past an end completes, its
 //!   value unspecified (the sink leaf's).
 //! - **A padded tile.** A `float tile[32][33]` is one flat `Workgroup` array, its leaves and the
-//!   sink leaf: each access one index under exactly one `UMin`, with no compare, select or
-//!   division, Metal's flat rows inside it ([`flat_accesses`]).
+//!   sink leaf: each access one index under exactly one `UMin`, made of the GEP's own operands
+//!   (no shift, and no multiply for a one-level index), with no compare, select or division,
+//!   Metal's flat rows inside it ([`flat_accesses`]).
 //! - **The limit.** An arena of exactly lavapipe's `maxComputeSharedMemorySize` has no room past
 //!   it: a store past its end may change its last bytes, and a load past it reads 0. On a
 //!   device with room the sink lies past the arena and no word of it changes.
@@ -161,6 +162,12 @@ mod op {
     pub const CONSTANT_NULL: u32 = 46;
     pub const VARIABLE: u32 = 59;
     pub const LOAD: u32 = 61;
+    pub const U_CONVERT: u32 = 113;
+    pub const S_CONVERT: u32 = 114;
+    pub const BITCAST: u32 = 124;
+    pub const IMUL: u32 = 132;
+    pub const SHIFT_RIGHT_ARITHMETIC: u32 = 195;
+    pub const SHIFT_LEFT_LOGICAL: u32 = 196;
     pub const ACCESS_CHAIN: u32 = 65;
     pub const IN_BOUNDS_ACCESS_CHAIN: u32 = 66;
     pub const PTR_ACCESS_CHAIN: u32 = 67;
@@ -830,6 +837,10 @@ struct FlatAccesses {
     /// Each access chain into one: its index count, and how many GLSL `UMin`s its last index
     /// passes through before a value that is not one (0 for a constant).
     chains: Vec<(usize, u32)>,
+    /// A `UMin`'s input, once additions of a constant and conversions are stripped, is a shift
+    /// or a multiply: the index recovered from the pointer's byte offset (`off >> log2(leaf)`),
+    /// or a one-level index scaled, where the GEP's own operand is the index.
+    scaled: bool,
     /// A compare of the value a chain's outermost `UMin` bounds with that `UMin`'s bound (the
     /// `index < leaves` a load's select would take).
     compared: bool,
@@ -841,7 +852,8 @@ struct FlatAccesses {
 
 impl FlatAccesses {
     /// Each array is flat, its lengths `lens` (sorted), and each access one index under exactly
-    /// one `UMin` (or a constant), with no compare, select or division.
+    /// one `UMin` (or a constant), the GEP's own operands (no shift, and a one-level index no
+    /// multiply), with no compare, select or division.
     fn assert_flat(&self, lens: &[u64], what: &str) {
         let mut got = self.lens.clone();
         got.sort_unstable();
@@ -862,6 +874,7 @@ impl FlatAccesses {
             "{what}: a bounded run-time index: {:?}",
             self.chains
         );
+        assert!(!self.scaled, "{what}: an index shifted or multiplied");
         assert!(!self.compared, "{what}: a compare of an index");
         assert!(!self.selected, "{what}: a select of a loaded value");
         assert!(!self.divides, "{what}: a division or remainder");
@@ -874,6 +887,7 @@ fn flat_accesses(words: &[u32]) -> FlatAccesses {
     let (mut consts, mut glsl, mut umins) = (BTreeMap::new(), BTreeSet::new(), BTreeMap::new());
     let (mut vars, mut chains, mut divides) = (BTreeMap::new(), Vec::new(), false);
     let (mut loads, mut selects, mut compares) = (Vec::new(), Vec::new(), Vec::new());
+    let mut defs: BTreeMap<u32, (u32, Vec<u32>)> = BTreeMap::new();
     let mut i = 5;
     while i < words.len() {
         let (n, code) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
@@ -912,8 +926,36 @@ fn flat_accesses(words: &[u32]) -> FlatAccesses {
             c if op::DIVISIONS.contains(&c) => divides = true,
             _ => {}
         }
+        // The arithmetic an index is made of, each `type, result, operands`.
+        if matches!(
+            code,
+            op::IADD
+                | op::IMUL
+                | op::SHIFT_RIGHT_LOGICAL
+                | op::SHIFT_RIGHT_ARITHMETIC
+                | op::SHIFT_LEFT_LOGICAL
+                | op::U_CONVERT
+                | op::S_CONVERT
+                | op::BITCAST
+        ) && w.len() >= 4
+        {
+            defs.insert(w[2], (code, w[3..].to_vec()));
+        }
         i += n.max(1);
     }
+    let is_const = |id: &u32| consts.contains_key(id);
+    // The value an index is, past additions of a constant and conversions.
+    let stripped = |mut id: u32| {
+        for _ in 0..16 {
+            match defs.get(&id).map(|(c, ops)| (*c, ops.as_slice())) {
+                Some((op::IADD, [a, b])) if is_const(b) => id = *a,
+                Some((op::IADD, [a, b])) if is_const(a) => id = *b,
+                Some((op::U_CONVERT | op::S_CONVERT | op::BITCAST, [a])) => id = *a,
+                _ => break,
+            }
+        }
+        id
+    };
     let mut lens = Vec::new();
     let mut of_floats = BTreeSet::new();
     for (var, ptr) in &vars {
@@ -954,6 +996,17 @@ fn flat_accesses(words: &[u32]) -> FlatAccesses {
             .iter()
             .map(|(_, _, ix)| (ix.len(), ix.last().map_or(0, |i| depth(*i))))
             .collect(),
+        scaled: bounded.iter().any(|(x, _)| {
+            defs.get(&stripped(*x)).is_some_and(|(c, _)| {
+                matches!(
+                    *c,
+                    op::IMUL
+                        | op::SHIFT_RIGHT_LOGICAL
+                        | op::SHIFT_RIGHT_ARITHMETIC
+                        | op::SHIFT_LEFT_LOGICAL
+                )
+            })
+        }),
         compared: compares
             .iter()
             .any(|&(a, b)| bounded.contains(&(a, b)) || bounded.contains(&(b, a))),
