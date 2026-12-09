@@ -11,8 +11,10 @@ output; `parse_job` reads a job that prints, per leg, `M2V-LEG <leg> begin`,
 """
 
 import hashlib
+import math
 import re
 import statistics
+from fractions import Fraction
 from pathlib import Path
 
 #: `size` is the size a harness row whose size follows the device ran at, which nothing judges.
@@ -65,19 +67,29 @@ PLAY_BAND = 0.001
 #: A play's barriers in two parts, by NAME: those recorded at the program's calls
 #: (`encode_barriers`) and the submit thread's (`submit_barriers`). One barrier can be counted in
 #: either part by timing (the RTX 3090 read 510,600 and 10,004 on one stream, then 510,601 and
-#: 10,003, the sum 520,604 at both), so where the leg and its base hold both parts their sum fails
-#: on any difference from the base's, and each part alone only past PLAY_BAND of its base's either
-#: way: a move of a few barriers from one part to the other inside the band passes, and the sum
-#: still catches any barrier added or dropped. Where the base lacks a part, `encode_barriers` is
-#: held exact. The round shows the sum and both parts beside the base's (play_band_lines).
+#: 10,003, the sum 520,604 at both), and the submit thread's own count follows how its barriers
+#: group by submission (SUM_SITES; the RTX 5080 read 25,916, 25,917 and 25,909 on one stream at one
+#: commit, its encode_barriers 684,962 at each). So where the leg and its base hold both parts, their
+#: sum fails only past PLAY_SUM_BAND of the base's sum either way, and each part alone only past
+#: PLAY_BAND of its base's either way. What it gives up: a change that moves a stream's barriers by
+#: less than PLAY_SUM_BAND passes; a sum below 10,000 has a band of 0, so any barrier added or
+#: dropped fails it. Where the base lacks a part, `encode_barriers` is held exact. The round shows
+#: the sum, its delta from the base's sum and both parts beside the base's (play_band_lines).
 PLAY_SUM = ("encode_barriers", "submit_barriers")
-#: The end of the line of a sum one from its base's, which still fails: it names the site a timing
-#: can move one barrier at. A new texture's move home is recorded by whichever comes first, the
-#: program's first upload call into it (alone) or the submit thread's take of the upload it was
-#: made before (merged with the take's other moves home), so where the take owes others, one
-#: barrier comes or goes.
-SUM_OFF_BY_ONE = ("; a sum off by 1 can be timing: a new texture's move home, recorded alone at the program's "
-                  "upload call (submit.rs's record_upload) or merged into the submit thread's take (take_uploads)")
+#: A play's PLAY_SUM band, a fraction of the base's sum: the sum fails only where it moves by more
+#: than this fraction's whole barriers (71 of the RTX 5080's 710,878; 31 of the Iris's 313,181).
+PLAY_SUM_BAND = Fraction(1, 10_000)
+#: The end of a sum's failure line: the five sites where the submit thread records its barriers once
+#: for all that a submission carries (a part of one, for the hand-overs), so their count follows the
+#: grouping of command buffers into submissions, which completions decide: the moves home of the
+#: textures its uploads keep, in one barrier (take_uploads; a texture's move comes there or alone at
+#: the program's first upload into it, whichever is first), the end of its last upload, one between
+#: two of its uploads whose zero fills meet (order_fills), two around each side of the copies of
+#: textures over a buffer it carries (over.rs's record_side), and the hand-overs of memory another
+#: API shares (Upload::handing).
+SUM_SITES = ("; five submit-thread sites group their barriers by submission, which timing decides (submit.rs): "
+             "take_uploads' moves home, each submission's upload end, order_fills, the over copies' sides and the "
+             "hand-overs")
 #: A GPU's slowdown over the base fails past this multiple of the median slowdown...
 TIME_OUTLIER = 1.25
 #: ...of at least this many GPUs.
@@ -453,11 +465,12 @@ def record_problems(leg, records, base):
                 if abs(value - was) > PLAY_BAND * was:
                     problems.append(f"metric {key}: {was} -> {value} ({moved(value, was)}): past the "
                                     f"{PLAY_BAND:.1%} band either way")
-                if summed and sum(summed[0]) != sum(summed[1]):
+                total, base_total = map(sum, summed) if summed else (0, 0)
+                if summed and abs(total - base_total) > sum_band(base_total):
                     parts = ", ".join(f"{name} {then} -> {now}" for name, now, then in zip(PLAY_SUM, *summed))
-                    site = SUM_OFF_BY_ONE if abs(sum(summed[0]) - sum(summed[1])) == 1 else ""
-                    problems.append(f"metric {sum_key(key)}: {sum(summed[1])} -> {sum(summed[0])} ({parts}): "
-                                    f"the sum differs from the base's{site}")
+                    problems.append(f"metric {sum_key(key)}: {base_total} -> {total} ({delta(total, base_total)}; "
+                                    f"{parts}): past the {float(PLAY_SUM_BAND):.2%} band ({sum_band(base_total)}) "
+                                    f"either way{SUM_SITES}")
             elif value != was if key.startswith(EQUAL_METRICS) else value > was:
                 problems.append(f"metric {key}: {was} -> {value}")
         for key, was in sorted(base["metric"].items()):
@@ -503,9 +516,19 @@ def sum_key(key):
     return f"{key.rpartition('/')[0]}/" + " + ".join(PLAY_SUM)
 
 
+def sum_band(was):
+    """The whole barriers a play's PLAY_SUM may move from its base's sum WAS either way and pass."""
+    return math.floor(PLAY_SUM_BAND * was)
+
+
 def moved(value, was):
     """VALUE's change from WAS in percent, signed, to three places."""
     return f"{(value / was - 1) * 100:+.3f}%" if was else "from 0"
+
+
+def delta(value, was):
+    """VALUE's change from WAS, signed, then in percent (moved): `+7, +0.001%`."""
+    return f"{value - was:+d}, {moved(value, was)}"
 
 
 def against(value, was):
@@ -516,9 +539,9 @@ def against(value, was):
 def play_band_lines(metrics, base):
     """The round's lines of a leg's banded play totals, each beside its base's: METRICS and BASE the
     leg's and its base's `metric` records. One line per PLAY_BANDED total, but where the leg holds
-    every part of its play's PLAY_SUM, one line of that play's sum and each part instead: the sum
-    held exact and each part banded where the base holds every part (play_sum), else the parts
-    judged alone."""
+    every part of its play's PLAY_SUM, one line of that play's sum and each part instead: where the
+    base holds every part (play_sum), the sum with its delta from the base's sum and its band in
+    barriers, passing or not, and each part banded; else the parts judged alone."""
     lines = []
     band = f"band {PLAY_BAND:.1%} either way"
     for key, value in sorted(metrics.items()):
@@ -529,8 +552,10 @@ def play_band_lines(metrics, base):
             shown = [f"{part.rpartition('/')[2]} {metrics[part]}, {against(metrics[part], base.get(part))}"
                      for part in keys]
             if play_sum(key, metrics, base):
-                lines.append(f"{sum_key(key)} {total}, {against(total, sum(base[part] for part in keys))}, held "
-                             f"exact; {'; '.join(shown)}; each part {band}")
+                was = sum(base[part] for part in keys)
+                lines.append(f"{sum_key(key)} {total}, base {was} ({delta(total, was)}), band "
+                             f"{float(PLAY_SUM_BAND):.2%} ({sum_band(was)}) either way; {'; '.join(shown)}; "
+                             f"each part {band}")
             else:
                 rules = [band if part in PLAY_BANDED else "held exact" for part in PLAY_SUM]
                 lines.append(f"{sum_key(key)} {total}, no base of the sum; "

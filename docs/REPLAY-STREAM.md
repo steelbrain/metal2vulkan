@@ -1382,10 +1382,11 @@ equal to the base's, but for `submissions` and `submit_barriers`, which it holds
 the base's either way, failing a play whose base has a record it lacks: those two follow the
 runtime's grouping of command buffers into submissions, which depends on completions by design,
 so two plays of one stream at one commit on one card may count them differently; and one barrier
-can be counted in either of `encode_barriers` and `submit_barriers` by timing, so where the base
-has both, the rule holds their sum equal to the base's sum and `encode_barriers` within 0.1% of
-the base's either way: a move of a few barriers from one to the other inside the band passes,
-and the sum still catches any barrier added or dropped; a play that did
+can be counted in either of `encode_barriers` and `submit_barriers` by timing, and the submit
+thread records some of its barriers once for all that a submission carries, so where the base
+has both, the rule holds their sum within 0.01% of the base's sum either way, in whole barriers
+(exact below 10,000), and `encode_barriers` within 0.1% of the base's either way: a change that
+moves a play's barriers by less than the sum's band passes; a play that did
 not finish its range
 prints none; where the play ended frame 200 and the backend skipped nothing by then, the matrix's
 gauge records, one line each, `M2V-MATRIX gauge replay-rt/STEM/KIND_excess@F N` for `F` 100 and
