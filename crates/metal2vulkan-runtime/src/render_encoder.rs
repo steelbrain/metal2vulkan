@@ -5568,7 +5568,7 @@ impl RenderCommandEncoder {
             if !loaded {
                 let building = (self.building.as_mut())
                     .expect("an encoder holds its command buffer's recording until it ends");
-                return record(building, &*self.core);
+                return record(building, &self.core);
             }
             self.rendering();
         }
