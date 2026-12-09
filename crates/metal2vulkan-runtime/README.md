@@ -395,10 +395,12 @@ in its memory.
   work waited for. The call frees them itself, on its own thread: a take's or a texture's
   allocation on the consumer's thread, inside the consumer's call, and the block-maker thread's in
   its own pass for its own makes; then it waits for the frees of the pool's that another thread
-  had begun to end, of idle memory or of memory given back to the block-maker thread. Where either gave memory back, the call is made once more in the same type
+  had begun to end, of idle memory or of memory given back to the block-maker thread. Where any
+  free of the pool's ended after the first call began (its own pass's, one in flight as it failed,
+  or one that ended between), the call is made once more in the same type
   (`Metrics::allocation_retries`, and `allocation_retries_made` for those that went); only where
   that fails too does a Private allocation out of device memory spill (below), and any other fail
-  with the call's error. Where neither did, no second call is made.
+  with the call's error. Where none did, no second call is made.
   The consumer's call so spends its own thread on those frees, each idle allocation's
   `BlockMappings::unmap` and `vkFreeMemory`, each free after the submits it waits out as the
   block-maker thread's do (Known gaps of memory blocks), and only where its allocation already
