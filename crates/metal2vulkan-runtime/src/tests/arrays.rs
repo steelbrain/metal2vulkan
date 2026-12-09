@@ -253,7 +253,7 @@ mod on_device {
             let device = Device::new(&physical, DeviceOptions::default())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let micros = opened.elapsed().as_micros();
-            println!("M2V-MATRIX device_new/{name} {micros} us");
+            println!("M2V-TIMING device_new/{name} {micros} us");
             let counters = device.counters();
             assert_eq!(counters.gauges().device_samplers, 2, "{name}");
             let _grant = device
@@ -284,7 +284,7 @@ mod on_device {
             // SAFETY: nothing used the second set 1 or a layout made from it.
             unsafe { second.destroy(&core.device, &counters) };
             assert_eq!(counters.gauges().device_samplers, 2, "{name}");
-            println!("M2V-MATRIX set1_make/{name} {micros} us");
+            println!("M2V-TIMING set1_make/{name} {micros} us");
             drop(device);
             assert_eq!(counters.gauges().device_samplers, 0, "{name}");
         }
@@ -367,7 +367,7 @@ mod on_device {
     /// Set 2's memory on each device of the cfg's kind that holds the second-plane array
     /// (`DeviceProfile::second_planes`): its pool and set made, every element written null
     /// (`make_plane_set`), three times, with the device's memory in use (`VK_EXT_memory_budget`)
-    /// and the process's resident bytes read before and after each. Prints one `M2V-MATRIX
+    /// and the process's resident bytes read before and after each. Prints one `M2V-BYTES
     /// second_plane_bytes` line per device, the medians of the growth.
     #[test]
     fn the_second_plane_arrays_memory_is_measured() {
@@ -377,7 +377,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let core = device.core();
             let Some(layout) = core.arrays.planes_layout() else {
-                println!("M2V-MATRIX second_plane_bytes/{name} no array");
+                println!("M2V-BYTES second_plane_bytes/{name} no array");
                 continue;
             };
             let mut grown = [(0i64, 0i64); 3];
@@ -401,7 +401,7 @@ mod on_device {
                 v[1]
             };
             println!(
-                "M2V-MATRIX second_plane_bytes/{name} device {} host {} (set 2's pool and set, \
+                "M2V-BYTES second_plane_bytes/{name} device {} host {} (set 2's pool and set, \
                  the medians of three; -1 where not answered)",
                 median(|g| g.0),
                 median(|g| g.1),
