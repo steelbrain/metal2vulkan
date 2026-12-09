@@ -1604,7 +1604,7 @@ BUFFER_META"#;
                  draw, {} a patch draw",
                 per_draw[0], per_draw[1]
             );
-            crate::tests::budget::measured(test, name);
+            crate::tests::budget::measured(test.name(), name);
             assert!(
                 per_draw[1] * 4 <= per_draw[0] * 5,
                 "{name}: a patch draw records what a plain draw records ({} against {})",

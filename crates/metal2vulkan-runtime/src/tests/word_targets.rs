@@ -841,7 +841,7 @@ mod on_device {
                 println!("{label}: {what}: made through {word:?}, cleared to Metal's word");
             }
         });
-        served(label);
+        served(label.name());
     }
 
     /// The bytes of the `SIDE` by `SIDE` texture of `unit` bytes a texel that `buffer` holds from
@@ -1050,6 +1050,6 @@ mod on_device {
             }
             (core.linear_attachments_dropped).store(false, Relaxed);
         });
-        served(label);
+        served(label.name());
     }
 }

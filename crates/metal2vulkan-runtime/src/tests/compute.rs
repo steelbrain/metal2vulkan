@@ -298,7 +298,7 @@ pub(crate) mod on_device {
                 "{name}: user-space instructions a dispatch: {plain} with no stage-in region, \
                  {with_region} with one set before each, of which the setter alone {setter}"
             );
-            crate::tests::budget::measured(test, name);
+            crate::tests::budget::measured(test.name(), name);
             let paid = with_region.saturating_sub(setter);
             assert!(
                 paid.abs_diff(plain) <= (plain / 50).max(16),
@@ -512,7 +512,7 @@ pub(crate) mod on_device {
                  textures and eight buffers (the budget {DISPATCH_INSTRUCTIONS}), {one} of one \
                  buffer, {more} more for the eleven slots in the {form} form (the bar {bar})"
             );
-            crate::tests::budget::measured(test, name);
+            crate::tests::budget::measured(test.name(), name);
             assert!(
                 more <= bar,
                 "{name}: a dispatch of twelve slots {more} instructions past one of one buffer, \

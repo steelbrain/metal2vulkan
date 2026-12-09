@@ -1340,7 +1340,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                  texture over a buffer, {} and {} keeping {KEPT} and binding none",
                 none[0], none[1], keeping[0], keeping[1]
             );
-            crate::tests::budget::measured(test, name);
+            crate::tests::budget::measured(test.name(), name);
             for (what, at) in [("draw", 0), ("dispatch", 1)] {
                 assert!(
                     keeping[at] * 10 <= none[at] * 11,
@@ -1418,7 +1418,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 "{name}: user-space instructions a dispatch while a texture over a buffer lives: \
                  {none} after no write in its segment, {many} after {WRITTEN} buffers written"
             );
-            crate::tests::budget::measured(test, name);
+            crate::tests::budget::measured(test.name(), name);
             assert!(
                 many * 10 <= none * 11,
                 "{name}: a dispatch past {WRITTEN} buffers written: {many} instructions against \
