@@ -543,6 +543,60 @@ def time_outliers(times, bases, first=None):
     return out, parked
 
 
+#: Why a round's harness times went unjudged, a closed set: an ancestor holds the harness suite of
+#: enough legs but under another harness key; fewer legs than TIME_MIN_GPUS have a base, the key
+#: aside (the node rule among the causes); no stored ancestor holds the harness suite of any leg.
+UNJUDGED = (KEY_CHANGED, FEWER_LEGS, FIRST_ROUND) = (
+    "harness key changed", f"fewer than {TIME_MIN_GPUS} legs with a base", "first round")
+#: A round's verdict where its harness times were judged.
+JUDGED = "judged"
+#: A stored document's field of its rounds' harness verdicts, `{round: JUDGED or a reason}` in the
+#: order the rounds ran: a round that ran no harness item stores none.
+HARNESS_VERDICTS = "harness_verdicts"
+
+
+def unjudged_reason(with_base, with_key, held):
+    """Why a round's harness times are not judged (UNJUDGED), or None where they are, from the
+    counts of the legs that ran their harness: WITH_BASE have a time base (under the same harness
+    key, on the same node), WITH_KEY have an ancestor holding their harness suite under the same
+    key, HELD under any key (suite_bases' ANY_KEY)."""
+    if with_base >= TIME_MIN_GPUS:
+        return None
+    if not held:
+        return FIRST_ROUND
+    if with_key < TIME_MIN_GPUS <= held:
+        return KEY_CHANGED
+    return FEWER_LEGS
+
+
+def commit_verdict(doc):
+    """A stored commit's harness verdict over its rounds (HARNESS_VERDICTS): JUDGED where any of
+    them judged its harness times, else the last one's reason; None where none ran the harness."""
+    verdicts = list((doc.get(HARNESS_VERDICTS) or {}).values())
+    if not verdicts:
+        return None
+    return JUDGED if JUDGED in verdicts else verdicts[-1]
+
+
+def verdict_base(ancestors):
+    """The base round of a round's harness verdict: (sha, commit_verdict) of the nearest of
+    ANCESTORS ((sha, stored document), nearest first) whose rounds ran the harness, or None."""
+    for sha, doc in ancestors:
+        verdict = commit_verdict(doc)
+        if verdict is not None:
+            return sha, verdict
+    return None
+
+
+def two_unjudged(base, this):
+    """The failing line where a commit's harness verdict and its base round's (verdict_base), each
+    (sha, verdict), were both unjudged: `two unjudged pin rounds in a row: <base sha> <reason>,
+    <this sha> <reason>`; else None."""
+    if base is None or base[1] in (None, JUDGED) or this[1] in (None, JUDGED):
+        return None
+    return f"two unjudged pin rounds in a row: {base[0][:10]} {base[1]}, {this[0][:10]} {this[1]}"
+
+
 #: A harness row's time on the runtime, `harness-new/<row>` (the harness's `--runtime new`). Its
 #: time is judged only as a cross-GPU outlier (time_outliers); the frame and burst rows
 #: (WALL_ROWS) are also held to their stored instruction counts (instruction_gate).
