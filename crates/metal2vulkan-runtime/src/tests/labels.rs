@@ -255,6 +255,7 @@ labels! {
     ComputeRowBarrier = "compute_row_barrier",
     ComputeRowBarrierAcrossWaves = "compute_row_barrier_across_waves",
     ComputeRowCells = "compute_row_cells",
+    ComputeRowTailExchange = "compute_row_tail_exchange",
     ComputeScanAtTheToldLimit = "compute_scan_at_the_told_limit",
     ComputeSetBytesInstructions = "compute_set_bytes_instructions",
     ComputeSimd = "compute_simd",

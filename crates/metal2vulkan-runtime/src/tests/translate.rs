@@ -24,6 +24,10 @@
 //! dispatch that `prepare_dispatch` prepared with its own arguments finds its pipeline made by the
 //! call, and what the runtime records and submits is the same with the calls and without.
 //!
+//! The harness's `row_tail` kernel holds the quad exchange's ballot and two shuffles where the
+//! device binds its kernel buffers and its compute stage runs the ballot and shuffle classes, and
+//! none elsewhere, and every word it stores is the program's.
+//!
 //! `llvm-as` assembles the kernels; without it a test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -5068,6 +5072,196 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             println!(
                 "{name}: row cells checked in 32 x 2, 64 x 8, 512 x 1, 64 x 4, 48 x 1 and 16 x 4 on \
                  the tiles' pipeline, made by finish_pipeline"
+            );
+        });
+    }
+
+    /// What a module holds of the quad exchange (the translator's `lower::access::quad`): its
+    /// `OpGroupNonUniformBallot`s and `OpGroupNonUniformShuffle`s, and its stores into buffer
+    /// memory (through a pointer of the `StorageBuffer` or `PhysicalStorageBuffer` class), of a
+    /// 4-component vector (`wide`) and of a 32-bit scalar (`words`).
+    #[derive(Debug, Default, PartialEq, Eq)]
+    struct QuadStores {
+        ballots: usize,
+        shuffles: usize,
+        wide: usize,
+        words: usize,
+    }
+
+    /// [`QuadStores`] of the SPIR-V module `words`, walked instruction by instruction: a store's
+    /// class and width are its pointer operand's type, which the instruction that made the
+    /// pointer names as its result type.
+    fn quad_stores(words: &[u32]) -> QuadStores {
+        use std::collections::{HashMap, HashSet};
+        // The opcodes and storage classes of the SPIR-V grammar this walk reads.
+        const TYPE_INT: u32 = 21;
+        const TYPE_FLOAT: u32 = 22;
+        const TYPE_VECTOR: u32 = 23;
+        const TYPE_POINTER: u32 = 32;
+        const STORE: u32 = 62;
+        const BALLOT: u32 = 339;
+        const SHUFFLE: u32 = 345;
+        // What makes a pointer: OpVariable, OpAccessChain, OpInBoundsAccessChain,
+        // OpPtrAccessChain, OpInBoundsPtrAccessChain, OpCopyObject, OpConvertUToPtr, OpBitcast,
+        // OpSelect and OpPhi, each with its result type first and its result second.
+        const POINTER_MAKERS: [u32; 10] = [59, 65, 66, 67, 70, 83, 120, 124, 169, 245];
+        const STORAGE_BUFFER: u32 = 12;
+        const PHYSICAL_STORAGE_BUFFER: u32 = 5349;
+        let mut scalars = HashSet::new();
+        let mut vectors = HashSet::new();
+        let mut pointers = HashMap::new();
+        let mut typed = HashMap::new();
+        let mut stored = Vec::new();
+        let mut found = QuadStores::default();
+        let mut at = 5;
+        while at < words.len() {
+            let n = (words[at] >> 16) as usize;
+            assert!(
+                n > 0 && at + n <= words.len(),
+                "an instruction at word {at}"
+            );
+            let i = &words[at..at + n];
+            match i[0] & 0xffff {
+                TYPE_INT | TYPE_FLOAT if i[2] == 32 => {
+                    scalars.insert(i[1]);
+                }
+                TYPE_VECTOR if i[3] == 4 => {
+                    vectors.insert(i[1]);
+                }
+                TYPE_POINTER => {
+                    pointers.insert(i[1], (i[2], i[3]));
+                }
+                STORE => stored.push(i[1]),
+                BALLOT => found.ballots += 1,
+                SHUFFLE => found.shuffles += 1,
+                op if POINTER_MAKERS.contains(&op) && n >= 3 => {
+                    typed.insert(i[2], i[1]);
+                }
+                _ => {}
+            }
+            at += n;
+        }
+        for pointer in stored {
+            let class = (typed.get(&pointer)).and_then(|ty| pointers.get(ty));
+            let Some(&(class, pointee)) = class else {
+                continue;
+            };
+            if class != STORAGE_BUFFER && class != PHYSICAL_STORAGE_BUFFER {
+                continue;
+            }
+            if vectors.contains(&pointee) {
+                found.wide += 1;
+            } else if scalars.contains(&pointee) {
+                found.words += 1;
+            }
+        }
+        found
+    }
+
+    /// The harness fixture's `row_tail` (the cost job's `row_tail` rows run it): thread `g` of rows
+    /// of `w` `float`s, `d = ceil(w / 4)` threads a row, reads `source[g]`, a `float4`, and writes
+    /// the lanes of it that the row holds at element `row * w + 4 (g % d)` of `destination`: four
+    /// stores at consecutive words, which the translator stores as one quad
+    /// (`lower::access::quad`), and the row's last thread's one to three.
+    ///
+    /// On every device the module of the state's main pipeline, the one its every dispatch here
+    /// runs (each grid a whole number of threadgroups), holds the quad exchange (one ballot and
+    /// two shuffles, and a second 16-byte store) where the device binds its kernel buffers
+    /// (`DeviceProfile::binds_kernel_buffers`) and its compute stage runs the basic, ballot and
+    /// shuffle classes (`subgroupSupportedStages` and `subgroupSupportedOperations`, as the
+    /// translator's gate reads them), and none elsewhere; in both, the quad's aligned 16-byte
+    /// store and its four word stores beside the tail's four. Each device prints `QXCARD <device>
+    /// binds <b> exchanges <e> ballots <n> shuffles <m> wide <v> words <w>`, `exchanges` the
+    /// subgroup classes' answer. Then, over 832 threads (64 rows) of rows of 49, 50, 51 and 52
+    /// floats, `destination` bound at offset 0, 4, 8 and 12 (so rows start at every residue of 16
+    /// bytes, a row of 52 at offset 0 always at a multiple of 16, and each row's last thread holds
+    /// one to four), every word of `destination` is the program's, and none past its rows is
+    /// written.
+    #[test]
+    fn every_device_stores_the_row_tail_kernels_quads_as_its_queries_choose() {
+        use metal2vulkan::device::OpBits;
+
+        const FILL: u32 = 0xEEEE_EEEE;
+        const ROWS: u32 = 64;
+        const SLACK: usize = 16;
+        let Some(descriptor) = harness_kernel("row_tail") else {
+            return;
+        };
+        each_device(Label::ComputeRowTailExchange, |name, _, device| {
+            let state = state(name, &device, &descriptor);
+            let profile = device.core().translator.profile();
+            let binds = profile.binds_kernel_buffers();
+            let kernel = profile.subgroups().kernel;
+            let classes = OpBits::BASIC.union(OpBits::BALLOT).union(OpBits::SHUFFLE);
+            let exchanges = kernel.supported && kernel.ops.contains(classes);
+            let words_of = state.module_words().expect("a module at the stage bound");
+            let found = quad_stores(&words_of);
+            println!(
+                "QXCARD {name} binds {binds} exchanges {exchanges} ballots {} shuffles {} wide {} \
+                 words {}",
+                found.ballots, found.shuffles, found.wide, found.words
+            );
+            let exchanged = usize::from(binds && exchanges);
+            let want = QuadStores {
+                ballots: exchanged,
+                shuffles: 2 * exchanged,
+                wide: 1 + exchanged,
+                words: 4 + 4,
+            };
+            assert_eq!(found, want, "{name}: the module's quad");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut buffers = Buffers::new(&device, 1 << 20);
+            for w in [49u32, 50, 51, 52] {
+                let d = w.div_ceil(4);
+                let threads = ROWS * d;
+                let lanes = |g: u32| -> [u32; 4] {
+                    std::array::from_fn(|l| (((4 * g + l as u32) as f32) + 0.5).to_bits())
+                };
+                let input: Vec<u32> = (0..threads).flat_map(lanes).collect();
+                for offset in [0u64, 4, 8, 12] {
+                    let label = format!("{name}: rows of {w} at offset {offset}");
+                    let count = (offset / 4) as usize + (ROWS * w) as usize + SLACK;
+                    let source = buffers.buffer(16 * u64::from(threads));
+                    let out = buffers.buffer(4 * count as u64);
+                    write(&source, 0, &le_bytes(&input));
+                    write(&out, 0, &le_bytes(&vec![FILL; count]));
+                    let mut want = vec![FILL; count];
+                    for g in 0..threads {
+                        let (row, col) = (g / d, (g % d) << 2);
+                        let at = (offset / 4) as usize + (row * w + col) as usize;
+                        let held = (w - col).min(4) as usize;
+                        want[at..at + held].copy_from_slice(&lanes(g)[..held]);
+                    }
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = command_buffer
+                        .compute_command_encoder(DispatchType::Serial)
+                        .expect("an encoder");
+                    encoder.set_compute_pipeline_state(&state).expect("a state");
+                    encoder.set_buffer(Some(&source), 0, 0).expect("a buffer");
+                    encoder.set_buffer(Some(&out), offset, 1).expect("a buffer");
+                    (encoder.set_bytes(&le_bytes(&[w, d]), 2)).expect("the shape");
+                    (encoder.dispatch_threads([threads, 1, 1], [64, 1, 1]))
+                        .unwrap_or_else(|error| panic!("{label}: {error}"));
+                    encoder.end_encoding();
+                    command_buffer.commit().expect("a commit");
+                    finished(&label, &command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{label}");
+                    let got = words(&out, 0, count);
+                    let wrong: Vec<usize> = (got.iter().zip(&want).enumerate())
+                        .filter(|(_, (got, want))| got != want)
+                        .map(|(at, _)| at)
+                        .collect();
+                    assert!(
+                        wrong.is_empty(),
+                        "{label}: {} words wrong, the first at word {:?}",
+                        wrong.len(),
+                        wrong.first()
+                    );
+                }
+            }
+            println!(
+                "{name}: row_tail's words checked in rows of 49, 50, 51 and 52 at offsets 0, 4, 8 \
+                 and 12"
             );
         });
     }
