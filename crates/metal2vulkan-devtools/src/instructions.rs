@@ -446,6 +446,14 @@ fn clocked(units: &[Reading], clock: Reading) -> io::Result<u64> {
     Ok(units.iter().map(|unit| unit.count).sum())
 }
 
+/// The count of one thread from `read`, a whole read of its task clock and then its events, as
+/// [`clocked`] takes them: that read's count, or its refusal.
+#[cfg(any(test, all(target_os = "linux", target_endian = "little")))]
+fn thread_count(mut read: impl FnMut() -> io::Result<(Reading, Vec<Reading>)>) -> io::Result<u64> {
+    let (clock, units) = read()?;
+    clocked(&units, clock)
+}
+
 /// How a refusal names the units whose running times it summed: nothing for one.
 #[cfg(any(test, all(target_os = "linux", target_endian = "little")))]
 fn summed(units: &[Reading]) -> String {
@@ -705,11 +713,13 @@ mod linux {
         /// or where their running times fall short of the clock's enabled time
         /// ([`super::clocked`]).
         pub(super) fn read(&self) -> io::Result<u64> {
-            let clock = read(&self.clock)?;
-            let units = (self.units.iter().rev())
-                .map(read)
-                .collect::<io::Result<Vec<_>>>()?;
-            super::clocked(&units, clock)
+            super::thread_count(|| {
+                let clock = read(&self.clock)?;
+                let units = (self.units.iter().rev())
+                    .map(read)
+                    .collect::<io::Result<Vec<_>>>()?;
+                Ok((clock, units))
+            })
         }
     }
 
@@ -907,6 +917,71 @@ mod names {
             let refusal = (clocked(&units, clock(1_000)).expect_err("a refusal")).to_string();
             assert!(refusal.starts_with(message), "{units:?}: {refusal}");
         }
+    }
+
+    /// A thread's read that falls short of its clock is followed by exactly one more, whole: the
+    /// second read alone counts (its count, never the first's), or is refused with its own times;
+    /// a read that covers its clock, or that the kernel refused (an event in the error state), is
+    /// not read again.
+    #[test]
+    fn a_thread_read_short_of_its_clock_is_read_once_more_whole() {
+        use super::thread_count;
+        use std::io;
+        let unit = |count, enabled, running| Reading {
+            count,
+            enabled,
+            running,
+        };
+        let clock = |time| Reading {
+            count: time,
+            enabled: time,
+            running: time,
+        };
+        // Each read in turn; a third read is past the list's end and panics.
+        let reads = |list: Vec<io::Result<(Reading, Vec<Reading>)>>| {
+            let mut list = list.into_iter();
+            let mut calls = 0;
+            let count = thread_count(|| {
+                calls += 1;
+                list.next().expect("at most two reads")
+            });
+            (count, calls)
+        };
+        // A stale first read (one unit's last slice missing from its running time), then a whole
+        // one: the second's count.
+        let stale = (
+            clock(1_000),
+            vec![unit(5_000, 960, 560), unit(400, 1_003, 400)],
+        );
+        let whole = (
+            clock(1_100),
+            vec![unit(7_000, 1_101, 700), unit(400, 1_103, 400)],
+        );
+        let (count, calls) = reads(vec![Ok(stale.clone()), Ok(whole.clone())]);
+        assert_eq!((count.expect("the second read's count"), calls), (7_400, 2));
+        // Short twice: refused with the second read's times.
+        let short = (
+            clock(1_200),
+            vec![unit(7_100, 1_201, 700), unit(400, 1_203, 400)],
+        );
+        let (count, calls) = reads(vec![Ok(stale.clone()), Ok(short)]);
+        let refusal = count.expect_err("a refusal").to_string();
+        assert!(
+            refusal.starts_with(
+                "counter could not be scheduled: its thread ran 1200 ns by its clock, its events \
+                 ran 1100 ns, summed over 2 core types' units:"
+            ),
+            "{refusal}"
+        );
+        assert_eq!(calls, 2);
+        // Whole at once: one read.
+        let (count, calls) = reads(vec![Ok(whole)]);
+        assert_eq!((count.expect("a count"), calls), (7_400, 1));
+        // The kernel's refusal: not read again.
+        let eof = io::Error::other("counter could not be scheduled: end-of-file");
+        let (count, calls) = reads(vec![Err(eof), Ok(stale)]);
+        assert!(count.is_err());
+        assert_eq!(calls, 1);
     }
 
     /// A raw event's name gives its unit and config, `cpu` where it names none; a trailing `/`,
