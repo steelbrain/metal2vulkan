@@ -322,9 +322,9 @@ pub(super) fn words(g: &GroupPlan) -> u32 {
             // Five rounds, each a read of the other block's partial (through the active lanes'
             // ballot where the group may be partly live) and its rounded step ([`tree_fold`]).
             _ if shuffle_tree(g) => 5 * (192 + ops::f16_binary_words(g.form).max(16 + round)),
-            // A float minimum's or maximum's NaN vote: the test, its `bool` types, the vote and
-            // the select ([`reduce`]).
-            op if combines(op) && nan_vote(g) => 112 + 8 * lanes + round,
+            // A float minimum's or maximum's NaN test with its `bool` types, the identity's
+            // constant and its select, the vote, and the vote's select ([`reduce`]).
+            op if combines(op) && nan_vote(g) => 136 + 16 * lanes + round,
             op if combines(op) => 64 + round,
             G::All | G::Any => 128,
             // A fragment's quad's four votes and their bits, or four reads and their selects
@@ -736,16 +736,32 @@ pub(super) fn post(fb: &mut FunctionBuilder<'_>, g: &GroupPlan, r: SValue) -> BR
 }
 
 /// A reduction by the device's subgroup arithmetic in `mode` (the subgroup, or a 32-lane
-/// cluster). A float minimum or maximum ([`nan_vote`]) answers a NaN where every lane whose value
-/// it uses is NaN: SPIR-V makes `OpGroupNonUniformFMin` and `OpGroupNonUniformFMax` poison there
-/// (section 3.3.24), where Metal answers a NaN. So the lanes vote, by a `LogicalAnd` reduction of
-/// whether each one's operand is NaN in the same `mode`, over the same lanes (the tangle, which
-/// holds only the lanes that execute it), per component, and where the vote holds the lane takes
-/// its own operand, a NaN, by an `OpSelect`, which keeps the unselected poison out of its result.
-/// Which NaN that is can differ from Metal's (`PrecisionNote::NativeMinMax`). On a device without
-/// `SignedZeroInfNanPreserve` at the width the device may assume no operand is a NaN and fold the
-/// test, so the answer there is the device's (`PrecisionNote::DeviceSignedZeroInfNan`, which the
-/// call records then, `arith::fp_env`).
+/// cluster). A float minimum or maximum without `nnan` ([`nan_vote`]) never hands the group
+/// instruction a NaN, and answers a NaN where every lane whose value it uses is NaN, as Metal
+/// does: Metal answers the minimum or maximum of the active lanes' numbers where any active lane
+/// holds one, and a NaN where none does.
+///
+/// - **NaN lanes beside numbers.** Each lane whose operand is NaN gives the instruction the
+///   reduction's identity in its place, `+inf` for a minimum and `-inf` for a maximum, by an
+///   `OpSelect`. SPIR-V's `OpGroupNonUniformFMin` and `OpGroupNonUniformFMax` choose the number of
+///   a NaN and a number (section 3.3.24), and the Vulkan spec lists their precision as "Correct
+///   result" and assumes no `NotNaN` for them where the entry declares `SignedZeroInfNanPreserve`
+///   at their width, which it does here (`arith::fp_env`); yet two of the cards the device tests
+///   run on answered a NaN or another lane's number there under that mode. The identity changes
+///   no answer the instruction owes: a minimum over numbers and `+inf` is the minimum of the
+///   numbers, `+inf` where those are `+inf` alone, and a maximum likewise.
+/// - **NaN lanes alone.** The instruction then sees only identities and answers one, where SPIR-V
+///   makes it poison over NaN operands alone. So the lanes vote, by a `LogicalAnd` reduction of
+///   whether each one's operand is NaN in the same `mode`, over the same lanes (the tangle, which
+///   holds only the lanes that execute it), per component, and where the vote holds the lane takes
+///   its own operand, a NaN, by an `OpSelect`. Which NaN that is can differ from Metal's
+///   (`PrecisionNote::NativeMinMax`).
+///
+/// On a device without `SignedZeroInfNanPreserve` at the width the device may assume no operand
+/// is a NaN and fold the test, so the answer there is the device's
+/// (`PrecisionNote::DeviceSignedZeroInfNan`, which the call records then, `arith::fp_env`). A call
+/// carrying `nnan` hands the instruction its operands as they are: LLVM makes a NaN operand poison
+/// there.
 fn reduce(
     fb: &mut FunctionBuilder<'_>,
     g: &GroupPlan,
@@ -754,13 +770,20 @@ fn reduce(
 ) -> BResult<SValue> {
     let op = g.arith.ok_or_else(dangling)?;
     let x = pre(fb, g, v)?;
-    let r = fb.group_arith(op, mode, x)?;
     let r = if nan_vote(g) {
         let nan = fb.unary(UnOp::IsNan, x)?;
+        let identity = if op == GroupArith::FMin {
+            f64::INFINITY
+        } else {
+            f64::NEG_INFINITY
+        };
+        let identity = ops::fsplat(fb, g.form, identity)?;
+        let numbers = fb.select(nan, identity, x)?;
+        let r = fb.group_arith(op, mode, numbers)?;
         let all = fb.group_arith(GroupArith::LogicalAnd, mode, nan)?;
         fb.select(all, x, r)?
     } else {
-        r
+        fb.group_arith(op, mode, x)?
     };
     post(fb, g, r)
 }
