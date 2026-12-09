@@ -6,8 +6,9 @@
 //! its next use traps. Each kernel below (inline AIR text, assembled by `llvm-as`) reads a gate and
 //! a value per thread, and where the gate is set stores the simdgroup minimum or maximum of the
 //! value. The cases: every lane NaN; every lane but one; NaN active lanes beside inactive lanes
-//! holding numbers (which are no value of the tangle); and one simdgroup NaN beside one of
-//! numbers, which on `Cluster32` is one 32-lane cluster of a 64-lane subgroup beside the other.
+//! holding numbers (which are no value of the tangle); NaN lanes beside one infinity; and one
+//! simdgroup NaN beside one of numbers, which on `Cluster32` is one 32-lane cluster of a 64-lane
+//! subgroup beside the other.
 //! Each runs for `float` and `half`, minimum and maximum (AIR spells no simdgroup function of
 //! `double`), on the `Direct` profiles, the `Cluster32` one, and the emulated one, at every width
 //! the tier allows, in both scheduling orders. A call that carries `nnan` takes no vote: LLVM makes its NaN operand poison already.
@@ -107,12 +108,14 @@ impl Ty {
 }
 
 /// The numbers the cases use, each with its `half` bits.
-const NUMBERS: [(f32, u16); 5] = [
+const NUMBERS: [(f32, u16); 7] = [
     (1.0, 0x3C00),
     (2.0, 0x4000),
     (3.0, 0x4200),
     (5.0, 0x4500),
     (6.0, 0x4600),
+    (f32::INFINITY, 0x7C00),
+    (f32::NEG_INFINITY, 0xFC00),
 ];
 
 /// One case: each thread's gate and value.
@@ -141,6 +144,17 @@ fn cases() -> Vec<Case> {
         what: "NaN active lanes beside inactive numbers",
         on: std::array::from_fn(|t| t % 2 == 1),
         x: std::array::from_fn(|t| if t % 2 == 1 { f32::NAN } else { 1.0 }),
+    });
+    // Metal answers the infinity: an M3 Max under macOS 27.0.1, `float` and `half`, safe and fast
+    // math.
+    out.push(Case {
+        what: "NaN lanes beside one infinity",
+        on: [true; N],
+        x: std::array::from_fn(|t| match t {
+            7 => f32::INFINITY,
+            40 => f32::NEG_INFINITY,
+            _ => f32::NAN,
+        }),
     });
     out.push(Case {
         what: "one simdgroup NaN beside one of numbers",
@@ -471,9 +485,10 @@ fn float_min_max_operands(m: &TypedModule) -> Vec<(GroupArith, GroupOperation, b
 /// answered a NaN or another lane's number for NaN lanes beside numbers under that mode (the
 /// runtime's `simd_nan` device test), where Metal answers the minimum or maximum of the
 /// numbers. The interpreter follows the spec, so it cannot show that answer; the structure is the
-/// check. Metal's answer where the active lanes hold NaNs and an infinity is not in its measured
-/// table: the identity gives the number there too, `+inf` for a minimum of NaN lanes beside a
-/// `+inf` lane, as a NaN lane beside any number gives the number in the table. A call carrying
+/// check. Where the active lanes hold NaNs beside an infinity, Metal answers the infinity as it
+/// answers any number (an M3 Max under macOS 27.0.1: `+inf` for a minimum and a maximum of NaN
+/// lanes beside one `+inf` lane, `-inf` beside one `-inf` lane), which the identity gives too
+/// (`a_float_simd_min_or_max_of_nan_lanes_alone_answers_nan` runs that case). A call carrying
 /// `nnan` reduces its operand as it is. Every committed profile whose kernels take `Direct` or
 /// `Cluster32`, the wave64 device (`Cluster32`), and a 4-lane graphics device's vertex function
 /// (`PartialFragment`) are checked.
