@@ -23,6 +23,37 @@
 //! raw event of one unit named the way `perf` names it: what the runtime's lock budget counts
 //! locked instructions with.
 //!
+//! A count the kernel may have cut short is refused, never returned. The kernel multiplexes an
+//! event off its unit's counter when more events want counters than the unit has, and the event
+//! then counts nothing while it waits. So every read carries the event's times, `time_enabled`
+//! and `time_running`, on its thread's context clock, which runs only while the thread runs: an
+//! enabled event's `time_enabled` grows meanwhile, its `time_running` only while it is on a
+//! counter (kernel/events/core.c, `__perf_update_times`). On a hybrid CPU the kernel does not
+//! schedule a unit's events at all while the thread runs on a CPU of another core type
+//! (`visit_groups_merge` returns at once where the unit's `filter` rejects the CPU), so there the
+//! event is enabled and not running, as when multiplexed; and the clock stands still while a
+//! thread's events are scheduled in and out, so the units' running times split the thread's time
+//! with none lost between them. One thread's units are enabled (or opened) in one order and
+//! disabled (or read) in the reverse order, so each one's window lies inside the windows of those
+//! before it: while the thread runs in the innermost window, exactly one unit is on a counter
+//! unless the kernel multiplexed it. A count whose units' running times, summed, fall short of the
+//! innermost window's enabled time is refused, as "counter multiplexed: enabled X ns, running Y
+//! ns" (a thread that runs on a CPU no listed unit counts on is refused so too, its instructions
+//! there uncounted). The windows' edges, the counters' own switching, lie outside the innermost
+//! window, so a loss within them alone is not seen.
+//!
+//! [`InstructionCounter`] and [`ThreadInstructions`] pin their events: the kernel schedules a
+//! pinned event before every flexible one and never multiplexes it, and where it cannot place it
+//! on a CPU of its unit it puts it in an error state, where it counts nothing and a read gives
+//! end-of-file (perf_event_open(2), `pinned`); such a count is refused as "counter could not be
+//! scheduled". A unit's pinned event waits, enabled and not in error, while its thread runs on
+//! another core type, the filter above returning before the pinned check. [`ProcessInstructions`]
+//! and [`ProcessEvent`] do not pin: their events are inherited, and a thread's inherited event in
+//! the error state counts nothing with its times stopped while the read of the event the program
+//! opened neither ends early nor shows it (`__perf_read` checks that event's state alone,
+//! `__perf_update_times` adds no time to an event in error, and `inherit_event` makes a new
+//! thread's event off where the parent's is in error). Their times alone refuse a short count.
+//!
 //! Only Linux offers the counters (read here on its little-endian targets): elsewhere
 //! [`InstructionCounter::new`], [`ProcessInstructions::new`], [`ThreadInstructions::new`] and
 //! [`ProcessEvent::new`] answer [`io::ErrorKind::Unsupported`], and nothing records an
@@ -31,10 +62,16 @@
 use std::io;
 use std::marker::PhantomData;
 
+/// The word that opens the line a test prints where the host offers no counter, so it measured
+/// nothing: `INSTRUCTIONS-NOT-MEASURED <name>: <why>`, at the line's start, `<why>` the refusal
+/// the counter's `new` answered. The matrix's legs count these lines.
+pub const NOT_MEASURED: &str = "INSTRUCTIONS-NOT-MEASURED";
+
 /// User-space instructions retired by the thread that made it, summed over every core type.
 ///
 /// It counts the thread that called [`InstructionCounter::new`], so it is neither `Send` nor
-/// `Sync`. Each [`InstructionCounter::measure`] counts its own work alone.
+/// `Sync`. Each [`InstructionCounter::measure`] counts its own work alone. Its events are pinned
+/// (the module's documentation).
 pub struct InstructionCounter {
     #[cfg(all(target_os = "linux", target_endian = "little"))]
     events: Vec<std::fs::File>,
@@ -70,25 +107,27 @@ impl InstructionCounter {
 
     /// Runs `work` on this thread and returns its result with the user-space instructions the
     /// thread retired meanwhile. The count includes a few instructions of the counters' own
-    /// switching, the same in every call.
+    /// switching, the same in every call. An error is the kernel's, or the count's refusal where
+    /// an event was not on its unit's counter for all the time the thread ran on that unit's
+    /// CPUs (the module's documentation): that count would be short.
     pub fn measure<R>(&mut self, work: impl FnOnce() -> R) -> io::Result<(R, u64)> {
         #[cfg(all(target_os = "linux", target_endian = "little"))]
         {
-            for event in &self.events {
-                linux::control(event, linux::IOC_RESET)?;
-            }
+            let before = (self.events.iter())
+                .map(linux::read_disabled)
+                .collect::<io::Result<Vec<_>>>()?;
             for event in &self.events {
                 linux::control(event, linux::IOC_ENABLE)?;
             }
             let result = work();
-            for event in &self.events {
+            for event in self.events.iter().rev() {
                 linux::control(event, linux::IOC_DISABLE)?;
             }
-            let mut retired = 0;
-            for event in &self.events {
-                retired += linux::read(event)?;
+            let mut units = Vec::with_capacity(self.events.len());
+            for (event, before) in self.events.iter().zip(before) {
+                units.push(linux::read(event)?.since(before));
             }
-            Ok((result, retired))
+            Ok((result, covered(&units)?))
         }
         #[cfg(not(all(target_os = "linux", target_endian = "little")))]
         {
@@ -134,15 +173,16 @@ impl ProcessInstructions {
     }
 
     /// The user-space instructions the process retired since the open: its threads still running
-    /// and those that ended.
+    /// and those that ended. An error is the kernel's, or the count's refusal where, at any time
+    /// since the open, an event was not on its unit's counter while its thread ran on that unit's
+    /// CPUs (the module's documentation): that count would be short.
     pub fn read(&self) -> io::Result<u64> {
         #[cfg(all(target_os = "linux", target_endian = "little"))]
         {
-            let mut retired = 0;
-            for event in &self.events {
-                retired += linux::read(event)?;
-            }
-            Ok(retired)
+            let units = (self.events.iter().rev())
+                .map(linux::read)
+                .collect::<io::Result<Vec<_>>>()?;
+            covered(&units)
         }
         #[cfg(not(all(target_os = "linux", target_endian = "little")))]
         {
@@ -155,34 +195,40 @@ impl ProcessInstructions {
 /// [`ThreadInstructions::new`], each alone (not the threads it starts), summed over every core
 /// type, since the open.
 pub struct ThreadInstructions {
+    /// Each thread's events, one per core type, in the order they were opened.
     #[cfg(all(target_os = "linux", target_endian = "little"))]
-    events: Vec<std::fs::File>,
+    threads: Vec<Vec<std::fs::File>>,
     #[cfg(not(all(target_os = "linux", target_endian = "little")))]
     never: std::convert::Infallible,
 }
 
 impl ThreadInstructions {
     /// Opens the counters on threads `ids` (Linux thread ids, as [`this_thread`] gives), counting
-    /// from now. A thread that already ended is skipped: it retires nothing more. An error is the
-    /// kernel's refusal, or [`io::ErrorKind::Unsupported`] off Linux.
+    /// from now, their events pinned (the module's documentation). A thread that already ended, or
+    /// ended before its counters were all open, is skipped: it retires nothing more. An error is
+    /// the kernel's refusal, or [`io::ErrorKind::Unsupported`] off Linux.
     pub fn new(ids: &[u64]) -> io::Result<Self> {
         #[cfg(all(target_os = "linux", target_endian = "little"))]
         {
             let configs = linux::core_events()?;
-            let mut events = Vec::with_capacity(ids.len() * configs.len());
-            for &id in ids {
+            let mut threads = Vec::with_capacity(ids.len());
+            'threads: for &id in ids {
                 let thread = libc::pid_t::try_from(id).map_err(|_| {
                     io::Error::new(io::ErrorKind::InvalidInput, format!("thread id {id}"))
                 })?;
+                let mut events = Vec::with_capacity(configs.len());
                 for &config in &configs {
                     match linux::open_thread(thread, config) {
                         Ok(event) => events.push(event),
-                        Err(error) if error.raw_os_error() == Some(libc::ESRCH) => break,
+                        Err(error) if error.raw_os_error() == Some(libc::ESRCH) => {
+                            continue 'threads
+                        }
                         Err(error) => return Err(error),
                     }
                 }
+                threads.push(events);
             }
-            Ok(Self { events })
+            Ok(Self { threads })
         }
         #[cfg(not(all(target_os = "linux", target_endian = "little")))]
         {
@@ -194,13 +240,19 @@ impl ThreadInstructions {
         }
     }
 
-    /// The user-space instructions the threads retired since the open.
+    /// The user-space instructions the threads retired since the open. An error is the kernel's,
+    /// or the count's refusal where, at any time since the open, a thread's event was not on its
+    /// unit's counter while the thread ran on that unit's CPUs (the module's documentation): that
+    /// count would be short.
     pub fn read(&self) -> io::Result<u64> {
         #[cfg(all(target_os = "linux", target_endian = "little"))]
         {
             let mut retired = 0;
-            for event in &self.events {
-                retired += linux::read(event)?;
+            for events in &self.threads {
+                let units = (events.iter().rev())
+                    .map(linux::read)
+                    .collect::<io::Result<Vec<_>>>()?;
+                retired += covered(&units)?;
             }
             Ok(retired)
         }
@@ -254,11 +306,14 @@ impl ProcessEvent {
     }
 
     /// The events the process retired since the open: its threads still running and those that
-    /// ended.
+    /// ended. An error is the kernel's, or the count's refusal where, at any time since the open,
+    /// the event was not on the unit's counter while one of the process's threads ran (multiplexed,
+    /// or on a CPU the unit does not count on; the module's documentation): that count would be
+    /// short.
     pub fn read(&self) -> io::Result<u64> {
         #[cfg(all(target_os = "linux", target_endian = "little"))]
         {
-            linux::read(&self.event)
+            covered(&[linux::read(&self.event)?])
         }
         #[cfg(not(all(target_os = "linux", target_endian = "little")))]
         {
@@ -271,6 +326,50 @@ impl ProcessEvent {
     pub fn cpus(&self) -> &[usize] {
         &self.cpus
     }
+}
+
+/// One event's read: its count, and the nanoseconds of its thread's context clock it was enabled
+/// and running (on its unit's counter), summed over the threads it counts.
+#[cfg(any(test, all(target_os = "linux", target_endian = "little")))]
+#[derive(Clone, Copy, Debug)]
+struct Reading {
+    count: u64,
+    enabled: u64,
+    running: u64,
+}
+
+#[cfg(any(test, all(target_os = "linux", target_endian = "little")))]
+impl Reading {
+    /// What the event counted from `before`, an earlier read of it, to this one.
+    #[cfg(all(target_os = "linux", target_endian = "little"))]
+    fn since(self, before: Reading) -> Reading {
+        Reading {
+            count: self.count.saturating_sub(before.count),
+            enabled: self.enabled.saturating_sub(before.enabled),
+            running: self.running.saturating_sub(before.running),
+        }
+    }
+}
+
+/// The count of one thread's (or one set of threads') events, one per core type's unit, whose
+/// windows nest (the module's documentation): their counts summed, or a refusal where their
+/// running times, summed, fall short of the innermost window's enabled time, the least of theirs.
+#[cfg(any(test, all(target_os = "linux", target_endian = "little")))]
+fn covered(units: &[Reading]) -> io::Result<u64> {
+    let enabled = units.iter().map(|unit| unit.enabled).min().unwrap_or(0);
+    let running: u64 = units.iter().map(|unit| unit.running).sum();
+    if running < enabled {
+        let summed = match units.len() {
+            1 => String::new(),
+            n => format!(", summed over {n} core types' units"),
+        };
+        return Err(io::Error::other(format!(
+            "counter multiplexed: enabled {enabled} ns, running {running} ns{summed}: the kernel \
+             kept an event off its counter for part of the time its thread ran, so the count \
+             would be short"
+        )));
+    }
+    Ok(units.iter().map(|unit| unit.count).sum())
 }
 
 /// The unit and raw `config` of an event named `<unit>/r<hex>` or `r<hex>` (on the unit `cpu`),
@@ -368,35 +467,41 @@ pub fn this_thread() -> Option<u64> {
 
 #[cfg(all(target_os = "linux", target_endian = "little"))]
 mod linux {
+    use super::Reading;
     use std::fs::{self, File};
     use std::io::{self, Read};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
     /// `PERF_TYPE_HARDWARE` and its `PERF_COUNT_HW_INSTRUCTIONS`.
-    pub(super) const TYPE_HARDWARE: u32 = 0;
+    const TYPE_HARDWARE: u32 = 0;
     const HW_INSTRUCTIONS: u64 = 1;
-    /// `perf_event_attr`'s bit fields `disabled`, `inherit`, `exclude_kernel` and `exclude_hv`, in
-    /// a little-endian target's bit order.
+    /// `perf_event_attr`'s bit fields `disabled`, `inherit`, `pinned`, `exclude_kernel` and
+    /// `exclude_hv`, in a little-endian target's bit order.
     const DISABLED: u64 = 1 << 0;
     const INHERIT: u64 = 1 << 1;
-    pub(super) const EXCLUDE_KERNEL: u64 = 1 << 5;
-    pub(super) const EXCLUDE_HV: u64 = 1 << 6;
+    const PINNED: u64 = 1 << 2;
+    const EXCLUDE_KERNEL: u64 = 1 << 5;
+    const EXCLUDE_HV: u64 = 1 << 6;
+    /// `PERF_FORMAT_TOTAL_TIME_ENABLED | PERF_FORMAT_TOTAL_TIME_RUNNING`: a read gives the count,
+    /// then the event's enabled time and its running time, three `u64`s.
+    const READ_TIMES: u64 = (1 << 0) | (1 << 1);
+    const READ_SIZE: usize = 24;
     /// `PERF_FLAG_FD_CLOEXEC`: the descriptor does not pass to a child the test starts.
     const FLAG_FD_CLOEXEC: libc::c_ulong = 1 << 3;
-    /// `PERF_EVENT_IOC_ENABLE`, `_DISABLE` and `_RESET` (`_IO('$', n)`).
+    /// `PERF_EVENT_IOC_ENABLE` and `_DISABLE` (`_IO('$', n)`).
     pub(super) const IOC_ENABLE: libc::c_ulong = 0x2400;
     pub(super) const IOC_DISABLE: libc::c_ulong = 0x2401;
-    pub(super) const IOC_RESET: libc::c_ulong = 0x2403;
     /// Where the kernel lists its performance-monitoring units, each with its `type` number.
     const UNITS: &str = "/sys/bus/event_source/devices";
 
     /// `struct perf_event_attr` as the kernel first defined it (`PERF_ATTR_SIZE_VER0`), which
-    /// every later kernel still takes: its `type`, `size`, `config` and bit-field word, at their
-    /// byte offsets, everything else zero.
+    /// every later kernel still takes: its `type`, `size`, `config`, `read_format` and bit-field
+    /// word, at their byte offsets, everything else zero.
     const ATTR_SIZE: usize = 64;
     const ATTR_TYPE: usize = 0;
     const ATTR_SIZE_FIELD: usize = 4;
     const ATTR_CONFIG: usize = 8;
+    const ATTR_READ_FORMAT: usize = 32;
     const ATTR_FLAGS: usize = 40;
 
     /// The instructions event's `config` for each core type: on a hybrid x86 CPU (units named
@@ -450,9 +555,10 @@ mod linux {
         open_on(0, kind, config, INHERIT | EXCLUDE_KERNEL | EXCLUDE_HV)
     }
 
-    /// The calling thread's user-space instructions event of `config`, disabled until enabled.
+    /// The calling thread's user-space instructions event of `config`, pinned, disabled until
+    /// enabled.
     pub(super) fn open(config: u64) -> io::Result<File> {
-        open_with(config, DISABLED | EXCLUDE_KERNEL | EXCLUDE_HV)
+        open_with(config, DISABLED | PINNED | EXCLUDE_KERNEL | EXCLUDE_HV)
     }
 
     /// The user-space instructions event of `config` of the calling thread and every thread it
@@ -461,9 +567,15 @@ mod linux {
         open_with(config, INHERIT | EXCLUDE_KERNEL | EXCLUDE_HV)
     }
 
-    /// Thread `thread`'s own user-space instructions event of `config`, counting from now.
+    /// Thread `thread`'s (0: the calling thread's) own user-space instructions event of
+    /// `config`, pinned, counting from now.
     pub(super) fn open_thread(thread: libc::pid_t, config: u64) -> io::Result<File> {
-        open_on(thread, TYPE_HARDWARE, config, EXCLUDE_KERNEL | EXCLUDE_HV)
+        open_on(
+            thread,
+            TYPE_HARDWARE,
+            config,
+            PINNED | EXCLUDE_KERNEL | EXCLUDE_HV,
+        )
     }
 
     /// The calling thread's user-space instructions event of `config` with the bit fields `flags`.
@@ -472,18 +584,14 @@ mod linux {
     }
 
     /// Thread `thread`'s (0: the calling thread's) event of `config` on the unit of `type` `kind`,
-    /// with the bit fields `flags`.
-    pub(super) fn open_on(
-        thread: libc::pid_t,
-        kind: u32,
-        config: u64,
-        flags: u64,
-    ) -> io::Result<File> {
+    /// with the bit fields `flags`, each read giving its times.
+    fn open_on(thread: libc::pid_t, kind: u32, config: u64, flags: u64) -> io::Result<File> {
         let mut attr = [0u8; ATTR_SIZE];
         attr[ATTR_TYPE..ATTR_TYPE + 4].copy_from_slice(&kind.to_ne_bytes());
         attr[ATTR_SIZE_FIELD..ATTR_SIZE_FIELD + 4]
             .copy_from_slice(&(ATTR_SIZE as u32).to_ne_bytes());
         attr[ATTR_CONFIG..ATTR_CONFIG + 8].copy_from_slice(&config.to_ne_bytes());
+        attr[ATTR_READ_FORMAT..ATTR_READ_FORMAT + 8].copy_from_slice(&READ_TIMES.to_ne_bytes());
         attr[ATTR_FLAGS..ATTR_FLAGS + 8].copy_from_slice(&flags.to_ne_bytes());
         let (any_cpu, no_group): (libc::c_int, libc::c_int) = (-1, -1);
         // SAFETY: `attr` is a valid `perf_event_attr` of the size it states and outlives the
@@ -516,17 +624,101 @@ mod linux {
         Ok(())
     }
 
-    /// The count of `event` (read format 0: the value alone).
-    pub(super) fn read(mut event: &File) -> io::Result<u64> {
-        let mut value = [0; 8];
-        event.read_exact(&mut value)?;
-        Ok(u64::from_ne_bytes(value))
+    /// The count and times of `event`; a refusal where the kernel put it in the error state, a
+    /// pinned event it could not place, where a read gives end-of-file.
+    pub(super) fn read(event: &File) -> io::Result<Reading> {
+        read_once(event)?.ok_or_else(|| {
+            io::Error::other(
+                "counter could not be scheduled: the kernel put its pinned event in the error \
+                 state, where it counts nothing (the read gave end-of-file), so the count would \
+                 be short",
+            )
+        })
+    }
+
+    /// The count and times of `event`, disabled. One that a count before left in the error state
+    /// is enabled and disabled again first, which leaves that state where the kernel can place
+    /// it now: a read gives the times its later count starts from.
+    pub(super) fn read_disabled(event: &File) -> io::Result<Reading> {
+        if let Some(reading) = read_once(event)? {
+            return Ok(reading);
+        }
+        control(event, IOC_ENABLE)?;
+        control(event, IOC_DISABLE)?;
+        read(event)
+    }
+
+    /// One read of `event`: its count and times, or `None` at end-of-file (the error state).
+    fn read_once(mut event: &File) -> io::Result<Option<Reading>> {
+        let mut bytes = [0; READ_SIZE];
+        let got = event.read(&mut bytes)?;
+        if got == 0 {
+            return Ok(None);
+        }
+        if got != READ_SIZE {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("a counter's read gave {got} bytes, not {READ_SIZE}"),
+            ));
+        }
+        let word = |at: usize| {
+            let mut word = [0; 8];
+            word.copy_from_slice(&bytes[at..at + 8]);
+            u64::from_ne_bytes(word)
+        };
+        Ok(Some(Reading {
+            count: word(0),
+            enabled: word(8),
+            running: word(16),
+        }))
     }
 }
 
 #[cfg(test)]
 mod names {
-    use super::raw_event;
+    use super::{covered, raw_event, Reading};
+
+    /// The units' running times, summed, must cover the innermost window's enabled time: a
+    /// thread's time split over two core types' units, with the outer window longer by the
+    /// counters' switching, is counted; a time either unit lost to multiplexing is refused, and a
+    /// single unit counts only where it ran for all its enabled time.
+    #[test]
+    fn a_count_is_refused_where_its_units_ran_less_than_their_thread() {
+        let unit = |count, enabled, running| Reading {
+            count,
+            enabled,
+            running,
+        };
+        for (units, want) in [
+            (vec![unit(600, 1_000, 600), unit(400, 1_000, 400)], 1_000),
+            (vec![unit(600, 1_003, 603), unit(400, 1_000, 400)], 1_000),
+            (vec![unit(1_000, 1_002, 1_002), unit(0, 1_000, 0)], 1_000),
+            (vec![unit(10, 50, 50)], 10),
+            (vec![unit(0, 0, 0), unit(0, 0, 0)], 0),
+            (vec![], 0),
+        ] {
+            assert_eq!(covered(&units).expect("a count"), want, "{units:?}");
+        }
+        for (units, message) in [
+            (
+                vec![unit(500, 1_000, 500), unit(400, 1_000, 400)],
+                "counter multiplexed: enabled 1000 ns, running 900 ns, summed over 2 core types' \
+                 units",
+            ),
+            (
+                vec![unit(600, 1_003, 600), unit(0, 1_000, 0)],
+                "counter multiplexed: enabled 1000 ns, running 600 ns, summed over 2 core types' \
+                 units",
+            ),
+            (
+                vec![unit(10, 50, 49)],
+                "counter multiplexed: enabled 50 ns, running 49 ns:",
+            ),
+        ] {
+            let refusal = covered(&units).expect_err("a refusal").to_string();
+            assert!(refusal.starts_with(message), "{units:?}: {refusal}");
+        }
+    }
 
     /// A raw event's name gives its unit and config, `cpu` where it names none; a trailing `/`,
     /// `/u` or `:u` is taken; anything else is refused.
@@ -573,7 +765,7 @@ mod names {
 mod tests {
     use super::{
         pin_this_thread, this_thread, InstructionCounter, ProcessEvent, ProcessInstructions,
-        ThreadInstructions,
+        ThreadInstructions, NOT_MEASURED,
     };
     use std::path::Path;
 
@@ -645,7 +837,7 @@ mod tests {
                 refusal.is_some(),
                 "the host offers no counters, yet a counter opened"
             );
-            println!("INSTRUCTIONS-UNAVAILABLE: {}", refusal.unwrap());
+            println!("{NOT_MEASURED} instruction_counter: {}", refusal.unwrap());
             return;
         }
         let cpus = allowed_cpus();
@@ -772,22 +964,18 @@ mod tests {
 
     /// Pinned instructions events on each core type's unit, more than any unit has counters.
     const CROWD: usize = 64;
-    /// `perf_event_attr`'s `pinned` bit.
-    const PINNED: u64 = 1 << 2;
 
     /// [`CROWD`] pinned user-space instructions events on each core type's unit, of thread
     /// `thread` (0: the calling one), counting from now: the kernel schedules a pinned event
     /// before every flexible one and every pinned one opened after it, so these take every
     /// counter of the thread's unit wherever it runs.
     fn crowd(thread: libc::pid_t) -> Vec<std::fs::File> {
-        use super::linux::{open_on, EXCLUDE_HV, EXCLUDE_KERNEL, TYPE_HARDWARE};
         let units = super::linux::core_events().expect("the units");
         let mut events = Vec::with_capacity(units.len() * CROWD);
         for config in units {
             for _ in 0..CROWD {
-                let flags = PINNED | EXCLUDE_KERNEL | EXCLUDE_HV;
                 events.push(
-                    open_on(thread, TYPE_HARDWARE, config, flags)
+                    (super::linux::open_thread(thread, config))
                         .unwrap_or_else(|error| panic!("a crowding event: {error}")),
                 );
             }
@@ -797,11 +985,15 @@ mod tests {
 
     /// A counter the kernel cannot keep on its unit's counter refuses its count rather than
     /// count short: with every counter of every core type taken by pinned events opened before
-    /// it, each counter's count of the fixed loop on every CPU its thread may use is refused.
+    /// it, each counter's count of the fixed loop on every CPU its thread may use is refused, as
+    /// one that could not be scheduled (a pinned counter) or one multiplexed (the others).
     #[test]
     fn a_counter_crowded_off_its_units_refuses_rather_than_count_short() {
         if !counters_offered() {
-            println!("SKIPPED: the host offers no counters");
+            let refusal = InstructionCounter::new()
+                .err()
+                .expect("no counter on this host");
+            println!("{NOT_MEASURED} crowded_counters: {refusal}");
             return;
         }
         let cpus = allowed_cpus();
@@ -813,7 +1005,15 @@ mod tests {
             }
         };
         let refused = |what: &str, count: std::io::Result<u64>, expected: u64| match count {
-            Err(error) => println!("{what}: refused: {error}"),
+            Err(error) => {
+                let error = error.to_string();
+                assert!(
+                    error.starts_with("counter could not be scheduled")
+                        || error.starts_with("counter multiplexed"),
+                    "{what}: refused for another cause: {error}"
+                );
+                println!("{what}: refused: {error}");
+            }
             Ok(count) => panic!(
                 "{what}: {count} user-space instructions counted for {expected}, with every \
                  counter taken and no word of it"

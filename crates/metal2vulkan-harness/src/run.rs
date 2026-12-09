@@ -30,9 +30,13 @@ pub fn count_instructions() {
     INSTRUCTIONS.get_or_init(|| ProcessInstructions::new().ok());
 }
 
-/// The process's user-space instructions so far, where its counter is open.
-fn instructions() -> Option<u64> {
-    INSTRUCTIONS.get()?.as_ref()?.read().ok()
+/// The process's user-space instructions so far, where its counter is open; an error where the
+/// counter refused its count, which would be short (`ProcessInstructions::read`).
+fn instructions() -> Result<Option<u64>> {
+    match INSTRUCTIONS.get().and_then(Option::as_ref) {
+        Some(counter) => Ok(Some(counter.read()?)),
+        None => Ok(None),
+    }
 }
 
 /// The kernel of the authored library that moves bytes for the harness, 16 a thread.
@@ -203,7 +207,8 @@ pub struct Report {
     pub cpu_ns: Vec<f64>,
     /// Each run's user-space instructions in the whole process from just before its command
     /// buffer's creation through just after the wait, every thread of the runtime and its driver
-    /// included ([`count_instructions`]); empty where the kernel refused the counter.
+    /// included ([`count_instructions`]); empty where the kernel refused the counter. A counter
+    /// that refuses a count, which would be short, fails the run.
     pub instructions: Vec<u64>,
     /// Each run's user-space instructions over the same span on the harness's own thread and the
     /// threads the runtime started ([`Device::threads`]), the runtime's own work; empty where the
@@ -1191,10 +1196,11 @@ impl<D: ComputeDevice> Session for Harness<D> {
         let completions = (plan.commit_to_complete).then(|| Arc::new(Completions::new()));
         let (submitted, infos) = (self.device.submissions(), self.device.submit_infos());
         let own = self.own_threads();
-        let own_count = || own.as_ref().and_then(|own| own.read().ok());
+        // A counter that refuses its count fails the run: the count would be short.
+        let own_count = || own.as_ref().map(ThreadInstructions::read).transpose();
         for run in 1..=runs.timed {
             // The counters are read outside the timed span, so their reads do not lengthen it.
-            let (retired, owned) = (instructions(), own_count());
+            let (retired, owned) = (instructions()?, own_count()?);
             let wall = Instant::now();
             let cpu = clocks::process_cpu_nanos();
             let (gpu_us, encoded) = self.next(plan, &made, &mut in_flight, completions.as_ref())?;
@@ -1202,10 +1208,10 @@ impl<D: ComputeDevice> Session for Harness<D> {
                 report.cpu_ns.push(after.saturating_sub(before) as f64);
             }
             report.wall_us.push(wall.elapsed().as_secs_f64() * 1e6);
-            if let (Some(before), Some(after)) = (owned, own_count()) {
+            if let (Some(before), Some(after)) = (owned, own_count()?) {
                 report.own_instructions.push(after.saturating_sub(before));
             }
-            if let (Some(before), Some(after)) = (retired, instructions()) {
+            if let (Some(before), Some(after)) = (retired, instructions()?) {
                 report.instructions.push(after.saturating_sub(before));
             }
             report.encode_ns.push(encoded.as_nanos() as f64);

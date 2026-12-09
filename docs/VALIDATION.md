@@ -358,7 +358,11 @@ core type opened with `inherit` before the harness makes a device, so it counts 
 runtimes and their drivers start. `metal2vulkan_devtools::instructions::ThreadInstructions`
 measures the runtime's own: one counter per core type on each thread it names, opened by its OS
 id before a row's timed runs. Off Linux none opens, so the Windows leg records no
-`instructions`; a node that refuses them records none either.
+`instructions`; a node that refuses them records none either. Each read carries its events'
+enabled and running times, and a count whose events ran on their units' counters for less of the
+time than their threads ran (the kernel multiplexed one, or could not place a pinned one) is
+refused, never returned: the budget test fails with "counter multiplexed" or "counter could not
+be scheduled", and the harness's run fails.
 
 The rules and the sizing of the matrix's jobs have their own tests, which need no cluster:
 
