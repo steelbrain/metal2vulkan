@@ -290,6 +290,22 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(results.outliers_to_retime(found), {})
         self.assertEqual(results.alone_rows(found["d"]), [])
 
+    def test_a_retime_decides_its_rows_and_their_first_readings_stay_marked(self):
+        alu, bandwidth = (f"{results.HARNESS_NEW}{row}" for row in ("alu", "bandwidth"))
+        alone = f"{results.HARNESS_ALONE}alu/1/new"
+        times = {alu: 150.0, bandwidth: 100.0}
+        again = {alu: 101.0, bandwidth: 99.0, alone: 100.0}
+        folded = results.fold_retime(times, again, {alu: (1.5, 1.0, 4)})
+        self.assertEqual(folded, {alu: 101.0, bandwidth: 100.0, alone: 100.0,
+                                  results.FIRST_READING + "alu": 150.0})
+        self.assertEqual(times, {alu: 150.0, bandwidth: 100.0})
+        # The mark is parked and never judged on its own; it counts from the stored records.
+        self.assertTrue((results.FIRST_READING + "alu").startswith(results.PARKED_RECORDS))
+        bases = {leg: {alu: 100.0, bandwidth: 100.0} for leg in "abcd"}
+        legs = {leg: {alu: 100.0, bandwidth: 100.0, results.FIRST_READING + "alu": 900.0} for leg in "abc"}
+        legs["d"] = folded
+        self.assertEqual(results.outlier_keys(legs, bases), {})
+
     def test_the_second_process_s_records_take_keys_of_their_own(self):
         lines = ["M2V-MATRIX time harness-new/alu 9.5", "M2V-MATRIX time harness-gpu-new/alu 8.0",
                  "M2V-MATRIX gauge harness-new/device/blocks@drop 0", "M2V-FAILED harness-new/alu"]

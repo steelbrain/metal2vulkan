@@ -49,13 +49,17 @@ TIME_MIN_GPUS = 3
 #: two processes, from which a row's first bar is set.
 HARNESS_AGAIN = "harness-again-"
 AGAIN_KEEP = r"s#^M2V-MATRIX \([a-z]*\) harness-#M2V-MATRIX \1 harness-again-#"
+#: A re-timed row's first reading, `harness-first/<row>` (fold_retime): the re-time's reading takes
+#: the row's key and decides it, and the first pass's stays in the record under this mark, so a
+#: row out on its first reading is counted across commits from the stored records.
+FIRST_READING = "harness-first/"
 #: Record keys, by prefix, whose gauge @100-to-@200 flatness, metric base comparison and cross-GPU
 #: time outliers are parked, recorded and judged by nothing (a gauge's @drop still fails): the
 #: rows' GPU times (harness-gpu-<runtime>/, HARNESS_GPU), which harness_rows shows; a second
 #: process's records on the same card at the same commit (HARNESS_AGAIN), which measure the spread
-#: between processes; and the return row's (`harness-new/returns_to_fixed/`), recorded until a
-#: bound for it is ruled.
-PARKED_RECORDS = ("harness-gpu-", HARNESS_AGAIN, "harness-new/returns_to_fixed/")
+#: between processes; the return row's (`harness-new/returns_to_fixed/`), recorded until a bound
+#: for it is ruled; and a re-timed row's first reading (FIRST_READING).
+PARKED_RECORDS = ("harness-gpu-", HARNESS_AGAIN, "harness-new/returns_to_fixed/", FIRST_READING)
 
 #: The phrase that opens the subject of a commit allowed to change the golden table's output: the
 #: translator's output through `Device::from_queries` moves only in such a commit. Only the
@@ -359,9 +363,11 @@ def outlier_keys(times, bases):
     now and at their bases: for each key that at least TIME_MIN_GPUS legs timed at both, a leg
     whose slowdown (now over base) is more than TIME_OUTLIER times the legs' median slowdown.
     Returns {leg: {key: (slowdown, median, legs)}}, PARKED_RECORDS keys among them. A row's alone
-    runs (HARNESS_ALONE) are samples of its level, judged with its own key, never on their own."""
+    runs (HARNESS_ALONE) are samples of its level, judged with its own key, never on their own, and a
+    re-timed row's first reading (FIRST_READING) is its mark, never judged."""
     out = {}
-    keys = {key for values in times.values() for key in values if not key.startswith(HARNESS_ALONE)}
+    keys = {key for values in times.values() for key in values
+            if not key.startswith((HARNESS_ALONE, FIRST_READING))}
     for key in sorted(keys):
         ratios = {leg: values[key] / bases[leg][key]
                   for leg, values in times.items()
@@ -412,6 +418,20 @@ def alone_rows(keys):
     rows = sorted(((ratio / median, key[len(HARNESS_NEW):]) for key, (ratio, median, _) in keys.items()
                    if key.startswith(HARNESS_NEW) and not key.startswith(PARKED_RECORDS)), reverse=True)
     return [row for _, row in rows[:RETIME_ROWS]]
+
+
+def fold_retime(times, again, keys):
+    """A leg's harness TIMES with its re-time's times AGAIN folded in, for KEYS, its first pass's
+    outliers (outliers_to_retime): each such row's key the re-time timed takes the re-time's value,
+    which decides it (time_outliers), and its first pass's reading stays as FIRST_READING + the
+    row; the re-time's alone runs (HARNESS_ALONE) are added. Returns a new dict."""
+    out = dict(times)
+    for key in keys:
+        if key.startswith(HARNESS_NEW) and key in times and key in again:
+            out[FIRST_READING + key[len(HARNESS_NEW):]] = times[key]
+            out[key] = again[key]
+    out.update({key: value for key, value in again.items() if key.startswith(HARNESS_ALONE)})
+    return out
 
 
 def levels(values, key):
