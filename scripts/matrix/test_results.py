@@ -6,6 +6,7 @@ The job output below is nextest's own layout (0.9.140 and 0.9.151 print it alike
 the summary, then each test's captured output, indented, after a header naming the test.
 """
 
+import copy
 import subprocess
 import unittest
 from pathlib import Path
@@ -793,6 +794,92 @@ class RuleTests(unittest.TestCase):
     def test_time_needs_three_gpus(self):
         bases = {"a": {"t": 100}, "b": {"t": 100}}
         self.assertEqual(results.time_outliers({"a": {"t": 100}, "b": {"t": 300}}, bases), ({}, {}))
+
+
+def harness_doc(key, node, row, first=None, again=None, suites=("harness", "harness-again")):
+    """A stored document of one leg, 1002:1900, whose SUITES ran on NODE under the harness KEY, holding ROW's
+    time from its first pass (FIRST) and its second process (AGAIN), where given."""
+    times = {"harness": {f"harness-new/{row}": first}, "harness-again": {f"harness-again-new/{row}": again}}
+    return {results.HARNESS_KEY: key, "legs": {"1002:1900": {"suites": {
+        name: {"node": node, "records": {"time": {k: v for k, v in times.get(name, {}).items() if v is not None}}}
+        for name in suites}}}}
+
+
+class TimeSampleTests(unittest.TestCase):
+    ROW = "two_queues/wait_a_gap_p50"
+    KEY = results.HARNESS_NEW + ROW
+    TIP, BASE = "3312511ae1" + "0" * 30, "d899f5bd24" + "0" * 30
+    # The Hawk Point's samples of the key at round CH and its base, as main read them by hand on 12-09.
+    TIMES = {KEY: 349.674, results.FIRST_READING + ROW: 367.819, results.HARNESS_AGAIN + "new/" + ROW: 358.853,
+             f"{results.HARNESS_ALONE}{ROW}/1/new": 372.448, f"{results.HARNESS_ALONE}{ROW}/2/new": 349.986,
+             results.HARNESS_NEW + "frame": 90.0}
+
+    def ancestors(self):
+        """The commit's stored ancestors, nearest first: one nearer than the base under another key, the base, one
+        holding no harness suite, then four that hold it (another key, another node), the last past the three."""
+        return [("a1" * 20, harness_doc("old", "n1", self.ROW, 150.0, 151.0)),
+                (self.BASE, harness_doc("k", "n1", self.ROW, 159.262, 366.871)),
+                ("c3" * 20, harness_doc("k", "n1", self.ROW, suites=("play",))),
+                ("ee1007a53b" + "0" * 30, harness_doc("k", "n1", self.ROW, 349.835, 349.935)),
+                ("b0b4b97310" + "0" * 30, harness_doc("old", "n1", self.ROW, 352.067, 356.258)),
+                ("5de3a79cfe" + "0" * 30, harness_doc("k", "n2", self.ROW, 349.916)),
+                ("f6" * 20, harness_doc("k", "n1", self.ROW, 1.0, 1.0))]
+
+    def test_a_failing_key_shows_every_sample_by_pass_at_the_commit_its_base_and_three_before_it(self):
+        lines = results.time_sample_lines("1002:1900", self.KEY, self.TIP, self.TIMES, self.BASE, self.ancestors(),
+                                          "k", "n1")
+        self.assertEqual(lines, [
+            f"time {self.KEY}: its samples by pass, in us",
+            "  3312511ae1, this commit: 367.8 (first), 358.9 (again), 349.7 (re-time), 372.4 (alone 1), "
+            "350.0 (alone 2)",
+            "  d899f5bd24, its base: 159.3 (first), 366.9 (again)",
+            "  ee1007a53b, earlier: 349.8 (first), 349.9 (again)",
+            "  b0b4b97310, earlier: 352.1 (first), 356.3 (again); under another harness key",
+            "  5de3a79cfe, earlier: 349.9 (first); on another node"])
+        self.assertEqual(len(lines), 3 + results.EARLIER_COMMITS)
+        # A commit with no sample of the key says so; a leg with no base shows the nearest stored commits.
+        lines = results.time_sample_lines("1002:1900", results.HARNESS_NEW + "gone", self.TIP, self.TIMES, None,
+                                          self.ancestors()[2:], "k", "n1")
+        self.assertEqual(lines[1:], ["  3312511ae1, this commit: none recorded", "  no base",
+                                     "  ee1007a53b, earlier: none recorded",
+                                     "  b0b4b97310, earlier: none recorded; under another harness key",
+                                     "  5de3a79cfe, earlier: none recorded; on another node"])
+
+    def test_a_row_the_retime_did_not_time_takes_its_own_reading_as_its_first(self):
+        again = results.HARNESS_AGAIN + "new/frame"
+        self.assertEqual(results.time_samples({results.HARNESS_NEW + "frame": 90.0, again: 95.0},
+                                              results.HARNESS_NEW + "frame"), [("first", 90.0), ("again", 95.0)])
+        self.assertEqual(results.time_samples(self.TIMES, self.KEY),
+                         [("first", 367.819), ("again", 358.853), ("re-time", 349.674), ("alone 1", 372.448),
+                          ("alone 2", 349.986)])
+        # A key that is no harness row's time on the runtime has its one reading.
+        self.assertEqual(results.time_samples({"loop/gpu": 5.0}, "loop/gpu"), [("recorded", 5.0)])
+        self.assertEqual(results.time_samples({}, self.KEY), [])
+
+    def test_only_a_failing_key_shows_its_samples_and_no_verdict_moves(self):
+        # Four legs; d's frame row took two levels (high in both passes, low alone: levels, no verdict) and its wait
+        # row is high in every process (it fails).
+        frame, wait = results.HARNESS_NEW + "frame", self.KEY
+        alone = {name: [f"{results.HARNESS_ALONE}{row}/{pair}/new" for pair in (1, 2)]
+                 for name, row in (("frame", "frame"), ("wait", self.ROW))}
+        bases = {leg: {frame: 38.8, wait: 159.3} for leg in "abcd"}
+        times = {leg: {frame: 38.8, wait: 159.3} for leg in "abcd"}
+        times["d"].update({frame: 81.4, wait: 367.8})
+        first = results.outliers_to_retime(results.outlier_keys(times, bases))
+        self.assertEqual(sorted(first["d"]), [frame, wait])
+        times["d"].update({frame: 81.2, alone["frame"][0]: 37.9, alone["frame"][1]: 80.6,
+                           results.FIRST_READING + "frame": 81.4, wait: 349.7, alone["wait"][0]: 372.4,
+                           alone["wait"][1]: 350.0, results.FIRST_READING + self.ROW: 367.8})
+        inputs = copy.deepcopy((times, bases, first))
+        failing, parked = results.time_outliers(times, bases, first)
+        self.assertEqual([line.split(":")[0] for line in parked["d"]], [f"time {frame}"])
+        self.assertTrue(parked["d"][0].endswith("levels, no verdict"))
+        self.assertEqual(results.failing_time_keys(failing["d"]), [wait])
+        shown = [results.time_sample_lines("d", key, self.TIP, times["d"], self.BASE, [], "k", "n1")
+                 for key in results.failing_time_keys(failing["d"])]
+        self.assertEqual([lines[0] for lines in shown], [f"time {wait}: its samples by pass, in us"])
+        self.assertEqual(results.time_outliers(times, bases, first), (failing, parked))
+        self.assertEqual((times, bases, first), inputs)
 
 
 def listing(files):
