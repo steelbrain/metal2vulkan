@@ -1023,6 +1023,10 @@ pub struct RenderCommandEncoder {
     /// The pass's rendering began ([`rendering`](Self::rendering)): at the encoder's first command
     /// that records into it, or at its end where it owes one; until then nothing ends it.
     begun: bool,
+    /// A copy back the encoder's work took left the pass's attachments and resolve textures
+    /// behind their next write, which marks them written again
+    /// ([`written_again`](Self::written_again)).
+    took_back: bool,
     /// A memory barrier after draws that wrote no memory, which the next draw that reads an
     /// attachment pays.
     owed: bool,
@@ -1141,6 +1145,7 @@ impl CommandBuffer {
                     drew: false,
                     pass_drew: false,
                     begun: false,
+                    took_back: false,
                     owed: false,
                     moved: Vec::new(),
                     shadowed: Vec::new(),
@@ -2550,9 +2555,7 @@ impl RenderCommandEncoder {
             building.record_overs(copies)?;
             building.managed_backs(backs)
         })?;
-        if took {
-            self.attachments_written();
-        }
+        self.took_back |= took;
         Ok(())
     }
 
@@ -2832,11 +2835,25 @@ impl RenderCommandEncoder {
         }
     }
 
-    /// After copies back the encoder's work took before or inside its rendering: the rendering
-    /// writes its attachments and resolve textures again, so each over a buffer in an image of
-    /// its own is ahead of its buffer once more and owes its copy back at the segment's end
-    /// (`crate::over`), as the pass's begin marked it, and each over a Managed buffer's device
-    /// copy owes its copy back again. A copy back that took one leaves it so no longer.
+    /// Where a copy back the encoder's work took before or inside its rendering left the pass's
+    /// attachments and resolve textures behind (`took_back`), the command that writes them next
+    /// marks them written again ([`attachments_written`](Self::attachments_written)): a draw that
+    /// rasterizes, the rendering's begin where its load clears an attachment or does not care
+    /// for one, and its end where it resolves. An encoder whose work writes none of them after
+    /// the copy back owes none again: its images are as the copy back left its buffers.
+    fn written_again(&mut self) {
+        if self.took_back {
+            self.took_back = false;
+            self.attachments_written();
+        }
+    }
+
+    /// After copies back the encoder's work took, at the next command that writes the pass's
+    /// attachments ([`written_again`](Self::written_again)): the rendering writes its attachments
+    /// and resolve textures again, so each over a buffer in an image of its own is ahead of its
+    /// buffer once more and owes its copy back at the segment's end (`crate::over`), as the pass's
+    /// begin marked it, and each over a Managed buffer's device copy owes its copy back again. A
+    /// copy back that took one leaves it so no longer.
     fn attachments_written(&mut self) {
         let pass = &self.pass;
         let building = (self.building.as_deref_mut())
@@ -4107,6 +4124,11 @@ impl RenderCommandEncoder {
         // The rendering begins at the encoder's first draw, after what that draw records outside
         // it first.
         self.rendering();
+        // The draw writes the pass's attachments, where it rasterizes: an execution's commands
+        // may each set a pipeline of their own.
+        if !discards || commands {
+            self.written_again();
+        }
         // What the draw renders of each image a draw of the pass reads through its shadow, the
         // bounds of the scissors it records (none where it hides its points), and whether it may
         // write the image other than as its attachment (`crate::shadow`). A pass whose draws read
@@ -5122,9 +5144,7 @@ impl RenderCommandEncoder {
                 building.record_overs(copies)?;
                 building.managed_backs(backs)
             })?;
-            if took {
-                self.attachments_written();
-            }
+            self.took_back |= took;
         }
         self.overs_after(commands);
         Ok(())
@@ -5427,6 +5447,10 @@ impl RenderCommandEncoder {
         // each stand-in, is in the layout the pass names, the begin's first barrier or a move to
         // the feedback layout having moved it.
         unsafe { self.pass.begin(&self.core.device, self.command, false) };
+        // Its load writes what it clears or does not care for.
+        if self.pass.loads_write() {
+            self.written_again();
+        }
     }
 
     /// Whether `copies` and `backs`, before the rendering began, reach an image the rendering's
@@ -5501,14 +5525,22 @@ impl RenderCommandEncoder {
     }
 
     fn end(&mut self) {
+        if self.building.is_none() {
+            return;
+        }
+        let owes = self.pass.clears_any() || self.pass.resolving || self.results.open();
+        if !self.begun && owes {
+            self.rendering();
+        }
+        // The rendering's end resolves into the resolve textures.
+        if self.pass.resolving {
+            self.written_again();
+        }
         let Some(mut building) = self.building.take() else {
             return;
         };
         if !self.begun {
-            match self.pass.clears_any() || self.pass.resolving || self.results.open() {
-                true => self.rendering(),
-                false => building.count(Metric::RenderingsNotBegun),
-            }
+            building.count(Metric::RenderingsNotBegun);
         }
         let core = &*self.core;
         let later = [memory_barrier(Reach::Commands)];

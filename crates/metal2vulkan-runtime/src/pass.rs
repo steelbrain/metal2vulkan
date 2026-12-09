@@ -933,6 +933,11 @@ impl Pass {
         (self.each_target()).any(|t| t.load == vk::AttachmentLoadOp::CLEAR)
     }
 
+    /// Whether its rendering's load writes an attachment: one it clears or does not care for.
+    pub(crate) fn loads_write(&self) -> bool {
+        (self.each_target()).any(|t| t.load != vk::AttachmentLoadOp::LOAD)
+    }
+
     /// Whether its rendering's load clears an attachment of `image`, the depth's and the
     /// stencil's each where they share it.
     pub(crate) fn clears(&self, image: vk::Image) -> bool {
