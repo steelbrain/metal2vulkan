@@ -820,6 +820,7 @@ labels! {
     SetPoolsThreads = "set_pools_threads",
     SharedOverPassingAGroup = "shared_over_passing_a_group",
     SignedZeros = "signed_zeros",
+    SimdNanMinMax = "simd_nan_min_max",
     SlotUsage = "slot_usage",
     SmallLevels = "small_levels",
     Spill = "spill",
