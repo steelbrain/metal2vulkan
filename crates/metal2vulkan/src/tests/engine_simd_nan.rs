@@ -12,6 +12,11 @@
 //! `double`), on the `Direct` profiles, the `Cluster32` one, and the emulated one, at every width
 //! the tier allows, in both scheduling orders. A call that carries `nnan` takes no vote: LLVM makes its NaN operand poison already.
 //!
+//! Where NaN lanes stand beside numbers, the subgroup instruction is handed the reduction's
+//! identity in each NaN lane's place, so it never sees a NaN; that is checked on the module's
+//! structure, on every tier that emits the instruction, since the interpreter answers the number
+//! by the spec either way.
+//!
 //! `llvm-as` assembles the kernels; a missing tool skips visibly.
 
 use std::collections::BTreeMap;
@@ -25,12 +30,18 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, profile, typed_module, AssembleError, Scratch,
+    compile, compile_kept, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+    Scratch,
 };
+use crate::spirv::ids::{ConstId, Value};
 use crate::spirv::interp::{
     run, BarrierRule, Buffer, Config, InterpError, Order, Resources, SubgroupSize, TrapKind,
 };
-use crate::spirv::ir::{GroupArith, GroupInst, GroupOperation, Inst, TypedModule};
+use crate::spirv::ir::{
+    ConstKind, Constant, ConvOp, GroupArith, GroupInst, GroupOperation, Inst, Type, TypedModule,
+    UnOp, ValueOrigin,
+};
+use crate::spirv::testing::committed_profiles;
 
 /// The word every output starts as, which a thread whose gate is clear keeps.
 const UNSET: u32 = 0xABAB_ABAB;
@@ -181,6 +192,46 @@ done:
     );
     let text = loop_kernels::module(name, &body)
         .replace("declare i32 @air.simd_sum.u.i32(i32) #1", &ty.decl(call));
+    assemble(name, &text)
+}
+
+/// The module of vertex function `name`: vertex `vid` stores `<call>` of `b0[vid]`, a `float`,
+/// to `b1[vid]`, and returns a zero position.
+fn vertex(name: &str, call: &str) -> Option<Vec<u8>> {
+    let buffer = |i: u32| {
+        format!(
+            "!{} = !{{i32 {i}, !\"air.buffer\", !\"air.location_index\", i32 {i}, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"float\", !\"air.arg_name\", !\"b{i}\"}}\n",
+            20 + i
+        )
+    };
+    let text = format!(
+        "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\n\
+         target triple = \"air64_v28-apple-macosx26.0.0\"\n\n\
+         define <{{ <4 x float> }}> @{name}(ptr addrspace(1) noundef \"air-buffer-no-alias\" %b0, ptr addrspace(1) noundef \"air-buffer-no-alias\" %b1, i32 noundef %vid) {{\n\
+         entry:\n  %o = zext i32 %vid to i64\n  \
+         %p = getelementptr inbounds float, ptr addrspace(1) %b0, i64 %o\n  \
+         %x = load float, ptr addrspace(1) %p, align 4\n  \
+         %s = tail call float @air.{call}.f32(float %x) #1\n  \
+         %q = getelementptr inbounds float, ptr addrspace(1) %b1, i64 %o\n  \
+         store float %s, ptr addrspace(1) %q, align 4\n  \
+         %out = insertvalue <{{ <4 x float> }}> undef, <4 x float> zeroinitializer, 0\n  \
+         ret <{{ <4 x float> }}> %out\n}}\n\n\
+         declare float @air.{call}.f32(float) #1\n\n\
+         attributes #1 = {{ convergent mustprogress nounwind willreturn }}\n\n\
+         !air.vertex = !{{!9}}\n!air.version = !{{!17}}\n!air.language_version = !{{!18}}\n\
+         !9 = !{{ptr @{name}, !10, !11}}\n!10 = !{{!30}}\n\
+         !30 = !{{!\"air.position\", !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"position\"}}\n\
+         !11 = !{{!20, !21, !24}}\n{b0}{b1}\
+         !24 = !{{i32 2, !\"air.vertex_id\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"vid\"}}\n\
+         !17 = !{{i32 2, i32 8, i32 0}}\n!18 = !{{!\"Metal\", i32 4, i32 0, i32 0}}\n",
+        b0 = buffer(0),
+        b1 = buffer(1),
+    );
+    assemble(name, &text)
+}
+
+/// `text` assembled by `llvm-as`, or `None` (printing `SKIPPED`) where the tool is missing.
+fn assemble(name: &str, text: &str) -> Option<Vec<u8>> {
     let scratch = Scratch::new(&format!("m2v-simd-nan-{name}"));
     let path = scratch.path().join("kernel.ll");
     std::fs::write(&path, text).expect("write");
@@ -336,6 +387,150 @@ fn votes(m: &TypedModule) -> Vec<GroupOperation> {
             _ => None,
         })
         .collect()
+}
+
+/// Whether `v` is the infinity of sign `negative` of its float type, in every component of a
+/// vector.
+fn is_infinity(m: &TypedModule, v: Value, negative: bool) -> bool {
+    match m.value(v).map(|d| &d.origin) {
+        Ok(ValueOrigin::Const(c)) => const_infinity(m, *c, negative),
+        _ => false,
+    }
+}
+
+fn const_infinity(m: &TypedModule, c: ConstId, negative: bool) -> bool {
+    let Ok(def) = m.consts().get(c) else {
+        return false;
+    };
+    let sign = u64::from(negative);
+    match &def.kind {
+        ConstKind::Plain(Constant::Scalar { ty, bits }) => match m.types().get(*ty) {
+            Ok(Type::Float { width: 16 }) => bits.0 == 0x7C00 | (sign << 15),
+            Ok(Type::Float { width: 32 }) => bits.0 == 0x7F80_0000 | (sign << 31),
+            Ok(Type::Float { width: 64 }) => bits.0 == 0x7FF0_0000_0000_0000 | (sign << 63),
+            _ => false,
+        },
+        ConstKind::Plain(Constant::Composite { parts, .. }) => {
+            parts.iter().all(|p| const_infinity(m, *p, negative))
+        }
+        _ => false,
+    }
+}
+
+/// Each float subgroup minimum or maximum of `m`, with its group operation and whether its
+/// operand is `OpSelect(OpIsNan(x), identity, x)`: the lane's NaN replaced by the reduction's
+/// identity, `+inf` for a minimum and `-inf` for a maximum (through one `OpFConvert` where the
+/// module holds the select at 16 bits).
+fn float_min_max_operands(m: &TypedModule) -> Vec<(GroupArith, GroupOperation, bool)> {
+    let defs: BTreeMap<Value, &Inst> = m
+        .blocks()
+        .iter()
+        .flat_map(|b| b.insts.iter())
+        .filter_map(|n| Some((n.result?, &n.inst)))
+        .collect();
+    let mut out = Vec::new();
+    for n in m.blocks().iter().flat_map(|b| b.insts.iter()) {
+        let Inst::Group {
+            op:
+                GroupInst::Arith {
+                    op: op @ (GroupArith::FMin | GroupArith::FMax),
+                    group,
+                    value,
+                },
+            ..
+        } = &n.inst
+        else {
+            continue;
+        };
+        let operand = match defs.get(value) {
+            Some(Inst::Convert {
+                op: ConvOp::FConvert,
+                a,
+                ..
+            }) => *a,
+            _ => *value,
+        };
+        let numbers = match defs.get(&operand) {
+            Some(Inst::Select { cond, t, f }) => {
+                matches!(defs.get(cond), Some(Inst::Unary { op: UnOp::IsNan, a }) if a == f)
+                    && is_infinity(m, *t, *op == GroupArith::FMax)
+            }
+            _ => false,
+        };
+        out.push((*op, *group, numbers));
+    }
+    out
+}
+
+/// A float simdgroup minimum or maximum without `nnan` hands its subgroup instruction no NaN on
+/// every tier that emits one: each lane's NaN operand is the reduction's identity there, `+inf`
+/// for a minimum and `-inf` for a maximum, selected by `OpIsNan` of the operand. SPIR-V's
+/// `OpGroupNonUniformFMin` and `FMax` choose the number of a NaN and a number, and the Vulkan
+/// spec keeps their NaN operands under `SignedZeroInfNanPreserve`, which these entries declare
+/// where the device offers it; yet the RTX 2080, the RTX 3090 and the RTX 5080 Laptop GPU
+/// answered a NaN or another lane's number for NaN lanes beside numbers under that mode (the
+/// runtime's `simd_nan` device test), where Metal answers the minimum or maximum of the
+/// numbers. The interpreter follows the spec, so it cannot show that answer; the structure is the
+/// check. Metal's answer where the active lanes hold NaNs and an infinity is not in its measured
+/// table: the identity gives the number there too, `+inf` for a minimum of NaN lanes beside a
+/// `+inf` lane, as a NaN lane beside any number gives the number in the table. A call carrying
+/// `nnan` reduces its operand as it is. Every committed profile whose kernels take `Direct` or
+/// `Cluster32`, the wave64 device (`Cluster32`), and a 4-lane graphics device's vertex function
+/// (`PartialFragment`) are checked.
+#[test]
+fn a_float_simd_min_or_max_hands_its_group_instruction_no_nan() {
+    let mut seen = BTreeMap::new();
+    let mut check = |stem: &str, p: &DeviceProfile, bc: &[u8], name: &str, nnan: bool| {
+        let (a, plan, m) =
+            compile_kept(bc, name, p).unwrap_or_else(|e| panic!("{stem} {name}: {e}"));
+        link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem} {name}: {e}"));
+        let tier = plan.simd.1;
+        if !matches!(tier, Tier::Direct | Tier::Cluster32 | Tier::PartialFragment) {
+            return;
+        }
+        let found = float_min_max_operands(&m);
+        assert_eq!(found.len(), 1, "{stem} {name} ({tier:?}): {found:?}");
+        for (op, group, numbers) in found {
+            assert_eq!(
+                numbers, !nnan,
+                "{stem} {name} ({tier:?}): {op:?} {group:?} reduces the identity for a NaN"
+            );
+        }
+        *seen.entry(format!("{tier:?}")).or_insert(0) += 1;
+    };
+    let mut profiles = committed_profiles().expect("profiles");
+    profiles.push(("wave64".to_owned(), super::engine_simd::wave64()));
+    for ty in [Ty::F32, Ty::F16] {
+        for call in ["simd_min", "simd_max"] {
+            for (flags, nnan) in [("", false), ("nnan ", true)] {
+                let name = format!(
+                    "ident_{call}_{}{}_k",
+                    ty.suffix(),
+                    if nnan { "_nnan" } else { "" }
+                );
+                let Some(bc) = kernel(&name, ty, call, flags) else {
+                    return;
+                };
+                for (stem, p) in &profiles {
+                    check(stem, p, &bc, &name, nnan);
+                }
+            }
+        }
+    }
+    let narrow = super::engine_simd_partly_live::narrow_graphics();
+    for call in ["simd_min", "simd_max"] {
+        let name = format!("ident_{call}_vertex");
+        let Some(bc) = vertex(&name, call) else {
+            return;
+        };
+        check("narrow-graphics", &narrow, &bc, &name, false);
+    }
+    for tier in ["Direct", "Cluster32", "PartialFragment"] {
+        assert!(
+            seen.get(tier).is_some_and(|n| *n > 0),
+            "no {tier} module: {seen:?}"
+        );
+    }
 }
 
 /// Every case answers a NaN where the active lanes of the thread's simdgroup are all NaN, and the
