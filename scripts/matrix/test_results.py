@@ -561,6 +561,46 @@ class SuiteBaseTests(unittest.TestCase):
         self.assertEqual(self.bases(ancestors, key="new", any_key=True), {"rt": "c3", "harness": "c3"})
 
 
+class UnjudgedTests(unittest.TestCase):
+    A, B = "a" * 40, "b" * 40
+
+    def test_a_round_s_unjudged_harness_times_have_one_of_three_reasons(self):
+        self.assertEqual(results.UNJUDGED,
+                         ("harness key changed", "fewer than 3 legs with a base", "first round"))
+        key, fewer, first = results.UNJUDGED
+        # (legs with a time base, legs with a harness base under this key, under any key): the reason.
+        for counts, reason in (((3, 3, 3), None), ((5, 8, 8), None), ((0, 0, 0), first),
+                               ((0, 0, 8), key), ((1, 2, 8), key), ((2, 2, 2), fewer),
+                               ((0, 1, 2), fewer), ((2, 8, 8), fewer)):
+            self.assertEqual(results.unjudged_reason(*counts), reason, counts)
+
+    def test_a_commit_s_verdict_is_judged_where_any_of_its_rounds_judged(self):
+        key, fewer, first = results.UNJUDGED
+        field = results.HARNESS_VERDICTS
+        self.assertIsNone(results.commit_verdict({"legs": {}}))
+        self.assertEqual(results.commit_verdict({field: {"r1": first}}), first)
+        self.assertEqual(results.commit_verdict({field: {"r1": key, "r2": results.JUDGED}}), results.JUDGED)
+        self.assertEqual(results.commit_verdict({field: {"r1": results.JUDGED, "r2": fewer}}), results.JUDGED)
+        self.assertEqual(results.commit_verdict({field: {"r2": key, "r1": fewer}}), fewer)
+
+    def test_the_base_round_is_the_nearest_ancestor_whose_rounds_ran_the_harness(self):
+        key, fewer, _ = results.UNJUDGED
+        field = results.HARNESS_VERDICTS
+        ancestors = [("c3", {"legs": {}}), ("c2", {field: {"r": key}}), ("c1", {field: {"r": results.JUDGED}})]
+        self.assertEqual(results.verdict_base(ancestors), ("c2", key))
+        self.assertEqual(results.verdict_base(ancestors[2:]), ("c1", results.JUDGED))
+        self.assertIsNone(results.verdict_base(ancestors[:1]))
+
+    def test_two_unjudged_pin_rounds_in_a_row_fail(self):
+        key, fewer, _ = results.UNJUDGED
+        self.assertEqual(results.two_unjudged((self.A, key), (self.B, fewer)),
+                         "two unjudged pin rounds in a row: aaaaaaaaaa harness key changed, "
+                         "bbbbbbbbbb fewer than 3 legs with a base")
+        for base, this in ((None, (self.B, key)), ((self.A, results.JUDGED), (self.B, key)),
+                           ((self.A, key), (self.B, results.JUDGED)), ((self.A, key), (self.B, None))):
+            self.assertIsNone(results.two_unjudged(base, this), (base, this))
+
+
 class HarnessBudgetTests(unittest.TestCase):
     def budget(self, leg_id, counts, times=None):
         times = times or {"harness-new/frame": 101.0, "harness-new/alu": 101.0}
