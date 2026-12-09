@@ -4948,11 +4948,12 @@ pub struct Gauges {
     /// The memory pool's frees in flight, on the block-maker thread or the thread of an allocation
     /// short of memory: each from where what it frees left the pool's hands (an idle allocation
     /// taken out of the pool, a parameter ring block out of the ring, an idle preprocess region,
-    /// the staging region, or memory given back whose wait is over) to its `vkFreeMemory`'s return,
-    /// the consumer's [`BlockMappings::unmap`](crate::BlockMappings::unmap) of an allocation
-    /// included. An idle allocation leaves the idle bytes as its free begins and
-    /// [`blocks`](Self::blocks) as it ends, so while this is above 0, `blocks` counts memory
-    /// that nothing holds any more. Metal has no counterpart.
+    /// the staging region, or memory given back, from the look at whether the work it waits for
+    /// is done, which ends the count where it is not) to its `vkFreeMemory`'s return, the
+    /// consumer's [`BlockMappings::unmap`](crate::BlockMappings::unmap) of an allocation included.
+    /// An idle allocation leaves the idle bytes as its free begins and [`blocks`](Self::blocks) as
+    /// it ends, so while this is above 0, `blocks` counts memory that nothing holds any more. Metal
+    /// has no counterpart.
     pub frees_in_flight: u64,
     /// Command buffers committed and not yet scheduled, as the submit thread last looked: each
     /// waits in its queue's list, its last segment not yet joined to a submission, held at an

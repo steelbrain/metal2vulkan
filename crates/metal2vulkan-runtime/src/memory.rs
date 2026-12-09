@@ -2295,20 +2295,23 @@ impl State {
         }
     }
 
-    /// One more free in flight ([`Freeing`]): its number.
-    fn free_begin(&mut self) -> u64 {
+    /// One more free in flight ([`Freeing`]), counted in `Gauges::frees_in_flight`: its number.
+    fn free_begin(&mut self, counters: &Counters) -> u64 {
         let id = self.free_next;
         self.free_next += 1;
         self.freeing.push(id);
+        counters.set(Gauge::FreesInFlight, self.freeing.len() as u64);
         id
     }
 
-    /// The free in flight that `id` numbers ended. The caller counts it in [`Pool::frees_done`]
-    /// where its `vkFreeMemory` returned, and wakes the calls that wait for it.
-    fn free_end(&mut self, id: u64) {
+    /// The free in flight that `id` numbers ended, and leaves `Gauges::frees_in_flight`. The
+    /// caller counts it in [`Pool::frees_done`] where its `vkFreeMemory` returned, and wakes the
+    /// calls that wait for it.
+    fn free_end(&mut self, counters: &Counters, id: u64) {
         if let Some(at) = (self.freeing.iter()).position(|&each| each == id) {
             self.freeing.swap_remove(at);
         }
+        counters.set(Gauge::FreesInFlight, self.freeing.len() as u64);
     }
 
     /// Whether `internal` is asked of the block-maker thread or being made there.
@@ -2788,7 +2791,7 @@ fn ripe<'a, T>(
         state.set_behind(&core.counters, slot, 0);
         return (state, None);
     };
-    let free = frees.then(|| state.free_begin());
+    let free = frees.then(|| state.free_begin(&core.pool.counters));
     core.pool.awaiting.store(true, Ordering::SeqCst);
     drop(state);
     let over = wait.over(core);
@@ -2800,7 +2803,7 @@ fn ripe<'a, T>(
         );
     }
     if let Some(id) = free {
-        state.free_end(id);
+        state.free_end(&core.pool.counters, id);
         core.pool.changed.notify_all();
     }
     let unsubmitted = matches!(wait, Wait::Commits(_));
@@ -2942,7 +2945,7 @@ struct Freeing<'a> {
 impl<'a> Freeing<'a> {
     /// One more in flight, under `state`, `pool`'s lock.
     fn begin(pool: &'a Pool, state: &mut State) -> Freeing<'a> {
-        let id = state.free_begin();
+        let id = state.free_begin(&pool.counters);
         Freeing::of(pool, id)
     }
 
@@ -2964,7 +2967,7 @@ impl<'a> Freeing<'a> {
 impl Drop for Freeing<'_> {
     fn drop(&mut self) {
         let mut state = self.pool.lock();
-        state.free_end(self.id);
+        state.free_end(&self.pool.counters, self.id);
         if self.freed {
             self.pool.frees_done.fetch_add(1, Ordering::Relaxed);
         }
