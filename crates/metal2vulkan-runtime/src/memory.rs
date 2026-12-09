@@ -1137,6 +1137,11 @@ struct State {
     /// Per class, the block-maker thread could not make the last allocation it tried. It tries
     /// again after the class's next take or give-back.
     failed: [bool; 2],
+    /// Per class, the host charge ([`Gauges::host_bytes`](crate::Gauges::host_bytes)) at which
+    /// the consumer's limit refused the last allocation the block-maker thread tried
+    /// ([`Limit::HostMemory`]). It tries again once the charge is below it, or after the class's
+    /// next take or give-back. The class is not marked failed for it.
+    limited: [Option<u64>; 2],
     /// The device's events counted as the block-maker thread last looked, and when it saw them
     /// change, on the idle rule's clock: the quiet time runs from then, or from the last command
     /// buffer's end, the later ([`QUIET_NANOS`]).
@@ -1348,6 +1353,7 @@ impl Pool {
                 loose: VecDeque::new(),
                 held: VecDeque::new(),
                 failed: [false, false],
+                limited: [None, None],
                 // The quiet time runs from the device's making.
                 seen: Stamp {
                     at: crate::host_time(),
@@ -1907,6 +1913,7 @@ impl Pool {
         };
         // A take is a pool event: the block-maker thread tries a failed allocation again.
         state.failed[index] = false;
+        state.limited[index] = None;
         let id = number(&mut state)?;
         if state.stop {
             return Err(Error::Quiesced);
@@ -2152,6 +2159,7 @@ impl Pool {
         self.counters.fall_by(class.placed_gauge(), memory.len);
         let mut state = self.lock();
         state.failed[class.index()] = false;
+        state.limited[class.index()] = None;
         if let Some(allocation) = state.find(class, memory.memory) {
             allocation.free.give(memory.base, memory.len);
             allocation.live -= 1;
@@ -2327,6 +2335,17 @@ impl State {
         self.asked[internal.index()] || self.making == Some(internal)
     }
 
+    /// The block-maker thread's make ahead of need of `class` was not made ([`ahead`]): where the
+    /// consumer's host-memory limit refused it at a charge of `limited`, the thread makes it again
+    /// once the charge is below that ([`limited`](Self::limited)); else the class is failed until
+    /// its next take or give-back ([`failed`](Self::failed)).
+    fn unmade(&mut self, class: MemoryClass, limited: Option<u64>) {
+        match limited {
+            Some(held) => self.limited[class.index()] = Some(held),
+            None => self.failed[class.index()] = true,
+        }
+    }
+
     /// Whether the class holds a wholly free unit: a unit allocation of [`ALLOCATION_LEN`], not
     /// retiring, that no block holds, so a take of up to a whole unit has a free range with no
     /// Vulkan call. The block-maker thread makes the class's next allocation while it holds none
@@ -2492,25 +2511,31 @@ pub(crate) fn buffer_alignment(device: &ash::Device) -> u64 {
 }
 
 /// Makes an allocation ahead of need of `class`, and has the consumer map it: the allocation, or
-/// `None` where it was not made or not mapped.
-fn ahead(core: &Core, class: MemoryClass) -> Option<Allocation> {
+/// `Err` where it was not made or not mapped, with the host charge it met where the consumer's
+/// limit refused it ([`Limit::HostMemory`]).
+fn ahead(core: &Core, class: MemoryClass) -> Result<Allocation, Option<u64>> {
     let started = crate::host_time();
-    let mut allocation = make_allocation(core, class, ALLOCATION_LEN, None).ok()?;
+    let mut allocation = match make_allocation(core, class, ALLOCATION_LEN, None) {
+        Ok(allocation) => allocation,
+        Err(Error::Limit(Limit::HostMemory { held, .. })) => return Err(Some(held)),
+        Err(_) => return Err(None),
+    };
     allocation.made = (started, crate::host_time() - started);
     (core.counters).timed(Part::MakerMake, allocation.len, allocation.made.1, true);
     let (allocation, mapped) = core.pool.map_made(core, allocation, class, false);
     if !mapped {
         free_allocation(core, allocation);
-        return None;
+        return Err(None);
     }
-    Some(allocation)
+    Ok(allocation)
 }
 
 /// In the device's making, before the block-maker thread starts: makes each class's first
 /// allocation, and has the consumer map each, so the consumer's first
 /// blocks of each class are ranges of it as the device is ready, and nothing is allocated beside
 /// the consumer's first calls. Where one is not made, the block-maker thread tries again after
-/// the class's next take or give-back.
+/// the class's next take or give-back, or, where the consumer's host-memory limit refused it, once
+/// the host charge falls below what it met ([`State::unmade`]).
 pub(crate) fn stock(core: &Core) {
     // Made ahead of need, as the block-maker thread's are: counted with them.
     make_ahead_here(Some(Arc::clone(&core.submit_calls)));
@@ -2518,8 +2543,8 @@ pub(crate) fn stock(core: &Core) {
         let made = ahead(core, class);
         let mut state = core.pool.lock();
         match made {
-            Some(allocation) => state.allocations[class.index()].push(allocation),
-            None => state.failed[class.index()] = true,
+            Ok(allocation) => state.allocations[class.index()].push(allocation),
+            Err(limited) => state.unmade(class, limited),
         }
         core.pool.settle(&mut state, class);
     }
@@ -2667,9 +2692,17 @@ pub(crate) fn run(core: Arc<Core>) {
             }
             false
         };
-        // Quiet, the device keeps nothing ahead of need until its next event.
-        let wanted = (MemoryClass::ALL.into_iter())
-            .find(|&class| !quiet && !state.failed[class.index()] && !state.whole(class));
+        // Quiet, the device keeps nothing ahead of need until its next event. A class whose last
+        // make the consumer's host-memory limit refused waits for the charge to fall below what
+        // that make met.
+        let charge = core.counters.live(Gauge::HostBytes);
+        let wanted = (MemoryClass::ALL.into_iter()).find(|&class| {
+            let index = class.index();
+            !quiet
+                && !state.failed[index]
+                && state.limited[index].is_none_or(|held| charge < held)
+                && !state.whole(class)
+        });
         // The device tests' hold of the makes ahead of need, where they hold it.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let wanted = wanted.filter(|_| !state.ahead_held);
@@ -2687,11 +2720,12 @@ pub(crate) fn run(core: Arc<Core>) {
             }
             match made {
                 // Idle from now: the reserve, which the idle rule does not weigh.
-                Some(mut allocation) => {
+                Ok(mut allocation) => {
                     allocation.ahead = true;
                     state.allocations[class.index()].push(allocation);
+                    state.limited[class.index()] = None;
                 }
-                None => state.failed[class.index()] = true,
+                Err(limited) => state.unmade(class, limited),
             }
             pool.settle(&mut state, class);
             pool.changed.notify_all();
@@ -3040,17 +3074,42 @@ fn make_internal(core: &Arc<Core>, internal: Internal) {
 
 /// Whether the first call of an allocation of `class` failed for want of what a free of the pool's
 /// idle allocations gives back: device memory; for a Shared allocation host memory too, its memory
-/// being the host's; or room under the device's count of allocations
-/// ([`Limit::MemoryAllocations`]), which an idle allocation counts against.
+/// being the host's; room under the device's count of allocations
+/// ([`Limit::MemoryAllocations`]), which an idle allocation counts against; or room under the
+/// consumer's host-memory limit ([`Limit::HostMemory`]), which an idle Shared allocation's bytes
+/// count against.
 fn short(class: MemoryClass, error: &Error) -> bool {
     match error {
         Error::Vulkan { result, .. } => {
             *result == vk::Result::ERROR_OUT_OF_DEVICE_MEMORY
                 || (class == MemoryClass::Shared && *result == vk::Result::ERROR_OUT_OF_HOST_MEMORY)
         }
-        Error::Limit(limit) => matches!(limit, Limit::MemoryAllocations { .. }),
+        Error::Limit(limit) => matches!(
+            limit,
+            Limit::MemoryAllocations { .. } | Limit::HostMemory { .. }
+        ),
         _ => false,
     }
+}
+
+/// Takes `bytes` more of the host charge ([`Gauges::host_bytes`](crate::Gauges::host_bytes)) where
+/// it stays within the consumer's limit
+/// ([`DeviceOptions::host_memory_limit`](crate::DeviceOptions::host_memory_limit)), in one atomic
+/// step, so two allocations made at once never both pass it. The caller gives the bytes back where
+/// its allocation fails, and the allocation's free gives them back once it is made.
+///
+/// Err: [`Limit::HostMemory`], with the charge it met, the charge unchanged.
+fn charge_host(core: &Core, bytes: u64) -> Result<(), Error> {
+    let limit = core.host_memory_limit;
+    (core.counters)
+        .rise_by_within(Gauge::HostBytes, bytes, limit)
+        .map_err(|held| {
+            Error::Limit(Limit::HostMemory {
+                limit,
+                held,
+                len: bytes,
+            })
+        })
 }
 
 /// [`allocate`] of `info` in its own type, the first, and for Private memory, where that type is
@@ -3059,13 +3118,16 @@ fn short(class: MemoryClass, error: &Error) -> bool {
 /// memory and whether it spilled. Each call is counted at `site`, where it names one.
 ///
 /// A call of a Shared allocation, and a spill's call, holds host memory: each such call takes
-/// `bytes`, the allocation's bytes in its gauges, more of the host charge
-/// ([`Gauges::host_bytes`](crate::Gauges::host_bytes)) before the driver is called, and gives
-/// them back where it fails; the allocation's free gives them back once it is made. A Private
-/// allocation in its own type takes none.
+/// `bytes`, the allocation's bytes in its gauges, more of the host charge before the driver is
+/// called, where the charge stays within the consumer's limit ([`charge_host`]), and gives them
+/// back where it fails; the allocation's free gives them back once it is made. A Private
+/// allocation in its own type takes none. A spill's call the limit refuses ends the walk, as the
+/// call of every type after it would take the same bytes, and its refusal
+/// ([`Limit::HostMemory`]) is the allocation's answer.
 ///
 /// Where the first call fails for want of memory (out of device memory, a Shared allocation's out
-/// of host memory too, or the device's count of allocations reached), the pool's idle allocations
+/// of host memory too, the device's count of allocations reached, or a Shared allocation's
+/// refused by the consumer's host-memory limit), the pool's idle allocations
 /// whose work completed are freed first, at once, on this thread ([`free_idle_inline`]): each
 /// class's reserve stays, and no work is waited for, so memory that work in flight holds is not
 /// given back. Then the frees of the pool's that another thread has in flight are waited for
@@ -3105,7 +3167,7 @@ pub(crate) unsafe fn allocate_spilling(
             true => bytes,
             false => 0,
         };
-        core.counters.rise_by(Gauge::HostBytes, charge);
+        charge_host(core, charge)?;
         // The device tests' full device fails the first type before the driver is called.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let failed = (!spill).then(|| core.fails_first(class)).flatten();

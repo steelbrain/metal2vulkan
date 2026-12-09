@@ -1362,6 +1362,7 @@ field	metal2vulkan-runtime::DeviceLoss.result	pub result: vk::Result
 field	metal2vulkan-runtime::DeviceOptions.block_mappings	pub block_mappings: Option<Arc<dyn BlockMappings>>
 field	metal2vulkan-runtime::DeviceOptions.extensions	pub extensions: Vec<DeviceExtension>
 field	metal2vulkan-runtime::DeviceOptions.features	pub features: Vec<ConsumerFeature>
+field	metal2vulkan-runtime::DeviceOptions.host_memory_limit	pub host_memory_limit: Option<u64>
 field	metal2vulkan-runtime::DeviceOptions.pipeline_cache_cap	pub pipeline_cache_cap: Option<u64>
 field	metal2vulkan-runtime::DeviceOptions.pipeline_cache_dir	pub pipeline_cache_dir: Option<PathBuf>
 field	metal2vulkan-runtime::DeviceOptions.stage_memory_ceiling	pub stage_memory_ceiling: u64
@@ -1403,6 +1404,7 @@ field	metal2vulkan-runtime::Gauges.exports	pub exports: u64
 field	metal2vulkan-runtime::Gauges.framebuffers	pub framebuffers: u64
 field	metal2vulkan-runtime::Gauges.frees_in_flight	pub frees_in_flight: u64
 field	metal2vulkan-runtime::Gauges.handles_out	pub handles_out: u64
+field	metal2vulkan-runtime::Gauges.host_bytes	pub host_bytes: u64
 field	metal2vulkan-runtime::Gauges.import_bytes	pub import_bytes: u64
 field	metal2vulkan-runtime::Gauges.imports	pub imports: u64
 field	metal2vulkan-runtime::Gauges.indirect_command_buffers	pub indirect_command_buffers: u64
@@ -8786,6 +8788,7 @@ variant	metal2vulkan-runtime::Limit::BlockLen	BlockLen { len: u64, max: u64 }
 variant	metal2vulkan-runtime::Limit::BytesLength	BytesLength { len: u64, max: u64 }
 variant	metal2vulkan-runtime::Limit::DeviceSamplers	DeviceSamplers { max: u32 }
 variant	metal2vulkan-runtime::Limit::ExportType	ExportType { handle: ExportHandle, listed: Option<u32> }
+variant	metal2vulkan-runtime::Limit::HostMemory	HostMemory { limit: u64, held: u64, len: u64 }
 variant	metal2vulkan-runtime::Limit::ImportAlignment	ImportAlignment { handle: ImportHandle, len: u64, alignment: u64 }
 variant	metal2vulkan-runtime::Limit::ImportCoherence	ImportCoherence { handle: ImportHandle }
 variant	metal2vulkan-runtime::Limit::ImportType	ImportType { handle: ImportHandle, offered: u32, listed: u32 }

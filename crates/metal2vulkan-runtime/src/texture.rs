@@ -1567,6 +1567,9 @@ impl Device {
     /// [`Refusal::TextureBufferNotOverBuffer`] for a texture buffer's descriptor;
     /// [`Gap::TextureFormat`];
     /// [`Limit::MemoryAllocations`] where its memory would take the device past its count;
+    /// [`Limit::HostMemory`] where its memory of its own, spilled out of device-local memory,
+    /// would take the runtime's host memory past
+    /// [`DeviceOptions::host_memory_limit`](crate::DeviceOptions::host_memory_limit);
     /// [`Error::Vulkan`] where the image or its memory cannot be made; [`Error::Quiesced`].
     pub fn new_texture(
         &self,

@@ -94,6 +94,8 @@ them over this crate's items:
   cache directory"). With `None`, every boot lowers every function and compiles every pipeline
   cold, so a consumer should pass a directory. It states the memory ceiling it gives its helper
   for a kernel past the stage bound, `stage_memory_ceiling` (see "Kernels past the stage bound").
+  It may state the most host memory the runtime holds for it, `host_memory_limit` (see "Memory
+  blocks and buffers"); `None`, the default, is no limit.
 - `Device::raw` gives the instance, physical device, device and queue family handles, and
   `Device::with_present_queue` runs the consumer's presents on the presenting queue under its lock
   (see "Presenting"). The runtime keeps owning every handle.
@@ -416,6 +418,24 @@ in its memory.
   same way where the image allows another type. A Managed buffer's device copy that the consumer
   places in a spilled block is still its second copy, so `did_modify_range` and a GPU write keep
   Metal's two-copy rule.
+- The consumer's host-memory limit, `DeviceOptions::host_memory_limit`, bounds the bytes the
+  runtime holds in host memory for the pool's Shared allocations and for Private memory that
+  spilled out of the Private type, a block's allocation or a texture's own (`Gauges::host_bytes`),
+  on every device. Each call of such an allocation takes its bytes in one atomic step before the
+  driver is called and gives them back where it fails, and the allocation's free gives them back;
+  a call that would take them past the limit is `Limit::HostMemory`, refused before the driver
+  is called. A Shared allocation so refused first has the pool free its idle allocations and is
+  made once more where a free ended, as for want of memory (above); a Private allocation meets
+  the limit only on its spill, once its own type is out of device memory, and a texture block
+  whose spill it refuses is no texture block, so the texture takes memory of its own, which
+  spills under the same limit. A make ahead of need that the limit refuses is not made and does
+  not mark its class failed: the block-maker thread makes it once the charge falls below what it
+  met, or after the class's next take or give-back. Outside the limit: the staging of copies
+  between textures and the CPU (`replace_region` and `get_bytes` have no failure in Metal, so a
+  copy larger than the 16 MiB staging region holds a Shared buffer of its own length, above the
+  limit, until its upload retires), the parameter ring's blocks, the zero source, imported and
+  exported memory, and Private memory in the Private type, which is host memory too on an
+  integrated or CPU device.
 - Every `VkDeviceMemory` the runtime holds counts against the device's `maxMemoryAllocationCount`:
   each block (texture blocks among them), each imported block, each texture's own allocation, the
   staging region, the staging buffer of a copy larger than the region while it runs, the

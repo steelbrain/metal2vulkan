@@ -502,6 +502,9 @@ pub(crate) struct Core {
     pub(crate) caches: Caches,
     /// [`DeviceOptions::stage_memory_ceiling`], kept with a memory breach and compared at a make.
     pub(crate) stage_memory_ceiling: u64,
+    /// [`DeviceOptions::host_memory_limit`], which each allocation that holds host memory is
+    /// compared with ([`memory::allocate_spilling`]); the most a `u64` holds where it is `None`.
+    pub(crate) host_memory_limit: u64,
     /// This device life's id, kept with a time breach and compared at a make
     /// (`crate::stage::life`).
     pub(crate) stage_life: u64,
@@ -1149,6 +1152,7 @@ impl Device {
             translator,
             caches,
             stage_memory_ceiling: options.stage_memory_ceiling,
+            host_memory_limit: options.host_memory_limit.unwrap_or(u64::MAX),
             stage_life: crate::stage::life(),
             kernels: KernelMap::new(),
             own: crate::own::OwnKernels::default(),
@@ -1485,6 +1489,9 @@ impl Device {
     /// buffer; [`Limit::BlockIds`](crate::Limit::BlockIds);
     /// [`Limit::MemoryAllocations`](crate::Limit::MemoryAllocations) where the block takes an
     /// allocation past the device's count;
+    /// [`Limit::HostMemory`](crate::Limit::HostMemory) where the allocation the block takes, a
+    /// Shared one or a spilled Private one, would take the runtime's host memory past
+    /// [`DeviceOptions::host_memory_limit`];
     /// [`Limit::AllocationNotMapped`](crate::Limit::AllocationNotMapped) where the consumer did not
     /// map the allocation the take made;
     /// [`Limit::AllocationAddress`](crate::Limit::AllocationAddress) where the device placed the

@@ -21,7 +21,7 @@
 
 use crate::counters::{Gauge, Site};
 use crate::device::{lock, Core};
-use crate::error::Error;
+use crate::error::{Error, Limit};
 use crate::memory::{BlockId, Memory, MemoryClass, SPARSE};
 use std::sync::Mutex;
 
@@ -148,8 +148,17 @@ impl Places {
                 }
             }
             drop(blocks);
-            let memory =
-                core.take_memory(MemoryClass::Private, len.max(BLOCK_LEN), Site::TextureBlock)?;
+            let taken =
+                core.take_memory(MemoryClass::Private, len.max(BLOCK_LEN), Site::TextureBlock);
+            let memory = match taken {
+                Ok(memory) => memory,
+                // Its spill, which would hold no place, refused by the consumer's host-memory
+                // limit: no place, as for a block that spilled.
+                Err(Error::Limit(Limit::HostMemory { .. })) => {
+                    return Err(Error::out_of_device_memory());
+                }
+                Err(error) => return Err(error),
+            };
             // A block that spilled out of device-local memory holds no place: textures then take
             // memory of their own, and a Managed buffer's device copy a Private block of its own.
             if memory.spilled() {

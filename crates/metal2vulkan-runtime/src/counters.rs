@@ -2199,6 +2199,17 @@ impl Counters {
             .is_ok()
     }
 
+    /// `amount` more of `gauge`'s kind where the gauge stays at most `max`, in one atomic step,
+    /// so two callers never both pass `max`; `Err` with the gauge as it stood, and no change,
+    /// where it would not.
+    pub(crate) fn rise_by_within(&self, gauge: Gauge, amount: u64, max: u64) -> Result<(), u64> {
+        (self.gauge(gauge))
+            .try_update(Relaxed, Relaxed, |live| {
+                (live.checked_add(amount)).filter(|&after| after <= max)
+            })
+            .map(|_| ())
+    }
+
     /// The live resources of `gauge`'s kind.
     pub(crate) fn live(&self, gauge: Gauge) -> u64 {
         self.gauge(gauge).load(Relaxed)
