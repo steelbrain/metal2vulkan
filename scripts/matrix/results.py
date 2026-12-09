@@ -20,12 +20,10 @@ KINDS = ("metric", "instructions", "gauge", "time", "size", "locks")
 #: A gauge's key ends in the point it was read at.
 GAUGE_POINTS = ("100", "200", "drop")
 #: The runtime's memory pool's gauges, by their last key component: its `VkDeviceMemory`
-#: allocations. The pool frees an idle allocation once the most bytes in use over its window falls
-#: past it and the device has been quiet for 20 ms, so allocations an earlier workload left idle
-#: may go between a later one's iterations 100 and 200: the harness's long_4cb, whose runs leave
-#: 20 ms gaps between submissions, fell from 11 to 8 on the RTX 5080 under a 10 s window, each free
-#: at least 20 ms after the last commit (memory.rs's WINDOW_SECS, QUIET_NANOS). Such a gauge fails
-#: only if it rises between @100 and @200; at @drop it is 0 like any other.
+#: allocations. The pool frees an idle allocation once 250 ms and 1,024 of the device's events
+#: have passed since it went idle (memory.rs's IDLE_AGE_NANOS, IDLE_EVENTS), so allocations an
+#: earlier workload left idle may go between a later one's iterations 100 and 200. Such a gauge
+#: fails only if it rises between @100 and @200; at @drop it is 0 like any other.
 POOL_GAUGES = ("blocks",)
 #: `instructions` may grow by this fraction over the base before it fails.
 INSTRUCTIONS_BAND = 0.01
@@ -36,10 +34,15 @@ INSTRUCTIONS_BAND = 0.01
 #: a band, which a play that did not finish its range does not print; and the harness's idle rows'
 #: counts
 #: (`harness-new/idle_frees/...`, `harness-new/idle_frees_under_commits/...`): their frees, a
-#: number each row makes, and each bucket of idle time when a free began, every free in the one
-#: of 250 to 275 ms on every card in the rounds' stored runs, which a row whose check failed does
-#: not print.
+#: number each row makes, those passed over and those of the quiet second, which a row whose
+#: check failed does not print.
 EQUAL_METRICS = ("replay-", "harness-new/idle_frees")
+#: The slow-reuse row's counts, each held at its value on every card with no base: the long
+#: Private allocations it made, one for each of its three lengths, the idle allocations it freed
+#: and the Private allocations it made again within a second of a free. A leg whose base has one
+#: and that does not fails too, as EQUAL_METRICS' do.
+SLOW_REUSE = {"harness-new/slow_reuse/makes": 3, "harness-new/slow_reuse/frees": 0,
+              "harness-new/slow_reuse/remade": 0}
 #: A play's judged totals on the runtime (`replay-rt/STREAM/RANGE/NAME`) that follow the runtime's
 #: grouping of command buffers into submissions, by NAME: a command buffer goes alone while its
 #: queue has room and joins a held group while it has none, and room comes from completions, so
@@ -397,10 +400,14 @@ def record_problems(leg, records, base):
     most = records["metric"].get(RETURN_MOST)
     if most is not None and most > RETURN_BOUND:
         problems.append(f"metric {RETURN_MOST}: {most} past its bound {RETURN_BOUND}")
+    for key, held in SLOW_REUSE.items():
+        value = records["metric"].get(key)
+        if value is not None and value != held:
+            problems.append(f"metric {key}: {value}, held at {held} on every card")
     if base is not None:
         for key, value in sorted(records["metric"].items()):
             was = base["metric"].get(key)
-            if was is None or key.startswith(PARKED_RECORDS):
+            if was is None or key.startswith(PARKED_RECORDS) or key in SLOW_REUSE:
                 continue
             if key == RETURN_MOST:
                 if abs(value - was) > RETURN_UNIT:
@@ -412,7 +419,7 @@ def record_problems(leg, records, base):
             elif value != was if key.startswith(EQUAL_METRICS) else value > was:
                 problems.append(f"metric {key}: {was} -> {value}")
         for key, was in sorted(base["metric"].items()):
-            if key.startswith(EQUAL_METRICS) and key not in records["metric"]:
+            if (key.startswith(EQUAL_METRICS) or key in SLOW_REUSE) and key not in records["metric"]:
                 problems.append(f"metric {key}: {was} -> none: recorded at the base and not now (a play "
                                 "that did not finish its range, a row whose check failed)")
         for key, value in sorted(records["instructions"].items()):

@@ -1073,26 +1073,15 @@ fn ranges_place_at_the_lowest_free_range_and_merge_what_is_given_back() {
     assert_eq!(free.take(1), None);
 }
 
-/// An idle row's counts are its frees, then each bucket's under a name the matrix reads as one
-/// key part (`[a-z0-9_]`), one per bucket of the runtime's count, in its order.
+/// An idle row's counts are its frees, then those passed over and those of the quiet second,
+/// each under a name the matrix reads as one key part (`[a-z0-9_]`).
 #[test]
-fn an_idle_rows_counts_are_its_frees_then_each_bucket_by_a_key_of_its_own() {
-    let counts = rt::idle_counts(4, &[0, 3, 1, 0, 0, 0]);
+fn an_idle_rows_counts_are_its_frees_then_each_cause_by_a_key_of_its_own() {
+    let counts = rt::idle_counts(5, 2, 3);
     let names: Vec<&str> = counts.iter().map(|(name, _)| *name).collect();
-    assert_eq!(
-        names,
-        [
-            "frees",
-            "frees_under_250",
-            "frees_250_275",
-            "frees_275_350",
-            "frees_350_500",
-            "frees_500_1000",
-            "frees_1000_up"
-        ]
-    );
+    assert_eq!(names, ["frees", "passed_over_frees", "quiet_frees"]);
     let values: Vec<u64> = counts.iter().map(|(_, value)| *value).collect();
-    assert_eq!(values, [4, 0, 3, 1, 0, 0, 0]);
+    assert_eq!(values, [5, 2, 3]);
     assert!(names.iter().all(|name| name
         .chars()
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')));

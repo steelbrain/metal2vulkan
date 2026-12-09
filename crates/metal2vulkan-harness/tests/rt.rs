@@ -4,9 +4,10 @@
 //! waiting stays within what the work in flight accounts for (`releases_under_work`), and a
 //! queue's command buffers beside another queue's backlog complete, each waiter after its
 //! signaller (`two_queues`); each churn row's gauges hold still from its 100th iteration to its
-//! 200th and read 0 once its device dropped (`churn_all_day`, `churn_rest`); and an idle device
-//! comes back to its fixed Private memory within the row's patience, its time and count recorded
-//! (`returns_to_fixed`).
+//! 200th and read 0 once its device dropped (`churn_all_day`, `churn_rest`); long Private
+//! lengths taken again at a slow program's pace are made once and never freed (`slow_reuse`);
+//! and an idle device comes back to no Private memory within the row's patience, its time and
+//! count recorded (`returns_to_fixed`).
 #![cfg(any(m2v_gpu, m2v_cpu_icd))]
 
 use metal2vulkan_harness::authored::OwnRow;
@@ -60,9 +61,28 @@ fn two_queues_complete_each_waiter_after_its_signaller() {
     println!("two_queues: {}", report.lines.join("; "));
 }
 
+/// The runtime's row `slow_reuse` counts what the matrix holds it to on every card: its three
+/// long Private lengths, taken again each 300 ms frame and then each frame with a command buffer
+/// in flight for 1.2 s, made once each, nothing freed and nothing made again after a free.
+#[test]
+fn slow_reuse_makes_each_long_length_once_and_frees_nothing() {
+    let device = rt::system_default(None).unwrap();
+    let report = (device.own_row(OwnRow::SlowReuse))
+        .expect("a row of the runtime's own")
+        .unwrap_or_else(|why| panic!("{why}"));
+    println!("slow_reuse: {}", report.lines.join("; "));
+    assert!(report.times.is_empty());
+    assert_eq!(
+        report.metrics,
+        [("makes", 3), ("frees", 0), ("remade", 0)],
+        "{}",
+        report.lines.join("; ")
+    );
+}
+
 /// The runtime's row `returns_to_fixed` passes its check: the textures and Private blocks of the
-/// runtime's own return test, released at once, leave the device at its fixed Private memory
-/// within a minute; it records its time, `took`, and its count, `most_bytes`. The count is read
+/// runtime's own return test, released at once, leave the device with no Private memory within
+/// a minute, once it is quiet; it records its time, `took`, and its count, `most_bytes`. The count is read
 /// once the block-maker thread made the class's reserve after the takes, so it holds the reserve
 /// wherever that thread had got when the last take returned. A take that no free range fits
 /// makes a unit of its own while that thread may be making one ahead, so a second device's count

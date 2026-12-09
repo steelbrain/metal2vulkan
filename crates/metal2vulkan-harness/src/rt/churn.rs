@@ -9,7 +9,11 @@
 //! everything it made before the next begins, so a settled read sees only what the device keeps
 //! of its own: its caches, bounded, which the first iterations fill. A read waits, at most
 //! [`SETTLE`], for no release waiting, no command buffer unretired, no memory given back and not
-//! yet freed, and two reads [`STILL`] apart that agree. Memory given back and still not freed when
+//! yet freed, no idle memory, and two reads [`STILL`] apart that agree. The runtime keeps idle
+//! memory until 1,024 of the device's events have passed since it went idle, which a row's
+//! hundred iterations may not reach, and frees all of it, the staging region included, once the
+//! device is quiet, nothing in flight and no event for a second: so a read waits past that second,
+//! and the memory pool's allocations it reads (`blocks`) are those its caches hold, at either read. Memory given back and still not freed when
 //! the wait runs out fails the row, naming the gauge and its value; another wait that runs out is
 //! named on the row's line and the read taken as it stood.
 //!
@@ -102,8 +106,8 @@ fn kinds(g: rt::Gauges) -> [(&'static str, u64); 16] {
 }
 
 /// [`recorded`] and the bytes of the idle preprocess regions kept for the next executions, which
-/// the first iteration's line shows: they fall to zero once idle for the runtime's idle age, at a
-/// time a settled read does not fix, so they are no record.
+/// the first iteration's line shows: a settled read waits for them to fall to zero, as the device
+/// goes quiet, so they are no record.
 fn shown(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
     let mut shown = recorded(gauges);
     shown.push(("preprocess_idle_bytes", gauges.preprocess_idle_bytes));
@@ -248,7 +252,11 @@ fn settled(device: &rt::Device) -> (Vec<(&'static str, u64)>, bool) {
         let gauges = counters.gauges();
         let quiet = gauges.releases_waiting == 0
             && gauges.command_buffers == 0
-            && gauges.unfreed_bytes == 0;
+            && gauges.unfreed_bytes == 0
+            && gauges.shared_idle_bytes == 0
+            && gauges.private_idle_bytes == 0
+            && gauges.preprocess_idle_bytes == 0
+            && gauges.staging_bytes == 0;
         let read = recorded(gauges);
         if quiet && last.as_ref() == Some(&read) {
             return (read, true);

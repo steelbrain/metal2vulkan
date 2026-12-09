@@ -234,13 +234,33 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(results.play_band_lines({}, {key: 70_525}), [])
 
     def test_an_idle_row_s_counts_fail_on_any_change_and_where_the_leg_lacks_them(self):
-        # Their frees, a number each row makes, and each bucket of idle time, every free on time.
-        frees, late = "harness-new/idle_frees_under_commits/frees", "harness-new/idle_frees/frees_275_350"
-        base = recs(metric={frees: 2, late: 0})
-        self.assertEqual(self.problems(recs(metric={frees: 2, late: 0}), base), [])
-        self.assertEqual(self.problems(recs(metric={frees: 1, late: 0}), base), [f"metric {frees}: 2 -> 1"])
+        # Their frees, a number each row makes, those passed over and those of the quiet second.
+        frees, quiet = "harness-new/idle_frees_under_commits/frees", "harness-new/idle_frees/quiet_frees"
+        base = recs(metric={frees: 2, quiet: 5})
+        self.assertEqual(self.problems(recs(metric={frees: 2, quiet: 5}), base), [])
+        self.assertEqual(self.problems(recs(metric={frees: 1, quiet: 5}), base), [f"metric {frees}: 2 -> 1"])
+        self.assertEqual(self.problems(recs(metric={frees: 2, quiet: 6}), base), [f"metric {quiet}: 5 -> 6"])
         self.assertEqual(self.problems(recs(metric={frees: 2}), base), [
-            f"metric {late}: 0 -> none: recorded at the base and not now (a play that did not finish its "
+            f"metric {quiet}: 5 -> none: recorded at the base and not now (a play that did not finish its "
+            "range, a row whose check failed)"])
+
+    def test_the_slow_reuse_row_s_counts_hold_their_values_on_every_card(self):
+        # Its long makes, one a length, no free and no make again after one: with or without a base.
+        makes, frees, remade = (f"harness-new/slow_reuse/{count}" for count in ("makes", "frees", "remade"))
+        held = recs(metric={makes: 3, frees: 0, remade: 0})
+        self.assertEqual(self.problems(held, None), [])
+        self.assertEqual(self.problems(held, held), [])
+        self.assertEqual(self.problems(recs(metric={makes: 6, frees: 3, remade: 3}), None),
+                         [f"metric {makes}: 6, held at 3 on every card",
+                          f"metric {frees}: 3, held at 0 on every card",
+                          f"metric {remade}: 3, held at 0 on every card"])
+        # Against a base that broke them too, each says so once; and a base's lower count is no bar.
+        self.assertEqual(self.problems(recs(metric={makes: 4, frees: 0, remade: 0}),
+                                       recs(metric={makes: 5, frees: 1, remade: 0})),
+                         [f"metric {makes}: 4, held at 3 on every card"])
+        # A leg whose base has them and that does not fails.
+        self.assertEqual(self.problems(recs(metric={makes: 3, frees: 0}), held), [
+            f"metric {remade}: 0 -> none: recorded at the base and not now (a play that did not finish its "
             "range, a row whose check failed)"])
 
     def test_a_parked_metric_is_compared_with_nothing(self):

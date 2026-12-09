@@ -159,15 +159,20 @@
 //! `M2V-MATRIX time harness-<runtime>/<row>/<what> <us>` and its counts as
 //! `M2V-MATRIX metric harness-<runtime>/<row>/<what> <n>`; one whose check failed prints
 //! `M2V-FAILED harness-<runtime>/<row>`, which fails the matrix's leg. `idle_frees` and
-//! `idle_frees_under_commits` hold the idle age's bound as their check, absolute: a free that
-//! began 25 ms or more past its allocation's idle age fails the row. They record no time; their
-//! counts are their frees (`frees`) and those of each bucket of idle time when the free began
-//! (`frees_under_250`, `frees_250_275`, `frees_275_350`, `frees_350_500`, `frees_500_1000`,
-//! `frees_1000_up`, in milliseconds), which the matrix holds equal to the base's.
-//! `returns_to_fixed` releases at once the textures and Private blocks of the runtime's own test
-//! of an idle device's return to its fixed Private memory, and holds as its check that the device
-//! comes back within a minute, a guard against a device that never comes back and no bound on how
-//! soon; it records how soon (`took`), and the Private allocations' bytes before the release,
+//! `idle_frees_under_commits` hold the idle rule's bounds as their check, absolute: with no
+//! commits, the first free is to begin within 25 ms past the quiet second after the last take,
+//! none before it, every free the quiet second's; with a commit every 2 ms, each free is to begin
+//! from the 1,023rd to the 1,036th commit after its allocation was read idle, every free passed
+//! over. They record no time; their counts are their frees (`frees`), those passed over
+//! (`passed_over_frees`) and those of the quiet second (`quiet_frees`), which the matrix holds
+//! equal to the base's. `slow_reuse` takes long Private lengths again each 300 ms frame, then each
+//! frame with a command buffer in flight for 1.2 s, and records no time; its counts are the long
+//! Private allocations made (`makes`), the idle allocations freed (`frees`) and the Private
+//! allocations made again within a second of a free (`remade`), which the matrix holds at 3, 0
+//! and 0 on every card. `returns_to_fixed` releases at once the textures and Private blocks of the
+//! runtime's own test of an idle device's return to no Private memory, and holds as its check that
+//! the device comes back within a minute, a guard against a device that never comes back and no
+//! bound on how soon; it records how soon (`took`), and the Private allocations' bytes before the release,
 //! once the block-maker thread made the class's reserve (`most_bytes`). The matrix holds
 //! `most_bytes` to at most 535,625,728 bytes on every card and to within one 16 MiB unit of the
 //! card's base either way; `took` is recorded and judged by nothing.
@@ -185,7 +190,8 @@
 //! that every command buffer completes, each waiter after its signaller.
 //! `churn_all_day` and `churn_rest` make and release every object kind of their group together
 //! in each of 200 iterations, and record no time: they print the device's gauges, read once it
-//! settled after the 100th and the 200th iterations and after their device dropped, as
+//! settled and went quiet, its idle memory freed, after the 100th and the 200th iterations and
+//! after their device dropped, as
 //! `M2V-MATRIX gauge harness-<runtime>/<row>/<gauge>@100`, `@200` and `@drop`, which the matrix
 //! judges as it judges every gauge: still from `@100` to `@200`, and 0 at `@drop`. Their gauges are
 //! the harness's and eleven its workloads' records leave out: imports, exports, surface imports and
