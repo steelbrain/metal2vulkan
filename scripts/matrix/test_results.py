@@ -222,7 +222,7 @@ class RuleTests(unittest.TestCase):
                           "0.1% band either way"])
         self.assertEqual(self.problems(recs(metric={submit: 141_050, encode: 569_825}), base),
                          [f"metric {encode}: 569826 -> 569825"])
-        self.assertEqual(results.play_band_lines({submit: 141_051, encode: 569_826}, base),
+        self.assertEqual(results.play_band_lines({submit: 141_051, encode: 569_826}, base["metric"]),
                          [f"{submit} 141051, base 141050 (+0.001%), band 0.1% either way"])
 
     def test_the_round_shows_each_banded_play_count_beside_its_base_s(self):
