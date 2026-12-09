@@ -5088,10 +5088,30 @@ cache is answered compile-required on both.
     they are stored into Private memory;
   - rows of 224 floats, every one at a multiple of 16, take 3.3 ms, 0.24 ms, 0.9 ms and 2.1 ms on
     the RTX 2080, the RTX 5080 Laptop GPU, the RX 7900 XTX and the RTX 3090.
+  With the exchange, against a build without it on the same card (four alternated rounds, the
+  median of their 50th percentiles; release; NVIDIA 620.70.06 on the RTX 2080 and the RTX 3090,
+  615.71.09 on the RTX 5080 Laptop GPU, Mesa 26.2.6 on the RX 7900 XTX and an Iris Xe (RPL-P)):
+  - rows of 27,730 floats take 3.6 ms against 20.5 ms on the RTX 2080, 2.6 ms against 21.2 ms on
+    the RTX 3090, 2.1 ms against 97.5 ms on the RTX 5080 Laptop GPU, 91 us against 104 us on the
+    Iris Xe, and 0.92 ms either way on the RX 7900 XTX;
+  - rows of 27,729 floats take 3.8 ms against 9.6 ms, 2.8 ms against 3.9 ms, 3.1 ms against 145 ms,
+    94 us against 116 us, and 0.92 ms either way, on the same five;
+  - rows of 49 floats take 6.6 ms against 13.1 ms on the RTX 2080, 19.5 ms against 45.2 ms on the
+    RTX 5080 Laptop GPU, 104 us against 119 us on the Iris Xe and 0.88 ms against 0.87 ms on the
+    RX 7900 XTX; on an RTX 3090, rows of 49 floats take one level with the exchange (5.3 ms) where
+    the word stores take two by run (3.3 ms, and 10 to 86 ms with a mean of 38 ms, in 61 to 73% of
+    runs), cause not identified: over 800 runs of each the exchange's mean is 5.3 ms against
+    25.8 ms, and where the word stores' 50th percentile is their faster level it reads 3.3 ms
+    against the exchange's 5.4 ms;
+  - the Private rows take 1.6-2.1% more on the RTX 2080, 0.8-1.2% more on the RTX 3090, 0.1-2.6%
+    more on the RTX 5080 Laptop GPU and within 1.2% either way on the RX 7900 XTX, and on the Iris
+    Xe 15% and 14% less for rows of 27,730 and 49 floats and the same for 224;
+  - rows of 224 and 27,732 floats, every one at a multiple of 16, are within 0.1%.
   In place of the word stores, two 8-byte stores took 21.9 ms on an RTX 3090 for rows of 27,728
   floats bound 8 bytes past a multiple of 16, and one 16-byte store at the first word's own offset
   made no difference to rows of 27,730 floats there, and left rows of 27,729 and 27,730 floats
-  within 4% on an RTX 2080.
+  within 4% on an RTX 2080; on the RTX 5080 Laptop GPU it took rows of 49 floats from 45.2 ms to
+  3.5 ms and left rows of 27,729 and 27,730 floats within 1%.
 - A kernel bound below its argument's alignment (an argument of 8 or 16 bytes at a multiple of 4)
   runs a relaxed form of the kernel, whose accesses of that buffer claim 4-byte alignment. A build
   that took that form for every such argument, bound so or not, ran the harness's four `constant_*`
