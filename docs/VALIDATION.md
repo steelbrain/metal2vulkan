@@ -311,7 +311,12 @@ through the run's summary line, then a failing test's output whole and a passing
 alone.
 
 The value is an unsigned integer (`time`: microseconds, decimals allowed), and a key appears once
-per leg. The base is the leg's records at the nearest first-parent ancestor of this commit among
+per leg. A line that opens with `M2V-MATRIX ` and is not a record (a key with a space in it, or no
+`/`) fails its leg, as a key recorded twice does. The runtime's device tests print under the labels
+of one table (`crates/metal2vulkan-runtime/src/tests/labels.rs`): each name is lower-case letters,
+digits and `_`, each row is named by one test, and a both-forms test's second run, through the
+two-copy view, prints under its label with `_two_copies` after it; the table's own tests fail
+where two tests could print one key, and a test that runs one label twice on a device fails. The base is the leg's records at the nearest first-parent ancestor of this commit among
 the last 20 commits whose records the round keeps, each suite against the same suite's; a leg with
 none is judged by the rules that need no base. `instructions` and `time` are compared only with a
 base measured on the same node (`NODE_KINDS`): a count follows the node's CPU, and a time its host

@@ -58,6 +58,11 @@ GOLDEN_CHANGED = re.compile(r"output changed under an unchanged key: (\d+) cell"
 GOLDEN_PROFILE = re.compile(r"(\d+) under a changed profile fingerprint")
 
 RECORD = re.compile(r"^\s*M2V-MATRIX (\S+) (\S+) (\S+)\s*$")
+#: A record's key: `<test>/<name>`, each part one or more characters.
+RECORD_KEY = re.compile(r"[^/]+/.+")
+#: A line that opens as a record does. One that is neither a record (RECORD) nor an uncounted one
+#: (UNCOUNTED), such as a key with a space in it, is its leg's problem, never skipped.
+RECORD_LINE = re.compile(r"^\s*M2V-MATRIX ")
 #: A test's record it did not count on this node (the lock budget's, where the node names no
 #: event): `M2V-MATRIX uncounted <test>/<name>`. Its leg's line says `not counted`.
 UNCOUNTED = re.compile(r"^\s*M2V-MATRIX uncounted (\S+)\s*$")
@@ -94,9 +99,10 @@ def empty_records():
 
 def parse_suite(lines):
     """One suite's output: tests run and passed, the tests that failed, and its records, with
-    the problems of the records themselves (an unknown kind, a value that is not a count, a key
-    recorded twice, a gauge key without its point). A key recorded twice keeps its first value and
-    is listed, by kind, in `duplicated`."""
+    the problems of the records themselves (a line that opens as a record and is not one, an
+    unknown kind, a key that is not `<test>/<name>`, a value that is not a count, a key recorded
+    twice, a gauge key without its point). A key recorded twice keeps its first value and is
+    listed, by kind, in `duplicated`."""
     run = passed = 0
     failed, problems = [], []
     records = empty_records()
@@ -135,6 +141,8 @@ def parse_suite(lines):
             kind, key, value = m.groups()
             if kind not in KINDS:
                 problems.append(f"record {key}: unknown kind {kind}")
+            elif not RECORD_KEY.fullmatch(key):
+                problems.append(f"record {kind} {key}: the key is not <test>/<name>")
             elif not (re.fullmatch(r"\d+(\.\d+)?", value) if kind == "time" else value.isdigit()):
                 problems.append(f"record {kind} {key}: {value} is not a "
                                 + ("duration" if kind == "time" else "count"))
@@ -145,6 +153,9 @@ def parse_suite(lines):
                 duplicated.add((kind, key))
             else:
                 records[kind][key] = float(value) if kind == "time" else int(value)
+            continue
+        if RECORD_LINE.match(line):
+            problems.append(f"record line {line.strip()!r}: not M2V-MATRIX <kind> <test>/<name> <value>")
     return dict(run=run, passed=passed, failed=failed, records=records, problems=problems,
                 golden=golden, duplicated=duplicated, uncounted=uncounted)
 

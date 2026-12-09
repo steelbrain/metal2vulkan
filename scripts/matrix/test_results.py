@@ -109,6 +109,29 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(len(suite["problems"]), 6, suite["problems"])
         self.assertEqual(suite["records"]["metric"], {"a/z": 1})
 
+    def test_a_line_that_opens_as_a_record_and_is_not_one_fails_its_leg(self):
+        # A label with a space in it splits the key, so the line has too many fields; a key with
+        # no `/` names no test. Neither is skipped.
+        lines = [
+            "    M2V-MATRIX gauge texture atomics/buffers@drop 0",
+            "    M2V-MATRIX metric texture_atomics 0",
+            "    M2V-MATRIX metric",
+            "    M2V-MATRIX gauge texture_atomics/buffers@drop 0",
+        ]
+        suite = results.parse_suite(lines)
+        self.assertEqual(suite["problems"], [
+            "record line 'M2V-MATRIX gauge texture atomics/buffers@drop 0': "
+            "not M2V-MATRIX <kind> <test>/<name> <value>",
+            "record metric texture_atomics: the key is not <test>/<name>",
+            "record line 'M2V-MATRIX metric': not M2V-MATRIX <kind> <test>/<name> <value>",
+        ])
+        self.assertEqual(suite["records"]["gauge"], {"texture_atomics/buffers@drop": 0})
+        leg = results.parse_job(job(("lavapipe", "rt", 0, "\n".join(lines))))["lavapipe"]
+        records, _ = results.leg_records(leg)
+        self.assertEqual(len(results.leg_problems(leg, records, None)), 3)
+        clean = results.parse_job(job(("lavapipe", "rt", 0, lines[-1])))["lavapipe"]
+        self.assertEqual(results.leg_problems(clean, results.leg_records(clean)[0], None), [])
+
 
 def leg_of(records, code=0):
     suite = dict(run=1, passed=1 if code == 0 else 0, failed=[], records=records, problems=[], exit=code)
