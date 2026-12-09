@@ -457,7 +457,7 @@ mod on_device {
         let Some(library) = library("engine/sampler_table.ll") else {
             return;
         };
-        each_device(Label::ArgumentSampling, |name, _, device| {
+        each_device(Label::ArgumentSamplingConstexprTable, |name, _, device| {
             let _grants = [(IndexClass::Texture, 1, 1), (IndexClass::Sampler, 1, 4)].map(
                 |(class, first, count)| {
                     (device.grant_indices(class, first, count))
@@ -548,7 +548,7 @@ mod on_device {
         let Some(library) = library("engine/tail_argument_samplers.ll") else {
             return;
         };
-        each_device(Label::ArgumentSampling, |name, _, device| {
+        each_device(Label::ArgumentSamplingOwnSampler, |name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1),
                 (IndexClass::Sampler, SLOT_SAMPLER),
@@ -705,7 +705,7 @@ mod on_device {
         ];
         let uv = normalized_grid(WIDTH, HEIGHT);
         let count = uv.len();
-        each_device(Label::ArgumentSampling, |name, _, device| {
+        each_device(Label::ArgumentSamplingAlike, |name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1, 1),
                 (IndexClass::Sampler, SLOT_SAMPLER, 4),

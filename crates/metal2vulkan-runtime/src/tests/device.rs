@@ -277,7 +277,10 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
             ("level_elements", gauges.level_elements),
             ("kernel_variants", gauges.kernel_variants),
         ] {
-            println!("M2V-MATRIX gauge device_teardown/{kind}@drop {value}");
+            println!(
+                "M2V-MATRIX gauge {}/{kind}@drop {value}",
+                crate::tests::labels::Label::DeviceTeardown
+            );
         }
         assert_eq!(gauges, Gauges::default(), "{name}: gauges after teardown");
         println!(

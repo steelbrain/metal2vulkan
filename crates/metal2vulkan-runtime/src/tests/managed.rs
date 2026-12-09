@@ -686,7 +686,7 @@ pub(crate) mod on_device {
 
     #[test]
     fn every_device_keeps_metal_s_two_copy_rule_for_a_managed_buffer() {
-        each_device_in_both_forms(Label::ManagedTwoCopies, |name, _, device| {
+        each_device_in_both_forms(Label::ManagedTwoCopyRule, |name, _, device| {
             two_copy_rule(name, &device, |_| {});
         });
     }

@@ -280,7 +280,7 @@ pub(crate) mod on_device {
             return;
         };
         each_device(
-            Label::Format422TexturesOverASurfaceBuffer,
+            Label::Chroma422TexturesOverASurfaceBuffer,
             |name, _, device| {
                 let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -462,7 +462,7 @@ pub(crate) mod on_device {
 
     #[test]
     fn every_device_refuses_what_metal_refuses_of_four_two_two_textures() {
-        each_device(Label::Format422Refusals, |name, _, device| {
+        each_device(Label::Chroma422Refusals, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 2, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             for (format, _) in FORMATS {

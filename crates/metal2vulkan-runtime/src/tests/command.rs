@@ -247,8 +247,8 @@ pub(crate) mod on_device {
         };
         assert!(
             !repeated,
-            "{device}: the label {test} ran on it twice, so its matrix records would print twice: \
-             give each run a label of its own"
+            "{device}: the label {test} ran on it twice in this test, so its matrix records would \
+             print twice: add a row to labels.rs for each run and pass each run its own"
         );
     }
 
@@ -1213,7 +1213,8 @@ pub(crate) mod on_device {
     /// each signal).
     #[test]
     fn every_device_takes_host_values_racing_gpu_signals() {
-        each_device(Label::EventRace, |name, _, device| {
+        let test = Label::EventRace;
+        each_device(test, |name, _, device| {
             let e = shared_event(&device);
             let (signals, waits) = (queue(&device), queue(&device));
             for value in 1..=200 {
@@ -1236,13 +1237,10 @@ pub(crate) mod on_device {
                 if value % 100 == 0 {
                     let gauges = device.counters().gauges();
                     println!(
-                        "M2V-MATRIX gauge event_race/command_buffers@{value} {}",
+                        "M2V-MATRIX gauge {test}/command_buffers@{value} {}",
                         gauges.command_buffers
                     );
-                    println!(
-                        "M2V-MATRIX gauge event_race/events@{value} {}",
-                        gauges.events
-                    );
+                    println!("M2V-MATRIX gauge {test}/events@{value} {}", gauges.events);
                 }
             }
             assert_eq!(e.signaled_value(), 200, "{name}");
@@ -5222,10 +5220,10 @@ pub(crate) mod on_device {
     /// four.
     #[test]
     fn every_device_settles_an_early_members_shared_writes_at_its_own_completion() {
-        let test = Label::CommandGroupApartSettles;
-        each_device(test, early_member_settles);
+        each_device(Label::CommandGroupApartSettles, early_member_settles);
         if cfg!(m2v_gpu) && !cfg!(m2v_shared_view) {
-            each_device_under_the_view(test, |name, instance, device, _| {
+            let view = Label::CommandGroupApartSettlesUnderTheView;
+            each_device_under_the_view(view, |name, instance, device, _| {
                 early_member_settles(name, instance, device)
             });
         }

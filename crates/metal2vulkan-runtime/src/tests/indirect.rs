@@ -1334,7 +1334,7 @@ mod on_device {
     /// tessellation stage is refused (`IndirectCommandsKind::TessellationStages`).
     #[test]
     fn every_device_draws_encoded_patch_draws_as_their_draws_direct() {
-        encoded_patch_draws(false);
+        encoded_patch_draws(Label::IcbEncodedPatchDraws, false);
     }
 
     /// Four indexed patch draws a kernel encodes (`engine/icb_merged_ipatches.ll`'s
@@ -1346,22 +1346,17 @@ mod on_device {
     /// (`IndirectCommandsKind::TessellationStages`).
     #[test]
     fn every_device_draws_encoded_indexed_patch_draws_as_their_draws_direct() {
-        encoded_patch_draws(true);
+        encoded_patch_draws(Label::IcbEncodedIndexedPatchDraws, true);
     }
 
     /// The patch draws' test ([`every_device_draws_encoded_patch_draws_as_their_draws_direct`]),
-    /// of indexed patch draws where `indexed`.
-    fn encoded_patch_draws(indexed: bool) {
-        let (fixture, kind, test) = match indexed {
-            false => (
-                "icb_merged_patches",
-                IndirectCommandType::DRAW_PATCHES,
-                Label::IcbEncodedPatchDraws,
-            ),
+    /// of indexed patch draws where `indexed`, under the label `test`.
+    fn encoded_patch_draws(test: Label, indexed: bool) {
+        let (fixture, kind) = match indexed {
+            false => ("icb_merged_patches", IndirectCommandType::DRAW_PATCHES),
             true => (
                 "icb_merged_ipatches",
                 IndirectCommandType::DRAW_INDEXED_PATCHES,
-                Label::IcbEncodedIndexedPatchDraws,
             ),
         };
         let Some(patches) = library(&engine_dir().join(format!("{fixture}.ll"))) else {

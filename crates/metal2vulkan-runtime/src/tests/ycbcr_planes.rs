@@ -994,7 +994,7 @@ mod on_device {
         let Some(library) = swizzled() else {
             return;
         };
-        each_device(Label::Format10BitBorder, |name, _, device| {
+        each_device(Label::Border10Bit, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 println!("PROBE ten-bit-border {name}: refused, no second-plane array");
                 return;

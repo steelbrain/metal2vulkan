@@ -434,8 +434,11 @@ pub(crate) mod on_device {
             result: vk::Result::ERROR_DEVICE_LOST,
             fault: None,
         };
-        for in_flight in [false, true] {
-            each_device(Label::ReleaseAfterLoss, |name, _, device| {
+        for (in_flight, label) in [
+            (false, Label::ReleaseAfterLoss),
+            (true, Label::ReleaseAfterLossInFlight),
+        ] {
+            each_device(label, |name, _, device| {
                 let Some(alignment) = (device.core().imports.host.as_ref()).map(|(_, at)| *at)
                 else {
                     println!("release after a loss: {name}: imports no host memory; not run");

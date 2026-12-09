@@ -405,7 +405,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
         let Some(library) = library("linear view atomics", llvm_assemble_text(KERNELS)) else {
             return;
         };
-        each_device(Label::LinearViewAtomics, |name, _, device| {
+        each_device(Label::LinearViewAtomicsR32uintView, |name, _, device| {
             let (slot, handle) = states(&device, &library);
             let found = case(name, &device, (&slot, &handle));
             let line = match found.cause {

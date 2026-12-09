@@ -135,7 +135,8 @@ mod on_device {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::RenderPassObjects, |name, _, device| {
+        let test = Label::RenderPassObjects;
+        each_device(test, |name, _, device| {
             let looped = device.core().feedback_loop;
             let counters = device.counters();
             let drawn = state(name, &device, &d);
@@ -189,7 +190,7 @@ mod on_device {
                 ("render_passes", dropped.render_passes),
                 ("framebuffers", dropped.framebuffers),
             ] {
-                println!("M2V-MATRIX gauge render_pass_objects/{kind}@drop {value}");
+                println!("M2V-MATRIX gauge {test}/{kind}@drop {value}");
             }
             assert_eq!(
                 (dropped.render_passes, dropped.framebuffers),

@@ -167,7 +167,11 @@ entry:
     #[test]
     fn every_device_holds_private_memory_past_the_floor_in_its_arena_split_or_whole() {
         let threads = (GROUPS * THREADS) as usize;
-        for n in [7176u32, 9216, 51_200] {
+        for (n, label) in [
+            (7176u32, Label::PrivateArena7176),
+            (9216, Label::PrivateArena9216),
+            (51_200, Label::PrivateArena51200),
+        ] {
             let bitcode = match llvm_assemble_text(&module(n)) {
                 Ok(bitcode) => bitcode,
                 Err(AssembleError::Missing(why)) => {
@@ -192,7 +196,7 @@ entry:
                 _ => 1,
             };
             let small = per_piece * group;
-            each_device(Label::PrivateArena, |name, _, device| {
+            each_device(label, |name, _, device| {
                 let arena = state(name, &device, &library, "arena");
                 let plain = state(name, &device, &library, "plain");
                 let block = (device.take_block(MemoryClass::Shared, 1 << 20)).expect("a block");

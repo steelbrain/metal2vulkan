@@ -2131,15 +2131,27 @@ attributes #1 = { convergent nounwind willreturn }
         const THREADS: u32 = 3 * PARTIAL_SIZE + 40;
         const SPAN: u32 = 4 * PARTIAL_SIZE;
         const FILL: u32 = 0xEEEE_EEEE;
-        for (entry, k, s, prepare) in [
-            ("wps_uint_k24_s32", 24, 32, false),
-            ("wps_uint_k8_s48", 8, 48, true),
+        for (entry, k, s, prepare, label) in [
+            (
+                "wps_uint_k24_s32",
+                24,
+                32,
+                false,
+                Label::ComputeWpsPartialSimdgroupsK24S32,
+            ),
+            (
+                "wps_uint_k8_s48",
+                8,
+                48,
+                true,
+                Label::ComputeWpsPartialSimdgroupsK8S48,
+            ),
         ] {
             let Some(descriptor) = descriptor_of("wps_shuffles", entry) else {
                 return;
             };
             let input = wps_input(THREADS * k as u32);
-            each_device(Label::ComputeWpsPartialSimdgroups, |name, _, device| {
+            each_device(label, |name, _, device| {
                 let state = state(name, &device, &descriptor);
                 let partial = (state.inner.compiled.variant_kernel(Which::Partial, |_| {
                     panic!("{name}: the partial-threadgroups variant is refused")

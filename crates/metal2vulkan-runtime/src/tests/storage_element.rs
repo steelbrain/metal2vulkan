@@ -633,7 +633,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         let Some(library) = library() else {
             return;
         };
-        each_device(Label::SRGBUnormViews, |name, _, device| {
+        each_device(Label::SrgbUnormViews, |name, _, device| {
             type F = vk::FormatFeatureFlags2;
             let flags = vk::ImageCreateFlags::MUTABLE_FORMAT | vk::ImageCreateFlags::EXTENDED_USAGE;
             let formats = [vk::Format::R8G8B8A8_SRGB, vk::Format::R8G8B8A8_UNORM];

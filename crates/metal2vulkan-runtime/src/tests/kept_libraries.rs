@@ -98,7 +98,7 @@ mod on_device {
             return;
         };
         let bytes = with_four_others(entry("a2_front_facing", 1, &fragment), &other);
-        each_device(Label::KeptLibraries, |name, _, device| {
+        each_device(Label::KeptLibrariesRender, |name, _, device| {
             let Some(examples) = examples() else {
                 return;
             };
@@ -145,7 +145,7 @@ mod on_device {
             entry("pool_reach", 2, &kernel),
             entry("a2_front_facing", 1, &fragment),
         ]);
-        each_device(Label::KeptLibraries, |name, _, device| {
+        each_device(Label::KeptLibrariesLive, |name, _, device| {
             let Some(examples) = examples() else {
                 return;
             };

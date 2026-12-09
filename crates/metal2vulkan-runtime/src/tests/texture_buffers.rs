@@ -357,7 +357,11 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
         };
         each_device(Label::TextureBufferAtomics, &mut case);
         let edit = described(no_formatless_texel_buffers);
-        each_device_with(Label::TextureBufferAtomics, edit, case);
+        each_device_with(
+            Label::TextureBufferAtomicsWithoutFormatlessTexelBuffers,
+            edit,
+            case,
+        );
     }
 
     /// Words of a buffer placed in a heap of either class: a Shared one's as the host reads them,
@@ -532,7 +536,7 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
         };
         each_device(Label::TextureAtomics, &mut case);
         each_device_with(
-            Label::TextureAtomics,
+            Label::TextureAtomicsWithoutFormatlessReads,
             described(no_formatless_r32_image_reads),
             case,
         );

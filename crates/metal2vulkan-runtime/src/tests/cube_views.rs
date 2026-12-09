@@ -73,7 +73,7 @@ mod on_device {
         let Some(library) = library("tvc_samples.ll") else {
             return;
         };
-        each_device(Label::CubeViewOfA2DArray, |name, _, device| {
+        each_device(Label::CubeViewOfA2dArray, |name, _, device| {
             let function = library.function("tvc_cube").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                 FunctionDescriptor::new(function),

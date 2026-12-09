@@ -220,7 +220,10 @@ source_filename = "private_sinks.metal"
     #[test]
     fn every_device_keeps_a_store_past_a_private_array_off_its_words() {
         let threads = GROUPS * THREADS;
-        for n in [4u32, 2100] {
+        for (n, label) in [
+            (4u32, Label::PrivateSinks4),
+            (2100, Label::PrivateSinks2100),
+        ] {
             let bitcode = match llvm_assemble_text(&module(n)) {
                 Ok(bitcode) => bitcode,
                 Err(AssembleError::Missing(why)) => {
@@ -238,7 +241,7 @@ source_filename = "private_sinks.metal"
                 .flat_map(|t| reference(n, t, inside[t as usize]))
                 .collect();
             let untouched: Vec<u32> = (0..threads).flat_map(|t| reference(n, t, n)).collect();
-            each_device(Label::PrivateSinks, |name, _, device| {
+            each_device(label, |name, _, device| {
                 let sinks = state(name, &device, &library, "sinks");
                 let kept = state(name, &device, &library, "kept");
                 let slot = sinks.inner.compiled.whole.interface.private_arena;

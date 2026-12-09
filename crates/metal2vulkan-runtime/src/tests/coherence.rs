@@ -571,7 +571,7 @@ mod on_device {
     #[test]
     fn every_device_opened_under_the_view_flushes_and_invalidates_the_shared_memory_work_reaches() {
         let _recording = Recording::start();
-        each_device_under_the_view(Label::Coherence, |name, _, device, _| {
+        each_device_under_the_view(Label::CoherenceUnderTheView, |name, _, device, _| {
             let atom = (device.core().coherence.as_ref()).map(|coherence| coherence.atom);
             assert!(atom.is_some(), "{name}: the view built the coherence state");
             calls_of_the_work(name, &device, atom);

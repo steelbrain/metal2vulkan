@@ -1148,7 +1148,7 @@ pub(crate) mod on_device {
         let Some(locks) = Locks::open(Label::ComputeLocks, "dispatch") else {
             return;
         };
-        locks.each_device(Label::ComputeLocks, |name, _, device| {
+        locks.each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let state = step(&device);
             let queue = device.new_command_queue(4).expect("a queue");

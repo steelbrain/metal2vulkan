@@ -75,12 +75,12 @@ impl Locks {
         Some(Locks { test, name, event })
     }
 
-    /// Each device of the cfg's kind, as `each_device` opens it, on an instance without the
-    /// validation layer: the test fails where a device lists the layer active, since its locks
-    /// would be the count.
-    pub(crate) fn each_device(&self, test: Label, body: impl FnMut(&str, &Instance, Device)) {
-        let instance = crate::tests::validation::unlayered(test.name());
-        crate::tests::command::on_device::on_each_device(test, &instance, body);
+    /// Each device of the cfg's kind, as `each_device` opens it, under the label the counter was
+    /// opened with, on an instance without the validation layer: the test fails where a device
+    /// lists the layer active, since its locks would be the count.
+    pub(crate) fn each_device(&self, body: impl FnMut(&str, &Instance, Device)) {
+        let instance = crate::tests::validation::unlayered(self.test.name());
+        crate::tests::command::on_device::on_each_device(self.test, &instance, body);
     }
 
     /// The locked instructions the process executed while `work` ran.

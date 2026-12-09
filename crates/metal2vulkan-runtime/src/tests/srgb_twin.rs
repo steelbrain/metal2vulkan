@@ -224,7 +224,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device(Label::SRGBTwins, |name, _, device| {
+        each_device(Label::SrgbTwins, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut buffers = Buffers::new(&device);
@@ -303,7 +303,7 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
-        each_device(Label::SRGBVariants, |name, _, device| {
+        each_device(Label::SrgbVariants, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let [rgba, bgra] =
@@ -457,7 +457,7 @@ mod on_device {
         let Some(library) = fixture("fpv_srgb_draw_storage") else {
             return;
         };
-        each_device(Label::SRGBDraws, |name, _, device| {
+        each_device(Label::SrgbDraws, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let textures: Vec<Texture> = (FORMATS.iter().enumerate())
@@ -559,7 +559,7 @@ mod on_device {
         let Some(library) = fixture("fpv_srgb_draw_storage") else {
             return;
         };
-        each_device(Label::SRGBDrawVariants, |name, _, device| {
+        each_device(Label::SrgbDrawVariants, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let [rgba, bgra] =

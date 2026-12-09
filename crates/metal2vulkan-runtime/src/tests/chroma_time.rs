@@ -77,7 +77,7 @@ mod on_device {
             .collect();
         // Each output starts as NaNs, so a dispatch that wrote nothing fails the check.
         let unwritten = vec![0xff; 16 * n as usize];
-        each_device(Label::Format422LinearSampleTime, |name, _, device| {
+        each_device(Label::Chroma422LinearSampleTime, |name, _, device| {
             let _grants =
                 [(IndexClass::Texture, 1), (IndexClass::Sampler, SAMPLER)].map(|(class, first)| {
                     (device.grant_indices(class, first, 2))

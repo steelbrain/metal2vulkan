@@ -377,7 +377,7 @@ mod on_device {
             (TWO, PixelFormat::RGB10A82PXR10SRGB),
             (PixelFormat::BGRA10XR, PixelFormat::BGRA10XRSRGB),
         ];
-        each_device(Label::ExtendedRangeSRGBTwins, |name, _, device| {
+        each_device(Label::ExtendedRangeSrgbTwins, |name, _, device| {
             for (own, srgb) in twins {
                 let mut d = TextureDescriptor::new(TextureType::Type2D, srgb, SIDE, SIDE);
                 d.usage = TextureUsage::SHADER_READ;
