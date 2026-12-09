@@ -1028,10 +1028,49 @@ struct State {
 thread_local! {
     /// Where this thread makes memory ahead of need, its device's submit calls: on the block-maker
     /// thread ([`run`]), its internals among what it makes, and in the device's making while it
-    /// makes the first allocations ([`stock`]). Each of its allocations and frees waits out the
+    /// makes the first allocations ([`stock`]); and on any thread for the frees of an allocation's
+    /// own pass ([`free_idle_inline`], [`Paced`]). Each of its allocations and frees waits out the
     /// submit calls its previous one met ([`maker_call`]), and its allocations' times count apart
     /// from the consumer's.
     static MAKER: RefCell<Option<Arc<SubmitCalls>>> = const { RefCell::new(None) };
+}
+
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+thread_local! {
+    /// For the device tests: this thread is a device's block-maker thread ([`run`]).
+    static BLOCK_MAKER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// For the device tests: whether this thread is a device's block-maker thread ([`run`]), whose
+/// frees `SubmitCalls::hold_frees` holds.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) fn on_block_maker() -> bool {
+    BLOCK_MAKER.get()
+}
+
+/// The frees of an allocation's own pass ([`free_idle_inline`]) on a thread that does not make
+/// memory ahead of need, made as the block-maker thread makes its own until this drops: each
+/// `vkFreeMemory` starts once the submit calls inside the driver as the previous such memory call
+/// returned have returned ([`free`], `SubmitCalls::free`). On a thread that makes memory ahead
+/// of need it changes nothing.
+struct Paced(bool);
+
+impl Paced {
+    fn here(core: &Core) -> Paced {
+        let set = !on_maker();
+        if set {
+            make_ahead_here(Some(Arc::clone(&core.submit_calls)));
+        }
+        Paced(set)
+    }
+}
+
+impl Drop for Paced {
+    fn drop(&mut self) {
+        if self.0 {
+            make_ahead_here(None);
+        }
+    }
 }
 
 /// Makes this thread one that makes memory ahead of need for the device whose submit calls are
@@ -2182,6 +2221,8 @@ pub(crate) fn run(core: Arc<Core>) {
     let _ends = Ends(&core);
     make_ahead_here(Some(Arc::clone(&core.submit_calls)));
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    BLOCK_MAKER.set(true);
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     if let MakerTest::Park(park) = &core.maker_test {
         park.wait();
         park.wait();
@@ -2505,10 +2546,14 @@ impl Drop for IdleFree<'_> {
 /// class's first allocation in the device's making. It frees here, at once, what a pass of the
 /// block-maker thread that answers an ask frees ([`Pool::free_idle_now`]), each idle preprocess
 /// region and parameter ring block and each idle allocation the idle rule weighs whose wait is
-/// over, whatever their age; the reserves stay, and no work is waited for. True where it freed
-/// any. The caller holds neither the pool's lock nor the work lock, which a step takes to learn
-/// what an allocation given back under work waits for (`Wait::over`).
+/// over, whatever their age; the reserves stay, and no work is waited for. Each of its frees
+/// waits out the submit calls inside the driver as the previous memory call returned, as the
+/// block-maker thread's do ([`Paced`]). True where it freed any. The caller holds neither the
+/// pool's lock nor the work lock, which a step takes to learn what an allocation given back under
+/// work waits for (`Wait::over`); each free, and its wait for the submit calls, runs with the
+/// pool's lock dropped ([`idle_step`]).
 fn free_idle_inline(core: &Core) -> bool {
+    let _paced = Paced::here(core);
     let mut state = core.pool.lock();
     let mut held = false;
     let mut freed = false;

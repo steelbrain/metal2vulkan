@@ -3285,10 +3285,13 @@ pub struct Metrics {
     /// `vkAllocateMemory` and `vkFreeMemory` calls made ahead of need, off the consumer's calls:
     /// the block-maker thread's (the runtime's fixed-size internals, the pool's units, and the
     /// frees of idle allocations and of the imported and exported blocks given back), and each
-    /// class's first allocation in the device's making. A driver may hold a submit made during
-    /// such a call until it returns, and through calls made back to back, so each one starts once
-    /// every one of the runtime's `vkQueueSubmit2` calls that was inside the driver as the
-    /// previous one returned has returned: a submit waits out at most one of these calls.
+    /// class's first allocation in the device's making; and the frees of idle memory that an
+    /// allocation whose first call failed for want of memory makes in its own pass, on the
+    /// consumer's thread too ([`allocation_retries`](Self::allocation_retries)). A driver may hold
+    /// a submit made during such a call until it returns, and through calls made back to back, so
+    /// each one starts once every one of the runtime's `vkQueueSubmit2` calls that was inside the
+    /// driver as the previous one returned has returned: a submit waits out at most one of these
+    /// calls.
     pub maker_memory_calls: u64,
     /// Of [`maker_memory_calls`](Self::maker_memory_calls), those that waited before they started
     /// for a `vkQueueSubmit2` call the previous one met; the others started at once.
@@ -3769,15 +3772,19 @@ pub struct Metrics {
     /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
     /// [`OverCause::ImageMemory`]: they count in [`over_copies_image_memory`](Self::over_copies_image_memory) too.
     pub over_copies_unkept_kind_image_memory: u64,
-    /// Idle allocations the block-maker thread freed: one at a time, each once it had been idle,
-    /// holding no live block, for 250 ms, whatever the device's queues were doing.
+    /// Idle allocations freed: by the block-maker thread one at a time, each once it had been
+    /// idle, holding no live block, for 250 ms, whatever the device's queues were doing; and,
+    /// whatever their age, by an allocation whose first call failed for want of memory, in its own
+    /// pass ([`allocation_retries`](Self::allocation_retries)).
     pub allocations_freed: u64,
-    /// `vkQueueSubmit2` calls that met one of the block-maker thread's `vkFreeMemory` calls: made
-    /// while it was inside one, or inside the driver as one began. Its frees are an idle
-    /// allocation's, an imported or exported block's given back, a texture's allocation of its
-    /// own, a surface plane's import, a copy's staging buffer of its own, and one it made and
-    /// could not use. A driver may hold such a call until the free returns. A call made during a
-    /// free is counted as it enters the driver, one that a free began beside as it returns.
+    /// `vkQueueSubmit2` calls that met one of the block-maker thread's `vkFreeMemory` calls, or one
+    /// of an allocation's own pass of idle memory on another thread
+    /// ([`maker_memory_calls`](Self::maker_memory_calls)): made while one was inside the driver, or
+    /// inside the driver as one began. The block-maker thread's frees are an idle allocation's,
+    /// an imported or exported block's given back, a texture's allocation of its own, a surface
+    /// plane's import, a copy's staging buffer of its own, and one it made and could not use. A
+    /// driver may hold such a call until the free returns. A call made during a free is counted as
+    /// it enters the driver, one that a free began beside as it returns.
     pub submissions_during_frees: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) those calls took, from each call to its
     /// return, in total: the time the driver may have held them behind the frees, with their own

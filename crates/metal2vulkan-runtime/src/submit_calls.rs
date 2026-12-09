@@ -10,31 +10,34 @@
 //! calls, the one it met, and what the thread made is handed on as soon as its call returned. A
 //! submit never waits for the block-maker thread: its call counts itself in and out under a lock
 //! held for an add, and wakes the thread only while it waits. A take that allocates on the
-//! consumer's thread makes a single call, and waits for nothing.
+//! consumer's thread makes a single call, and waits for nothing; where that call failed for want
+//! of memory, the frees of its own pass of the pool's idle memory are made as the block-maker
+//! thread makes its own (`crate::memory::free_idle_inline`).
 
 use crate::counters::Counters;
 use crate::device::lock;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Condvar, Mutex, PoisonError};
 
 /// The device's submit calls inside the driver, the ones the block-maker thread's last memory call
-/// met, and whether that thread is inside a `vkFreeMemory`.
+/// met, and the paced `vkFreeMemory` calls inside the driver.
 pub(crate) struct SubmitCalls {
     calls: Mutex<Calls>,
     /// Signalled as a call returns while a thread waits for one ([`Calls::waiting`]).
     returned: Condvar,
-    /// Whether the block-maker thread is inside a `vkFreeMemory`, which a driver may hold a
-    /// submission made now for ([`Metrics::submissions_during_frees`]).
+    /// The paced `vkFreeMemory` calls inside the driver ([`free`](Self::free)): the block-maker
+    /// thread's, and those of an allocation's own pass on another thread. A driver may hold a
+    /// submission made during one ([`Metrics::submissions_during_frees`]).
     ///
     /// [`Metrics::submissions_during_frees`]: crate::Metrics::submissions_during_frees
-    freeing: AtomicBool,
-    /// The block-maker thread's `vkFreeMemory` calls begun: a submit call that sees it change
-    /// from its entry to its return met a free that began beside it.
+    freeing: AtomicU32,
+    /// The paced `vkFreeMemory` calls begun: a submit call that sees it change from its entry to
+    /// its return met a free that began beside it.
     frees_begun: AtomicU64,
     /// The device's counters: the block-maker thread's calls and its waits.
     counters: Counters,
     /// For the device tests: while set, the block-maker thread waits inside each of its frees,
-    /// with [`freeing`](Self::freeing) set, before it calls `vkFreeMemory`.
+    /// counted in [`freeing`](Self::freeing), before it calls `vkFreeMemory`.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     hold_frees: Mutex<bool>,
 }
@@ -57,20 +60,20 @@ struct Calls {
 /// what it saw of the block-maker thread's frees as it entered.
 pub(crate) struct InDriver<'a> {
     calls: &'a SubmitCalls,
-    /// Whether the block-maker thread was inside a `vkFreeMemory` as the call entered.
+    /// Whether a paced `vkFreeMemory` was inside the driver as the call entered.
     in_free: bool,
     /// [`SubmitCalls::frees_begun`] as the call entered.
     begun: u64,
 }
 
 impl InDriver<'_> {
-    /// Whether the block-maker thread was inside a `vkFreeMemory` as the call entered.
+    /// Whether a paced `vkFreeMemory` was inside the driver as the call entered.
     pub(crate) fn entered_in_free(&self) -> bool {
         self.in_free
     }
 
-    /// After the call returned: whether it met one of the block-maker thread's frees, the one it
-    /// entered during or one that began beside it.
+    /// After the call returned: whether it met a paced free, one it entered during or one that
+    /// began beside it.
     pub(crate) fn met_free(&self) -> bool {
         self.in_free || self.calls.frees_begun.load(Relaxed) != self.begun
     }
@@ -93,7 +96,7 @@ impl SubmitCalls {
         SubmitCalls {
             calls: Mutex::new(Calls::default()),
             returned: Condvar::new(),
-            freeing: AtomicBool::new(false),
+            freeing: AtomicU32::new(0),
             frees_begun: AtomicU64::new(0),
             counters,
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -107,13 +110,13 @@ impl SubmitCalls {
         lock(&self.calls).entered += 1;
         InDriver {
             calls: self,
-            in_free: self.freeing.load(Relaxed),
+            in_free: self.freeing.load(Relaxed) > 0,
             begun: self.frees_begun.load(Relaxed),
         }
     }
 
     /// On the block-maker thread, `call`, one `vkAllocateMemory`: first [`wait_out`] the submit
-    /// calls its last memory call met, then the call, then marks the submit calls inside the
+    /// calls the last memory call met, then the call, then marks the submit calls inside the
     /// driver as it returned.
     ///
     /// [`wait_out`]: Self::wait_out
@@ -124,23 +127,24 @@ impl SubmitCalls {
         made
     }
 
-    /// On the block-maker thread, `free`, one `vkFreeMemory`: as [`call`](Self::call), with
-    /// [`freeing`](Self::freeing) set for the free's own length alone.
+    /// `free`, one `vkFreeMemory`, on the block-maker thread or in an allocation's own pass on
+    /// another thread: as [`call`](Self::call), counted in [`freeing`](Self::freeing) for the
+    /// free's own length alone.
     pub(crate) fn free(&self, free: impl FnOnce()) {
         self.wait_out();
-        self.freeing.store(true, Relaxed);
+        self.freeing.fetch_add(1, Relaxed);
         self.frees_begun.fetch_add(1, Relaxed);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        while *lock(&self.hold_frees) {
+        while crate::memory::on_block_maker() && *lock(&self.hold_frees) {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         free();
-        self.freeing.store(false, Relaxed);
+        self.freeing.fetch_sub(1, Relaxed);
         self.mark();
     }
 
-    /// Before one of the block-maker thread's memory calls: waits until every submit call its
-    /// last memory call met has returned, blocking, for no longer than those calls take; with none
+    /// Before one of the paced memory calls: waits until every submit call the last one met has
+    /// returned, blocking, for no longer than those calls take; with none
     /// left inside the driver, it returns at once. The call is counted in
     /// [`Metrics::maker_memory_calls`], and a wait in [`Metrics::maker_yields`] and
     /// [`Metrics::maker_yield_nanos`].
@@ -167,17 +171,17 @@ impl SubmitCalls {
         self.counters.maker_memory_call(Some(nanos));
     }
 
-    /// As one of the block-maker thread's memory calls returned: the submit calls inside the
-    /// driver now are the ones its next call waits out.
+    /// As one of the paced memory calls returned: the submit calls inside the driver now are the
+    /// ones the next one waits out.
     fn mark(&self) {
         let mut counts = lock(&self.calls);
         counts.met = counts.entered;
     }
 
-    /// For the tests: whether the block-maker thread is inside a `vkFreeMemory`.
+    /// For the tests: whether a paced `vkFreeMemory` is inside the driver.
     #[cfg(test)]
     pub(crate) fn freeing(&self) -> bool {
-        self.freeing.load(Relaxed)
+        self.freeing.load(Relaxed) > 0
     }
 
     /// For the tests: the threads waiting for a submit call to return.
@@ -186,8 +190,9 @@ impl SubmitCalls {
         lock(&self.calls).waiting
     }
 
-    /// For the device tests: holds each of the block-maker thread's frees, with
-    /// [`freeing`](Self::freeing) set, while `hold` is true.
+    /// For the device tests: holds each of the block-maker thread's frees, counted in
+    /// [`freeing`](Self::freeing), while `hold` is true; an allocation's own pass on another
+    /// thread is not held.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn hold_frees(&self, hold: bool) {
         *lock(&self.hold_frees) = hold;

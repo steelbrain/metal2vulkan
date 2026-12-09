@@ -400,7 +400,9 @@ in its memory.
   that fails too does a Private allocation out of device memory spill (below), and any other fail
   with the call's error. Where neither did, no second call is made.
   The consumer's call so spends its own thread on those frees, each idle allocation's
-  `BlockMappings::unmap` and `vkFreeMemory`, and only where its allocation already failed.
+  `BlockMappings::unmap` and `vkFreeMemory`, each free after the submits it waits out as the
+  block-maker thread's do (Known gaps of memory blocks), and only where its allocation already
+  failed.
 - A Private allocation takes the device-local Private type. Where that allocation itself fails
   out of device memory (never a budget poll), it takes the next memory type the resource allows,
   in the device's order: `BlockInfo::device_local` is false for such a block, and
@@ -1737,7 +1739,7 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   0.65 to 0.77 ms and up to about 22 ms (a median 1.9 to 2.9 ms for imports of 4 MiB or more), and
   a submit on another thread overlapped a free on the block-maker thread in under 1% of the boot's
   submissions (68 to 102 of about 13,600). `Metrics::submissions_during_frees` counts the submits
-  that met one of the block-maker thread's frees.
+  that met one of the block-maker thread's frees, or one of an allocation's own pass (below).
 - On the NVIDIA cards measured (an RTX 3090 under NVIDIA's Linux driver 620.70.06, and an RTX 2080),
   the driver holds a submit made while another thread is inside `vkAllocateMemory` or `vkFreeMemory`
   until that call returns, device-local memory included, and calls made back to back hold it through
@@ -1748,6 +1750,8 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   calls are the makes of the pool's 16 MiB units and of the runtime's fixed-size internals, and the
   frees of idle allocations, of the imported and exported blocks given back, of textures'
   allocations of their own, of surface planes' imports and of copies' staging buffers of their own.
+  The frees an allocation whose first call failed for want of memory makes in its own pass, on the
+  consumer's thread too (Memory blocks and buffers), follow the same rule.
   `Metrics::maker_memory_calls` counts them, `maker_yields` the ones after which it waited, and
   `maker_yield_nanos` the time. A single call still holds a submit for its own length: a take longer
   than a unit allocates its own length on the consumer's thread, with no wait, and that allocation

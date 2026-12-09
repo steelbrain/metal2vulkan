@@ -29,7 +29,9 @@
 //!   in the Private reserve and allocates nothing itself: its first call fails once, with an idle
 //!   allocation present; the thread frees the idle one in its own pass, and its retry goes.
 //! - (g) As (c), with every free of the block-maker thread held (`SubmitCalls::hold_frees`), so
-//!   that thread is late past any wait for it: the idle one is still freed, and the retry goes.
+//!   that thread is late past any wait for it: the idle one is still freed, by the take's own
+//!   pass, its free waiting out the submit calls as the block-maker thread's do
+//!   (`Metrics::maker_memory_calls`), and the retry goes.
 //! - (h) An ask of the block-maker thread to free every idle allocation now
 //!   (`Pool::free_idle_now`), made while its pass for an earlier ask has the pool's lock dropped
 //!   (`Pool::gate_window`), is answered at once by its next pass, not at its next wake.
@@ -537,6 +539,11 @@ fn a_shared_allocation_out_of_memory_goes_on_its_retry_while_the_block_maker_is_
             (1, 1, 1),
             "{name}: (retries, retries made, allocations freed)"
         );
+        // The take's free of the idle allocation, on the test's thread, waited out the submit
+        // calls as the block-maker thread's frees do: the one paced memory call while the thread
+        // makes nothing and its frees are held.
+        let paced = device.counters().metrics().maker_memory_calls - before.maker_memory_calls;
+        assert_eq!(paced, 1, "{name}: the take's frees paced");
         report(
             name,
             &device,
