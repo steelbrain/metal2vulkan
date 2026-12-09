@@ -4827,4 +4827,172 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             println!("{name}: each mask kept its own samples");
         });
     }
+
+    /// The recorded streams' medians, from one census of the render encoders of the eight
+    /// recorded streams the lab plays (counts only): 3 render encoders a command buffer (each
+    /// stream's median 1, 1, 2, 2, 4, 4, 4 or 4), 1 draw an encoder (every stream's median; their
+    /// means 3.6 to 21.0), and before that draw each setter whose share of the encoders that call
+    /// it before their first draw is, at the streams' median, at least half: the render pipeline
+    /// state (100%), the scissor rectangle (95.8%), the viewport (63.3%), and the vertex buffer,
+    /// fragment buffer, fragment texture and fragment sampler binds (2.24, 1.25, 0.97 and 0.59
+    /// calls an encoder, rounded to 2, 1, 1 and 1; the streams bind samplers in ranges, which the
+    /// runtime takes one at a time). No other state setter reaches half: the depth-stencil state
+    /// and the stencil reference 5.35%, and cull, winding, blend colour, depth bias, depth clip,
+    /// fill mode and line width 0%.
+    const HELD_ENCODERS: u32 = 3;
+    const HELD_DRAWS: u32 = 1;
+
+    /// The most user-space instructions a draw of [`HELD_ENCODERS`] encoders of [`HELD_DRAWS`]
+    /// draws may retire on the encoding thread, each encoder's open, setters and end included, on
+    /// a device opened without the validation layer, in an optimised build, every encoder setting
+    /// the same values: lavapipe's 14 806 on Mesa 26.2.4, measured at the runtime of
+    /// development's 70fe19a5d1, plus a tenth. No card measured it: an RTX 5080 Laptop GPU, an
+    /// RTX 3090, an RTX 2080, an Iris Xe, a Radeon 780M, an RX 7900 XTX and an RX 550 have no count
+    /// of it, so it holds where the device's type is a CPU's (lavapipe's) alone.
+    const HELD_STATE_INSTRUCTIONS: u64 = 16_286;
+
+    /// The same, the encoders setting cull `Back` and `None` in turn: lavapipe's 14 800 on
+    /// Mesa 26.2.4 at the same runtime, plus a tenth, measured on no card.
+    const HELD_STATE_ALTERNATING_INSTRUCTIONS: u64 = 16_280;
+
+    /// The user-space instructions a draw retires on the encoding thread in work shaped as the
+    /// recorded streams' medians ([`HELD_ENCODERS`]): 32 command buffers of 3 render encoders of 1
+    /// draw, each encoder opened on the same `Load` and `Store` target, then setting the render
+    /// pipeline state, the viewport and scissor rectangle over the target, two vertex buffers, a
+    /// fragment buffer, a fragment texture and a fragment sampler state, drawing, and ending;
+    /// counted from the first encoder's open to the last's end, per draw. Measured twice: every
+    /// encoder setting the same values, at most [`HELD_STATE_INSTRUCTIONS`], and the encoders
+    /// setting cull `Back` and `None` in turn, at most [`HELD_STATE_ALTERNATING_INSTRUCTIONS`], so
+    /// a change that spares only the encoders of equal state shows its share in the first alone.
+    /// As many command buffers of each shape are recorded and run first, so the counted ones find
+    /// their facts made and their command buffers' pools grown. The bars are lavapipe's and hold
+    /// where the device's type is a CPU's; on a GPU, where none was measured, the test prints its
+    /// counts and holds none. Printed per draw, and held, in an optimised build where the kernel
+    /// offers the counter (Linux; `crate::tests::budget`). The fixture's fragment function reads
+    /// none of the three fragment slots bound.
+    #[test]
+    fn every_device_draws_stream_shaped_encoders_within_the_instruction_budget() {
+        use crate::{SamplerDescriptor, SamplerState};
+        const COMMAND_BUFFERS: u32 = 32;
+        let Some(library) = examples() else {
+            return;
+        };
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        let test = Label::DrawHeldStateInstructions;
+        let instance = crate::tests::validation::unlayered(test.name());
+        crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
+                return;
+            };
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let uniforms = buffers.of(&device, &[0; 16]);
+            for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
+                (device.grant_indices(class, first, 1))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
+            let mut t = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+            t.usage = TextureUsage::SHADER_READ;
+            let texture = (device.new_texture(&t, Some(4096)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let sampler: SamplerState = (device.new_sampler_state(&SamplerDescriptor::new(), 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let mut pass = pass(&color, None);
+            pass.color_attachments[0].load_action = crate::LoadAction::Load;
+            let viewport = Viewport {
+                origin_x: 0.0,
+                origin_y: 0.0,
+                width: f64::from(SIDE),
+                height: f64::from(SIDE),
+                znear: 0.0,
+                zfar: 1.0,
+            };
+            let scissor = ScissorRect {
+                x: 0,
+                y: 0,
+                width: u64::from(SIDE),
+                height: u64::from(SIDE),
+            };
+            let queue = (device.new_command_queue(COMMAND_BUFFERS + 1)).expect("a queue");
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let record = |command_buffer: &CommandBuffer, alternating: bool| {
+                for k in 0..HELD_ENCODERS {
+                    let mut encoder = (command_buffer.render_command_encoder(&pass))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    draw(encoder.set_render_pipeline_state(&state));
+                    draw(encoder.set_viewport(viewport));
+                    encoder.set_scissor_rect(scissor);
+                    if alternating {
+                        let cull = [CullMode::Back, CullMode::None][(k % 2) as usize];
+                        encoder.set_cull_mode(cull);
+                    }
+                    draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                    draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                    draw(encoder.set_fragment_buffer(Some(&uniforms), 0, 0));
+                    draw(encoder.set_fragment_texture(Some(&texture), 0));
+                    draw(encoder.set_fragment_sampler_state(Some(&sampler), 0));
+                    for _ in 0..HELD_DRAWS {
+                        draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                    }
+                    encoder.end_encoding();
+                }
+            };
+            let mut per_draw = Vec::new();
+            let made = || -> Vec<CommandBuffer> {
+                (0..COMMAND_BUFFERS)
+                    .map(|_| queue.command_buffer().expect("a command buffer"))
+                    .collect()
+            };
+            for alternating in [false, true] {
+                let warm = made();
+                for command_buffer in &warm {
+                    record(command_buffer, alternating);
+                }
+                for command_buffer in &warm {
+                    run(name, command_buffer);
+                }
+                let command_buffers = made();
+                let ((), counted) = (counter.measure(|| {
+                    for command_buffer in &command_buffers {
+                        record(command_buffer, alternating);
+                    }
+                }))
+                .expect("a count");
+                for command_buffer in &command_buffers {
+                    run(name, command_buffer);
+                }
+                per_draw.push(counted / u64::from(COMMAND_BUFFERS * HELD_ENCODERS * HELD_DRAWS));
+            }
+            let [same, alternating] = per_draw[..] else {
+                unreachable!("two measures");
+            };
+            let (_, vk_instance) = instance.raw();
+            // SAFETY: the device's physical device is one of the instance's.
+            let properties =
+                unsafe { vk_instance.get_physical_device_properties(device.core().physical) };
+            let held = properties.device_type == ash::vk::PhysicalDeviceType::CPU;
+            println!(
+                "{name}: user-space instructions a draw of stream-shaped encoders: {same} with \
+                 every encoder's state the same (the bar {HELD_STATE_INSTRUCTIONS}), {alternating} \
+                 with cull alternating (the bar {HELD_STATE_ALTERNATING_INSTRUCTIONS}){}",
+                if held { "" } else { "; no bar on this device" }
+            );
+            crate::tests::budget::measured(test.name(), name);
+            assert!(
+                !held || same <= HELD_STATE_INSTRUCTIONS,
+                "{name}: a draw {same} instructions, over {HELD_STATE_INSTRUCTIONS}"
+            );
+            assert!(
+                !held || alternating <= HELD_STATE_ALTERNATING_INSTRUCTIONS,
+                "{name}: a draw with cull alternating {alternating} instructions, over \
+                 {HELD_STATE_ALTERNATING_INSTRUCTIONS}"
+            );
+        });
+    }
 }

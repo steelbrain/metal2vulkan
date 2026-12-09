@@ -334,6 +334,7 @@ labels! {
     DrawDepthTests = "draw_depth_tests",
     DrawDualSource = "draw_dual_source",
     DrawFourSamples = "draw_four_samples",
+    DrawHeldStateInstructions = "draw_held_state_instructions",
     DrawIndexPlace = "draw_index_place",
     DrawIndexedPatches = "draw_indexed_patches",
     DrawIndirect = "draw_indirect",
