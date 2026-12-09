@@ -371,6 +371,10 @@ What the matrix does not judge yet:
   matrix item names;
 - lavapipe and the Windows host's and the Mac's legs, which run no harness suite.
 
+Each card and row named above with its spread is a hole in the matrix, so that list only shrinks:
+a pair leaves it once the cause of its spread is read and fixed, or once its count is made stable,
+and no pair joins it without the planner's ruling.
+
 Every cache has a test that fills it past its capacity and records its gauge.
 
 Four kinds of harness record are parked (`PARKED_RECORDS` in `scripts/matrix/results.py`): the
