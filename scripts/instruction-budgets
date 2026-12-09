@@ -16,7 +16,9 @@
 # `INSTRUCTIONS-NOT-MEASURED <name>: <why>` and passes. Having measured, it prints
 # `INSTRUCTIONS-MEASURED <test> <name>: optimised build` and holds its bar. The gate passes only
 # when nextest passes, no line says not measured or SKIPPED, and every test it ran printed a
-# measured line. A new budget test joins the list below in the commit that adds it.
+# measured line (nextest indents a test's output, so the lines are read past leading blanks). Its
+# last line is `INSTRUCTIONS-GATE PASS: ...` or `INSTRUCTIONS-GATE FAIL: ...`, with the counts,
+# and it exits 0 only on PASS. A new budget test joins the list below in the commit that adds it.
 set -uo pipefail
 
 tests=(
@@ -44,11 +46,11 @@ ran=${ran:-0}
 measured=$(sed -n 's/^[[:space:]]*INSTRUCTIONS-MEASURED \([^[:space:]]*\) .*/\1/p' "$out" | sort -u | wc -l)
 unmeasured=$(grep -ac '^[[:space:]]*INSTRUCTIONS-NOT-MEASURED ' "$out")
 skipped=$(grep -ac '^[[:space:]]*SKIPPED' "$out")
-verdict=pass
+verdict=PASS
 if [ "$status" -ne 0 ] || [ "$ran" -eq 0 ] || [ "$measured" -ne "$ran" ] \
   || [ "$unmeasured" -ne 0 ] || [ "$skipped" -ne 0 ]; then
   verdict=FAIL
 fi
 echo "INSTRUCTIONS-GATE $verdict: $measured of $ran tests measured, $unmeasured not-measured" \
   "lines, $skipped skipped, nextest exit $status"
-[ "$verdict" = pass ]
+[ "$verdict" = PASS ]
