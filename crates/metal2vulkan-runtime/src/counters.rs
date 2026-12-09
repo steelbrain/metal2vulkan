@@ -688,6 +688,8 @@ pub(crate) enum Gauge {
     SurfaceImportBytes,
     /// [`Gauges::releases_waiting`].
     ReleasesWaiting,
+    /// [`Gauges::managed_overs_released`].
+    ManagedOversReleased,
     /// [`Gauges::indirect_command_buffers`].
     IndirectCommandBuffers,
     /// [`Gauges::preprocess_used_bytes`].
@@ -1153,6 +1155,7 @@ struct Atomics {
     export_bytes: AtomicU64,
     surface_import_bytes: AtomicU64,
     releases_waiting: AtomicU64,
+    managed_overs_released: AtomicU64,
     indirect_command_buffers: AtomicU64,
     preprocess_used_bytes: AtomicU64,
     preprocess_idle_bytes: AtomicU64,
@@ -2187,6 +2190,7 @@ impl Counters {
             Gauge::ExportBytes => &a.export_bytes,
             Gauge::SurfaceImportBytes => &a.surface_import_bytes,
             Gauge::ReleasesWaiting => &a.releases_waiting,
+            Gauge::ManagedOversReleased => &a.managed_overs_released,
             Gauge::IndirectCommandBuffers => &a.indirect_command_buffers,
             Gauge::PreprocessUsedBytes => &a.preprocess_used_bytes,
             Gauge::PreprocessIdleBytes => &a.preprocess_idle_bytes,
@@ -2691,6 +2695,7 @@ impl Counters {
             export_bytes: a.export_bytes.load(Relaxed),
             surface_import_bytes: a.surface_import_bytes.load(Relaxed),
             releases_waiting: a.releases_waiting.load(Relaxed),
+            managed_overs_released: a.managed_overs_released.load(Relaxed),
             indirect_command_buffers: a.indirect_command_buffers.load(Relaxed),
             preprocess_used_bytes: a.preprocess_used_bytes.load(Relaxed),
             preprocess_idle_bytes: a.preprocess_idle_bytes.load(Relaxed),
@@ -4622,6 +4627,15 @@ pub struct Gauges {
     /// counts until the block-maker thread has freed it. So once this reads 0 with no command
     /// buffer live, every release made before is done.
     pub releases_waiting: u64,
+    /// Released textures over a Managed buffer's device copy, each in an image of its own
+    /// ([`Buffer::new_texture`](crate::Buffer::new_texture) on a device without unified memory),
+    /// whose images their buffers still keep for a copy back their written texels owe the device
+    /// copy. The upload that leads the next submission makes each such copy, counted in
+    /// [`Metrics::over_copies`](crate::Metrics::over_copies), and the image goes once that upload
+    /// retires; a buffer released first drops its own uncopied. So at most the textures released
+    /// since the last submission count here. Metal has no counterpart: its texture over a buffer
+    /// shares the buffer's storage.
+    pub managed_overs_released: u64,
     /// Indirect command buffers alive, each with its records' block
     /// ([`Device::new_indirect_command_buffer`](crate::Device::new_indirect_command_buffer)).
     pub indirect_command_buffers: u64,

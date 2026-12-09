@@ -1450,9 +1450,13 @@ impl Drop for TextureInner {
             {
                 core.counters.fall(Gauge::TexturesCopiedOver);
                 match named.buffer.held().1 {
-                    // Its buffer keeps its image where a copy back is owed
-                    // (`crate::over::ManagedOvers`).
-                    Some(_) => named.buffer.over_entries().release(self.id),
+                    // Its buffer keeps its image where a copy back is owed, which the next
+                    // submission makes (`crate::over::ManagedOvers`).
+                    Some(_) => {
+                        if named.buffer.over_entries().release(self.id) {
+                            core.work.owe_back(&named.buffer);
+                        }
+                    }
                     None => {
                         core.copied_overs.fetch_sub(1, Ordering::Relaxed);
                     }

@@ -2404,8 +2404,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     reads the device copy between the upload and the capture's copies, which overwrite every byte
     it would write, and the texture's copy in after them takes the consumer's bytes. The write's
     submission also owes each other texture over a range that meets its a copy
-    in. A texture released while its copy back is owed leaves its image with the buffer until a reader takes it
-    or the buffer is released, which drops it uncopied; `Gauges::textures` counts it meanwhile.
+    in. A texture released while its copy back is owed leaves its image with the buffer for that
+    copy alone, which the upload that leads the next submission makes, whatever that submission
+    reads, unless a reader took it first; then the image goes. The buffer's release drops it
+    uncopied. So the buffer keeps only the textures released since the last submission:
+    `Gauges::managed_overs_released` counts them, and `Gauges::textures` their images. A write
+    by a command buffer never committed, or ended before it was submitted, never runs and owes
+    nothing.
     A host write the program does not tell with `did_modify_range` reaches such a texture only
     at a later event that copies it in; Metal leaves what the texture shows then undefined. An M3
     Max on macOS 27.0.1 shows the untold write

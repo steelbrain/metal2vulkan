@@ -509,8 +509,14 @@ mod on_device {
     /// The images a Managed buffer keeps for its released textures over its device copy stay
     /// bounded under a steady churn with no reader of the device copy: 200 rounds, each making a
     /// texture over a range of the buffer no other round's meets, writing it by a blit in a
-    /// command buffer that runs to completion, and releasing it. The device's live textures are
-    /// the same at rounds 100 and 200, once the frees in flight have run.
+    /// command buffer that runs to completion, and releasing it. An entry is kept only after a
+    /// submitted write, and every submission takes the released ones' copies back, so after each
+    /// round's release the buffer keeps the one released since the last submission
+    /// (`Gauges::managed_overs_released` at most 1), and the device's live textures are the same
+    /// at rounds 100 and 200, once the frees in flight have run. One more submission, which reads
+    /// nothing of the buffer, makes the last one's copy back, counted in `Metrics::over_copies`,
+    /// and keeps none. A texture written and released, then its buffer released before any
+    /// submission, goes uncopied with the buffer.
     #[test]
     fn every_device_bounds_the_released_textures_a_managed_buffer_keeps() {
         each_device_in_both_forms(Label::OverManagedReleased, |name, _, device| {
@@ -530,7 +536,9 @@ mod on_device {
             (device.grant_indices(IndexClass::Texture, 4096, ROUNDS)).expect("a grant");
             let queue = device.new_command_queue(4).expect("a queue");
             let written = plain(name, &device, &texels(0x5A));
+            let scratch = plain(name, &device, &texels(0));
             let textures = || device.counters().gauges().textures;
+            let kept = || device.counters().gauges().managed_overs_released;
             let base = textures();
             let mut at = Vec::new();
             for round in 1..=ROUNDS {
@@ -544,6 +552,12 @@ mod on_device {
                 );
                 run(name, &queue, |cb| blit(cb, &written, &texture));
                 drop(texture);
+                assert!(
+                    kept() <= 1,
+                    "{name}: round {round}: {} released textures kept, past the one released \
+                     since the last submission",
+                    kept()
+                );
                 if round == 100 || round == ROUNDS {
                     // The frees of the images let go of so far run off the test's thread.
                     let deadline = Instant::now() + Duration::from_secs(10);
@@ -563,7 +577,24 @@ mod on_device {
                 "{name}: {} live textures past the {base} before the rounds",
                 at[1]
             );
-            drop((written, buffer, queue));
+            // The last one's copy back goes with a submission that reads nothing of the buffer.
+            assert_eq!(kept(), 1, "{name}: the last texture kept for its copy back");
+            let before = copies(&device);
+            run(name, &queue, |cb| blit(cb, &written, &scratch));
+            assert_eq!(copies(&device) - before, 1, "{name}: the last copy back");
+            assert_eq!(kept(), 0, "{name}: none kept once it went");
+            // Released, then its buffer released first: it goes uncopied with the buffer.
+            let texture = (buffer.new_texture(&descriptor(), Some(4096), 0, pitch))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            run(name, &queue, |cb| blit(cb, &written, &texture));
+            drop(texture);
+            assert_eq!(kept(), 1, "{name}: kept for its copy back");
+            let before = copies(&device);
+            drop(buffer);
+            assert_eq!(kept(), 0, "{name}: dropped with its buffer");
+            run(name, &queue, |cb| blit(cb, &written, &scratch));
+            assert_eq!(copies(&device), before, "{name}: nothing copied back");
+            drop((written, scratch, queue));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
         });
     }
@@ -608,6 +639,11 @@ mod on_device {
             let after = device.counters().gauges().textures;
             println!(
                 "over managed uncommitted: {name}: live textures {live} before, {after} after"
+            );
+            assert_eq!(
+                device.counters().gauges().managed_overs_released,
+                0,
+                "{name}: none kept"
             );
             assert!(
                 after < live,

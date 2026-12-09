@@ -469,6 +469,8 @@ impl Done {
         }
         for (cb, pending, error) in finished {
             let written = pending.stamps_written();
+            // Its segments never submitted owe nothing for their writes.
+            command::unpend(&pending.gpu.segments[pending.next..]);
             let Pending {
                 value,
                 gpu,
@@ -507,6 +509,8 @@ impl Done {
         let mut state = self.lock();
         for (cb, pending, error) in ended {
             let written = pending.stamps_written();
+            // Its segments never submitted owe nothing for their writes.
+            command::unpend(&pending.gpu.segments[pending.next..]);
             let Pending {
                 value,
                 gpu,

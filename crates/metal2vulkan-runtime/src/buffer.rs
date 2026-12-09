@@ -522,7 +522,7 @@ impl BufferInner {
             length,
             contents,
             copy,
-            overs: Arc::default(),
+            overs: Arc::new(ManagedOvers::new(core.counters.clone())),
         })
     }
 }

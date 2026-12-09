@@ -213,6 +213,10 @@ pub(crate) struct Work {
     /// submission that left no upload unsent: they count against [`UPLOAD_BYTES`]. A texture's
     /// release adds without the work lock, which its drop may run under.
     released: AtomicU64,
+    /// The Managed buffers whose released textures over their device copies owe copies back, each
+    /// once, held weakly: the next group to go takes those copies ([`WorkState::close`]). A
+    /// texture's release adds without the work lock, which its drop may run under.
+    owed: Mutex<Vec<Weak<BufferInner>>>,
     /// For the device tests: a commit began its count of the wait for the work lock.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) counting: AtomicBool,
@@ -749,6 +753,9 @@ struct Batch {
     /// The Managed buffers with textures over their device copies its segments reach, to which
     /// its upload takes the copies back owed by writes submitted before (`crate::over`).
     reached: Vec<Arc<BufferInner>>,
+    /// The Managed buffers whose released textures' copies back its upload makes, whose device
+    /// copies, which those copies write, the upload keeps (`crate::over::ManagedOvers`).
+    released: Vec<Arc<BufferInner>>,
     /// What its segments use of memory another API shares (`Segment::handed`), by the part each
     /// segment is in where it goes member by member: the leads before it, 0 for the part ahead of
     /// the first lead's ([`parts`]). Empty where none uses any.
@@ -878,6 +885,7 @@ impl Work {
             spans: Condvar::new(),
             wake_at: AtomicU64::new(u64::MAX),
             released: AtomicU64::new(0),
+            owed: Mutex::new(Vec::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             counting: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1456,6 +1464,15 @@ impl Work {
     /// soon; counting it anyway can only submit the others sooner.
     pub(crate) fn released(&self, bytes: u64) {
         self.released.fetch_add(bytes, Ordering::Relaxed);
+    }
+
+    /// A texture over `buffer`'s device copy in an image of its own was released owing its copy
+    /// back: the upload that leads the next group to go makes it ([`WorkState::close`]).
+    pub(crate) fn owe_back(&self, buffer: &Arc<BufferInner>) {
+        let mut owed = lock(&self.owed);
+        if !(owed.iter()).any(|held| std::ptr::eq(held.as_ptr(), Arc::as_ptr(buffer))) {
+            owed.push(Arc::downgrade(buffer));
+        }
     }
 
     /// The consumer released `block`: where an upload not yet submitted holds it, the release is
@@ -2313,6 +2330,7 @@ impl WorkState {
             written: Vec::new(),
             wrote: Vec::new(),
             reached: Vec::new(),
+            released: Vec::new(),
             handed: Vec::new(),
             flushes: None,
             lost: None,
@@ -2505,6 +2523,15 @@ impl WorkState {
         // readers on the device's one `VkQueue` is known (`crate::over::ManagedOvers`).
         for buffer in &batch.reached {
             buffer.over_entries().backs(None, &mut batch.backs);
+        }
+        // The copies back owed by released textures over a Managed buffer's device copy, for
+        // writes submitted before, whatever the batch reaches: its upload makes them and keeps
+        // the device copies they write, and the entries go (`crate::over::ManagedOvers`).
+        let owed: Vec<Weak<BufferInner>> = lock(&core.work.owed).drain(..).collect();
+        for buffer in owed.iter().filter_map(Weak::upgrade) {
+            if buffer.over_entries().released_backs(&mut batch.backs) {
+                batch.released.push(buffer);
+            }
         }
         batch.take(taken);
         // One progress value, or, where it goes member by member, one for each part, the last
@@ -2987,6 +3014,7 @@ impl Batch {
             written: Vec::new(),
             wrote: Vec::new(),
             reached: Vec::new(),
+            released: Vec::new(),
             handed: Vec::new(),
             flushes: None,
             lost: None,
@@ -3181,6 +3209,7 @@ fn submit(
         watch,
         overs,
         backs,
+        released: owed,
         written,
         wrote,
         starts,
@@ -3265,6 +3294,8 @@ fn submit(
             over::record_side(device, last.command, &overs, true, cause, counters);
         }
         (last.held).extend(backs.into_iter().map(|(_, _, image)| Held::Texture(image)));
+        let copies = owed.iter().filter_map(|buffer| buffer.held().1.cloned());
+        (last.held).extend(copies.map(Held::Copy));
         record::barrier(device, last.command, Reach::Host);
         core.counters.count(Metric::UploadBarriers);
         let ended = last.end(core);

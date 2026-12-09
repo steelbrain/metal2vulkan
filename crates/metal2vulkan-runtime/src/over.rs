@@ -50,7 +50,7 @@
 //! the segment made.
 
 use crate::copy_out;
-use crate::counters::{Counters, Metric};
+use crate::counters::{Counters, Gauge, Metric};
 use crate::device::lock;
 use crate::hazard::Access;
 use crate::kept::AddressHasher;
@@ -579,7 +579,8 @@ struct Entry {
     /// The segments that wrote it and are not yet submitted. The upload that leads a submission
     /// runs before them, so it takes no copy back for their writes; each one's submission makes
     /// the copy back owed to it, unless a later command of its own command buffer took it. One
-    /// whose command buffer is never committed leaves the entry until the buffer is released.
+    /// that never runs (its command buffer never committed, or ended before it was submitted)
+    /// takes its count back (`crate::command::unpend`).
     pending: u32,
     /// The texture is released: the entry lives for its copy back alone, and its id may name a
     /// texture made since, which a lookup by id finds instead.
@@ -622,13 +623,22 @@ impl Entry {
 ///   submission of its own (`crate::capture`), and settled with no copy where the capture's
 ///   ranges cover the texture's whole range and its copy-in goes first in the submission
 ///   ([`backs_before`](ManagedOvers::backs_before)). A texture released while its copy back is owed
-///   leaves its image with the buffer until a reader takes it or the buffer is released, which
-///   drops it uncopied.
-#[derive(Default)]
+///   leaves its image with the buffer for that copy alone: the upload that leads the next
+///   submission takes it, whatever that submission reads, unless a reader took it first, and the
+///   entry goes with it ([`released_backs`](ManagedOvers::released_backs)). The buffer's release
+///   drops it uncopied. So the released entries a buffer keeps are those released since the last
+///   submission, counted in
+///   [`Gauges::managed_overs_released`](crate::Gauges::managed_overs_released). A texture written
+///   only by a command buffer never committed owes nothing for that write: its drop takes the
+///   write's pending count back ([`unpend`](ManagedOvers::unpend)).
 pub(crate) struct ManagedOvers {
     entries: Mutex<Vec<Entry>>,
     /// The entries' count, read without the lock.
     count: AtomicUsize,
+    /// The released entries' count, which the device's gauge holds
+    /// ([`Gauges::managed_overs_released`](crate::Gauges::managed_overs_released)).
+    released: AtomicUsize,
+    counters: Counters,
 }
 
 /// A texture over a buffer no host write reaches in an image of its own, as the submissions keep
@@ -760,6 +770,14 @@ impl PrivateOvers {
     }
 }
 
+impl Drop for ManagedOvers {
+    /// Its released entries go uncopied with it, with the buffer.
+    fn drop(&mut self) {
+        let released = *self.released.get_mut() as u64;
+        self.counters.fall_by(Gauge::ManagedOversReleased, released);
+    }
+}
+
 /// Whether two ranges meet.
 fn meets(a: (u64, u64), b: (u64, u64)) -> bool {
     a.0 < b.1 && b.0 < a.1
@@ -771,9 +789,32 @@ fn meets_any(ranges: &[(u64, u64)], range: (u64, u64)) -> bool {
 }
 
 impl ManagedOvers {
+    /// A buffer's, with no entry, whose released entries count in `counters`.
+    pub(crate) fn new(counters: Counters) -> ManagedOvers {
+        ManagedOvers {
+            entries: Mutex::new(Vec::new()),
+            count: AtomicUsize::new(0),
+            released: AtomicUsize::new(0),
+            counters,
+        }
+    }
+
     /// Whether the buffer has an entry.
     pub(crate) fn any(&self) -> bool {
         self.count.load(Relaxed) > 0
+    }
+
+    /// Notes `entries` as they now stand: their count, and the released ones' in the device's
+    /// gauge. Under the entries' lock, so the gauge moves in the order the entries change.
+    fn counted(&self, entries: &[Entry]) {
+        self.count.store(entries.len(), Relaxed);
+        let released = entries.iter().filter(|entry| entry.released).count();
+        let was = self.released.swap(released, Relaxed);
+        let gauge = Gauge::ManagedOversReleased;
+        match released > was {
+            true => self.counters.rise_by(gauge, (released - was) as u64),
+            false => self.counters.fall_by(gauge, (was - released) as u64),
+        }
     }
 
     /// Keeps texture `texture`'s entry: its image, its copy and its bytes' `range` in the buffer,
@@ -791,19 +832,44 @@ impl ManagedOvers {
             pending: 0,
             released: false,
         });
-        self.count.store(entries.len(), Relaxed);
+        self.counted(&entries);
     }
 
-    /// Texture `texture` is released: its entry goes, but for a copy back owed.
-    pub(crate) fn release(&self, texture: u32) {
+    /// Texture `texture` is released: its entry goes, but for a copy back owed. Answers whether
+    /// it stays for one, which the next submission takes
+    /// ([`released_backs`](Self::released_backs)).
+    pub(crate) fn release(&self, texture: u32) -> bool {
         let mut entries = lock(&self.entries);
+        let mut stays = false;
         entries.retain_mut(|entry| {
             if entry.of(texture) {
                 entry.released = true;
+                stays = entry.back || entry.pending > 0;
             }
             !entry.released || entry.back || entry.pending > 0
         });
-        self.count.store(entries.len(), Relaxed);
+        self.counted(&entries);
+        stays
+    }
+
+    /// The upload that leads a submission, whatever the submission reads: each copy back owed by
+    /// a released texture, for a write submitted before, taken into `backs`, and its entry gone.
+    /// Answers whether it took any, the copies writing the buffer's device copy, which the upload
+    /// then keeps. A live texture's copy back waits for a reader ([`backs`](Self::backs)).
+    pub(crate) fn released_backs(&self, backs: &mut Vec<Back>) -> bool {
+        let mut entries = lock(&self.entries);
+        let mut took = false;
+        for entry in entries
+            .iter_mut()
+            .filter(|entry| entry.released && entry.back)
+        {
+            backs.push((entry.texture, entry.copy, Arc::clone(&entry.image)));
+            entry.back = false;
+            took = true;
+        }
+        entries.retain(|entry| !entry.released || entry.back || entry.pending > 0);
+        self.counted(&entries);
+        took
     }
 
     /// A segment not yet submitted wrote texture `texture` for the first time, which its
@@ -837,8 +903,9 @@ impl ManagedOvers {
         }
     }
 
-    /// A segment that wrote texture `texture` was withdrawn from its submission and never runs
-    /// (`CommandBufferError::OutOfMemory`): its write settles, owing nothing.
+    /// A segment that wrote texture `texture` never runs: withdrawn from its submission
+    /// (`CommandBufferError::OutOfMemory`), ended before it was submitted, or of a command buffer
+    /// never committed. Its write settles, owing nothing.
     pub(crate) fn unpend(&self, texture: u32) {
         if let Some(entry) = lock(&self.entries).iter_mut().find(|e| e.of(texture)) {
             entry.pending = entry.pending.saturating_sub(1);
@@ -865,7 +932,7 @@ impl ManagedOvers {
             }
         }
         entries.retain(|entry| !entry.released || entry.back || entry.pending > 0);
-        self.count.store(entries.len(), Relaxed);
+        self.counted(&entries);
     }
 
     /// A command of the command buffer that wrote `textures` and reads the device copy after
@@ -914,7 +981,7 @@ impl ManagedOvers {
             }
         }
         entries.retain(|entry| !entry.released || entry.back || entry.pending > 0);
-        self.count.store(entries.len(), Relaxed);
+        self.counted(&entries);
     }
 
     /// A capture copied `ranges` of the consumer's bytes into the device copy (`crate::capture`),
