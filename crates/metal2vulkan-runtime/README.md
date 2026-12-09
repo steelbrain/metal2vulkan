@@ -5058,6 +5058,16 @@ cache is answered compile-required on both.
   154.0-155.0 us (+12.8%), and an RTX 3090 (NVIDIA 620.70.06) 131.7-132.7 us against
   164.2-165.6 us (-20.1%) and 151.2-153.6 us against 170.9-172.1 us (-12.0%). The harness's
   integer `simd_reduce` is within 1.7% on the four.
+- A `float` or `half` `simd_min` or `simd_max` whose call does not carry `nnan` hands the device's
+  subgroup minimum or maximum the reduction's identity (`+inf` for the minimum, `-inf` for the
+  maximum) in place of each NaN lane's operand, on every device: SPIR-V picks the number of a NaN
+  and a number there, yet under `SignedZeroInfNanPreserve` a device can answer a NaN or another
+  lane's number. That select costs GPU time where the reductions are nearly all of a kernel's work.
+  For dependent `float` `simd_min`s and `simd_max`s without `nnan`, 128 a thread and little else,
+  against the same kernel without the select, the median of five alternated rounds' GPU time at the
+  50th percentile: an RX 7900 XTX (RADV, Mesa 26.2.6, Linux 7.3.3) 133.4 µs against 125.1 µs
+  (+6.6%), an Iris Xe of RPL-P (ANV, Mesa 26.2.6, Linux 7.3.1) 2455.6 µs against 2369.6 µs
+  (+3.6%), and an RTX 3090 (NVIDIA 620.70.06, Linux 7.3.1) 567.3 µs against 566.7 µs (+0.1%).
 - A kernel's four word stores at consecutive words of one 16-byte block are one 16-byte store where
   the invocation's address is a multiple of 16. Elsewhere, on a device whose compute stage runs the
   subgroup ballot and shuffle classes, a kernel that binds its buffers stores the aligned 16-byte
