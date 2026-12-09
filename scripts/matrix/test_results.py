@@ -186,6 +186,37 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(self.problems(recs(metric={key: 4}), base), [])
         self.assertEqual(self.problems(recs(metric={key: 9}), None), [])
 
+    def test_a_play_s_submissions_hold_a_band_of_its_base_either_way(self):
+        # Grouping command buffers into submissions waits on completions by design (the runtime's
+        # room), so two plays of one stream at one commit on one card differ by a few: 70,525 and
+        # 70,526 on the RTX 5080. A play's submissions fail only past 0.1% of the base's either
+        # way; its other judged totals stay equal.
+        key, barriers = "replay-rt/s/whole/submissions", "replay-rt/s/whole/barriers"
+        base = recs(metric={key: 70_525, barriers: 710_876})
+        for now in (70_525, 70_526, 70_525 - 70, 70_525 + 70):
+            self.assertEqual(self.problems(recs(metric={key: now, barriers: 710_876}), base), [], now)
+        for now in (70_525 + 71, 70_525 - 71):
+            self.assertEqual(self.problems(recs(metric={key: now, barriers: 710_876}), base),
+                             [f"metric {key}: 70525 -> {now} ({(now / 70_525 - 1) * 100:+.3f}%): past the "
+                              "0.1% band either way"], now)
+        self.assertEqual(self.problems(recs(metric={key: 70_525, barriers: 710_879}), base),
+                         [f"metric {barriers}: 710876 -> 710879"])
+        # Still a judged total: a play that lacks it fails.
+        self.assertEqual(self.problems(recs(metric={barriers: 710_876}), base),
+                         [f"metric {key}: 70525 -> none: recorded at the base and not now (a play that did "
+                          "not finish its range, a row whose check failed)"])
+        # A harness count named so is no play's.
+        self.assertEqual(self.problems(recs(metric={"a/submissions": 2}), recs(metric={"a/submissions": 1})),
+                         ["metric a/submissions: 1 -> 2"])
+
+    def test_the_round_shows_each_banded_play_count_beside_its_base_s(self):
+        key = "replay-rt/s/whole/submissions"
+        self.assertEqual(results.play_band_lines({key: 70_526, "replay-rt/s/whole/passes": 9}, {key: 70_525}),
+                         [f"{key} 70526, base 70525 (+0.001%), band 0.1% either way"])
+        self.assertEqual(results.play_band_lines({key: 70_526}, {}),
+                         [f"{key} 70526, no base, band 0.1% either way"])
+        self.assertEqual(results.play_band_lines({}, {key: 70_525}), [])
+
     def test_an_idle_row_s_counts_fail_on_any_change_and_where_the_leg_lacks_them(self):
         # Their frees, a number each row makes, and each bucket of idle time, every free on time.
         frees, late = "harness-new/idle_frees_under_commits/frees", "harness-new/idle_frees/frees_275_350"
