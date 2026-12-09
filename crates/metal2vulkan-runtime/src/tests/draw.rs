@@ -4828,17 +4828,10 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         });
     }
 
-    /// The recorded streams' medians, from one census of the render encoders of the eight
-    /// recorded streams the lab plays (counts only): 3 render encoders a command buffer (each
-    /// stream's median 1, 1, 2, 2, 4, 4, 4 or 4), 1 draw an encoder (every stream's median; their
-    /// means 3.6 to 21.0), and before that draw each setter whose share of the encoders that call
-    /// it before their first draw is, at the streams' median, at least half: the render pipeline
-    /// state (100%), the scissor rectangle (95.8%), the viewport (63.3%), and the vertex buffer,
-    /// fragment buffer, fragment texture and fragment sampler binds (2.24, 1.25, 0.97 and 0.59
-    /// calls an encoder, rounded to 2, 1, 1 and 1; the streams bind samplers in ranges, which the
-    /// runtime takes one at a time). No other state setter reaches half: the depth-stencil state
-    /// and the stencil reference 5.35%, and cull, winding, blend colour, depth bias, depth clip,
-    /// fill mode and line width 0%.
+    /// The work's shape, chosen as the middle of the recorded streams: 3 render encoders a command
+    /// buffer and 1 draw an encoder, each encoder setting before its draw the render pipeline
+    /// state, the scissor rectangle, the viewport, two vertex buffers, a fragment buffer, a
+    /// fragment texture and a fragment sampler state.
     const HELD_ENCODERS: u32 = 3;
     const HELD_DRAWS: u32 = 1;
 
@@ -4856,15 +4849,15 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     const HELD_STATE_ALTERNATING_INSTRUCTIONS: u64 = 16_280;
 
     /// The user-space instructions a draw retires on the encoding thread in work shaped as the
-    /// recorded streams' medians ([`HELD_ENCODERS`]): 32 command buffers of 3 render encoders of 1
-    /// draw, each encoder opened on the same `Load` and `Store` target, then setting the render
-    /// pipeline state, the viewport and scissor rectangle over the target, two vertex buffers, a
-    /// fragment buffer, a fragment texture and a fragment sampler state, drawing, and ending;
-    /// counted from the first encoder's open to the last's end, per draw. Measured twice: every
-    /// encoder setting the same values, at most [`HELD_STATE_INSTRUCTIONS`], and the encoders
+    /// middle of the recorded streams ([`HELD_ENCODERS`]): 32 command buffers of 3 render encoders
+    /// of 1 draw, each encoder opened on the same `Load` and `Store` target, then setting the
+    /// render pipeline state, the viewport and scissor rectangle over the target, two vertex
+    /// buffers, a fragment buffer, a fragment texture and a fragment sampler state, drawing, and
+    /// ending; counted from the first encoder's open to the last's end, per draw. Measured twice:
+    /// every encoder setting the same values, at most [`HELD_STATE_INSTRUCTIONS`], and the encoders
     /// setting cull `Back` and `None` in turn, at most [`HELD_STATE_ALTERNATING_INSTRUCTIONS`], so
-    /// a change that spares only the encoders of equal state shows its share in the first alone.
-    /// As many command buffers of each shape are recorded and run first, so the counted ones find
+    /// a change that spares only the encoders of equal state shows its share in the first alone. As
+    /// many command buffers of each shape are recorded and run first, so the counted ones find
     /// their facts made and their command buffers' pools grown. The bars are lavapipe's and hold
     /// where the device's type is a CPU's; on a GPU, where none was measured, the test prints its
     /// counts and holds none. Printed per draw, and held, in an optimised build where the kernel
