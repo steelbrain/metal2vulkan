@@ -10,6 +10,7 @@ output; `parse_job` reads a job that prints, per leg, `M2V-LEG <leg> begin`,
 `M2V-SUITE <leg> <suite> exit <code>`.
 """
 
+import hashlib
 import re
 import statistics
 from pathlib import Path
@@ -223,6 +224,32 @@ def leg_uncounted(leg):
 #: Record keys, by prefix, that the harness measures: its counts sum over its own workloads, so,
 #: like its times, they compare only with a base the same harness measured.
 HARNESS_RECORDS = "harness-"
+#: The harness crate, whose files key the harness's records (harness_key).
+HARNESS_CRATE = "crates/metal2vulkan-harness"
+#: The crate's files the timed binary cannot hold, left out of the harness key: its integration
+#: tests and its unit tests' module.
+HARNESS_KEY_LEAVES_OUT = ("tests/", "src/tests.rs")
+#: A stored document's field holding the harness key it was measured under. A document from
+#: before the key holds `harness_tree` (the crate's whole tree) instead, which no key equals.
+HARNESS_KEY = "harness_key"
+
+
+def harness_key(listing):
+    """The harness key of one commit, from LISTING, `git ls-tree -r <commit>:<HARNESS_CRATE>`'s
+    output (`<mode> <type> <object>` and a tab before each file's path from the crate's root): a
+    digest of every file's line but those HARNESS_KEY_LEAVES_OUT names (a directory by a trailing
+    `/`, else one file). Any other file's change, a comment's among them, changes it. None where
+    the listing names no file (no crate at that commit), which no stored key equals."""
+    kept = []
+    for line in listing.splitlines():
+        _, tab, path = line.partition("\t")
+        if not tab:
+            raise ValueError(f"not a line of git ls-tree: {line!r}")
+        if any(path.startswith(out) if out.endswith("/") else path == out
+               for out in HARNESS_KEY_LEAVES_OUT):
+            continue
+        kept.append(line)
+    return hashlib.sha1("\n".join(sorted(kept)).encode()).hexdigest() if listing.strip() else None
 
 
 #: The kinds a base measured on another node does not compare: a count of instructions follows the

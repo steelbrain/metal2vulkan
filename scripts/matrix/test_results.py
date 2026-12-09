@@ -490,6 +490,38 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(results.time_outliers({"a": {"t": 100}, "b": {"t": 300}}, bases), ({}, {}))
 
 
+def listing(files):
+    """A `git ls-tree -r` listing of FILES, {path from the crate's root: object}."""
+    return "".join(f"100644 blob {obj}\t{path}\n" for path, obj in files.items())
+
+
+class HarnessKeyTests(unittest.TestCase):
+    CRATE = {"Cargo.toml": "a1", "src/run.rs": "b2", "src/tests.rs": "c3", "tests/rt.rs": "d4",
+             "tests/common/mod.rs": "e5"}
+
+    def key(self, changed=None):
+        return results.harness_key(listing({**self.CRATE, **(changed or {})}))
+
+    def test_the_crate_s_tests_leave_the_key_alone(self):
+        self.assertEqual(self.key({"src/tests.rs": "f6", "tests/rt.rs": "f7", "tests/new.rs": "f8"}), self.key())
+
+    def test_any_other_file_changes_the_key(self):
+        for changed in ({"src/run.rs": "f6"}, {"Cargo.toml": "f6"}, {"src/tests/mod.rs": "f6"},
+                        {"src/rt/tests.rs": "f6"}, {"benches/tests.rs": "f6"}, {"tests.rs": "f6"}):
+            self.assertNotEqual(self.key(changed), self.key(), changed)
+
+    def test_the_key_follows_the_files_not_the_listing_s_order(self):
+        lines = listing(self.CRATE).splitlines(keepends=True)
+        self.assertEqual(results.harness_key("".join(reversed(lines))), self.key())
+
+    def test_no_crate_has_no_key_and_a_document_from_before_the_key_matches_none(self):
+        self.assertIsNone(results.harness_key(""))
+        old = {"harness_tree": "0" * 40, "legs": {}}
+        self.assertNotEqual(old.get(results.HARNESS_KEY), self.key())
+        with self.assertRaises(ValueError):
+            results.harness_key("not a listing line\n")
+
+
 class HarnessBudgetTests(unittest.TestCase):
     def budget(self, leg_id, counts, times=None):
         times = times or {"harness-new/frame": 101.0, "harness-new/alu": 101.0}
