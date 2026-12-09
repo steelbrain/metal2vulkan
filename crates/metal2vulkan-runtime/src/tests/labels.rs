@@ -699,7 +699,6 @@ labels! {
     OwnImageMoves = "own_image_moves",
     OwnThreadWaits = "own_thread_waits",
     PassCountsFirstDraw = "pass_counts_first_draw",
-    PassCountsFusable = "pass_counts_fusable",
     PassCountsHeldRecords = "pass_counts_held_records",
     PassCountsOverCopies = "pass_counts_over_copies",
     PassCountsRepeatedSets = "pass_counts_repeated_sets",

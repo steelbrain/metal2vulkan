@@ -3506,8 +3506,6 @@ impl Backend for NewRuntime {
                 "renderings_before_first_draw",
                 metrics.renderings_before_first_draw,
             ),
-            ("fusable_passes", metrics.fusable_passes),
-            ("fusable_pass_barriers", metrics.fusable_pass_barriers),
             ("repeated_state_sets", metrics.repeated_state_sets),
             ("held_state_records", metrics.held_state_records),
             (
@@ -3521,14 +3519,6 @@ impl Backend for NewRuntime {
             (
                 "over_copy_bytes_before_clears",
                 metrics.over_copy_bytes_before_clears,
-            ),
-            (
-                "over_backs_after_dont_care",
-                metrics.over_backs_after_dont_care,
-            ),
-            (
-                "over_back_bytes_after_dont_care",
-                metrics.over_back_bytes_after_dont_care,
             ),
             ("over_copies_host_memory", metrics.over_copies_host_memory),
             (

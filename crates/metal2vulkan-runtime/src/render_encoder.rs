@@ -122,7 +122,6 @@ use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
 use crate::over::{self, Reached};
 use crate::pass::{
     layout_barrier, ops, resolving, LoadAction, Pass, RenderPassDescriptor, StoreAction, Target,
-    MAX_COLOR_ATTACHMENTS,
 };
 use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
@@ -317,58 +316,6 @@ fn held<T: PartialEq>(slot: &mut Option<T>, value: T) -> bool {
     let held = slot.as_ref() == Some(&value);
     *slot = Some(value);
     held
-}
-
-/// The views of a pass's attachments in their places: each colour attachment's at its index,
-/// each second plane's past the colours', then the depth attachment's and the stencil
-/// attachment's, a null view where there is none.
-type AttachmentViews = [vk::ImageView; 2 * MAX_COLOR_ATTACHMENTS + 2];
-
-/// [`AttachmentViews`] of `pass`.
-fn attachment_views(pass: &Pass) -> AttachmentViews {
-    let view = |t: Option<&Target>| t.map_or(vk::ImageView::null(), |t| t.attachment.view);
-    let mut views = [vk::ImageView::null(); 2 * MAX_COLOR_ATTACHMENTS + 2];
-    let (colors, rest) = views.split_at_mut(MAX_COLOR_ATTACHMENTS);
-    for (at, t) in colors.iter_mut().zip(&pass.colors) {
-        *at = view(t.as_ref());
-    }
-    let (planes, tests) = rest.split_at_mut(MAX_COLOR_ATTACHMENTS);
-    for (at, t) in planes.iter_mut().zip(&pass.planes) {
-        *at = t.attachment.view;
-    }
-    tests[0] = view(pass.depth.as_ref());
-    tests[1] = view(pass.stencil.as_ref());
-    views
-}
-
-/// A render encoder's pass as it ended, where it resolved nothing: what the next encoder of its
-/// command buffer, opened right after it, compares its own pass with
-/// ([`Metrics::fusable_passes`](crate::Metrics::fusable_passes)).
-pub(crate) struct EndedPass {
-    /// The Vulkan command buffer its rendering ended in.
-    command: vk::CommandBuffer,
-    views: AttachmentViews,
-    /// Metal's area and the layers.
-    area: [u32; 2],
-    layers: u32,
-    /// Its end recorded the barrier that moves its attachments home.
-    homed: bool,
-}
-
-impl EndedPass {
-    /// Whether `pass`, of the next encoder, renders the same attachments over the same area and
-    /// layers, at least one, and loads every one.
-    fn fuses(&self, pass: &Pass) -> bool {
-        let none = [vk::ImageView::null(); 2 * MAX_COLOR_ATTACHMENTS + 2];
-        let mut targets = (pass.colors.iter().flatten())
-            .chain(&pass.planes)
-            .chain(&pass.depth)
-            .chain(&pass.stencil);
-        self.views != none
-            && self.views == attachment_views(pass)
-            && (self.area, self.layers) == (pass.area, pass.layers)
-            && targets.all(|t| t.load == vk::AttachmentLoadOp::LOAD)
-    }
 }
 
 /// An image the pass moved whole to the feedback layout, which its second barrier moves home.
@@ -1394,8 +1341,7 @@ fn begin(
     // A pass that opens its command buffer and moves no attachment needs no first barrier: each
     // earlier command buffer on the queue ended with one that orders it before every later
     // command.
-    let started = !(opens && away.is_empty());
-    if started {
+    if !(opens && away.is_empty()) {
         // SAFETY: the command buffer records outside any render pass and keeps each attachment's
         // texture until it retires; each attachment is in its home layout between commands,
         // which the barrier moves to the layout the pass names.
@@ -1408,16 +1354,6 @@ fn begin(
             );
         }
         building.count(Metric::PassStartBarriers);
-    }
-    // Where the encoder before this one ended its pass right before it, in this command buffer,
-    // on the same attachments, and this pass loads them all: two renderings one could hold, with
-    // the barriers between them (`Metrics::fusable_passes`).
-    if let Some(before) = building.take_pass_before() {
-        if before.command == command && before.fuses(&pass) {
-            building.count(Metric::FusablePasses);
-            let barriers = u64::from(before.homed) + u64::from(started);
-            building.count_by(Metric::FusablePassBarriers, barriers);
-        }
     }
     // A stand-in the pass loads takes the plane's render area, after the barrier that ordered
     // the plane's earlier writes before it, and then moves to the attachment layout: a copy Metal
@@ -2786,10 +2722,7 @@ impl RenderCommandEncoder {
         action: StoreAction,
         index: usize,
     ) -> Result<(), Error> {
-        later_store(
-            action,
-            self.pass.colors.get_mut(index).and_then(Option::as_mut),
-        )
+        later_store(action, self.pass.colors.get(index).and_then(Option::as_ref))
     }
 
     /// `setDepthStoreAction:`: the store action of the depth attachment, as
@@ -2797,7 +2730,7 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`set_color_store_action`](Self::set_color_store_action).
     pub fn set_depth_store_action(&mut self, action: StoreAction) -> Result<(), Error> {
-        later_store(action, self.pass.depth.as_mut())
+        later_store(action, self.pass.depth.as_ref())
     }
 
     /// `setStencilStoreAction:`: the store action of the stencil attachment, as
@@ -2805,7 +2738,7 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`set_color_store_action`](Self::set_color_store_action).
     pub fn set_stencil_store_action(&mut self, action: StoreAction) -> Result<(), Error> {
-        later_store(action, self.pass.stencil.as_mut())
+        later_store(action, self.pass.stencil.as_ref())
     }
 
     /// `memoryBarrierWithScope:afterStages:beforeStages:` and
@@ -5632,8 +5565,7 @@ impl RenderCommandEncoder {
                 building.count(Metric::Resolves);
             }
         }
-        let homed = !back.is_empty();
-        if !homed {
+        if back.is_empty() {
             // Nothing moves home: the barrier that orders the pass before later commands is the
             // segment's next command's, or its end's.
             building.owe_pass();
@@ -5698,28 +5630,6 @@ impl RenderCommandEncoder {
             };
             (core.counters).plane_copied(false, s.bytes(self.pass.reach));
             building.owe_pass();
-        }
-        // The copies back owed of the attachments whose store action is `DontCare`, which write
-        // undefined texels (`Metrics::over_backs_after_dont_care`): counted, and made as any
-        // other.
-        if building.copies_over() {
-            for t in self.pass.targets().filter(|t| t.discards) {
-                if let Some(copy) = building.over_back_owed(TextureObject::object(&t.texture)) {
-                    building.count(Metric::OverBacksAfterDontCare);
-                    building.count_by(Metric::OverBackBytesAfterDontCare, copy.bytes);
-                }
-            }
-        }
-        // The pass, for the encoder opened next to compare its own with, where it resolved
-        // nothing (`Metrics::fusable_passes`).
-        if !self.pass.resolving {
-            building.keep_ended_pass(EndedPass {
-                command: self.command,
-                views: attachment_views(&self.pass),
-                area: self.pass.area,
-                layers: self.pass.layers,
-                homed,
-            });
         }
         self.command_buffer.close_encoder(building);
     }
@@ -6186,30 +6096,25 @@ fn around(
 /// A store action an encoder sets for an attachment its pass left unknown, `target` where the
 /// pass has that attachment: the pass stores it whatever the action, and resolves it where it
 /// names a resolve texture, so only an action the rendering could not have begun with is
-/// refused. The target keeps whether the action is `DontCare` (`Target::discards`).
+/// refused.
 ///
 /// Err: [`Refusal::ResolveTexture`] for an action that resolves an attachment that does not;
 /// [`Gap::RenderPass`] of [`RenderPassKind::LateStore`] for one that does not resolve an
 /// attachment that does; as [`ops`].
-fn later_store(action: StoreAction, target: Option<&mut Target>) -> Result<(), Error> {
+fn later_store(action: StoreAction, target: Option<&Target>) -> Result<(), Error> {
     let Some(target) = target else {
         return Ok(());
     };
     ops(LoadAction::Load, action)?;
     match (resolving(action, true)?, target.resolve.is_some()) {
         (true, false) if action != StoreAction::Unknown => {
-            return Err(Error::Refused(Refusal::ResolveTexture));
+            Err(Error::Refused(Refusal::ResolveTexture))
         }
-        (false, true) => {
-            return Err(Error::Unsupported(Gap::RenderPass {
-                kind: RenderPassKind::LateStore,
-            }))
-        }
-        _ => {}
+        (false, true) => Err(Error::Unsupported(Gap::RenderPass {
+            kind: RenderPassKind::LateStore,
+        })),
+        _ => Ok(()),
     }
-    // What Metal leaves of the attachment follows the action set; the device stores it alike.
-    target.discards = action == StoreAction::DontCare;
-    Ok(())
 }
 
 /// The slot of buffer index `index`.

@@ -418,18 +418,6 @@ impl Overs {
         }
     }
 
-    /// The copy back that `texture`, a texture over a buffer in an image of its own the segment
-    /// used, owes: a command wrote its image since its bytes last went back. Read alone, nothing
-    /// changed: the copies a pass's `DontCare` store leaves unneeded
-    /// ([`Metrics::over_backs_after_dont_care`](crate::Metrics::over_backs_after_dont_care)).
-    pub(crate) fn back_owed(&self, texture: &Arc<TextureInner>) -> Option<OverCopy> {
-        let id = texture.id();
-        (self.used.iter().rev())
-            .find(|used| used.texture == id)
-            .filter(|used| used.buffer_stale)
-            .map(|used| used.copy)
-    }
-
     /// At the segment's end: every image a command wrote goes back to its buffer (the copies,
     /// which the caller records), and the textures kept are those that lean on the leading copy.
     pub(crate) fn end(&mut self) -> Vec<OverCopy> {

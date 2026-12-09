@@ -21,7 +21,7 @@ use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
 use crate::render::RenderPipelineState;
-use crate::render_encoder::{EndedPass, HeldState};
+use crate::render_encoder::HeldState;
 use crate::ring::{Placed, Writes};
 use crate::sampler::SamplerState;
 use crate::texture::{Attachment, Image, OverCopy, Texture, TextureInner, TextureObject};
@@ -337,11 +337,6 @@ pub(crate) struct Building {
     /// draws recorded it, which a draw that records a value again counts
     /// ([`Metrics::held_state_records`](crate::Metrics::held_state_records)).
     held_state: HeldState,
-    /// The pass of the last encoder that ended, where it was a render encoder that resolved
-    /// nothing, and the one the encoder now open found so as it opened: a render encoder compares
-    /// its own with it ([`Metrics::fusable_passes`](crate::Metrics::fusable_passes)).
-    pass_ended: Option<EndedPass>,
-    pass_before: Option<EndedPass>,
     /// What the encoders counted since the last one ended, added to the device's counters as each
     /// ends ([`CommandBuffer::close_encoder`]).
     tally: Tally,
@@ -641,8 +636,6 @@ impl CommandBuffer {
                         host_written: false,
                         vertex: Vec::new(),
                         held_state: HeldState::default(),
-                        pass_ended: None,
-                        pass_before: None,
                         tally: Tally::default(),
                         presents: Vec::new(),
                         marks: None,
@@ -676,10 +669,10 @@ impl CommandBuffer {
         let mut state = self.state();
         state.open()?;
         state.encoding = true;
-        let mut building = (state.building.take()).expect("an open command buffer is recording");
-        // The pass the encoder before this one ended, for this one alone.
-        building.pass_before = building.pass_ended.take();
-        Ok(building)
+        Ok(state
+            .building
+            .take()
+            .expect("an open command buffer is recording"))
     }
 
     /// Gives back what an encoder recorded into, adding what it counted to the device's counters:
@@ -1794,18 +1787,6 @@ impl Building {
         &mut self.held_state
     }
 
-    /// A render encoder's pass ended, of `ended`: the next encoder finds it as it opens, where
-    /// that is a render encoder.
-    pub(crate) fn keep_ended_pass(&mut self, ended: EndedPass) {
-        self.pass_ended = Some(ended);
-    }
-
-    /// The pass the encoder before the one now open ended, where that was a render encoder that
-    /// resolved nothing ([`keep_ended_pass`](Self::keep_ended_pass)), taken.
-    pub(crate) fn take_pass_before(&mut self) -> Option<EndedPass> {
-        self.pass_before.take()
-    }
-
     /// The copy into `texture`'s image that a command using it now owes first, by the Shared
     /// rules (`crate::over`): one the command records, or the leading copy it leans on
     /// ([`Overs::copy_in`]); `None` while no texture over a buffer in an
@@ -1820,16 +1801,6 @@ impl Building {
             true => last.overs.copy_in(texture),
             false => Overs::default().copy_in(texture),
         }
-    }
-
-    /// The copy back `texture`'s image owes its buffer by the Shared rules (`crate::over`): a
-    /// command of the current segment wrote it since its bytes last went back
-    /// ([`Overs::back_owed`]).
-    pub(crate) fn over_back_owed(&mut self, texture: &Arc<TextureInner>) -> Option<OverCopy> {
-        if !self.copies_over() {
-            return None;
-        }
-        self.last().overs.back_owed(texture)
     }
 
     /// Every vertex binding the command buffer holds, as bound with no dynamic stride.

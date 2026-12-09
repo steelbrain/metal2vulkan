@@ -7,19 +7,14 @@
 //!   through a texture ends its rendering before that draw, through the feedback loop or into the
 //!   target's shadow (none where the read goes in place through the input attachment); an
 //!   encoder whose read comes after a draw ends none before its first.
-//! - `Metrics::fusable_passes` and `Metrics::fusable_pass_barriers`: a pass that loads every
-//!   attachment right after a pass on the same attachments in the same Vulkan command buffer, its
-//!   colour and its depth, with the barriers between them; not after a pass that clears one, a
-//!   blit encoder, a pass on other attachments, a signal, or a pass that resolved.
 //! - `Metrics::repeated_state_sets`: the viewport, scissor, cull, winding, stencil reference and
 //!   blend colour setters' calls that set the value the encoder holds.
 //! - `Metrics::held_state_records` and `Metrics::held_state_records_at_first_draws`: the dynamic
 //!   state a draw records with the value its Vulkan command buffer holds, at an encoder's first
 //!   draw after an earlier encoder's, and after a repeated cull mode; none in a new command buffer.
-//! - `Metrics::over_copies_before_clears` and `Metrics::over_backs_after_dont_care`: of a render
-//!   target over a buffer in an image of its own, the copy in that a pass clearing it whole
-//!   overwrites, at its first use in a submission and after a write of its buffer, and the copy
-//!   back a `DontCare` store leaves owed; not a pass that clears part of it, nor one that stores.
+//! - `Metrics::over_copies_before_clears`: of a render target over a buffer in an image of its
+//!   own, the copy in that a pass clearing it whole overwrites, at its first use in a submission
+//!   and after a write of its buffer; not a pass that clears part of it, nor one that loads it.
 //!
 //! `examples/runtime_examples`' `own_pixel_fragment` reads its texture at the fragment's own
 //! pixel and `colored_fragment` writes the vertices' colour. `llvm-as` assembles them; without it
@@ -35,9 +30,9 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        CommandBuffer, CullMode, Device, Error, IndexClass, LoadAction, MemoryClass, Metrics,
-        PixelFormat, PrimitiveType, RenderPassDescriptor, ScissorRect, StorageMode, StoreAction,
-        Texture, TextureDescriptor, TextureType, TextureUsage, Viewport, Winding,
+        CommandBuffer, CullMode, Error, IndexClass, LoadAction, MemoryClass, Metrics, PixelFormat,
+        PrimitiveType, RenderPassDescriptor, ScissorRect, StoreAction, Texture, TextureDescriptor,
+        TextureType, TextureUsage, Viewport, Winding,
     };
 
     /// `d`'s render command encoder on `command_buffer`, ended with nothing encoded.
@@ -55,19 +50,6 @@ mod on_device {
         c.load_action = load;
         c.store_action = StoreAction::Store;
         d
-    }
-
-    /// A Private texture of `format`, `SIDE` a side, `samples` samples, rendered to alone.
-    fn private_target(device: &Device, format: PixelFormat, samples: u32) -> Texture {
-        let kind = match samples {
-            1 => TextureType::Type2D,
-            _ => TextureType::Type2DMultisample,
-        };
-        let mut d = TextureDescriptor::new(kind, format, SIDE, SIDE);
-        d.sample_count = samples;
-        d.usage = TextureUsage::RENDER_TARGET;
-        d.storage_mode = StorageMode::Private;
-        (device.new_texture_for_views(&d)).unwrap_or_else(|error| panic!("{format:?}: {error}"))
     }
 
     /// An encoder whose first draw reads its own target through a texture, at the fragment's own
@@ -162,116 +144,6 @@ mod on_device {
                  {empty} before an encoder's first draw"
             );
             drop((color, command_buffer));
-        });
-    }
-
-    /// A pass that loads its colour target right after a pass that cleared and stored it, in one
-    /// command buffer, is one fusable pair (`Metrics::fusable_passes`), with the barriers between
-    /// them (`Metrics::fusable_pass_barriers`: the first pass's home move, where its target
-    /// moves, and the second's first barrier); so is a pass that loads a colour and a depth
-    /// target after one that loaded both. None of these is: a pass that clears its target after
-    /// one on it, a pass after a blit encoder, a pass on another target, a pass after a signal
-    /// (in another Vulkan command buffer), a pass after one that resolved, and a pass that
-    /// clears its depth target and loads its colour.
-    #[test]
-    fn every_device_counts_adjacent_passes_on_the_same_attachments_that_load_them() {
-        let label = Label::PassCountsFusable;
-        each_device(label, |name, _, device| {
-            let x = target(
-                &device,
-                PixelFormat::RGBA8Unorm,
-                TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
-            );
-            let y = target(
-                &device,
-                PixelFormat::RGBA8Unorm,
-                TextureUsage::RENDER_TARGET,
-            );
-            let ms = private_target(&device, PixelFormat::RGBA8Unorm, 4);
-            let depth = private_target(&device, PixelFormat::Depth32Float, 1);
-            let event = device.new_event().expect("an event");
-            let queue = device.new_command_queue(4).expect("a queue");
-            let counters = device.counters();
-            settled(&device);
-            let with_depth = |load: LoadAction| {
-                let mut d = pass_of(&y, LoadAction::Load);
-                d.depth_attachment.texture = Some(depth.clone());
-                d.depth_attachment.load_action = load;
-                d.depth_attachment.store_action = StoreAction::Store;
-                d
-            };
-
-            // A pair, then the same pair with a depth target, each in a command buffer of its
-            // own.
-            let before = counters.metrics();
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            encode(name, &command_buffer, &pass_of(&x, LoadAction::Clear));
-            encode(name, &command_buffer, &pass_of(&x, LoadAction::Load));
-            run(name, &command_buffer);
-            let pair = counters.metrics();
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            encode(name, &command_buffer, &with_depth(LoadAction::Clear));
-            encode(name, &command_buffer, &with_depth(LoadAction::Load));
-            run(name, &command_buffer);
-            let pairs = counters.metrics();
-            // Each pair's barriers: the first pass's start barrier where its target moves (it
-            // opens the command buffer), the second's always, and each one's home move where its
-            // target moves.
-            let between = |from: &Metrics, to: &Metrics| {
-                let homes = to.pass_home_barriers - from.pass_home_barriers;
-                homes / 2 + 1
-            };
-            let counted = |from: &Metrics, to: &Metrics| {
-                [
-                    to.fusable_passes - from.fusable_passes,
-                    to.fusable_pass_barriers - from.fusable_pass_barriers,
-                ]
-            };
-            assert_eq!(
-                counted(&before, &pair),
-                [1, between(&before, &pair)],
-                "{name}: a pass that loads its target after one that cleared it: fusable passes \
-                 and their barriers"
-            );
-            assert_eq!(
-                counted(&pair, &pairs),
-                [1, between(&pair, &pairs)],
-                "{name}: a pass that loads its colour and depth after one on both: fusable passes \
-                 and their barriers"
-            );
-
-            // None of these.
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            encode(name, &command_buffer, &pass_of(&x, LoadAction::Clear));
-            encode(name, &command_buffer, &pass_of(&x, LoadAction::Clear));
-            (command_buffer.blit_command_encoder())
-                .unwrap_or_else(|error| panic!("{name}: {error}"))
-                .end_encoding();
-            encode(name, &command_buffer, &pass_of(&x, LoadAction::Load));
-            encode(name, &command_buffer, &pass_of(&y, LoadAction::Load));
-            (command_buffer.encode_signal_event(&event, 1))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            encode(name, &command_buffer, &pass_of(&y, LoadAction::Load));
-            encode(name, &command_buffer, &with_depth(LoadAction::Load));
-            encode(name, &command_buffer, &with_depth(LoadAction::Clear));
-            let mut resolving = pass_of(&ms, LoadAction::Clear);
-            resolving.color_attachments[0].store_action = StoreAction::StoreAndMultisampleResolve;
-            resolving.color_attachments[0].resolve_texture = Some(y.clone());
-            encode(name, &command_buffer, &resolving);
-            encode(name, &command_buffer, &pass_of(&ms, LoadAction::Load));
-            run(name, &command_buffer);
-            let after = counters.metrics();
-            assert_eq!(
-                counted(&pairs, &after),
-                [0, 0],
-                "{name}: after a clear, a blit encoder, other attachments, a signal, a depth \
-                 clear and a resolve: fusable passes and their barriers"
-            );
-            let [fusable, barriers] = counted(&before, &after);
-            println!("M2V-MATRIX metric {label}/fusable_passes {fusable}");
-            println!("M2V-MATRIX metric {label}/fusable_pass_barriers {barriers}");
-            println!("pass_counts: {name}: {fusable} fusable passes, {barriers} barriers between");
-            drop((x, y, ms, depth, event, queue));
         });
     }
 
@@ -456,12 +328,12 @@ mod on_device {
     /// pass that clears part of it (8 pixels wide) counts nothing. In the next: a pass that clears
     /// it whole and stores, its first use there (the submission's leading copy, which the clear
     /// overwrites: `Metrics::over_copies_before_clears` 1); a pass that loads it and does not care
-    /// to store (its copy back owed as it ends: `Metrics::over_backs_after_dont_care` 1); a blit
-    /// fill of the buffer (which takes that copy back, then makes the image stale); a pass that
-    /// clears it whole (its copy in: `Metrics::over_copies_before_clears` 2); and a pass that
-    /// loads it and stores, which counts nothing. Each count's bytes are the texture's copy's.
+    /// to store; a blit fill of the buffer (which takes the image's copy back, then makes the
+    /// image stale); a pass that clears it whole (its copy in: `Metrics::over_copies_before_clears`
+    /// 2); and a pass that loads it and stores, which counts nothing. Each count's bytes are the
+    /// texture's copy's.
     #[test]
-    fn every_device_counts_copies_a_whole_clear_or_a_dont_care_store_leaves_unneeded() {
+    fn every_device_counts_copies_a_whole_clear_leaves_unneeded() {
         let label = Label::PassCountsOverCopies;
         each_device(label, |name, _, device| {
             let format = PixelFormat::RGBA8Unorm;
@@ -490,8 +362,6 @@ mod on_device {
                 [
                     to.over_copies_before_clears - from.over_copies_before_clears,
                     to.over_copy_bytes_before_clears - from.over_copy_bytes_before_clears,
-                    to.over_backs_after_dont_care - from.over_backs_after_dont_care,
-                    to.over_back_bytes_after_dont_care - from.over_back_bytes_after_dont_care,
                 ]
             };
             let before = counters.metrics();
@@ -503,7 +373,7 @@ mod on_device {
             let parted = counters.metrics();
             assert_eq!(
                 counted(&before, &parted),
-                [0; 4],
+                [0; 2],
                 "{name}: a pass that clears part of the target"
             );
 
@@ -523,17 +393,15 @@ mod on_device {
             let bytes = copy.bytes;
             assert_eq!(
                 counted(&parted, &after),
-                [2, 2 * bytes, 1, bytes],
-                "{name}: copies in before a whole clear and their bytes, copies back after a \
-                 DontCare store and their bytes"
+                [2, 2 * bytes],
+                "{name}: copies in before a whole clear and their bytes"
             );
-            let [clears, _, discards, _] = counted(&before, &after);
+            let [clears, _] = counted(&before, &after);
             let copies = after.over_copies - before.over_copies;
             println!("M2V-MATRIX metric {label}/over_copies_before_clears {clears}");
-            println!("M2V-MATRIX metric {label}/over_backs_after_dont_care {discards}");
             println!(
-                "pass_counts: {name}: {clears} copies in before a whole clear, {discards} copies \
-                 back after a DontCare store, of {copies} copies of {bytes} bytes"
+                "pass_counts: {name}: {clears} copies in before a whole clear, of {copies} copies \
+                 of {bytes} bytes"
             );
             drop((over, buffer, command_buffer, queue));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));

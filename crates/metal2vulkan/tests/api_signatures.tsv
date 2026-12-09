@@ -1604,8 +1604,6 @@ field	metal2vulkan-runtime::Metrics.first_use_variant_waits	pub first_use_varian
 field	metal2vulkan-runtime::Metrics.first_use_wait_max_nanos	pub first_use_wait_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.first_use_wait_nanos	pub first_use_wait_nanos: u64
 field	metal2vulkan-runtime::Metrics.first_use_waits	pub first_use_waits: u64
-field	metal2vulkan-runtime::Metrics.fusable_pass_barriers	pub fusable_pass_barriers: u64
-field	metal2vulkan-runtime::Metrics.fusable_passes	pub fusable_passes: u64
 field	metal2vulkan-runtime::Metrics.gpu_end_to_handler	pub gpu_end_to_handler: [u64; STAGE_BUCKETS]
 field	metal2vulkan-runtime::Metrics.gpu_end_to_handler_nanos	pub gpu_end_to_handler_nanos: u64
 field	metal2vulkan-runtime::Metrics.gpu_end_to_handler_steps_nanos	pub gpu_end_to_handler_steps_nanos: [u64; HANDLER_STEPS]
@@ -1653,8 +1651,6 @@ field	metal2vulkan-runtime::Metrics.mesh_object_grids_in_pieces	pub mesh_object_
 field	metal2vulkan-runtime::Metrics.mesh_object_grids_whole	pub mesh_object_grids_whole: u64
 field	metal2vulkan-runtime::Metrics.mesh_threadgroups_past_device	pub mesh_threadgroups_past_device: u64
 field	metal2vulkan-runtime::Metrics.other_barriers	pub other_barriers: u64
-field	metal2vulkan-runtime::Metrics.over_back_bytes_after_dont_care	pub over_back_bytes_after_dont_care: u64
-field	metal2vulkan-runtime::Metrics.over_backs_after_dont_care	pub over_backs_after_dont_care: u64
 field	metal2vulkan-runtime::Metrics.over_copies	pub over_copies: u64
 field	metal2vulkan-runtime::Metrics.over_copies_alignment	pub over_copies_alignment: u64
 field	metal2vulkan-runtime::Metrics.over_copies_before_clears	pub over_copies_before_clears: u64
