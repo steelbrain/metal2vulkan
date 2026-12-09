@@ -12,10 +12,10 @@
 //! numbers, and nothing in a lane whose gate is clear. Only what Metal documents and the
 //! translation promises is compared (`PrecisionNote::NativeMinMax`): whether a result is a NaN or
 //! a number, and the number's value. A NaN's bits are not compared, and a zero result where both
-//! signs of zero are among the operands may be either. A call carrying `nnan` whose active lanes
-//! all hold a NaN is undefined in MSL (fast math), so nothing is compared for that simdgroup.
+//! signs of zero are among the operands may be either. MSL leaves a NaN operand undefined under
+//! fast math, so for a call carrying `nnan` only simdgroups without a NaN operand are compared.
 //! Where a pipeline records `PrecisionNote::DeviceSignedZeroInfNan`, NaN tests are the device's,
-//! so only simdgroups without a NaN operand are compared there.
+//! so only those simdgroups are compared there too.
 //!
 //! Each device prints `NANCARD <device> tier <tier> f32 <ok|n wrong> f16 <ok|n wrong|skipped>`,
 //! the tier that of the module the dispatches ran. A `half` is held in an `f32` across lanes on
@@ -272,7 +272,7 @@ done:
     fn tier(state: &ComputePipelineState) -> &'static str {
         match state.inner.compiled.whole.interface.multiples[..] {
             [] => "Emulated",
-            [m] if N as u32 % m != 0 => "Emulated",
+            [m] if !(N as u32).is_multiple_of(m) => "Emulated",
             [32] => "Direct",
             [64] | [128] => "Cluster32",
             ref other => panic!("whole groups of {other:?}"),
@@ -341,8 +341,8 @@ done:
                 .map(|t| case.x[t])
                 .collect();
             let nans = active.iter().filter(|x| x.is_nan()).count();
-            // Undefined in MSL under fast math, or a NaN test the device's own.
-            if (kernel.nnan && nans == active.len()) || (nans_native && nans > 0) {
+            // A NaN operand: undefined in MSL under fast math, or a NaN test the device's own.
+            if (kernel.nnan || nans_native) && nans > 0 {
                 continue;
             }
             let both_zeros = [0.0f32, -0.0].iter().all(|z| {
