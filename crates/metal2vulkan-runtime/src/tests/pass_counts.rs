@@ -475,7 +475,8 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut d = TextureDescriptor::new(TextureType::Type2D, format, WIDE, ROWS);
             d.usage = TextureUsage::RENDER_TARGET;
-            let over = (buffer.new_texture(&d, None, 0, pitch))
+            let index = IndexClass::Texture.range().start;
+            let over = (buffer.new_texture(&d, Some(index), 0, pitch))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let Some((_, copy)) = over.copied_over() else {
                 panic!("{name}: a render target one rounding past the pitch is in place");
