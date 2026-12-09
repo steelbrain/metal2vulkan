@@ -68,6 +68,17 @@ limits only with `--cfg m2v_gpu_hazards` too ([docs/VALIDATION.md](docs/VALIDATI
 validation layer under `metal2vulkan-runtime`'s device tests"). On a machine that has no layer,
 `METAL2VULKAN_TEST_UNVALIDATED=1` runs them without it, and the run says so.
 
+The runtime's instruction budgets, the device tests that hold a count of CPU instructions to a bar
+(`crates/metal2vulkan-runtime/src/tests/budget.rs` names the rule; `scripts/instruction-budgets`
+lists them), are optimised-build figures. In an unoptimised build each prints
+`INSTRUCTIONS-NOT-MEASURED <device>: unoptimised build` and passes, measuring nothing. The
+counters are Linux's, so the budgets are measured on Linux alone, with the script, which builds the
+tests with `--release` and fails unless each one measured:
+
+```sh
+RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd scripts/instruction-budgets
+```
+
 CI runs the device tests, the conformance replay and public case qualification on lavapipe in the
 container image `scripts/lavapipe-image` builds from one Arch Linux Archive date, pinned by
 `scripts/lavapipe-image/pin`, and re-recording the conformance ledger's llvmpipe rows on another

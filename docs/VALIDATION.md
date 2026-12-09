@@ -15,6 +15,7 @@ A valid SPIR-V module proves neither. Choose the smallest route that proves the 
 | A behavior-preserving translator change | The gate, and unchanged golden output hashes |
 | An intentional change of output | A synthetic regression test, the reviewed golden drift (and a `SEMANTICS_VERSION` bump), and the affected authored cases rerun on Metal and Vulkan |
 | A corpus-wide support or performance claim | A resumable indexed `corpus-triage` audit, with its completion, read and time summaries |
+| A runtime instruction budget (CPU instructions an encoder call retires) | `scripts/instruction-budgets` on Linux, an optimised build's figures, on lavapipe and on a card per vendor ("The instruction budgets" below) |
 
 Validation lives in the unpublished crate `crates/metal2vulkan-validation`. Paths below are
 relative to it unless they start with `crates/`, `docs/` or `scripts/`. Each tool's `--help` lists
@@ -81,6 +82,24 @@ its dispatches took (`M2V-FORM`) and `tests::pool_reach` asserts the form the qu
 lavapipe legs take the address form, since lavapipe's `maxStorageBufferRange` of 128 MiB is below
 the 2 GiB and 15 bytes the query needs there (the harness on lavapipe: `bound_dispatches` 0 on all
 48 of its workloads, the 43 that dispatch each at their addresses).
+
+**The instruction budgets** are optimised-build figures. The runtime's device tests that hold a
+count of CPU instructions to a bar (the twelve-slot dispatch, the stage-in region, the patch draw,
+the two texture-over-buffer tests and the three lock-budget tests; `scripts/instruction-budgets`
+lists them) measure only where `debug_assertions` is off, decided when the test compiles
+(`crates/metal2vulkan-runtime/src/tests/budget.rs`). An unoptimised build counts other code: on
+lavapipe a dispatch of twelve slots retired 73 731 or 82 191 instructions unoptimised, as the
+serde version in the lock moved, and 3 153 optimised with either. So in an unoptimised build each
+such test prints `INSTRUCTIONS-NOT-MEASURED <device>: unoptimised build` and passes, and the debug
+suites measure none of them; a refused counter prints the same word with the refusal.
+`scripts/instruction-budgets` runs them with `--release`, or from an archive of a release build
+(`--archive-file`), and passes only when every test it ran printed
+`INSTRUCTIONS-MEASURED <test> <device>: optimised build` and none printed
+`INSTRUCTIONS-NOT-MEASURED` or `SKIPPED`. Its last line is `INSTRUCTIONS-GATE PASS: ...` or
+`INSTRUCTIONS-GATE FAIL: ...`. The counters are Linux's (`perf_event_open`), so it runs on Linux
+alone: on lavapipe under `--cfg m2v_cpu_icd`, and on a Linux card under `--cfg m2v_gpu` with the
+node's `M2V_LOCK_EVENT` named for the lock tests. macOS and Windows offer no counters, and their
+legs measure none of the budgets.
 
 Lint the gated code without running it, in its own target directory:
 
@@ -293,7 +312,7 @@ changes the harness sets the base for the next.
 | `gauge` | Live objects of one resource kind, the key ending in the point it was read at: `@100` and `@200` (loop iterations: the harness's 100th and 200th runs, its churn rows' 100th and 200th iterations (`harness-RUNTIME/churn_all_day/KIND`, `harness-RUNTIME/churn_rest/KIND`, each iteration making and releasing every kind of its group), and a play's frames 100 and 200, where a play's record is the runtime's objects of a kind the program makes one at a time past the play's own, `replay-rt/STREAM/KIND_excess`, [REPLAY-STREAM.md](REPLAY-STREAM.md) section 10), `@drop` (after the device dropped) | `@drop` is not 0, or `@200` differs from `@100`; for the memory pool's `blocks`, which frees allocations an earlier workload left idle once the most bytes in use over its window falls and the device is quiet for 20 ms, only `@200` over `@100` |
 | `time` | A duration in microseconds: what a program waits on in a harness workload's run, timed on the host: for the frame rows (`frame`, `frame_5cb`), their throughput, two runs in flight, from one run's last completed handler to the next's, and their latency from idle as rows of their own (`<row>_from_idle`), one run in flight, from its first commit to its last completed handler; for another workload that times its command buffers, its last command buffer's commit-to-complete time (the others' lateness is a column of the harness's table and no record), else the host wall time a run adds (a run's GPU time is a record of its own, `harness-gpu-<runtime>/<row>`, parked here) | Only as a cross-GPU outlier: its ratio to the base's is more than 1.25 times the median of that ratio over at least 3 GPUs. A leg with such an outlier of a harness row's time has its harness timed once more after every leg is in, and an outlier fails the leg only where both passes agree |
 | `size` | The size a harness row whose size follows the device ran at (`long_4cb`) | Never: it says what work the row's times measured |
-| `locks` | The lock budget's locked instructions per million added commands (`lock_budget/draw`, `lock_budget/bound_draw`, `lock_budget/dispatch`; rt's `tests::locks`), the whole process's in user space, on a node whose matrix setup names its CPU's event in `M2V_LOCK_EVENT` (`cpu_core/r21d0,cpu_atom/r21d0` on an Intel hybrid CPU, one per core type, summed; `r1e25`) | The test fails past 0.25 per added command, on every node alike; on a node whose setup names the event, a GPU leg missing any of the three fails; elsewhere each budget test passes counting nothing and prints `M2V-MATRIX uncounted lock_budget/<key>`, which the leg's line shows as `not counted` |
+| `locks` | The lock budget's locked instructions per million added commands (`lock_budget/draw`, `lock_budget/bound_draw`, `lock_budget/dispatch`; rt's `tests::locks`), the whole process's in user space, on a node whose matrix setup names its CPU's event in `M2V_LOCK_EVENT` (`cpu_core/r21d0,cpu_atom/r21d0` on an Intel hybrid CPU, one per core type, summed; `r1e25`), in an optimised build | The test fails past 0.25 per added command, on every node alike; on a node whose setup names the event, a GPU leg missing any of the three fails; elsewhere, and in an unoptimised build, each budget test passes counting nothing and prints `INSTRUCTIONS-NOT-MEASURED LOCKS <test>: <why>` and `M2V-MATRIX uncounted lock_budget/<key>`, which the leg's line shows as `not counted` |
 
 Every cache has a test that fills it past its capacity and records its gauge.
 
