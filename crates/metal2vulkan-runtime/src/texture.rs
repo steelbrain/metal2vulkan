@@ -5038,7 +5038,6 @@ impl Made {
                     bits,
                     &allocate,
                     Some(Site::Texture),
-                    memory::Caller::Taker,
                 )
             }?;
             let spilled = match spilled {

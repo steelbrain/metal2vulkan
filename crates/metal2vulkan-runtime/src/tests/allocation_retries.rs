@@ -5,9 +5,9 @@
 //! is called. The pool frees its idle allocations whose work completed, at once, and the
 //! allocation is made in its first type once more where that free gave memory back. Each take in
 //! (a) to (e) is longer than a unit, so it makes an allocation of its own on the test's thread
-//! (the taker's path: an ask of the block-maker thread), and (a) to (e) hold the block-maker
-//! thread's makes ahead of need (`Pool::hold_ahead`), so it makes nothing beside the take and no
-//! make of its own meets the stand-in. (f) is the block-maker thread's own make. Each test that
+//! (the taker's path: it frees the idle allocations on its own thread), and (a) to (e) hold the
+//! block-maker thread's makes ahead of need (`Pool::hold_ahead`), so it makes nothing beside the
+//! take and no make of its own meets the stand-in. (f) is the block-maker thread's own make. Each test that
 //! leaves an allocation idle holds the idle clock first (`Pool::hold_idle_clock`), so the
 //! block-maker thread's idle rule never frees it by its age while the test needs it, however late
 //! the test's thread runs; a call that failed for want of memory still has it freed at once. A

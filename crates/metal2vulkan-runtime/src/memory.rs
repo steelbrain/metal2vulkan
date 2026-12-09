@@ -371,16 +371,20 @@ pub trait BlockMappings: Send + Sync {
     /// threads touches the allocation's memory. The memory stays mapped and valid until it
     /// returns, and is freed after.
     ///
-    /// It runs once per allocation `map` accepted: on the block-maker thread before an idle
-    /// allocation's free; in [`Device::quiesce`](crate::Device::quiesce), on the thread that calls
-    /// it, for every allocation still mapped; or at teardown, on the thread that ends it, once the
-    /// runtime's other threads are joined. Never under the pool's or the arena's lock. It makes no
-    /// call into the runtime and drops no runtime handle, and, as [`map`](Self::map), it never
-    /// waits for a lock that a thread inside a runtime call holds.
+    /// It runs once per allocation `map` accepted: before an idle allocation's free, on the
+    /// block-maker thread, or on the consumer's thread inside a call that makes an allocation
+    /// (the calls [`map`](Self::map) names) whose first `vkAllocateMemory` failed for want of
+    /// memory, which frees the idle allocations itself ahead of its second; in
+    /// [`Device::quiesce`](crate::Device::quiesce), on the thread that calls it, for every
+    /// allocation still mapped; or at teardown, on the thread that ends it, once the runtime's
+    /// other threads are joined. Never under the pool's or the arena's lock. It makes no call into
+    /// the runtime and drops no runtime handle, and, as [`map`](Self::map), it never waits for a
+    /// lock that a thread inside a runtime call holds.
     ///
-    /// Where it panics on the block-maker thread, the runtime keeps the allocation, whose
-    /// mappings may stand, and frees it at teardown with no second unmap; the panic ends the
-    /// thread, which stops the pool as a panic of [`map`](Self::map) there does.
+    /// Where it panics before an idle allocation's free, the runtime keeps the allocation, whose
+    /// mappings may stand, and frees it at teardown with no second unmap, and the pool stops as a
+    /// panic of [`map`](Self::map) on the block-maker thread stops it; the panic goes on, to the
+    /// end of the block-maker thread, or out of the consumer's call on its thread.
     fn unmap(&self, allocation: AllocationId);
 }
 
@@ -760,10 +764,10 @@ impl Allocation {
 /// the oldest idle allocation reaches [`IDLE_AGE_NANOS`]: it frees each idle allocation of that
 /// age, one at a time, once the work committed before it went idle completed ([`Wait`]); so wait
 /// the frees of imported and exported blocks, and the objects released under work in flight
-/// ([`Pool::release`]). A call on another thread that failed for want of memory asks it to free
-/// every idle allocation it weighs at once, whatever its age, ahead of its retry
-/// ([`Pool::free_idle_now`]); the thread's own allocation that did frees them in a pass of its own
-/// ([`allocate_spilling`]).
+/// ([`Pool::release`]). An allocation that failed for want of memory, a take's on the consumer's
+/// thread or the thread's own, frees every idle allocation it weighs at once, whatever its age,
+/// on its own thread ahead of its retry ([`allocate_spilling`]); a submission or a recording that
+/// failed so asks the thread to ([`Pool::free_idle_now`]).
 pub(crate) struct Pool {
     state: Mutex<State>,
     /// Signalled whenever the state changes, for the block-maker thread and for takers waiting
@@ -783,11 +787,6 @@ pub(crate) struct Pool {
     /// for one to free ([`retired`](Self::retired)).
     rounds: AtomicU64,
     awaiting: AtomicBool,
-    /// The frees of memory the pool made, by any thread, each counted once its `vkFreeMemory`
-    /// returned: its allocations, and the memory given back to it to free (imported and exported
-    /// blocks, [`Loose`]). An allocation whose first call failed for want of memory is made again
-    /// only where this rose ([`allocate_spilling`]).
-    freed: AtomicU64,
     mappings: Option<Arc<dyn BlockMappings>>,
     /// The device's counters: the idle bytes, the allocations made and the long reuses.
     counters: Counters,
@@ -1151,7 +1150,6 @@ impl Pool {
             retire_waits: AtomicU64::new(0),
             rounds: AtomicU64::new(0),
             awaiting: AtomicBool::new(false),
-            freed: AtomicU64::new(0),
             mappings,
             counters,
             granule: GRANULE.max(granularity.next_power_of_two()),
@@ -1228,9 +1226,10 @@ impl Pool {
     /// idle preprocess region and ring block, whatever their age (the reserves stay, as the rule
     /// keeps them), and waits for its answer up to `deadline`: true once a pass of the thread that
     /// began after the ask has found nothing more to free, false at the deadline or where the
-    /// thread is stopped. An allocation whose work is not yet complete stays. For a call that
-    /// failed for want of memory, ahead of its retry, on any thread but the block-maker thread,
-    /// whose own allocation frees them in a pass of its own ([`allocate_spilling`]). The caller
+    /// thread is stopped. An allocation whose work is not yet complete stays. For a submission or
+    /// a recording that failed for want of memory, ahead of its retry (`crate::submit`,
+    /// `crate::record`); an allocation that did frees them on its own thread
+    /// ([`allocate_spilling`]). The caller
     /// must not hold the work lock: the pass that answers takes it to learn what memory given back
     /// waits for (`Wait::over`, through `Work::settled`), so under it the pass cannot answer: the
     /// ask waits out `deadline` and answers false.
@@ -1251,16 +1250,6 @@ impl Pool {
                 _ => return false,
             };
         }
-    }
-
-    /// The frees of memory the pool made so far, by any thread.
-    fn memory_frees(&self) -> u64 {
-        self.freed.load(Ordering::SeqCst)
-    }
-
-    /// One more free of memory the pool made: its `vkFreeMemory` returned.
-    fn memory_freed(&self) {
-        self.freed.fetch_add(1, Ordering::SeqCst);
     }
 
     /// What memory given back now waits for: every command buffer committed so far that may reach
@@ -1591,7 +1580,7 @@ impl Pool {
     ) -> Result<Memory, Error> {
         let started = crate::host_time();
         let length = len.max(ALLOCATION_LEN);
-        let mut allocation = make_allocation(core, class, length, Some(site), Caller::Taker)?;
+        let mut allocation = make_allocation(core, class, length, Some(site))?;
         let made = crate::host_time();
         allocation.made = (started, made.saturating_sub(started));
         let bytes = allocation.len;
@@ -2098,7 +2087,7 @@ pub(crate) fn buffer_alignment(device: &ash::Device) -> u64 {
 /// `None` where it was not made or not mapped.
 fn ahead(core: &Core, class: MemoryClass) -> Option<Allocation> {
     let started = crate::host_time();
-    let mut allocation = make_allocation(core, class, ALLOCATION_LEN, None, Caller::Maker).ok()?;
+    let mut allocation = make_allocation(core, class, ALLOCATION_LEN, None).ok()?;
     allocation.made = (started, crate::host_time() - started);
     (core.counters).timed(Part::MakerMake, allocation.len, allocation.made.1, true);
     let (allocation, mapped) = core.pool.map_made(core, allocation, class, false);
@@ -2262,6 +2251,11 @@ pub(crate) fn run(core: Arc<Core>) {
             state.free_answered = asked;
             pool.changed.notify_all();
         }
+        // An ask made while this pass had the lock dropped (`ripe`, `idle_step`), whose wake met
+        // the thread awake: the next pass, which begins after it, answers it.
+        if state.free_asked > asked {
+            continue;
+        }
         pool.awaiting.store(held, Ordering::SeqCst);
         state = match wake {
             Some(timeout) => pool.wait_for(state, timeout),
@@ -2346,9 +2340,9 @@ enum Idle {
 /// makes every idle one due, whatever its age): it frees a preprocess region idle for the idle
 /// age; else a parameter ring block past the first, idle for the idle age; else the next
 /// allocation the rule gives ([`Pool::rule`]) whose wait is over, a class whose next one waits for
-/// work moving on to the other and setting `held`. The pool's lock is dropped for each free. On
-/// the block-maker thread: in its pass ([`run`]), and in its own pass for an allocation it makes
-/// that failed for want of memory ([`free_idle_inline`]).
+/// work moving on to the other and setting `held`. The pool's lock is dropped for each free. In
+/// the block-maker thread's pass ([`run`]), and in the pass of an allocation that failed for want
+/// of memory, on its own thread ([`free_idle_inline`]).
 fn idle_step<'a>(
     core: &'a Core,
     mut state: MutexGuard<'a, State>,
@@ -2425,19 +2419,24 @@ fn idle_step<'a>(
     (state, Idle::Freed)
 }
 
-/// The block-maker thread's own pass for an allocation it makes that failed for want of memory
-/// ([`Caller::Maker`]), where an ask of the thread ([`Pool::free_idle_now`]) would wait for its own
-/// answer: it frees here, at once, what a pass that answers an ask frees, each idle preprocess
+/// The pass of an allocation that failed for want of memory ([`allocate_spilling`]), on its own
+/// thread: a take's on the consumer's thread, the block-maker thread's for its makes and each
+/// class's first allocation in the device's making. It frees here, at once, what a pass of the
+/// block-maker thread that answers an ask frees ([`Pool::free_idle_now`]), each idle preprocess
 /// region and parameter ring block and each idle allocation the idle rule weighs whose wait is
-/// over, whatever their age; the reserves stay, and no work is waited for.
-fn free_idle_inline(core: &Core) {
+/// over, whatever their age; the reserves stay, and no work is waited for. True where it freed
+/// any. The caller holds neither the pool's lock nor the work lock, which a step takes to learn
+/// what an allocation given back under work waits for (`Wait::over`).
+fn free_idle_inline(core: &Core) -> bool {
     let mut state = core.pool.lock();
     let mut held = false;
+    let mut freed = false;
     loop {
         let step;
         (state, step) = idle_step(core, state, u64::MAX, &mut held);
-        if let Idle::Wake(_) = step {
-            return;
+        match step {
+            Idle::Freed => freed = true,
+            Idle::Wake(_) => return freed,
         }
     }
 }
@@ -2459,35 +2458,6 @@ fn make_internal(core: &Arc<Core>, internal: Internal) {
         Internal::RingBlock => core.ring.make_ahead(core),
         Internal::StagingRegion => core.work.make_staging_region(core),
     };
-}
-
-/// Who makes an allocation through [`allocate_spilling`], which decides how the pool's idle
-/// allocations are freed where its first call fails for want of memory: the block-maker thread,
-/// which answers the asks to free them, frees them itself; a taker asks it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Caller {
-    /// The block-maker thread's makes ahead of need ([`run`]), and each class's first allocation in
-    /// the device's making, before that thread starts ([`stock`]): it frees them in a pass of its
-    /// own ([`free_idle_inline`]), where an ask of the thread would wait for its own answer, or for
-    /// a thread not yet started.
-    Maker,
-    /// A take's allocation, or a texture's allocation of its own, on the consumer's thread: it asks
-    /// the block-maker thread ([`Pool::free_idle_now`]), waiting at most
-    /// [`LOSS_POLL`](crate::complete::LOSS_POLL) for its answer.
-    Taker,
-}
-
-impl Caller {
-    /// Frees the pool's idle allocations whose work completed, at once, as this caller frees them,
-    /// each class's reserve kept, waiting for no work.
-    fn free_idle(self, core: &Core) {
-        match self {
-            Caller::Maker => free_idle_inline(core),
-            Caller::Taker => {
-                (core.pool).free_idle_now(Instant::now() + crate::complete::LOSS_POLL);
-            }
-        }
-    }
 }
 
 /// Whether the first call of an allocation of `class` failed for want of what a free of the pool's
@@ -2512,13 +2482,13 @@ fn short(class: MemoryClass, error: &Error) -> bool {
 ///
 /// Where the first call fails for want of memory (out of device memory, a Shared allocation's out
 /// of host memory too, or the device's count of allocations reached), the pool's idle allocations
-/// whose work completed are freed first, at once, as `caller` frees them ([`Caller`]): each
+/// whose work completed are freed first, at once, on this thread ([`free_idle_inline`]): each
 /// class's reserve stays, and no work is waited for, so memory that work in flight holds is not
-/// given back. Where the pool freed memory since this call began, by any thread, the first type
-/// is called once more
+/// given back. Where that free gave memory back, the first type is called once more
 /// ([`Metrics::allocation_retries`](crate::Metrics::allocation_retries)), and only where that
-/// call fails too does the allocation spill or fail as the first would have. Where the pool freed
-/// nothing, no second call is made.
+/// call fails too does the allocation spill or fail as the first would have. Where it freed
+/// nothing, no second call is made. The caller holds neither the pool's lock nor the work lock,
+/// which that free takes.
 ///
 /// # Safety
 ///
@@ -2529,7 +2499,6 @@ pub(crate) unsafe fn allocate_spilling(
     bits: u32,
     info: &vk::MemoryAllocateInfo<'_>,
     site: Option<Site>,
-    caller: Caller,
 ) -> Result<(vk::DeviceMemory, bool), Error> {
     let out = |result: &Result<vk::DeviceMemory, Error>| {
         result.as_ref().is_err_and(Error::is_out_of_device_memory)
@@ -2549,17 +2518,12 @@ pub(crate) unsafe fn allocate_spilling(
         // SAFETY: the caller's.
         unsafe { allocate(&core.device, &core.counters, max, info, site) }
     };
-    // A free of the pool's from here on, by any thread, may have made room for a second call.
-    let frees = core.pool.memory_frees();
     let mut result = first_call();
-    if result.as_ref().is_err_and(|error| short(class, error)) {
-        caller.free_idle(core);
-        if core.pool.memory_frees() > frees {
-            core.counters.count(Metric::AllocationRetries);
-            result = first_call();
-            if result.is_ok() {
-                core.counters.count(Metric::AllocationRetriesMade);
-            }
+    if result.as_ref().is_err_and(|error| short(class, error)) && free_idle_inline(core) {
+        core.counters.count(Metric::AllocationRetries);
+        result = first_call();
+        if result.is_ok() {
+            core.counters.count(Metric::AllocationRetriesMade);
         }
     }
     if class == MemoryClass::Shared {
@@ -2632,7 +2596,6 @@ fn make_allocation(
     class: MemoryClass,
     len: u64,
     site: Option<Site>,
-    caller: Caller,
 ) -> Result<Allocation, Error> {
     let device = &core.device;
     let (id, freed_at) = {
@@ -2662,7 +2625,7 @@ fn make_allocation(
     // SAFETY: the floor chose the memory type for buffers of this usage on this device, and
     // `bufferDeviceAddress` is enabled; a spill takes a type the buffer's requirements allow.
     let (memory, spilled) =
-        match unsafe { allocate_spilling(core, class, bits, &allocate_info, site, caller) } {
+        match unsafe { allocate_spilling(core, class, bits, &allocate_info, site) } {
             Ok(made) => made,
             Err(error) => {
                 // SAFETY: the buffer is unused.
@@ -3345,7 +3308,6 @@ fn free_own(core: &Core, memory: &Memory, release: Option<Release>) {
     // SAFETY: as above; nothing else is bound to the memory.
     unsafe { free(&core.device, memory.memory) };
     core.counters.fall(Gauge::Blocks);
-    core.pool.memory_freed();
     match memory.own {
         Some(Own::Export { bytes, .. }) => core.counters.export_freed(bytes),
         Some(Own::Surface { .. }) => {
@@ -3419,15 +3381,15 @@ unsafe fn free_loose(core: &Core, loose: Loose) {
             counters.fall(Gauge::Blocks);
         }
     }
-    core.pool.memory_freed();
 }
 
-/// On the block-maker thread: frees an allocation the idle rule took out, after the consumer's
-/// unmap of it, and counts its idle time. The submissions made during its `vkFreeMemory` are
-/// counted ([`free`]). Where the unmap panics, the consumer's mappings of the allocation may
-/// stand, so it is not freed here: it goes back to the pool, stopped at once under the same lock
-/// so that no take lands in it, and teardown frees it with no second unmap (it is no longer
-/// mapped); then the panic goes on, and the thread ends as [`Ends`] says.
+/// Frees an allocation the idle rule took out ([`idle_step`]), after the consumer's unmap of it,
+/// and counts its idle time. On the block-maker thread, the submissions made during its
+/// `vkFreeMemory` are counted ([`free`]). Where the unmap panics, the consumer's mappings of the
+/// allocation may stand, so it is not freed here: it goes back to the pool, stopped at once under
+/// the same lock so that no take lands in it, and teardown frees it with no second unmap (it is
+/// no longer mapped); then the panic goes on: the block-maker thread ends as [`Ends`] says, and on
+/// a take's thread it goes out of the consumer's call.
 fn free_idle(core: &Core, allocation: Allocation) {
     let id = allocation.id;
     if let Err(panicked) = panic::catch_unwind(AssertUnwindSafe(|| core.pool.unmap(id))) {
@@ -3460,7 +3422,6 @@ fn free_allocation(core: &Core, allocation: Allocation) {
         free(&core.device, allocation.memory);
     }
     core.counters.fall(Gauge::Blocks);
-    core.pool.memory_freed();
     (core.counters).fall_by(allocation.class.allocation_gauge(), allocation.len);
     if allocation.spilled {
         core.counters.fall_by(Gauge::SpilledBytes, allocation.len);

@@ -392,12 +392,14 @@ in its memory.
   type fails for want of memory (out of device memory; a Shared one's out of host memory too; or
   the device's `maxMemoryAllocationCount` reached, below) first has the pool free its idle
   allocations whose work completed, at once, whatever their age, each class's reserve kept and no
-  work waited for: a call on the consumer's thread asks the block-maker thread and waits at most
-  100 ms for its answer, and the block-maker thread frees them in its own pass for its own makes.
-  Where the pool gave memory back since the call began, the call is made once more in the same
-  type (`Metrics::allocation_retries`, and `allocation_retries_made` for those that went); only
-  where that fails too does a Private allocation out of device memory spill (below), and any other
-  fail with the call's error. Where the pool gave nothing back, no second call is made.
+  work waited for. The call frees them itself, on its own thread: a take's or a texture's
+  allocation on the consumer's thread, inside the consumer's call, and the block-maker thread's in
+  its own pass for its own makes. Where that free gave memory back, the call is made once more in
+  the same type (`Metrics::allocation_retries`, and `allocation_retries_made` for those that
+  went); only where that fails too does a Private allocation out of device memory spill (below),
+  and any other fail with the call's error. Where it gave nothing back, no second call is made.
+  The consumer's call so spends its own thread on those frees, each idle allocation's
+  `BlockMappings::unmap` and `vkFreeMemory`, and only where its allocation already failed.
 - A Private allocation takes the device-local Private type. Where that allocation itself fails
   out of device memory (never a budget poll), it takes the next memory type the resource allows,
   in the device's order: `BlockInfo::device_local` is false for such a block, and
@@ -645,12 +647,15 @@ A consumer that maps the pool's memory itself, into a guest for instance, passes
   runtime's other memory it was asked for are made on the thread that needs them).
 - `BlockMappings::unmap(allocation)` runs once for every allocation `map` accepted, before the
   allocation is freed, and returns once every mapping the consumer made of it is gone and none of
-  its threads touches it. The memory stays mapped and valid until then. It runs on the block-maker
-  thread before an idle allocation's free; in `Device::quiesce`, on the calling thread, for every
+  its threads touches it. The memory stays mapped and valid until then. It runs before an idle
+  allocation's free: on the block-maker thread, or on the consumer's thread inside a call whose own
+  allocation failed for want of memory and frees the idle allocations ahead of its second call
+  (Memory blocks and buffers above); in `Device::quiesce`, on the calling thread, for every
   allocation still mapped; or at teardown, on the thread that tears down, after the runtime's other
-  threads are joined. Where it panics on the block-maker thread, the runtime keeps the allocation,
-  whose mappings may stand, and frees it at teardown with no second unmap; the panic ends the
-  thread as a panic of `map` there does.
+  threads are joined. Where it panics before an idle allocation's free, the runtime keeps the
+  allocation, whose mappings may stand, and frees it at teardown with no second unmap, and the pool
+  stops as a panic of `map` on the block-maker thread stops it; the panic goes on, to the end of
+  the block-maker thread or out of the consumer's call.
 - Neither runs under the pool's lock, calls into the runtime or drops a runtime handle. Imported
   blocks are not the pool's, and neither runs for them. An allocation made after a quiesce is
   neither mapped nor unmapped.
