@@ -4,9 +4,11 @@
 //! waiting stays within what the work in flight accounts for (`releases_under_work`), and a
 //! queue's command buffers beside another queue's backlog complete, each waiter after its
 //! signaller (`two_queues`); each churn row's gauges hold still from its 100th iteration to its
-//! 200th, read quiet, and from its 700th to its 1,200th, read with no quiet wait, and read 0 once its
-//! device dropped (`churn_all_day`, `churn_rest`); long Private
-//! lengths taken again at a slow program's pace are made once and never freed (`slow_reuse`);
+//! 200th, read quiet, and from its first busy read to its second, read with no quiet wait, the
+//! first past 1,280 of the device's events after the quiet read, where its allocations in use
+//! hold still and the most of its allocations over the second half of that span is no more than
+//! over the first, and read 0 once its device dropped (`churn_all_day`, `churn_rest`); long
+//! Private lengths taken again at a slow program's pace are made once and never freed (`slow_reuse`);
 //! and an idle device comes back to no Private memory within the row's patience, its time and
 //! count recorded (`returns_to_fixed`).
 #![cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -115,8 +117,9 @@ fn returns_to_fixed_comes_back_within_its_patience_and_records_how_soon() {
 }
 
 /// `row`'s report, its lines printed under `name`, its gauges held as the matrix judges them:
-/// each still from `@100` to `@200` and from `@700` to `@1200`, but the memory pool's `blocks`,
-/// which may only fall, and each 0 at `@drop`.
+/// each still from `@100` to `@200` and from `@busy1` to `@busy2`, the allocations in use among
+/// them, but the memory pool's `blocks` and the busy span's `most_blocks`, which may only fall,
+/// and each 0 at `@drop`.
 fn churned(name: &str, row: OwnRow) {
     let device = rt::system_default(None).unwrap();
     let report: OwnReport = (device.own_row(row))
@@ -132,13 +135,13 @@ fn churned(name: &str, row: OwnRow) {
             .clone()
     };
     // Each pair held as the matrix holds it: the quiet reads, then the busy ones.
-    let moved: Vec<String> = [("100", "200"), ("700", "1200")]
+    let moved: Vec<String> = [("100", "200"), ("busy1", "busy2")]
         .into_iter()
         .flat_map(|(first, second)| {
             let (first, second) = (at(first), at(second));
             (first.into_iter().zip(second))
                 .filter(|((gauge, at), (_, then))| match *gauge {
-                    "blocks" => then > at,
+                    "blocks" | "most_blocks" => then > at,
                     _ => then != at,
                 })
                 .map(|((gauge, at), (_, then))| format!("{gauge} {at} -> {then}"))
@@ -152,15 +155,16 @@ fn churned(name: &str, row: OwnRow) {
         .collect();
     assert!(
         moved.is_empty() && live.is_empty(),
-        "{name}: from the 100th iteration to the 200th, or the 700th to the 1,200th: {moved:?}; \
-         live at the device's drop: {live:?}"
+        "{name}: from the 100th iteration to the 200th, or the first busy read to the second: \
+         {moved:?}; live at the device's drop: {live:?}"
     );
 }
 
 /// The runtime's row `churn_all_day`: the kinds a long-running VM makes and releases all day, made
 /// and released together in each iteration, leave the device's gauges still from the 100th
-/// iteration to the 200th, read quiet, and from the 700th to the 1,200th, read with no quiet wait,
-/// and none live once its device dropped.
+/// iteration to the 200th, read quiet, and from the first busy read to the second, read with no
+/// quiet wait (the most allocations over the second half of that span no more than over the first), and none
+/// live once its device dropped.
 #[test]
 fn churn_all_day_holds_every_gauge_still_and_frees_all_at_the_drop() {
     churned("churn_all_day", OwnRow::ChurnAllDay);

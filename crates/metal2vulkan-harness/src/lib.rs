@@ -189,14 +189,22 @@
 //! then (`wait_a_gap_p50`, `wait_a_gap_p90`, `wait_a_per_cb`), judged as `export_submit_cost`'s are; its check is
 //! that every command buffer completes, each waiter after its signaller.
 //! `churn_all_day` and `churn_rest` make and release every object kind of their group together
-//! in each of 1,200 iterations, and record no time: they print the device's gauges, read once it
-//! settled and went quiet, its idle memory freed, after the 100th and the 200th iterations, once
-//! it settled with no quiet wait, each read more than 1,024 of the device's events after the
-//! quiet one, after the 700th and the 1,200th, and after their device dropped, as
-//! `M2V-MATRIX gauge harness-<runtime>/<row>/<gauge>@100`, `@200`, `@700`, `@1200` and `@drop`,
-//! which the matrix judges as it judges every gauge: still from `@100` to `@200` and from `@700`
-//! to `@1200`, and 0 at `@drop`. Their gauges are
-//! the harness's and eleven its workloads' records leave out: imports, exports, surface imports and
+//! in each iteration, 1,200 or more, and record no time: they print the device's gauges, read
+//! once it settled and went quiet, its idle memory freed, after the 100th and the 200th
+//! iterations, with what it holds then by state; once it settled with no quiet wait at two busy
+//! reads, the first after the first iteration past 1,280 of the device's events since the quiet
+//! read after the 200th (its 1,024 idle events and a margin of 256), the second as many
+//! iterations past the first or after the 1,200th, the later; and after their device dropped, as
+//! `M2V-MATRIX gauge harness-<runtime>/<row>/<gauge>@100`, `@200`, `@busy1`, `@busy2` and
+//! `@drop`, which the matrix judges as it judges every gauge: still from `@100` to `@200` and
+//! from `@busy1` to `@busy2`, and 0 at `@drop`. The busy reads leave out the memory pool's
+//! allocations (`blocks`), which an idle one's free moves at a time no read fixes, and give in
+//! their place the most of them read after each iteration over the first half of the iterations
+//! past the first busy read to the second (`most_blocks@busy1`) and over the second half
+//! (`most_blocks@busy2`), which the matrix holds as it holds `blocks`: the second may not be
+//! above the first. Their gauges are
+//! the harness's and those its workloads' records leave out: the pool's allocations in use
+//! (`allocations_in_use`), imports, exports, surface imports and
 //! buffers, plane stand-ins, shadows, stage entries, resolve images, textures copied over,
 //! occlusion pools and indirect command buffers; the bytes of the preprocess regions executions
 //! of indirect command buffers hold, 0 once their command buffers completed; and what the device

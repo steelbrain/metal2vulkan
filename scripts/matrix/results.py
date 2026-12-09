@@ -18,18 +18,20 @@ from pathlib import Path
 #: `size` is the size a harness row whose size follows the device ran at, which nothing judges.
 KINDS = ("metric", "instructions", "gauge", "time", "size", "locks")
 #: A gauge's key ends in the point it was read at.
-GAUGE_POINTS = ("100", "200", "700", "1200", "drop")
+GAUGE_POINTS = ("100", "200", "busy1", "busy2", "drop")
 #: The pairs of points a gauge holds still between, first and second: loop iterations 100 and
-#: 200, and the churn rows' busy reads after their 700th and 1,200th iterations, each more than
-#: 1,024 of the device's events after their quiet read after the 200th.
-FLAT_PAIRS = (("100", "200"), ("700", "1200"))
+#: 200, and the churn rows' two busy reads: the first after the first iteration past 1,280 of the
+#: device's events since their quiet read after the 200th (the runtime's 1,024 idle events and a
+#: margin of 256), the second as many iterations past it or after the 1,200th, the later.
+FLAT_PAIRS = (("100", "200"), ("busy1", "busy2"))
 #: The runtime's memory pool's gauges, by their last key component: its `VkDeviceMemory`
 #: allocations. The pool frees an idle allocation once 250 ms and 1,024 of the device's events
 #: have passed since it went idle (memory.rs's IDLE_AGE_NANOS, IDLE_EVENTS), so allocations an
 #: earlier workload left idle may go between a later one's iterations 100 and 200. Such a gauge
 #: fails only if it rises between the points of a pair (FLAT_PAIRS); at @drop it is 0 like any
-#: other.
-POOL_GAUGES = ("blocks",)
+#: other. `most_blocks` is the churn rows' most allocations after each iteration over each half of
+#: their busy reads' span, held the same way.
+POOL_GAUGES = ("blocks", "most_blocks")
 #: `instructions` may grow by this fraction over the base before it fails.
 INSTRUCTIONS_BAND = 0.01
 #: Record keys, by prefix, whose `metric` fails where it differs from the base's either way, and
@@ -389,8 +391,13 @@ def leg_parked(leg, records):
         name, _, point = key.rpartition("@")
         was = flat_first(gauges, name, point)
         if was is not None and name.startswith(PARKED_RECORDS) and value != was[1]:
-            out.append(f"gauge {name}: {was[1]} at iteration {was[0]}, {value} at {point}")
+            out.append(f"gauge {name}: {was[1]} at {read_at(was[0])}, {value} at {point}")
     return out
+
+
+def read_at(point):
+    """A gauge's first point as a problem names it: `iteration 100`, or a busy read's own name."""
+    return f"iteration {point}" if point.isdigit() else point
 
 
 def flat_first(gauges, name, point):
@@ -426,7 +433,7 @@ def record_problems(leg, records, base):
         was = flat_first(gauges, name, point)
         if (was is not None and not name.startswith(PARKED_RECORDS) and value != was[1]
                 and (name.rpartition("/")[2] not in POOL_GAUGES or value > was[1])):
-            problems.append(f"gauge {name}: {was[1]} at iteration {was[0]}, {value} at {point}")
+            problems.append(f"gauge {name}: {was[1]} at {read_at(was[0])}, {value} at {point}")
     most = records["metric"].get(RETURN_MOST)
     if most is not None and most > RETURN_BOUND:
         problems.append(f"metric {RETURN_MOST}: {most} past its bound {RETURN_BOUND}")

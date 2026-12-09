@@ -1,11 +1,19 @@
 //! The runtime's churn rows ([`OwnRow::ChurnAllDay`], [`OwnRow::ChurnRest`]): every kind of a
-//! group made and released together in each of [`ITERATIONS`] iterations, and the device's gauges
-//! read once it settled and went quiet after the 100th and the 200th, once it settled with no
-//! quiet wait after the 700th and the 1,200th, and after its device dropped
-//! ([`super::own::run`]), as the matrix's gauge records of the row. An object kept past an
+//! group made and released together in each iteration, [`ITERATIONS`] or more, and the device's
+//! gauges read once it settled and went quiet after the 100th and the 200th, once it settled with
+//! no quiet wait at two busy reads, and after its device dropped ([`super::own::run`]), as the
+//! matrix's gauge records of the row. The first busy read comes after the first iteration past
+//! [`BUSY_EVENTS`] of the device's events since the quiet read after the 200th, 1,280: its 1,024
+//! idle events and a margin of 256 ([`BUSY_MARGIN`]), as the row counts them at least (its takes
+//! and its command buffers scheduled). The second comes as many iterations past the first, or
+//! after the [`ITERATIONS`]th where that is later, and the row ends there. An object kept past an
 //! iteration grows a gauge from the 100th to the 200th; one kept past the device's drop leaves a
-//! gauge above 0 there; idle memory the runtime keeps without bound while the program runs grows
-//! one from the 700th to the 1,200th.
+//! gauge above 0 there; memory the runtime keeps in use while the program runs grows its
+//! allocations in use (`allocations_in_use`) from the first busy read to the second; and idle
+//! memory it keeps without bound grows the most of its allocations, idle ones included
+//! (`blocks`), read after every iteration, over the second half of the iterations past the first
+//! busy read to the second (`most_blocks`, read as at the second) past the most over the first
+//! half (read as at the first).
 //!
 //! An iteration commits one command buffer that uses what it made, waits for it, and releases
 //! everything it made before the next begins, so a settled read sees only what the device keeps
@@ -16,13 +24,15 @@
 //! not reach, and frees all of it, the staging region included, once the device is quiet, nothing
 //! in flight and no event for a second. So the leak reads, after the 100th and the 200th, wait for
 //! no idle memory too, past that second: the memory pool's allocations they read (`blocks`) are
-//! those its caches hold. The busy reads, after the 700th and the 1,200th, do not wait for idle
-//! memory to go: each comes more than [`IDLE_EVENTS`] events after the quiet read after the 200th,
-//! as the row counts them at least (its takes and its command buffers scheduled), or the row
-//! fails, so what they read is the idle memory the runtime's rule holds while the program runs,
-//! past its events. Memory given back and still not freed when the wait runs out fails the row,
-//! naming the gauge and its value; another wait that runs out is named on the row's line and the
-//! read taken as it stood.
+//! those its caches hold. Each also prints what the device holds then, by state, as the row's
+//! diagnostics. The busy reads do not wait for idle memory to go. They hold the allocations in
+//! use, which no time moves, and leave out `blocks`: an idle allocation goes once 250 ms and the
+//! events have both passed, so whether one is still idle at a read is a matter of time; the most
+//! over each half of the span, read with no wait, holds it instead, where a block that comes and
+//! goes inside the idle age does not rise from one half to the next and one that stays does.
+//! Memory given back and still not freed when the wait runs out fails the row, naming the gauge
+//! and its value; another wait that runs out is named on the row's line and the read taken as it
+//! stood.
 //!
 //! A kind the device does not make (an import, an export or a route it does not offer, a draw it
 //! refuses) is left out from the first iteration on, and the row names it with the reason; its
@@ -46,13 +56,24 @@ use std::ptr::NonNull;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// The iterations of a churn row; those after which it reads the gauges once the device is quiet
-/// (the leak reads); and those after which it reads them with no quiet wait (the busy reads), 500
-/// and 1,000 iterations past the second quiet read: on the RX 7900 XTX the rows counted at least
-/// 3 events an iteration (`churn_all_day`) and 5 (`churn_rest`), so 1,500 or more by the first.
-const ITERATIONS: u32 = 1200;
+/// The iterations after which a churn row reads the gauges once the device is quiet (the leak
+/// reads), and the fewest iterations it runs.
 const READ_AFTER: [u32; 2] = [100, 200];
-const BUSY_AFTER: [u32; 2] = [700, 1200];
+const ITERATIONS: u32 = 1200;
+
+/// How many of the device's events past the quiet read after the 200th the first busy read comes
+/// after: past the runtime's [`IDLE_EVENTS`] by [`BUSY_MARGIN`], 1,280 in all. The row counts the
+/// events (`events`) after each iteration and reads at the first past them; the second busy read
+/// comes as many iterations past the first, or after the [`ITERATIONS`]th where that is later.
+const BUSY_EVENTS: u64 = IDLE_EVENTS + BUSY_MARGIN;
+
+/// The margin of the first busy read past the idle events: 256, a quarter of them.
+const BUSY_MARGIN: u64 = 256;
+
+/// The most iterations a row runs before its first busy read: each iteration commits a command
+/// buffer, an event, so the first busy read comes by the 1,481st, and a row that reaches this
+/// many fails.
+const MOST_BEFORE_BUSY: u32 = 4000;
 
 /// The longest a read waits for the device to settle, and how far apart its two agreeing reads
 /// are.
@@ -96,8 +117,9 @@ pub(super) fn recorded(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
 /// buffer completes, and what the device holds back for later: memory given back and not yet
 /// freed, command buffers committed and not yet scheduled, the releases behind such a one, and
 /// released textures over a Managed buffer whose images wait for their copy back.
-fn kinds(g: rt::Gauges) -> [(&'static str, u64); 16] {
+fn kinds(g: rt::Gauges) -> [(&'static str, u64); 17] {
     [
+        ("allocations_in_use", g.allocations_in_use),
         ("imports", g.imports),
         ("exports", g.exports),
         ("surface_imports", g.surface_imports),
@@ -189,28 +211,48 @@ fn churn(
     let mut reads = Vec::new();
     let mut unsettled = Vec::new();
     let mut first = Vec::new();
+    // What the device holds at each quiet read, by state.
+    let mut held_at = Vec::new();
     // The device's events at the last quiet read, and those past it at each busy read.
     let (mut quiet_at, mut passed) = (events(device), Vec::new());
-    for at in 1..=ITERATIONS {
+    // The busy reads' iterations, once the events place the first.
+    let mut busy: Option<[u32; 2]> = None;
+    // The most allocations (`blocks`) after each iteration of each half of the busy reads' span.
+    let mut most = [0u64; 2];
+    let [_, last_quiet] = READ_AFTER;
+    let mut at = 0;
+    while busy.is_none_or(|[_, busier]| at < busier) {
+        at += 1;
         let before = iteration(at)?;
         if at == 1 {
             first = before;
         }
         let quiet = READ_AFTER.contains(&at);
-        if !quiet && !BUSY_AFTER.contains(&at) {
-            continue;
-        }
-        if !quiet {
-            let since = events(device) - quiet_at;
-            if since <= IDLE_EVENTS {
+        let busy_read = match busy {
+            Some([busy, busier]) => {
+                let half = usize::from(at > busy + (busier - busy) / 2);
+                most[half] = most[half].max(device.counters().gauges().blocks);
+                at == busier
+            }
+            None if at > last_quiet && events(device) - quiet_at > BUSY_EVENTS => {
+                busy = Some([at, (2 * at - last_quiet).max(ITERATIONS)]);
+                true
+            }
+            None if at >= MOST_BEFORE_BUSY => {
                 return Err(format!(
-                    "{since} events counted from the last quiet read to iteration {at}, no more \
-                     than the runtime's {IDLE_EVENTS} idle events: the busy read would not be \
-                     past them"
+                    "{} events counted from the last quiet read to iteration {at}, no more than \
+                     {BUSY_EVENTS}: no busy read in {MOST_BEFORE_BUSY} iterations",
+                    events(device) - quiet_at
                 )
                 .into());
             }
-            passed.push(since);
+            None => false,
+        };
+        if !quiet && !busy_read {
+            continue;
+        }
+        if busy_read {
+            passed.push(events(device) - quiet_at);
         }
         let (read, still) = settled(device, quiet);
         if !still {
@@ -227,9 +269,16 @@ fn churn(
             unsettled.push(at);
         }
         if quiet {
+            held_at.push(holding(device, at));
             quiet_at = events(device);
         }
         reads.push(read);
+    }
+    let [busy, busier] = busy.ok_or("no busy read")?;
+    // The busy reads, `blocks` left out: the most over each half of the span in its place, the
+    // first half's as read at the first busy read, the second's at the second.
+    for (read, most) in reads[2..].iter_mut().zip(most) {
+        read.push(("most_blocks", most));
     }
     let live = |gauges: &[(&'static str, u64)]| {
         (group.iter())
@@ -253,11 +302,12 @@ fn churn(
             false => format!("moved: {}", moved.join(", ")),
         }
     };
-    let ([at, then], [busy, busier]) = (READ_AFTER, BUSY_AFTER);
+    let [at, then] = READ_AFTER;
+    let half = busy + (busier - busy) / 2;
     let mut lines = vec![
         format!(
-            "{ITERATIONS} iterations, each making and releasing {made}; live in the first \
-             before its release: {}",
+            "{busier} iterations, each making and releasing {made}; live in the first before \
+             its release: {}",
             live(&first)
         ),
         format!(
@@ -265,13 +315,21 @@ fn churn(
             held(&reads[0], &reads[1])
         ),
         format!(
-            "settled with no quiet wait after the {busy}th and the {busier}th, at least {} and {} \
-             events after the quiet read: {}",
+            "settled with no quiet wait after iteration {busy}, the first past {BUSY_EVENTS} \
+             events after the quiet read (the runtime's {IDLE_EVENTS} idle events and a margin \
+             of {BUSY_MARGIN}), at {} events, and after iteration {busier}, at {}; the most \
+             allocations after each iteration {} over iterations {} to {half} and {} over {} to \
+             {busier}: {}",
             passed[0],
             passed[1],
+            most[0],
+            busy + 1,
+            most[1],
+            half + 1,
             held(&reads[2], &reads[3])
         ),
     ];
+    lines.extend(held_at);
     if !unsettled.is_empty() {
         lines.push(format!(
             "not settled in {SETTLE:?} after iterations {unsettled:?}: read as it stood"
@@ -281,7 +339,7 @@ fn churn(
         lines,
         times: Vec::new(),
         metrics: Vec::new(),
-        gauges: ["100", "200", "700", "1200"]
+        gauges: ["100", "200", "busy1", "busy2"]
             .into_iter()
             .zip(reads)
             .collect(),
@@ -289,7 +347,8 @@ fn churn(
 }
 
 /// The device's recorded gauges once it settled (the module's docs), and, where `quiet`, went
-/// quiet, its idle memory freed; and whether it did within [`SETTLE`]; past it, the last read.
+/// quiet, its idle memory freed; and whether it did within [`SETTLE`]; past it, the last read. A
+/// read that is not `quiet` leaves `blocks` out, so it waits on no idle allocation's free.
 fn settled(device: &rt::Device, quiet: bool) -> (Vec<(&'static str, u64)>, bool) {
     let counters = device.counters();
     let since = Instant::now();
@@ -304,7 +363,9 @@ fn settled(device: &rt::Device, quiet: bool) -> (Vec<(&'static str, u64)>, bool)
             && gauges.command_buffers == 0
             && gauges.unfreed_bytes == 0
             && (!quiet || idle == 0);
-        let read = recorded(gauges);
+        let read: Vec<(&'static str, u64)> = (recorded(gauges).into_iter())
+            .filter(|&(gauge, _)| quiet || gauge != "blocks")
+            .collect();
         if ready && last.as_ref() == Some(&read) {
             return (read, true);
         }
@@ -314,6 +375,51 @@ fn settled(device: &rt::Device, quiet: bool) -> (Vec<(&'static str, u64)>, bool)
         last = ready.then_some(read);
         thread::sleep(STILL);
     }
+}
+
+/// What the device holds at the quiet read after iteration `at`, by state: the memory pool's
+/// allocations in use, and its idle bytes of each class with the reserves among them; the
+/// parameter ring's blocks; the other allocations `blocks` counts that a gauge names; what is in
+/// flight; and the pool's idle allocations freed so far, by cause. The row's diagnostics: no record.
+fn holding(device: &rt::Device, at: u32) -> String {
+    let counters = device.counters();
+    let (g, frees) = (counters.gauges(), counters.metrics().idle_frees_by_cause);
+    format!(
+        "held at the quiet read after the {at}th: blocks {}: pool allocations in use {} (Shared \
+         {} bytes, Private {} bytes), idle bytes Shared {} and Private {} (reserves {} and {}), \
+         ring blocks {}, imports {}, exports {}, surface imports {}; texture blocks {} bytes \
+         held and {} placed, Private units {}, textures' own {} bytes, preprocess {} bytes used \
+         and {} idle, staging {} bytes; in flight: command buffers {}, unsubmitted {}, releases \
+         waiting {}, unfreed {} bytes; idle frees passed over {}, quiet {}, short of memory {}, \
+         spilled {}",
+        g.blocks,
+        g.allocations_in_use,
+        g.shared_allocation_bytes,
+        g.private_allocation_bytes,
+        g.shared_idle_bytes,
+        g.private_idle_bytes,
+        g.shared_reserve_bytes,
+        g.private_reserve_bytes,
+        g.ring_blocks,
+        g.imports,
+        g.exports,
+        g.surface_imports,
+        g.texture_block_held_bytes,
+        g.texture_block_bytes,
+        g.private_units,
+        g.texture_own_bytes,
+        g.preprocess_used_bytes,
+        g.preprocess_idle_bytes,
+        g.staging_bytes,
+        g.command_buffers,
+        g.unsubmitted_command_buffers,
+        g.releases_waiting,
+        g.unfreed_bytes,
+        frees.passed_over,
+        frees.quiet,
+        frees.short_of_memory,
+        frees.spilled,
+    )
 }
 
 /// The device's events so far, at least: its takes of blocks (`Metrics::takes`) and its command
