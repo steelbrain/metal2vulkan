@@ -1364,9 +1364,11 @@ metric replay-rt/STEM/RANGE/NAME N` (`STEM` the first segment's stem, whitespace
 `RANGE` `through-F` or `whole`; `N` the play's executed total of `submissions`, `passes`,
 `barriers` less `texture_clear_barriers`, `bytes_copied` and `pipelines_created`, and of
 `new_textures_zeroed`, the new textures zeroed by a clear (`texture_clears`), and
-`new_texture_zeroed_bytes`, their bytes), each one two plays of one stream at one commit
-on one card gave alike, which the matrix's rule (`scripts/matrix/results.py`) holds equal to the
-base's, failing a play whose base has a record it lacks; a play that did not finish its range
+`new_texture_zeroed_bytes`, their bytes), which the matrix's rule (`scripts/matrix/results.py`)
+holds equal to the base's, but for `submissions`, which it holds within 0.1% of the base's either
+way, failing a play whose base has a record it lacks: two plays of one stream at one commit on one
+card give each total alike but `submissions`, which follows the runtime's grouping of command
+buffers, and that grouping depends on completions by design; a play that did not finish its range
 prints none; where the play ended frame 200 and the backend skipped nothing by then, the matrix's
 gauge records, one line each, `M2V-MATRIX gauge replay-rt/STEM/KIND_excess@F N` for `F` 100 and
 200 and each kind the program makes one object at a time, `buffers`, `textures`, `samplers` and

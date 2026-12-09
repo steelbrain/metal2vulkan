@@ -32,13 +32,24 @@ INSTRUCTIONS_BAND = 0.01
 #: Record keys, by prefix, whose `metric` fails where it differs from the base's either way, and
 #: where the base has it and the leg does not: the replay player's judged totals of a play on the
 #: runtime (`replay-rt/STREAM/RANGE/NAME`, the validation crate's `judged_records`), each shown
-#: equal between two plays of one stream at one commit on one card, which a play that did not
-#: finish its range does not print; and the harness's idle rows' counts
+#: equal between two plays of one stream at one commit on one card but those PLAY_BANDED holds to
+#: a band, which a play that did not finish its range does not print; and the harness's idle rows'
+#: counts
 #: (`harness-new/idle_frees/...`, `harness-new/idle_frees_under_commits/...`): their frees, a
 #: number each row makes, and each bucket of idle time when a free began, every free in the one
 #: of 250 to 275 ms on every card in the rounds' stored runs, which a row whose check failed does
 #: not print.
 EQUAL_METRICS = ("replay-", "harness-new/idle_frees")
+#: A play's judged totals on the runtime (`replay-rt/STREAM/RANGE/NAME`) that follow the runtime's
+#: grouping of command buffers into submissions, by NAME: a command buffer goes alone while its
+#: queue has room and joins a held group while it has none, and room comes from completions, so
+#: two plays of one stream at one commit on one card differ by a few (70,525 and 70,526
+#: submissions on the RTX 5080). Each fails only where it differs from the base's by more than
+#: PLAY_BAND either way, where a change to what a frame or an upload submits moves it by
+#: thousands; the round shows it beside the base's every time (play_band_lines).
+PLAY_RECORDS = "replay-rt/"
+PLAY_BANDED = ("submissions",)
+PLAY_BAND = 0.001
 #: A GPU's slowdown over the base fails past this multiple of the median slowdown...
 TIME_OUTLIER = 1.25
 #: ...of at least this many GPUs.
@@ -390,6 +401,10 @@ def record_problems(leg, records, base):
             if key == RETURN_MOST:
                 if abs(value - was) > RETURN_UNIT:
                     problems.append(f"metric {key}: {was} -> {value}: moved more than one 16 MiB unit")
+            elif play_banded(key):
+                if abs(value - was) > PLAY_BAND * was:
+                    problems.append(f"metric {key}: {was} -> {value} ({moved(value, was)}): past the "
+                                    f"{PLAY_BAND:.1%} band either way")
             elif value != was if key.startswith(EQUAL_METRICS) else value > was:
                 problems.append(f"metric {key}: {was} -> {value}")
         for key, was in sorted(base["metric"].items()):
@@ -402,6 +417,29 @@ def record_problems(leg, records, base):
                     and value > was * (1 + INSTRUCTIONS_BAND)):
                 problems.append(f"instructions {key}: {was} -> {value} (+{(value / was - 1) * 100:.1f}%)")
     return problems
+
+
+def play_banded(key):
+    """Whether KEY is a play's judged total held to a band of its base's (PLAY_BANDED)."""
+    return key.startswith(PLAY_RECORDS) and key.rpartition("/")[2] in PLAY_BANDED
+
+
+def moved(value, was):
+    """VALUE's change from WAS in percent, signed, to three places."""
+    return f"{(value / was - 1) * 100:+.3f}%" if was else "from 0"
+
+
+def play_band_lines(metrics, base):
+    """The round's lines of a leg's banded play totals (PLAY_BANDED), each beside its base's:
+    METRICS and BASE the leg's and its base's `metric` records."""
+    lines = []
+    for key, value in sorted(metrics.items()):
+        if not play_banded(key):
+            continue
+        was = base.get(key)
+        against = f"base {was} ({moved(value, was)})" if was is not None else "no base"
+        lines.append(f"{key} {value}, {against}, band {PLAY_BAND:.1%} either way")
+    return lines
 
 
 def most_bytes_line(metrics, base, sha):
