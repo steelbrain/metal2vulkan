@@ -524,7 +524,8 @@ mod on_device {
     /// and the texture block kept for the next place, 16 MiB each, and no other Private
     /// allocation. The wait for it is one-sided, within the tests' patience, so a late thread can
     /// only make it pass later; how soon after the release the device is back, which the test's
-    /// name puts at a second, is printed and not judged, here or by any harness row.
+    /// name puts at a second, is printed and not judged here: the harness row `returns_to_fixed`
+    /// makes the same work through the API and records it.
     #[test]
     fn every_device_returns_to_its_fixed_private_memory_within_a_second_of_going_idle() {
         let unit = MemoryClass::Private.block_len();

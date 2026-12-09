@@ -11,7 +11,13 @@
 //! unit given back was made before the reserve, and is weighed, and freed, at its own idle age.
 //! Each block is given back with no free running: far enough apart without commits, and with them
 //! once every free before it ended. A free in any other bucket fails the row: one that began 25 ms
-//! or more past its idle age, or one before it.
+//! or more past its idle age, or one before it. Each row's counts are its frees and each bucket's.
+//!
+//! The return row makes the mix of the runtime's own test of an idle device's return to its fixed
+//! Private memory (`every_device_returns_to_its_fixed_private_memory_within_a_second_of_going_idle`
+//! in its places tests) through the API, releases it all, and times the return: the test proves
+//! the device comes back, and the row records how soon. The xorshift sequence that sizes the
+//! textures and blocks is the test's, so the two make the same work.
 //!
 //! The export row times `vkQueueSubmit2` of one command buffer that records a global memory
 //! barrier, on the presenting queue, waited for by a fence before the next, in rounds that take
@@ -44,6 +50,16 @@ const AGES: [&str; 6] = [
     "<250", "250-275", "275-350", "350-500", "500-1000", ">=1000",
 ];
 
+/// The matrix's names of [`AGES`]' counts, the idle rows' counts beside `frees`.
+const AGE_COUNTS: [&str; 6] = [
+    "frees_under_250",
+    "frees_250_275",
+    "frees_275_350",
+    "frees_350_500",
+    "frees_500_1000",
+    "frees_1000_up",
+];
+
 /// The bucket of a free that began within 25 ms of its idle age.
 const ON_TIME: usize = 1;
 
@@ -60,6 +76,13 @@ const COMMIT_EVERY: Duration = Duration::from_millis(2);
 
 /// The longest an idle row waits for its frees.
 const WAIT: Duration = Duration::from_secs(10);
+
+/// The textures the return row makes, and the Private blocks it takes beside its long one.
+const RETURN_TEXTURES: u32 = 160;
+const RETURN_BLOCKS: u32 = 64;
+
+/// The longest the return row waits for the device to come back to its fixed Private memory.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 /// The exports live in the export row's second kind of round: the consumer's cap of surface
 /// caches.
@@ -122,6 +145,7 @@ pub(super) fn run(physical: &rt::PhysicalDevice, row: OwnRow) -> Result<OwnRepor
     let mut report = match row {
         OwnRow::IdleFrees => idle_frees(&device, false),
         OwnRow::IdleFreesUnderCommits => idle_frees(&device, true),
+        OwnRow::ReturnsToFixed => returns_to_fixed(&device),
         OwnRow::ExportSubmitCost => export_submit_cost(&device),
         OwnRow::ReleasesUnderWork => releases_under_work(&device),
         OwnRow::TwoQueues => two_queues(&device),
@@ -211,6 +235,7 @@ fn two_queues(device: &rt::Device) -> Result<OwnReport> {
     Ok(OwnReport {
         lines,
         times,
+        metrics: Vec::new(),
         gauges: Vec::new(),
     })
 }
@@ -548,6 +573,7 @@ fn releases_under_work(device: &rt::Device) -> Result<OwnReport> {
     Ok(OwnReport {
         lines: vec![line],
         times: Vec::new(),
+        metrics: Vec::new(),
         gauges: Vec::new(),
     })
 }
@@ -646,8 +672,98 @@ fn idle_frees(device: &rt::Device, commits: bool) -> Result<OwnReport> {
     Ok(OwnReport {
         lines: vec![line],
         times: Vec::new(),
+        metrics: idle_counts(frees, &by_age),
         gauges: Vec::new(),
     })
+}
+
+/// The return row (the module's docs): the textures and blocks of the runtime's own test of the
+/// same return, made through the API, all released, then the device's Private memory read every
+/// millisecond, at most [`PATIENCE`], until it holds the class's reserve and the texture block
+/// kept for the next place, a unit each, and no other Private allocation.
+fn returns_to_fixed(device: &rt::Device) -> Result<OwnReport> {
+    let private = rt::MemoryClass::Private;
+    let unit = private.block_len();
+    let counters = device.counters();
+    let class = rt::IndexClass::Texture;
+    let first = class.range().start;
+    let _grant = (device.grant_indices(class, first, RETURN_TEXTURES)).map_err(error)?;
+    let mut state = 0x2545_F491_4F6C_DD1D_u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let mut textures = Vec::with_capacity(RETURN_TEXTURES as usize);
+    for index in 0..RETURN_TEXTURES {
+        // Sides of 64 to 2,048 texels, and every fortieth longer than a block.
+        let (width, height) = match index % 40 {
+            0 => (4096, 1025 + (next() % 1024) as u32),
+            _ => (64 << (next() % 6), 64 << (next() % 6)),
+        };
+        let descriptor = rt::TextureDescriptor::new(
+            rt::TextureType::Type2D,
+            rt::PixelFormat::RGBA8Unorm,
+            width,
+            height,
+        );
+        textures.push((device.new_texture(&descriptor, Some(first + index))).map_err(error)?);
+    }
+    let mut blocks = Vec::with_capacity(RETURN_BLOCKS as usize + 1);
+    for _ in 0..RETURN_BLOCKS {
+        let len = (64 << 10) << (next() % 7);
+        blocks.push((device.take_block(private, len)).map_err(error)?);
+    }
+    blocks.push((device.take_block(private, unit + 1)).map_err(error)?);
+    let most = counters.gauges().private_allocation_bytes;
+    drop(textures);
+    for block in blocks {
+        device.release_block(block).map_err(error)?;
+    }
+    let released = Instant::now();
+    // The allocations, the idle ones, the reserve, and the texture blocks held.
+    let fixed = [2 * unit, unit, unit, unit];
+    let read = || {
+        let gauges = counters.gauges();
+        [
+            gauges.private_allocation_bytes,
+            gauges.private_idle_bytes,
+            gauges.private_reserve_bytes,
+            gauges.texture_block_held_bytes,
+        ]
+    };
+    let mut now = read();
+    while now != fixed && released.elapsed() < PATIENCE {
+        thread::sleep(Duration::from_millis(1));
+        now = read();
+    }
+    let took = released.elapsed();
+    let [allocations, idle, reserve, held] = now;
+    let line = format!(
+        "{most} bytes of Private allocations at the most; {took:?} after the release: \
+         allocations {allocations}, idle {idle}, reserve {reserve}, texture blocks held {held} bytes"
+    );
+    if now != fixed {
+        return Err(format!(
+            "not back to its reserve and a texture block held, {unit} bytes each, in \
+             {PATIENCE:?}: {line}"
+        )
+        .into());
+    }
+    Ok(OwnReport {
+        lines: vec![line],
+        times: vec![("took", took.as_secs_f64() * 1e6)],
+        metrics: vec![("most_bytes", most)],
+        gauges: Vec::new(),
+    })
+}
+
+/// An idle row's counts: its `frees`, then those of each bucket of [`AGES`] by its name in
+/// [`AGE_COUNTS`].
+pub(crate) fn idle_counts(frees: u64, by_age: &[u64]) -> Vec<(&'static str, u64)> {
+    let buckets = AGE_COUNTS.iter().copied().zip(by_age.iter().copied());
+    std::iter::once(("frees", frees)).chain(buckets).collect()
 }
 
 /// The export row (the module's docs).
@@ -672,6 +788,7 @@ fn export_submit_cost(device: &rt::Device) -> Result<OwnReport> {
         return Ok(OwnReport {
             lines: vec!["exports no handle: nothing timed".to_owned()],
             times: Vec::new(),
+            metrics: Vec::new(),
             gauges: Vec::new(),
         });
     };
@@ -738,6 +855,7 @@ fn export_submit_cost(device: &rt::Device) -> Result<OwnReport> {
             "{handle:?}: a submit takes {none:.3} us with no export and {live:.3} us with {EXPORTS} live"
         )],
         times: vec![("none", none), ("exports_64", live)],
+        metrics: Vec::new(),
         gauges: Vec::new(),
     })
 }

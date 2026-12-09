@@ -151,11 +151,19 @@
 //! calls with no Metal counterpart that measure what a runtime does beside a program's Metal
 //! calls ([`authored::OwnRow`]), each on a device of its own on the session's GPU, each checked
 //! before it reports ([`Device::own_row`]). A runtime without the row prints `not compared` on its
-//! line. A row prints its lines under its name and its times as
-//! `M2V-MATRIX time harness-<runtime>/<row>/<what> <us>`; one whose check failed prints
+//! line. A row prints its lines under its name, its times as
+//! `M2V-MATRIX time harness-<runtime>/<row>/<what> <us>` and its counts as
+//! `M2V-MATRIX metric harness-<runtime>/<row>/<what> <n>`; one whose check failed prints
 //! `M2V-FAILED harness-<runtime>/<row>`, which fails the matrix's leg. `idle_frees` and
 //! `idle_frees_under_commits` hold the idle age's bound as their check, absolute: a free that
-//! began 25 ms or more past its allocation's idle age fails the row, and they record no time.
+//! began 25 ms or more past its allocation's idle age fails the row. They record no time; their
+//! counts are their frees (`frees`) and those of each bucket of idle time when the free began
+//! (`frees_under_250`, `frees_250_275`, `frees_275_350`, `frees_350_500`, `frees_500_1000`,
+//! `frees_1000_up`, in milliseconds), which the matrix holds equal to the base's.
+//! `returns_to_fixed` releases at once the textures and Private blocks of the runtime's own test
+//! of an idle device's return to its fixed Private memory, and holds as its check that the device
+//! comes back within a minute; it records how soon (`took`), and the Private allocations' bytes
+//! before the release (`most_bytes`), both recorded and not judged until their bound is ruled.
 //! `export_submit_cost` records a submission's median time with no export and with 64 live
 //! (`none` and `exports_64`), which the matrix judges as it judges a time of one runtime: as a
 //! cross-GPU outlier against the leg's base. `releases_under_work` holds its check alone, and
@@ -175,8 +183,13 @@
 //! judges as it judges every gauge: still from `@100` to `@200`, and 0 at `@drop`. Their gauges are
 //! the harness's and eleven its workloads' records leave out: imports, exports, surface imports and
 //! buffers, plane stand-ins, shadows, stage entries, resolve images, textures copied over,
-//! occlusion pools and indirect command buffers; and the bytes of the preprocess regions
-//! executions of indirect command buffers hold, 0 once their command buffers completed.
+//! occlusion pools and indirect command buffers; the bytes of the preprocess regions executions
+//! of indirect command buffers hold, 0 once their command buffers completed; and what the device
+//! holds back for later: memory given back and not yet freed (`unfreed_bytes`, which a read
+//! waits to see 0), command buffers committed and not yet scheduled
+//! (`unsubmitted_command_buffers`), the releases behind such a one
+//! (`releases_behind_unsubmitted`), and released textures over a Managed buffer whose images wait
+//! for their copy back (`managed_overs_released`).
 
 use std::ptr::NonNull;
 

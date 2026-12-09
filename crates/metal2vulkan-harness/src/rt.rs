@@ -33,6 +33,9 @@
 mod churn;
 mod own;
 
+#[cfg(test)]
+pub(crate) use own::idle_counts;
+
 use crate::authored::OwnRow;
 use crate::plan::{self, Constant, TextureSource};
 use crate::run::OwnReport;

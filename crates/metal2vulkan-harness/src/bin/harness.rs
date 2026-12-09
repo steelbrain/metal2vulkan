@@ -410,6 +410,9 @@ fn run_all(args: &Args) -> Result<bool> {
                     for (key, us) in &report.times {
                         println!("M2V-MATRIX time harness-{runtime}/{name}/{key} {us:.3}");
                     }
+                    for (key, count) in &report.metrics {
+                        println!("M2V-MATRIX metric harness-{runtime}/{name}/{key} {count}");
+                    }
                     for (point, values) in &report.gauges {
                         for (gauge, value) in values {
                             println!(

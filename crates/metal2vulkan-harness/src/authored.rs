@@ -315,13 +315,26 @@ pub enum OwnRow {
     /// Idle memory freed at its idle age, alone: Shared blocks of [`MemoryClass::block_len`]
     /// bytes, each in an allocation of its own, given back far enough apart that no free waits
     /// for another, each freed within 25 ms of its idle age (10% of it), as the runtime counts
-    /// each free's idle time at its start. A free that began later fails the row.
+    /// each free's idle time at its start. A free that began later fails the row. Its counts
+    /// ([`OwnReport::metrics`]) are the frees, `frees`, and those of each bucket of idle time
+    /// when the free began, `frees_<bucket>`.
     ///
     /// [`MemoryClass::block_len`]: metal2vulkan_runtime::MemoryClass::block_len
+    /// [`OwnReport::metrics`]: crate::run::OwnReport::metrics
     IdleFrees,
     /// [`IdleFrees`](Self::IdleFrees) while command buffers are committed every 2 ms, the
-    /// second block given back once the first's free ended.
+    /// second block given back once the first's free ended, with its counts.
     IdleFreesUnderCommits,
+    /// An idle device's way back to its fixed Private memory: 160 2D `RGBA8Unorm` textures of
+    /// Metal's default descriptor at indices, of sides 64 to 2,048 texels and every fortieth
+    /// longer than a block,
+    /// and 65 `Private` blocks, 64 KiB to 4 MiB and one a byte longer than a unit, all released
+    /// at once with no call after; then the device's Private allocations, idle and reserve bytes
+    /// and texture blocks held, read every millisecond, are to come back to the class's reserve
+    /// and the texture block kept for the next place, a unit each, within a minute, or the row
+    /// fails. Its time, `took`, is from the last release to the read that found them back, in
+    /// microseconds; its count, `most_bytes`, the Private allocations' bytes before the release.
+    ReturnsToFixed,
     /// What live exports cost a submission: one small command buffer submitted on the
     /// presenting queue and waited for, with no export and with 64 live (the consumer's cap of
     /// surface caches), in rounds that take turns; the medians of each kind, in microseconds,
@@ -386,7 +399,7 @@ pub enum OwnRow {
 }
 
 /// The rows of one runtime's own.
-pub const OWN_ROWS: [Own; 7] = [
+pub const OWN_ROWS: [Own; 8] = [
     Own {
         name: "idle_frees",
         row: OwnRow::IdleFrees,
@@ -394,6 +407,10 @@ pub const OWN_ROWS: [Own; 7] = [
     Own {
         name: "idle_frees_under_commits",
         row: OwnRow::IdleFreesUnderCommits,
+    },
+    Own {
+        name: "returns_to_fixed",
+        row: OwnRow::ReturnsToFixed,
     },
     Own {
         name: "export_submit_cost",

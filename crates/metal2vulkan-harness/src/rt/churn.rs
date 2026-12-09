@@ -8,8 +8,8 @@
 //! An iteration commits one command buffer that uses what it made, waits for it, and releases
 //! everything it made before the next begins, so a settled read sees only what the device keeps
 //! of its own: its caches, bounded, which the first iterations fill. A read waits, at most
-//! [`SETTLE`], for no release waiting, no command buffer unretired and two reads [`STILL`] apart
-//! that agree.
+//! [`SETTLE`], for no release waiting, no command buffer unretired, no memory given back and not
+//! yet freed, and two reads [`STILL`] apart that agree.
 //!
 //! A kind the device does not make (an import, an export or a route it does not offer, a draw it
 //! refuses) is left out from the first iteration on, and the row names it with the reason; its
@@ -73,10 +73,12 @@ pub(super) fn recorded(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
     recorded
 }
 
-/// The kinds the churn rows make that the harness's gauges leave out, and the bytes of the
+/// The kinds the churn rows make that the harness's gauges leave out, the bytes of the
 /// preprocess regions executions of indirect command buffers hold, given back as each command
-/// buffer completes.
-fn kinds(g: rt::Gauges) -> [(&'static str, u64); 12] {
+/// buffer completes, and what the device holds back for later: memory given back and not yet
+/// freed, command buffers committed and not yet scheduled, the releases behind such a one, and
+/// released textures over a Managed buffer whose images wait for their copy back.
+fn kinds(g: rt::Gauges) -> [(&'static str, u64); 16] {
     [
         ("imports", g.imports),
         ("exports", g.exports),
@@ -90,6 +92,10 @@ fn kinds(g: rt::Gauges) -> [(&'static str, u64); 12] {
         ("occlusion_pools", g.occlusion_pools),
         ("indirect_command_buffers", g.indirect_command_buffers),
         ("preprocess_used_bytes", g.preprocess_used_bytes),
+        ("unfreed_bytes", g.unfreed_bytes),
+        ("unsubmitted_command_buffers", g.unsubmitted_command_buffers),
+        ("releases_behind_unsubmitted", g.releases_behind_unsubmitted),
+        ("managed_overs_released", g.managed_overs_released),
     ]
 }
 
@@ -215,6 +221,7 @@ fn churn(
     Ok(OwnReport {
         lines,
         times: Vec::new(),
+        metrics: Vec::new(),
         gauges: ["100", "200"].into_iter().zip(reads).collect(),
     })
 }
@@ -227,7 +234,9 @@ fn settled(device: &rt::Device) -> (Vec<(&'static str, u64)>, bool) {
     let mut last: Option<Vec<(&'static str, u64)>> = None;
     loop {
         let gauges = counters.gauges();
-        let quiet = gauges.releases_waiting == 0 && gauges.command_buffers == 0;
+        let quiet = gauges.releases_waiting == 0
+            && gauges.command_buffers == 0
+            && gauges.unfreed_bytes == 0;
         let read = recorded(gauges);
         if quiet && last.as_ref() == Some(&read) {
             return (read, true);
