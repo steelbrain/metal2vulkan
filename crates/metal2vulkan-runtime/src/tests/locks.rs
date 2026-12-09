@@ -9,16 +9,20 @@
 //! `perf` names a raw event, or one per core type joined by commas
 //! (`metal2vulkan_devtools::instructions::ProcessEvent`): `cpu_core/r21d0,cpu_atom/r21d0` (an
 //! Intel hybrid CPU's locked loads on both its core types, `MEM_INST_RETIRED.LOCK_LOADS` and
-//! `MEM_UOPS_RETIRED.LOCK_LOADS`) or `r1e25` (a Zen 4 core's locked instructions). A test on a node that names none counts nothing and passes,
-//! and says so in two lines: `LOCKS <test>: not counted, ...` for a reader, and the matrix's
-//! `M2V-MATRIX uncounted lock_budget/<key>`, which shows its leg as not counted.
+//! `MEM_UOPS_RETIRED.LOCK_LOADS`) or `r1e25` (a Zen 4 core's locked instructions). The budget is
+//! counted in an optimised build alone (`crate::tests::budget`). A test in an unoptimised build,
+//! or on a node that names no event, counts nothing and passes, and says so in two lines:
+//! `INSTRUCTIONS-NOT-MEASURED LOCKS <test>: ...` with the reason (`unoptimised build`, or `not
+//! counted, the node names no ...`), and the matrix's `M2V-MATRIX uncounted lock_budget/<key>`,
+//! which shows its leg as not counted.
 //!
 //! The devices are opened on an instance without the validation layer ([`Locks::each_device`]):
 //! the layer takes a lock of its own on every command it checks, 74 locked instructions a draw on
 //! the Radeon RX 7900 XTX and the RTX 2080, which would be all the count read.
 
+use crate::tests::budget;
 use crate::{Device, Instance};
-use metal2vulkan_devtools::instructions::{pin_this_thread, ProcessEvent};
+use metal2vulkan_devtools::instructions::{pin_this_thread, ProcessEvent, NOT_MEASURED};
 
 /// The variable naming the node's locked-instruction event.
 const EVENT: &str = "M2V_LOCK_EVENT";
@@ -32,19 +36,30 @@ const BOUND: f64 = 0.25;
 
 /// The node's locked-instruction counter, for the whole process from its opening.
 pub(crate) struct Locks {
+    test: String,
     name: String,
     event: ProcessEvent,
 }
 
 impl Locks {
     /// The counter of the event the node names, with this thread, and so every thread it starts
-    /// after, pinned to the CPUs its units count on; `None` where the node names none, which the
-    /// test `test`, of the matrix's record `lock_budget/<key>`, prints as not counted. Opened
-    /// after the pin, so no thread of the process runs where its units do not count, and before
-    /// the test makes its instance, so the runtime's and the driver's threads count.
+    /// after, pinned to the CPUs its units count on; `None` in an unoptimised build or where the
+    /// node names none, which the test `test`, of the matrix's record `lock_budget/<key>`, prints
+    /// as not counted. Opened after the pin, so no thread of the process runs where its units do
+    /// not count, and before the test makes its instance, so the runtime's and the driver's
+    /// threads count.
     pub(crate) fn open(test: &str, key: &str) -> Option<Locks> {
-        let Ok(name) = std::env::var(EVENT) else {
-            println!("LOCKS {test}: not counted, the node names no {EVENT}");
+        let reader = format!("LOCKS {test}");
+        let name = if budget::optimised(&reader) {
+            let name = std::env::var(EVENT).ok();
+            if name.is_none() {
+                println!("{NOT_MEASURED} {reader}: not counted, the node names no {EVENT}");
+            }
+            name
+        } else {
+            None
+        };
+        let Some(name) = name else {
             println!("M2V-MATRIX uncounted lock_budget/{key}");
             return None;
         };
@@ -56,7 +71,8 @@ impl Locks {
                 .unwrap_or_else(|error| panic!("pinning to {name}'s CPUs: {error}"));
         }
         let event = open();
-        Some(Locks { name, event })
+        let test = test.to_owned();
+        Some(Locks { test, name, event })
     }
 
     /// Each device of the cfg's kind, as `each_device` opens it, on an instance without the
@@ -115,6 +131,7 @@ impl Locks {
             "M2V-MATRIX locks lock_budget/{key} {}",
             (added.max(0.0) * 1e6).round() as u64
         );
+        budget::measured(&self.test, device);
         assert!(
             added <= BOUND,
             "{device}: {added:.4} locked instructions per added {what}, over the budget's {BOUND}"

@@ -16,6 +16,8 @@ mod bind_without_index;
 mod blit;
 mod blit_options;
 mod border;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod budget;
 mod buffer_accesses;
 mod cache;
 mod choice;

@@ -27,7 +27,7 @@
 //!   (`drawPatches` with one, `drawIndexedPatches` without). What the runtime does not build is a
 //!   gap: a per-instance factor step and an enabled factor scale.
 //! - the user-space instructions a patch draw retires against a plain draw's, printed per draw
-//!   where the kernel offers the counter (Linux), with the build profile and the validation
+//!   in an optimised build where the kernel offers the counter (Linux), under the validation
 //!   layer the device tests load: a patch draw that changes nothing records what a plain draw
 //!   records.
 //! - the owned fixture `engine/tess_draw_bases.ll`'s `draw_bases_after_tessellation`, its state's
@@ -1535,13 +1535,12 @@ BUFFER_META"#;
 
     /// The user-space instructions a draw retires on the encoding thread, per draw of 512 in one
     /// encoder that change nothing between them: a plain draw of two buffers' triangle, and a
-    /// patch draw of two buffers' patches and their factors. Printed per draw with the build
-    /// profile, under the validation layer the device tests load, where the kernel offers the
-    /// counter (Linux). A patch draw records what a plain draw records, so it is held within a
-    /// quarter of one.
+    /// patch draw of two buffers' patches and their factors. Printed per draw, under the
+    /// validation layer the device tests load, in an optimised build where the kernel offers the
+    /// counter (Linux; `crate::tests::budget`). A patch draw records what a plain draw records, so
+    /// it is held within a quarter of one.
     #[test]
     fn every_device_counts_a_patch_draw_s_instructions() {
-        use metal2vulkan_devtools::instructions::InstructionCounter;
         const DRAWS: u32 = 512;
         let Some(libraries) = libraries() else {
             return;
@@ -1551,9 +1550,9 @@ BUFFER_META"#;
         };
         let d = patches(&libraries);
         let plain = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("draw_patches_instructions", |name, _, device| {
-            let Ok(mut counter) = InstructionCounter::new() else {
-                println!("{name}: no instruction counter here");
+        let test = "draw_patches_instructions";
+        each_device(test, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
             let patch_state = state(name, &device, &d);
@@ -1599,16 +1598,12 @@ BUFFER_META"#;
                 run(name, &command_buffer);
                 per_draw.push(counted / u64::from(DRAWS));
             }
-            let profile = if cfg!(debug_assertions) {
-                "debug"
-            } else {
-                "release"
-            };
             println!(
-                "{name}: user-space instructions a draw ({profile} build, validation layer \
-                 loaded): {} a plain draw, {} a patch draw",
+                "{name}: user-space instructions a draw (validation layer loaded): {} a plain \
+                 draw, {} a patch draw",
                 per_draw[0], per_draw[1]
             );
+            crate::tests::budget::measured(test, name);
             assert!(
                 per_draw[1] * 4 <= per_draw[0] * 5,
                 "{name}: a patch draw records what a plain draw records ({} against {})",

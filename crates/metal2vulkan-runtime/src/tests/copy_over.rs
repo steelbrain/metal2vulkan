@@ -40,7 +40,7 @@
 //!   - 512 such textures, bound once and unbound in the command buffer before its draws, cost the
 //!     draws and dispatches that bind none of them nothing: user-space instructions a draw and a
 //!     dispatch within a tenth of those of a command buffer that keeps none, the textures alive in
-//!     both, printed where the kernel offers the counter (Linux).
+//!     both, measured in an optimised build where the kernel offers the counter (Linux).
 //!
 //! `llvm-as` assembles the kernels and the draws' functions; without it those tests skip visibly.
 
@@ -1244,20 +1244,19 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     /// User-space instructions a draw and a dispatch that bind no texture over a buffer in an
     /// image of their own, in a command buffer that keeps none of them and in one that keeps 512,
     /// bound once and unbound before the draws, the textures alive in both: equal within a
-    /// tenth, as the draws and dispatches look at none of them. Printed where the kernel offers
-    /// the counter (Linux).
+    /// tenth, as the draws and dispatches look at none of them. Printed, and held, in an
+    /// optimised build where the kernel offers the counter (Linux; `crate::tests::budget`).
     #[test]
     fn every_device_draws_and_dispatches_past_kept_textures_over_buffers_at_no_cost() {
-        use metal2vulkan_devtools::instructions::InstructionCounter;
         const KEPT: u32 = 512;
         const COUNTED: u32 = 512;
         let Some(library) = draw::examples() else {
             return;
         };
         let d = draw::descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device("over kept", |name, _, device| {
-            let Ok(mut counter) = InstructionCounter::new() else {
-                println!("{name}: no instruction counter here");
+        let test = "over_kept_instructions";
+        each_device(test, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1340,6 +1339,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                  texture over a buffer, {} and {} keeping {KEPT} and binding none",
                 none[0], none[1], keeping[0], keeping[1]
             );
+            crate::tests::budget::measured(test, name);
             for (what, at) in [("draw", 0), ("dispatch", 1)] {
                 assert!(
                     keeping[at] * 10 <= none[at] * 11,
@@ -1358,15 +1358,16 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     }
     /// While a texture over a buffer in an image of its own lives, a dispatch that writes a
     /// buffer costs no more after its segment wrote 4096 other buffers (a fill each) than after
-    /// it wrote none: what a segment wrote is a set, not a list each write searches.
+    /// it wrote none: what a segment wrote is a set, not a list each write searches. Printed,
+    /// and held within a tenth, in an optimised build where the kernel offers the counter (Linux;
+    /// `crate::tests::budget`).
     #[test]
     fn every_device_writes_past_many_written_buffers_at_no_cost() {
-        use metal2vulkan_devtools::instructions::InstructionCounter;
         const WRITTEN: u64 = 4096;
         const COUNTED: u32 = 512;
-        each_device("over written", |name, _, device| {
-            let Ok(mut counter) = InstructionCounter::new() else {
-                println!("{name}: no instruction counter here");
+        let test = "over_written_instructions";
+        each_device(test, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1416,6 +1417,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 "{name}: user-space instructions a dispatch while a texture over a buffer lives: \
                  {none} after no write in its segment, {many} after {WRITTEN} buffers written"
             );
+            crate::tests::budget::measured(test, name);
             assert!(
                 many * 10 <= none * 11,
                 "{name}: a dispatch past {WRITTEN} buffers written: {many} instructions against \

@@ -239,16 +239,15 @@ pub(crate) mod on_device {
     /// (`add`) retires on the encoding thread, with no region set, with `set_stage_in_region`
     /// called before each, and the setter's own, called as often with no dispatch between: the
     /// second less the third is the first, within 2% and 16 instructions, so such a kernel pays
-    /// nothing for a region it does not read. Printed per dispatch where the kernel offers the
-    /// counter (Linux).
+    /// nothing for a region it does not read. Printed per dispatch, and held, in an optimised
+    /// build where the kernel offers the counter (Linux; `crate::tests::budget`).
     #[test]
     fn every_device_counts_no_instructions_for_a_stage_in_region_a_kernel_does_not_read() {
         use crate::Region;
-        use metal2vulkan_devtools::instructions::InstructionCounter;
         const DISPATCHES: u32 = 512;
-        each_device("compute_stage_in_instructions", |name, _, device| {
-            let Ok(mut counter) = InstructionCounter::new() else {
-                println!("{name}: no instruction counter here");
+        let test = "compute_stage_in_instructions";
+        each_device(test, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
             let mut arena = Arena::new(&device);
@@ -298,6 +297,7 @@ pub(crate) mod on_device {
                 "{name}: user-space instructions a dispatch: {plain} with no stage-in region, \
                  {with_region} with one set before each, of which the setter alone {setter}"
             );
+            crate::tests::budget::measured(test, name);
             let paid = with_region.saturating_sub(setter);
             assert!(
                 paid.abs_diff(plain) <= (plain / 50).max(16),
@@ -423,7 +423,6 @@ pub(crate) mod on_device {
             ComputePipelineDescriptor, FunctionDescriptor, IndexClass, Library, StageSource,
             Texture,
         };
-        use metal2vulkan_devtools::instructions::InstructionCounter;
         use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
         const DISPATCHES: u32 = 512;
         // Four textures and eight buffers, then one buffer.
@@ -445,8 +444,7 @@ pub(crate) mod on_device {
         let test = "compute_twelve_slots_instructions";
         let instance = crate::tests::validation::unlayered(test);
         crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
-            let Ok(mut counter) = InstructionCounter::new() else {
-                println!("{name}: no instruction counter here");
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 4))
@@ -512,6 +510,7 @@ pub(crate) mod on_device {
                  textures and eight buffers (the budget {DISPATCH_INSTRUCTIONS}), {one} of one \
                  buffer, {more} more for the eleven slots in the {form} form (the bar {bar})"
             );
+            crate::tests::budget::measured(test, name);
             assert!(
                 more <= bar,
                 "{name}: a dispatch of twelve slots {more} instructions past one of one buffer, \

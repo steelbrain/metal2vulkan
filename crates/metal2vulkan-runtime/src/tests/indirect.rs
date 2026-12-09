@@ -1123,7 +1123,6 @@ mod on_device {
     /// README's known gaps carry a release build's counts.
     #[test]
     fn every_device_counts_an_execution_s_instructions() {
-        use metal2vulkan_devtools::instructions::InstructionCounter;
         const CALLS: u32 = 16;
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
             return;
@@ -1131,8 +1130,7 @@ mod on_device {
         let test = "icb_execution_instructions";
         let instance = crate::tests::validation::unlayered(test);
         crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
-            let Ok(mut counter) = InstructionCounter::new() else {
-                println!("{name}: no instruction counter here");
+            let Some(mut counter) = crate::tests::budget::open(name) else {
                 return;
             };
             let state = flagged(

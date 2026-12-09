@@ -2161,7 +2161,6 @@ pub(crate) mod on_device {
     /// leave it the states that changed.
     #[test]
     fn every_device_counts_a_depth_tested_draw_s_instructions() {
-        use metal2vulkan_devtools::instructions::InstructionCounter;
         const DRAWS: u32 = 512;
         let Some(library) = examples() else {
             return;
@@ -2226,8 +2225,7 @@ pub(crate) mod on_device {
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
             encoder.end_encoding();
             run(name, &command_buffer);
-            let Ok(mut counter) = InstructionCounter::new() else {
-                println!("{name}: no instruction counter here");
+            let Some(mut counter) = crate::tests::budget::open(name) else {
                 return;
             };
             let mut per_draw = Vec::new();
