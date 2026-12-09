@@ -88,8 +88,8 @@ count of CPU instructions to a bar (the twelve-slot dispatch, the stage-in regio
 the two texture-over-buffer tests and the three lock-budget tests; `scripts/instruction-budgets`
 lists them) measure only where `debug_assertions` is off, decided when the test compiles
 (`crates/metal2vulkan-runtime/src/tests/budget.rs`). An unoptimised build counts other code: on
-lavapipe a dispatch of twelve slots retired 73 731 or 82 191 instructions unoptimised, as the
-serde version in the lock moved, and 3 153 optimised with either. So in an unoptimised build each
+lavapipe a dispatch of twelve slots retired about 74 000 or 82 000 instructions unoptimised, as
+the serde version in the lock moved, and about 3 150 optimised with either. So in an unoptimised build each
 such test prints `INSTRUCTIONS-NOT-MEASURED <device>: unoptimised build` and passes, and the debug
 suites measure none of them; a refused counter prints the same word with the refusal.
 `scripts/instruction-budgets` runs them with `--release`, or from an archive of a release build

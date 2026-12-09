@@ -379,7 +379,7 @@ pub(crate) mod on_device {
     /// optimised build: the most measured, an RTX 5080 Laptop GPU's 6 197 (NVIDIA 615.71.09), plus
     /// a tenth (`copy_over`'s bound of a draw past kept textures). The rest measured fewer: an RTX
     /// 2080 5 556 (NVIDIA 620.70.06), an Iris Xe 4 404 (ANV on Mesa 26.2.6), a Radeon 780M 3 625
-    /// (RADV on Mesa 26.2.6) and lavapipe 3 153 (Mesa 26.2.4). It is the bar on the work every
+    /// (RADV on Mesa 26.2.6) and lavapipe 3 155 (Mesa 26.2.4). It is the bar on the work every
     /// dispatch pays whatever its slots, which the difference the next two hold cancels.
     const DISPATCH_INSTRUCTIONS: u64 = 6_816;
 
@@ -392,7 +392,7 @@ pub(crate) mod on_device {
     const BOUND_SLOTS_INSTRUCTIONS: u64 = 1_951;
 
     /// The same on a device that reaches a kernel's buffers at their addresses, in an optimised
-    /// build: lavapipe's 1 423 on Mesa 26.2.4 (3 153 less 1 730), plus a tenth.
+    /// build: lavapipe's 1 423 on Mesa 26.2.4 (3 155 less 1 732), plus a tenth.
     const ADDRESS_SLOTS_INSTRUCTIONS: u64 = 1_565;
 
     /// The user-space instructions a dispatch retires on the encoding thread, 512 dispatches in

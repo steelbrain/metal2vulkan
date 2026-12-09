@@ -1,8 +1,8 @@
 //! The instruction budgets' rule: a device test that holds a count of instructions to a bar
 //! measures only in an optimised build. An unoptimised build counts other code: on lavapipe (Mesa
-//! 26.2.4) a dispatch of twelve slots retired 73 731 instructions unoptimised with serde 1.0.229 in
-//! the lock and 82 191 with 1.0.230, though no call on its path reaches serde, and 3 153 optimised
-//! with either. So in an unoptimised build such a test prints
+//! 26.2.4) a dispatch of twelve slots retired about 74 000 instructions unoptimised with serde
+//! 1.0.229 in the lock and about 82 000 with 1.0.230, though no call on its path reaches serde,
+//! and about 3 150 optimised with either. So in an unoptimised build such a test prints
 //! `INSTRUCTIONS-NOT-MEASURED <device>: unoptimised build` and passes. The build is decided when
 //! the test compiles, by `debug_assertions`, which an optimised profile leaves off.
 //!
