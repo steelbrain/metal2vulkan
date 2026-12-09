@@ -14,40 +14,80 @@
 //! bucket edges; the part of a span under the latest GPU spans, and the completion round's steps;
 //! what every encoder's open and close moves held within its bound.
 
-use crate::command::{Building, Pushed};
+use crate::command::{CbState, CommandBuffer, Pushed};
 use crate::complete::Round;
 use crate::counters::{stage_bucket, STAGE_BUCKETS};
 use crate::queue::next_run;
 use crate::submit::{apart, joins, GROUP_RUN, UNSEEN_JOINS};
 use crate::times::{Spans, SPANS_KEPT};
+use crate::{BlitCommandEncoder, ComputeCommandEncoder, RenderCommandEncoder};
 
-/// What a command buffer records into moves by value out of the command buffer at every
-/// encoder's open, into the encoder, and back at its close (`CommandBuffer::open_encoder` and
-/// `close_encoder`): a compute or blit encoder's as much as a render encoder's. It is held,
-/// where the command buffer keeps it and as an encoder's open returns it, within 1,600 bytes:
-/// its 1,536 bytes on a 64-bit target, and 64 for room, which also takes the 32 of the two
-/// fields only device tests read. Raising the bound needs the harness's burst rows measured
-/// first, whose many short encoders each move it twice.
+/// What a command buffer records into is boxed once, at the command buffer's making, and its box
+/// moves at every encoder's open, into the encoder, and back at its close
+/// (`CommandBuffer::open_encoder` and `close_encoder`): a compute or blit encoder's as much as a
+/// render encoder's. Each is held within its bound, on a 64-bit target: the box, as the command
+/// buffer keeps it and as an encoder's close takes it, within a pointer's 8 bytes; an encoder's
+/// open, which returns the box or the error, within the error's 120 bytes and 8; and each encoder,
+/// as its making returns it, within its own size and 64 for room: a compute encoder's 448 bytes,
+/// a render encoder's 2,880 and a blit encoder's 120. Raising a bound needs the harness's burst
+/// rows measured first, whose many short encoders each open and close once.
 #[test]
 fn every_encoder_moves_what_its_command_buffer_records_into_within_its_bound() {
-    const BOUND: usize = 1600;
+    /// The size of what `f` returns.
+    fn returned<A, R>(_: fn(A) -> R) -> usize {
+        std::mem::size_of::<R>()
+    }
+    /// The size of what `f` takes second.
+    fn taken<A, B>(_: fn(A, B)) -> usize {
+        std::mem::size_of::<B>()
+    }
+    /// The size of the field `f` reaches.
+    fn field<S, T>(_: impl Fn(&S) -> &T) -> usize {
+        std::mem::size_of::<T>()
+    }
     let sizes = [
         (
             "what a command buffer records into, as the command buffer keeps it",
-            std::mem::size_of::<Option<Building>>(),
+            field(|state: &CbState| &state.building),
+            8,
+        ),
+        (
+            "what a command buffer records into, as an encoder's close takes it",
+            taken(CommandBuffer::close_encoder),
+            8,
         ),
         (
             "what a command buffer records into, as an encoder's open returns it",
-            std::mem::size_of::<Result<Building, crate::Error>>(),
+            returned(CommandBuffer::open_encoder),
+            120 + 8,
+        ),
+        (
+            "a compute encoder, as its making returns it",
+            std::mem::size_of::<Result<ComputeCommandEncoder, crate::Error>>(),
+            448 + 64,
+        ),
+        (
+            "a render encoder, as its making returns it",
+            std::mem::size_of::<Result<RenderCommandEncoder, crate::Error>>(),
+            2880 + 64,
+        ),
+        (
+            "a blit encoder, as its making returns it",
+            std::mem::size_of::<Result<BlitCommandEncoder, crate::Error>>(),
+            120 + 64,
         ),
     ];
-    for (name, size) in sizes {
-        println!("{name}: {size} bytes, within {BOUND}");
-        assert!(
-            size <= BOUND,
-            "{name}: {size} bytes, moved at every encoder's open and close, past {BOUND}"
-        );
+    let mut past = Vec::new();
+    for (name, size, bound) in sizes {
+        println!("{name}: {size} bytes, within {bound}");
+        if size > bound {
+            past.push(format!("{name}: {size} bytes, past {bound}"));
+        }
     }
+    assert!(
+        past.is_empty(),
+        "moved at every encoder's open and close: {past:?}"
+    );
 }
 
 /// A span from a scheduling to a GPU start lies under the GPU spans kept as their union clipped

@@ -212,7 +212,7 @@ pub(crate) struct CbInner {
     changed: Condvar,
 }
 
-struct CbState {
+pub(crate) struct CbState {
     status: CommandBufferStatus,
     error: Option<CommandBufferError>,
     /// The handlers have run: waits for completion return.
@@ -221,7 +221,7 @@ struct CbState {
     /// scheduling return.
     scheduled_ran: bool,
     /// Until commit: what is recorded, and the device.
-    building: Option<Building>,
+    pub(crate) building: Option<Building>,
     /// Ended while enqueued and not yet committed (an abandon, a loss or a quiesce): the commit
     /// ends it with this error, behind its queue's work held or in flight.
     ended: Option<CommandBufferError>,
