@@ -226,12 +226,26 @@ class RuleTests(unittest.TestCase):
         # Up to each part's band: 10 of the submit thread's 10,004.
         self.assertEqual(self.barrier_problems(510_610, 9_994), [])
 
+    # The end of a sum's line where it is one from its base's: the site a timing can move one
+    # barrier at, so a reader of the failed leg need not search for it.
+    SITE = ("; a sum off by 1 can be timing: a new texture's move home, recorded alone at the program's upload "
+            "call (submit.rs's record_upload) or merged into the submit thread's take (take_uploads)")
+
     def test_a_barrier_added_or_dropped_in_either_part_fails_the_play_s_sum(self):
-        for encode, submit in ((510_601, 10_004), (510_600, 10_005), (510_599, 10_004), (510_600, 10_003)):
+        for encode, submit in ((510_601, 10_004), (510_600, 10_005), (510_599, 10_004), (510_600, 10_003),
+                               (510_602, 10_004), (510_600, 10_002), (510_601, 10_005)):
+            site = self.SITE if abs(encode + submit - 520_604) == 1 else ""
             self.assertEqual(self.barrier_problems(encode, submit),
                              [f"metric {self.SUM}: 520604 -> {encode + submit} (encode_barriers 510600 -> "
-                              f"{encode}, submit_barriers 10004 -> {submit}): the sum differs from the base's"],
+                              f"{encode}, submit_barriers 10004 -> {submit}): the sum differs from the base's{site}"],
                              (encode, submit))
+
+    def test_a_sum_one_from_its_base_s_names_the_site_and_one_two_from_it_does_not(self):
+        for encode, submit, named in ((510_601, 10_004, True), (510_600, 10_003, True),
+                                      (510_602, 10_004, False), (510_600, 10_002, False)):
+            (line,) = self.barrier_problems(encode, submit)
+            self.assertEqual(line.endswith(self.SITE), named, line)
+            self.assertEqual("record_upload" in line and "take_uploads" in line, named, line)
 
     def test_a_part_that_moves_past_the_band_fails_the_play_though_its_sum_holds(self):
         # 11 of the submit thread's 10,004 is past its 0.1% band; 11 of the 510,600 is inside.

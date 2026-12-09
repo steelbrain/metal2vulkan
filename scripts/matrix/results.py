@@ -70,6 +70,13 @@ PLAY_BAND = 0.001
 #: still catches any barrier added or dropped. Where the base lacks a part, `encode_barriers` is
 #: held exact. The round shows the sum and both parts beside the base's (play_band_lines).
 PLAY_SUM = ("encode_barriers", "submit_barriers")
+#: The end of the line of a sum one from its base's, which still fails: it names the site a timing
+#: can move one barrier at. A new texture's move home is recorded by whichever comes first, the
+#: program's first upload call into it (alone) or the submit thread's take of the upload it was
+#: made before (merged with the take's other moves home), so where the take owes others, one
+#: barrier comes or goes.
+SUM_OFF_BY_ONE = ("; a sum off by 1 can be timing: a new texture's move home, recorded alone at the program's "
+                  "upload call (submit.rs's record_upload) or merged into the submit thread's take (take_uploads)")
 #: A GPU's slowdown over the base fails past this multiple of the median slowdown...
 TIME_OUTLIER = 1.25
 #: ...of at least this many GPUs.
@@ -442,8 +449,9 @@ def record_problems(leg, records, base):
                                     f"{PLAY_BAND:.1%} band either way")
                 if summed and sum(summed[0]) != sum(summed[1]):
                     parts = ", ".join(f"{name} {then} -> {now}" for name, now, then in zip(PLAY_SUM, *summed))
+                    site = SUM_OFF_BY_ONE if abs(sum(summed[0]) - sum(summed[1])) == 1 else ""
                     problems.append(f"metric {sum_key(key)}: {sum(summed[1])} -> {sum(summed[0])} ({parts}): "
-                                    "the sum differs from the base's")
+                                    f"the sum differs from the base's{site}")
             elif value != was if key.startswith(EQUAL_METRICS) else value > was:
                 problems.append(f"metric {key}: {was} -> {value}")
         for key, was in sorted(base["metric"].items()):
