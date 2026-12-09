@@ -782,7 +782,9 @@ pub(crate) mod on_device {
     /// every idle allocation now frees the block's allocation, and the index is vacated: the
     /// Shared allocation bytes and the descriptor-slot gauges fall while the command buffer is
     /// still held, and the reaper then frees the texture's image. Then the event is set and the
-    /// command buffer completes.
+    /// command buffer completes. The block-maker thread's makes ahead of need are held while the
+    /// gauges are compared (`crate::memory::Pool::hold_ahead`), so the Shared bytes move by the
+    /// block's allocation alone.
     #[test]
     fn every_device_frees_a_release_under_work_that_cannot_reach_it() {
         use crate::tests::command::on_device::{shared_event, within};
@@ -802,6 +804,7 @@ pub(crate) mod on_device {
                 0,
                 "{name}: a command buffer in flight that reaches past what it keeps"
             );
+            let ahead = device.core().pool.hold_ahead();
             let before = counters.gauges();
             drop((texture, block));
             let kept = kept(name, &device, allocation);
@@ -826,6 +829,7 @@ pub(crate) mod on_device {
                 ),
                 "{name}: the Shared allocation bytes and the descriptor slots under the held work"
             );
+            drop(ahead);
             within("the reaper's free of the image", || {
                 let gauges = counters.gauges();
                 gauges.releases_waiting == 0 && gauges.textures < before.textures
@@ -844,7 +848,11 @@ pub(crate) mod on_device {
     /// events unset, an ask to free every idle allocation now leaves the block's allocation and
     /// the index: the reading command buffer may reach either. Once the second event is set and
     /// that command buffer completes, the allocation is freed and the index vacated (the gauges
-    /// fall) while the first is still held at its wait.
+    /// fall) while the first is still held at its wait. The reading command buffer's buffers take
+    /// a Shared block in the device's first unit, so the class holds no wholly free unit and the
+    /// block-maker thread would make one ahead of need, beside the test's gauge readings: its
+    /// makes ahead of need are held from before that take until the Shared bytes are compared
+    /// (`crate::memory::Pool::hold_ahead`), so they move by the block's allocation alone.
     #[test]
     fn every_device_holds_a_release_for_the_reaching_work_committed_before_it_alone() {
         use crate::tests::command::on_device::{shared_event, within};
@@ -875,7 +883,6 @@ pub(crate) mod on_device {
                 "{name}: the reading buffers' take left no wholly free Shared unit"
             );
             let before = counters.gauges();
-            drop(ahead);
             drop((texture, block));
             assert!(
                 kept(name, &device, allocation),
@@ -907,6 +914,7 @@ pub(crate) mod on_device {
                 before.shared_allocation_bytes,
                 "{name}: the Shared allocation bytes under the held work"
             );
+            drop(ahead);
             drop(first_unblock);
             finished(name, &first);
             println!("{name}: a release held for the reaching work alone");
