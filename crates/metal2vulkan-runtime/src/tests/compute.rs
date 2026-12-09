@@ -563,17 +563,24 @@ entry:
     /// the four-byte increment before it may retire on the encoding thread, the call's and the
     /// dispatch's together, on a device that reaches a kernel's buffers at their addresses, opened
     /// without the validation layer, in an optimised build: lavapipe's 2 523 on Mesa 26.2.4,
-    /// measured at the runtime of d899f5bd24, plus a tenth. No card measured it: an RTX 5080
-    /// Laptop GPU, an RTX 3090, an RTX 2080, an Iris Xe, a Radeon 780M, an RX 7900 XTX and an
-    /// RX 550 have no count of it, and the form that binds a kernel's buffers, theirs, has no bar.
+    /// measured at the runtime of d899f5bd24, plus a tenth. The cards measured each bind a
+    /// kernel's buffers, the form [`BOUND_SET_BYTES_INSTRUCTIONS`] holds.
     const ADDRESS_SET_BYTES_INSTRUCTIONS: u64 = 2_775;
+
+    /// The same on a device that binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`),
+    /// here a control: 4 244, one below the fewest any card measured, so every card fails it. At
+    /// the runtime of 3312511ae1 an Iris Xe measured 14 955 (ANV on Mesa 26.2.6, Linux), an RTX
+    /// 3090 13 653 and an RTX 2080 11 673 (NVIDIA 620.70.06), an RTX 5080 Laptop GPU 13 570
+    /// (NVIDIA 615.71.09), and an RX 550 4 363, a Radeon 780M 4 249 and an RX 7900 XTX 4 245
+    /// (RADV on Mesa 26.2.6).
+    const BOUND_SET_BYTES_INSTRUCTIONS: u64 = 4_244;
 
     /// The user-space instructions a dispatch retires on the encoding thread with its own
     /// `set_bytes` before it, 512 such pairs in one serial encoder of one threadgroup of
     /// [`LCG_STEP`] each, the increment a new four bytes at every pair, as the compute harness's
     /// `dispatch_chain` records them: at most [`ADDRESS_SET_BYTES_INSTRUCTIONS`] on a device that
-    /// reaches a kernel's buffers at their addresses; on a device that binds them, printed and
-    /// held to no bar, since no card measured it. The words end as the 513 steps leave them.
+    /// reaches a kernel's buffers at their addresses, and at most [`BOUND_SET_BYTES_INSTRUCTIONS`]
+    /// on a device that binds them. The words end as the 513 steps leave them.
     /// Printed per dispatch, and held, in an optimised build where the kernel offers the counter
     /// (Linux; `crate::tests::budget`).
     #[test]
@@ -638,23 +645,20 @@ entry:
                 .collect();
             assert_eq!(words(&words_buffer), expected, "{name}");
             let per_dispatch = counted / u64::from(DISPATCHES);
-            let bound = device.translator().profile().binds_kernel_buffers();
-            if bound {
-                println!(
-                    "{name}: user-space instructions a dispatch with its own set_bytes before it: \
-                     {per_dispatch} in the bound form (no bar: no card measured it)"
-                );
+            let (form, bar) = if device.translator().profile().binds_kernel_buffers() {
+                ("bound", BOUND_SET_BYTES_INSTRUCTIONS)
             } else {
-                println!(
-                    "{name}: user-space instructions a dispatch with its own set_bytes before it: \
-                     {per_dispatch} in the address form (the bar {ADDRESS_SET_BYTES_INSTRUCTIONS})"
-                );
-            }
+                ("address", ADDRESS_SET_BYTES_INSTRUCTIONS)
+            };
+            println!(
+                "{name}: user-space instructions a dispatch with its own set_bytes before it: \
+                 {per_dispatch} in the {form} form (the bar {bar})"
+            );
             crate::tests::budget::measured(test.name(), name);
             assert!(
-                bound || per_dispatch <= ADDRESS_SET_BYTES_INSTRUCTIONS,
-                "{name}: a dispatch with its own set_bytes {per_dispatch} instructions, over \
-                 {ADDRESS_SET_BYTES_INSTRUCTIONS}"
+                per_dispatch <= bar,
+                "{name}: a dispatch with its own set_bytes {per_dispatch} instructions, over the \
+                 {form} form's {bar}"
             );
         });
     }
