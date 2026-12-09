@@ -3933,6 +3933,19 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   arena's sink, as Metal on Apple silicon keeps it, and an access past a local array the
   translator holds as a typed object stays inside that object, a store dropped and a load's value
   unspecified (docs/API.md, "Threadgroup memory", in section 3 and in the accepted differences).
+- A threadgroup access whose index the translation does not prove in range is contained, and
+  the containment costs GPU time. A typed threadgroup object's flat index takes one `umin` to the
+  object's sink leaf, and an arena access one `umin` to the arena's sink, a load past the arena's
+  end reading 0 through a select; a proven index (a constant inside the end) stays bare. Against
+  the same kernels without containment, on the harness's `threadgroup_scan` row (`block_scan`'s
+  `sums[256]`, a typed object) and its `group_sums` kernel run as a one-off row at a 1,024-byte
+  `[[threadgroup(0)]]` length (the arena), GPU p50 over three alternated rounds: the RTX 2080
+  +1.1 to +2.0% and -8.5 to -9.2% (job m3-max-95768), the Radeon 780M within 0.1% in two rounds
+  and +5.4% in one, whose p10 is +0.3%, and within 0.1% (m3-max-95770), the Iris Xe +4.0 to
+  +4.3% and +13.3 to +13.4% (m3-max-95769), and the RX 7900 XTX +5.2 to +8.3% and
+  +16.9 to +19.6% (m3-max-95767). The XTX's compiled code (m3-max-95773) shows the cause: the
+  clamp sits in each access's address chain, and the arena's clamped loads no longer pair into
+  the driver's two-address LDS loads.
 - Threadgroup memory, a function's declared threadgroup variables and its `[[threadgroup(n)]]`
   arguments, reads zero in every threadgroup until the program writes it, as an Apple GPU reads it
   (the translator's null initializers, docs/API.md, "Threadgroup memory before the program writes
