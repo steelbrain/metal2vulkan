@@ -1014,6 +1014,10 @@ struct State {
     /// For the device tests: the block-maker thread is making an allocation ahead of need.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     ahead_making: bool,
+    /// For the device tests: the calls waiting for a free of the idle rule's in flight on another
+    /// thread to end ([`Pool::idle_free_waiters`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    idle_free_waiters: usize,
 }
 
 thread_local! {
@@ -1142,6 +1146,8 @@ impl Pool {
                 ahead_held: false,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 ahead_making: false,
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                idle_free_waiters: 0,
             }),
             changed: Condvar::new(),
             in_flight: AtomicU64::new(0),
@@ -1452,6 +1458,13 @@ impl Pool {
         }
         drop(state);
         hold
+    }
+
+    /// For the device tests: the calls waiting now for a free of the idle rule's in flight on
+    /// another thread to end, ahead of their retry.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn idle_free_waiters(&self) -> usize {
+        self.lock().idle_free_waiters
     }
 
     /// For the device tests: the asks to free every idle allocation now made so far

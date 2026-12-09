@@ -33,6 +33,9 @@
 //! - (h) An ask of the block-maker thread to free every idle allocation now
 //!   (`Pool::free_idle_now`), made while its pass for an earlier ask has the pool's lock dropped
 //!   (`Pool::gate_window`), is answered at once by its next pass, not at its next wake.
+//! - (i) As (c), while the block-maker thread's free of the idle allocation is in flight, out of
+//!   the pool and held inside its `vkFreeMemory` (`SubmitCalls::hold_frees`): the take's own pass
+//!   finds nothing to free, waits for that free to end, and its retry goes.
 
 use crate::memory::IDLE_AGE_NANOS;
 use crate::submit_calls::SubmitCalls;
@@ -40,7 +43,8 @@ use crate::tests::command::on_device::{each_device, within, PATIENCE};
 use crate::tests::labels::Label;
 use crate::{AllocationId, Block, Device, Error, Limit, MemoryClass, Metrics};
 use ash::vk;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering::{Relaxed, SeqCst};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -597,6 +601,75 @@ fn an_ask_made_while_the_block_maker_s_pass_has_the_lock_dropped_is_answered_at_
             assert!(
                 holds(&device, MemoryClass::Shared, allocation),
                 "{name}: the allocation the take landed in kept"
+            );
+            release(name, &device, block);
+        });
+    });
+}
+
+/// (i) A Shared take whose first call fails once out of host memory while the block-maker thread's
+/// free of the one idle allocation is in flight: the thread, asked to free every idle allocation
+/// now, took it out of the pool and is held inside its free (`SubmitCalls::hold_frees`). The
+/// take's own pass finds nothing to free; it waits for that free to end, which the test lets go
+/// once the take waits for it (`Pool::idle_free_waiters`) or has returned, and its second call
+/// goes in the Shared type.
+#[test]
+fn a_shared_allocation_out_of_memory_waits_for_a_free_in_flight_and_goes_on_its_retry() {
+    each_device(Label::AllocationRetryFreeInFlight, |name, _, device| {
+        let core = device.core();
+        let pool = &core.pool;
+        settle(&device);
+        let unit = MemoryClass::Shared.block_len();
+        // The makes ahead of need held: the take alone meets the stand-in.
+        let _ahead = pool.hold_ahead();
+        // The idle clock held: the idle allocation is due only to the ask.
+        let _clock = pool.hold_idle_clock();
+        let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
+        let before = device.counters().metrics();
+        let frees = HeldFrees::new(&core.submit_calls);
+        let returned = AtomicBool::new(false);
+        let returned = &returned;
+        thread::scope(|scope| {
+            let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
+            within("the block-maker thread's free in flight", || {
+                core.submit_calls.freeing() && !holds(&device, MemoryClass::Shared, allocation)
+            });
+            // The free goes on once the take waits for it, or has returned.
+            let letgo = scope.spawn(move || {
+                within(
+                    "the take waiting for the free in flight, or returned",
+                    || pool.idle_free_waiters() > 0 || returned.load(SeqCst),
+                );
+                drop(frees);
+            });
+            core.fail_shared.store(1, Relaxed);
+            let taken = device.take_block(MemoryClass::Shared, 3 * unit);
+            returned.store(true, SeqCst);
+            letgo.join().expect("the free let go");
+            assert!(
+                ask.join().expect("the ask"),
+                "{name}: the block-maker thread's answer"
+            );
+            assert_eq!(
+                core.fail_shared.load(Relaxed),
+                0,
+                "{name}: the first call failed"
+            );
+            let block = taken.unwrap_or_else(|error| {
+                let met = met(&device, &before, MemoryClass::Shared, allocation);
+                panic!("{name}: the take, a free in flight: {error}; {met}")
+            });
+            assert!(block.contents.is_some(), "{name}: a Shared block, mapped");
+            assert_eq!(
+                counted(&device, &before),
+                (1, 1, 1),
+                "{name}: (retries, retries made, allocations freed)"
+            );
+            report(
+                name,
+                &device,
+                &before,
+                "a free in flight waited for, and the retry went",
             );
             release(name, &device, block);
         });
