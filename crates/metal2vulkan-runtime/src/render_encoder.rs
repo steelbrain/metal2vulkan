@@ -1230,6 +1230,18 @@ impl CommandBuffer {
     }
 }
 
+/// How the begin of a pass of Vulkan render area `reach` reaches its attachment `t`
+/// (`crate::over`): whole where the pass's load writes it whole before anything reads it,
+/// `Clear` or `DontCare` over its level, where one in an image of its own over a buffer takes no
+/// copy in.
+fn reached(t: &Target, reach: [u32; 2]) -> Reached<'_> {
+    let texture = TextureObject::object(&t.texture);
+    match t.writes_whole(reach) {
+        true => Reached::Whole(texture),
+        false => Reached::Texture(texture),
+    }
+}
+
 /// Checks `descriptor` and records its pass's first barrier, where it has one; the visibility
 /// result buffer borrowed. The rendering begins later, at the encoder's first command that needs
 /// it ([`RenderCommandEncoder::rendering`]).
@@ -1251,18 +1263,8 @@ fn begin(
             .into_iter()
             .flatten()
     };
-    // An attachment the pass's load writes whole, `Clear` or `DontCare` over its texture's one
-    // level and slice, before anything reads it: one in an image of its own over a buffer takes
-    // no copy in (`Reached::Whole`).
-    let reached = |t: &Target| {
-        let texture = TextureObject::object(&t.texture);
-        match t.writes_whole(pass.reach) {
-            true => Reached::Whole(texture),
-            false => Reached::Texture(texture),
-        }
-    };
     let overs = || {
-        (pass.targets().map(reached))
+        (pass.targets().map(|t| reached(t, pass.reach)))
             .chain(resolves().map(|r| Reached::Texture(TextureObject::object(&r.texture))))
             .map(|reached| (reached, Access::ReadWrite))
     };
@@ -5566,7 +5568,7 @@ impl RenderCommandEncoder {
             if !loaded {
                 let building = (self.building.as_mut())
                     .expect("an encoder holds its command buffer's recording until it ends");
-                return record(building, &self.core);
+                return record(building, &*self.core);
             }
             self.rendering();
         }

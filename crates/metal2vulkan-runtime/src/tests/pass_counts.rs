@@ -399,12 +399,12 @@ mod on_device {
             );
             assert_eq!(
                 bytes_of(&stencils),
-                vec![0xa5; texels],
+                vec![0xa5u8; texels],
                 "{name}: the stencil cleared again beside the loaded depth, then loaded"
             );
             assert_eq!(
                 bytes_of(&results)[..8].to_vec(),
-                vec![0; 8],
+                vec![0u8; 8],
                 "{name}: the visibility result of a pass with no draw"
             );
             println!("M2V-MATRIX metric {label}/renderings_not_begun {not_begun}");
@@ -685,7 +685,7 @@ mod on_device {
             for y in 0..ROWS {
                 assert_eq!(
                     row(y),
-                    [0, 0, 255, 255].repeat(WIDE as usize),
+                    [0u8, 0, 255, 255].repeat(WIDE as usize),
                     "{name}: the buffer's row {y} after the whole clears"
                 );
             }
