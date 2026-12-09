@@ -4950,6 +4950,9 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 for command_buffer in &warm {
                     run(name, command_buffer);
                 }
+                // The counted set takes what the warm one gave back, so both measures find the
+                // same pools.
+                drop(warm);
                 let command_buffers = made();
                 let ((), counted) = (counter.measure(|| {
                     for command_buffer in &command_buffers {
