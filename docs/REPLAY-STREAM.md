@@ -699,16 +699,18 @@ contract (below) where the surface is made, and each check matches where the sta
   `over_copy_bytes_private` and `over_copy_bytes_shared` split their bytes by the memory class
   the buffer's bytes are in, the rest being over a Managed buffer's device copy. Each frame's
   `rendering_interrupts` counts the renderings a render encoder ended and began again inside
-  itself (`Metrics::rendering_interrupts`), and its `renderings_before_first_draw` those ended
-  before the encoder's first draw. Its `repeated_state_sets` counts the dynamic state setter
-  calls that set the value the encoder held;
+  itself (`Metrics::rendering_interrupts`), its `renderings_before_first_draw` those ended
+  before the encoder's first draw, and its `renderings_not_begun` the render encoders that began
+  none (no draw, no clear, no resolve and no visibility result query). Its `repeated_state_sets`
+  counts the dynamic state setter calls that set the value the encoder held;
   `held_state_records` the dynamic state commands draws recorded with the value their Vulkan
   command buffer held, and `held_state_records_at_first_draws` those at an encoder's first draw;
   and `over_copies_before_clears` and `over_copy_bytes_before_clears` the copies into a texture
-  over a buffer in an image of its own that a pass clearing it whole overwrites
-  (`Metrics::renderings_before_first_draw` and the rest). The report's `no-copy
-  buffers` line counts the descriptor-form ones in a block, those outside every block and their
-  bytes, and the bytes-form ones and their bytes imported, apart; its `textures over buffers` line
+  over a buffer in an image of its own that a pass whose load writes it whole would overwrite,
+  which the runtime makes none of (`Metrics::renderings_before_first_draw` and the rest). The
+  report's `no-copy buffers` line counts the descriptor-form ones in a block, those outside
+  every block and their bytes, and the bytes-form ones and their bytes imported, apart; its
+  `textures over buffers` line
   counts the textures over buffers it made (not substituted), in place and in an image of their
   own, by whether the runtime's `textures_copied_over` gauge rose across the making (a copied
   texture freed on another thread in that moment hides one), and its `textures over buffers in an
@@ -1376,8 +1378,8 @@ metric replay-rt/STEM/RANGE/NAME N` (`STEM` the first segment's stem, whitespace
 `texture_clear_barriers` and `submit_barriers`), `submit_barriers`, `bytes_copied` and
 `pipelines_created`, of `new_textures_zeroed`, the new textures zeroed by a clear
 (`texture_clears`), and `new_texture_zeroed_bytes`, their bytes, and of `rendering_interrupts`,
-`renderings_before_first_draw`, `repeated_state_sets`, `held_state_records`,
-`held_state_records_at_first_draws`, `over_copies_before_clears` and
+`renderings_before_first_draw`, `renderings_not_begun`, `repeated_state_sets`,
+`held_state_records`, `held_state_records_at_first_draws`, `over_copies_before_clears` and
 `over_copy_bytes_before_clears`), which the matrix's rule (`scripts/matrix/results.py`) holds
 equal to the base's, but for `submissions` and `submit_barriers`, which it holds within 0.1% of
 the base's either way, failing a play whose base has a record it lacks: those two follow the

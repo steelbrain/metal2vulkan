@@ -30,6 +30,10 @@
 //!   its resources, and at the segment's end, whose end barrier then reaches the host for a
 //!   Shared buffer. A segment's end is a submission's edge, so the next submission's leading copy
 //!   reads what the image held.
+//! - **None before a whole write.** A render pass whose load action writes the texture whole
+//!   before anything reads it (`Clear` or `DontCare` over its one level and slice) takes neither
+//!   copy in: its first use in the segment leans on no leading copy, and a stale image takes no
+//!   copy, the load overwriting what either would bring ([`Reached::Whole`]).
 //! - **Across textures over the same bytes.** Two textures over one buffer whose bytes meet alias,
 //!   as in Metal: a write through one makes the other's image stale, and the other's next use
 //!   takes the first's copy back, then its own copy in. Textures over bytes that do not meet owe
@@ -114,6 +118,12 @@ impl Written {
 pub(crate) enum Reached<'a> {
     /// A texture: one in place over a buffer reaches the buffer.
     Texture(&'a Arc<TextureInner>),
+    /// A texture a render pass's load writes whole before anything reads it (`Clear` or
+    /// `DontCare` over its level, the one level and slice of a texture over a buffer): as
+    /// `Texture`, but that one in an image of its own takes no copy in, its image's bytes
+    /// overwritten, and its first use in a segment leans on no leading copy. Its second plane, if
+    /// it has one, is a `Texture`'s.
+    Whole(&'a Arc<TextureInner>),
     /// A buffer, by the bytes of memory it lies in
     /// ([`BufferObject::span`](crate::buffer::BufferObject::span)).
     Buffer(Span),
@@ -237,14 +247,17 @@ impl Overs {
         let mut copies = Copies::default();
         for (reached, _) in reached {
             let spans = match reached {
-                Reached::Texture(texture) => {
-                    [Some(texture), texture.plane_texture()].map(|plane| {
-                        let plane = plane?;
-                        match self.uses(plane, &mut copies) {
-                            true => None,
-                            false => plane.in_place_span(),
-                        }
-                    })
+                Reached::Texture(texture) | Reached::Whole(texture) => {
+                    let whole = matches!(reached, Reached::Whole(_));
+                    [(Some(texture), whole), (texture.plane_texture(), false)].map(
+                        |(plane, whole)| {
+                            let plane = plane?;
+                            match self.uses(plane, whole, &mut copies) {
+                                true => None,
+                                false => plane.in_place_span(),
+                            }
+                        },
+                    )
                 }
                 Reached::Buffer(span) => [Some(span), None],
             };
@@ -266,8 +279,10 @@ impl Overs {
     /// the copy back of each other such texture whose image over bytes this one holds a command
     /// wrote since they last went back, then its copy in where its image is stale, or, at its
     /// first use in the segment, where a command of the segment wrote memory its texels lie in;
-    /// false for any other texture.
-    fn uses(&mut self, texture: &Arc<TextureInner>, copies: &mut Copies) -> bool {
+    /// false for any other texture. Where the command writes its image `whole` before reading it,
+    /// no copy in: the image is up to date once written, and a first use leans on no leading
+    /// copy.
+    fn uses(&mut self, texture: &Arc<TextureInner>, whole: bool, copies: &mut Copies) -> bool {
         if !texture.copied_shared() {
             return false;
         }
@@ -290,7 +305,9 @@ impl Overs {
         if let Some(at) = found {
             let used = &mut self.used[at];
             if used.image_stale {
-                copies.into.push(used.copy);
+                if !whole {
+                    copies.into.push(used.copy);
+                }
                 used.image_stale = false;
             }
             return true;
@@ -301,14 +318,14 @@ impl Overs {
         let wrote = self.unbound
             || self.wrote.meets(copy.memory)
             || (self.backed.iter()).any(|&(span, _)| span.meets(copy.memory));
-        if wrote {
+        if wrote && !whole {
             copies.into.push(copy);
         }
         self.under.insert(copy.memory.block);
         self.used.push(Used {
             texture: id,
             copy,
-            leans: !wrote,
+            leans: !wrote && !whole,
             image_stale: false,
             buffer_stale: false,
         });
@@ -345,7 +362,7 @@ impl Overs {
                 continue;
             }
             let span = match reached {
-                Reached::Texture(texture) => {
+                Reached::Texture(texture) | Reached::Whole(texture) => {
                     let id = texture.id();
                     if texture.copied_shared() {
                         if let Some(at) = self.used.iter().rposition(|used| used.texture == id) {
@@ -399,23 +416,6 @@ impl Overs {
     /// since its bytes last went back. While none has, a command's reads of buffers owe nothing.
     pub(crate) fn ahead(&self) -> bool {
         self.ahead > 0
-    }
-
-    /// The copy into `texture`'s image that a command using it now owes first
-    /// ([`before`](Self::before)), where it is a texture over a buffer in an image of its own: the
-    /// copy the command records where its image is stale, or, at its first use in the segment,
-    /// that copy or the submission's leading copy it leans on. Read alone, nothing changed: the
-    /// copies a pass's clear overwrites
-    /// ([`Metrics::over_copies_before_clears`](crate::Metrics::over_copies_before_clears)).
-    pub(crate) fn copy_in(&self, texture: &Arc<TextureInner>) -> Option<OverCopy> {
-        if !texture.copied_shared() {
-            return None;
-        }
-        let id = texture.id();
-        match self.used.iter().rposition(|used| used.texture == id) {
-            Some(at) => (self.used[at].image_stale).then_some(self.used[at].copy),
-            None => texture.copied_over().map(|(_, copy)| copy),
-        }
     }
 
     /// At the segment's end: every image a command wrote goes back to its buffer (the copies,

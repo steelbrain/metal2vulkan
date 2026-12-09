@@ -1787,22 +1787,6 @@ impl Building {
         &mut self.held_state
     }
 
-    /// The copy into `texture`'s image that a command using it now owes first, by the Shared
-    /// rules (`crate::over`): one the command records, or the leading copy it leans on
-    /// ([`Overs::copy_in`]); `None` while no texture over a buffer in an
-    /// image of its own lives. A command after a signal goes in a new segment, where its use is
-    /// the texture's first.
-    pub(crate) fn over_copy_in(&mut self, texture: &Arc<TextureInner>) -> Option<OverCopy> {
-        if !self.copies_over() {
-            return None;
-        }
-        let last = self.last();
-        match last.signals.is_empty() {
-            true => last.overs.copy_in(texture),
-            false => Overs::default().copy_in(texture),
-        }
-    }
-
     /// Every vertex binding the command buffer holds, as bound with no dynamic stride.
     fn forget_strides(&mut self) {
         for (.., stride) in &mut self.vertex {
@@ -2105,6 +2089,33 @@ impl Building {
             self.split()?;
         }
         let copies = self.overs_owed(reached, unbound);
+        self.record_overs(copies)
+    }
+
+    /// [`overs_before`](Self::overs_before) for a render pass's begin, which reaches no memory
+    /// outside its resources: of the copies in it records, those into an image `whole` names, an
+    /// attachment the pass's load writes whole, counted
+    /// ([`Metrics::over_copies_before_clears`](crate::Metrics::over_copies_before_clears)), which
+    /// `Reached::Whole` leaves none of.
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record.
+    pub(crate) fn overs_before_pass<'a>(
+        &mut self,
+        reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
+        whole: impl Fn(vk::Image) -> bool,
+    ) -> Result<(), Error> {
+        if !self.copies_over() {
+            return Ok(());
+        }
+        if !self.last().signals.is_empty() {
+            self.split()?;
+        }
+        let copies = self.overs_owed(reached, false);
+        for copy in copies.into.iter().filter(|copy| whole(copy.image)) {
+            self.tally.count(Metric::OverCopiesBeforeClears);
+            self.tally
+                .count_by(Metric::OverCopyBytesBeforeClears, copy.bytes);
+        }
         self.record_overs(copies)
     }
 

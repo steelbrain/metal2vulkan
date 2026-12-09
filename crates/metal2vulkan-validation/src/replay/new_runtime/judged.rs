@@ -41,10 +41,10 @@ pub const HELD: [(&str, &str); 4] = [
 /// (`encode_barriers`), all but the one after an upload's clears (`texture_clear_barriers`) and
 /// the submit thread's (`submit_barriers`), and the submit thread's, which follow the grouping
 /// of command buffers into submissions as `submissions` does. The renderings a render encoder
-/// ends and begins again, and the work one rendering or the values already held would spare
-/// (`renderings_before_first_draw` and the rest), are counts of what the runtime recorded, as
-/// the passes and barriers are.
-const JUDGED: [(&str, &[&str], &[&str]); 15] = [
+/// ends and begins again, those it begins none of, and the work the values already held would
+/// spare (`renderings_before_first_draw` and the rest), are counts of what the runtime recorded,
+/// as the passes and barriers are.
+const JUDGED: [(&str, &[&str], &[&str]); 16] = [
     ("submissions", &["submissions"], &[]),
     ("passes", &["passes"], &[]),
     (
@@ -63,6 +63,7 @@ const JUDGED: [(&str, &[&str], &[&str]); 15] = [
         &["renderings_before_first_draw"],
         &[],
     ),
+    ("renderings_not_begun", &["renderings_not_begun"], &[]),
     ("repeated_state_sets", &["repeated_state_sets"], &[]),
     ("held_state_records", &["held_state_records"], &[]),
     (

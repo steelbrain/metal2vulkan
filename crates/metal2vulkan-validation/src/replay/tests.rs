@@ -853,6 +853,7 @@ fn the_judged_metrics_total_the_play_with_the_submit_thread_s_barriers_apart() {
         "M2V-MATRIX metric replay-rt/a_b/whole/new_texture_zeroed_bytes 200",
         "M2V-MATRIX metric replay-rt/a_b/whole/rendering_interrupts 8",
         "M2V-MATRIX metric replay-rt/a_b/whole/renderings_before_first_draw 0",
+        "M2V-MATRIX metric replay-rt/a_b/whole/renderings_not_begun 0",
         "M2V-MATRIX metric replay-rt/a_b/whole/repeated_state_sets 0",
         "M2V-MATRIX metric replay-rt/a_b/whole/held_state_records 2",
         "M2V-MATRIX metric replay-rt/a_b/whole/held_state_records_at_first_draws 0",

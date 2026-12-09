@@ -1,5 +1,14 @@
-//! Render command encoders: one dynamic rendering a Metal render encoder, begun as the encoder is
-//! made and ended as it ends, and the draws recorded into it.
+//! Render command encoders: one dynamic rendering a Metal render encoder, begun at the encoder's
+//! first command that needs it and ended as it ends, and the draws recorded into it.
+//!
+//! The rendering begins at the first draw, a visibility result mode's end (its query is inside
+//! it), or the encoder's end where the pass owes one: a load action that clears, a resolve, or an
+//! open mode's query. Work an encoder records outside the rendering before then (a move to the
+//! feedback layout, a copy into a shadow or of a texture over a buffer, an execution's count
+//! kernel) goes ahead of it, ending nothing, but where it reads or writes an image the
+//! rendering's load clears or its end resolves into, for which the rendering begins first. An
+//! encoder that owes none and draws nothing records no rendering: its loads keep the texels and
+//! its stores store them, which no rendering changes (`Metrics::renderings_not_begun`).
 //!
 //! The pass orders itself as a blit's copy does. Its first barrier runs it after every earlier
 //! command, makes their writes visible to it, and moves each attachment whose home is
@@ -1075,6 +1084,9 @@ pub struct RenderCommandEncoder {
     drew: bool,
     /// A draw of the pass recorded: what the pass cleared may hold more than its clear colour.
     pass_drew: bool,
+    /// The pass's rendering began ([`rendering`](Self::rendering)): at the encoder's first command
+    /// that records into it, or at its end where it owes one; until then nothing ends it.
+    begun: bool,
     /// A memory barrier after draws that wrote no memory, which the next draw that reads an
     /// attachment pays.
     owed: bool,
@@ -1111,9 +1123,9 @@ pub struct RenderCommandEncoder {
 }
 
 impl CommandBuffer {
-    /// `renderCommandEncoderWithDescriptor:`: begins `descriptor`'s pass, one
-    /// `vkCmdBeginRendering` between the pass's first barrier and its commands. The command
-    /// buffer keeps each attachment's texture, and the visibility result buffer, until it
+    /// `renderCommandEncoderWithDescriptor:`: begins `descriptor`'s pass, its first barrier, and
+    /// one `vkCmdBeginRendering` at its first command that needs it (the module's docs). The
+    /// command buffer keeps each attachment's texture, and the visibility result buffer, until it
     /// retires. A pass that resolves into a texture of `Memoryless` storage runs, and its command
     /// buffer fails with
     /// [`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource), as
@@ -1192,6 +1204,7 @@ impl CommandBuffer {
                     wrote: false,
                     drew: false,
                     pass_drew: false,
+                    begun: false,
                     owed: false,
                     moved: Vec::new(),
                     shadowed: Vec::new(),
@@ -1217,8 +1230,9 @@ impl CommandBuffer {
     }
 }
 
-/// Checks `descriptor` and records its pass's first barrier, where it has one, and its
-/// `vkCmdBeginRendering`; the visibility result buffer borrowed.
+/// Checks `descriptor` and records its pass's first barrier, where it has one; the visibility
+/// result buffer borrowed. The rendering begins later, at the encoder's first command that needs
+/// it ([`RenderCommandEncoder::rendering`]).
 fn begin(
     building: &mut Building,
     core: &Arc<Core>,
@@ -1237,15 +1251,20 @@ fn begin(
             .into_iter()
             .flatten()
     };
+    // An attachment the pass's load writes whole, `Clear` or `DontCare` over its texture's one
+    // level and slice, before anything reads it: one in an image of its own over a buffer takes
+    // no copy in (`Reached::Whole`).
+    let reached = |t: &Target| {
+        let texture = TextureObject::object(&t.texture);
+        match t.writes_whole(pass.reach) {
+            true => Reached::Whole(texture),
+            false => Reached::Texture(texture),
+        }
+    };
     let overs = || {
-        (pass.targets().map(|t| &t.texture))
-            .chain(resolves().map(|r| &r.texture))
-            .map(|texture| {
-                (
-                    Reached::Texture(TextureObject::object(texture)),
-                    Access::ReadWrite,
-                )
-            })
+        (pass.targets().map(reached))
+            .chain(resolves().map(|r| Reached::Texture(TextureObject::object(&r.texture))))
+            .map(|reached| (reached, Access::ReadWrite))
     };
     // Each attachment's texture, and its view, which the texture evicts only once no command
     // buffer keeps it. A stencil target that `targets` skips shares the depth target's view.
@@ -1280,17 +1299,12 @@ fn begin(
             .map(|texture| (TextureObject::object(texture).placement(), Access::Write));
         building.places(places)?;
     }
-    // The copies in owed of the attachments the pass clears whole, which the clear overwrites
-    // (`Metrics::over_copies_before_clears`): counted, and made as any other.
-    if building.copies_over() {
-        for t in pass.targets().filter(|t| t.clears_whole(pass.reach)) {
-            if let Some(copy) = building.over_copy_in(TextureObject::object(&t.texture)) {
-                building.count(Metric::OverCopiesBeforeClears);
-                building.count_by(Metric::OverCopyBytesBeforeClears, copy.bytes);
-            }
-        }
-    }
-    building.overs_before(overs(), false)?;
+    // Of the copies in the begin records, those into an image its load writes whole, counted
+    // (`Metrics::over_copies_before_clears`): none, `Reached::Whole` taking none.
+    let whole = |image: vk::Image| {
+        (pass.targets()).any(|t| t.attachment.image == image && t.writes_whole(pass.reach))
+    };
+    building.overs_before_pass(overs(), whole)?;
     let opens = building.opens_command_buffer();
     let command = building.ordered_command()?;
     // The attachments and resolve textures the pass writes, marked after `ordered_command`, which
@@ -1387,10 +1401,6 @@ fn begin(
         }
         building.count(Metric::OtherBarriers);
     }
-    // SAFETY: the command buffer records outside any render pass and keeps each attachment's
-    // texture until it retires; each attachment, and each stand-in, is in the layout the pass
-    // names.
-    unsafe { pass.begin(device, command, false) };
     Ok((pass, command, visibility))
 }
 
@@ -2530,8 +2540,12 @@ impl RenderCommandEncoder {
         offset: u64,
     ) -> Result<(), Error> {
         if mode == VisibilityResultMode::Disabled {
-            // SAFETY: the command buffer is inside the pass's rendering and keeps the query's pool
-            // until it retires.
+            // A mode's query ends inside the rendering, begun for it where no draw began it.
+            if self.results.open() {
+                self.rendering();
+            }
+            // SAFETY: the command buffer is inside the pass's rendering where a segment is open,
+            // and keeps the query's pool until it retires.
             unsafe { self.results.end(&self.core.device, self.command) };
             return Ok(());
         }
@@ -2563,6 +2577,9 @@ impl RenderCommandEncoder {
             self.results_owed()?;
         }
         let query = self.building().take_query()?;
+        if self.results.open() {
+            self.rendering();
+        }
         // SAFETY: as above.
         unsafe { self.results.end(&self.core.device, self.command) };
         self.results
@@ -2589,7 +2606,8 @@ impl RenderCommandEncoder {
         }
         self.shadows_written();
         let took = !copies.back.is_empty() || !backs.is_empty();
-        self.interrupt(|building, _| {
+        let loaded = self.copies_load(&copies, &backs);
+        self.interrupt(loaded, |building, _| {
             building.record_overs(copies)?;
             building.managed_backs(backs)
         })?;
@@ -2903,7 +2921,7 @@ impl RenderCommandEncoder {
     /// encoder's draws so far are ordered before its later ones.
     fn ordered(&mut self) -> Result<(), Error> {
         (self.drew, self.owed, self.in_place_owed) = (false, false, false);
-        self.interrupt(|building, _| {
+        self.interrupt(false, |building, _| {
             let command = building.ordered_command()?;
             building.barrier(command, Reach::Commands, Metric::OtherBarriers);
             Ok(())
@@ -2912,9 +2930,12 @@ impl RenderCommandEncoder {
 
     /// Moves each image of `moves` whole to the feedback layout: the rendering ends, one barrier
     /// orders every earlier command before every later one and moves them, and the rendering
-    /// begins again with their attachments in that layout.
+    /// begins again with their attachments in that layout. Before the rendering began, the moves
+    /// go before it, but where the pass's load clears a moved image: the rendering begins first,
+    /// so the barrier orders the clear before the reads.
     fn feedback_moves(&mut self, moves: Vec<Move>) -> Result<(), Error> {
         let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+        let loaded = !self.begun && (moves.iter()).any(|m| self.pass.clears(m.moved.image));
         let mut images = Vec::new();
         for m in &moves {
             let Moved {
@@ -2936,7 +2957,7 @@ impl RenderCommandEncoder {
         self.moved.extend(moves.into_iter().map(|m| m.moved));
         self.push_filled = false;
         (self.drew, self.owed) = (false, false);
-        self.interrupt(|building, core| {
+        self.interrupt(loaded, |building, core| {
             let command = building.ordered_command()?;
             let memory = [memory_barrier(Reach::Commands)];
             // SAFETY: the command buffer records outside any rendering; each range is in the
@@ -2960,8 +2981,10 @@ impl RenderCommandEncoder {
     /// shadow and each texture's view of it made where none is yet: the rendering ends, one
     /// barrier orders every earlier command before the copies and moves what they copy to the
     /// transfer layouts, the copies are recorded, one region of one copy each, sharing no texel,
-    /// one barrier moves it all back, and the rendering begins again. Where the shadows hold every
-    /// read up to date, nothing is recorded. The copies' bytes count by read and by when they come
+    /// one barrier moves it all back, and the rendering begins again; before the rendering began,
+    /// the copies go before it, but where one copies a level and layer the pass's load clears,
+    /// for which the rendering begins first. Where the shadows hold every read up to date,
+    /// nothing is recorded. The copies' bytes count by read and by when they come
     /// (`crate::shadow::Copied`).
     ///
     /// Err: [`Gap::Draw`] of [`DrawKind::AttachmentRead`] for a texture with no view of a shadow;
@@ -3031,6 +3054,9 @@ impl RenderCommandEncoder {
         let mut clears = Vec::new();
         let (mut count, mut copied_bytes) = (0, Copied::default());
         let (untouched, render_area) = (!self.pass_drew, self.pass.area);
+        // A copy of a level and layer the pass's load clears, before the rendering began, takes
+        // the clear: the rendering begins first.
+        let mut loaded = false;
         for (s, plan) in self.shadowed.iter().zip(&planned) {
             if plan.is_empty() {
                 continue;
@@ -3057,6 +3083,7 @@ impl RenderCommandEncoder {
             let sources = shadow::ranges(&copied);
             let (rendered, rest) = shadow::parted(&sources, s.rendered);
             if rendered {
+                loaded |= !self.begun && self.pass.clears(s.image);
                 let at = range((level, [layer, layer + 1]));
                 away.push(layout_barrier(s.image, at, s.layout, source));
                 back.push(layout_barrier(s.image, at, source, s.layout));
@@ -3081,7 +3108,7 @@ impl RenderCommandEncoder {
             }
             copies.push((s.image, s.shadow, regions));
         }
-        self.interrupt(|building, core| {
+        self.interrupt(loaded, |building, core| {
             let command = building.ordered_command()?;
             let memory = [memory_barrier(Reach::Commands)];
             let device = &core.device;
@@ -4135,6 +4162,9 @@ impl RenderCommandEncoder {
         if inputs {
             self.inputs_written()?;
         }
+        // The rendering begins at the encoder's first draw, after what that draw records outside
+        // it first.
+        self.rendering();
         // What the draw renders of each image a draw of the pass reads through its shadow, the
         // bounds of the scissors it records (none where it hides its points), and whether it may
         // write the image other than as its attachment (`crate::shadow`). A pass whose draws read
@@ -4795,7 +4825,7 @@ impl RenderCommandEncoder {
         block[at(ExecutionCounts::PART_AT)..][..4].copy_from_slice(&part.to_le_bytes());
         (self.drew, self.owed) = (false, false);
         let mut counts = 0;
-        self.interrupt(|building, core| {
+        self.interrupt(false, |building, core| {
             let placed = building.write_ring_placed(&block)?;
             counts = placed.address + u64::from(ExecutionCounts::COUNTS_AT);
             let command = building.ordered_command()?;
@@ -5158,7 +5188,8 @@ impl RenderCommandEncoder {
         if !copies.is_empty() || !backs.is_empty() {
             self.shadows_written();
             let took = !copies.back.is_empty() || !backs.is_empty();
-            self.interrupt(|building, _| {
+            let loaded = self.copies_load(&copies, &backs);
+            self.interrupt(loaded, |building, _| {
                 building.record_overs(copies)?;
                 building.managed_backs(backs)
             })?;
@@ -5217,7 +5248,7 @@ impl RenderCommandEncoder {
         }
         self.shadows_written();
         let command = self.command;
-        self.interrupt(|building, core| {
+        self.interrupt(false, |building, core| {
             // SAFETY: the rendering ended, and the command buffer keeps each texture it uses
             // until it retires.
             unsafe {
@@ -5480,18 +5511,65 @@ impl RenderCommandEncoder {
             })
     }
 
+    /// Begins the pass's rendering, with its load actions, where it has not begun: at the
+    /// encoder's first draw, the first command that records into it, at a visibility result
+    /// mode's end, whose query the rendering holds, before work recorded outside it that reads
+    /// what its load clears ([`interrupt`](Self::interrupt)), and at the encoder's end where it
+    /// owes one. Until then the encoder's work records ahead of it, and an encoder that owes none
+    /// records none (`Metrics::renderings_not_begun`).
+    fn rendering(&mut self) {
+        if self.begun {
+            return;
+        }
+        self.begun = true;
+        // SAFETY: the command buffer records outside any rendering, which the encoder's begin
+        // left so, and keeps each attachment's texture until it retires; each attachment, and
+        // each stand-in, is in the layout the pass names, the begin's first barrier or a move to
+        // the feedback layout having moved it.
+        unsafe { self.pass.begin(&self.core.device, self.command, false) };
+    }
+
+    /// Whether `copies` and `backs`, before the rendering began, reach an image the rendering's
+    /// begin or end writes: an attachment its load clears, or a resolve texture.
+    fn copies_load(&self, copies: &over::Copies, backs: &[over::Back]) -> bool {
+        if self.begun {
+            return false;
+        }
+        let images = (copies.back.iter())
+            .chain(&copies.into)
+            .chain(backs.iter().map(|(_, copy, _)| copy))
+            .map(|copy| copy.image);
+        let pass = &self.pass;
+        let resolves =
+            |image| pass.resolving && pass.resolves().any(|r| r.attachment.image == image);
+        let mut images = images;
+        images.any(|image| pass.clears(image) || resolves(image))
+    }
+
     /// Ends the pass's rendering, has `record` record into the command buffer, and begins the
     /// rendering again, loading what it stored; the rendering's draws since it began are
     /// unwritten again. Counted in
-    /// [`Metrics::rendering_interrupts`](crate::Metrics::rendering_interrupts).
+    /// [`Metrics::rendering_interrupts`](crate::Metrics::rendering_interrupts). Before the
+    /// rendering began there is nothing to end: `record` records ahead of it, but where what it
+    /// records reads or writes what the rendering's begin or end writes (`loaded`: an image the
+    /// pass's load clears, or one it resolves into), for which the rendering begins first.
     fn interrupt(
         &mut self,
+        loaded: bool,
         record: impl FnOnce(&mut Building, &Core) -> Result<(), Error>,
     ) -> Result<(), Error> {
         debug_assert!(
             !self.results.counting(),
             "no command ends the rendering while a visibility result's query counts the draws"
         );
+        if !self.begun {
+            if !loaded {
+                let building = (self.building.as_mut())
+                    .expect("an encoder holds its command buffer's recording until it ends");
+                return record(building, &self.core);
+            }
+            self.rendering();
+        }
         let building = (self.building.as_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         let core = &*self.core;
@@ -5514,7 +5592,10 @@ impl RenderCommandEncoder {
     }
 
     /// `endEncoding`: ends the pass, one `vkCmdEndRendering`, the copies of its visibility
-    /// results, and the pass's second barrier, owed where no attachment moves home.
+    /// results, and the pass's second barrier, owed where no attachment moves home. A pass that
+    /// drew nothing begins its rendering here where its load clears an attachment, it resolves, or
+    /// a visibility result mode's query is open, and else records none
+    /// (`Metrics::renderings_not_begun`): loads and stores alone change nothing Metal defines.
     pub fn end_encoding(mut self) {
         self.end();
     }
@@ -5523,6 +5604,12 @@ impl RenderCommandEncoder {
         let Some(mut building) = self.building.take() else {
             return;
         };
+        if !self.begun {
+            match self.pass.clears_any() || self.pass.resolving || self.results.open() {
+                true => self.rendering(),
+                false => building.count(Metric::RenderingsNotBegun),
+            }
+        }
         let core = &*self.core;
         let later = [memory_barrier(Reach::Commands)];
         let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
@@ -5553,11 +5640,14 @@ impl RenderCommandEncoder {
                 .map(|s| s.barrier(attachment, out)),
         );
         let device = &core.device;
-        // SAFETY: the command buffer is inside the pass's rendering, which nothing else records
-        // into while the encoder holds it, and keeps the query's pool until it retires.
-        unsafe {
-            self.results.end(device, self.command);
-            self.pass.end(device, self.command);
+        if self.begun {
+            // SAFETY: the command buffer is inside the pass's rendering, which nothing else
+            // records into while the encoder holds it, and keeps the query's pool until it
+            // retires.
+            unsafe {
+                self.results.end(device, self.command);
+                self.pass.end(device, self.command);
+            }
         }
         self.copy_results(&mut building);
         if self.pass.resolving {

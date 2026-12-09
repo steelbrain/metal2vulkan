@@ -170,6 +170,12 @@ impl Results {
         self.taken.is_empty()
     }
 
+    /// Whether a mode's segment is open, its query to end inside the rendering
+    /// ([`end`](Self::end)).
+    pub(crate) fn open(&self) -> bool {
+        self.segment.is_some()
+    }
+
     /// Whether a query counts the draws: begun in the rendering, it ends there, so nothing may
     /// end the rendering before the segment does.
     pub(crate) fn counting(&self) -> bool {

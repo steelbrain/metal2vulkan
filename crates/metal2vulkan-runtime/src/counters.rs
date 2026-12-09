@@ -4321,12 +4321,14 @@ pub struct Metrics {
     /// counts none.
     pub record_retries: u64,
     /// Of [`rendering_interrupts`](Self::rendering_interrupts), those before the encoder's first
-    /// draw: a render encoder begins its pass's rendering as it is made, and a call before its
-    /// first draw, or that draw, that records work outside the rendering first (a move of an
-    /// attachment it reads to the feedback layout, a copy into an attachment's shadow or of a
-    /// texture over a buffer, a visibility result mode's copies) ends a rendering that holds no
-    /// draw: one `vkCmdBeginRendering` and `vkCmdEndRendering` pair, or a render pass object's
-    /// begin and end, each with its attachments' load and store. No Metal counterpart.
+    /// draw: a render encoder begins its pass's rendering at its first command that needs it, and
+    /// work recorded outside it before then goes ahead of it, but where that work reads or writes
+    /// an image the rendering's load clears or its end resolves into (a move to the feedback
+    /// layout of an attachment the pass clears, a copy of the level and layer it clears into the
+    /// attachment's shadow, a copy of such a texture over a buffer), for which the rendering
+    /// begins first and ends holding no draw: one `vkCmdBeginRendering` and `vkCmdEndRendering`
+    /// pair, or a render pass object's begin and end, each with its attachments' load and store.
+    /// No Metal counterpart.
     pub renderings_before_first_draw: u64,
     /// Calls of a render encoder's dynamic state setters whose value equals the one the encoder
     /// holds already: `set_viewport` and `set_viewports` (the same viewports, as many),
@@ -4348,12 +4350,11 @@ pub struct Metrics {
     /// whatever an earlier encoder of the command buffer left. Metal counts none.
     pub held_state_records_at_first_draws: u64,
     /// Of the copies into a texture over a buffer in an image of its own by the Shared rules
-    /// ([`over_copies`](Self::over_copies)), those owed before a render encoder whose load action
-    /// for it is `Clear` over its whole image (the pass's Vulkan render area covers its level, its
-    /// texture's only), each of which the clear overwrites: a copy the encoder's begin records,
-    /// or, at the texture's first use in its command buffer's segment, the leading copy of the
-    /// submission it leans on, which a submission makes once an image whatever its other
-    /// segments' first uses. No Metal counterpart.
+    /// ([`over_copies`](Self::over_copies)), those a render encoder's begin records into one
+    /// whose load action is `Clear` or `DontCare` over its whole image (the pass's Vulkan render
+    /// area covers its level, its texture's only), which the load overwrites: none, as such a
+    /// pass takes no copy in, and its first use of the texture in its command buffer's segment
+    /// leans on no leading copy of its submission. No Metal counterpart.
     pub over_copies_before_clears: u64,
     /// The bytes of [`over_copies_before_clears`](Self::over_copies_before_clears).
     pub over_copy_bytes_before_clears: u64,

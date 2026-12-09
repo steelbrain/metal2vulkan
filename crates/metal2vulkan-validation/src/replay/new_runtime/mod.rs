@@ -3510,6 +3510,7 @@ impl Backend for NewRuntime {
                 "renderings_before_first_draw",
                 metrics.renderings_before_first_draw,
             ),
+            ("renderings_not_begun", metrics.renderings_not_begun),
             ("repeated_state_sets", metrics.repeated_state_sets),
             ("held_state_records", metrics.held_state_records),
             (

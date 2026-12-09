@@ -762,10 +762,14 @@ impl Target {
         self.layout != self.attachment.home
     }
 
-    /// Whether its load clears its whole level: `Clear` over a Vulkan render area, `reach`
-    /// ([`Pass::reach`]), of the level's size.
-    pub(crate) fn clears_whole(&self, reach: [u32; 2]) -> bool {
-        self.load == vk::AttachmentLoadOp::CLEAR && reach == self.attachment.extent
+    /// Whether its load writes its whole level before anything reads it: `Clear` or `DontCare`
+    /// over a Vulkan render area, `reach` ([`Pass::reach`]), of the level's size.
+    pub(crate) fn writes_whole(&self, reach: [u32; 2]) -> bool {
+        let writes = matches!(
+            self.load,
+            vk::AttachmentLoadOp::CLEAR | vk::AttachmentLoadOp::DONT_CARE
+        );
+        writes && reach == self.attachment.extent
     }
 
     /// The colour the pass clears it to, as its rendering's load clears it: `None` for an
@@ -914,6 +918,26 @@ impl Pass {
             .chain(&self.planes)
             .chain(&self.depth)
             .chain(stencil)
+    }
+
+    /// Every attachment, the stencil attachment where the depth attachment shares its image too.
+    fn each_target(&self) -> impl Iterator<Item = &Target> {
+        (self.colors.iter().flatten())
+            .chain(&self.planes)
+            .chain(&self.depth)
+            .chain(&self.stencil)
+    }
+
+    /// Whether its rendering's load clears an attachment: the rendering's begin writes it.
+    pub(crate) fn clears_any(&self) -> bool {
+        (self.each_target()).any(|t| t.load == vk::AttachmentLoadOp::CLEAR)
+    }
+
+    /// Whether its rendering's load clears an attachment of `image`, the depth's and the
+    /// stencil's each where they share it.
+    pub(crate) fn clears(&self, image: vk::Image) -> bool {
+        (self.each_target())
+            .any(|t| t.load == vk::AttachmentLoadOp::CLEAR && t.attachment.image == image)
     }
 
     /// Every attachment's resolve, colors first: the stencil attachment's only where the depth

@@ -2385,7 +2385,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     of the segment wrote the buffer, between one pair of barriers. Inside a segment a command that
     uses the texture after a command wrote the buffer copies them in again first; a segment that
     leans on the leading copy for a buffer an earlier segment of the held group wrote leads a new
-    group. A command that wrote the texture leaves it to go back to the buffer before the next
+    group. A render pass whose load action writes the texture whole (`Clear` or `DontCare` over
+    its one level and slice) takes neither copy in, the load overwriting what either would bring.
+    A command that wrote the texture leaves it to go back to the buffer before the next
     command of the segment that reaches the buffer, and at the segment's end, whose end barrier
     then reaches the host. Metal reads Shared memory when the command buffer executes; every member
     of a group was committed before the group was submitted and none has been seen complete, so a
@@ -5914,7 +5916,14 @@ cache is answered compile-required on both.
   `renderCommandEncoderWithDescriptor:`. While it is open it holds the command buffer's recording,
   as a compute encoder does. It begins one dynamic rendering (`vkCmdBeginRendering`, in the floor)
   into the pass's attachments, and `end_encoding` ends it (`vkCmdEndRendering`): one Vulkan
-  rendering a Metal render encoder, with no render pass object or framebuffer.
+  rendering a Metal render encoder, with no render pass object or framebuffer. The rendering
+  begins at the encoder's first command that needs it: its first draw, a visibility result mode's
+  end, or `end_encoding` where the pass clears an attachment, resolves, or holds an open mode's
+  query. Work recorded outside the rendering before then (a move to the feedback layout, a copy
+  into a shadow or of a texture over a buffer) goes ahead of it, but where it reads or writes an
+  image the pass's load clears or resolves into, for which the rendering begins first. An encoder
+  that draws nothing, clears nothing, resolves nothing and holds no query records no rendering,
+  its loads and stores changing nothing (`Metrics::renderings_not_begun`).
 - `RenderPassDescriptor` is `MTLRenderPassDescriptor`: eight color attachments
   (`MAX_COLOR_ATTACHMENTS`), a depth and a stencil attachment, `renderTargetWidth`,
   `renderTargetHeight`, `defaultRasterSampleCount` and `renderTargetArrayLength`. Each attachment is one level of its texture
