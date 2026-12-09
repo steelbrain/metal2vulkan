@@ -263,10 +263,10 @@ const ALL: u32 = 511;
 /// draw records.
 #[derive(Default)]
 pub(crate) struct HeldState {
-    /// The viewports' fields' bits, the count set.
-    viewports: Option<([[u32; 6]; MAX_VIEWPORTS], usize)>,
-    /// The scissors' offsets and extents, the count set.
-    scissors: Option<([(i32, i32, u32, u32); MAX_VIEWPORTS], usize)>,
+    /// The viewports' fields' bits.
+    viewports: HeldList<[u32; 6]>,
+    /// The scissors' offsets and extents.
+    scissors: HeldList<(i32, i32, u32, u32)>,
     cull: Option<vk::CullModeFlags>,
     front: Option<vk::FrontFace>,
     depth_test: Option<bool>,
@@ -308,6 +308,9 @@ impl HeldState {
         held(&mut self.scissors, (rects, scissors.len()))
     }
 }
+
+/// Up to [`MAX_VIEWPORTS`] values a command buffer holds, and the count set.
+type HeldList<T> = Option<([T; MAX_VIEWPORTS], usize)>;
 
 /// Whether `value` is the one `slot` holds; `slot` holds it from now.
 fn held<T: PartialEq>(slot: &mut Option<T>, value: T) -> bool {
