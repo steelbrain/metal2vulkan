@@ -3942,9 +3942,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `[[threadgroup(0)]]` length (the arena), GPU p50 over three alternated rounds: the RTX 2080
   +1.1 to +2.0% and -8.5 to -9.2%, the Radeon 780M within 0.1% in two rounds and +5.4% in one,
   whose p10 is +0.3%, and within 0.1%, the Iris Xe +4.0 to +4.3% and +13.3 to +13.4%, and the
-  RX 7900 XTX +5.2 to +8.3% and +16.9 to +19.6%. The XTX's compiled code shows the cause: the
-  clamp sits in each access's address chain, and the arena's clamped loads no longer pair into
-  the driver's two-address LDS loads.
+  RX 7900 XTX +5.2 to +8.3% and +16.9 to +19.6%. On the `threadgroup_scan` row alone, against
+  the build before containment, the lower GPU p50 of two harness processes each: the RTX 3090
+  +3.2% (NVIDIA 620.70.06, Linux) and the RX 550 +5.3% (RADV, Mesa 26.2.6, Linux). The XTX's
+  compiled code shows the cause: the clamp sits in each access's address chain, and the arena's
+  clamped loads no longer pair into the driver's two-address LDS loads.
 - Threadgroup memory, a function's declared threadgroup variables and its `[[threadgroup(n)]]`
   arguments, reads zero in every threadgroup until the program writes it, as an Apple GPU reads it
   (the translator's null initializers, docs/API.md, "Threadgroup memory before the program writes
