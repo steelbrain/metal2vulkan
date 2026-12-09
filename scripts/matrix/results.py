@@ -36,8 +36,8 @@ INSTRUCTIONS_BAND = 0.01
 #: where the base has it and the leg does not: the replay player's judged totals of a play on the
 #: runtime (`replay-rt/STREAM/RANGE/NAME`, the validation crate's `judged_records`), each shown
 #: equal between two plays of one stream at one commit on one card but those PLAY_BANDED holds to
-#: a band, which a play that did not finish its range does not print; and the harness's idle rows'
-#: counts
+#: a band and the barriers PLAY_SUM holds by their sum, which a play that did not finish its range
+#: does not print; and the harness's idle rows' counts
 #: (`harness-new/idle_frees/...`, `harness-new/idle_frees_under_commits/...`): their frees, a
 #: number each row makes, those passed over and those of the quiet second, which a row whose
 #: check failed does not print.
@@ -57,11 +57,19 @@ SLOW_REUSE = {"harness-new/slow_reuse/makes": 3, "harness-new/slow_reuse/frees":
 #: its last upload's end, and the like), whose count follows which submission takes an upload.
 #: Each fails only where it differs from the base's by more than PLAY_BAND either way, where a
 #: change to what a frame or an upload submits moves it by thousands; the round shows it beside the
-#: base's every time (play_band_lines). The barriers recorded at the program's calls
-#: (`encode_barriers`) stay exact.
+#: base's every time (play_band_lines).
 PLAY_RECORDS = "replay-rt/"
 PLAY_BANDED = ("submissions", "submit_barriers")
 PLAY_BAND = 0.001
+#: A play's barriers in two parts, by NAME: those recorded at the program's calls
+#: (`encode_barriers`) and the submit thread's (`submit_barriers`). One barrier can be counted in
+#: either part by timing (the RTX 3090 read 510,600 and 10,004 on one stream, then 510,601 and
+#: 10,003, the sum 520,604 at both), so where the leg and its base hold both parts their sum fails
+#: on any difference from the base's, and each part alone only past PLAY_BAND of its base's either
+#: way: a move of a few barriers from one part to the other inside the band passes, and the sum
+#: still catches any barrier added or dropped. Where the base lacks a part, `encode_barriers` is
+#: held exact. The round shows the sum and both parts beside the base's (play_band_lines).
+PLAY_SUM = ("encode_barriers", "submit_barriers")
 #: A GPU's slowdown over the base fails past this multiple of the median slowdown...
 TIME_OUTLIER = 1.25
 #: ...of at least this many GPUs.
@@ -424,13 +432,18 @@ def record_problems(leg, records, base):
             was = base["metric"].get(key)
             if was is None or key.startswith(PARKED_RECORDS) or key in SLOW_REUSE:
                 continue
+            summed = play_sum(key, records["metric"], base["metric"])
             if key == RETURN_MOST:
                 if abs(value - was) > RETURN_UNIT:
                     problems.append(f"metric {key}: {was} -> {value}: moved more than one 16 MiB unit")
-            elif play_banded(key):
+            elif play_banded(key) or summed:
                 if abs(value - was) > PLAY_BAND * was:
                     problems.append(f"metric {key}: {was} -> {value} ({moved(value, was)}): past the "
                                     f"{PLAY_BAND:.1%} band either way")
+                if summed and sum(summed[0]) != sum(summed[1]):
+                    parts = ", ".join(f"{name} {then} -> {now}" for name, now, then in zip(PLAY_SUM, *summed))
+                    problems.append(f"metric {sum_key(key)}: {sum(summed[1])} -> {sum(summed[0])} ({parts}): "
+                                    "the sum differs from the base's")
             elif value != was if key.startswith(EQUAL_METRICS) else value > was:
                 problems.append(f"metric {key}: {was} -> {value}")
         for key, was in sorted(base["metric"].items()):
@@ -450,21 +463,66 @@ def play_banded(key):
     return key.startswith(PLAY_RECORDS) and key.rpartition("/")[2] in PLAY_BANDED
 
 
+def sum_parts(key, metrics):
+    """Where KEY is a play's first PLAY_SUM part and METRICS hold every part of its play: the
+    parts' keys, in PLAY_SUM's order; else None."""
+    stem, _, name = key.rpartition("/")
+    if not key.startswith(PLAY_RECORDS) or name != PLAY_SUM[0]:
+        return None
+    keys = [f"{stem}/{part}" for part in PLAY_SUM]
+    return keys if all(part in metrics for part in keys) else None
+
+
+def play_sum(key, metrics, base):
+    """Where KEY is a play's first PLAY_SUM part and METRICS and BASE, the leg's and its base's
+    `metric` records, each hold every part of its play: (the leg's parts, the base's parts), in
+    PLAY_SUM's order; else None."""
+    keys = sum_parts(key, metrics)
+    if keys is None or not all(part in base for part in keys):
+        return None
+    return [metrics[part] for part in keys], [base[part] for part in keys]
+
+
+def sum_key(key):
+    """The name of the sum of KEY's play's PLAY_SUM parts: `replay-rt/STREAM/RANGE/encode_barriers +
+    submit_barriers`."""
+    return f"{key.rpartition('/')[0]}/" + " + ".join(PLAY_SUM)
+
+
 def moved(value, was):
     """VALUE's change from WAS in percent, signed, to three places."""
     return f"{(value / was - 1) * 100:+.3f}%" if was else "from 0"
 
 
+def against(value, was):
+    """VALUE beside WAS, a base's value or None: `base WAS (moved)` or `no base`."""
+    return f"base {was} ({moved(value, was)})" if was is not None else "no base"
+
+
 def play_band_lines(metrics, base):
-    """The round's lines of a leg's banded play totals (PLAY_BANDED), each beside its base's:
-    METRICS and BASE the leg's and its base's `metric` records."""
+    """The round's lines of a leg's banded play totals, each beside its base's: METRICS and BASE the
+    leg's and its base's `metric` records. One line per PLAY_BANDED total, but where the leg holds
+    every part of its play's PLAY_SUM, one line of that play's sum and each part instead: the sum
+    held exact and each part banded where the base holds every part (play_sum), else the parts
+    judged alone."""
     lines = []
+    band = f"band {PLAY_BAND:.1%} either way"
     for key, value in sorted(metrics.items()):
-        if not play_banded(key):
-            continue
-        was = base.get(key)
-        against = f"base {was} ({moved(value, was)})" if was is not None else "no base"
-        lines.append(f"{key} {value}, {against}, band {PLAY_BAND:.1%} either way")
+        stem, _, name = key.rpartition("/")
+        keys = sum_parts(key, metrics)
+        if keys is not None:
+            total = sum(metrics[part] for part in keys)
+            shown = [f"{part.rpartition('/')[2]} {metrics[part]}, {against(metrics[part], base.get(part))}"
+                     for part in keys]
+            if play_sum(key, metrics, base):
+                lines.append(f"{sum_key(key)} {total}, {against(total, sum(base[part] for part in keys))}, held "
+                             f"exact; {'; '.join(shown)}; each part {band}")
+            else:
+                rules = [band if part in PLAY_BANDED else "held exact" for part in PLAY_SUM]
+                lines.append(f"{sum_key(key)} {total}, no base of the sum; "
+                             + "; ".join(f"{part}, {rule}" for part, rule in zip(shown, rules)))
+        elif play_banded(key) and not (name in PLAY_SUM and sum_parts(f"{stem}/{PLAY_SUM[0]}", metrics)):
+            lines.append(f"{key} {value}, {against(value, base.get(key))}, {band}")
     return lines
 
 
