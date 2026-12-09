@@ -63,6 +63,18 @@
 //! "counter could not be scheduled" too, whether its thread ended or not. Here too the windows'
 //! edges, the opens and the reads between them, lie outside the clock's window.
 //!
+//! A read of another thread's event can come back stale. Where the event is on a counter, the
+//! kernel reads it on its thread's CPU; where it finds the event's CPU already cleared, it returns
+//! at once, without the context's lock (`perf_event_read`). `event_sched_out` clears that CPU
+//! after the unit's `del` has brought the count up to date but before it adds the slice that
+//! ends to the event's running time, so a read between the two gives the slice's count without
+//! its time, and the thread's events seem to fall short of its clock. So a read that falls short
+//! is followed by exactly one more, whole: the clock and every event read again, the second read
+//! alone counted or refused. A real loss repeats in it, an event in error reading end-of-file
+//! and an ended thread's times standing still; a loss that cleared between the two reads is not
+//! seen. Each second read prints one line on standard error, "counter reread: ...", which the
+//! matrix's rounds count.
+//!
 //! The process counters do not pin, because an inherited event in error is not seen at all: the
 //! read of the event the program opened checks that event's state alone (`__perf_read`), and
 //! `inherit_event` starts a new thread's event off where the parent's is in error
@@ -447,9 +459,23 @@ fn clocked(units: &[Reading], clock: Reading) -> io::Result<u64> {
 }
 
 /// The count of one thread from `read`, a whole read of its task clock and then its events, as
-/// [`clocked`] takes them: that read's count, or its refusal.
+/// [`clocked`] takes them. Where that read's running times fall short of its clock, which a stale
+/// read of an event leaves (the module's documentation), the thread is read once more, whole, and
+/// that second read alone counts, or is refused as [`clocked`] refuses it. Each second read prints
+/// one line on standard error, "counter reread: ...", with the first read's times.
 #[cfg(any(test, all(target_os = "linux", target_endian = "little")))]
 fn thread_count(mut read: impl FnMut() -> io::Result<(Reading, Vec<Reading>)>) -> io::Result<u64> {
+    let (clock, units) = read()?;
+    if let Ok(count) = clocked(&units, clock) {
+        return Ok(count);
+    }
+    let running: u64 = units.iter().map(|unit| unit.running).sum();
+    eprintln!(
+        "counter reread: its thread ran {} ns by its clock, its events ran {running} ns{}: the \
+         thread is read once more, whole, and that read alone counts",
+        clock.enabled,
+        summed(&units)
+    );
     let (clock, units) = read()?;
     clocked(&units, clock)
 }
@@ -709,8 +735,9 @@ mod linux {
 
         /// The user-space instructions the thread retired since the open: the clock read first,
         /// then the events in the reverse order of their open, so that each one's window holds
-        /// the clock's. A refusal where an event is in the error state (end-of-file, [`read`]),
-        /// or where their running times fall short of the clock's enabled time
+        /// the clock's; where their running times fall short of the clock's enabled time, all of
+        /// that once more ([`super::thread_count`]). A refusal where an event is in the error
+        /// state (end-of-file, [`read`]), or where the second read falls short too
         /// ([`super::clocked`]).
         pub(super) fn read(&self) -> io::Result<u64> {
             super::thread_count(|| {
