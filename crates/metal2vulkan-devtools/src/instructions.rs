@@ -373,14 +373,14 @@ mod linux {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
     /// `PERF_TYPE_HARDWARE` and its `PERF_COUNT_HW_INSTRUCTIONS`.
-    const TYPE_HARDWARE: u32 = 0;
+    pub(super) const TYPE_HARDWARE: u32 = 0;
     const HW_INSTRUCTIONS: u64 = 1;
     /// `perf_event_attr`'s bit fields `disabled`, `inherit`, `exclude_kernel` and `exclude_hv`, in
     /// a little-endian target's bit order.
     const DISABLED: u64 = 1 << 0;
     const INHERIT: u64 = 1 << 1;
-    const EXCLUDE_KERNEL: u64 = 1 << 5;
-    const EXCLUDE_HV: u64 = 1 << 6;
+    pub(super) const EXCLUDE_KERNEL: u64 = 1 << 5;
+    pub(super) const EXCLUDE_HV: u64 = 1 << 6;
     /// `PERF_FLAG_FD_CLOEXEC`: the descriptor does not pass to a child the test starts.
     const FLAG_FD_CLOEXEC: libc::c_ulong = 1 << 3;
     /// `PERF_EVENT_IOC_ENABLE`, `_DISABLE` and `_RESET` (`_IO('$', n)`).
@@ -473,7 +473,12 @@ mod linux {
 
     /// Thread `thread`'s (0: the calling thread's) event of `config` on the unit of `type` `kind`,
     /// with the bit fields `flags`.
-    fn open_on(thread: libc::pid_t, kind: u32, config: u64, flags: u64) -> io::Result<File> {
+    pub(super) fn open_on(
+        thread: libc::pid_t,
+        kind: u32,
+        config: u64,
+        flags: u64,
+    ) -> io::Result<File> {
         let mut attr = [0u8; ATTR_SIZE];
         attr[ATTR_TYPE..ATTR_TYPE + 4].copy_from_slice(&kind.to_ne_bytes());
         attr[ATTR_SIZE_FIELD..ATTR_SIZE_FIELD + 4]
@@ -763,6 +768,116 @@ mod tests {
             (expected..expected + expected / 20).contains(&counted),
             "{name}: {counted} counted for {expected} instructions"
         );
+    }
+
+    /// Pinned instructions events on each core type's unit, more than any unit has counters.
+    const CROWD: usize = 64;
+    /// `perf_event_attr`'s `pinned` bit.
+    const PINNED: u64 = 1 << 2;
+
+    /// [`CROWD`] pinned user-space instructions events on each core type's unit, of thread
+    /// `thread` (0: the calling one), counting from now: the kernel schedules a pinned event
+    /// before every flexible one and every pinned one opened after it, so these take every
+    /// counter of the thread's unit wherever it runs.
+    fn crowd(thread: libc::pid_t) -> Vec<std::fs::File> {
+        use super::linux::{open_on, EXCLUDE_HV, EXCLUDE_KERNEL, TYPE_HARDWARE};
+        let units = super::linux::core_events().expect("the units");
+        let mut events = Vec::with_capacity(units.len() * CROWD);
+        for config in units {
+            for _ in 0..CROWD {
+                let flags = PINNED | EXCLUDE_KERNEL | EXCLUDE_HV;
+                events.push(
+                    open_on(thread, TYPE_HARDWARE, config, flags)
+                        .unwrap_or_else(|error| panic!("a crowding event: {error}")),
+                );
+            }
+        }
+        events
+    }
+
+    /// A counter the kernel cannot keep on its unit's counter refuses its count rather than
+    /// count short: with every counter of every core type taken by pinned events opened before
+    /// it, each counter's count of the fixed loop on every CPU its thread may use is refused.
+    #[test]
+    fn a_counter_crowded_off_its_units_refuses_rather_than_count_short() {
+        if !counters_offered() {
+            println!("SKIPPED: the host offers no counters");
+            return;
+        }
+        let cpus = allowed_cpus();
+        let expected = 2 * ITERATIONS * cpus.len() as u64;
+        let on_every_cpu = |cpus: &[usize]| {
+            for &cpu in cpus {
+                pin(&[cpu]);
+                fixed_loop(ITERATIONS);
+            }
+        };
+        let refused = |what: &str, count: std::io::Result<u64>, expected: u64| match count {
+            Err(error) => println!("{what}: refused: {error}"),
+            Ok(count) => panic!(
+                "{what}: {count} user-space instructions counted for {expected}, with every \
+                 counter taken and no word of it"
+            ),
+        };
+
+        let taken = crowd(0);
+        let mut counter = InstructionCounter::new().expect("the host offers counters");
+        let count = (counter.measure(|| on_every_cpu(&cpus))).map(|((), count)| count);
+        pin(&cpus);
+        refused("InstructionCounter", count, expected);
+        drop((counter, taken));
+
+        let taken = crowd(0);
+        let process = ProcessInstructions::new().expect("the host offers counters");
+        let count = (process.read()).and_then(|before| {
+            on_every_cpu(&cpus);
+            Ok(process.read()? - before)
+        });
+        pin(&cpus);
+        refused("ProcessInstructions", count, expected);
+        drop((process, taken));
+
+        let (id_tx, id_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let worker_cpus = cpus.clone();
+        let worker = std::thread::spawn(move || {
+            id_tx.send(this_thread().expect("Linux")).expect("the id");
+            go_rx.recv().expect("the go");
+            on_every_cpu(&worker_cpus);
+        });
+        let id = id_rx.recv().expect("the worker's id");
+        let taken = crowd(libc::pid_t::try_from(id).expect("a thread id"));
+        let threads = ThreadInstructions::new(&[id]).expect("the host offers counters");
+        let before = threads.read();
+        go_tx.send(()).expect("the go");
+        worker.join().expect("the loop's thread");
+        let count = before.and_then(|before| Ok(threads.read()? - before));
+        refused("ThreadInstructions", count, expected);
+        drop((threads, taken));
+
+        let hybrid = Path::new("/sys/bus/event_source/devices/cpu_core").exists();
+        let name = if hybrid { "cpu_core/rc0/u" } else { "rc0" };
+        let unit_cpus = match hybrid {
+            true => {
+                let unit = std::fs::read_to_string("/sys/bus/event_source/devices/cpu_core/cpus")
+                    .expect("the performance cores");
+                let unit = super::cpu_list(&unit).expect("a CPU list");
+                (cpus.iter().copied())
+                    .filter(|cpu| unit.contains(cpu))
+                    .collect::<Vec<_>>()
+            }
+            false => cpus.clone(),
+        };
+        pin(&unit_cpus);
+        let taken = crowd(0);
+        let event = ProcessEvent::new(name).expect("the host offers counters");
+        let count = (event.read()).and_then(|before| {
+            on_every_cpu(&unit_cpus);
+            Ok(event.read()? - before)
+        });
+        pin(&cpus);
+        refused(name, count, 2 * ITERATIONS * unit_cpus.len() as u64);
+        drop((event, taken));
     }
 
     /// The process counter counts a thread started after it opened: the fixed loop on every CPU
