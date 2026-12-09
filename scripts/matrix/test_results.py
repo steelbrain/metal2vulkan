@@ -209,21 +209,69 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(self.problems(recs(metric={"a/submissions": 2}), recs(metric={"a/submissions": 1})),
                          ["metric a/submissions: 1 -> 2"])
 
-    def test_a_play_s_submit_barriers_hold_the_band_and_its_encode_barriers_stay_exact(self):
-        # The submit thread's barriers follow the grouping as submissions do; those recorded at the
-        # program's calls do not.
-        submit, encode = "replay-rt/s/whole/submit_barriers", "replay-rt/s/whole/encode_barriers"
-        base = recs(metric={submit: 141_050, encode: 569_826})
-        for now in (141_050 - 141, 141_050 + 141):
-            self.assertEqual(self.problems(recs(metric={submit: now, encode: 569_826}), base), [], now)
-        now = 141_050 + 142
-        self.assertEqual(self.problems(recs(metric={submit: now, encode: 569_826}), base),
-                         [f"metric {submit}: 141050 -> {now} ({(now / 141_050 - 1) * 100:+.3f}%): past the "
-                          "0.1% band either way"])
-        self.assertEqual(self.problems(recs(metric={submit: 141_050, encode: 569_825}), base),
-                         [f"metric {encode}: 569826 -> 569825"])
-        self.assertEqual(results.play_band_lines({submit: 141_051, encode: 569_826}, base["metric"]),
-                         [f"{submit} 141051, base 141050 (+0.001%), band 0.1% either way"])
+    # A play's barriers in two parts: those recorded at the program's calls (encode_barriers) and the
+    # submit thread's (submit_barriers). One barrier can land in either by timing: the RTX 3090 read
+    # 510,600 and 10,004 on one stream at one round, 510,601 and 10,003 at the next, the sum
+    # 520,604 at both. The sum is held exact, each part within the 0.1% band of its base's.
+    ENCODE, SUBMIT = "replay-rt/s/whole/encode_barriers", "replay-rt/s/whole/submit_barriers"
+    SUM = "replay-rt/s/whole/encode_barriers + submit_barriers"
+
+    def barrier_problems(self, encode, submit, base=(510_600, 10_004)):
+        return self.problems(recs(metric={self.ENCODE: encode, self.SUBMIT: submit}),
+                             recs(metric={self.ENCODE: base[0], self.SUBMIT: base[1]}))
+
+    def test_a_barrier_that_moves_between_a_play_s_two_parts_passes(self):
+        self.assertEqual(self.barrier_problems(510_601, 10_003), [])
+        self.assertEqual(self.barrier_problems(510_599, 10_005), [])
+        # Up to each part's band: 10 of the submit thread's 10,004.
+        self.assertEqual(self.barrier_problems(510_610, 9_994), [])
+
+    def test_a_barrier_added_or_dropped_in_either_part_fails_the_play_s_sum(self):
+        for encode, submit in ((510_601, 10_004), (510_600, 10_005), (510_599, 10_004), (510_600, 10_003)):
+            self.assertEqual(self.barrier_problems(encode, submit),
+                             [f"metric {self.SUM}: 520604 -> {encode + submit} (encode_barriers 510600 -> "
+                              f"{encode}, submit_barriers 10004 -> {submit}): the sum differs from the base's"],
+                             (encode, submit))
+
+    def test_a_part_that_moves_past_the_band_fails_the_play_though_its_sum_holds(self):
+        # 11 of the submit thread's 10,004 is past its 0.1% band; 11 of the 510,600 is inside.
+        self.assertEqual(self.barrier_problems(510_611, 9_993),
+                         [f"metric {self.SUBMIT}: 10004 -> 9993 (-0.110%): past the 0.1% band either way"])
+        self.assertEqual(self.barrier_problems(511_200, 9_404),
+                         [f"metric {self.ENCODE}: 510600 -> 511200 (+0.118%): past the 0.1% band either way",
+                          f"metric {self.SUBMIT}: 10004 -> 9404 (-5.998%): past the 0.1% band either way"])
+
+    def test_a_base_without_submit_barriers_holds_encode_barriers_exact(self):
+        # A base stored before the submit thread's barriers were counted has no sum to judge: its
+        # encode_barriers are held exact, as every other judged total of a play is.
+        base = recs(metric={self.ENCODE: 510_600})
+        for submit in (10_003, 10_004):
+            self.assertEqual(self.problems(recs(metric={self.ENCODE: 510_601, self.SUBMIT: submit}), base),
+                             [f"metric {self.ENCODE}: 510600 -> 510601"], submit)
+        self.assertEqual(self.problems(recs(metric={self.ENCODE: 510_600, self.SUBMIT: 10_003}), base), [])
+        # A leg that lacks submit_barriers fails for it, and its encode_barriers are held exact.
+        both = recs(metric={self.ENCODE: 510_600, self.SUBMIT: 10_004})
+        self.assertEqual(self.problems(recs(metric={self.ENCODE: 510_601}), both),
+                         [f"metric {self.ENCODE}: 510600 -> 510601",
+                          f"metric {self.SUBMIT}: 10004 -> none: recorded at the base and not now (a play that "
+                          "did not finish its range, a row whose check failed)"])
+
+    def test_the_round_shows_a_play_s_barrier_sum_and_both_parts_beside_the_base_s(self):
+        now = {self.ENCODE: 510_601, self.SUBMIT: 10_003}
+        self.assertEqual(results.play_band_lines(now, {self.ENCODE: 510_600, self.SUBMIT: 10_004}),
+                         [f"{self.SUM} 520604, base 520604 (+0.000%), held exact; encode_barriers 510601, base "
+                          "510600 (+0.000%); submit_barriers 10003, base 10004 (-0.010%); each part band 0.1% "
+                          "either way"])
+        self.assertEqual(results.play_band_lines(now, {self.ENCODE: 510_600}),
+                         [f"{self.SUM} 520604, no base of the sum; encode_barriers 510601, base 510600 (+0.000%), "
+                          "held exact; submit_barriers 10003, no base, band 0.1% either way"])
+        self.assertEqual(results.play_band_lines(now, {}),
+                         [f"{self.SUM} 520604, no base of the sum; encode_barriers 510601, no base, held exact; "
+                          "submit_barriers 10003, no base, band 0.1% either way"])
+        # A leg with one part alone shows a banded part as before, and an exact one not at all.
+        self.assertEqual(results.play_band_lines({self.SUBMIT: 10_003}, {self.SUBMIT: 10_004}),
+                         [f"{self.SUBMIT} 10003, base 10004 (-0.010%), band 0.1% either way"])
+        self.assertEqual(results.play_band_lines({self.ENCODE: 510_601}, {self.ENCODE: 510_600}), [])
 
     def test_the_round_shows_each_banded_play_count_beside_its_base_s(self):
         key = "replay-rt/s/whole/submissions"
