@@ -10,6 +10,9 @@
 //!   instruction; neither does the passing shape's on the same profile without the shuffle or the
 //!   ballot class in its compute stage, nor at its device addresses. Every module passes
 //!   `spirv-val` (L3).
+//! - The exchange's artifact requires the ballot and shuffle capabilities, and those classes in the
+//!   compute stage, so a profile without them refuses it. The harness's `row_tail` kernel holds one
+//!   exchange on every exchanging profile and none elsewhere.
 //! - On the interpreter at 32 lanes, over 64 threads (two subgroups, so lane 31's neighbour is
 //!   outside its subgroup, and a row's last thread, which holds fewer than four, takes the other
 //!   way), with `out` bound at offsets 0, 4, 8 and 12 and rows whose starts take every residue of
@@ -18,20 +21,23 @@
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use super::engine_access::{check_l3, kslot};
 use super::engine_store_quad::stores;
 use super::engine_word_phases::{bound_identity_profiles, bounds_word, slot_word, ZERO_UNMAPPED};
 use crate::device::profile::DeviceProfile;
+use crate::device::requirements::{SpirvCapability, SubgroupOp, VkProperty};
 use crate::device::subgroup::OpBits;
 use crate::device::Device;
 use crate::lower::dispatch::region_bytes;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::PushField;
-use crate::pipeline::testing::{description, typed_module, AssembleError};
+use crate::pipeline::sym::{PushField, Stage};
+use crate::pipeline::testing::{compile, description, typed_module, AssembleError};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::{Inst, TypedModule};
+use crate::spv::Capability;
 
 /// Whether profile `p` runs the exchange's subgroup classes in its compute stage.
 pub(super) fn exchanges(p: &DeviceProfile) -> bool {
@@ -362,6 +368,82 @@ fn a_device_without_ballots_or_shuffles_keeps_the_word_stores() {
             assert_eq!(group_insts(&m), 0, "{what}: no exchange");
             assert_eq!(stores(&m), (1, 4), "{what}: (vector, word) stores");
         }
+    }
+}
+
+/// The exchange's artifact asks the device for what it runs (`spirv::requirements`): its SPIR-V
+/// capabilities hold `GroupNonUniform`, `GroupNonUniformBallot` and `GroupNonUniformShuffle`, and
+/// its properties the compute stage among the subgroup stages and the basic, ballot and shuffle
+/// classes among the subgroup operations. So its own profile accepts it, and the same profile
+/// without the shuffle or the ballot class refuses it (`DeviceProfile::check`): a device without
+/// them is never given it.
+#[test]
+fn the_exchange_requires_ballots_and_shuffles_in_the_compute_stage() {
+    let Some(bc) = assembled("qx_pass", PASS) else {
+        return;
+    };
+    for (stem, p) in exchange_profiles() {
+        let what = format!("{stem} qx_pass");
+        let a = compile(&bc, "qx_pass", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let r = &a.requirements;
+        for c in [
+            Capability::GroupNonUniform,
+            Capability::GroupNonUniformBallot,
+            Capability::GroupNonUniformShuffle,
+        ] {
+            assert!(
+                r.spirv_capabilities.contains(&SpirvCapability::of(c)),
+                "{what}: {c:?}"
+            );
+        }
+        for v in [
+            VkProperty::SubgroupStage(Stage::Kernel),
+            VkProperty::SubgroupOperation(SubgroupOp::Basic),
+            VkProperty::SubgroupOperation(SubgroupOp::Ballot),
+            VkProperty::SubgroupOperation(SubgroupOp::Shuffle),
+        ] {
+            assert!(r.properties.contains(&v), "{what}: {v:?}");
+        }
+        if let Err(e) = p.check(r) {
+            panic!("{what}: its own profile refuses it: {e:?}");
+        }
+        for (class, bits) in [("SHUFFLE", OpBits::SHUFFLE), ("BALLOT", OpBits::BALLOT)] {
+            assert!(
+                without(&stem, bits).check(r).is_err(),
+                "{what}: the profile without {class} accepts it"
+            );
+        }
+    }
+}
+
+/// The harness's `row_tail` kernel (`fixtures/public/harness/workloads.ll`, our own), the kernel
+/// the cost job's `row_tail` rows run: on every exchanging profile its module holds one exchange
+/// (a ballot and two shuffles), and on every other bound profile none. Each profile's answer is
+/// printed (`QXT <stem> binds <bool> exchanges <bool> group <n>`).
+#[test]
+fn the_harness_row_tail_kernel_exchanges_on_every_exchanging_profile() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../metal2vulkan-validation/fixtures/public/harness/workloads.ll");
+    let bc = match metal2vulkan_devtools::llvm_assemble(&path) {
+        Ok(b) => b,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(e) => panic!("workloads.ll: {e:?}"),
+    };
+    let exchanging: Vec<String> = exchange_profiles().into_iter().map(|(s, _)| s).collect();
+    for (stem, p) in bound_identity_profiles() {
+        let what = format!("{stem} row_tail");
+        let (_, m) = typed_module(&bc, "row_tail", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let n = group_insts(&m);
+        let binds = p.binds_kernel_buffers();
+        eprintln!(
+            "QXT {stem} binds {binds} exchanges {} group {n}",
+            exchanges(&p)
+        );
+        let want = if exchanging.contains(&stem) { 3 } else { 0 };
+        assert_eq!(n, want, "{what}: subgroup instructions");
     }
 }
 
