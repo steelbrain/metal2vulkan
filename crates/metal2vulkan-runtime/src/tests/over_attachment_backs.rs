@@ -11,6 +11,10 @@
 //! - A visibility result mode whose result buffer is the target's buffer takes the copy back as
 //!   it is set, before the pass's draw, which covers the target in white: the buffer's rows hold
 //!   white, and the draw's result is not 0.
+//! - That copy back, taken as a visibility result mode is set in a pass that clears the target,
+//!   leaves it owing its copy back again only once a draw writes it: with no draw after, the
+//!   clear's colour reaches the buffer by that one copy back (`Metrics::over_copies` 1); with a
+//!   draw after, the draw's white reaches it by the copy back at the command buffer's end (2).
 //!
 //! `examples/runtime_examples`' `colored_fragment` writes the vertices' colour. `llvm-as`
 //! assembles it; without it the tests skip visibly.
@@ -23,9 +27,9 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, Device, Error, IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
-        RenderPassDescriptor, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
-        VisibilityResultMode,
+        Buffer, ClearColor, Device, Error, IndexClass, LoadAction, MemoryClass, PixelFormat,
+        PrimitiveType, RenderPassDescriptor, StoreAction, Texture, TextureDescriptor, TextureType,
+        TextureUsage, VisibilityResultMode,
     };
 
     /// The target's width: wider than one 32-pixel reach.
@@ -184,6 +188,83 @@ mod on_device {
                     vec![0u8; 8],
                     "{name}: the Boolean result of a draw over the whole target"
                 );
+            });
+        });
+    }
+
+    /// A visibility result mode whose result buffer is the target's buffer, set in a pass that
+    /// clears the target to blue, takes the target's copy back as it is set, after the clear.
+    /// With no draw after it, nothing writes the target again: that one copy back carries the
+    /// clear's blue to the buffer, and the command buffer's end owes none
+    /// (`Metrics::over_copies` 1, the pass taking no copy in before its whole clear). With a
+    /// draw after it that covers the target in white, the draw writes the target again, which
+    /// owes its copy back at the command buffer's end: 2 copies, the buffer's rows white.
+    #[test]
+    fn every_device_takes_a_target_back_again_after_a_visibility_mode_only_once_a_draw_writes_it() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        each_device(Label::OverQueryBackOnce, |name, _, device| {
+            let plain = state(name, &device, &plain);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            settled(&device);
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            with_target(name, &device, |over, buffer, pitch, past| {
+                let blue = [0u8, 0, 255, 255].repeat(WIDE as usize);
+                for (what, draws, copies) in [("no draw", false, 1), ("a draw", true, 2)] {
+                    zero(buffer);
+                    let mut d = pass_of(over, LoadAction::Clear);
+                    d.color_attachments[0].clear_color = ClearColor::new(0.0, 0.0, 1.0, 1.0);
+                    d.visibility_result_buffer = Some(buffer.clone());
+                    let before = counters.metrics();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer.render_command_encoder(&d))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    ok(encoder.set_visibility_result_mode(VisibilityResultMode::Boolean, past));
+                    if draws {
+                        ok(encoder.set_render_pipeline_state(&plain));
+                        ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                        ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                        ok(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
+                    }
+                    encoder.end_encoding();
+                    run(name, &command_buffer);
+                    let after = counters.metrics();
+                    assert_eq!(
+                        after.over_copies - before.over_copies,
+                        copies,
+                        "{name}: a cleared target's copies after a visibility mode took its copy \
+                         back, with {what} after it"
+                    );
+                    let bytes = held(buffer);
+                    for y in 0..ROWS {
+                        let at = (u64::from(y) * pitch) as usize;
+                        let row = &bytes[at..at + WIDE as usize * 4];
+                        match draws {
+                            true => assert!(
+                                row.iter().all(|&b| b == 255),
+                                "{name}: the target's row {y} in its buffer after a draw covered \
+                                 it in white: {:?}",
+                                &row[..16]
+                            ),
+                            false => assert_eq!(
+                                row,
+                                &blue[..],
+                                "{name}: the target's row {y} in its buffer after its clear to \
+                                 blue and no draw"
+                            ),
+                        }
+                    }
+                    println!(
+                        "over_attachment_backs: {name}: a cleared target's copies after a \
+                         visibility mode took its copy back, with {what} after it: {}",
+                        after.over_copies - before.over_copies
+                    );
+                }
             });
         });
     }
