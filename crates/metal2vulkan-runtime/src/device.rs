@@ -406,8 +406,9 @@ pub(crate) struct Core {
     /// in raw ticks ([`Stamped`](crate::times::Stamped)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) stamped: Mutex<Vec<crate::times::Stamped>>,
-    /// For the device tests: where set, the making of the staging region meets the test at
-    /// the barrier twice before it allocates, once parked and once released.
+    /// For the device tests: where set, the next making of the staging region takes the barrier
+    /// and meets the test at it twice before it allocates, once parked and once released; a
+    /// later making finds none and meets nothing.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) park_region: Mutex<Option<Arc<std::sync::Barrier>>>,
     /// For the device tests: what the block-maker thread does with the internals asked of it

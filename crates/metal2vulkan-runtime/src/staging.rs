@@ -195,7 +195,7 @@ impl Region {
     pub(crate) fn new(core: &Core, len: u64, site: Site) -> Result<Region, Error> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         {
-            let park = crate::device::lock(&core.park_region).clone();
+            let park = crate::device::lock(&core.park_region).take();
             if let Some(park) = park {
                 park.wait();
                 park.wait();

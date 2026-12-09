@@ -803,6 +803,7 @@ labels! {
     SrgbTwins = "srgb_twins",
     SrgbUnormViews = "srgb_unorm_views",
     SrgbVariants = "srgb_variants",
+    StagingFirstCopies = "staging_first_copies",
     StallReadings = "stall_readings",
     StampsAcrossQueues = "stamps_across_queues",
     StartAfterTheOneBefore = "start_after_the_one_before",

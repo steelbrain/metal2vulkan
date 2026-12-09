@@ -309,6 +309,10 @@ pub(crate) struct WorkState {
     /// For the device tests: the submit thread waits, paused.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     parked: bool,
+    /// For the device tests: the calls waiting for another call's make of the staging region to
+    /// end ([`Work::make_staging_region`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    region_waiters: usize,
 }
 
 struct Fifo {
@@ -880,6 +884,8 @@ impl Work {
                 paused: false,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 parked: false,
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                region_waiters: 0,
             }),
             changed: Condvar::new(),
             spans: Condvar::new(),
@@ -1425,6 +1431,13 @@ impl Work {
             unsafe { made.free(core) };
         }
         Ok(())
+    }
+
+    /// For the device tests: the calls waiting now for another call's make of the staging region
+    /// to end.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn region_waiters(&self) -> usize {
+        self.lock().region_waiters
     }
 
     /// At teardown: the staging region, for the core to free.
