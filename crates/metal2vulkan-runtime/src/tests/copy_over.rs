@@ -24,7 +24,10 @@
 //!   part of its range copies it back first, its texels standing around that part.
 //! - The images a Managed buffer keeps for its released textures stay bounded: 200 textures over
 //!   ranges no two of which meet, each written and released with no reader of the device copy,
-//!   leave the device's live textures the same at rounds 100 and 200; a texture written only by a
+//!   every second one released while its write waits unsubmitted behind an event wait, leave the
+//!   device's live textures the same at rounds 100 and 200; a texture released while its write
+//!   waits so is released only once the write was submitted, and the next submission, reading
+//!   nothing of the buffer, takes its copy back and keeps none; a texture written only by a
 //!   command buffer dropped uncommitted owes nothing, and its release frees its image while the
 //!   buffer lives.
 //! - A kernel that declares a Managed buffer read-write and never touches it owes the texture over
@@ -509,7 +512,9 @@ mod on_device {
     /// The images a Managed buffer keeps for its released textures over its device copy stay
     /// bounded under a steady churn with no reader of the device copy: 200 rounds, each making a
     /// texture over a range of the buffer no other round's meets, writing it by a blit in a
-    /// command buffer that runs to completion, and releasing it. An entry is kept only after a
+    /// command buffer that runs to completion, and releasing it; on every second round the
+    /// texture is released while the blit's segment waits unsubmitted behind an event wait, set
+    /// after the release. An entry is kept only after a
     /// submitted write, and every submission takes the released ones' copies back, so after each
     /// round's release the buffer keeps the one released since the last submission
     /// (`Gauges::managed_overs_released` at most 1), and the device's live textures are the same
@@ -537,6 +542,7 @@ mod on_device {
             let queue = device.new_command_queue(4).expect("a queue");
             let written = plain(name, &device, &texels(0x5A));
             let scratch = plain(name, &device, &texels(0));
+            let event = device.new_shared_event().expect("a shared event");
             let textures = || device.counters().gauges().textures;
             let kept = || device.counters().gauges().managed_overs_released;
             let base = textures();
@@ -550,8 +556,23 @@ mod on_device {
                     texture.managed_over().is_some(),
                     "{name}: over the device copy"
                 );
-                run(name, &queue, |cb| blit(cb, &written, &texture));
-                drop(texture);
+                match round % 2 {
+                    0 => {
+                        let value = u64::from(round / 2);
+                        let held = queue.command_buffer().expect("a command buffer");
+                        (held.encode_wait_for_event(event.as_event(), value)).expect("a wait");
+                        blit(&held, &written, &texture);
+                        held.commit().expect("a commit");
+                        drop(texture);
+                        event.set_signaled_value(value);
+                        finished(name, &held);
+                        assert_eq!(held.error(), None, "{name}: round {round}");
+                    }
+                    _ => {
+                        run(name, &queue, |cb| blit(cb, &written, &texture));
+                        drop(texture);
+                    }
+                }
                 assert!(
                     kept() <= 1,
                     "{name}: round {round}: {} released textures kept, past the one released \
@@ -578,7 +599,7 @@ mod on_device {
                 at[1]
             );
             // The last one's copy back goes with a submission that reads nothing of the buffer.
-            assert_eq!(kept(), 1, "{name}: the last texture kept for its copy back");
+            wait_until("the last texture kept for its copy back", || kept() == 1);
             let before = copies(&device);
             run(name, &queue, |cb| blit(cb, &written, &scratch));
             assert_eq!(copies(&device) - before, 1, "{name}: the last copy back");
@@ -594,7 +615,85 @@ mod on_device {
             assert_eq!(kept(), 0, "{name}: dropped with its buffer");
             run(name, &queue, |cb| blit(cb, &written, &scratch));
             assert_eq!(copies(&device), before, "{name}: nothing copied back");
-            drop((written, scratch, queue));
+            drop((written, scratch, event, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// A texture over a Managed buffer's device copy in an image of its own, written by a blit
+    /// of a committed command buffer whose segment waits unsubmitted behind an event wait, and
+    /// released then: the segment holds the texture, so nothing is released while it waits,
+    /// and a submission of another queue meanwhile copies nothing back. Once the event is set and
+    /// the command buffer completed, the texture is released owing its copy back
+    /// (`Gauges::managed_overs_released` 1), and of two submissions after, neither reading the
+    /// buffer, the first makes that copy, once, and keeps none, and the image goes.
+    #[test]
+    fn every_device_takes_back_a_texture_released_while_its_write_waits_unsubmitted() {
+        each_device_in_both_forms(Label::OverManagedHeld, |name, _, device| {
+            if device.core().unified_memory() {
+                println!("over managed held: {name}: no device copy, the Shared rule");
+                return;
+            }
+            let pitch = pitch(&device);
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let buffer =
+                (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, LEN, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let other = device.new_command_queue(4).expect("a queue");
+            let written = plain(name, &device, &texels(0x7C));
+            let (from, to) = (
+                plain(name, &device, &texels(0x11)),
+                plain(name, &device, &texels(0)),
+            );
+            let gauges = || device.counters().gauges();
+            let kept = || gauges().managed_overs_released;
+            let base = gauges().textures;
+            let texture = (buffer.new_texture(&descriptor(), Some(4096), 0, pitch))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                texture.managed_over().is_some(),
+                "{name}: over the device copy"
+            );
+            // Its first use copies it in.
+            run(name, &queue, |cb| blit(cb, &texture, &to));
+            let before = copies(&device);
+            let event = device.new_shared_event().expect("a shared event");
+            let held = queue.command_buffer().expect("a command buffer");
+            (held.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+            blit(&held, &written, &texture);
+            held.commit().expect("a commit");
+            wait_until("the blit's segment held unsubmitted", || {
+                gauges().unsubmitted_command_buffers == 1
+            });
+            drop(texture);
+            run(name, &other, |cb| blit(cb, &from, &to));
+            assert_eq!(kept(), 0, "{name}: nothing released while its write waits");
+            assert_eq!(
+                copies(&device),
+                before,
+                "{name}: nothing copied back while held"
+            );
+            event.set_signaled_value(1);
+            finished(name, &held);
+            assert_eq!(held.error(), None, "{name}");
+            drop(held);
+            wait_until("the texture released for its copy back", || kept() == 1);
+            for _ in 0..2 {
+                run(name, &other, |cb| blit(cb, &from, &to));
+            }
+            assert_eq!(kept(), 0, "{name}: none kept after two submissions");
+            assert_eq!(copies(&device) - before, 1, "{name}: its copy back, once");
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while gauges().textures > base && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(1));
+            }
+            let after = gauges().textures;
+            println!("over managed held: {name}: live textures {base} before, {after} after");
+            assert_eq!(after, base, "{name}: the released texture's image freed");
+            drop((written, from, to, event, buffer, queue, other));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
         });
     }

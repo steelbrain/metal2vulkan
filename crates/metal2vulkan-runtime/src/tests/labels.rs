@@ -669,6 +669,7 @@ labels! {
     OverDeclared = "over_declared",
     OverKeptInstructions = "over_kept_instructions",
     OverManaged = "over_managed",
+    OverManagedHeld = "over_managed_held",
     OverManagedReleased = "over_managed_released",
     OverManagedUncommitted = "over_managed_uncommitted",
     OverReach = "over_reach",
