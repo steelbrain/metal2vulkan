@@ -2934,10 +2934,13 @@ impl RenderCommandEncoder {
     /// orders every earlier command before every later one and moves them, and the rendering
     /// begins again with their attachments in that layout. Before the rendering began, the moves
     /// go before it, but where the pass's load clears a moved image: the rendering begins first,
-    /// so the barrier orders the clear before the reads.
+    /// in the layouts the pass named, so the barrier orders the clear before the reads.
     fn feedback_moves(&mut self, moves: Vec<Move>) -> Result<(), Error> {
         let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
-        let loaded = !self.begun && (moves.iter()).any(|m| self.pass.clears(m.moved.image));
+        // Before its attachments' layouts change below, which the next begin names.
+        if (moves.iter()).any(|m| self.pass.clears(m.moved.image)) {
+            self.rendering();
+        }
         let mut images = Vec::new();
         for m in &moves {
             let Moved {
@@ -2959,7 +2962,7 @@ impl RenderCommandEncoder {
         self.moved.extend(moves.into_iter().map(|m| m.moved));
         self.push_filled = false;
         (self.drew, self.owed) = (false, false);
-        self.interrupt(loaded, |building, core| {
+        self.interrupt(false, |building, core| {
             let command = building.ordered_command()?;
             let memory = [memory_barrier(Reach::Commands)];
             // SAFETY: the command buffer records outside any rendering; each range is in the
