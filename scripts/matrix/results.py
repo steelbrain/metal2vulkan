@@ -1,10 +1,13 @@
 """The matrix's reading of its jobs' output and its comparison rules (docs/VALIDATION.md, "The
 matrix"). Pure functions over text and dictionaries: `test_results.py` checks each one.
 
-A job prints, per leg, `M2V-LEG <leg> begin`, `M2V-DEVICE <leg> <field> <value>` lines, then each
-suite's output followed by `M2V-SUITE <leg> <suite> exit <code>`. A test records a value as a line
-`M2V-MATRIX <kind> <test>/<name> <value>` on its standard output: a count, or for `time`
-microseconds, decimals allowed.
+A test records a value as a line `M2V-MATRIX <kind> <test>/<name> <value>` on its standard
+output: a count, or for `time` microseconds, decimals allowed. nextest shows a passing test's
+output only when asked, so every nextest run whose records a leg keeps takes NEXTEST_OUT, and its
+output, standard error joined, goes through the awk program KEEP. `parse_suite` reads one suite's
+output; `parse_job` reads a job that prints, per leg, `M2V-LEG <leg> begin`,
+`M2V-DEVICE <leg> <field> <value>` lines, then each suite's output followed by
+`M2V-SUITE <leg> <suite> exit <code>`.
 """
 
 import re
@@ -73,6 +76,18 @@ LIBTEST_RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed")
 LIBTEST_FAILED = re.compile(r"^test (.+) \.\.\. FAILED\s*$")
 # The harness command's line for a workload that failed on one runtime.
 HARNESS_FAILED = re.compile(r"^\s*M2V-FAILED (\S+)\s*$")
+
+#: The output options of a nextest run whose records a leg keeps: every test's captured output,
+#: a passing test's as well, printed after the run's summary line, where KEEP reads it.
+NEXTEST_OUT = "--success-output final --failure-output final"
+#: The awk program a NEXTEST_OUT run's output goes through before a leg keeps it: every line through
+#: the summary line, then the output of a test that did not pass whole, and of a passing test's
+#: output its records alone.
+KEEP = r"""f == 0 { print; if ($0 ~ /^ *Summary \[/) f = 1; next }
+/^ +[A-Z][A-Z-]* +\[ *[0-9.]+s\]/ { k = ($1 != "PASS") }
+k || /M2V-MATRIX / { print }"""
+
+
 def empty_records():
     return {kind: {} for kind in KINDS}
 
@@ -183,12 +198,18 @@ def leg_uncounted(leg):
 HARNESS_RECORDS = "harness-"
 
 
-def base_records(records, same_harness):
-    """The base's RECORDS a leg is judged against: all of them under the same harness, else those
-    the harness did not measure."""
-    if same_harness:
-        return records
-    return {kind: {key: value for key, value in values.items() if not key.startswith(HARNESS_RECORDS)}
+#: The kinds a base measured on another node does not compare: a count of instructions follows the
+#: node's CPU, and a time its host too (HARNESS_ALONE's RTX 3090 on a Thunderbolt link).
+NODE_KINDS = ("instructions", "time")
+
+
+def base_records(records, same_harness, same_node):
+    """The base's RECORDS a leg is judged against: those the harness measured only under the same
+    harness (SAME_HARNESS), and the NODE_KINDS only where the base ran on the leg's node
+    (SAME_NODE)."""
+    return {kind: {} if kind in NODE_KINDS and not same_node else
+            {key: value for key, value in values.items()
+             if same_harness or not key.startswith(HARNESS_RECORDS)}
             for kind, values in records.items()}
 
 
@@ -242,8 +263,7 @@ def leg_parked(leg, records):
 
 
 def leg_problems(leg, records, base):
-    """What fails a leg: a suite that failed, a record's own problem, and the rules against the
-    base leg's records (BASE None: no base, so only the rules that need none)."""
+    """What fails a leg: a suite that failed, and its records' problems (record_problems)."""
     problems = []
     for name, suite in leg["suites"].items():
         failed = suite["failed"]
@@ -251,7 +271,13 @@ def leg_problems(leg, records, base):
             shown = ", ".join(failed[:5]) + (" ..." if len(failed) > 5 else "")
             problems.append(f"suite {name} exited {suite['exit']}"
                             + (f", {len(failed)} failed: {shown}" if failed else ""))
-        problems += suite["problems"]
+    return problems + record_problems(leg, records, base)
+
+
+def record_problems(leg, records, base):
+    """What fails a leg's RECORDS, its suites' failures aside: a record's own problem, and the
+    rules against the base leg's records (BASE None: no base, so only the rules that need none)."""
+    problems = [problem for suite in leg["suites"].values() for problem in suite["problems"]]
     gauges = records["gauge"]
     for key, value in sorted(gauges.items()):
         name, _, point = key.rpartition("@")
@@ -275,6 +301,16 @@ def leg_problems(leg, records, base):
                     and value > was * (1 + INSTRUCTIONS_BAND)):
                 problems.append(f"instructions {key}: {was} -> {value} (+{(value / was - 1) * 100:.1f}%)")
     return problems
+
+
+def records_missing(leg):
+    """A problem for each suite of LEG whose tests ran and that printed no record: a run without
+    NEXTEST_OUT, or whose output skipped KEEP, prints none, and every rule would pass it unjudged. A
+    record a test said it did not count (UNCOUNTED) is one printed; a suite that ran no test (a
+    play's, the harness command's) is not held to this."""
+    return [f"suite {name}: {suite['run']} tests ran and printed no record"
+            for name, suite in leg["suites"].items()
+            if suite["run"] and not any(suite["records"].values()) and not suite.get("uncounted")]
 
 
 def golden_table_moved(leg, messages):
@@ -428,12 +464,12 @@ WALL_ROWS = ("frame", "burst")
 #: (`.../others_per_run`). A driver's threads swing by millions of instructions per run between
 #: processes (NVIDIA's on burst_160: 0 to 25 million), the runtime's own do not. The gate is on the
 #: runtime's own: at most HARNESS_BUDGET times its stored count (STORED_INSTRUCTIONS), which
-#: ratchets down. The base comparison of leg_problems skips the harness's counts: this gate judges
-#: them. A leg that records no instructions (the kernel refused the counter, or Windows) has no
-#: gate. Every row records its counts; only these are gated on them.
+#: ratchets down. The base comparison of record_problems skips the harness's counts: this gate
+#: judges them. A leg that records no instructions (the kernel refused the counter, or Windows) has
+#: no gate. Every row records its counts; only these are gated on them.
 INSTRUCTIONS_PER_RUN = "/per_run"
-#: The runtime's own threads' count of a row, and the rest of the process's.
-OWN_PER_RUN, OTHERS_PER_RUN = "/own_per_run", "/others_per_run"
+#: The runtime's own threads' count of a row.
+OWN_PER_RUN = "/own_per_run"
 #: The instructions gate's allowance: a row's own count is at most this times its stored count.
 HARNESS_BUDGET = 1.03
 
@@ -566,15 +602,16 @@ def harness_rows(records):
 
 
 def verdict_line(leg_id, leg):
-    """The one line `run` and `show` print for a leg of a note."""
+    """A judged leg's one line: its verdict, device, node, suites, records, base (`no base` where it
+    has none), jobs, its first problems, the records it did not count and its parked lines."""
     tests = ", ".join(f"{name} {s['passed']}/{s['run']}" if s["run"] else f"{name} exit {s['exit']}"
                       for name, s in leg.get("suites", {}).items())
     counted = sum(len(values) for values in leg.get("records", {}).values())
     where = " ".join(part for part in (leg.get("device"), leg.get("driver")) if part)
     verdict = {"pass": "PASS", "unstable": "UNSTABLE"}.get(leg["verdict"], "FAIL")
     head = f"{verdict} {leg_id:10} {where or '?'} on {leg.get('node', '?')}"
-    tail = (f"{tests or 'no suite ran'}; {counted} records; base {(leg.get('base') or 'none')[:10]}; "
-            f"jobs {' '.join(leg.get('jobs', [])) or '-'}")
+    base = f"base {leg['base'][:10]}" if leg.get("base") else "no base"
+    tail = f"{tests or 'no suite ran'}; {counted} records; {base}; jobs {' '.join(leg.get('jobs', [])) or '-'}"
     if leg["problems"]:
         tail += " | " + " | ".join(leg["problems"][:4]) + (" ..." if len(leg["problems"]) > 4 else "")
     if leg.get("uncounted"):

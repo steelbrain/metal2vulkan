@@ -59,6 +59,28 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(suite["problems"], [])
         self.assertEqual(legs["1002:744c"]["device"]["driverInfo"], "Mesa 26.2.6")
 
+    def test_keep_passes_a_passing_test_s_records_alone_and_a_failing_test_s_output_whole(self):
+        # A passing test's other output lines, as nextest prints them under NEXTEST_OUT.
+        raw = NEXTEST.replace("  stdout ───\n    M2V-MATRIX metric compute/submissions 3\n",
+                              "  stdout ───\n    running 1 test\n    LOCKS a line of its own\n"
+                              "    M2V-MATRIX metric compute/submissions 3\n")
+        kept = subprocess.run(["awk", results.KEEP], input=raw, capture_output=True, text=True,
+                              check=True).stdout
+        self.assertNotIn("running 1 test", kept)
+        self.assertNotIn("LOCKS a line of its own", kept)
+        self.assertIn("    test tests::breaks ... FAILED\n", kept)
+        self.assertTrue(kept.startswith(raw[:raw.index("Summary")]), kept)
+        self.assertEqual(kept.count("M2V-MATRIX "), raw.count("M2V-MATRIX "))
+        before, after = results.parse_suite(raw.splitlines()), results.parse_suite(kept.splitlines())
+        for field in ("run", "passed", "failed", "records", "problems"):
+            self.assertEqual(after[field], before[field], field)
+
+    def test_nextest_out_asks_for_every_test_s_output_after_the_summary_and_nothing_else(self):
+        # KEEP reads a passing test's records after the summary line: final output, of both kinds.
+        # The runs that take it name their own --no-fail-fast; nextest refuses an option given twice.
+        self.assertEqual(sorted(results.NEXTEST_OUT.split()),
+                         sorted(["--success-output", "final", "--failure-output", "final"]))
+
     def test_output_goes_to_the_leg_and_suite_it_came_in(self):
         text = job(("1002:744c", "rt", 0, "    M2V-MATRIX metric a/x 1"),
                    ("10de:1e87", "rt", 0, "    M2V-MATRIX metric a/x 2"))
@@ -313,11 +335,45 @@ class RuleTests(unittest.TestCase):
     def test_a_changed_harness_leaves_its_own_counts_uncompared(self):
         base = recs(metric={"harness-new/authored/pipelines_created": 8, "rt/submissions": 3})
         now = recs(metric={"harness-new/authored/pipelines_created": 10, "rt/submissions": 4})
-        self.assertEqual(self.problems(now, results.base_records(base, True)),
+        self.assertEqual(self.problems(now, results.base_records(base, True, True)),
                          ["metric harness-new/authored/pipelines_created: 8 -> 10",
                           "metric rt/submissions: 3 -> 4"])
-        self.assertEqual(self.problems(now, results.base_records(base, False)),
+        self.assertEqual(self.problems(now, results.base_records(base, False, True)),
                          ["metric rt/submissions: 3 -> 4"])
+
+    def test_a_base_from_another_node_compares_no_count_or_time(self):
+        base = recs(metric={"rt/submissions": 3}, gauge={"rt/buffers@drop": 0},
+                    instructions={"instruction_counter/per_1000_iterations": 2000}, time={"rt/wait": 10.0})
+        now = recs(metric={"rt/submissions": 4}, gauge={"rt/buffers@drop": 0},
+                   instructions={"instruction_counter/per_1000_iterations": 2100}, time={"rt/wait": 30.0})
+        self.assertEqual(self.problems(now, results.base_records(base, True, True)),
+                         ["metric rt/submissions: 3 -> 4",
+                          "instructions instruction_counter/per_1000_iterations: 2000 -> 2100 (+5.0%)"])
+        other = results.base_records(base, True, False)
+        self.assertEqual((other["instructions"], other["time"]), ({}, {}))
+        self.assertEqual(self.problems(now, other), ["metric rt/submissions: 3 -> 4"])
+
+    def test_record_problems_leave_a_failed_suite_to_its_own_line(self):
+        leg = leg_of(recs(gauge={"l/b@drop": 1}), code=100)
+        leg["suites"]["rt"]["problems"] = ["record metric a/x: recorded twice"]
+        records = results.leg_records(leg)[0]
+        rules = ["record metric a/x: recorded twice", "gauge l/b: 1 live at device drop"]
+        self.assertEqual(results.record_problems(leg, records, None), rules)
+        self.assertEqual(results.leg_problems(leg, records, None), ["suite rt exited 100"] + rules)
+
+    def test_a_suite_whose_tests_ran_and_printed_no_record_is_a_problem(self):
+        leg = leg_of(recs())
+        leg["suites"]["rt"]["run"] = 1247
+        self.assertEqual(results.records_missing(leg), ["suite rt: 1247 tests ran and printed no record"])
+        # One record, or one record the test said it did not count, is a record printed.
+        leg["suites"]["rt"]["records"] = recs(gauge={"l/b@drop": 0})
+        self.assertEqual(results.records_missing(leg), [])
+        leg["suites"]["rt"].update(records=recs(), uncounted=["lock_budget/draw"])
+        self.assertEqual(results.records_missing(leg), [])
+        # A suite that ran no test (a play's records alone) is not held to it.
+        play = leg_of(recs())
+        play["suites"]["rt"]["run"] = 0
+        self.assertEqual(results.records_missing(play), [])
 
     def test_time_needs_three_gpus(self):
         bases = {"a": {"t": 100}, "b": {"t": 100}}
@@ -434,6 +490,10 @@ class HarnessBudgetTests(unittest.TestCase):
         self.assertEqual(results.verdict_line("1002:744c", leg),
                          "FAIL 1002:744c  AMD Radeon RX 7900 XTX radv on n: harness exit 0; 1 records; base "
                          "0123456789; jobs m3-max-1 | harness budget frame: past | parked: 1 (a parked line)")
+        leg.update(verdict="pass", base=None, problems=[], parked=[])
+        self.assertEqual(results.verdict_line("1002:744c", leg),
+                         "PASS 1002:744c  AMD Radeon RX 7900 XTX radv on n: harness exit 0; 1 records; no base; "
+                         "jobs m3-max-1")
 
 
 if __name__ == "__main__":
