@@ -806,7 +806,17 @@ pub(crate) struct Pool {
     /// ([`hold_idle_clock`](Self::hold_idle_clock)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     held_clock: AtomicU64,
+    /// For the device tests: the gate a step of the idle rule meets once with the pool's lock
+    /// dropped ([`gate_window`](Self::gate_window)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    window: Mutex<Option<WindowGate>>,
 }
+
+/// For the device tests: a gate in the window where a step of the idle rule ([`idle_step`]) has
+/// dropped the pool's lock to learn whether an allocation's wait is over: the step sends on the
+/// first as it arrives, then waits on the second until the test sends or drops its end.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) type WindowGate = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
 
 /// For the device tests: the idle clock held ([`Pool::hold_idle_clock`]) until this drops, which
 /// lets it go on and wakes the block-maker thread to weigh what reached the idle age meanwhile.
@@ -1149,6 +1159,8 @@ impl Pool {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             frees: Mutex::new(Vec::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            window: Mutex::new(None),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             held_clock: AtomicU64::new(0),
         }
     }
@@ -1451,6 +1463,33 @@ impl Pool {
         }
         drop(state);
         hold
+    }
+
+    /// For the device tests: the asks to free every idle allocation now made so far
+    /// ([`free_idle_now`](Self::free_idle_now)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn asks(&self) -> u64 {
+        self.lock().free_asked
+    }
+
+    /// For the device tests: the next step of the idle rule that drops the pool's lock to learn
+    /// whether an allocation's wait is over ([`idle_step`]) meets `gate` there, once: it sends on
+    /// the gate's sender as it arrives, then waits until the test sends on the gate's receiver's
+    /// other end or drops it, so a test that ends in a panic never holds the step.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn gate_window(&self, gate: WindowGate) {
+        *lock(&self.window) = Some(gate);
+    }
+
+    /// For the device tests: meets the gate of [`gate_window`](Self::gate_window), where one is
+    /// set, and takes it away.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    fn meet_window(&self) {
+        let gate = lock(&self.window).take();
+        if let Some((arrived, go)) = gate {
+            let _ = arrived.send(());
+            let _ = go.recv();
+        }
     }
 
     /// For the device tests: `now`, or the time they hold the idle clock at
@@ -2350,6 +2389,9 @@ fn idle_step<'a>(
                 };
                 pool.awaiting.store(true, Ordering::SeqCst);
                 drop(state);
+                // The device tests' gate in this window, where they set one.
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                pool.meet_window();
                 let over = wait.over(core);
                 state = pool.lock();
                 match state.find(class, memory) {

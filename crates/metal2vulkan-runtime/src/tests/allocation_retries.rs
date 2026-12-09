@@ -28,15 +28,22 @@
 //! - (f) The block-maker thread's make ahead of need, set off by a take of a whole unit that lands
 //!   in the Private reserve and allocates nothing itself: its first call fails once, with an idle
 //!   allocation present; the thread frees the idle one in its own pass, and its retry goes.
+//! - (g) As (c), with every free of the block-maker thread held (`SubmitCalls::hold_frees`), so
+//!   that thread is late past any wait for it: the idle one is still freed, and the retry goes.
+//! - (h) An ask of the block-maker thread to free every idle allocation now
+//!   (`Pool::free_idle_now`), made while its pass for an earlier ask has the pool's lock dropped
+//!   (`Pool::gate_window`), is answered at once by its next pass, not at its next wake.
 
 use crate::memory::IDLE_AGE_NANOS;
-use crate::tests::command::on_device::{each_device, within};
+use crate::submit_calls::SubmitCalls;
+use crate::tests::command::on_device::{each_device, within, PATIENCE};
 use crate::tests::labels::Label;
 use crate::{AllocationId, Block, Device, Error, Limit, MemoryClass, Metrics};
 use ash::vk;
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Waits until the device made its internals and holds a wholly free unit of each class, so the
 /// block-maker thread makes nothing while the test runs.
@@ -466,5 +473,132 @@ fn the_block_maker_s_make_out_of_memory_frees_an_idle_one_in_its_own_pass() {
             "the block-maker thread freed the idle one in its own pass, and its retry went",
         );
         release(name, &device, block);
+    });
+}
+
+/// The block-maker thread's frees held (`SubmitCalls::hold_frees`) until this drops, at a test's
+/// end or in its panic, so the device's teardown never waits on a held one.
+struct HeldFrees<'a>(&'a SubmitCalls);
+
+impl<'a> HeldFrees<'a> {
+    fn new(calls: &'a SubmitCalls) -> HeldFrees<'a> {
+        calls.hold_frees(true);
+        HeldFrees(calls)
+    }
+}
+
+impl Drop for HeldFrees<'_> {
+    fn drop(&mut self) {
+        self.0.hold_frees(false);
+    }
+}
+
+/// (g) A Shared take whose first call fails once out of host memory, an idle allocation of
+/// another length present, while every free of the block-maker thread waits until the take has
+/// returned (`SubmitCalls::hold_frees`): the thread is late past any wait for its pass, however
+/// long. The idle allocation is still freed before the second call, which goes in the Shared
+/// type.
+#[test]
+fn a_shared_allocation_out_of_memory_goes_on_its_retry_while_the_block_maker_is_late() {
+    each_device(Label::AllocationRetryLateMaker, |name, _, device| {
+        let core = device.core();
+        settle(&device);
+        let unit = MemoryClass::Shared.block_len();
+        // The makes ahead of need held: the take alone meets the stand-in.
+        let _ahead = core.pool.hold_ahead();
+        // The idle clock held: the idle allocation stays idle until the take, however late.
+        let _clock = core.pool.hold_idle_clock();
+        let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
+        let before = device.counters().metrics();
+        let frees = HeldFrees::new(&core.submit_calls);
+        core.fail_shared.store(1, Relaxed);
+        let taken = device.take_block(MemoryClass::Shared, 3 * unit);
+        drop(frees);
+        assert_eq!(
+            core.fail_shared.load(Relaxed),
+            0,
+            "{name}: the first call failed"
+        );
+        let block = taken.unwrap_or_else(|error| {
+            let met = met(&device, &before, MemoryClass::Shared, allocation);
+            panic!("{name}: the take, the block-maker thread late: {error}; {met}")
+        });
+        assert!(block.contents.is_some(), "{name}: a Shared block, mapped");
+        assert!(
+            !holds(&device, MemoryClass::Shared, allocation),
+            "{name}: the idle allocation freed"
+        );
+        assert_eq!(
+            counted(&device, &before),
+            (1, 1, 1),
+            "{name}: (retries, retries made, allocations freed)"
+        );
+        report(
+            name,
+            &device,
+            &before,
+            "the block-maker thread late, the idle one freed, and the retry went",
+        );
+        release(name, &device, block);
+    });
+}
+
+/// (h) An ask to free every idle allocation now (`Pool::free_idle_now`) made while the block-maker
+/// thread's pass for an earlier ask has the pool's lock dropped, to learn whether an idle
+/// allocation's wait is over (held there by the test's gate, `Pool::gate_window`): a take lands
+/// in that allocation meanwhile, so the pass frees nothing and answers the earlier ask, and the
+/// later one is answered at once by the thread's next pass, not left for a wake that nothing
+/// here brings. Both asks wait up to the tests' patience; the later one's wait is printed.
+#[test]
+fn an_ask_made_while_the_block_maker_s_pass_has_the_lock_dropped_is_answered_at_once() {
+    each_device(Label::AllocationRetryAskInWindow, |name, _, device| {
+        let core = device.core();
+        let pool = &core.pool;
+        settle(&device);
+        let unit = MemoryClass::Shared.block_len();
+        // The makes ahead of need held: nothing but the asks and the take moves the pool.
+        let _ahead = pool.hold_ahead();
+        // The idle clock held: the idle allocation is due only to an ask.
+        let _clock = pool.hold_idle_clock();
+        let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
+        let (arrived, at_gate) = mpsc::channel();
+        let (go, gate) = mpsc::channel::<()>();
+        pool.gate_window((arrived, gate));
+        thread::scope(|scope| {
+            let first = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
+            (at_gate.recv_timeout(PATIENCE))
+                .unwrap_or_else(|_| panic!("{name}: the first ask's pass at the gate"));
+            let block = (device.take_block(MemoryClass::Shared, 2 * unit))
+                .unwrap_or_else(|error| panic!("{name}: a take in the idle allocation: {error}"));
+            assert_eq!(
+                block.allocation, allocation,
+                "{name}: the take in the idle allocation"
+            );
+            let asks = pool.asks();
+            let second = scope.spawn(|| {
+                let began = Instant::now();
+                (pool.free_idle_now(began + PATIENCE), began.elapsed())
+            });
+            within("the second ask made", || pool.asks() > asks);
+            drop(go);
+            let first = first.join().expect("the first ask");
+            let (second, waited) = second.join().expect("the second ask");
+            println!(
+                "allocation retry: {name}: an ask made in the pass's window answered: {second}, \
+                 after {} us",
+                waited.as_micros()
+            );
+            assert!(first, "{name}: the first ask answered");
+            assert!(
+                second,
+                "{name}: the ask made in the pass's window answered, after {} ms",
+                waited.as_millis()
+            );
+            assert!(
+                holds(&device, MemoryClass::Shared, allocation),
+                "{name}: the allocation the take landed in kept"
+            );
+            release(name, &device, block);
+        });
     });
 }
