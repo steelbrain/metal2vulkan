@@ -353,7 +353,16 @@ What the matrix does not judge yet:
 - the parked records below, recorded and shown;
 - a frame or burst row's instructions where `instructions.tsv` stores no count for the card: the
   file stores none today, and a row whose counts at one commit spread past 1% on a card is named
-  here with its spread and gets none;
+  here with its spread and gets none. Measured at 1c94527342, the spread of `own_per_run` between
+  the harness's two processes (`harness`, `harness-again`; the larger over the smaller, less one):
+  - Radeon 780M `1002:15bf`: `frame` 3.30%, `frame_5cb` 1.36%;
+  - Radeon 780M `1002:1900`: `frame` 6.93%, `burst_2000x5` 1.57%, `burst_160_shared` 1.40%;
+  - Radeon RX 7900 XTX `1002:744c`: `frame_5cb` 2.10%;
+  - GeForce RTX 2080 `10de:1e87`: `burst_160` 1.13%;
+  - GeForce RTX 3090 `10de:2204`: `burst_160_shared` 3.00%, `burst_160` 2.98%;
+  - GeForce RTX 5080 Laptop GPU `10de:2c19`: `burst_160` 3.56%, `burst_160_shared` 3.07%;
+  - Iris Xe Graphics (Raptor Lake-P) `8086:a7a0`: `frame` 5.54%;
+  - Radeon RX 550 `1002:699f`: none;
 - the return row's time and count (`harness-new/returns_to_fixed/took`, `.../most_bytes`): how soon
   an idle device is back at its fixed Private memory, held by the row's check to a minute and
   recorded until a bound for it is ruled, the minute being the check's guard against a device that
