@@ -1447,7 +1447,7 @@ impl Pool {
     }
 
     /// The idle rule's clock: [`host_time`](crate::host_time), or, in the device tests, the time
-    /// they hold it at ([`hold_idle_clock`](Self::hold_idle_clock)).
+    /// they hold it at (`hold_idle_clock`, built only in the device tests).
     pub(crate) fn clock(&self) -> u64 {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         {
