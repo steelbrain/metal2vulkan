@@ -580,7 +580,8 @@ struct Entry {
     /// runs before them, so it takes no copy back for their writes; each one's submission makes
     /// the copy back owed to it, unless a later command of its own command buffer took it. One
     /// that never runs (its command buffer never committed, or ended before it was submitted)
-    /// takes its count back (`crate::command::unpend`).
+    /// takes its count back (`crate::command::unpend`). Each such segment holds the texture
+    /// (`crate::command::Segment::managed_wrote`), so the count is 0 once the texture is released.
     pending: u32,
     /// The texture is released: the entry lives for its copy back alone, and its id may name a
     /// texture made since, which a lookup by id finds instead.
@@ -837,16 +838,22 @@ impl ManagedOvers {
 
     /// Texture `texture` is released: its entry goes, but for a copy back owed. Answers whether
     /// it stays for one, which the next submission takes
-    /// ([`released_backs`](Self::released_backs)).
+    /// ([`released_backs`](Self::released_backs)). Its drop calls this, which comes after every
+    /// write of it was settled or taken back: each segment that wrote it holds it
+    /// (`crate::command::Segment::managed_wrote`) until its submission settles the write
+    /// ([`settle`](Self::settle)) or the write never runs ([`unpend`](Self::unpend)). So no write
+    /// is pending, a released entry stays for a copy back alone, and a released entry is never
+    /// settled.
     pub(crate) fn release(&self, texture: u32) -> bool {
         let mut entries = lock(&self.entries);
         let mut stays = false;
         entries.retain_mut(|entry| {
             if entry.of(texture) {
+                debug_assert_eq!(entry.pending, 0, "a released texture's write pending");
                 entry.released = true;
-                stays = entry.back || entry.pending > 0;
+                stays = entry.back;
             }
-            !entry.released || entry.back || entry.pending > 0
+            !entry.released || entry.back
         });
         self.counted(&entries);
         stays
@@ -867,7 +874,7 @@ impl ManagedOvers {
             entry.back = false;
             took = true;
         }
-        entries.retain(|entry| !entry.released || entry.back || entry.pending > 0);
+        entries.retain(|entry| !entry.released || entry.back);
         self.counted(&entries);
         took
     }
@@ -931,7 +938,7 @@ impl ManagedOvers {
                 entry.back = false;
             }
         }
-        entries.retain(|entry| !entry.released || entry.back || entry.pending > 0);
+        entries.retain(|entry| !entry.released || entry.back);
         self.counted(&entries);
     }
 
@@ -980,7 +987,7 @@ impl ManagedOvers {
                 }
             }
         }
-        entries.retain(|entry| !entry.released || entry.back || entry.pending > 0);
+        entries.retain(|entry| !entry.released || entry.back);
         self.counted(&entries);
     }
 
