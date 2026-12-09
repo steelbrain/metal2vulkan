@@ -256,30 +256,34 @@ RUSTFLAGS='-Dwarnings --cfg m2v_gpu' cargo nextest run --release -p metal2vulkan
 
 ## The matrix
 
-The matrix checks one commit on every lab GPU, on lavapipe and on the Windows host at once.
-`scripts/matrix/results.py` holds its reading of a leg's output and its rules; the tree holds no
-runner for it.
+The matrix checks one commit on every lab GPU and on lavapipe at once. The lab's round runs it at
+each commit that lands on `development`: it collects each leg's records and judges them with
+`scripts/matrix/results.py`, read from the tree at that commit, against the same leg's records at
+an earlier commit (below). The tree holds the reading and the rules; the round is the lab's.
 
-A leg is one GPU, named by its PCI `vendor:device`, or `lavapipe`, or `lint`. Each GPU runs on one node, and
-the nodes run at once; a node with several leg GPUs runs their device tests in turn in one job that
-holds them, then times each GPU in a job of its own.
+A leg is one GPU, named by its PCI `vendor:device`, or `lavapipe`, or `core`. Each of a leg's
+suites is a job of the round, and the GPUs' jobs run at once, one at a time on each node.
 
-| Leg | Runs | Built |
+| Leg | Suites | Built |
 |---|---|---|
-| Each GPU of a Linux node | `metal2vulkan-runtime`'s tests and the replay player's stream device tests (`metal2vulkan-validation`'s `replay::rt_replay`) under `--cfg m2v_gpu`, under the validation layer, the GPU chosen by `VK_DRIVER_FILES` and, on Mesa, `MESA_VK_DEVICE_SELECT='vendor:device!'`; then, in a job that holds the node alone (`--exclusive`) and times this one GPU, the harness's timed workloads (`crates/metal2vulkan-harness`) on the runtime (`harness --runtime new`), the leg's suite `harness` | Once per commit on a CPU node: the tests as a nextest archive, the harness as a release build; both carried to the GPU nodes, which only run them. The archive holds its build's paths, so every node lays the tree out at the same per-commit path. Its binaries run only where the builder's do: a node of another CPU builds its own, in a job that holds no GPU |
-| The Windows host's GPU | The same tests (under the validation layer) and harness, built on the host under MSYS2 CLANG64 (the pinned nightly's `x86_64-pc-windows-gnullvm` toolchain) | On the host, in a job that holds no GPU |
-| `lavapipe` | The gate's suites and the device tests (`metal2vulkan-runtime`'s under the validation layer) in one build under `--cfg m2v_cpu_icd` (`cargo nextest run --workspace`, then the doctests), `LP_NUM_THREADS=1` | In place, on the builder |
-| `lint` | The gate's `cargo fmt --all --check`, clippy with `-D warnings` plain, under `--cfg m2v_gpu` and under `--cfg m2v_cpu_icd`, and Rustdoc with `-D warnings`, each its own suite | In place, on the builder, beside its other jobs |
+| Each GPU of a Linux node | `rt`: `metal2vulkan-runtime`'s tests, the replay player's stream device tests (`metal2vulkan-validation`'s `replay::rt_replay`) and the harness's device tests under `--cfg m2v_gpu`, under the validation layer, the GPU chosen by `VK_DRIVER_FILES` and, on Mesa, `MESA_VK_DEVICE_SELECT='vendor:device!'`; `budgets`: the lock budget's records from the instruction-budget tests in an optimised build (`scripts/instruction-budgets`), run after `rt` in its job (the leg's lock budget records, counted or `uncounted`, are this suite's alone: `rt` runs those tests unoptimised, where they count nothing); `play`: one play of a recorded stream by the replay player (`command-replay play`), its records read from the play's report | Once per commit on a CPU node: the tests as nextest archives, one unoptimised and one optimised, and the release player, carried to the GPU nodes, which only run them |
+| `lavapipe` | `lavapipe 1/4` to `lavapipe 4/4`: the same device tests under `--cfg m2v_cpu_icd`, under the validation layer, `LP_NUM_THREADS=1`, in four nextest partitions | On a CPU node |
+| `core` | `core`: the gate's product suite (`metal2vulkan`, `metal2vulkan-air`, `metal2vulkan-runtime`, `metal2vulkan-devtools`, `metal2vulkan-harness`), plain | On a CPU node |
 
-A leg passes when every suite passed and no rule below fails. Its line names the device and
-driver as `vulkaninfo` reported them, the node, the tests passed of those run, the records, the
-base it was compared with and the job.
+The round's other checks (lint, the doctests, the validation and conformance suites, the
+conformance replay, the public cases) record nothing. The Windows host's and the Mac's legs run the
+device tests too; their records are not collected yet.
 
-Every job that runs `metal2vulkan-runtime`'s device tests unpacks the validation layer's carry (the
-config's `validation_layer`, made by `scripts/validation-layer`) in its workspace and points the
-loader at its OS's directory; the leg's note gives the layer's version (`layer`). A job without
-the layer says so there, which is a problem of the leg, and points the loader at no layer, so its
-device tests fail. The harness's timing jobs run without the layer.
+A leg passes when no rule below fails; a suite that failed is its own job's failure in the round,
+not the matrix's. A suite whose tests ran and printed no record fails its leg (`records_missing`):
+without the collection below it prints none, and every rule would pass it unjudged. A leg's line
+names the device and driver as `vulkaninfo` reported them, the node, the tests passed of those run,
+the records, the base it was compared with (`no base` where it has none) and the jobs.
+
+Every job that runs `metal2vulkan-runtime`'s device tests unpacks the validation layer's carry
+(made by `scripts/validation-layer`) in its workspace, points the loader at its OS's directory and
+prints the layer's version; a job whose layer does not unpack stops before its tests. The harness
+command runs without the layer.
 
 Where a job names a Vulkan driver's library in `M2V_DIRECT_DRIVER` (on macOS, Mesa's Mac driver,
 `libvulkan_kosmickrisp.dylib`), `metal2vulkan-runtime`'s device tests load it themselves and give it
@@ -296,9 +300,18 @@ of passing and failing tests alike:
 M2V-MATRIX <kind> <test>/<name> <value>
 ```
 
+nextest prints a passing test's output only when asked, so each suite's nextest run takes
+`NEXTEST_OUT` (`--success-output final --failure-output final`), and its output, standard error
+joined, goes through the awk program `KEEP` (both in `scripts/matrix/results.py`): every line
+through the run's summary line, then a failing test's output whole and a passing test's records
+alone.
+
 The value is an unsigned integer (`time`: microseconds, decimals allowed), and a key appears once
-per leg. The base is the nearest
-first-parent ancestor whose note holds the same leg. Times, and the harness's own records (keys
+per leg. The base is the leg's records at the nearest first-parent ancestor of this commit among
+the last 20 commits whose records the round keeps, each suite against the same suite's; a leg with
+none is judged by the rules that need no base. `instructions` and `time` are compared only with a
+base measured on the same node (`NODE_KINDS`): a count follows the node's CPU, and a time its host
+too. Times, and the harness's own records (keys
 starting `harness-`), are compared only when the base's `crates/metal2vulkan-harness` tree is this
 commit's: the harness's warm-up, windows and workloads are part of the measurement, so a commit that
 changes the harness sets the base for the next.
@@ -310,13 +323,15 @@ changes the harness sets the base for the next.
 | `gauge` | Live objects of one resource kind, the key ending in the point it was read at: `@100` and `@200` (loop iterations: the harness's 100th and 200th runs, its churn rows' 100th and 200th iterations (`harness-RUNTIME/churn_all_day/KIND`, `harness-RUNTIME/churn_rest/KIND`, each iteration making and releasing every kind of its group), and a play's frames 100 and 200, where a play's record is the runtime's objects of a kind the program makes one at a time past the play's own, `replay-rt/STREAM/KIND_excess`, [REPLAY-STREAM.md](REPLAY-STREAM.md) section 10), `@drop` (after the device dropped) | `@drop` is not 0, or `@200` differs from `@100`; for the memory pool's `blocks`, which frees allocations an earlier workload left idle once the most bytes in use over its window falls and the device is quiet for 20 ms, only `@200` over `@100` |
 | `time` | A duration in microseconds: what a program waits on in a harness workload's run, timed on the host: for the frame rows (`frame`, `frame_5cb`), their throughput, two runs in flight, from one run's last completed handler to the next's, and their latency from idle as rows of their own (`<row>_from_idle`), one run in flight, from its first commit to its last completed handler; for another workload that times its command buffers, its last command buffer's commit-to-complete time (the others' lateness is a column of the harness's table and no record), else the host wall time a run adds (a run's GPU time is a record of its own, `harness-gpu-<runtime>/<row>`, parked here) | Only as a cross-GPU outlier: its ratio to the base's is more than 1.25 times the median of that ratio over at least 3 GPUs. A leg with such an outlier of a harness row's time has its harness timed once more after every leg is in, and an outlier fails the leg only where both passes agree |
 | `size` | The size a harness row whose size follows the device ran at (`long_4cb`) | Never: it says what work the row's times measured |
-| `locks` | The lock budget's locked instructions per million added commands (`lock_budget/draw`, `lock_budget/bound_draw`, `lock_budget/dispatch`; rt's `tests::locks`), the whole process's in user space, on a node whose matrix setup names its CPU's event in `M2V_LOCK_EVENT` (`cpu_core/r21d0,cpu_atom/r21d0` on an Intel hybrid CPU, one per core type, summed; `r1e25`), in an optimised build | The test fails past 0.25 per added command, on every node alike; on a node whose setup names the event, a GPU leg missing any of the three fails; elsewhere, and in an unoptimised build, each budget test passes counting nothing and prints `INSTRUCTIONS-NOT-MEASURED LOCKS <test>: <why>` and `M2V-MATRIX uncounted lock_budget/<key>`, which the leg's line shows as `not counted` |
+| `locks` | The lock budget's locked instructions per million added commands (`lock_budget/draw`, `lock_budget/bound_draw`, `lock_budget/dispatch`; rt's `tests::locks`), the whole process's in user space, on a node whose job names its CPU's event in `M2V_LOCK_EVENT` (`cpu_core/r21d0,cpu_atom/r21d0` on an Intel hybrid CPU, one per core type, summed; `r1e25`), in an optimised build | The test fails past 0.25 per added command, on every node alike; on a node whose job names the event, a GPU leg missing any of the three fails; elsewhere, and in an unoptimised build, each budget test passes counting nothing and prints `INSTRUCTIONS-NOT-MEASURED LOCKS <test>: <why>` and `M2V-MATRIX uncounted lock_budget/<key>`, which the leg's line shows as `not counted` |
 
-No round in the lab runs `scripts/matrix/results.py` today, so four of these comparisons are
-applied nowhere: an `instructions` count against the base's 1% band and the instructions gate's
-stored counts (`scripts/matrix/instructions.tsv`, below), the `gauge` rule (`@200` against
-`@100`, `@drop` at 0), the cross-GPU outliers of `time`, and equal replay totals
-(`EQUAL_METRICS`).
+The round does not run the harness's timed workloads yet, so their records are not judged: the
+instructions gate's harness budgets against the stored counts (`scripts/matrix/instructions.tsv`,
+below) and the cross-GPU outliers of `time` apply nowhere today, and nor does the `gauge` rule on
+the harness rows' iterations 100 and 200. The other comparisons apply in every round: `metric`
+against the base, equal replay totals (`EQUAL_METRICS`), `instructions` against the base's 1%
+band, the `gauge` rule on the device tests' and the plays' records (`@200` against `@100`, `@drop`
+at 0), and the lock budget's records.
 
 Every cache has a test that fills it past its capacity and records its gauge.
 
@@ -364,8 +379,9 @@ counts; only these are gated on them.
 
 Each row's GPU time, the p50 over its timed runs of a run's first GPU start to its last GPU end, is
 recorded as `time harness-gpu-<runtime>/<row>` where the row has one; it is parked, shown and not
-judged. `run` and `show` print, under each leg's line, every harness row's time, its GPU time and,
-where the leg counted them, its instructions per run (with the runtime's own).
+judged. `harness_rows` (in `scripts/matrix/results.py`) gives, under a leg's line, every harness
+row's time, its GPU time and, where the leg counted them, its instructions per run (with the
+runtime's own).
 
 The golden hash table's translations do not move. The table compiles through
 `Device::from_queries`. When its test reports a cell that changed under an unchanged
