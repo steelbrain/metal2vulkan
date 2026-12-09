@@ -32,6 +32,8 @@
 //! events have both passed, so whether one is still idle at a read is a matter of time; the most
 //! over each half of the span, read with no wait, holds it instead, where a block that comes and
 //! goes inside the idle age does not rise from one half to the next and one that stays does.
+//! The row prints what the device held, by state, after the first iteration of each half at which
+//! it read that half's most, as its diagnostics.
 //! Memory given back and still not freed when the wait runs out fails the row, naming the gauge
 //! and its value; another wait that runs out is named on the row's line and the read taken as it
 //! stood.
@@ -219,8 +221,10 @@ fn churn(
     let (mut quiet_at, mut passed) = (events(device), Vec::new());
     // The busy reads' iterations, once the events place the first.
     let mut busy: Option<[u32; 2]> = None;
-    // The most allocations (`blocks`) after each iteration of each half of the busy reads' span.
+    // The most allocations (`blocks`) after each iteration of each half of the busy reads' span,
+    // and what the device held at the first iteration after which it read that most.
     let mut most = [0u64; 2];
+    let mut peaks: [Option<(u32, rt::Gauges, rt::IdleFrees)>; 2] = [None, None];
     let [_, last_quiet] = READ_AFTER;
     let mut at = 0;
     while busy.is_none_or(|[_, busier]| at < busier) {
@@ -233,7 +237,13 @@ fn churn(
         let busy_read = match busy {
             Some([busy, busier]) => {
                 let half = usize::from(at > busy + (busier - busy) / 2);
-                most[half] = most[half].max(device.counters().gauges().blocks);
+                let counters = device.counters();
+                let gauges = counters.gauges();
+                if peaks[half].is_none() || gauges.blocks > most[half] {
+                    most[half] = gauges.blocks;
+                    let frees = counters.metrics().idle_frees_by_cause;
+                    peaks[half] = Some((at, gauges, frees));
+                }
                 at == busier
             }
             None if at > last_quiet && events(device) - quiet_at > BUSY_EVENTS => {
@@ -271,7 +281,10 @@ fn churn(
             unsettled.push(at);
         }
         if quiet {
-            held_at.push(holding(device, at));
+            let counters = device.counters();
+            let when = format!("at the quiet read after the {at}th");
+            let frees = counters.metrics().idle_frees_by_cause;
+            held_at.push(holding(&when, counters.gauges(), frees));
             quiet_at = events(device);
         }
         reads.push(read);
@@ -332,6 +345,12 @@ fn churn(
         ),
     ];
     lines.extend(held_at);
+    for ((at, gauges, frees), (first, last)) in
+        (peaks.into_iter().flatten()).zip([(busy + 1, half), (half + 1, busier)])
+    {
+        let when = format!("at the most over iterations {first} to {last}, after iteration {at}");
+        lines.push(holding(&when, gauges, frees));
+    }
     if !unsettled.is_empty() {
         lines.push(format!(
             "not settled in {SETTLE:?} after iterations {unsettled:?}: read as it stood"
@@ -381,15 +400,14 @@ fn settled(device: &rt::Device, quiet: bool) -> (Vec<(&'static str, u64)>, bool)
     }
 }
 
-/// What the device holds at the quiet read after iteration `at`, by state: the memory pool's
-/// allocations in use, and its idle bytes of each class with the reserves among them; the
-/// parameter ring's blocks; the other allocations `blocks` counts that a gauge names; what is in
-/// flight; and the pool's idle allocations freed so far, by cause. The row's diagnostics: no record.
-fn holding(device: &rt::Device, at: u32) -> String {
-    let counters = device.counters();
-    let (g, frees) = (counters.gauges(), counters.metrics().idle_frees_by_cause);
+/// What the device held `when`, by state, from its gauges `g` and its idle frees so far `frees`:
+/// the memory pool's allocations in use, and its idle bytes of each class with the reserves among
+/// them; the parameter ring's blocks; the other allocations `blocks` counts that a gauge names;
+/// what is in flight, memory given back and not yet freed among it; and the pool's idle
+/// allocations freed so far, by cause. The row's diagnostics: no record.
+fn holding(when: &str, g: rt::Gauges, frees: rt::IdleFrees) -> String {
     format!(
-        "held at the quiet read after the {at}th: blocks {}: pool allocations in use {} (Shared \
+        "held {when}: blocks {}: pool allocations in use {} (Shared \
          {} bytes, Private {} bytes), idle bytes Shared {} and Private {} (reserves {} and {}), \
          ring blocks {}, imports {}, exports {}, surface imports {}; texture blocks {} bytes \
          held and {} placed, Private units {}, textures' own {} bytes, preprocess {} bytes used \
