@@ -163,8 +163,8 @@
 //! `returns_to_fixed` releases at once the textures and Private blocks of the runtime's own test
 //! of an idle device's return to its fixed Private memory, and holds as its check that the device
 //! comes back within a minute, a guard against a device that never comes back and no bound on how
-//! soon; it records how soon (`took`), and the Private allocations' bytes before the release
-//! (`most_bytes`), both recorded and judged by nothing until a bound for them is ruled.
+//! soon; it records how soon (`took`), and the Private allocations' bytes before the release,
+//! once the block-maker thread made the class's reserve (`most_bytes`), both recorded and judged by nothing until a bound for them is ruled.
 //! `export_submit_cost` records a submission's median time with no export and with 64 live
 //! (`none` and `exports_64`), which the matrix judges as it judges a time of one runtime: as a
 //! cross-GPU outlier against the leg's base. `releases_under_work` holds its check alone, and

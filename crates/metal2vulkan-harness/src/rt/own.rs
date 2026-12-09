@@ -74,7 +74,7 @@ const FIRST_AFTER: Duration = Duration::from_millis(500);
 /// How often the idle row with commits commits a command buffer.
 const COMMIT_EVERY: Duration = Duration::from_millis(2);
 
-/// The longest an idle row waits for its frees.
+/// The longest an idle row waits for its frees, and a row for a unit made ahead of need.
 const WAIT: Duration = Duration::from_secs(10);
 
 /// The textures the return row makes, and the Private blocks it takes beside its long one.
@@ -585,22 +585,11 @@ fn releases_under_work(device: &rt::Device) -> Result<OwnReport> {
 fn idle_frees(device: &rt::Device, commits: bool) -> Result<OwnReport> {
     let shared = rt::MemoryClass::Shared;
     let counters = device.counters();
-    // Until the class holds a wholly free unit the block-maker thread made ahead of need.
-    let made_ahead = || {
-        let since = Instant::now();
-        while counters.gauges().shared_reserve_bytes == 0 {
-            if since.elapsed() > WAIT {
-                return Err(format!("no Shared unit made ahead in {WAIT:?}"));
-            }
-            thread::sleep(Duration::from_millis(1));
-        }
-        Ok(())
-    };
     let small = device.take_block(shared, 1).map_err(error)?;
     let count = if commits { 2 } else { 4 };
     let mut blocks = Vec::new();
     for _ in 0..count {
-        made_ahead()?;
+        made_ahead(&counters, shared)?;
         blocks.push(
             device
                 .take_block(shared, shared.block_len())
@@ -608,7 +597,7 @@ fn idle_frees(device: &rt::Device, commits: bool) -> Result<OwnReport> {
         );
     }
     // The unit made after the last take is the reserve, made after every unit given back.
-    made_ahead()?;
+    made_ahead(&counters, shared)?;
     let queue = device.new_command_queue(1).map_err(error)?;
     let before = counters.metrics();
     let freed = || counters.metrics().allocations_freed - before.allocations_freed;
@@ -679,9 +668,10 @@ fn idle_frees(device: &rt::Device, commits: bool) -> Result<OwnReport> {
 }
 
 /// The return row (the module's docs): the textures and blocks of the runtime's own test of the
-/// same return, made through the API, all released, then the device's Private memory read every
-/// millisecond, at most [`PATIENCE`], until it holds the class's reserve and the texture block
-/// kept for the next place, a unit each, and no other Private allocation.
+/// same return, made through the API, its count of Private bytes read once the class holds its
+/// reserve again, all released, then the device's Private memory read every millisecond, at most
+/// [`PATIENCE`], until it holds the class's reserve and the texture block kept for the next place,
+/// a unit each, and no other Private allocation.
 fn returns_to_fixed(device: &rt::Device) -> Result<OwnReport> {
     let private = rt::MemoryClass::Private;
     let unit = private.block_len();
@@ -717,6 +707,9 @@ fn returns_to_fixed(device: &rt::Device) -> Result<OwnReport> {
         blocks.push((device.take_block(private, len)).map_err(error)?);
     }
     blocks.push((device.take_block(private, unit + 1)).map_err(error)?);
+    // Read once the block-maker thread made the class's reserve after the takes, so the count
+    // holds it whether the thread had made it by the last take's return or not.
+    made_ahead(&counters, private)?;
     let most = counters.gauges().private_allocation_bytes;
     drop(textures);
     for block in blocks {
@@ -742,7 +735,8 @@ fn returns_to_fixed(device: &rt::Device) -> Result<OwnReport> {
     let took = released.elapsed();
     let [allocations, idle, reserve, held] = now;
     let line = format!(
-        "{most} bytes of Private allocations at the most; {took:?} after the release: \
+        "{most} bytes of Private allocations at the most, the reserve made after the takes among \
+         them; {took:?} after the release: \
          allocations {allocations}, idle {idle}, reserve {reserve}, texture blocks held {held} bytes"
     );
     if now != fixed {
@@ -758,6 +752,27 @@ fn returns_to_fixed(device: &rt::Device) -> Result<OwnReport> {
         metrics: vec![("most_bytes", most)],
         gauges: Vec::new(),
     })
+}
+
+/// Waits, at most [`WAIT`], until `class` holds a wholly free unit, its reserve
+/// (`Gauges::shared_reserve_bytes`, `Gauges::private_reserve_bytes`): the block-maker thread
+/// makes one ahead of need while the class holds none, and makes none while it holds one.
+fn made_ahead(counters: &rt::Counters, class: rt::MemoryClass) -> Result<()> {
+    let reserve = || {
+        let gauges = counters.gauges();
+        match class {
+            rt::MemoryClass::Shared => gauges.shared_reserve_bytes,
+            rt::MemoryClass::Private => gauges.private_reserve_bytes,
+        }
+    };
+    let since = Instant::now();
+    while reserve() == 0 {
+        if since.elapsed() > WAIT {
+            return Err(format!("no {class:?} unit made ahead in {WAIT:?}").into());
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    Ok(())
 }
 
 /// An idle row's counts: its `frees`, then those of each bucket of [`AGES`] by its name in

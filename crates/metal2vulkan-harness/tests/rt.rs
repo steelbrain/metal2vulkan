@@ -62,17 +62,30 @@ fn two_queues_complete_each_waiter_after_its_signaller() {
 
 /// The runtime's row `returns_to_fixed` passes its check: the textures and Private blocks of the
 /// runtime's own return test, released at once, leave the device at its fixed Private memory
-/// within a minute; it records its time, `took`, and its count, `most_bytes`.
+/// within a minute; it records its time, `took`, and its count, `most_bytes`. The count is read
+/// once the block-maker thread made the class's reserve after the takes, so a second device's
+/// run of the row counts what the first's did, wherever that thread had got when the last take
+/// returned (read at once, two processes' counts differed by 16 MiB on the RX 7900 XTX and on
+/// the RTX 2080).
 #[test]
 fn returns_to_fixed_comes_back_within_its_patience_and_records_how_soon() {
-    let device = rt::system_default(None).unwrap();
-    let report = (device.own_row(OwnRow::ReturnsToFixed))
-        .expect("a row of the runtime's own")
-        .unwrap_or_else(|why| panic!("{why}"));
-    println!("returns_to_fixed: {}", report.lines.join("; "));
+    let run = || {
+        let device = rt::system_default(None).unwrap();
+        let report = (device.own_row(OwnRow::ReturnsToFixed))
+            .expect("a row of the runtime's own")
+            .unwrap_or_else(|why| panic!("{why}"));
+        println!("returns_to_fixed: {}", report.lines.join("; "));
+        report
+    };
+    let report = run();
     let times: Vec<&str> = report.times.iter().map(|(what, _)| *what).collect();
     let metrics: Vec<&str> = report.metrics.iter().map(|(what, _)| *what).collect();
     assert_eq!((times, metrics), (vec!["took"], vec!["most_bytes"]));
+    assert_eq!(
+        run().metrics,
+        report.metrics,
+        "a second device's most_bytes"
+    );
 }
 
 /// `row`'s report, its lines printed under `name`, its gauges held as the matrix judges them:

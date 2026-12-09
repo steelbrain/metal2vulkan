@@ -334,8 +334,9 @@ pub enum OwnRow {
     /// and the texture block kept for the next place, a unit each, within a minute, or the row
     /// fails: the minute guards against a device that never comes back and is no bound on how
     /// soon. Its time, `took`, is from the last release to the read that found them back, in
-    /// microseconds; its count, `most_bytes`, the Private allocations' bytes before the release.
-    /// Both are recorded and judged by nothing until a bound for them is ruled from their
+    /// microseconds; its count, `most_bytes`, the Private allocations' bytes before the release,
+    /// read once the block-maker thread made the class's reserve after the takes, so it does not
+    /// follow how far that thread had got when the last take returned. Both are recorded and judged by nothing until a bound for them is ruled from their
     /// recorded values on each card.
     ReturnsToFixed,
     /// What live exports cost a submission: one small command buffer submitted on the
