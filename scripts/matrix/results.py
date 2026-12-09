@@ -55,11 +55,13 @@ AGAIN_KEEP = r"s#^M2V-MATRIX \([a-z]*\) harness-#M2V-MATRIX \1 harness-again-#"
 FIRST_READING = "harness-first/"
 #: Record keys, by prefix, whose gauge @100-to-@200 flatness, metric base comparison and cross-GPU
 #: time outliers are parked, recorded and judged by nothing (a gauge's @drop still fails): the
-#: rows' GPU times (harness-gpu-<runtime>/, HARNESS_GPU), which harness_rows shows; a second
+#: rows' GPU times (harness-gpu-<runtime>/, HARNESS_GPU), which harness_rows shows; the rows'
+#: median runs (harness-p50-<runtime>/, HARNESS_P50), which two_level_rows reads; a second
 #: process's records on the same card at the same commit (HARNESS_AGAIN), which measure the spread
 #: between processes; the return row's (`harness-new/returns_to_fixed/`), recorded until a bound
 #: for it is ruled; and a re-timed row's first reading (FIRST_READING).
-PARKED_RECORDS = ("harness-gpu-", HARNESS_AGAIN, "harness-new/returns_to_fixed/", FIRST_READING)
+PARKED_RECORDS = ("harness-gpu-", "harness-p50-", HARNESS_AGAIN, "harness-new/returns_to_fixed/",
+                  FIRST_READING)
 
 #: The phrase that opens the subject of a commit allowed to change the golden table's output: the
 #: translator's output through `Device::from_queries` moves only in such a commit. Only the
@@ -586,6 +588,39 @@ def instruction_gate(leg_id, row, records):
 #: name (the harness's `FROM_IDLE`): `frame_from_idle` beside `frame`, whose time is the frames'
 #: throughput. A row alone (HARNESS_ALONE) of one runs its workload.
 FROM_IDLE = "_from_idle"
+
+
+#: A harness row's median run, `harness-p50-<runtime>/<row>`: the run at the 50th percentile of the
+#: runs whose steady window is the row's time (`harness-<runtime>/<row>`), on its scale. Nothing
+#: judges it (PARKED_RECORDS): the row's time stays the steady window, and the cross-GPU outlier
+#: judge with it. A re-timed row's median is its first pass's, the re-time keeping only times.
+HARNESS_P50 = "harness-p50-"
+#: A row whose median run is more than this multiple of its time took two levels, its steady window
+#: the lower one (two_level_rows).
+TWO_LEVELS = 2.0
+
+
+def two_level_rows(times):
+    """The harness rows on the runtime (HARNESS_NEW) in TIMES, a leg's time records, whose median run
+    (HARNESS_P50) is more than TWO_LEVELS times their time: [(row, time, median)] by row. Judged by
+    nothing."""
+    rows = []
+    for key, time in sorted(times.items()):
+        if not key.startswith(HARNESS_NEW):
+            continue
+        row = key[len(HARNESS_NEW):]
+        median = times.get(f"{HARNESS_P50}new/{row}")
+        if median is not None and median > TWO_LEVELS * time:
+            rows.append((row, time, median))
+    return rows
+
+
+def two_level_line(times):
+    """A leg's line of its two-level rows (two_level_rows) in TIMES: `two-level rows: N`, then each
+    row with its time and its median run. Judged by nothing."""
+    rows = two_level_rows(times)
+    named = "; ".join(f"{row} (steady {time:.1f} us, median {median:.1f} us)" for row, time, median in rows)
+    return f"two-level rows: {len(rows)}" + (f": {named}" if rows else "")
 
 
 #: The harness's creation rows, by the start of their names. A leg times them apart from the

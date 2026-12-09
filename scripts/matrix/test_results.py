@@ -274,6 +274,42 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(failing, {})
         self.assertEqual(list(parked), ["d"])
 
+    def test_a_row_s_median_run_is_parked_and_its_time_still_judged(self):
+        # A row's median run beside its time: its outlier is named, its time's still fails, and
+        # the median retimes nothing.
+        row, median = "harness-new/frame", results.HARNESS_P50 + "new/frame"
+        bases = {leg: {row: 100.0, median: 110.0} for leg in "abcd"}
+        times = {leg: {row: 100.0, median: 110.0} for leg in "abc"}
+        times["d"] = {row: 100.0, median: 400.0}
+        failing, parked = results.time_outliers(times, bases)
+        self.assertEqual((failing, list(parked)), ({}, ["d"]))
+        self.assertEqual([median in line for line in parked["d"]], [True])
+        self.assertEqual(results.outliers_to_retime(results.outlier_keys(times, bases)), {})
+        times["d"] = {row: 150.0, median: 165.0}
+        failing, parked = results.time_outliers(times, bases)
+        self.assertEqual([row + ":" in line for line in failing["d"]], [True])
+        self.assertEqual([median in line for line in parked["d"]], [True])
+        # A second process's median takes a parked key of its own.
+        out = subprocess.run(["sed", results.AGAIN_KEEP], input=f"M2V-MATRIX time {median} 110.0\n",
+                             capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(out[2], "harness-again-p50-new/frame")
+        self.assertTrue(out[2].startswith(results.PARKED_RECORDS))
+
+    def test_a_row_whose_median_run_is_past_twice_its_time_took_two_levels(self):
+        times = {"harness-new/frame": 100.0, "harness-p50-new/frame": 201.0,
+                 "harness-new/alu": 100.0, "harness-p50-new/alu": 200.0,
+                 "harness-new/frame_from_idle": 50.0, "harness-p50-new/frame_from_idle": 120.0,
+                 "harness-new/bandwidth": 80.0,
+                 "harness-gpu-new/alu": 10.0, "harness-again-new/alu": 10.0,
+                 "harness-again-p50-new/alu": 900.0}
+        self.assertEqual(results.two_level_rows(times),
+                         [("frame", 100.0, 201.0), ("frame_from_idle", 50.0, 120.0)])
+        self.assertEqual(results.two_level_line(times),
+                         "two-level rows: 2: frame (steady 100.0 us, median 201.0 us); "
+                         "frame_from_idle (steady 50.0 us, median 120.0 us)")
+        self.assertEqual(results.two_level_line({"harness-new/alu": 100.0, "harness-p50-new/alu": 120.0}),
+                         "two-level rows: 0")
+
     def test_a_second_process_s_outlier_is_parked_and_the_first_s_fails(self):
         # The second harness process on the same card measures the spread between processes.
         first = "harness-new/authored/first_use_wait_total"

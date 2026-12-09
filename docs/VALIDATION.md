@@ -377,9 +377,9 @@ and no pair joins it without the planner's ruling.
 
 Every cache has a test that fills it past its capacity and records its gauge.
 
-Four kinds of harness record are parked (`PARKED_RECORDS` in `scripts/matrix/results.py`): the
-rows' GPU times (below), a second process's records (`harness-again-`), the return row's, and a
-re-timed row's first reading (`harness-first/`). A
+Five kinds of harness record are parked (`PARKED_RECORDS` in `scripts/matrix/results.py`): the
+rows' GPU times and their median runs (below), a second process's records (`harness-again-`), the
+return row's, and a re-timed row's first reading (`harness-first/`). A
 parked gauge's change between `@100` and `@200`, a parked count's change against the base, or a
 parked time's cross-GPU outlier, is named on the leg's line and fails no leg, and a parked time's
 outlier is never timed once more; a parked gauge's `@drop` still fails.
@@ -421,7 +421,13 @@ counts; only these are gated on them.
 
 Each row's GPU time, the p50 over its timed runs of a run's first GPU start to its last GPU end, is
 recorded as `time harness-gpu-<runtime>/<row>` where the row has one; it is parked, shown and not
-judged. `harness_rows` (in `scripts/matrix/results.py`) gives, under a leg's line, every harness
+judged. Beside each row's time, the steady window of its runs, the median of the same runs is
+recorded as `time harness-p50-<runtime>/<row>`, on the same scale; it is parked and not judged, so
+the row's time stays the steady window and the cross-GPU outlier judge with it. A row whose median
+run is more than twice its time took two levels, the steady window the lower one: the round names
+such rows of each leg on a line of their own, `two-level rows: N`, each with its time and median
+(`two_level_rows` in `scripts/matrix/results.py`), and that line fails nothing. A re-timed row's
+median is its first pass's. `harness_rows` (in `scripts/matrix/results.py`) gives, under a leg's line, every harness
 row's time, its GPU time and, where the leg counted them, its instructions per run (with the
 runtime's own).
 
