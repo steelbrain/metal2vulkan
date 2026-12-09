@@ -6,14 +6,18 @@
 //! allocation is made in its first type once more where that free gave memory back. Each take in
 //! (a) to (e) is longer than a unit, so it makes an allocation of its own on the test's thread
 //! (the taker's path: an ask of the block-maker thread), and the block-maker thread, whose reserve
-//! stays wholly free, makes nothing beside it. (f) is the block-maker thread's own make.
+//! stays wholly free, makes nothing beside it. (f) is the block-maker thread's own make. Each test
+//! that leaves an allocation idle holds the idle clock first (`Pool::hold_idle_clock`), so the
+//! block-maker thread's idle rule never frees it by its age while the test needs it, however late
+//! the test's thread runs; a call that failed for want of memory still has it freed at once.
 //!
 //! - (a) A Private take whose first call fails once, with an idle allocation present: the idle one
 //!   is freed, the retry goes and nothing spills.
 //! - (b) Nothing idle: no retry. A Private take spills, or fails where its buffer takes no other
 //!   type, and a Shared take fails with its error, as before.
-//! - (c) A Shared take whose first call fails once, with an idle allocation present: the idle one
-//!   is freed and the retry goes.
+//! - (c) A Shared take whose first call fails once, with an idle allocation present and the test's
+//!   thread late on purpose, twice the idle age: the idle one is still idle, then freed, and the
+//!   retry goes.
 //! - (d) A fill of Shared takes while every call of the Shared type fails, with an idle allocation
 //!   of another length present: it ends in the allocation's error, retried at most once.
 //! - (e) At the device's count of allocations: with an idle allocation present, the make goes once
@@ -107,6 +111,8 @@ fn a_private_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() 
         let core = device.core();
         settle(&device);
         let unit = MemoryClass::Private.block_len();
+        // The idle clock held: the idle allocation stays idle until the take, however late.
+        let _clock = core.pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
         // The red arm (temporary): this thread late past the idle age.
         late();
@@ -199,18 +205,24 @@ fn an_allocation_out_of_memory_with_nothing_idle_spills_or_fails_as_before() {
 }
 
 /// (c) A Shared take whose first call fails once out of host memory, an idle allocation of another
-/// length present: the idle one is freed and the second call in the Shared type goes.
+/// length present, made with the test's thread late on purpose, twice the idle age past the
+/// give-back: with the idle clock held, the idle allocation is still in the pool when the take
+/// comes, past the idle age by the clock; it is freed and the second call in the Shared type goes.
 #[test]
 fn a_shared_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() {
     each_device(Label::AllocationRetryShared, |name, _, device| {
         let core = device.core();
         settle(&device);
         let unit = MemoryClass::Shared.block_len();
+        // The idle clock held: the idle allocation stays idle until the take, however late.
+        let _clock = core.pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
         late();
+        let age = device.counters().gauges().shared_idle_age_nanos;
         assert!(
-            holds(&device, MemoryClass::Shared, allocation),
-            "{name}: the idle allocation still in the pool, past the idle age"
+            age >= IDLE_AGE_NANOS && holds(&device, MemoryClass::Shared, allocation),
+            "{name}: the idle allocation, idle {} us, still in the pool past the idle age",
+            age / 1000
         );
         let before = device.counters().metrics();
         core.fail_shared.store(1, Relaxed);
@@ -251,6 +263,8 @@ fn a_fill_past_capacity_ends_in_the_allocations_error() {
         let core = device.core();
         settle(&device);
         let unit = MemoryClass::Shared.block_len();
+        // The idle clock held: both idle allocations stay idle until the fill, however late.
+        let _clock = core.pool.hold_idle_clock();
         idle(name, &device, MemoryClass::Shared, 4 * unit);
         let fit = idle(name, &device, MemoryClass::Shared, 2 * unit);
         // The red arm (temporary): this thread late past the idle age.
@@ -306,6 +320,8 @@ fn an_allocation_at_the_device_s_count_goes_once_an_idle_one_is_freed() {
             let blocks = device.counters().gauges().blocks;
             u32::try_from(blocks).expect("a count of allocations")
         };
+        // The idle clock held: the idle allocation stays idle until the take, however late.
+        let _clock = core.pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
         // The red arm (temporary): this thread late past the idle age.
         late();
@@ -366,6 +382,9 @@ fn the_block_maker_s_make_out_of_memory_frees_an_idle_one_in_its_own_pass() {
             .filter(|&&(_, len, live, _)| len == unit && live == 0)
             .map(|&(id, ..)| id)
             .collect();
+        // The idle clock held: the idle allocation stays idle until the block-maker thread's make,
+        // however late.
+        let _clock = core.pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
         // The red arm (temporary): this thread late past the idle age.
         late();

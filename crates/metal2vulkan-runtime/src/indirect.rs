@@ -840,7 +840,12 @@ impl Indirect {
             }
             None => {
                 let evicted = self.evicted_at.load(Ordering::Relaxed);
-                if evicted != 0 && memory::remade(evicted, crate::host_time()) {
+                #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
+                let now = crate::host_time;
+                // The device tests' idle clock, held where they hold it.
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                let now = || core.pool.idle_clock(crate::host_time());
+                if evicted != 0 && memory::remade(evicted, now()) {
                     core.counters.count(Metric::PreprocessRegionsRemade);
                 }
                 let size = (need.size + need.alignment).next_multiple_of(REGION_GRANULE);

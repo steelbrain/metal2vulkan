@@ -802,6 +802,23 @@ pub(crate) struct Pool {
     /// [`host_time`](crate::host_time).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     frees: Mutex<Vec<(u64, u64, u64)>>,
+    /// For the device tests: where nonzero, the host time the idle clock is held at
+    /// ([`hold_idle_clock`](Self::hold_idle_clock)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    held_clock: AtomicU64,
+}
+
+/// For the device tests: the idle clock held ([`Pool::hold_idle_clock`]) until this drops, which
+/// lets it go on and wakes the block-maker thread to weigh what reached the idle age meanwhile.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) struct IdleClockHold<'a>(&'a Pool);
+
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+impl Drop for IdleClockHold<'_> {
+    fn drop(&mut self) {
+        self.0.held_clock.store(0, Ordering::SeqCst);
+        self.0.nudge();
+    }
 }
 
 /// What the block-maker thread makes for the device's other parts besides the pool's
@@ -1086,6 +1103,8 @@ impl Pool {
             alignment,
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             frees: Mutex::new(Vec::new()),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            held_clock: AtomicU64::new(0),
         }
     }
 
@@ -1342,6 +1361,31 @@ impl Pool {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn holds(&self, block: BlockId) -> bool {
         self.lock().returned.contains(&block)
+    }
+
+    /// For the device tests: holds the idle clock at the host time now until the hold drops. The
+    /// idle rule on the block-maker thread ([`run`]), and the count of a preprocess region made
+    /// again ([`remade`]), read that time: what becomes idle while it is held never reaches the
+    /// idle age, however late the test's thread runs, and stays until a take lands in it, or a
+    /// call that failed for want of memory has it freed ([`free_idle_now`](Self::free_idle_now),
+    /// [`free_idle_inline`]), which no hold delays.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn hold_idle_clock(&self) -> IdleClockHold<'_> {
+        let was = (self.held_clock).swap(crate::host_time().max(1), Ordering::SeqCst);
+        assert_eq!(was, 0, "the idle clock is held already");
+        IdleClockHold(self)
+    }
+
+    /// For the device tests: `now`, or the time they hold the idle clock at
+    /// ([`hold_idle_clock`](Self::hold_idle_clock)); an ask to free every idle allocation now
+    /// (`u64::MAX`) is not held.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn idle_clock(&self, now: u64) -> u64 {
+        match self.held_clock.load(Ordering::SeqCst) {
+            0 => now,
+            _ if now == u64::MAX => now,
+            held => held,
+        }
     }
 
     /// The length and alignment of a block for a take of `len` bytes: `len` rounded up to the
@@ -2059,6 +2103,9 @@ pub(crate) fn run(core: Arc<Core>) {
             true => u64::MAX,
             false => crate::host_time(),
         };
+        // The device tests' idle clock, held where they hold it.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let now = pool.idle_clock(now);
         let step;
         (state, step) = idle_step(&core, state, now, &mut held);
         let wake = match step {
