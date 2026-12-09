@@ -725,9 +725,11 @@ mod on_device {
     /// draw (`Metrics::rendering_interrupts` and `Metrics::renderings_before_first_draw` 0).
     /// Where the pass clears it, the copy reads what the clear writes: the rendering begins
     /// first and ends once before the first draw (1 and 1), as it began and ended before the lazy
-    /// begin. The clear's texel bytes, `00 00 80 3f`, are the float 1.0: a draw of the colours
-    /// copied after the clear covers the target in white, where colours copied before it (the
-    /// buffer's zeros) would leave it 0. Each pass's target is read back through its buffer.
+    /// begin. Texel bytes `00 00 80 3f` are the float 1.0: the loaded target holds them, as does
+    /// the clear, over a buffer of zeros, so a draw of colours copied back from either covers the
+    /// target in white, where colours copied before the clear would leave it 0. The draw's white
+    /// reaches the buffer by the target's copy back at the command buffer's end, owed again after
+    /// the draw's copy back took the pass's.
     #[test]
     fn every_device_begins_twice_only_for_a_first_draws_copy_of_what_its_load_clears() {
         let Some(library) = examples() else {
@@ -762,15 +764,19 @@ mod on_device {
             let counters = device.counters();
             settled(&device);
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
-            // After a fill of the buffer with zeros, `load`'s pass of the target, whose one draw
-            // covers it in the colours the buffer holds at the draw: renderings ended, and of
-            // them before its first draw; and the buffer's first row once the command buffer ran.
-            let drawn = |load: LoadAction| {
+            let one = 1.0f32.to_le_bytes();
+            // With the buffer's texels each `held`, written by the host, `load`'s pass of the
+            // target, whose one draw covers it in the colours the buffer holds at the draw:
+            // renderings ended, and of them before its first draw; and the buffer's first row once
+            // the command buffer ran.
+            let drawn = |load: LoadAction, held: [u8; 4]| {
+                let bytes = held.repeat(len as usize / 4);
+                let contents = buffer.contents().expect("a Shared buffer");
+                // SAFETY: the buffer is alive, `len` bytes long, and no pending command reaches it.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(bytes.as_ptr(), contents.as_ptr(), bytes.len())
+                };
                 let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut blit = (command_buffer.blit_command_encoder())
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-                (blit.fill_buffer(&buffer, 0..len, 0)).unwrap_or_else(|e| panic!("{name}: {e}"));
-                blit.end_encoding();
                 let mut d = pass_of(&over, load);
                 d.color_attachments[0].clear_color =
                     ClearColor::new(0.0, 0.0, 128.0 / 255.0, 63.0 / 255.0);
@@ -790,7 +796,8 @@ mod on_device {
                 ];
                 (counts, bytes_of(&buffer)[..WIDE as usize * 4].to_vec())
             };
-            let (loaded, zeros) = drawn(LoadAction::Load);
+            let white = vec![255u8; WIDE as usize * 4];
+            let (loaded, drawn_over_load) = drawn(LoadAction::Load, one);
             assert_eq!(
                 loaded,
                 [0, 0],
@@ -798,11 +805,10 @@ mod on_device {
                  ended, and of them before its first draw"
             );
             assert_eq!(
-                zeros,
-                vec![0u8; WIDE as usize * 4],
-                "{name}: the loaded zeros, drawn in the zeros copied back"
+                drawn_over_load, white,
+                "{name}: the draw's colours, the loaded texels copied back, drawn and copied back"
             );
-            let (cleared, white) = drawn(LoadAction::Clear);
+            let (cleared, drawn_over_clear) = drawn(LoadAction::Clear, [0; 4]);
             assert_eq!(
                 cleared,
                 [1, 1],
@@ -810,9 +816,9 @@ mod on_device {
                  ended, and of them before its first draw"
             );
             assert_eq!(
-                white,
-                vec![255u8; WIDE as usize * 4],
-                "{name}: the draw's colours, the clear's bytes copied back after the clear"
+                drawn_over_clear, white,
+                "{name}: the draw's colours, the clear's texels copied back after the clear, drawn \
+                 and copied back"
             );
             println!(
                 "M2V-MATRIX metric {label}/renderings_before_first_draw {}",

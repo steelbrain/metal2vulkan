@@ -2895,11 +2895,11 @@ impl RenderCommandEncoder {
         }
     }
 
-    /// After copies back the encoder's work took: the rendering writes its pass's attachments and
-    /// resolve textures again, so each over a buffer in an image of its own is ahead of its
-    /// buffer once more and owes its copy back at the segment's end (`crate::over`), as the
-    /// pass's begin marked it, and each over a Managed buffer's device copy owes its copy back
-    /// again. A copy back that took one leaves it so no longer.
+    /// After copies back the encoder's work took before or inside its rendering: the rendering
+    /// writes its attachments and resolve textures again, so each over a buffer in an image of
+    /// its own is ahead of its buffer once more and owes its copy back at the segment's end
+    /// (`crate::over`), as the pass's begin marked it, and each over a Managed buffer's device
+    /// copy owes its copy back again. A copy back that took one leaves it so no longer.
     fn attachments_written(&mut self) {
         let pass = &self.pass;
         let building = (self.building.as_mut())
