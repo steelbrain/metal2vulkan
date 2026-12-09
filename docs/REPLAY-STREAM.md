@@ -699,7 +699,17 @@ contract (below) where the surface is made, and each check matches where the sta
   `over_copy_bytes_private` and `over_copy_bytes_shared` split their bytes by the memory class
   the buffer's bytes are in, the rest being over a Managed buffer's device copy. Each frame's
   `rendering_interrupts` counts the renderings a render encoder ended and began again inside
-  itself (`Metrics::rendering_interrupts`). The report's `no-copy
+  itself (`Metrics::rendering_interrupts`), and its `renderings_before_first_draw` those ended
+  before the encoder's first draw. Its `fusable_passes` counts the render encoders that loaded
+  every attachment right after a render encoder on the same attachments ended in the same Vulkan
+  command buffer, resolving nothing, and `fusable_pass_barriers` the barriers between each such
+  pair; `repeated_state_sets` the dynamic state setter calls that set the value the encoder held;
+  `held_state_records` the dynamic state commands draws recorded with the value their Vulkan
+  command buffer held, and `held_state_records_at_first_draws` those at an encoder's first draw;
+  `over_copies_before_clears` and `over_copy_bytes_before_clears` the copies into a texture over
+  a buffer in an image of its own that a pass clearing it whole overwrites, and
+  `over_backs_after_dont_care` and `over_back_bytes_after_dont_care` the copies back that a
+  `DontCare` store left owed (`Metrics::renderings_before_first_draw` and the rest). The report's `no-copy
   buffers` line counts the descriptor-form ones in a block, those outside every block and their
   bytes, and the bytes-form ones and their bytes imported, apart; its `textures over buffers` line
   counts the textures over buffers it made (not substituted), in place and in an image of their
@@ -1367,13 +1377,17 @@ metric replay-rt/STEM/RANGE/NAME N` (`STEM` the first segment's stem, whitespace
 `RANGE` `through-F` or `whole`; `N` the play's executed total of `submissions`, `passes`,
 `encode_barriers`, the barriers recorded at the program's calls (`barriers` less
 `texture_clear_barriers` and `submit_barriers`), `submit_barriers`, `bytes_copied` and
-`pipelines_created`, and of `new_textures_zeroed`, the new textures zeroed by a clear
-(`texture_clears`), and `new_texture_zeroed_bytes`, their bytes), which the matrix's rule
-(`scripts/matrix/results.py`) holds equal to the base's, but for `submissions` and
-`submit_barriers`, which it holds within 0.1% of the base's either way, failing a play whose base
-has a record it lacks: those two follow the runtime's grouping of command buffers into
-submissions, which depends on completions by design, so two plays of one stream at one commit on
-one card may count them differently; a play that did not finish its range
+`pipelines_created`, of `new_textures_zeroed`, the new textures zeroed by a clear
+(`texture_clears`), and `new_texture_zeroed_bytes`, their bytes, and of `rendering_interrupts`,
+`renderings_before_first_draw`, `fusable_passes`, `fusable_pass_barriers`,
+`repeated_state_sets`, `held_state_records`, `held_state_records_at_first_draws`,
+`over_copies_before_clears`, `over_copy_bytes_before_clears`, `over_backs_after_dont_care` and
+`over_back_bytes_after_dont_care`), which the matrix's rule (`scripts/matrix/results.py`) holds
+equal to the base's, but for `submissions` and `submit_barriers`, which it holds within 0.1% of
+the base's either way, failing a play whose base has a record it lacks: those two follow the
+runtime's grouping of command buffers into submissions, which depends on completions by design,
+so two plays of one stream at one commit on one card may count them differently; a play that did
+not finish its range
 prints none; where the play ended frame 200 and the backend skipped nothing by then, the matrix's
 gauge records, one line each, `M2V-MATRIX gauge replay-rt/STEM/KIND_excess@F N` for `F` 100 and
 200 and each kind the program makes one object at a time, `buffers`, `textures`, `samplers` and

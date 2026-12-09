@@ -40,8 +40,11 @@ pub const HELD: [(&str, &str); 4] = [
 /// texture is zeroed by a clear. The barriers go in two: those recorded at the program's calls
 /// (`encode_barriers`), all but the one after an upload's clears (`texture_clear_barriers`) and
 /// the submit thread's (`submit_barriers`), and the submit thread's, which follow the grouping
-/// of command buffers into submissions as `submissions` does.
-const JUDGED: [(&str, &[&str], &[&str]); 8] = [
+/// of command buffers into submissions as `submissions` does. The renderings a render encoder
+/// ends and begins again, and the work one rendering or the values already held would spare
+/// (`renderings_before_first_draw` and the rest), are counts of what the runtime recorded, as
+/// the passes and barriers are.
+const JUDGED: [(&str, &[&str], &[&str]); 19] = [
     ("submissions", &["submissions"], &[]),
     ("passes", &["passes"], &[]),
     (
@@ -54,6 +57,41 @@ const JUDGED: [(&str, &[&str], &[&str]); 8] = [
     ("pipelines_created", &["pipelines_created"], &[]),
     ("new_textures_zeroed", &["texture_clears"], &[]),
     ("new_texture_zeroed_bytes", &["texture_clear_bytes"], &[]),
+    ("rendering_interrupts", &["rendering_interrupts"], &[]),
+    (
+        "renderings_before_first_draw",
+        &["renderings_before_first_draw"],
+        &[],
+    ),
+    ("fusable_passes", &["fusable_passes"], &[]),
+    ("fusable_pass_barriers", &["fusable_pass_barriers"], &[]),
+    ("repeated_state_sets", &["repeated_state_sets"], &[]),
+    ("held_state_records", &["held_state_records"], &[]),
+    (
+        "held_state_records_at_first_draws",
+        &["held_state_records_at_first_draws"],
+        &[],
+    ),
+    (
+        "over_copies_before_clears",
+        &["over_copies_before_clears"],
+        &[],
+    ),
+    (
+        "over_copy_bytes_before_clears",
+        &["over_copy_bytes_before_clears"],
+        &[],
+    ),
+    (
+        "over_backs_after_dont_care",
+        &["over_backs_after_dont_care"],
+        &[],
+    ),
+    (
+        "over_back_bytes_after_dont_care",
+        &["over_back_bytes_after_dont_care"],
+        &[],
+    ),
 ];
 
 /// The judged metrics' records of the play of the stream whose first segment is `first`, with

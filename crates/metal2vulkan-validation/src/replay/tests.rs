@@ -821,6 +821,8 @@ fn judged_counts() -> Counters {
         ("texture_clear_bytes", 100),
         ("bytes_copied", 7),
         ("blocks_made", 9),
+        ("rendering_interrupts", 4),
+        ("fusable_passes", 1),
     ])
 }
 
@@ -849,6 +851,17 @@ fn the_judged_metrics_total_the_play_with_the_submit_thread_s_barriers_apart() {
         "M2V-MATRIX metric replay-rt/a_b/whole/pipelines_created 0",
         "M2V-MATRIX metric replay-rt/a_b/whole/new_textures_zeroed 4",
         "M2V-MATRIX metric replay-rt/a_b/whole/new_texture_zeroed_bytes 200",
+        "M2V-MATRIX metric replay-rt/a_b/whole/rendering_interrupts 8",
+        "M2V-MATRIX metric replay-rt/a_b/whole/renderings_before_first_draw 0",
+        "M2V-MATRIX metric replay-rt/a_b/whole/fusable_passes 2",
+        "M2V-MATRIX metric replay-rt/a_b/whole/fusable_pass_barriers 0",
+        "M2V-MATRIX metric replay-rt/a_b/whole/repeated_state_sets 0",
+        "M2V-MATRIX metric replay-rt/a_b/whole/held_state_records 0",
+        "M2V-MATRIX metric replay-rt/a_b/whole/held_state_records_at_first_draws 0",
+        "M2V-MATRIX metric replay-rt/a_b/whole/over_copies_before_clears 0",
+        "M2V-MATRIX metric replay-rt/a_b/whole/over_copy_bytes_before_clears 0",
+        "M2V-MATRIX metric replay-rt/a_b/whole/over_backs_after_dont_care 0",
+        "M2V-MATRIX metric replay-rt/a_b/whole/over_back_bytes_after_dont_care 0",
     ];
     assert_eq!(records, whole);
     let mut kept = Kept {
