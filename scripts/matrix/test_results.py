@@ -75,6 +75,25 @@ class ParseTests(unittest.TestCase):
         for field in ("run", "passed", "failed", "records", "problems"):
             self.assertEqual(after[field], before[field], field)
 
+    def test_keep_passes_a_passing_test_s_card_lines(self):
+        # A device test's line naming the form its device took (the exchange's QXCARD, the NaN
+        # test's NANCARD, NANEMU and NANQUAD) is that path's evidence on a card: kept where the test
+        # passes, and only a line that opens with the word.
+        lines = ("    QXCARD RTX binds true exchanges true ballots 1 shuffles 2 wide 2 words 8\n"
+                 "    NANCARD RTX tier Direct f32 ok f16 ok\n"
+                 "    NANEMU RTX f32 ok f16 skipped\n"
+                 "    NANQUAD RTX f32 ok f16 ok\n")
+        raw = NEXTEST.replace("  stdout ───\n    M2V-MATRIX metric compute/submissions 3\n",
+                              "  stdout ───\n    running 1 test\n" + lines
+                              + "    not a QXCARD line\n    M2V-MATRIX metric compute/submissions 3\n")
+        kept = subprocess.run(["awk", results.KEEP], input=raw, capture_output=True, text=True,
+                              check=True).stdout
+        for line in lines.splitlines(keepends=True):
+            self.assertIn(line, kept)
+        self.assertNotIn("not a QXCARD line", kept)
+        self.assertNotIn("running 1 test", kept)
+        self.assertEqual(results.parse_suite(kept.splitlines())["problems"], [])
+
     def test_nextest_out_asks_for_every_test_s_output_after_the_summary_and_nothing_else(self):
         # KEEP reads a passing test's records after the summary line: final output, of both kinds.
         # The runs that take it name their own --no-fail-fast; nextest refuses an option given twice.
