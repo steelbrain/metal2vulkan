@@ -2652,10 +2652,15 @@ impl RenderCommandEncoder {
             return Ok(());
         }
         self.shadows_written();
+        let took = !copies.back.is_empty() || !backs.is_empty();
         self.interrupt(|building, _| {
             building.record_overs(copies)?;
             building.managed_backs(backs)
-        })
+        })?;
+        if took {
+            self.attachments_written();
+        }
+        Ok(())
     }
 
     /// After the pass's rendering ends: each visibility result copied into the buffer, written
@@ -2934,6 +2939,30 @@ impl RenderCommandEncoder {
     fn shadows_written(&mut self) {
         for shadowed in &mut self.shadowed {
             shadowed.held.written();
+        }
+    }
+
+    /// After copies back the encoder's work took: the rendering writes its pass's attachments and
+    /// resolve textures again, so each over a buffer in an image of its own is ahead of its
+    /// buffer once more and owes its copy back at the segment's end (`crate::over`), as the
+    /// pass's begin marked it, and each over a Managed buffer's device copy owes its copy back
+    /// again. A copy back that took one leaves it so no longer.
+    fn attachments_written(&mut self) {
+        let pass = &self.pass;
+        let building = (self.building.as_mut())
+            .expect("an encoder holds its command buffer's recording until it ends");
+        let resolves = || (pass.resolving.then(|| pass.resolves()).into_iter()).flatten();
+        let textures =
+            || (pass.targets().map(|t| &t.texture)).chain(resolves().map(|r| &r.texture));
+        let reached = textures().map(|texture| {
+            (
+                Reached::Texture(TextureObject::object(texture)),
+                Access::ReadWrite,
+            )
+        });
+        building.overs_after(reached, false);
+        for texture in textures() {
+            building.wrote_texture_managed(texture);
         }
     }
 
@@ -5195,10 +5224,14 @@ impl RenderCommandEncoder {
         }
         if !copies.is_empty() || !backs.is_empty() {
             self.shadows_written();
+            let took = !copies.back.is_empty() || !backs.is_empty();
             self.interrupt(|building, _| {
                 building.record_overs(copies)?;
                 building.managed_backs(backs)
             })?;
+            if took {
+                self.attachments_written();
+            }
         }
         self.overs_after(commands);
         Ok(())
