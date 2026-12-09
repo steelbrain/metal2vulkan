@@ -249,8 +249,14 @@ const MAX_VIEWPORTS: usize = 16;
 
 /// The dynamic state a draw records before it: the viewport and scissor, the cull mode, the
 /// front face, the depth test, the stencil references, the blend constants, the depth bias, the
-/// stencil test and the pass's sample locations, where it sets its own. A setter marks its state
-/// only where the value it sets differs from the one it replaces, and a draw records of the depth
+/// stencil test and the pass's sample locations, where it sets its own. Two setters mark their
+/// state only where the value they set differs from the one it replaces: `set_depth_stencil_state`,
+/// its depth and stencil tests each apart, and `set_depth_bias`. The others mark theirs at every
+/// call, and the next draw records it again; each counts a value equal to the one it replaces
+/// ([`Metrics::repeated_state_sets`](crate::Metrics::repeated_state_sets)): `set_viewport`,
+/// `set_viewports`, `set_scissor_rect`, `set_scissor_rects`, `set_cull_mode`,
+/// `set_front_facing_winding`, `set_stencil_reference_value`,
+/// `set_stencil_front_back_reference_value` and `set_blend_color`. A draw records of the depth
 /// and stencil tests only the fields that differ from the ones the encoder last recorded.
 const VIEWPORT: u32 = 1;
 const CULL: u32 = 2;
