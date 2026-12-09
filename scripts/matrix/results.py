@@ -57,12 +57,20 @@ FIRST_READING = "harness-first/"
 #: Record keys, by prefix, whose gauge @100-to-@200 flatness, metric base comparison and cross-GPU
 #: time outliers are parked, recorded and judged by nothing (a gauge's @drop still fails): the
 #: rows' GPU times (harness-gpu-<runtime>/, HARNESS_GPU), which harness_rows shows; the rows'
-#: median runs (harness-p50-<runtime>/, HARNESS_P50), which two_level_rows reads; a second
-#: process's records on the same card at the same commit (HARNESS_AGAIN), which measure the spread
-#: between processes; the return row's time (`harness-new/returns_to_fixed/took`), recorded and
-#: bounded by nothing; and a re-timed row's first reading (FIRST_READING).
-PARKED_RECORDS = ("harness-gpu-", "harness-p50-", HARNESS_AGAIN, "harness-new/returns_to_fixed/took",
-                  FIRST_READING)
+#: median runs (harness-p50-<runtime>/, HARNESS_P50), which two_level_rows reads; the quartiles,
+#: mean and mix of a row's own instructions (OWN_SPREAD); a second process's records on the same
+#: card at the same commit (HARNESS_AGAIN), which measure the spread between processes; the return
+#: row's time (`harness-new/returns_to_fixed/took`), recorded and bounded by nothing; and a
+#: re-timed row's first reading (FIRST_READING).
+#: Beside a row's own instructions per timed run (`harness-<runtime>/<row>/own_per_run`, the p50,
+#: which the instructions gate holds), the same runs' 25th and 75th percentiles and their mean
+#: (`instructions harness-p25-`, `harness-p75-`, `harness-mean-<runtime>/<row>/own_per_run`), and
+#: where the 25th and 75th differ by more than 1%, the runs below the midpoint between them and
+#: those from it (`metric harness-mix-<runtime>/<row>/own_runs_below`, `own_runs_above`): a row
+#: whose runs took two levels shows both and its mix, where one p50 lands on either.
+OWN_SPREAD = ("harness-p25-", "harness-p75-", "harness-mean-", "harness-mix-")
+PARKED_RECORDS = ("harness-gpu-", "harness-p50-", *OWN_SPREAD, HARNESS_AGAIN,
+                  "harness-new/returns_to_fixed/took", FIRST_READING)
 #: The return row's most Private bytes (RETURN_MOST): at most RETURN_BOUND on every card, the
 #: highest H1 and H2 read (518,848,512) and one unit more, and within one unit, RETURN_UNIT (the
 #: Private class's block, 16 MiB), of the card's own base either way.

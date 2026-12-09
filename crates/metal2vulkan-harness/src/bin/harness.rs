@@ -755,9 +755,9 @@ fn print(runtime: &str, name: &str, report: &Report) {
     }
     // User-space instructions per timed run at the 50th percentile, where the kernel offered the
     // counter: the whole process's, the runtime's own threads' with the harness's where the
-    // runtime names its threads, and the rest, the threads a driver started for itself. None for a
-    // row the device sizes, whose work follows the size. What counted the runtime's own is named
-    // for every row it counted.
+    // runtime names its threads (with their quartiles, mean and mix, `own_records`), and the rest,
+    // the threads a driver started for itself. None for a row the device sizes, whose work
+    // follows the size. What counted the runtime's own is named for every row it counted.
     if let Some(counter) = &report.own_counter {
         println!("{name:<17} {runtime:<8} own instructions: {counter}");
     }
@@ -785,17 +785,44 @@ fn print(runtime: &str, name: &str, report: &Report) {
     }
 }
 
-/// The records of a row's own instructions, `own` (one count a timed run): the count at the 50th
-/// percentile, `harness-<runtime>/<row>/own_per_run`. None where no run was counted.
+/// The records of a row's own instructions, `own` (one count a timed run), none where no run was
+/// counted: the count at the 50th percentile, `harness-<runtime>/<row>/own_per_run`, which the
+/// matrix's instructions gate holds; beside it the counts at the 25th and 75th percentiles and
+/// their mean, rounded, under `harness-p25-`, `harness-p75-` and `harness-mean-`; and where the
+/// 25th and 75th differ by more than 1%, the runs below the midpoint between them and the runs
+/// from it, `harness-mix-<runtime>/<row>/own_runs_below` and `own_runs_above`: the mix of a row
+/// whose runs took two levels, which one percentile cannot show. Each percentile is the sorted
+/// counts' entry at that fraction of their number, rounded down, as the 50th's always was.
 fn own_records(runtime: &str, name: &str, own: &[u64]) -> Vec<String> {
     let mut sorted = own.to_vec();
     sorted.sort_unstable();
-    let Some(&p50) = sorted.get(sorted.len() / 2) else {
+    let at = |percent: usize| sorted.get(sorted.len() * percent / 100).copied();
+    let (Some(p25), Some(p50), Some(p75)) = (at(25), at(50), at(75)) else {
         return Vec::new();
     };
-    vec![format!(
-        "M2V-MATRIX instructions harness-{runtime}/{name}/own_per_run {p50}"
-    )]
+    let runs = sorted.len() as u128;
+    let mean = (sorted.iter().map(|&count| u128::from(count)).sum::<u128>() + runs / 2) / runs;
+    let mut lines = vec![
+        format!("M2V-MATRIX instructions harness-{runtime}/{name}/own_per_run {p50}"),
+        format!("M2V-MATRIX instructions harness-p25-{runtime}/{name}/own_per_run {p25}"),
+        format!("M2V-MATRIX instructions harness-p75-{runtime}/{name}/own_per_run {p75}"),
+        format!("M2V-MATRIX instructions harness-mean-{runtime}/{name}/own_per_run {mean}"),
+    ];
+    if u128::from(p75 - p25) * 100 > u128::from(p25) {
+        // Below the midpoint: twice the count under the two quartiles' sum.
+        let middle = u128::from(p25) + u128::from(p75);
+        let below = (sorted.iter())
+            .filter(|&&count| 2 * u128::from(count) < middle)
+            .count();
+        let above = sorted.len() - below;
+        lines.push(format!(
+            "M2V-MATRIX metric harness-mix-{runtime}/{name}/own_runs_below {below}"
+        ));
+        lines.push(format!(
+            "M2V-MATRIX metric harness-mix-{runtime}/{name}/own_runs_above {above}"
+        ));
+    }
+    lines
 }
 
 #[cfg(test)]

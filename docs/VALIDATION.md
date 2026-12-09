@@ -386,9 +386,10 @@ and no pair joins it without the planner's ruling.
 
 Every cache has a test that fills it past its capacity and records its gauge.
 
-Five kinds of harness record are parked (`PARKED_RECORDS` in `scripts/matrix/results.py`): the
-rows' GPU times and their median runs (below), a second process's records (`harness-again-`), the
-return row's time, and a re-timed row's first reading (`harness-first/`). A
+Six kinds of harness record are parked (`PARKED_RECORDS` in `scripts/matrix/results.py`): the
+rows' GPU times and their median runs (below), the quartiles, mean and mix of the rows' own
+instructions (below), a second process's records (`harness-again-`), the return row's time, and a
+re-timed row's first reading (`harness-first/`). A
 parked gauge's change between `@100` and `@200`, a parked count's change against the base, or a
 parked time's cross-GPU outlier, is named on the leg's line and fails no leg, and a parked time's
 outlier is never timed once more; a parked gauge's `@drop` still fails.
@@ -427,6 +428,13 @@ every card). A stored count only ratchets down: a leg more than 1% under it is n
 raises it without a ruling; a row with none stored is named. The file stores no count today.
 A run that records its whole count but not its own fails the row. Every row records its
 counts; only these are gated on them.
+
+Beside a row's own count, the p50 of its timed runs, the 25th and 75th percentiles of the same runs
+and their mean are recorded (`instructions harness-p25-<runtime>/<row>/own_per_run`, `harness-p75-`
+and `harness-mean-`), and where the 25th and 75th differ by more than 1%, the runs below the
+midpoint between them and the runs from it (`metric harness-mix-<runtime>/<row>/own_runs_below` and
+`own_runs_above`). A row whose runs take two levels shows both levels and how many runs took each,
+where its p50 lands on one of them. They are parked and judged by nothing.
 
 Each row's GPU time, the p50 over its timed runs of a run's first GPU start to its last GPU end, is
 recorded as `time harness-gpu-<runtime>/<row>` where the row has one; it is parked, shown and not
