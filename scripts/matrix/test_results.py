@@ -202,6 +202,17 @@ class RuleTests(unittest.TestCase):
         base = recs(metric={again: 4, most: 100})
         self.assertEqual(self.problems(recs(metric={again: 9, most: 900}), base), [])
 
+    def test_a_row_s_own_quartiles_mean_and_mix_are_parked(self):
+        # Beside a row's own count, which the instructions gate holds, its runs' 25th and 75th
+        # percentiles, their mean and, where they took two levels, the runs on each side of the
+        # midpoint: recorded, judged by nothing.
+        own = [f"harness-{p}new/frame/own_per_run" for p in ("p25-", "p75-", "mean-")]
+        mix = ["harness-mix-new/frame/own_runs_below", "harness-mix-new/frame/own_runs_above"]
+        for key in own + mix:
+            self.assertTrue(key.startswith(results.PARKED_RECORDS), key)
+        self.assertEqual(self.problems(recs(metric={key: 11 for key in mix}), recs(metric={key: 9 for key in mix})), [])
+        self.assertFalse("harness-new/frame/own_per_run".startswith(results.PARKED_RECORDS))
+
     def test_the_return_row_s_most_bytes_holds_its_bound_and_one_unit_of_its_base(self):
         most, unit, bound = "harness-new/returns_to_fixed/most_bytes", 16 << 20, 535_625_728
         self.assertEqual(self.problems(recs(metric={most: bound}), None), [])

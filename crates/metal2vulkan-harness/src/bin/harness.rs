@@ -773,8 +773,10 @@ fn print(runtime: &str, name: &str, report: &Report) {
             let others = (report.instructions.iter().zip(&report.own_instructions))
                 .map(|(whole, own)| whole.saturating_sub(*own))
                 .collect();
-            if let (Some(own), Some(others)) = (p50(report.own_instructions.clone()), p50(others)) {
-                println!("M2V-MATRIX instructions harness-{runtime}/{name}/own_per_run {own}");
+            if let Some(others) = p50(others) {
+                for line in own_records(runtime, name, &report.own_instructions) {
+                    println!("{line}");
+                }
                 println!(
                     "M2V-MATRIX instructions harness-{runtime}/{name}/others_per_run {others}"
                 );
@@ -783,9 +785,22 @@ fn print(runtime: &str, name: &str, report: &Report) {
     }
 }
 
+/// The records of a row's own instructions, `own` (one count a timed run): the count at the 50th
+/// percentile, `harness-<runtime>/<row>/own_per_run`. None where no run was counted.
+fn own_records(runtime: &str, name: &str, own: &[u64]) -> Vec<String> {
+    let mut sorted = own.to_vec();
+    sorted.sort_unstable();
+    let Some(&p50) = sorted.get(sorted.len() / 2) else {
+        return Vec::new();
+    };
+    vec![format!(
+        "M2V-MATRIX instructions harness-{runtime}/{name}/own_per_run {p50}"
+    )]
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{names, parse, storages, workloads};
+    use super::{names, own_records, parse, storages, workloads};
     use metal2vulkan_harness::authored;
 
     /// The workloads, creation rows and rows of a runtime's own that ARGS select, by name.
@@ -866,5 +881,46 @@ mod tests {
             .expect("the arguments");
             assert!(workloads(&args).is_err(), "{flag}");
         }
+    }
+
+    /// A row's own instructions give their 50th percentile as the row's record, and beside it,
+    /// parked, their 25th and 75th percentiles and their mean; where the 25th and 75th differ by
+    /// more than 1%, the runs below and from the midpoint between them are counted, the mix of a
+    /// row whose runs took two levels. No run counted, no record.
+    #[test]
+    fn a_rows_own_instructions_give_their_quartiles_mean_and_mix() {
+        // Two levels: 9 runs at 49,900 and 11 at 53,200, in no order.
+        let two: Vec<u64> = (0..20)
+            .map(|run| {
+                if run % 2 == 0 && run < 18 {
+                    49_900
+                } else {
+                    53_200
+                }
+            })
+            .collect();
+        assert_eq!(
+            own_records("new", "frame", &two),
+            [
+                "M2V-MATRIX instructions harness-new/frame/own_per_run 53200",
+                "M2V-MATRIX instructions harness-p25-new/frame/own_per_run 49900",
+                "M2V-MATRIX instructions harness-p75-new/frame/own_per_run 53200",
+                "M2V-MATRIX instructions harness-mean-new/frame/own_per_run 51715",
+                "M2V-MATRIX metric harness-mix-new/frame/own_runs_below 9",
+                "M2V-MATRIX metric harness-mix-new/frame/own_runs_above 11",
+            ]
+        );
+        // One level, its quartiles within 1% of each other: no mix.
+        let one: Vec<u64> = (0..20).rev().map(|run| 50_000 + run * 5).collect();
+        assert_eq!(
+            own_records("new", "frame_5cb", &one),
+            [
+                "M2V-MATRIX instructions harness-new/frame_5cb/own_per_run 50050",
+                "M2V-MATRIX instructions harness-p25-new/frame_5cb/own_per_run 50025",
+                "M2V-MATRIX instructions harness-p75-new/frame_5cb/own_per_run 50075",
+                "M2V-MATRIX instructions harness-mean-new/frame_5cb/own_per_run 50048",
+            ]
+        );
+        assert!(own_records("new", "frame", &[]).is_empty());
     }
 }
