@@ -18,12 +18,17 @@ from pathlib import Path
 #: `size` is the size a harness row whose size follows the device ran at, which nothing judges.
 KINDS = ("metric", "instructions", "gauge", "time", "size", "locks")
 #: A gauge's key ends in the point it was read at.
-GAUGE_POINTS = ("100", "200", "drop")
+GAUGE_POINTS = ("100", "200", "400", "600", "drop")
+#: The pairs of points a gauge holds still between, first and second: loop iterations 100 and
+#: 200, and the churn rows' busy reads after their 400th and 600th iterations, each more than
+#: 1,024 of the device's events after their quiet read after the 200th.
+FLAT_PAIRS = (("100", "200"), ("400", "600"))
 #: The runtime's memory pool's gauges, by their last key component: its `VkDeviceMemory`
 #: allocations. The pool frees an idle allocation once 250 ms and 1,024 of the device's events
 #: have passed since it went idle (memory.rs's IDLE_AGE_NANOS, IDLE_EVENTS), so allocations an
 #: earlier workload left idle may go between a later one's iterations 100 and 200. Such a gauge
-#: fails only if it rises between @100 and @200; at @drop it is 0 like any other.
+#: fails only if it rises between the points of a pair (FLAT_PAIRS); at @drop it is 0 like any
+#: other.
 POOL_GAUGES = ("blocks",)
 #: `instructions` may grow by this fraction over the base before it fails.
 INSTRUCTIONS_BAND = 0.01
@@ -196,7 +201,8 @@ def parse_suite(lines):
                 problems.append(f"record {kind} {key}: {value} is not a "
                                 + ("duration" if kind == "time" else "count"))
             elif kind == "gauge" and key.rpartition("@")[2] not in GAUGE_POINTS:
-                problems.append(f"gauge {key}: the key ends in none of @100, @200, @drop")
+                problems.append(f"gauge {key}: the key ends in none of "
+                                + ", ".join(f"@{point}" for point in GAUGE_POINTS))
             elif key in records[kind]:
                 problems.append(f"record {kind} {key}: recorded twice")
                 duplicated.add((kind, key))
@@ -366,10 +372,19 @@ def leg_parked(leg, records):
     gauges = records["gauge"]
     for key, value in sorted(gauges.items()):
         name, _, point = key.rpartition("@")
-        if (point == "200" and name.startswith(PARKED_RECORDS) and f"{name}@100" in gauges
-                and value != gauges[f"{name}@100"]):
-            out.append(f"gauge {name}: {gauges[f'{name}@100']} at iteration 100, {value} at 200")
+        was = flat_first(gauges, name, point)
+        if was is not None and name.startswith(PARKED_RECORDS) and value != was[1]:
+            out.append(f"gauge {name}: {was[1]} at iteration {was[0]}, {value} at {point}")
     return out
+
+
+def flat_first(gauges, name, point):
+    """Where POINT is the second of a pair (FLAT_PAIRS) and GAUGES hold NAME's read at its first:
+    that first point and its value; None otherwise."""
+    first = next((first for first, second in FLAT_PAIRS if second == point), None)
+    if first is None or f"{name}@{first}" not in gauges:
+        return None
+    return first, gauges[f"{name}@{first}"]
 
 
 def leg_problems(leg, records, base):
@@ -393,10 +408,10 @@ def record_problems(leg, records, base):
         name, _, point = key.rpartition("@")
         if point == "drop" and value != 0:
             problems.append(f"gauge {name}: {value} live at device drop")
-        if (point == "200" and not name.startswith(PARKED_RECORDS) and f"{name}@100" in gauges
-                and value != gauges[f"{name}@100"]
-                and (name.rpartition("/")[2] not in POOL_GAUGES or value > gauges[f"{name}@100"])):
-            problems.append(f"gauge {name}: {gauges[f'{name}@100']} at iteration 100, {value} at 200")
+        was = flat_first(gauges, name, point)
+        if (was is not None and not name.startswith(PARKED_RECORDS) and value != was[1]
+                and (name.rpartition("/")[2] not in POOL_GAUGES or value > was[1])):
+            problems.append(f"gauge {name}: {was[1]} at iteration {was[0]}, {value} at {point}")
     most = records["metric"].get(RETURN_MOST)
     if most is not None and most > RETURN_BOUND:
         problems.append(f"metric {RETURN_MOST}: {most} past its bound {RETURN_BOUND}")

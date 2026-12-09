@@ -340,6 +340,22 @@ class RuleTests(unittest.TestCase):
             "gauge harness-new/creates/device/blocks: 1 live at device drop",
             "gauge harness-new/long_4cb/blocks: 8 at iteration 100, 9 at 200"])
 
+    def test_a_churn_row_s_busy_reads_at_400_and_600_are_held_as_its_quiet_reads_are(self):
+        # Its busy reads, past the idle events with no quiet wait: a pool gauge may fall, not rise;
+        # any other gauge holds still; a pair is judged apart from the other.
+        row = "harness-new/churn_all_day"
+        held = {f"{row}/blocks@100": 7, f"{row}/blocks@200": 7, f"{row}/blocks@400": 9,
+                f"{row}/blocks@600": 8, f"{row}/shadows@400": 2, f"{row}/shadows@600": 2}
+        self.assertEqual(self.problems(recs(gauge=held), None), [])
+        rose = dict(held, **{f"{row}/blocks@600": 10, f"{row}/shadows@600": 3})
+        self.assertEqual(self.problems(recs(gauge=rose), None), [
+            f"gauge {row}/blocks: 9 at iteration 400, 10 at 600",
+            f"gauge {row}/shadows: 2 at iteration 400, 3 at 600"])
+        # @400 is never compared with @200, nor @600 read alone.
+        self.assertEqual(self.problems(recs(gauge={f"{row}/blocks@200": 7, f"{row}/blocks@400": 9,
+                                                   f"{row}/shadows@600": 5}), None), [])
+        self.assertEqual(results.GAUGE_POINTS, ("100", "200", "400", "600", "drop"))
+
     def test_a_plays_excess_at_frames_100_and_200_is_held_flat_as_the_harness_s_gauges(self):
         play = {"replay-rt/s/textures_excess@100": 4, "replay-rt/s/textures_excess@200": 5,
                 "replay-rt/s/buffers_excess@100": 0, "replay-rt/s/buffers_excess@200": 0}

@@ -1,19 +1,25 @@
 //! The runtime's churn rows ([`OwnRow::ChurnAllDay`], [`OwnRow::ChurnRest`]): every kind of a
 //! group made and released together in each of [`ITERATIONS`] iterations, and the device's gauges
-//! read once it settled after the 100th and the 200th, and after its device dropped
-//! ([`super::own::run`]), as the matrix's gauge records of the row. An object kept past an
-//! iteration grows a gauge from the 100th to the 200th; one kept past the device's drop leaves a
-//! gauge above 0 there.
+//! read once it settled and went quiet after the 100th and the 200th, once it settled with no
+//! quiet wait after the 400th and the 600th, and after its device dropped ([`super::own::run`]),
+//! as the matrix's gauge records of the row. An object kept past an iteration grows a gauge from
+//! the 100th to the 200th; one kept past the device's drop leaves a gauge above 0 there; idle
+//! memory the runtime keeps without bound while the program runs grows one from the 400th to the
+//! 600th.
 //!
 //! An iteration commits one command buffer that uses what it made, waits for it, and releases
 //! everything it made before the next begins, so a settled read sees only what the device keeps
 //! of its own: its caches, bounded, which the first iterations fill. A read waits, at most
 //! [`SETTLE`], for no release waiting, no command buffer unretired, no memory given back and not
-//! yet freed, no idle memory, and two reads [`STILL`] apart that agree. The runtime keeps idle
-//! memory until 1,024 of the device's events have passed since it went idle, which a row's
-//! hundred iterations may not reach, and frees all of it, the staging region included, once the
-//! device is quiet, nothing in flight and no event for a second: so a read waits past that second,
-//! and the memory pool's allocations it reads (`blocks`) are those its caches hold, at either read. Memory given back and still not freed when
+//! yet freed, and two reads [`STILL`] apart that agree. The runtime keeps idle memory until 1,024
+//! of the device's events have passed since it went idle, which a row's hundred iterations may
+//! not reach, and frees all of it, the staging region included, once the device is quiet, nothing
+//! in flight and no event for a second. So the leak reads, after the 100th and the 200th, wait for
+//! no idle memory too, past that second: the memory pool's allocations they read (`blocks`) are
+//! those its caches hold. The busy reads, after the 400th and the 600th, wait for no idle memory:
+//! each comes more than [`IDLE_EVENTS`] events after the quiet read after the 200th, as the row
+//! counts them at least (its takes and its command buffers scheduled), or the row fails, so what
+//! they read is the idle memory the runtime's rule holds while the program runs, past its events. Memory given back and still not freed when
 //! the wait runs out fails the row, naming the gauge and its value; another wait that runs out is
 //! named on the row's line and the read taken as it stood.
 //!
@@ -25,6 +31,7 @@
 //! [`OwnRow::ChurnAllDay`]: crate::authored::OwnRow::ChurnAllDay
 //! [`OwnRow::ChurnRest`]: crate::authored::OwnRow::ChurnRest
 
+use super::own::IDLE_EVENTS;
 use super::{error, named};
 use crate::authored::{icb_library_air, library_air, render_library_air};
 use crate::plan::{self, Constant};
@@ -38,9 +45,11 @@ use std::ptr::NonNull;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// The iterations of a churn row, and those after which it reads the gauges.
-const ITERATIONS: u32 = 200;
+/// The iterations of a churn row; those after which it reads the gauges once the device is quiet
+/// (the leak reads); and those after which it reads them with no quiet wait (the busy reads).
+const ITERATIONS: u32 = 600;
 const READ_AFTER: [u32; 2] = [100, 200];
+const BUSY_AFTER: [u32; 2] = [400, 600];
 
 /// The longest a read waits for the device to settle, and how far apart its two agreeing reads
 /// are.
@@ -177,28 +186,47 @@ fn churn(
     let mut reads = Vec::new();
     let mut unsettled = Vec::new();
     let mut first = Vec::new();
+    // The device's events at the last quiet read, and those past it at each busy read.
+    let (mut quiet_at, mut passed) = (events(device), Vec::new());
     for at in 1..=ITERATIONS {
         let before = iteration(at)?;
         if at == 1 {
             first = before;
         }
-        if READ_AFTER.contains(&at) {
-            let (read, still) = settled(device);
-            if !still {
-                // Memory given back and still not freed once the wait ran out fails the row: its
-                // read is no settled one.
-                let unfreed = device.counters().gauges().unfreed_bytes;
-                if unfreed != 0 {
-                    return Err(format!(
-                        "unfreed_bytes {unfreed} after iteration {at}: memory given back and not \
-                         freed in {SETTLE:?}"
-                    )
-                    .into());
-                }
-                unsettled.push(at);
-            }
-            reads.push(read);
+        let quiet = READ_AFTER.contains(&at);
+        if !quiet && !BUSY_AFTER.contains(&at) {
+            continue;
         }
+        if !quiet {
+            let since = events(device) - quiet_at;
+            if since <= IDLE_EVENTS {
+                return Err(format!(
+                    "{since} events counted from the last quiet read to iteration {at}, no more \
+                     than the runtime's {IDLE_EVENTS} idle events: the busy read would not be \
+                     past them"
+                )
+                .into());
+            }
+            passed.push(since);
+        }
+        let (read, still) = settled(device, quiet);
+        if !still {
+            // Memory given back and still not freed once the wait ran out fails the row: its
+            // read is no settled one.
+            let unfreed = device.counters().gauges().unfreed_bytes;
+            if unfreed != 0 {
+                return Err(format!(
+                    "unfreed_bytes {unfreed} after iteration {at}: memory given back and not \
+                     freed in {SETTLE:?}"
+                )
+                .into());
+            }
+            unsettled.push(at);
+        }
+        if quiet {
+            quiet_at = events(device);
+        }
+        reads.push(read);
     }
     let live = |gauges: &[(&'static str, u64)]| {
         (group.iter())
@@ -212,22 +240,34 @@ fn churn(
             .collect::<Vec<_>>()
             .join(", ")
     };
-    let moved: Vec<String> = (reads[0].iter().zip(&reads[1]))
-        .filter(|((_, at), (_, then))| at != then)
-        .map(|((gauge, at), (_, then))| format!("{gauge} {at} -> {then}"))
-        .collect();
-    let [at, then] = READ_AFTER;
-    let held = match moved.is_empty() {
-        true => "every gauge held".to_owned(),
-        false => format!("moved: {}", moved.join(", ")),
+    let held = |first: &[(&'static str, u64)], second: &[(&'static str, u64)]| {
+        let moved: Vec<String> = (first.iter().zip(second))
+            .filter(|((_, at), (_, then))| at != then)
+            .map(|((gauge, at), (_, then))| format!("{gauge} {at} -> {then}"))
+            .collect();
+        match moved.is_empty() {
+            true => "every gauge held".to_owned(),
+            false => format!("moved: {}", moved.join(", ")),
+        }
     };
+    let ([at, then], [busy, busier]) = (READ_AFTER, BUSY_AFTER);
     let mut lines = vec![
         format!(
             "{ITERATIONS} iterations, each making and releasing {made}; live in the first \
              before its release: {}",
             live(&first)
         ),
-        format!("settled after the {at}th and the {then}th: {held}"),
+        format!(
+            "settled and quiet after the {at}th and the {then}th: {}",
+            held(&reads[0], &reads[1])
+        ),
+        format!(
+            "settled with no quiet wait after the {busy}th and the {busier}th, at least {} and {} \
+             events after the quiet read: {}",
+            passed[0],
+            passed[1],
+            held(&reads[2], &reads[3])
+        ),
     ];
     if !unsettled.is_empty() {
         lines.push(format!(
@@ -238,35 +278,47 @@ fn churn(
         lines,
         times: Vec::new(),
         metrics: Vec::new(),
-        gauges: ["100", "200"].into_iter().zip(reads).collect(),
+        gauges: ["100", "200", "400", "600"]
+            .into_iter()
+            .zip(reads)
+            .collect(),
     })
 }
 
-/// The device's recorded gauges once it settled (the module's docs), and whether it did within
-/// [`SETTLE`]; past it, the last read.
-fn settled(device: &rt::Device) -> (Vec<(&'static str, u64)>, bool) {
+/// The device's recorded gauges once it settled (the module's docs), and, where `quiet`, went
+/// quiet, its idle memory freed; and whether it did within [`SETTLE`]; past it, the last read.
+fn settled(device: &rt::Device, quiet: bool) -> (Vec<(&'static str, u64)>, bool) {
     let counters = device.counters();
     let since = Instant::now();
     let mut last: Option<Vec<(&'static str, u64)>> = None;
     loop {
         let gauges = counters.gauges();
-        let quiet = gauges.releases_waiting == 0
+        let idle = gauges.shared_idle_bytes
+            + gauges.private_idle_bytes
+            + gauges.preprocess_idle_bytes
+            + gauges.staging_bytes;
+        let ready = gauges.releases_waiting == 0
             && gauges.command_buffers == 0
             && gauges.unfreed_bytes == 0
-            && gauges.shared_idle_bytes == 0
-            && gauges.private_idle_bytes == 0
-            && gauges.preprocess_idle_bytes == 0
-            && gauges.staging_bytes == 0;
+            && (!quiet || idle == 0);
         let read = recorded(gauges);
-        if quiet && last.as_ref() == Some(&read) {
+        if ready && last.as_ref() == Some(&read) {
             return (read, true);
         }
         if since.elapsed() > SETTLE {
             return (read, false);
         }
-        last = quiet.then_some(read);
+        last = ready.then_some(read);
         thread::sleep(STILL);
     }
+}
+
+/// The device's events so far, at least: its takes of blocks (`Metrics::takes`) and its command
+/// buffers scheduled (`Metrics::commit_to_scheduled`), each one committed. Its copies' spans of
+/// the staging region are events too, and are left out.
+fn events(device: &rt::Device) -> u64 {
+    let metrics = device.counters().metrics();
+    metrics.takes.count + metrics.commit_to_scheduled.iter().sum::<u64>()
 }
 
 /// `result`'s value, or `None` where the device refuses it with an error `skips` takes, its

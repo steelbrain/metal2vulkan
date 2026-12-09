@@ -189,11 +189,13 @@
 //! then (`wait_a_gap_p50`, `wait_a_gap_p90`, `wait_a_per_cb`), judged as `export_submit_cost`'s are; its check is
 //! that every command buffer completes, each waiter after its signaller.
 //! `churn_all_day` and `churn_rest` make and release every object kind of their group together
-//! in each of 200 iterations, and record no time: they print the device's gauges, read once it
-//! settled and went quiet, its idle memory freed, after the 100th and the 200th iterations and
-//! after their device dropped, as
-//! `M2V-MATRIX gauge harness-<runtime>/<row>/<gauge>@100`, `@200` and `@drop`, which the matrix
-//! judges as it judges every gauge: still from `@100` to `@200`, and 0 at `@drop`. Their gauges are
+//! in each of 600 iterations, and record no time: they print the device's gauges, read once it
+//! settled and went quiet, its idle memory freed, after the 100th and the 200th iterations, once
+//! it settled with no quiet wait, each read more than 1,024 of the device's events after the
+//! quiet one, after the 400th and the 600th, and after their device dropped, as
+//! `M2V-MATRIX gauge harness-<runtime>/<row>/<gauge>@100`, `@200`, `@400`, `@600` and `@drop`,
+//! which the matrix judges as it judges every gauge: still from `@100` to `@200` and from `@400`
+//! to `@600`, and 0 at `@drop`. Their gauges are
 //! the harness's and eleven its workloads' records leave out: imports, exports, surface imports and
 //! buffers, plane stand-ins, shadows, stage entries, resolve images, textures copied over,
 //! occlusion pools and indirect command buffers; the bytes of the preprocess regions executions

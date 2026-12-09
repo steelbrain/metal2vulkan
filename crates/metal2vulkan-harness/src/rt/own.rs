@@ -71,7 +71,7 @@ const EARLY: Duration = Duration::from_millis(2);
 
 /// The runtime's idle events: an idle allocation is passed over, and freed, once this many of
 /// the device's events have passed since it went idle, as well as 250 ms.
-const IDLE_EVENTS: u64 = 1024;
+pub(super) const IDLE_EVENTS: u64 = 1024;
 
 /// How many commits past [`IDLE_EVENTS`] the idle row with commits allows a free to begin: about
 /// 25 ms of them.
