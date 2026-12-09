@@ -201,7 +201,8 @@ pub(crate) struct Work {
     changed: Condvar,
     /// A span of the staging region another call held was released, or the device closed or was
     /// lost: a staging call asleep for it looks again ([`Work::stage`]). Signalled only while one
-    /// sleeps ([`WorkState::span_sleepers`]).
+    /// sleeps ([`WorkState::span_sleepers`]), and at the end of each make of the staging region,
+    /// for the calls waiting for it ([`Work::make_staging_region`]).
     spans: Condvar,
     /// The progress value whose completion can leave room for what a queue holds, a group or a
     /// command buffer held for room: the first of that queue's submissions not seen complete
@@ -276,6 +277,9 @@ pub(crate) struct WorkState {
     awaited: bool,
     /// The staging region, from the first copy on.
     region: Option<Region>,
+    /// A call is making the staging region ([`Work::make_staging_region`]), with the lock
+    /// dropped: no other call makes one meanwhile.
+    region_making: bool,
     /// The Managed buffers' ranges named since the last commit.
     changes: Changes,
     /// Something changed that may let a held segment or group go.
@@ -868,6 +872,7 @@ impl Work {
                 flush: 0,
                 awaited: false,
                 region: None,
+                region_making: false,
                 changes: Changes::default(),
                 dirty: false,
                 stop: false,
@@ -1412,23 +1417,44 @@ impl Work {
     /// Makes the staging region where none is made yet: on the block-maker thread, its first work
     /// (`crate::memory::Internal::StagingRegion`), or on a copy's own thread where that thread
     /// made none, counted in
-    /// [`Metrics::staging_region_allocations`](crate::Metrics::staging_region_allocations).
+    /// [`Metrics::staging_region_allocations`](crate::Metrics::staging_region_allocations). One
+    /// make runs at a time ([`WorkState::region_making`]): a call that finds another's in flight
+    /// waits, without the lock, for it to end, and makes the region itself only where that make
+    /// failed. So two first copies make one region, and no call allocates one it then frees.
     ///
     /// Err: what [`Region::new`] returns.
     pub(crate) fn make_staging_region(&self, core: &Core) -> Result<(), Error> {
-        if self.lock().region.is_some() {
+        let mut state = self.lock();
+        while state.region_making && state.region.is_none() && !state.closed {
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            {
+                state.region_waiters += 1;
+            }
+            state = (self.spans.wait(state)).unwrap_or_else(PoisonError::into_inner);
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            {
+                state.region_waiters -= 1;
+            }
+        }
+        if state.region.is_some() || state.closed {
             return Ok(());
         }
-        let made = Region::new(core, REGION_LEN, Site::StagingRegion)?;
+        state.region_making = true;
+        drop(state);
+        let made = Region::new(core, REGION_LEN, Site::StagingRegion);
         let mut state = self.lock();
-        if state.region.is_none() && !state.closed {
+        state.region_making = false;
+        // The calls waiting for this make look again: at the region, or, where it failed, to
+        // make it themselves.
+        self.spans.notify_all();
+        let made = made?;
+        if state.closed {
+            drop(state);
+            // SAFETY: the device closed while it was made; nothing used it.
+            unsafe { made.free(core) };
+        } else {
             state.region = Some(made);
             core.counters.rise_by(Gauge::StagingBytes, REGION_LEN);
-        } else {
-            drop(state);
-            // SAFETY: another call made the region first, or the device closed; nothing used this
-            // one.
-            unsafe { made.free(core) };
         }
         Ok(())
     }
