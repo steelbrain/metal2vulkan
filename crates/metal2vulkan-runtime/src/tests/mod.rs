@@ -147,6 +147,7 @@ mod over_aliases;
 mod over_causes;
 mod over_reads;
 mod pass;
+mod pass_counts;
 mod patch;
 mod pixel_format_info;
 mod pixel_interlock;

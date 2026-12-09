@@ -408,10 +408,30 @@ pub(crate) enum Metric {
     AllocationRetriesMade,
     /// [`Metrics::record_retries`].
     RecordRetries,
+    /// [`Metrics::renderings_before_first_draw`].
+    RenderingsBeforeFirstDraw,
+    /// [`Metrics::fusable_passes`].
+    FusablePasses,
+    /// [`Metrics::fusable_pass_barriers`].
+    FusablePassBarriers,
+    /// [`Metrics::repeated_state_sets`].
+    RepeatedStateSets,
+    /// [`Metrics::held_state_records`].
+    HeldStateRecords,
+    /// [`Metrics::held_state_records_at_first_draws`].
+    HeldStateRecordsAtFirstDraws,
+    /// [`Metrics::over_copies_before_clears`].
+    OverCopiesBeforeClears,
+    /// [`Metrics::over_copy_bytes_before_clears`].
+    OverCopyBytesBeforeClears,
+    /// [`Metrics::over_backs_after_dont_care`].
+    OverBacksAfterDontCare,
+    /// [`Metrics::over_back_bytes_after_dont_care`].
+    OverBackBytesAfterDontCare,
 }
 
 /// The number of [`Metric`]s.
-const METRICS: usize = Metric::RecordRetries as usize + 1;
+const METRICS: usize = Metric::OverBackBytesAfterDontCare as usize + 1;
 
 /// Every [`Metric`], in its order: each at its own index.
 const METRIC_ORDER: [Metric; METRICS] = [
@@ -513,6 +533,16 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::AllocationRetries,
     Metric::AllocationRetriesMade,
     Metric::RecordRetries,
+    Metric::RenderingsBeforeFirstDraw,
+    Metric::FusablePasses,
+    Metric::FusablePassBarriers,
+    Metric::RepeatedStateSets,
+    Metric::HeldStateRecords,
+    Metric::HeldStateRecordsAtFirstDraws,
+    Metric::OverCopiesBeforeClears,
+    Metric::OverCopyBytesBeforeClears,
+    Metric::OverBacksAfterDontCare,
+    Metric::OverBackBytesAfterDontCare,
 ];
 
 // Each metric of the order is at its own index.
@@ -1087,6 +1117,16 @@ struct Atomics {
     allocation_retries: AtomicU64,
     allocation_retries_made: AtomicU64,
     record_retries: AtomicU64,
+    renderings_before_first_draw: AtomicU64,
+    fusable_passes: AtomicU64,
+    fusable_pass_barriers: AtomicU64,
+    repeated_state_sets: AtomicU64,
+    held_state_records: AtomicU64,
+    held_state_records_at_first_draws: AtomicU64,
+    over_copies_before_clears: AtomicU64,
+    over_copy_bytes_before_clears: AtomicU64,
+    over_backs_after_dont_care: AtomicU64,
+    over_back_bytes_after_dont_care: AtomicU64,
     /// Each [`Part`]'s calls, at its index: their count, bytes, total and longest nanoseconds,
     /// and those over each of [`OVER_NANOS`].
     parts: [[AtomicU64; 7]; PARTS],
@@ -1346,6 +1386,16 @@ impl Counters {
             Metric::AllocationRetries => &a.allocation_retries,
             Metric::AllocationRetriesMade => &a.allocation_retries_made,
             Metric::RecordRetries => &a.record_retries,
+            Metric::RenderingsBeforeFirstDraw => &a.renderings_before_first_draw,
+            Metric::FusablePasses => &a.fusable_passes,
+            Metric::FusablePassBarriers => &a.fusable_pass_barriers,
+            Metric::RepeatedStateSets => &a.repeated_state_sets,
+            Metric::HeldStateRecords => &a.held_state_records,
+            Metric::HeldStateRecordsAtFirstDraws => &a.held_state_records_at_first_draws,
+            Metric::OverCopiesBeforeClears => &a.over_copies_before_clears,
+            Metric::OverCopyBytesBeforeClears => &a.over_copy_bytes_before_clears,
+            Metric::OverBacksAfterDontCare => &a.over_backs_after_dont_care,
+            Metric::OverBackBytesAfterDontCare => &a.over_back_bytes_after_dont_care,
         }
     }
 
@@ -2621,6 +2671,16 @@ impl Counters {
             allocation_retries: a.allocation_retries.load(Relaxed),
             allocation_retries_made: a.allocation_retries_made.load(Relaxed),
             record_retries: a.record_retries.load(Relaxed),
+            renderings_before_first_draw: a.renderings_before_first_draw.load(Relaxed),
+            fusable_passes: a.fusable_passes.load(Relaxed),
+            fusable_pass_barriers: a.fusable_pass_barriers.load(Relaxed),
+            repeated_state_sets: a.repeated_state_sets.load(Relaxed),
+            held_state_records: a.held_state_records.load(Relaxed),
+            held_state_records_at_first_draws: a.held_state_records_at_first_draws.load(Relaxed),
+            over_copies_before_clears: a.over_copies_before_clears.load(Relaxed),
+            over_copy_bytes_before_clears: a.over_copy_bytes_before_clears.load(Relaxed),
+            over_backs_after_dont_care: a.over_backs_after_dont_care.load(Relaxed),
+            over_back_bytes_after_dont_care: a.over_back_bytes_after_dont_care.load(Relaxed),
             takes: part(Part::Take),
             take_lock_waits: part(Part::TakeLock),
             take_makes: part(Part::TakeMake),
@@ -4214,6 +4274,64 @@ pub struct Metrics {
     /// of the pool's idle allocations: one each, whether the second went or failed too. Metal
     /// counts none.
     pub record_retries: u64,
+    /// Of [`rendering_interrupts`](Self::rendering_interrupts), those before the encoder's first
+    /// draw: a render encoder begins its pass's rendering as it is made, and a call before its
+    /// first draw, or that draw, that records work outside the rendering first (a move of an
+    /// attachment it reads to the feedback layout, a copy into an attachment's shadow or of a
+    /// texture over a buffer, a visibility result mode's copies) ends a rendering that holds no
+    /// draw: one `vkCmdBeginRendering` and `vkCmdEndRendering` pair, or a render pass object's
+    /// begin and end, each with its attachments' load and store. No Metal counterpart.
+    pub renderings_before_first_draw: u64,
+    /// Render encoders that began right after the render encoder before them ended, with no
+    /// other encoder between them and in the same Vulkan command buffer, on the same attachments
+    /// (each attachment's view, the area and the layers alike), where the earlier one resolved
+    /// nothing and this one loads every attachment (`LoadAction::Load`): two renderings where the
+    /// second's begin loads what the first's end stored, which one rendering could hold. No Metal
+    /// counterpart: Metal's render encoders are its program's passes.
+    pub fusable_passes: u64,
+    /// The barriers recorded between the two renderings of each of
+    /// [`fusable_passes`](Self::fusable_passes), each in [`barriers`](Self::barriers) too: the
+    /// earlier encoder's barrier that moves its attachments home, where it records one, and the
+    /// later one's first barrier. No Metal counterpart.
+    pub fusable_pass_barriers: u64,
+    /// Calls of a render encoder's dynamic state setters whose value equals the one the encoder
+    /// holds already: `set_viewport` and `set_viewports` (the same viewports, as many),
+    /// `set_scissor_rect` and `set_scissor_rects` (the same rectangles once cut to the render
+    /// area, as many), `set_cull_mode`, `set_front_facing_winding`, the stencil reference setters
+    /// (once saturated) and `set_blend_color`. Each marks its state to be recorded at the next
+    /// draw, as a call that changes it does. Metal counts none.
+    pub repeated_state_sets: u64,
+    /// Dynamic state commands (`vkCmdSet*`) that a render encoder's draws recorded with the value
+    /// the Vulkan command buffer held already from an earlier draw in it: of the viewports, the
+    /// scissors, the cull mode, the front face, the depth and stencil tests (each command and
+    /// face), the stencil references, the blend constants, the depth bias and its enable, the
+    /// topology and the primitive restart. The command buffer's values are those the runtime's
+    /// draws recorded in it since it began, forgotten where the runtime binds a graphics pipeline
+    /// of its own in it (a sample copy's draw). Metal counts none.
+    pub held_state_records: u64,
+    /// Of [`held_state_records`](Self::held_state_records), those at a render encoder's first
+    /// draw, which records every dynamic state: each encoder starts with all of them to record,
+    /// whatever an earlier encoder of the command buffer left. Metal counts none.
+    pub held_state_records_at_first_draws: u64,
+    /// Of the copies into a texture over a buffer in an image of its own by the Shared rules
+    /// ([`over_copies`](Self::over_copies)), those owed before a render encoder whose load action
+    /// for it is `Clear` over its whole image (the pass's Vulkan render area covers its level, its
+    /// texture's only), each of which the clear overwrites: a copy the encoder's begin records,
+    /// or, at the texture's first use in its command buffer's segment, the leading copy of the
+    /// submission it leans on, which a submission makes once an image whatever its other
+    /// segments' first uses. No Metal counterpart.
+    pub over_copies_before_clears: u64,
+    /// The bytes of [`over_copies_before_clears`](Self::over_copies_before_clears).
+    pub over_copy_bytes_before_clears: u64,
+    /// Textures over a buffer in an image of their own by the Shared rules that a render encoder
+    /// whose store action for them is `DontCare` left owing their copy back
+    /// ([`over_copies`](Self::over_copies)) as it ended: their texels are undefined after such a
+    /// pass, and that copy writes them into the buffer. A later write of the image before the
+    /// copy is made owes it again, so each counts a copy the store action leaves unneeded at
+    /// most. No Metal counterpart.
+    pub over_backs_after_dont_care: u64,
+    /// The bytes of [`over_backs_after_dont_care`](Self::over_backs_after_dont_care).
+    pub over_back_bytes_after_dont_care: u64,
     /// Takes from the pool on the consumer's threads, each whole: a block of
     /// [`Device::take_block`](crate::Device::take_block) and a texture block, carved from a free
     /// range or from an allocation the take made ([`take_makes`](Self::take_makes)); their bytes

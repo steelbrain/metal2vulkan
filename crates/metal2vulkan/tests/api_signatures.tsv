@@ -1598,6 +1598,8 @@ field	metal2vulkan-runtime::Metrics.first_use_variant_waits	pub first_use_varian
 field	metal2vulkan-runtime::Metrics.first_use_wait_max_nanos	pub first_use_wait_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.first_use_wait_nanos	pub first_use_wait_nanos: u64
 field	metal2vulkan-runtime::Metrics.first_use_waits	pub first_use_waits: u64
+field	metal2vulkan-runtime::Metrics.fusable_pass_barriers	pub fusable_pass_barriers: u64
+field	metal2vulkan-runtime::Metrics.fusable_passes	pub fusable_passes: u64
 field	metal2vulkan-runtime::Metrics.gpu_end_to_handler	pub gpu_end_to_handler: [u64; STAGE_BUCKETS]
 field	metal2vulkan-runtime::Metrics.gpu_end_to_handler_nanos	pub gpu_end_to_handler_nanos: u64
 field	metal2vulkan-runtime::Metrics.gpu_end_to_handler_steps_nanos	pub gpu_end_to_handler_steps_nanos: [u64; HANDLER_STEPS]
@@ -1612,6 +1614,8 @@ field	metal2vulkan-runtime::Metrics.held_release_starts	pub held_release_starts:
 field	metal2vulkan-runtime::Metrics.held_releases	pub held_releases: u64
 field	metal2vulkan-runtime::Metrics.held_start_gap_nanos	pub held_start_gap_nanos: u64
 field	metal2vulkan-runtime::Metrics.held_starts	pub held_starts: u64
+field	metal2vulkan-runtime::Metrics.held_state_records	pub held_state_records: u64
+field	metal2vulkan-runtime::Metrics.held_state_records_at_first_draws	pub held_state_records_at_first_draws: u64
 field	metal2vulkan-runtime::Metrics.home_lock_waits	pub home_lock_waits: Timed
 field	metal2vulkan-runtime::Metrics.idle_frees_by_age	pub idle_frees_by_age: [u64; 6]
 field	metal2vulkan-runtime::Metrics.idle_reuses_by_age	pub idle_reuses_by_age: [u64; 7]
@@ -1642,8 +1646,11 @@ field	metal2vulkan-runtime::Metrics.mesh_object_grids_in_pieces	pub mesh_object_
 field	metal2vulkan-runtime::Metrics.mesh_object_grids_whole	pub mesh_object_grids_whole: u64
 field	metal2vulkan-runtime::Metrics.mesh_threadgroups_past_device	pub mesh_threadgroups_past_device: u64
 field	metal2vulkan-runtime::Metrics.other_barriers	pub other_barriers: u64
+field	metal2vulkan-runtime::Metrics.over_back_bytes_after_dont_care	pub over_back_bytes_after_dont_care: u64
+field	metal2vulkan-runtime::Metrics.over_backs_after_dont_care	pub over_backs_after_dont_care: u64
 field	metal2vulkan-runtime::Metrics.over_copies	pub over_copies: u64
 field	metal2vulkan-runtime::Metrics.over_copies_alignment	pub over_copies_alignment: u64
+field	metal2vulkan-runtime::Metrics.over_copies_before_clears	pub over_copies_before_clears: u64
 field	metal2vulkan-runtime::Metrics.over_copies_dedicated	pub over_copies_dedicated: u64
 field	metal2vulkan-runtime::Metrics.over_copies_dma_buf	pub over_copies_dma_buf: u64
 field	metal2vulkan-runtime::Metrics.over_copies_dma_bufs	pub over_copies_dma_bufs: u64
@@ -1675,6 +1682,7 @@ field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind_view_storage	pub ove
 field	metal2vulkan-runtime::Metrics.over_copies_view_storage	pub over_copies_view_storage: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes	pub over_copy_bytes: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_alignment	pub over_copy_bytes_alignment: u64
+field	metal2vulkan-runtime::Metrics.over_copy_bytes_before_clears	pub over_copy_bytes_before_clears: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_dedicated	pub over_copy_bytes_dedicated: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_dma_buf	pub over_copy_bytes_dma_buf: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_dma_bufs	pub over_copy_bytes_dma_bufs: u64
@@ -1728,6 +1736,8 @@ field	metal2vulkan-runtime::Metrics.render_records_read	pub render_records_read:
 field	metal2vulkan-runtime::Metrics.render_records_stale	pub render_records_stale: u64
 field	metal2vulkan-runtime::Metrics.render_weight_past_kernel_bound_max	pub render_weight_past_kernel_bound_max: u64
 field	metal2vulkan-runtime::Metrics.rendering_interrupts	pub rendering_interrupts: u64
+field	metal2vulkan-runtime::Metrics.renderings_before_first_draw	pub renderings_before_first_draw: u64
+field	metal2vulkan-runtime::Metrics.repeated_state_sets	pub repeated_state_sets: u64
 field	metal2vulkan-runtime::Metrics.resolve_copies	pub resolve_copies: u64
 field	metal2vulkan-runtime::Metrics.resolve_copy_bytes	pub resolve_copy_bytes: u64
 field	metal2vulkan-runtime::Metrics.resolves	pub resolves: u64
