@@ -32,7 +32,7 @@ Columns:
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 8 | 8 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 99 | 99 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Limit` | 23 | 23 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Limit` | 24 | 23 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 32 | 32 | 0 | 0 | 0 | 0 | 0 |
 
 ## Totals by basis
@@ -45,7 +45,7 @@ Columns:
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 33 | 27 | 0 | 0 | 39 | 0 | 0 | 0 |
-| The runtime's `Limit` | 0 | 0 | 0 | 16 | 7 | 0 | 0 | 0 |
+| The runtime's `Limit` | 0 | 0 | 0 | 16 | 8 | 0 | 0 | 0 |
 | The runtime's `Gap` | 0 | 0 | 0 | 2 | 30 | 0 | 0 | 0 |
 
 ## 1. Translator and front-end refusals (`Unsupported`: a `Feature` and its `Needs`)
@@ -334,6 +334,7 @@ Columns:
 | `LodClampVariants` | A sampler state bound with LOD clamps of its own past the variants the runtime holds at once | every device (a public call's own check of its arguments) | `ours`: the runtime's 4,000 variant elements | 1: `crates/metal2vulkan-runtime/src/arrays.rs (place_variant)` | `-` |
 | `LevelElements` | A dispatch or a draw that binds a texture of more than one level to a slot its function writes or reads at a level other than the constant 0 (MSL... | every device (a public call's own check of its arguments) | `ours`: the runtime's 65,536 level elements, 4,096 runs of 16 | 2: `crates/metal2vulkan-runtime/src/arrays.rs (place_levels)`, `crates/metal2vulkan-runtime/src/texture.rs (hold_levels)` | `-` |
 | `MemoryAllocations` | A `VkDeviceMemory` allocation past the device's `maxMemoryAllocationCount` live ones, refused before the driver is called | at the device's limit | `device`: the device's `maxMemoryAllocationCount` | 1: `crates/metal2vulkan-runtime/src/memory.rs (allocate)` | `-` |
+| `HostMemory` | An allocation that would take the bytes the runtime holds in host memory past the consumer's limit, refused before the driver is called | - | `ours`: the consumer's host-memory limit, a contract value it gives the device | 0 | `-` |
 | `AllocationNotMapped` | A take that no free range fits made an allocation that the consumer's `BlockMappings::map` did not map | every device (a public call's own check of its arguments) | `ours`: the consumer's hook gave the allocation no place in its own address range | 1: `crates/metal2vulkan-runtime/src/memory.rs (own)` | `-` |
 | `AllocationAddress` | A take that no free range fits made an allocation whose device address the device placed off a multiple of 16 (`Device::take_block`, and the... | at the device's limit | `device`: the address `vkGetBufferDeviceAddress` gives the allocation's buffer | 1: `crates/metal2vulkan-runtime/src/memory.rs (make_allocation)` | `-` |
 | `NoImport` | An import of a handle the device does not take (`Device::import_dma_buf` and `Device::import_dma_bufs` on Unix, `Device::import_host_memory`, a... | at the device's limit | `device`: the device's extensions, features, queue family and external buffer properties | 8: `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_form, 2 sites)`, `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_texture)` (+5) | `-` |

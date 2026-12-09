@@ -598,6 +598,20 @@ pub struct DeviceOptions {
     /// breach entry that holds no ceiling counts as kept under 0, the default, so on a device
     /// given 0 every memory breach refuses.
     pub stage_memory_ceiling: u64,
+    /// No Metal counterpart: the most bytes the runtime holds in host memory at once for the
+    /// pool's Shared allocations and for Private memory that spilled out of the Private memory
+    /// type, a block's allocation or a texture's own
+    /// ([`Gauges::host_bytes`](crate::Gauges::host_bytes)). It is a contract value the consumer
+    /// computes from the memory it gives the program; the runtime takes no other path by it, on
+    /// any device. An allocation that would take those bytes past it is refused before the
+    /// driver is called ([`Limit::HostMemory`](crate::Limit::HostMemory)), where it still would
+    /// once the pool has freed its idle allocations whose work completed; an allocation the
+    /// block-maker thread makes ahead of need that it refuses is not made, and is made once the
+    /// bytes fall. The staging of copies between textures and the CPU, the parameter ring's
+    /// blocks, imported memory and Private memory in the Private type count against no limit.
+    /// `None`, the default, is no limit. Metal's nearest counterpart is
+    /// `recommendedMaxWorkingSetSize`, which this does not implement.
+    pub host_memory_limit: Option<u64>,
     /// For the device tests: what the block-maker thread does with the internals asked of it,
     /// from its first work on.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

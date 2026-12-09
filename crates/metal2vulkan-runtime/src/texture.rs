@@ -5031,13 +5031,15 @@ impl Made {
                 .memory_type_index(memory_type)
                 .push_next(&mut own);
             // SAFETY: the type, and each a spill takes, is one the image's requirements allow, and
-            // the allocation its own.
+            // the allocation its own. Its first type is device-local, so the allocation takes host
+            // charge only where it spills.
             let (memory, spilled) = unsafe {
                 memory::allocate_spilling(
                     core,
                     MemoryClass::Private,
                     bits,
                     &allocate,
+                    requirements.size,
                     Some(Site::Texture),
                 )
             }?;
@@ -5130,6 +5132,8 @@ impl Made {
                     core.counters.fall(Gauge::Blocks);
                     core.counters.fall_by(Gauge::TextureOwnBytes, bytes);
                     core.counters.fall_by(Gauge::SpilledBytes, spilled);
+                    // The host charge of a spilled one; one in the Private type took none.
+                    core.counters.fall_by(Gauge::HostBytes, spilled);
                 }
                 Some(Backing::Placed(place)) => core.places.release(core, place),
                 // A surface's plane images are made by `crate::surface` and `crate::d3d11`,

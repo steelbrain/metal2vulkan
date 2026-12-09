@@ -1100,6 +1100,7 @@ fn named(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
         ("lod_clamp_variants", gauges.lod_clamp_variants),
         ("spilled_bytes", gauges.spilled_bytes),
         ("managed_spilled_bytes", gauges.managed_spilled_bytes),
+        ("host_bytes", gauges.host_bytes),
         ("shared_allocation_bytes", gauges.shared_allocation_bytes),
         ("private_allocation_bytes", gauges.private_allocation_bytes),
         ("shared_idle_bytes", gauges.shared_idle_bytes),

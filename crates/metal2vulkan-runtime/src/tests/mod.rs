@@ -79,6 +79,8 @@ mod heap_atomics;
 mod heap_levels;
 mod held_loop_reads;
 mod host_in_place;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod host_limit;
 mod idle;
 mod image_reads;
 mod imageblock;

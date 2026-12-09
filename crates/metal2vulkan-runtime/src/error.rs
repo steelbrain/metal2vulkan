@@ -2874,6 +2874,24 @@ pub enum Limit {
         /// The most allocations the device holds at once.
         max: u32,
     },
+    /// An allocation that would take the bytes the runtime holds in host memory past the
+    /// consumer's limit, refused before the driver is called: an allocation of the pool's Shared
+    /// memory, or one of Private memory spilling out of the Private memory type, a block's or a
+    /// texture's own ([`Gauges::host_bytes`](crate::Gauges::host_bytes),
+    /// [`DeviceOptions::host_memory_limit`](crate::DeviceOptions::host_memory_limit)). It is
+    /// refused only where the limit is still passed once the pool has freed its idle allocations
+    /// whose work completed; a Private allocation meets it only once its own type is out of
+    /// device memory. Metal has no counterpart: its allocations are bounded by memory alone.
+    ///
+    /// Basis: ours (the consumer's host-memory limit, a contract value it gives the device).
+    HostMemory {
+        /// The consumer's limit, in bytes.
+        limit: u64,
+        /// The bytes the runtime held in host memory as the allocation was refused.
+        held: u64,
+        /// The bytes the allocation would have added.
+        len: u64,
+    },
     /// A take that no free range fits made an allocation that the consumer's
     /// [`BlockMappings::map`](crate::BlockMappings::map) did not map: the runtime freed it, and
     /// hands out none of its blocks. Metal has no counterpart: its memory has no second mapping.
@@ -3884,6 +3902,11 @@ impl fmt::Display for Limit {
             Limit::MemoryAllocations { max } => {
                 write!(f, "the device holds {max} memory allocations already")
             }
+            Limit::HostMemory { limit, held, len } => write!(
+                f,
+                "the runtime holds {held} bytes of host memory, and {len} more would pass the \
+                 consumer's limit of {limit}"
+            ),
             Limit::AllocationNotMapped { class, len } => write!(
                 f,
                 "the consumer did not map the {class:?} allocation made for a block of {len} bytes"

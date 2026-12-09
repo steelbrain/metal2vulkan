@@ -630,6 +630,8 @@ pub(crate) enum Gauge {
     SpilledBytes,
     /// [`Gauges::managed_spilled_bytes`].
     ManagedSpilledBytes,
+    /// [`Gauges::host_bytes`].
+    HostBytes,
     /// [`Gauges::shared_allocation_bytes`].
     SharedAllocationBytes,
     /// [`Gauges::private_allocation_bytes`].
@@ -1149,6 +1151,7 @@ struct Atomics {
     device_samplers: AtomicU64,
     spilled_bytes: AtomicU64,
     managed_spilled_bytes: AtomicU64,
+    host_bytes: AtomicU64,
     shared_allocation_bytes: AtomicU64,
     private_allocation_bytes: AtomicU64,
     shared_idle_bytes: AtomicU64,
@@ -2249,6 +2252,7 @@ impl Counters {
             Gauge::DeviceSamplers => &a.device_samplers,
             Gauge::SpilledBytes => &a.spilled_bytes,
             Gauge::ManagedSpilledBytes => &a.managed_spilled_bytes,
+            Gauge::HostBytes => &a.host_bytes,
             Gauge::SharedAllocationBytes => &a.shared_allocation_bytes,
             Gauge::PrivateAllocationBytes => &a.private_allocation_bytes,
             Gauge::SharedIdleBytes => &a.shared_idle_bytes,
@@ -2780,6 +2784,7 @@ impl Counters {
             device_samplers: a.device_samplers.load(Relaxed),
             spilled_bytes: a.spilled_bytes.load(Relaxed),
             managed_spilled_bytes: a.managed_spilled_bytes.load(Relaxed),
+            host_bytes: a.host_bytes.load(Relaxed),
             shared_allocation_bytes: a.shared_allocation_bytes.load(Relaxed),
             private_allocation_bytes: a.private_allocation_bytes.load(Relaxed),
             shared_idle_bytes: a.shared_idle_bytes.load(Relaxed),
@@ -4683,6 +4688,15 @@ pub struct Gauges {
     /// the block's allocation was made), so their kernels read host memory; counted per buffer
     /// while it lives. Metal has no counterpart.
     pub managed_spilled_bytes: u64,
+    /// Bytes the runtime holds in host memory that count against the consumer's limit
+    /// ([`DeviceOptions::host_memory_limit`](crate::DeviceOptions::host_memory_limit)): the
+    /// pool's Shared allocations ([`shared_allocation_bytes`](Self::shared_allocation_bytes)) and
+    /// the Private memory that spilled out of the Private memory type
+    /// ([`spilled_bytes`](Self::spilled_bytes)), their sum once no allocation is being made. The
+    /// staging of copies between textures and the CPU, the parameter ring's blocks, imported
+    /// memory and Private memory in the Private type are not among them. Metal has no
+    /// counterpart.
+    pub host_bytes: u64,
     /// Bytes of the pool's live Shared allocations: the blocks handed out, the free ranges
     /// between them and the idle allocations, as `VkDeviceMemory` the device holds for the
     /// consumer's blocks. Metal's nearest counterpart is `MTLDevice.currentAllocatedSize`, which

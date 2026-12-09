@@ -129,6 +129,7 @@ impl Limit {
             Limit::LodClampVariants { .. } => RefusalBasis::Ours,
             Limit::LevelElements { .. } => RefusalBasis::Ours,
             Limit::MemoryAllocations { .. } => RefusalBasis::Device,
+            Limit::HostMemory { .. } => RefusalBasis::Ours,
             Limit::AllocationNotMapped { .. } => RefusalBasis::Ours,
             Limit::AllocationAddress { .. } => RefusalBasis::Device,
             Limit::NoImport { .. } => RefusalBasis::Device,
