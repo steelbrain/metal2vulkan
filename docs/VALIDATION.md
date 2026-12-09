@@ -455,7 +455,11 @@ such rows of each leg on a line of their own, `two-level rows: N`, each with its
 (`two_level_rows` in `scripts/matrix/results.py`), and that line fails nothing. A re-timed row's
 median is its first pass's. `harness_rows` (in `scripts/matrix/results.py`) gives, under a leg's line, every harness
 row's time, its GPU time and, where the leg counted them, its instructions per run (with the
-runtime's own).
+runtime's own). Under the line of a leg that a time key fails, the round shows every sample of that
+key by pass: the first pass's reading, the second process's, the re-time's and each alone run's,
+at the commit, at its base and at the three stored commits before the base that hold the leg's
+harness suite, a commit measured under another harness key or on another node marked
+(`time_sample_lines`). The samples fail nothing.
 
 The golden hash table's translations do not move. The table compiles through
 `Device::from_queries`. When its test reports a cell that changed under an unchanged

@@ -333,8 +333,9 @@ def harness_key(listing):
 
 
 #: The suites of the round's harness items (round.py's HARNESS_KINDS), whose records the harness
-#: measured.
-HARNESS_SUITES = ("harness", "harness-again", "harness-retime")
+#: measured: the harness item's own first (HARNESS_SUITE), its rows' re-time folded in (fold_retime).
+HARNESS_SUITE = "harness"
+HARNESS_SUITES = (HARNESS_SUITE, "harness-again", "harness-retime")
 
 
 def suite_bases(leg_id, suites, ancestors, key, any_key=False):
@@ -714,6 +715,70 @@ def retimed(values, key):
 #: The end of the line of a first-pass outlier the re-time did not print (retimed): it has one
 #: pass, which decides it as a leg's one pass does, never counted as a second pass that agrees.
 NOT_RETIMED = "; not re-timed: the re-time printed no reading of it, so this one pass decides it"
+#: A time_outliers line's key: `time <key>: ...`.
+TIME_LINE = re.compile(r"^time (\S+): ")
+#: How many stored commits before a failing time key's base show its samples (time_sample_lines).
+EARLIER_COMMITS = 3
+
+
+def time_samples(times, key):
+    """KEY's samples in TIMES, a leg's time records at one commit (its re-time folded in, fold_retime,
+    and its second process's, HARNESS_AGAIN, among them), each (pass, microseconds), in the order the
+    passes ran: `first`, the first pass's reading (FIRST_READING, or the row's own key where the
+    re-time did not time it); `again`, the second process's; `re-time`, the re-time's, which holds
+    the row's key once its first reading is marked; `alone 1` and `alone 2`, its alone runs
+    (HARNESS_ALONE). A pass with no reading is left out. A key that is no harness row's time on the
+    runtime (HARNESS_NEW) has its one reading, `recorded`."""
+    if not key.startswith(HARNESS_NEW):
+        return [("recorded", times[key])] if key in times else []
+    row = key[len(HARNESS_NEW):]
+    marked = FIRST_READING + row in times
+    found = [("first", times.get(FIRST_READING + row) if marked else times.get(key)),
+             ("again", times.get(f"{HARNESS_AGAIN}new/{row}")),
+             ("re-time", times.get(key) if marked else None),
+             *((f"alone {pair}", times.get(f"{HARNESS_ALONE}{row}/{pair}/new")) for pair in range(1, RETIME_PAIRS + 1))]
+    return [(name, value) for name, value in found if value is not None]
+
+
+def failing_time_keys(lines):
+    """The keys of LINES, a leg's failing lines from time_outliers (`time <key>: ...`), in order."""
+    return [m.group(1) for m in map(TIME_LINE.match, lines) if m]
+
+
+def time_sample_lines(leg_id, key, sha, times, base, ancestors, harness, node):
+    """The round's lines under a failing time KEY of LEG_ID (failing_time_keys), judged by nothing:
+    its samples by pass (time_samples) at the commit SHA, in TIMES, the leg's time records; at BASE,
+    the sha of its harness suite's base; and at the EARLIER_COMMITS stored commits before the base
+    whose documents hold the leg's harness suite (the nearest where it has no base). ANCESTORS are
+    the commit's stored first-parent ancestors as (sha, document), nearest first, as suite_bases
+    reads them; a stored commit's samples are its harness suites' (HARNESS_SUITES). A commit measured
+    under a harness key other than HARNESS, or on a node other than NODE (the leg's harness suite's
+    now), says so: its times compare with these under neither rule (base_records)."""
+    def held(doc):
+        return doc.get("legs", {}).get(leg_id, {}).get("suites", {})
+
+    def stored_times(doc):
+        return {k: v for name in HARNESS_SUITES
+                for k, v in held(doc).get(name, {}).get("records", {}).get("time", {}).items()}
+
+    def shown(label, doc_sha, values, doc=None):
+        samples = ", ".join(f"{value:.1f} ({name})" for name, value in time_samples(values, key))
+        marks = []
+        if doc is not None and (harness is None or doc.get(HARNESS_KEY) != harness):
+            marks.append("under another harness key")
+        if doc is not None and held(doc).get(HARNESS_SUITE, {}).get("node") != node:
+            marks.append("on another node")
+        return f"  {doc_sha[:10]}, {label}: {samples or 'none recorded'}" + "".join(f"; {mark}" for mark in marks)
+
+    at = next((i for i, (doc_sha, _) in enumerate(ancestors) if doc_sha == base), None)
+    lines = [f"time {key}: its samples by pass, in us", shown("this commit", sha, times)]
+    if at is None:
+        lines.append("  no base")
+    else:
+        lines.append(shown("its base", base, stored_times(ancestors[at][1]), ancestors[at][1]))
+    earlier = [(doc_sha, doc) for doc_sha, doc in ancestors[0 if at is None else at + 1:]
+               if HARNESS_SUITE in held(doc)][:EARLIER_COMMITS]
+    return lines + [shown("earlier", doc_sha, stored_times(doc), doc) for doc_sha, doc in earlier]
 
 
 def time_outliers(times, bases, first=None):
