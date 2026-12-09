@@ -164,6 +164,7 @@ mod engine_simd;
 mod engine_simd_emulated;
 mod engine_simd_lockstep;
 mod engine_simd_matrix;
+mod engine_simd_nan;
 mod engine_simd_partly_live;
 mod engine_simd_past_n;
 mod engine_simd_products;
