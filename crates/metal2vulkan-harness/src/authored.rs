@@ -336,8 +336,9 @@ pub enum OwnRow {
     /// soon. Its time, `took`, is from the last release to the read that found them back, in
     /// microseconds; its count, `most_bytes`, the Private allocations' bytes before the release,
     /// read once the block-maker thread made the class's reserve after the takes, so it does not
-    /// follow how far that thread had got when the last take returned. Both are recorded and judged by nothing until a bound for them is ruled from their
-    /// recorded values on each card.
+    /// follow how far that thread had got when the last take returned. The matrix holds
+    /// `most_bytes` to at most 535,625,728 bytes on every card and to within one 16 MiB unit of
+    /// the card's base either way; `took` is recorded and judged by nothing.
     ReturnsToFixed,
     /// What live exports cost a submission: one small command buffer submitted on the
     /// presenting queue and waited for, with no export and with 64 live (the consumer's cap of

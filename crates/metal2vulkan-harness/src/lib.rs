@@ -168,7 +168,9 @@
 //! of an idle device's return to its fixed Private memory, and holds as its check that the device
 //! comes back within a minute, a guard against a device that never comes back and no bound on how
 //! soon; it records how soon (`took`), and the Private allocations' bytes before the release,
-//! once the block-maker thread made the class's reserve (`most_bytes`), both recorded and judged by nothing until a bound for them is ruled.
+//! once the block-maker thread made the class's reserve (`most_bytes`). The matrix holds
+//! `most_bytes` to at most 535,625,728 bytes on every card and to within one 16 MiB unit of the
+//! card's base either way; `took` is recorded and judged by nothing.
 //! `export_submit_cost` records a submission's median time with no export and with 64 live
 //! (`none` and `exports_64`), which the matrix judges as it judges a time of one runtime: as a
 //! cross-GPU outlier against the leg's base. `releases_under_work` holds its check alone, and
