@@ -56,16 +56,16 @@ fn a_block_placed_off_the_ring_s_alignment_starts_every_chunk_on_it() {
 mod on_device {
     use crate::device::{lock, Core};
     use crate::memory::MakerTest;
-    use crate::memory::IDLE_AGE_NANOS;
+    use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS, QUIET_NANOS};
     use crate::ring::{Writes, CHUNK, SPARE};
     use crate::tests::command::on_device::{
-        each_device, each_device_with, within, Release, PATIENCE,
+        each_device, each_device_with, pass_events, within, Release, PATIENCE,
     };
     use crate::tests::labels::Label;
     use crate::DeviceOptions;
     use std::sync::{mpsc, Arc, Barrier};
     use std::thread;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     /// How long a take that waits is given before the test looks.
     const HOLD: Duration = Duration::from_millis(250);
@@ -135,6 +135,9 @@ mod on_device {
             let core = device.core();
             let ring = &core.ring;
             let counters = device.counters();
+            // The idle clock held: no block goes idle past the idle age, and the device is never
+            // quiet, however late this thread runs.
+            let clock = core.pool.hold_idle_clock();
             assert_eq!(
                 chunks(core),
                 (1, SPARE),
@@ -190,6 +193,7 @@ mod on_device {
             past.give_back(core);
             let site = counters.metrics().ring_block_allocations;
             assert_eq!(site.count, 0, "{name}: a block made on a caller's thread");
+            drop(clock);
         });
     }
 
@@ -198,6 +202,10 @@ mod on_device {
         each_device_with(Label::RingOffTheLock, making_none, |name, _, device| {
             let core = device.core();
             let ring = &core.ring;
+            // The idle clock held: the block past does not go idle past the idle age before its
+            // chunks are taken again, and the device is never quiet, however late this thread
+            // runs.
+            let clock = core.pool.hold_idle_clock();
             if settled(core).1 == 0 {
                 taken(core, 1).give_back(core);
             }
@@ -238,9 +246,6 @@ mod on_device {
                 joined("a take past the ring's chunks", take_one(core)),
             ];
             assert_eq!(settled(core).0, blocks + 1, "{name}: one block past");
-            // The idle clock held until the chunks are taken again: the block past does not reach
-            // the idle age before, however late this thread runs.
-            let clock = core.pool.hold_idle_clock();
             for writes in past {
                 writes.give_back(core);
             }
@@ -266,6 +271,8 @@ mod on_device {
         each_device_with(Label::RingAskInAnswer, making_none, |name, _, device| {
             let core = device.core();
             let ring = &core.ring;
+            // The device is never quiet, however late this thread runs.
+            let clock = core.pool.hold_idle_clock();
             if settled(core).1 == 0 {
                 taken(core, 1).give_back(core);
             }
@@ -295,32 +302,44 @@ mod on_device {
             for writes in [first, second, rest, past] {
                 writes.give_back(core);
             }
+            drop(clock);
         });
     }
 
-    /// A burst's blocks go once the ring is idle. With the nil buffer kept in the first block, a
+    /// A burst's blocks go once passed over. With the nil buffer kept in the first block, a
     /// burst of four blocks' chunks taken at once makes blocks past them; given back, the blocks
-    /// past the first, every chunk free, are freed by the block-maker thread at the idle age while
-    /// the ring keeps more than a block's chunks free without them: back to the first block, which
-    /// keeps the nil buffer, and the one ahead of it. The blocks gauge falls with them, and the
-    /// next take makes no block.
+    /// past the first, every chunk free, stay past the idle age while fewer than the idle events
+    /// came, and once both have passed the block-maker thread frees them while the ring keeps
+    /// more than a block's chunks free without them: back to the first block, which keeps the nil
+    /// buffer, and the one ahead of it, which stay past both again. The blocks gauge falls with
+    /// them, and the next take makes no block. Once the device is quiet, the one ahead goes too.
     #[test]
-    fn the_ring_frees_a_burst_s_blocks_past_the_first_once_idle() {
+    fn the_ring_frees_a_burst_s_blocks_past_the_first_once_passed_over() {
         each_device(Label::RingIdleFree, |name, _, device| {
             let core = device.core();
             let counters = device.counters();
             core.pool.await_internals();
+            let clock = core.pool.hold_idle_clock();
             let nil = core.ring.nil(core).expect("the nil buffer");
             let burst = taken(core, 4 * SPARE);
             let (peak, _) = settled(core);
             assert!(peak > 4, "{name}: the burst made {peak} blocks");
             let gauge = counters.gauges().blocks;
             burst.give_back(core);
+            clock.advance(2 * IDLE_AGE_NANOS);
+            assert_eq!(
+                settled(core).0,
+                peak,
+                "{name}: the blocks past the idle age with fewer than the idle events"
+            );
+            pass_events(&device, IDLE_EVENTS);
             within("the ring back to its first block and the one ahead", || {
                 core.ring.chunks().is_some_and(|(blocks, _)| blocks == 2)
             });
-            // Another idle age: no block more goes.
-            thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
+            // Both again: no block more goes.
+            clock.advance(2 * IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
+            core.pool.await_pass();
             assert_eq!(
                 chunks(core),
                 (2, 2 * SPARE - 1),
@@ -341,49 +360,53 @@ mod on_device {
             assert_eq!(settled(core).0, 2, "{name}: the next take's blocks");
             assert_eq!(counters.metrics().blocks_made, made, "{name}: a block made");
             next.give_back(core);
+            // Quiet: the one ahead goes, the first stays.
+            clock.advance(QUIET_NANOS);
+            assert_eq!(
+                (settled(core).0, core.ring.nil(core).ok()),
+                (1, Some(nil)),
+                "{name}: the ring's blocks once the device is quiet"
+            );
+            drop(clock);
             println!(
-                "ring idle free: {name}: {peak} blocks after the burst, 2 once idle; the next \
-                 take made none"
+                "ring idle free: {name}: {peak} blocks after the burst, 2 once passed over, 1 once \
+                 quiet; the next take made none"
             );
         });
     }
 
-    /// A ring in steady use keeps its blocks. Settled at two blocks, the ring serves frames of
-    /// three chunks taken and given back for six idle ages: the second block's chunks stay free
-    /// all along, but the ring at its fewest keeps no more than a block's chunks free without it,
-    /// so it is not freed, and no block is made again.
+    /// A ring taken again at a slow device's pace keeps its blocks: a burst of three blocks'
+    /// chunks, taken and given back every 300 ms of the idle clock, past the idle age each time
+    /// with a few events between, makes its blocks once and frees none over ten frames. A rule of
+    /// the idle age alone frees the blocks past the first two each frame, and the next frame's
+    /// burst makes them again.
     #[test]
-    fn the_ring_in_steady_use_frees_and_makes_no_block() {
+    fn the_ring_taken_again_each_slow_frame_frees_and_makes_no_block() {
         each_device(Label::RingSteady, |name, _, device| {
             let core = device.core();
             let counters = device.counters();
             core.pool.await_internals();
-            taken(core, 1).give_back(core);
+            let clock = core.pool.hold_idle_clock();
+            taken(core, 3 * SPARE).give_back(core);
             let (blocks, _) = settled(core);
-            assert_eq!(
-                blocks, 2,
-                "{name}: the second block, asked by the first take"
-            );
             let made = counters.metrics().blocks_made;
-            let end = Instant::now() + Duration::from_nanos(6 * IDLE_AGE_NANOS);
-            let mut frames = 0;
-            while Instant::now() < end {
-                let frame = taken(core, 3);
-                thread::sleep(Duration::from_millis(2));
-                frame.give_back(core);
-                thread::sleep(Duration::from_millis(2));
-                frames += 1;
+            for frame in 0..10 {
+                clock.advance(300_000_000);
+                pass_events(&device, 8);
+                let burst = taken(core, 3 * SPARE);
+                assert_eq!(
+                    settled(core).0,
+                    blocks,
+                    "{name}: the blocks at frame {frame}"
+                );
+                burst.give_back(core);
             }
-            assert_eq!(
-                settled(core).0,
-                blocks,
-                "{name}: the blocks after {frames} frames"
-            );
             assert_eq!(
                 counters.metrics().blocks_made,
                 made,
-                "{name}: blocks made over {frames} frames"
+                "{name}: blocks made over ten slow frames"
             );
+            drop(clock);
         });
     }
 }

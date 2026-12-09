@@ -526,6 +526,7 @@ pub(crate) mod on_device {
             std::thread::sleep(std::time::Duration::from_nanos(
                 2 * crate::memory::IDLE_AGE_NANOS,
             ));
+            crate::tests::command::on_device::pass_events(&device, crate::memory::IDLE_EVENTS);
             event.set_signaled_value(1);
             finished(name, &command_buffer);
             assert_eq!(device.loss(), None, "{name}: the device");
@@ -653,7 +654,8 @@ pub(crate) mod on_device {
     /// work (`crate::memory::Wait`): a command buffer that waits on an event and then reads a
     /// buffer through a stored address ([`reaching`]), committed before the last handles of a
     /// 17 MiB Shared block (an allocation of its own) and of a texture at an index drop, holds
-    /// both, though it names neither. Past twice the idle age the allocation is not freed, the
+    /// both, though it names neither. Past twice the idle age and the idle events the allocation is
+    /// not freed, the
     /// descriptor-slot gauge counts the index and `releases_waiting` counts what waits; once the
     /// event is set and the command buffer retires, the allocation is freed and the gauge no
     /// longer counts the index. The reaper thread is held from before the releases until then, so
@@ -693,6 +695,7 @@ pub(crate) mod on_device {
             std::thread::sleep(std::time::Duration::from_nanos(
                 2 * crate::memory::IDLE_AGE_NANOS,
             ));
+            crate::tests::command::on_device::pass_events(&device, crate::memory::IDLE_EVENTS);
             let (held, waiting, slots) = (
                 counters.metrics().allocations_freed,
                 counters.gauges().releases_waiting,

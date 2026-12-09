@@ -90,7 +90,8 @@ fn ranges_under_load_never_overlap_and_end_whole() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::PATIENCE;
+    use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
+    use crate::tests::command::on_device::{pass_events, PATIENCE};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::texture::TextureObject;
     use crate::{
@@ -157,18 +158,16 @@ mod on_device {
             });
             assert_eq!(counters.gauges().blocks, base + 2, "{name}: two blocks");
 
-            // Released: one block back to the pool, a free range of its allocation at once; one
-            // kept for textures.
+            // Released: both blocks back to the pool, free ranges of their allocations at once,
+            // kept idle while the idle clock is held.
+            let clock = core.pool.hold_idle_clock();
             drop(textures);
             wait_until("the textures freed", || {
-                counters.gauges().textures == 0 && core.places.blocks() == 1
-            });
-            // One idle allocation more than the class's reserve, freed at its idle age.
-            wait_until("the released block's allocation freed", || {
-                counters.gauges().blocks == base + 1
+                counters.gauges().textures == 0 && core.places.blocks() == 0
             });
 
-            // Textures made and released in the kept block allocate nothing.
+            // Textures made and released take a block of the pool's idle allocations again each
+            // time, and allocate nothing.
             let made = counters.metrics().blocks_made;
             let small =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 32, 32);
@@ -178,18 +177,20 @@ mod on_device {
                 drop(texture);
             }
             wait_until("the small textures freed", || {
-                counters.gauges().textures == 0
+                counters.gauges().textures == 0 && core.places.blocks() == 0
             });
             assert_eq!(
-                (counters.metrics().blocks_made, core.places.blocks()),
-                (made, 1),
-                "{name}: made and released in the kept block"
+                (counters.metrics().blocks_made, counters.gauges().blocks),
+                (made, base + 2),
+                "{name}: made and released in the pool's idle allocations"
             );
-            assert_eq!(
-                counters.gauges().blocks,
-                base + 1,
-                "{name}: after the rounds"
-            );
+            // Passed over, the idle allocations past the class's reserve go.
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
+            wait_until("the released blocks' allocations freed", || {
+                counters.gauges().blocks == base
+            });
+            drop(clock);
 
             drop(device);
             wait_until("the teardown", || counters.gauges() == Gauges::default());
@@ -294,8 +295,8 @@ mod on_device {
     /// The gauges count the texture blocks and the consumer's Private allocations apart, on every
     /// device: a small block alone in its unit makes the unit sparse until a sixteenth of it is
     /// placed; a small texture alone in its texture block likewise; neither kind is counted in
-    /// the other's gauges; and once all is released only the texture block kept for the next
-    /// place is held. The units gauges count both kinds' units together, with the blocks' and
+    /// the other's gauges; and once all is released no block of either kind is held. The units
+    /// gauges count both kinds' units together, with the blocks' and
     /// the textures' bytes in them, and no long allocation.
     #[test]
     fn every_device_gauges_texture_blocks_and_private_takes_apart() {
@@ -386,8 +387,8 @@ mod on_device {
             let gauges = counters.gauges();
             assert_eq!(
                 (texture_blocks(&gauges), units(&gauges)),
-                ([unit, 0, 0, 0], [2, blocks]),
-                "{name}: the texture block kept for the next place"
+                ([0; 4], [1, blocks]),
+                "{name}: the texture block back to the pool"
             );
             for block in [small, more] {
                 (device.release_block(block))
@@ -398,8 +399,8 @@ mod on_device {
             });
             assert_eq!(
                 units(&counters.gauges()),
-                [1, 0],
-                "{name}: the kept texture block alone holds its unit"
+                [0, 0],
+                "{name}: no unit holds a block"
             );
             drop(device);
             wait_until("the teardown", || counters.gauges() == Gauges::default());
@@ -408,10 +409,9 @@ mod on_device {
 
     /// A texture longer than a block holds its texture block alone, on every device: a small
     /// texture made while the long block has free bytes past the long texture goes in a block of
-    /// the block length, and the long block's allocation is freed at its idle age or after, never
-    /// before, after the long texture's release, while the small texture lives. How late past the
-    /// idle age the free begins is a time, which this suite does not judge: the harness's rows
-    /// `idle_frees` and `idle_frees_under_commits` judge it, each alone on its device.
+    /// the block length, and the long block's allocation is freed once the idle age and the idle
+    /// events have passed, never before, after the long texture's release, while the small
+    /// texture lives. The idle clock is held and moved on, so the device is never quiet.
     #[test]
     fn every_device_frees_a_long_texture_block_with_its_texture() {
         let unit = MemoryClass::Private.block_len();
@@ -427,6 +427,7 @@ mod on_device {
             let _grant = device
                 .grant_indices(IndexClass::Texture, 4096, 2)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let clock = core.pool.hold_idle_clock();
             // A texture longer than a block whose block, of its length rounded up to the pool's
             // granule, has room for a small texture past it: the first of a few shapes that
             // leaves 16 KiB. A device whose images leave none never meets the case.
@@ -455,7 +456,9 @@ mod on_device {
                 println!("places: {name}: no long texture leaves room past it in its block");
                 continue;
             };
-            // The shapes' long blocks freed at their idle age.
+            // The shapes' long blocks freed once passed over.
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
             wait_until("the shapes' blocks freed", || {
                 let gauges = counters.gauges();
                 gauges.private_idle_bytes == gauges.private_reserve_bytes
@@ -486,6 +489,11 @@ mod on_device {
             let allocated = counters.gauges().private_allocation_bytes;
             let frees = core.pool.frees().len();
             drop(long);
+            wait_until("the long texture freed", || {
+                counters.gauges().texture_block_held_bytes == unit
+            });
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
             wait_until("the long block's allocation freed", || {
                 counters.gauges().private_allocation_bytes == allocated - held
             });
@@ -498,7 +506,7 @@ mod on_device {
             let (since, began, _) = freed[frees];
             let age = began - since;
             assert!(
-                age >= crate::memory::IDLE_AGE_NANOS,
+                age >= IDLE_AGE_NANOS,
                 "{name}: the long block freed {age} ns after it came back, before its idle age"
             );
             assert_eq!(
@@ -513,21 +521,22 @@ mod on_device {
             wait_until("the small texture freed", || {
                 counters.gauges().textures == 0
             });
+            drop(clock);
             drop(device);
             wait_until("the teardown", || counters.gauges() == Gauges::default());
         }
     }
 
-    /// An idle device returns to its fixed Private memory after the release of all it held, with
-    /// no call, on every device: textures of many lengths, some longer than a block, and Private
-    /// blocks of many lengths, some longer than a unit, all released, leave the class's reserve
-    /// and the texture block kept for the next place, 16 MiB each, and no other Private
-    /// allocation. The wait for it is one-sided, within the tests' patience, so a late thread can
-    /// only make it pass later; how soon after the release the device is back, which the test's
-    /// name puts at a second, is printed and not judged here: the harness row `returns_to_fixed`
-    /// makes the same work through the API and records it.
+    /// An idle device gives back all its Private memory after the release of all it held, with no
+    /// call, on every device: textures of many lengths, some longer than a block, and Private
+    /// blocks of many lengths, some longer than a unit, all released, leave no Private allocation
+    /// and no texture block once the device is quiet (`crate::memory::QUIET_NANOS`), the class's
+    /// reserve given back too. The wait for it is one-sided, within the tests' patience, so a late
+    /// thread can only make it pass later; how soon after the release the device is back, which
+    /// the test's name puts at about a second, is printed and not judged here: the harness row
+    /// `returns_to_fixed` makes the same work through the API and records it.
     #[test]
-    fn every_device_returns_to_its_fixed_private_memory_within_a_second_of_going_idle() {
+    fn every_device_returns_to_no_private_memory_once_quiet() {
         let unit = MemoryClass::Private.block_len();
         let count = 160;
         let instance = crate::tests::validation::instance(&[]);
@@ -587,7 +596,7 @@ mod on_device {
             }
             let released = Instant::now();
             // The allocations, the idle ones, the reserve, and the texture blocks.
-            let fixed = [2 * unit, unit, unit, unit];
+            let fixed = [0; 4];
             let read = || {
                 let gauges = counters.gauges();
                 [
@@ -614,7 +623,7 @@ mod on_device {
             let gauges = counters.gauges();
             assert_eq!(
                 (gauges.textures, takes(&gauges), texture_blocks(&gauges)),
-                (0, [0; 4], [unit, 0, 0, 0]),
+                (0, [0; 4], [0; 4]),
                 "{name}: nothing placed"
             );
             drop(device);

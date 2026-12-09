@@ -1,20 +1,21 @@
 //! Memory blocks and buffers: the plan of a zero fill, a block's length and alignment, the idle
 //! clock; and, under a device cfg, on every device of the cfg's kind, that the device makes an
 //! allocation of each class as it is made and the next only while a class holds no wholly free
-//! unit, that a class idle past the idle age keeps one wholly free unit and no other,
+//! unit, that a class whose idle allocations were passed over keeps one wholly free unit and no
+//! other,
 //! that blocks are handed out and buffers view them, zeroed from their `zero_from` (a Private
 //! buffer's fill ahead of a copy into it in the next command buffer), that the consumer's hook
 //! maps each allocation before any block of it goes out and a take whose allocation it does not
 //! map is refused, that a block-maker thread ended by a panic of that hook or of the unmap hook
 //! leaves nothing waiting for it, that a block given back is a free range at once, its bytes as written, the
-//! first fit of a later take, that each idle allocation is freed at its idle age, under steady
-//! commits too, that seeded takes and releases of mixed lengths all return, that a Private range
+//! first fit of a later take, that each idle allocation is freed once the idle age and the idle
+//! events have passed, under steady commits too, that seeded takes and releases of mixed lengths all return, that a Private range
 //! is zeroed when the consumer asks, that the runtime zeroes what it is asked over bytes written
 //! outside its buffers, and that
 //! teardown frees everything with the gauges at zero.
 
 use crate::fill::{plan, Plan};
-use crate::memory::{base_align, idle_due, round, IDLE_AGE_NANOS};
+use crate::memory::{base_align, idle_due, round, Due, Stamp, IDLE_AGE_NANOS, IDLE_EVENTS};
 use crate::{Error, Limit};
 
 #[test]
@@ -97,26 +98,48 @@ fn a_block_starts_at_its_length_rounded_to_a_power_of_two_up_to_2_mib() {
     }
 }
 
-/// The idle clock: what became idle is due once the idle age has passed, and before then names
-/// the host time it becomes due.
+/// The idle clock: what became idle is due once both the idle age and the idle events have
+/// passed since; before the idle age it names the host time the age passes, however many events
+/// came, and after it the count of events at which it is due.
 #[test]
-fn the_idle_clock_is_due_at_the_idle_age() {
-    let since = 1_000;
-    let due = since + IDLE_AGE_NANOS;
-    assert_eq!(idle_due(since, since), Some(due));
-    assert_eq!(idle_due(since, due - 1), Some(due));
-    assert_eq!(idle_due(since, due), None);
-    assert_eq!(idle_due(since, u64::MAX), None);
-    assert_eq!(idle_due(u64::MAX, 0), Some(u64::MAX), "no overflow");
+fn the_idle_clock_is_due_once_the_idle_age_and_the_idle_events_have_passed() {
+    let stamp = |at, events| Stamp { at, events };
+    let since = stamp(1_000, 5);
+    let (at, events) = (since.at + IDLE_AGE_NANOS, since.events + IDLE_EVENTS);
+    assert_eq!(idle_due(since, since), Due::At(at));
+    assert_eq!(
+        idle_due(since, stamp(at - 1, 4 * events)),
+        Due::At(at),
+        "more than the idle events within the idle age"
+    );
+    assert_eq!(idle_due(since, stamp(at, events - 1)), Due::After(events));
+    assert_eq!(
+        idle_due(since, stamp(u64::MAX, events - 1)),
+        Due::After(events),
+        "long past the idle age with fewer than the idle events"
+    );
+    assert_eq!(idle_due(since, stamp(at, events)), Due::Now);
+    assert_eq!(idle_due(since, stamp(u64::MAX, u64::MAX)), Due::Now);
+    let last = stamp(u64::MAX, u64::MAX);
+    assert_eq!(
+        idle_due(last, stamp(0, 0)),
+        Due::At(u64::MAX),
+        "no overflow"
+    );
+    assert_eq!(
+        idle_due(stamp(0, u64::MAX), stamp(u64::MAX, 0)),
+        Due::After(u64::MAX),
+        "no overflow"
+    );
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::lock;
     use crate::memory::Internal;
-    use crate::memory::IDLE_AGE_NANOS;
+    use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
     use crate::ring::{Writes, CHUNK, SPARE};
-    use crate::tests::command::on_device::{finished, PATIENCE};
+    use crate::tests::command::on_device::{finished, pass_events, PATIENCE};
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
@@ -133,11 +156,11 @@ mod on_device {
     use std::time::{Duration, Instant};
 
     /// The runtime's own allocations besides the pool's, which the block-maker thread makes as
-    /// its first work: the zero source, the parameter ring's first block and the staging region.
-    const INTERNALS: u64 = 3;
+    /// its first work: the zero source and the parameter ring's first block. The staging region
+    /// is the first copy's.
+    const INTERNALS: u64 = 2;
 
-    /// Of [`INTERNALS`], those `Metrics::blocks_made` counts: the zero source and the ring's
-    /// block.
+    /// Of [`INTERNALS`], those `Metrics::blocks_made` counts: both.
     const INTERNAL_BLOCKS: u64 = 2;
 
     /// The consumer's hooks as a test sees them: each allocation mapped, as the runtime described
@@ -745,7 +768,7 @@ mod on_device {
             let first = unsafe { last_view.contents().unwrap().as_ptr().read_volatile() };
             assert_eq!(first, 0x5A);
             // The idle clock held until the allocation is seen idle and not unmapped, however late
-            // this thread runs; then it goes on to the idle age.
+            // this thread runs; then it goes on past the idle age, with the idle events.
             let clock = core.pool.hold_idle_clock();
             drop(last_view);
             wait_until("the long block given back", || core.pool.holds(long_id));
@@ -753,10 +776,11 @@ mod on_device {
                 hook.unmapped().is_empty(),
                 "{name}: unmapped as it went idle"
             );
-            drop(clock);
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
 
-            // At its idle age, the block-maker thread frees its allocation through the hook,
-            // still mapped, its bytes as written.
+            // Passed over, the block-maker thread frees its allocation through the hook, still
+            // mapped, its bytes as written.
             wait_until("the long block's unmap", || !hook.unmapped().is_empty());
             let unmapped = hook.unmapped();
             assert_eq!(unmapped.len(), 1, "{name}: {unmapped:?}");
@@ -767,6 +791,7 @@ mod on_device {
                 Some(0x5A),
                 "{name}: unmapped while still mapped, its bytes as written"
             );
+            drop(clock);
 
             // Teardown unmaps the rest on this thread, and frees every block.
             drop((view, whole, gpu, queue));
@@ -1236,7 +1261,8 @@ mod on_device {
                         .unwrap_or_else(|error| panic!("{name}: a block of 12 MiB: {error}")),
                 ),
                 // A whole unit taken, then given back once the next is made ahead: the
-                // block-maker thread frees it at the idle age, and its unmap holds the thread.
+                // block-maker thread frees it once the idle age and the idle events have passed,
+                // and its unmap holds the thread.
                 Hooked::Unmap => {
                     let unit = (device
                         .take_block(MemoryClass::Shared, MemoryClass::Shared.block_len()))
@@ -1245,6 +1271,7 @@ mod on_device {
                         core.pool.stocked(MemoryClass::Shared)
                     });
                     device.release_block(unit).expect("a release");
+                    pass_events(&device, IDLE_EVENTS);
                     None
                 }
             };
@@ -1289,10 +1316,10 @@ mod on_device {
                 ),
             }
             assert!(
-                !core.pool.ask(Internal::StagingRegion),
+                !core.pool.ask(Internal::ZeroSource),
                 "{name}: an internal asked of the ended thread"
             );
-            core.pool.await_made(Internal::StagingRegion);
+            core.pool.await_made(Internal::ZeroSource);
             drop(held);
             drop(device);
             assert_eq!(
@@ -1384,9 +1411,10 @@ mod on_device {
     }
 
     /// Checks each free of `frees` (when its allocation became idle, when its free began and
-    /// ended) began at its idle age or after, and after the free before it ended: one at a time.
-    /// How long past its idle age a free begins is a time, which this suite does not judge: the
-    /// harness's own rows `idle_frees` and `idle_frees_under_commits` judge it, each alone.
+    /// ended, on the idle clock) began at its idle age or after, and after the free before it
+    /// ended: one at a time. The idle events are counted by the tests that pass them. How long past
+    /// its idle age a free begins is a time, which this suite does not judge: the harness's own
+    /// rows `idle_frees` and `idle_frees_under_commits` judge it, each alone.
     fn assert_freed_at_the_idle_age(name: &str, frees: &[(u64, u64, u64)]) {
         let mut ended = 0;
         for (index, &(since, began, end)) in frees.iter().enumerate() {
@@ -1405,19 +1433,20 @@ mod on_device {
         }
     }
 
-    /// Each idle allocation is freed at its idle age, oldest first: four Shared blocks of 16 MiB,
+    /// Each idle allocation is freed once passed over, oldest first: four Shared blocks of 16 MiB,
     /// taken beside a small block once the block-maker thread made each one's allocation ahead,
     /// and given back, leave their allocations idle beside the one made ahead after them, the
     /// class's reserve, the oldest idle age gauge no older than the first give-back. A take of
     /// their length, the idle clock held from before the give-back, lands in the oldest, the first
-    /// fit, counted in the bucket of its idle time, and holds it for 300 ms: once the clock goes
-    /// on, the other three are freed at their idle age, one at a
-    /// time, after the hook's unmap of each, on the block-maker thread. Given back again, the
-    /// first is freed at its idle age from then, and so is the small block's allocation once its
-    /// block is given back. The reserve, the last made, stays past the idle age, unweighed: the
-    /// oldest idle age gauge reads 0. Nothing commits.
+    /// fit, counted in the bucket of its idle time, and holds it. The clock moved past the idle
+    /// age frees none of the other three while fewer than the idle events came; once they came,
+    /// the three are freed, one at a time, after the hook's unmap of each, on the block-maker
+    /// thread. Given back again, the first is freed once both have passed from then, and so is the
+    /// small block's allocation once its block is given back. The reserve, the last made, stays
+    /// past both, unweighed: the oldest idle age gauge reads 0. Every free is counted passed over.
+    /// Nothing commits, and the held clock keeps the device from being quiet.
     #[test]
-    fn every_device_frees_each_idle_allocation_at_its_idle_age() {
+    fn every_device_frees_each_idle_allocation_once_passed_over() {
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
@@ -1464,17 +1493,17 @@ mod on_device {
             );
             assert!(
                 gauges.shared_idle_age_nanos > 0
-                    && gauges.shared_idle_age_nanos <= read - releasing,
-                "{name}: the oldest idle age, {} us, {} us after the first give-back",
+                    && gauges.shared_idle_age_nanos <= read - clock.at(),
+                "{name}: the oldest idle age, {} us, {} us after the clock was held",
                 gauges.shared_idle_age_nanos / 1000,
-                (read - releasing) / 1000
+                (read - clock.at()) / 1000
             );
 
             // The oldest taken again: its idle time ends, counted by how long it was idle.
             let again = (device.take_block(MemoryClass::Shared, len))
                 .unwrap_or_else(|error| panic!("{name}: a block: {error}"));
+            let again_id = again.id;
             let taken = crate::host_time();
-            drop(clock);
             assert_eq!(
                 (again.allocation, again.offset),
                 (four[0], 0),
@@ -1493,7 +1522,15 @@ mod on_device {
                 (taken - releasing) / 1000
             );
 
-            // The other three freed at their idle age, oldest first.
+            // Past the idle age with fewer than the idle events: none of the other three goes.
+            clock.advance(IDLE_AGE_NANOS);
+            assert_eq!(
+                core.pool.frees().len(),
+                0,
+                "{name}: freed past the idle age before the idle events came"
+            );
+            // The idle events come: the other three freed, oldest first.
+            pass_events(&device, IDLE_EVENTS);
             wait_until("three idle Shared allocations freed", || {
                 core.pool.frees().len() == 3 && !core.submit_calls.freeing()
             });
@@ -1504,16 +1541,23 @@ mod on_device {
                 assert_eq!(unmapped.allocation, *allocation, "{name}: the oldest first");
                 assert_eq!(unmapped.thread.as_deref(), Some("m2v-blocks"), "{name}");
             }
-            thread::sleep(Duration::from_millis(250));
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
+            core.pool.await_pass();
             assert_eq!(
                 core.pool.frees().len(),
                 3,
                 "{name}: the block taken again is not freed while held"
             );
 
-            // Given back again: freed at its idle age from now.
-            let released = crate::host_time();
+            // Given back again: freed once both have passed from now.
+            let released = clock.at();
             device.release_block(again).expect("a release");
+            wait_until("the block taken again given back", || {
+                core.pool.holds(again_id)
+            });
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
             wait_until("the fourth freed", || {
                 core.pool.frees().len() == 4 && !core.submit_calls.freeing()
             });
@@ -1525,14 +1569,18 @@ mod on_device {
             assert_freed_at_the_idle_age(name, &frees[3..]);
             assert_eq!(hook.unmapped()[3].allocation, four[0], "{name}: the first");
 
-            // The small block's allocation freed at its idle age too; the reserve kept past it,
+            // The small block's allocation freed once passed over too; the reserve kept past it,
             // unweighed.
             device.release_block(small).expect("a release");
             wait_until("the small block given back", || core.pool.holds(small_id));
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
             wait_until("the small block's allocation freed", || {
                 core.pool.frees().len() == 5 && !core.submit_calls.freeing()
             });
-            thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
+            core.pool.await_pass();
             assert_eq!(
                 core.pool.frees().len(),
                 5,
@@ -1550,15 +1598,20 @@ mod on_device {
             );
             let metrics = counters.metrics();
             let freed = |at: usize| metrics.idle_frees_by_age[at] - before.idle_frees_by_age[at];
+            let passed_over =
+                metrics.idle_frees_by_cause.passed_over - before.idle_frees_by_cause.passed_over;
             assert_eq!(
                 (
                     metrics.allocations_freed - before.allocations_freed,
-                    freed(0)
+                    freed(0),
+                    passed_over
                 ),
-                (5, 0),
-                "{name}: five frees, none before the idle age: {:?}",
-                metrics.idle_frees_by_age
+                (5, 0, 5),
+                "{name}: five frees, none before the idle age, each passed over: {:?}, {:?}",
+                metrics.idle_frees_by_age,
+                metrics.idle_frees_by_cause
             );
+            drop(clock);
             drop(device);
             assert_eq!(
                 counters.gauges(),
@@ -1574,13 +1627,14 @@ mod on_device {
         }
     }
 
-    /// A class idle past the idle age holds one wholly free unit and no other: in each class,
-    /// three blocks of 16 MiB, each taken once the block-maker thread made its unit ahead, leave
-    /// the class four units, three in use and the reserve made after them. Given back, the three
-    /// are freed at their idle age; the reserve, the last made, stays, unweighed, and nothing more
-    /// is made or freed past the idle age. Nothing commits.
+    /// A class whose idle allocations were passed over holds one wholly free unit and no other: in
+    /// each class, three blocks of 16 MiB, each taken once the block-maker thread made its unit
+    /// ahead, leave the class four units, three in use and the reserve made after them. Given
+    /// back, the three are freed once the idle age and the idle events have passed; the reserve,
+    /// the last made, stays, unweighed, and nothing more is made or freed past them again.
+    /// Nothing commits, and the held clock keeps the device from being quiet.
     #[test]
-    fn every_device_keeps_one_wholly_free_unit_per_class_once_idle() {
+    fn every_device_keeps_one_wholly_free_unit_per_class_once_passed_over() {
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
@@ -1628,12 +1682,15 @@ mod on_device {
             for class in CLASSES {
                 assert_eq!(whole(class), 4, "{name}: {class:?}: four wholly free units");
             }
-            drop(clock);
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
             wait_until("six idle allocations freed", || {
                 core.pool.frees().len() == 6 && !core.submit_calls.freeing()
             });
             assert_freed_at_the_idle_age(name, &core.pool.frees());
-            thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
+            core.pool.await_pass();
             let gauges = counters.gauges();
             for class in CLASSES {
                 let allocations = core.pool.allocations(class);
@@ -1662,6 +1719,7 @@ mod on_device {
                 "{name}: each class's reserve, unweighed"
             );
             let frees = core.pool.frees();
+            drop(clock);
             drop(device);
             assert_eq!(
                 counters.gauges(),
@@ -1680,11 +1738,12 @@ mod on_device {
     /// An allocation a take longer than the unit made for itself is never the reserve: a Shared
     /// block of 64 MiB, given back, leaves its allocation idle with free bytes, newer than the
     /// class's first one, and nothing else of the class live. The long allocation is freed by the
-    /// block-maker thread on its own, the idle clock running, at its idle age and not before
-    /// (waited for, with no bound on how late), and the class keeps its unit allocation as its
-    /// reserve, unweighed. Nothing commits.
+    /// block-maker thread on its own once the idle age and the idle events have passed, and not
+    /// before (waited for, with no bound on how late), and the class keeps its unit allocation as
+    /// its reserve, unweighed. Nothing commits, and the held clock keeps the device from being
+    /// quiet.
     #[test]
-    fn every_device_frees_a_long_allocation_whose_block_s_bytes_are_free_at_its_idle_age() {
+    fn every_device_frees_a_long_allocation_whose_block_s_bytes_are_free_once_passed_over() {
         const MIB: u64 = 1 << 20;
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -1698,7 +1757,10 @@ mod on_device {
             let long = (device.take_block(MemoryClass::Shared, 64 * MIB))
                 .unwrap_or_else(|error| panic!("{name}: a block of 64 MiB: {error}"));
             let allocation = long.allocation;
+            let clock = core.pool.hold_idle_clock();
             device.release_block(long).expect("a release");
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
             wait_until("the long allocation freed", || {
                 core.pool.frees().len() == 1 && !core.submit_calls.freeing()
             });
@@ -1709,7 +1771,9 @@ mod on_device {
                 [allocation],
                 "{name}: the long allocation unmapped, and no other"
             );
-            thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
+            core.pool.await_pass();
             let gauges = counters.gauges();
             assert_eq!(
                 (
@@ -1726,6 +1790,7 @@ mod on_device {
                 1,
                 "{name}: no second free: the reserve stays"
             );
+            drop(clock);
             drop(device);
             assert_eq!(
                 counters.gauges(),
@@ -1734,7 +1799,7 @@ mod on_device {
             );
             assert_each_unmapped_once(name, &hook);
             println!(
-                "memory: {name}: a long allocation with free bytes freed at its idle age; \
+                "memory: {name}: a long allocation with free bytes freed once passed over; \
                  metrics {:?}",
                 counters.metrics()
             );
@@ -1743,12 +1808,12 @@ mod on_device {
 
     /// A lost device's report places an address in the pool's allocation the idle rule freed: a
     /// Shared block of 64 MiB, an allocation of its own, given back with nothing in flight and
-    /// freed at its idle age, is the one range that holds an address in it, freed with nothing in
+    /// freed once passed over, is the one range that holds an address in it, freed with nothing in
     /// flight and none waited for; a live block's allocation holds an address in it, live; and an
     /// exported block, where the device exports a handle, is the one live range that holds an
     /// address in it, by its number.
     #[test]
-    fn every_device_places_an_address_in_an_allocation_freed_at_its_idle_age() {
+    fn every_device_places_an_address_in_an_allocation_freed_once_passed_over() {
         const MIB: u64 = 1 << 20;
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -1770,10 +1835,14 @@ mod on_device {
                 long.allocation,
                 long.gpu_address.expect("a taken block's address"),
             );
+            let clock = core.pool.hold_idle_clock();
             device.release_block(long).expect("a release");
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
             wait_until("the long allocation freed", || {
                 core.pool.frees().len() == 1 && !core.submit_calls.freeing()
             });
+            drop(clock);
             let freed = core
                 .spans
                 .place(&at(address + 32 * MIB), crate::host_time());
@@ -1839,19 +1908,19 @@ mod on_device {
             .collect()
     }
 
-    /// Steady commits hold no idle allocation, and a submission during a free is counted. A
-    /// command buffer is committed every 2 ms; 0.5 seconds in, a Shared block of 16 MiB that fills
-    /// an allocation is given back, which leaves the class two wholly free units, one too many:
-    /// the one made ahead last stays, the class's reserve; a second is given back once the first
-    /// free ended and the Shared idle bytes were seen back at the made-ahead amount, one too many
-    /// in turn; the commits stop once the second free ended. Each free
-    /// begins after the give-back that set it off, at its idle age or after, one at a time, while
-    /// the commits go on, and once they stop the Shared idle bytes are the made-ahead amount they
-    /// were before. Then the free a third give-back sets off is held open: a command buffer
+    /// Steady commits hold no idle allocation past the idle events, and a submission during a free
+    /// is counted. A command buffer is committed every 2 ms, each one of the device's events;
+    /// 0.5 seconds in, a Shared block of 16 MiB that fills an allocation is given back, which
+    /// leaves the class two wholly free units, one too many: the one made ahead last stays, the
+    /// class's reserve; a second is given back once the first free ended and the Shared idle bytes
+    /// were seen back at the made-ahead amount, one too many in turn; the commits stop once the
+    /// second free ended. Each free begins after the give-back that set it off, at its idle age or
+    /// after and once the idle events were committed after it, one at a time, while the commits go
+    /// on, and once they stop the Shared idle bytes are the made-ahead amount they were before. Then the free a third give-back sets off is held open: a command buffer
     /// committed with a fill during it is counted as a submission during a free, and one committed
     /// once the free ended is not.
     #[test]
-    fn every_device_frees_idle_allocations_at_their_idle_age_under_steady_commits() {
+    fn every_device_frees_idle_allocations_once_passed_over_under_steady_commits() {
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
@@ -1889,6 +1958,8 @@ mod on_device {
             let mut given = Vec::new();
             let mut between = None;
             let mut commits = 0;
+            // When each commit returned, on the host's clock.
+            let mut committed = Vec::new();
             let ended =
                 |count: usize| core.pool.frees().len() == count && !core.submit_calls.freeing();
             while !(given.len() == 2 && ended(2)) {
@@ -1906,6 +1977,7 @@ mod on_device {
                 }
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 command_buffer.commit().expect("a commit");
+                committed.push(crate::host_time());
                 commits += 1;
                 thread::sleep(Duration::from_millis(2));
             }
@@ -1917,6 +1989,15 @@ mod on_device {
                 assert!(
                     began >= given && *end < stopped,
                     "{name}: freed after the give-back that set it off, while the commits went on"
+                );
+                // Each commit returned between the give-back and the free's beginning was
+                // counted before the free began; the one returning as it began may have been too.
+                let between = (committed.iter())
+                    .filter(|&&at| at > *given && at < *began)
+                    .count() as u64;
+                assert!(
+                    between + 1 >= IDLE_EVENTS,
+                    "{name}: freed after {between} commits, fewer than the idle events"
                 );
             }
             assert_eq!(
@@ -1948,6 +2029,7 @@ mod on_device {
             };
             core.submit_calls.hold_frees(true);
             device.release_block(blocks.remove(0)).expect("a release");
+            pass_events(&device, IDLE_EVENTS);
             wait_until("a free held open", || core.submit_calls.freeing());
             fill(&buffer);
             assert_eq!(
@@ -1969,7 +2051,7 @@ mod on_device {
             drop(device);
             wait_until("the teardown", || counters.gauges() == Gauges::default());
             println!(
-                "memory: {name}: frees at the idle age under steady commits; metrics {:?}",
+                "memory: {name}: frees once passed over under steady commits; metrics {:?}",
                 counters.metrics()
             );
         }
@@ -1983,7 +2065,6 @@ mod on_device {
     /// with its time, and once the frees go on, the buffer's memory is freed.
     #[test]
     fn every_device_frees_a_copy_s_staging_buffer_on_the_block_maker_thread() {
-        use crate::staging::REGION_LEN;
         use crate::{IndexClass, Region};
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -2038,15 +2119,17 @@ mod on_device {
                     len,
                 )
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
+            // A staging buffer of its own, and no staging region: no copy of the region's length or
+            // less made one.
             assert_eq!(
                 counters.gauges().staging_bytes,
-                REGION_LEN + len,
+                len,
                 "{name}: a staging buffer of its own"
             );
             // The command buffer whose submission carries the copy.
             fill();
             wait_until("the staging buffer's free held open", || {
-                counters.gauges().staging_bytes == REGION_LEN && core.submit_calls.freeing()
+                counters.gauges().staging_bytes == 0 && core.submit_calls.freeing()
             });
             let held = counters.gauges();
             let before = counters.metrics();

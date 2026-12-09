@@ -272,9 +272,10 @@ mod on_device {
     use crate::indirect::{
         CommandDraw, Tokens, IDLE_BYTES, LAYOUTS, PART_BYTES, SHAPES, TEMPLATES,
     };
+    use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
     use crate::render::Raster;
     use crate::tests::command::on_device::{
-        each_device, each_device_with, push_window_128, Options,
+        each_device, each_device_with, pass_events, push_window_128, Options,
     };
     use crate::tests::draw::on_device::{library, pass, read, run, state, target, Buffers};
     use crate::tests::labels::Label;
@@ -2772,11 +2773,34 @@ mod on_device {
                     .collect();
                 let remade = counters.metrics().preprocess_regions_remade - before;
                 assert!(remade > 0, "{name}: regions made again past the bound");
-                drop(clock);
                 drop(again);
+                // Passed over, the idle age and the idle events gone by, every idle region goes.
                 let since = Instant::now();
+                clock.advance(IDLE_AGE_NANOS);
+                pass_events(&device, IDLE_EVENTS);
                 let rest = settled(&|idle| idle == 0);
                 assert_eq!(rest, 0, "{name}: the pool at rest");
+                // Regions taken again each slow frame, past the idle age with a few events between,
+                // are taken from the idle regions: none is made again over ten frames.
+                let frame = || {
+                    let two: Vec<_> = (0..2)
+                        .map(|_| ok(name, indirect.executed(core, &shapes, parts)).0)
+                        .collect();
+                    drop(two);
+                };
+                frame();
+                let made = counters.metrics().consumer_allocations;
+                for _ in 0..10 {
+                    clock.advance(300_000_000);
+                    pass_events(&device, 8);
+                    frame();
+                }
+                assert_eq!(
+                    counters.metrics().consumer_allocations,
+                    made,
+                    "{name}: regions made again over ten slow frames"
+                );
+                drop(clock);
                 println!(
                     "{name}: {regions} regions of {parts} parts held past {IDLE_BYTES} bytes \
                      went back, {kept} bytes kept idle; {remade} made again past the bound; idle \

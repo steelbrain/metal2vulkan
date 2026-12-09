@@ -1,0 +1,374 @@
+//! The idle rule (`crate::memory::idle_due`) and the quiet device (`crate::memory::QUIET_NANOS`),
+//! on every device of the cfg's kind, on the idle clock the tests hold and move on
+//! (`Pool::hold_idle_clock`): a long allocation taken again at a slow device's pace, with nothing
+//! in flight and with work in flight, is made once and never freed; distinct long lengths in
+//! rotation keep their allocations; more than the idle events within the idle age free nothing;
+//! the event that completes the idle events frees what was passed over, and wakes the
+//! block-maker thread to do it; and a device quiet for the quiet time gives back everything idle,
+//! each class's reserve and the staging region included, then makes the reserves again at its
+//! next event.
+
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod on_device {
+    use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS, QUIET_NANOS};
+    use crate::tests::command::on_device::{
+        each_device, finished, pass_events, shared_event, within,
+    };
+    use crate::tests::labels::Label;
+    use crate::{
+        Device, HostBytes, MemoryClass, Metrics, PixelFormat, Region, StorageMode, Texture,
+        TextureDescriptor, TextureType, TextureUsage,
+    };
+
+    const MIB: u64 = 1 << 20;
+
+    /// A long length: past the 16 MiB unit, so a take of it makes an allocation of its own
+    /// length, which serves only takes of that length.
+    const LONG: u64 = 18 * MIB + 192 * 1024;
+
+    /// A slow device's frame on the idle clock: 300 ms, past the idle age.
+    const FRAME: u64 = 300_000_000;
+
+    /// Takes a Private block of `len` bytes and gives it back, once the pool holds it given back.
+    fn take_and_give_back(name: &str, device: &Device, len: u64) {
+        let block = (device.take_block(MemoryClass::Private, len))
+            .unwrap_or_else(|error| panic!("{name}: a Private block of {len} bytes: {error}"));
+        let id = block.id;
+        device.release_block(block).expect("a release");
+        within("the block given back", || device.core().pool.holds(id));
+    }
+
+    /// The pool's long Private allocations made, and its idle allocations freed, from `before`
+    /// to `after`.
+    fn made_and_freed(before: &Metrics, after: &Metrics) -> (u64, u64) {
+        let long = |metrics: &Metrics| {
+            (metrics.private_makes_by_len[1..].iter())
+                .map(|bucket| bucket.count)
+                .sum::<u64>()
+        };
+        (
+            long(after) - long(before),
+            after.allocations_freed - before.allocations_freed,
+        )
+    }
+
+    /// A long length taken again at a slow device's pace keeps its allocation: a Private block of
+    /// [`LONG`] bytes given back and taken again every [`FRAME`] of the idle clock, ten times, the
+    /// idle age passed each time but one event a frame, makes its long allocation once and frees
+    /// nothing, with nothing in flight. A rule of the idle age alone frees it each frame, and the
+    /// next take makes it again.
+    #[test]
+    fn every_device_keeps_a_long_allocation_taken_again_each_slow_frame() {
+        each_device(Label::IdleLongSlowReuse, |name, _, device| {
+            let core = device.core();
+            let counters = device.counters();
+            let clock = core.pool.hold_idle_clock();
+            let before = counters.metrics();
+            for _ in 0..10 {
+                take_and_give_back(name, &device, LONG);
+                clock.advance(FRAME);
+            }
+            let after = counters.metrics();
+            assert_eq!(
+                (
+                    made_and_freed(&before, &after),
+                    after.take_makes.count - before.take_makes.count
+                ),
+                ((1, 0), 1),
+                "{name}: long makes and frees, and takes that made, over ten slow frames"
+            );
+            drop(clock);
+            println!("idle: {name}: a long length taken again each 300 ms frame, made once");
+        });
+    }
+
+    /// The same with a command buffer in flight throughout, held at an event's wait, and 2 s of
+    /// the idle clock a frame: with work in flight the device is never quiet, and at one event a
+    /// frame the long allocation is never passed over, so it is made once and never freed.
+    #[test]
+    fn every_device_keeps_a_long_allocation_taken_again_each_2_s_with_work_in_flight() {
+        each_device(Label::IdleLongInFlight, |name, _, device| {
+            let core = device.core();
+            let counters = device.counters();
+            let queue = device.new_command_queue(1).expect("a queue");
+            let event = shared_event(&device);
+            let held = queue.command_buffer().expect("a command buffer");
+            (held.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+            held.commit().expect("a commit");
+            let clock = core.pool.hold_idle_clock();
+            let before = counters.metrics();
+            for _ in 0..3 {
+                take_and_give_back(name, &device, LONG);
+                clock.advance(2_000_000_000);
+            }
+            let after = counters.metrics();
+            let quiet = core.pool.is_quiet();
+            event.set_signaled_value(1);
+            finished(name, &held);
+            assert!(!quiet, "{name}: quiet with a command buffer in flight");
+            assert_eq!(
+                made_and_freed(&before, &after),
+                (1, 0),
+                "{name}: long makes and frees over three frames of 2 s with work in flight"
+            );
+            drop(clock);
+        });
+    }
+
+    /// Distinct long lengths in rotation keep their allocations: eight Private lengths past the
+    /// unit, each given back and taken again every eighth slow frame, so each is idle for eight
+    /// frames of [`FRAME`] but taken again within the idle events, make eight long allocations
+    /// and free none over five rotations. A rule of the idle age alone frees each before its
+    /// turn comes again.
+    #[test]
+    fn every_device_keeps_eight_long_lengths_taken_again_in_rotation() {
+        each_device(Label::IdleLongRotation, |name, _, device| {
+            let core = device.core();
+            let counters = device.counters();
+            let clock = core.pool.hold_idle_clock();
+            let before = counters.metrics();
+            for _ in 0..5 {
+                for k in 0..8 {
+                    take_and_give_back(name, &device, LONG + k * MIB);
+                    clock.advance(FRAME);
+                }
+            }
+            assert_eq!(
+                made_and_freed(&before, &counters.metrics()),
+                (8, 0),
+                "{name}: long makes and frees over five rotations of eight lengths"
+            );
+            drop(clock);
+        });
+    }
+
+    /// More than the idle events within the idle age free nothing: a long Private block given
+    /// back stays through twice the idle events with the idle clock held, and a nanosecond short
+    /// of the idle age; it goes at the idle age, counted passed over. A rule of events alone
+    /// frees it the moment the events come, sooner than the idle age alone would.
+    #[test]
+    fn every_device_keeps_an_idle_allocation_through_more_than_the_idle_events_in_the_idle_age() {
+        each_device(Label::IdleManyEventsYoung, |name, _, device| {
+            let core = device.core();
+            let counters = device.counters();
+            let clock = core.pool.hold_idle_clock();
+            let before = counters.metrics();
+            take_and_give_back(name, &device, LONG);
+            pass_events(&device, 2 * IDLE_EVENTS);
+            core.pool.await_pass();
+            clock.advance(IDLE_AGE_NANOS - 1);
+            assert_eq!(
+                made_and_freed(&before, &counters.metrics()).1,
+                0,
+                "{name}: freed within the idle age after twice the idle events"
+            );
+            clock.advance(1);
+            within("the allocation passed over at the idle age", || {
+                counters.metrics().allocations_freed > before.allocations_freed
+            });
+            let after = counters.metrics();
+            assert_eq!(
+                (
+                    made_and_freed(&before, &after),
+                    after.idle_frees_by_cause.passed_over - before.idle_frees_by_cause.passed_over
+                ),
+                ((1, 1), 1),
+                "{name}: the long allocation made, freed and counted passed over"
+            );
+            drop(clock);
+        });
+    }
+
+    /// The idle events are counted, and the one that completes them wakes the block-maker
+    /// thread: a long Private block given back, the idle clock moved past the idle age, stays
+    /// through one less than the idle events, takes of a small Shared block each given back at
+    /// once. The next event, a command buffer committed and held at an event's wait, so that no
+    /// end of it wakes the thread, has the block-maker thread free the long allocation, counted
+    /// passed over.
+    #[test]
+    fn every_device_frees_an_idle_allocation_at_the_event_that_completes_the_idle_events() {
+        each_device(Label::IdleEventsCount, |name, _, device| {
+            let core = device.core();
+            let counters = device.counters();
+            let queue = device.new_command_queue(1).expect("a queue");
+            let event = shared_event(&device);
+            let clock = core.pool.hold_idle_clock();
+            let before = counters.metrics();
+            take_and_give_back(name, &device, LONG);
+            let since = core.pool.events();
+            clock.advance(2 * IDLE_AGE_NANOS);
+            for _ in 0..IDLE_EVENTS - 1 {
+                let small = (device.take_block(MemoryClass::Shared, 4096))
+                    .unwrap_or_else(|error| panic!("{name}: a small Shared block: {error}"));
+                device.release_block(small).expect("a release");
+            }
+            core.pool.await_pass();
+            assert_eq!(
+                (
+                    core.pool.events() - since,
+                    made_and_freed(&before, &counters.metrics()).1
+                ),
+                (IDLE_EVENTS - 1, 0),
+                "{name}: the events counted, and the frees one event short"
+            );
+            let held = queue.command_buffer().expect("a command buffer");
+            (held.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+            held.commit().expect("a commit");
+            within("the free the commit's event set off", || {
+                counters.metrics().allocations_freed > before.allocations_freed
+            });
+            event.set_signaled_value(1);
+            finished(name, &held);
+            let after = counters.metrics();
+            assert_eq!(
+                (
+                    made_and_freed(&before, &after),
+                    after.idle_frees_by_cause.passed_over - before.idle_frees_by_cause.passed_over
+                ),
+                ((1, 1), 1),
+                "{name}: the long allocation freed at the idle events, counted passed over"
+            );
+            drop(clock);
+        });
+    }
+
+    /// A 64 by 64 `RGBA8Unorm` texture of `storage` and `usage`, with no index.
+    fn texture(name: &str, device: &Device, storage: StorageMode, usage: TextureUsage) -> Texture {
+        let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
+        d.storage_mode = storage;
+        d.usage = usage;
+        (device.new_texture_for_views(&d))
+            .unwrap_or_else(|error| panic!("{name}: a texture: {error}"))
+    }
+
+    /// A device quiet for the quiet time gives back everything idle: a Private texture placed in a
+    /// texture block, a copy into a Shared texture through the staging region, and a take of each
+    /// class, all released with their work retired, leave the pool's allocations, the texture
+    /// block's among them, and the staging region idle. With the idle clock moved a millisecond
+    /// short of the quiet time from the last command buffer's end, they stay; at the quiet time
+    /// the block-maker thread frees them all, each class's reserve included, each counted quiet:
+    /// the allocation, texture block and staging gauges read 0, and the device holds only the
+    /// zero source and the parameter ring's first block. More quiet time makes nothing. The next
+    /// event, a command buffer committed, has the block-maker thread make each class's reserve
+    /// again before any take, on its own thread.
+    #[test]
+    fn every_device_quiet_for_a_second_gives_back_everything_idle() {
+        each_device(Label::IdleQuiet, |name, _, device| {
+            let core = device.core();
+            let counters = device.counters();
+            let queue = device.new_command_queue(1).expect("a queue");
+            let clock = core.pool.hold_idle_clock();
+            let placed = texture(
+                name,
+                &device,
+                StorageMode::Private,
+                TextureUsage::SHADER_READ,
+            );
+            let copied = texture(
+                name,
+                &device,
+                StorageMode::Shared,
+                TextureUsage::RENDER_TARGET,
+            );
+            let bytes = vec![0x5au8; 64 * 64 * 4];
+            let whole = Region {
+                origin: [0; 3],
+                size: [64, 64, 1],
+            };
+            (copied.replace_region(whole, 0, 0, HostBytes::from(&bytes[..]), 64 * 4, 0))
+                .unwrap_or_else(|error| panic!("{name}: a replace: {error}"));
+            let blocks = [MemoryClass::Shared, MemoryClass::Private].map(|class| {
+                (device.take_block(class, MIB))
+                    .unwrap_or_else(|error| panic!("{name}: a {class:?} block: {error}"))
+            });
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            drop((placed, copied));
+            for block in blocks {
+                device.release_block(block).expect("a release");
+            }
+            within("everything released and retired", || {
+                let gauges = counters.gauges();
+                gauges.textures == 0
+                    && gauges.texture_block_bytes == 0
+                    && gauges.releases_waiting == 0
+                    && gauges.shared_placed_bytes == 0
+                    && gauges.private_placed_bytes == 0
+                    && core.pool.in_flight() == 0
+            });
+            let before = counters.metrics();
+            let idle = counters.gauges();
+            assert!(
+                idle.private_allocation_bytes > 0
+                    && idle.shared_allocation_bytes > 0
+                    && idle.staging_bytes > 0,
+                "{name}: the idle memory before the quiet time: {idle:?}"
+            );
+            clock.advance(QUIET_NANOS - 1_000_000);
+            let short = counters.gauges();
+            assert_eq!(
+                (
+                    short.private_allocation_bytes,
+                    short.shared_allocation_bytes,
+                    short.staging_bytes,
+                    core.pool.is_quiet()
+                ),
+                (
+                    idle.private_allocation_bytes,
+                    idle.shared_allocation_bytes,
+                    idle.staging_bytes,
+                    false
+                ),
+                "{name}: a millisecond short of the quiet time"
+            );
+            clock.advance(1_000_000);
+            let quiet = counters.gauges();
+            let after = counters.metrics();
+            assert!(core.pool.is_quiet(), "{name}: quiet at the quiet time");
+            assert_eq!(
+                (
+                    quiet.private_allocation_bytes,
+                    quiet.shared_allocation_bytes,
+                    quiet.staging_bytes,
+                    quiet.texture_block_held_bytes,
+                    quiet.blocks
+                ),
+                (0, 0, 0, 0, 2),
+                "{name}: the gauges once quiet, the zero source and the ring's first block left: \
+                 {quiet:?}"
+            );
+            let freed = after.allocations_freed - before.allocations_freed;
+            assert!(
+                freed >= 2
+                    && after.idle_frees_by_cause.quiet - before.idle_frees_by_cause.quiet == freed,
+                "{name}: {freed} allocations freed once quiet, each counted quiet: {:?}",
+                after.idle_frees_by_cause
+            );
+            clock.advance(QUIET_NANOS);
+            let later = counters.metrics();
+            assert_eq!(
+                (later.blocks_made, counters.gauges().blocks),
+                (after.blocks_made, 2),
+                "{name}: more quiet time made something"
+            );
+            let event = queue.command_buffer().expect("a command buffer");
+            event.commit().expect("a commit");
+            finished(name, &event);
+            within("each class's reserve made again", || {
+                core.pool.stocked(MemoryClass::Shared) && core.pool.stocked(MemoryClass::Private)
+            });
+            assert_eq!(
+                counters.metrics().consumer_allocations,
+                later.consumer_allocations,
+                "{name}: the reserves made on a caller's thread"
+            );
+            drop(clock);
+            println!(
+                "idle: {name}: {freed} allocations and the staging region given back once quiet; \
+                 metrics {:?}",
+                counters.metrics().idle_frees_by_cause
+            );
+        });
+    }
+}

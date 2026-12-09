@@ -1,11 +1,11 @@
 //! The runtime's fixed-size internals (`crate::memory::Internal`), under a device cfg on every
-//! device of the cfg's kind: the block-maker thread makes the zero source, the parameter ring's
-//! first block and the staging region as its first work, so the device's making and its first
-//! copy of a texture's bytes, first encoder that writes parameters and first fill that copies from
-//! the zero source allocate none of them on the caller's thread; each such call made before the
-//! block-maker thread's make waits for it, allocates nothing and is counted in
-//! `Metrics::maker_waits`; and a device dropped before the block-maker thread made them, or while
-//! it makes one, frees what it made, every gauge at zero.
+//! device of the cfg's kind: the block-maker thread makes the zero source and the parameter ring's
+//! first block as its first work, so the device's making and its first encoder that writes
+//! parameters and first fill that copies from the zero source allocate neither on the caller's
+//! thread, while its first copy of a texture's bytes makes the staging region on its own; each
+//! such call made before the block-maker thread's make waits for it, allocates nothing and is
+//! counted in `Metrics::maker_waits`; and a device dropped before the block-maker thread made
+//! them, or while it makes one, frees what it made, every gauge at zero.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -30,12 +30,11 @@ mod on_device {
     /// A call that needs one of the internals, made ready with all else it needs.
     type Call = (&'static str, Box<dyn FnOnce() + Send>);
 
-    /// The consumer's-thread sites of the internals in `metrics`, by name.
-    fn sites(metrics: &Metrics) -> [(&'static str, SiteAllocations); 3] {
+    /// The consumer's-thread sites of the block-maker thread's internals in `metrics`, by name.
+    fn sites(metrics: &Metrics) -> [(&'static str, SiteAllocations); 2] {
         [
             ("zero source", metrics.zero_source_allocations),
             ("ring block", metrics.ring_block_allocations),
-            ("staging region", metrics.staging_region_allocations),
         ]
     }
 
@@ -46,20 +45,16 @@ mod on_device {
             .collect()
     }
 
-    /// The device's first calls that need an internal, each made ready on this thread with all
-    /// else it needs, none of which needs one: the first copy of a texture's bytes (the staging
-    /// region), the first encoder that writes parameters (the ring) and the first fill that
-    /// copies from the zero source.
-    fn first_calls(name: &str, device: &Device) -> Vec<Call> {
-        let mut calls: Vec<Call> = Vec::new();
-
+    /// The device's first copy of a texture's bytes, made ready on this thread with all else it
+    /// needs: it makes the staging region.
+    fn first_copy(name: &str, device: &Device) -> Call {
         // A render target, which no shader reads, so it takes no texture index.
         let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
         d.usage = TextureUsage::RENDER_TARGET;
         d.storage_mode = StorageMode::Shared;
         let texture =
             (device.new_texture_for_views(&d)).unwrap_or_else(|error| panic!("{name}: {error}"));
-        calls.push((
+        (
             "a copy of a texture's bytes",
             Box::new(move || {
                 let bytes = vec![0x5au8; 64 * 64 * 4];
@@ -70,7 +65,14 @@ mod on_device {
                 (texture.replace_region(whole, 0, 0, HostBytes::from(&bytes[..]), 256, 0))
                     .expect("a replace");
             }),
-        ));
+        )
+    }
+
+    /// The device's first calls that need an internal of the block-maker thread's, each made
+    /// ready on this thread with all else it needs, none of which needs one: the first encoder
+    /// that writes parameters (the ring) and the first fill that copies from the zero source.
+    fn first_calls(name: &str, device: &Device) -> Vec<Call> {
+        let mut calls: Vec<Call> = Vec::new();
 
         let mut arena = Arena::new(device);
         let (a, o) = (arena.buffer(), arena.buffer());
@@ -110,9 +112,10 @@ mod on_device {
     }
 
     /// The device's making allocates none of the internals on the caller's thread, and the
-    /// block-maker thread makes the zero source, the ring's first block and the staging region.
-    /// Once it settled, the device's first copy, encoder that writes parameters and fill that
-    /// copies from the zero source allocate nothing on the caller's thread and wait for nothing.
+    /// block-maker thread makes the zero source and the ring's first block, and no staging
+    /// region. Once it settled, the device's first encoder that writes parameters and fill that
+    /// copies from the zero source allocate nothing on the caller's thread and wait for nothing,
+    /// and its first copy makes the staging region, once, on its own thread.
     #[test]
     fn every_device_makes_its_internals_off_the_caller_s_thread() {
         each_device(Label::InternalsOffTheCaller, |name, _, device| {
@@ -125,13 +128,16 @@ mod on_device {
             let zero_source = core.filler.get().is_some();
             let ring_blocks = core.ring.chunks().map(|(blocks, _)| blocks);
 
-            let calls = first_calls(name, &device);
+            let mut calls = first_calls(name, &device);
+            calls.push(first_copy(name, &device));
             let before = counters.metrics();
             let what: Vec<&str> = calls.iter().map(|&(what, _)| what).collect();
             for (_, call) in calls {
                 call();
             }
             let after = counters.metrics();
+            let regions =
+                after.staging_region_allocations.count - before.staging_region_allocations.count;
             let on_caller = allocated(&after);
             println!(
                 "ahead: {name}: {what:?}: consumer-thread sites {:?}, maker waits {}",
@@ -152,7 +158,11 @@ mod on_device {
             );
             assert!(zero_source, "{name}: the zero source");
             assert_eq!(ring_blocks, Some(1), "{name}: the ring's first block");
-            assert_eq!(staging_bytes, REGION_LEN, "{name}: the staging region");
+            assert_eq!(
+                (staging_bytes, regions, counters.gauges().staging_bytes),
+                (0, 1, REGION_LEN),
+                "{name}: the staging region, made by the first copy alone"
+            );
             assert_eq!(
                 after.maker_waits, 0,
                 "{name}: waited for the block-maker thread"
@@ -254,8 +264,8 @@ mod on_device {
 
     /// A device dropped while the block-maker thread is parked before its first work, released
     /// once the drop has stopped it, makes none of the internals; one dropped while the thread
-    /// is inside the staging region's make, after the zero source and the ring's first block,
-    /// frees all three. Every gauge reads zero after either.
+    /// is inside the ring's first block's make, after the zero source, frees both. Every gauge
+    /// reads zero after either.
     #[test]
     fn every_device_dropped_before_or_during_the_maker_s_first_work_frees_what_it_made() {
         let instance = crate::tests::validation::instance(&[]);
@@ -274,15 +284,15 @@ mod on_device {
                 let core = Arc::clone(device.core());
                 park.wait();
                 let made = counters.metrics().blocks_made;
-                // The barrier the thread meets inside the staging region's make, or the first.
+                // The barrier the thread meets inside the ring's first block's make, or the first.
                 let release = match during {
                     false => park,
                     true => {
-                        let region = Arc::new(Barrier::new(2));
-                        *lock(&core.park_region) = Some(Arc::clone(&region));
+                        let ring = Arc::new(Barrier::new(2));
+                        *lock(&core.ring.park) = Some(Arc::clone(&ring));
                         park.wait();
-                        region.wait();
-                        region
+                        ring.wait();
+                        ring
                     }
                 };
                 let before_drop = counters.metrics().blocks_made;
@@ -302,11 +312,10 @@ mod on_device {
                         blocks_made, made,
                         "{name}: an internal made after the drop's stop"
                     ),
-                    // The zero source and the ring's block: the staging region is not a block.
                     true => assert_eq!(
                         before_drop,
-                        made + 2,
-                        "{name}: the internals made before the staging region"
+                        made + 1,
+                        "{name}: the zero source made before the ring's first block"
                     ),
                 }
                 println!(

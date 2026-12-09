@@ -292,8 +292,8 @@ pub(crate) mod on_device {
     use std::time::{Duration, Instant};
 
     /// The runtime's own allocations besides the pool's, which the block-maker thread makes as
-    /// its first work: the zero source, the parameter ring's first block and the staging region.
-    const INTERNALS: u32 = 3;
+    /// its first work: the zero source and the parameter ring's first block.
+    const INTERNALS: u32 = 2;
 
     /// Waits up to 120 s for `done` on `device`. A timeout's message says what the device did
     /// during the wait: its submissions, the command buffers that completed with GPU times,

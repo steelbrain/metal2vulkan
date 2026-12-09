@@ -358,25 +358,27 @@ in its memory.
   found under the texture blocks' lock, is not timed. An exported surface's in-place make adds
   `surface_allocations` (its exportable `vkAllocateMemory`) and `surface_handles` (each export of
   its handle).
-- The runtime's fixed-size internals are made by the block-maker thread, never on a caller's
-  thread and never inside `Device::new`: its first work once `Device::new` starts it is the zero
-  source (64 KiB), the parameter ring's first block (2 MiB) and the staging region (16 MiB). The
-  ring's next block is made one ahead: when a take leaves fewer free chunks than a block holds
+- The runtime's fixed-size internals but the staging region are made by the block-maker thread,
+  never on a caller's thread and never inside `Device::new`: its first work once `Device::new`
+  starts it is the zero source (64 KiB) and the parameter ring's first block (2 MiB). The staging
+  region (16 MiB) is made by the first copy that needs it, on its thread (below). The ring's next
+  block is made one ahead: when a take leaves fewer free chunks than a block holds
   (32 of 64 KiB), the block-maker thread makes the next, so the ring holds at most one block more
   than the most chunks in use at once need. A call that needs one of these before it is made
   waits for the make: `Metrics::maker_waits` counts those waits and `maker_wait_max_nanos` the
   longest. Where the block-maker thread's make failed, or the thread had stopped, the call makes
-  it on its own thread with the same function, counted at its site. Every device holds these
-  18 MiB from its start, used or not, and the ring's second block of 2 MiB from its first take of
-  a chunk (a parameter write, or a buffer argument bound to nothing). A take takes a chunk of the
-  oldest block with one free, so the newest blocks fall idle first. A ring block past the first
-  goes on the block-maker thread once every chunk of it has been free for the idle age (250 ms),
-  where the ring, at its fewest free chunks since, kept more than a block's chunks free without
-  it, so no take would have asked for a block; the first block stays, and so does a block that
-  holds the nil buffer, the zero range or the whole execution range. So a burst's blocks go once
-  the device's parameter writes fall back, down to what the writes since need and a block's
-  chunks ahead of them: an idle device keeps the first block and the one ahead of it, and a ring
-  in steady use frees no block it would make again.
+  it on its own thread with the same function, counted at its site. Every device holds the zero
+  source and the ring's first block from its start, used or not, and the ring's second block of
+  2 MiB from its first take of a chunk (a parameter write, or a buffer argument bound to nothing).
+  A take takes a chunk of the oldest block with one free, so the newest blocks fall idle first. A
+  ring block past the first goes on the block-maker thread once every chunk of it has been free
+  for the idle rule's 250 ms and 1,024 events (below), where the ring, at its fewest free chunks
+  since, kept more than a block's chunks free without it, so no take would have asked for a
+  block; the first block stays, and so does a block that holds the nil buffer, the zero range or
+  the whole execution range. So a burst's blocks go once the device's parameter writes fall back,
+  down to what the writes since need and a block's chunks ahead of them, and a ring in steady use
+  frees no block it would make again. Once the device is quiet (below), every idle block past the
+  first goes.
 - A Metal command buffer, and an upload, records with a recorder: a command pool and its command
   buffers, with the hazard table of what the command buffer's work touched. A recorder whose work
   completed goes idle for the next. The device keeps at most 64 idle, and destroys one given back
@@ -457,10 +459,19 @@ in its memory.
   bytes are then a free range of its allocation at once, as written. A later take that lands
   there has a new number.
   An allocation that holds no block anyone holds is idle. Its idle time starts when its last block
-  comes back, and only a take that lands in it again ends it. The idle age is 250 ms, on every
-  device: the block-maker thread frees each allocation idle that long, one at a time, after
-  `BlockMappings::unmap` of it, once every command buffer committed before it went idle that may
-  reach past what it keeps has retired. A command buffer may reach past what it keeps where it
+  comes back, and only a take that lands in it again ends it. The idle rule is one on every
+  device: the block-maker thread frees an allocation once it has been idle for both 250 ms and
+  1,024 of the device's events, the events being the program's takes of blocks, its copies' spans
+  of the staging region and its command buffers committed (one per `commit`). Both bounds must
+  pass, so the rule frees nothing sooner than 250 ms alone would, and a program that takes a
+  length again within 1,024 events keeps its allocation however slowly the device runs each
+  frame. Once the device is quiet, with no command buffer in
+  flight and no event for a second, the thread frees everything idle at once: each class's
+  reserve, the staging region, the ring's idle blocks past the first and the idle preprocess
+  regions included, and makes nothing ahead of need until the next event; the first take of each
+  class after that, and the first copy, make their memory on their own thread. Each free is made
+  one at a time, after `BlockMappings::unmap` of it, once every command buffer committed before it
+  went idle that may reach past what it keeps has retired. A command buffer may reach past what it keeps where it
   dispatches or draws with a pipeline state whose functions may reach a resource through something
   other than their bound slots, for any use (`PipelineInterface::reaches_unbound_handles`: an
   argument buffer's resources, an address stored in a buffer, a resource ID, ray tracing, a call
@@ -475,21 +486,29 @@ in its memory.
   "Committed before" is the order the runtime is handed: a consumer that forwards a guest's
   releases (of memory, textures or samplers) hands each one over after every commit the guest made
   before it, or the guest's earlier work can meet memory and objects already freed.
-  So a program that keeps committing gives back what it stopped using within 250 ms plus the frees
-  ahead of it and the work in flight at its release that may reach past what it keeps. A command
+  So a program that keeps committing gives back what it stopped using once 250 ms and 1,024
+  events have passed, plus the frees ahead of it and the work in flight at its release that may
+  reach past what it keeps, and a program that stops gives back what it held within a second of
+  its last call and its work's end. A command
   buffer that may reach past what it keeps and waits at an event
   (`CommandBuffer::encode_wait_for_event`) holds every such free released after its commit until it
   retires, as a free waits for those command buffers committed before it in commit order; one that
   reaches only what it keeps holds none (Known gaps of memory blocks). The harness's own rows
-  `idle_frees` and `idle_frees_under_commits` hold each free, measured alone,
-  to begin within 25 ms of its idle age, with no commits and with one every 2 ms. It frees
-  between the allocations it makes, never beside one. Each class keeps a reserve that the idle
-  rule does not free: its last idle 16 MiB allocation in the order the allocations were made, its
-  wholly free unit. Takes land in the first allocation with room, so they reach the reserve last,
-  and a class idle past the idle age holds that one wholly free unit and no other. A long
-  allocation, which a take longer than 16 MiB made for itself, is never the reserve.
-  `Metrics::allocations_freed`
-  counts the frees and `Metrics::idle_frees_by_age` their idle times; `Metrics::idle_reuses_by_age`
+  hold the rule: `idle_frees`, with no commits, the first free to begin within 25 ms past the
+  quiet second after the last take, none before it; `idle_frees_under_commits`, with a commit
+  every 2 ms, so the device is never quiet, each free to begin only once 1,024 events have passed,
+  within 12 more; and `slow_reuse`, long lengths given back and taken again every 300 ms, then
+  with a command buffer in flight for 1.2 s, to make each length once and free none. It
+  frees between the allocations it makes, never beside one. While the device is in use each
+  class keeps a reserve that the idle rule does not free: its last idle 16 MiB allocation in the
+  order the allocations were made, its wholly free unit. Takes land in the first allocation with
+  room, so they reach the reserve last, and a class whose other idle allocations are due holds
+  that one wholly free unit and no other. A long allocation, which a take longer than 16 MiB made
+  for itself, is never the reserve. `Metrics::allocations_freed` counts the frees,
+  `Metrics::idle_frees_by_age` their idle times and `Metrics::idle_frees_by_cause` why each went
+  (passed over, quiet, short of memory, or a spilled allocation that emptied);
+  `Metrics::private_makes_by_len` counts the Private allocations made by length, the unit's and a
+  long one's in buckets up to 32, 64, 128 and 256 MiB and past it; `Metrics::idle_reuses_by_age`
   counts idle allocations taken again, by how long they were idle. `Gauges::shared_idle_bytes` and
   `Gauges::private_idle_bytes` count the idle bytes, the reserve's included, and
   `Gauges::shared_idle_age_nanos` and `Gauges::private_idle_age_nanos` the age of the oldest idle
@@ -518,7 +537,7 @@ in its memory.
   `Metrics::longest_unsubmitted_nanos` the longest such wait from a commit. The texture blocks
   and the allocations holding the consumer's Private blocks are counted apart, as nothing moves
   a live texture or block and a block or allocation goes back only once it holds nothing:
-  `texture_block_held_bytes` counts the texture blocks whole (the one kept empty among them) and
+  `texture_block_held_bytes` counts the texture blocks whole and
   `texture_block_bytes` what is placed in them; `private_take_held_bytes` counts the Private
   allocations holding a block the consumer took, whole, and `private_take_bytes` those blocks.
   `texture_block_sparse_bytes` with `texture_block_sparse_blocks`, and
@@ -1732,7 +1751,8 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   or a Managed buffer's device copy keeps the Shared rule for its textures, a copy in each
   submission that uses one, since those writes are not tracked by the bytes they land in.
 - A driver may hold a submit of the process for the length of a free (the NVIDIA rows below). rt
-  frees one idle allocation at a time, at its idle age, whatever the queues are doing.
+  frees one idle allocation at a time, once the idle rule finds it due, whatever the queues are
+  doing.
   `Metrics::allocations_freed` counts the frees, `Metrics::submissions_during_frees` the submit
   calls that met one of the block-maker thread's frees, and
   `Metrics::submit_call_nanos_during_frees` their time.
@@ -2039,8 +2059,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   it. So a texture makes no allocation of its own. It has one only where the device requires one
   for it (`requiresDedicatedAllocation`; preferring one is no reason), where the blocks' memory
   type does not serve it, or where device-local memory has no texture block left. A place is free
-  again once the image is freed; one empty 16 MiB texture block is kept, and another that empties
-  goes back to the pool. Nothing moves a live image, so a 16 MiB texture block goes back only once
+  again once the image is freed, and a texture block that empties goes back to the pool, whose
+  idle rule keeps its allocation for the next take while the device is in use. Nothing moves a live image, so a 16 MiB texture block goes back only once
   its last image is freed (`Gauges::texture_block_sparse_bytes` counts the blocks holding less
   than a sixteenth of their length). `index` is given exactly where shaders reach the texture (`Refusal::TextureIndex`
   otherwise): shader-read or shader-write usage, or render-target usage of a colour pixel format
@@ -2487,8 +2507,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   save, move and write-back of a texture in place over host memory's import, and on no other make
   (Imported blocks).
 - The staging region is 16 MiB of the Shared type in an allocation of its own, made by the
-  block-maker thread as its first work and kept for the device's life, so no copy allocates
-  memory. Its bytes are never zeroed:
+  device's first copy that needs it, on that copy's thread (a copy that comes during the make
+  waits for it, so one is made), and kept while the device is in use, so no later copy allocates
+  memory. Once the device is quiet, with no span of it live, it is given back, and the next copy
+  makes it again (`Metrics::staging_region_allocations` counts each make). Its bytes are never zeroed:
   each copy's span is written, by the host or by the copy, before anything reads it. It is a ring: each copy takes a span at a multiple of 256 bytes,
   free again once the submission that carries the copy completes and no `get_bytes` reads it. The
   uploads not yet submitted go, without a wait, once their copies' spans take 8 MiB, so the GPU
@@ -7018,8 +7040,9 @@ pass's end orders its writes before every later command.
   (known gaps, below): on the 2080 a part of 64 commands of four slot words takes 69,888 bytes,
   1,092 a command, and 17 tokens take about 592 bytes a command at 1,024 commands or more. The
   pool keeps at most 64 MiB of idle regions,
-  the oldest freed past that, and the block-maker thread frees each region idle for 250 ms, the
-  idle age, as it frees idle allocations: at rest the pool holds nothing.
+  the oldest freed past that, and the block-maker thread frees each idle region by the idle rule
+  of idle allocations, 250 ms and 1,024 events, or once the device is quiet: at rest the pool
+  holds nothing.
   `Metrics::preprocess_regions_remade` counts the regions made within a second after one was freed
   past the bound. Nothing waits and no execution is refused for the pool's sake. The gauges
   `indirect_command_buffers`, `preprocess_used_bytes` and `preprocess_idle_bytes` count them, each

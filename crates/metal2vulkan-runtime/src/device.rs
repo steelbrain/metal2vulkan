@@ -51,8 +51,8 @@ use std::time::{Duration, Instant};
 /// a sampler state it used is the object alone.
 ///
 /// The runtime runs four threads: the block-maker, which makes the pool's allocations ahead of need
-/// and the runtime's fixed-size internals (the zero source, the parameter ring's blocks and the
-/// staging region) off every caller's thread, and frees device memory; the submit thread, which
+/// and the runtime's fixed-size internals (the zero source and the parameter ring's blocks) off
+/// every caller's thread, and frees device memory; the submit thread, which
 /// runs every scheduled handler; the completion thread, which runs every completed handler and
 /// listener; and the reaper, which frees the semaphores and command pools the others give up, one
 /// at a time, so no driver free runs on the completion thread. The device is torn down when the
@@ -643,12 +643,13 @@ impl Device {
     /// presenting; where it has one, presenting shares the runtime's queue and its lock. It makes
     /// one allocation of each memory class for blocks, then starts the block-maker thread, the
     /// submit thread and the completion thread. The block-maker thread's first work, after the call
-    /// returns, is the runtime's fixed-size internals: the zero source (64 KiB), the parameter
-    /// ring's first block (2 MiB) and the staging region (16 MiB). A call that needs one before it
-    /// is made waits for that make, counted in
-    /// [`Metrics::maker_waits`](crate::Metrics::maker_waits); where the make failed, the call
-    /// makes it on its own thread. After that the thread makes a class's next allocation while
-    /// the class holds no wholly free unit (16 MiB that no block holds).
+    /// returns, is the runtime's fixed-size internals: the zero source (64 KiB) and the parameter
+    /// ring's first block (2 MiB). A call that needs one before it is made waits for that make,
+    /// counted in [`Metrics::maker_waits`](crate::Metrics::maker_waits); where the make failed,
+    /// the call makes it on its own thread. The staging region (16 MiB) is made by the first copy
+    /// between a texture and the CPU, on its thread. After that the thread makes a class's next
+    /// allocation while the class holds no wholly free unit (16 MiB that no block holds) and the
+    /// device is in use.
     ///
     /// Err: [`Error::BelowFloor`] with every item the device lacks; [`Error::Vulkan`] where a
     /// Vulkan call fails; [`Error::Thread`]; [`Error::Translation`] where the translator takes no
@@ -1539,12 +1540,15 @@ impl Device {
     /// buffer that used it has retired. Its bytes are then a free range of its allocation, which
     /// stays mapped, for a later [`take_block`](Device::take_block) to land in. An allocation none
     /// of whose blocks is held is idle, and one that holds a block is in use. The block-maker
-    /// thread frees each allocation that has been idle for 250 ms, the idle age, after
-    /// [`BlockMappings::unmap`] of it, one at a time and whatever the device's queues are doing; a
-    /// take that lands in an idle allocation before then ends its idle time. Each class keeps a
-    /// reserve that it does not free, its wholly free unit: the last idle 16 MiB allocation in the
-    /// order the allocations were made. A long allocation, which a take longer than 16 MiB made
-    /// for itself, is never the reserve.
+    /// thread frees each allocation that has been idle for both 250 ms and 1,024 of the device's
+    /// events (its takes of blocks, its copies' spans of staging and its command buffers
+    /// committed), after [`BlockMappings::unmap`] of it, one at a time and whatever the device's
+    /// queues are doing; a take that lands in an idle allocation before then ends its idle time.
+    /// While the device is in use, each class keeps a reserve that it does not free, its wholly
+    /// free unit: the last idle 16 MiB allocation in the order the allocations were made. A long
+    /// allocation, which a take longer than 16 MiB made for itself, is never the reserve. Once the
+    /// device is quiet, with no command buffer in flight and no event for a second, the thread
+    /// frees every idle allocation, the reserves included.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's block, whose handle is dropped all the
     /// same.

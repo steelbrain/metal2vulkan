@@ -8088,6 +8088,19 @@ pub(crate) trait TextureObject {
         }
     }
 
+    /// For the device tests: the memory its image is placed in, as the allocation and the offset
+    /// there; `None` for an image of no place.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    fn placed_memory(&self) -> Option<(crate::AllocationId, u64)> {
+        match &self.object().imaged().backing {
+            Backing::Placed(place) => {
+                let memory = self.object().core.places.memory_of(*place);
+                Some(memory.expect("a placed texture's block is in the set"))
+            }
+            _ => None,
+        }
+    }
+
     /// `gpuResourceID`: its index (0 for a texture made without one) and the translator's
     /// `TextureWord` of its pixel format and swizzle.
     fn gpu_resource_id(&self) -> ResourceId {

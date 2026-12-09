@@ -79,6 +79,7 @@ mod heap_atomics;
 mod heap_levels;
 mod held_loop_reads;
 mod host_in_place;
+mod idle;
 mod image_reads;
 mod imageblock;
 mod import;

@@ -137,12 +137,11 @@ fn a_ring_under_load_never_overlaps_a_live_span() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::lock;
-    use crate::memory::MakerTest;
-    use crate::tests::command::on_device::{each_device_with, within, Release};
+    use crate::tests::command::on_device::{each_device, within, Release};
     use crate::tests::labels::Label;
     use crate::{
-        Device, DeviceOptions, HostBytes, PixelFormat, Region, StorageMode, Texture,
-        TextureDescriptor, TextureType, TextureUsage,
+        Device, HostBytes, PixelFormat, Region, StorageMode, Texture, TextureDescriptor,
+        TextureType, TextureUsage,
     };
     use std::sync::{Arc, Barrier};
     use std::thread;
@@ -173,19 +172,14 @@ mod on_device {
             .unwrap_or_else(|error| panic!("{name}: a replace: {error}"));
     }
 
-    /// Two copies that both find no staging region, on a device whose block-maker thread makes
-    /// none of the internals (`MakerTest::Fail`), make one region: the first is held inside its
-    /// make (`Core::park_region`) while the second comes, which either waits for that make to end
-    /// (`Work::region_waiters`) or, where it makes a region of its own, returns first; the first
-    /// is then let go. One allocation at the staging region's site, as the device's only staging
+    /// Two copies that both find no staging region, the device's first, make one region: the
+    /// first is held inside its make (`Core::park_region`) while the second comes, which either
+    /// waits for that make to end (`Work::region_waiters`) or, where it makes a region of its own,
+    /// returns first; the first is then let go. One allocation at the staging region's site, as the device's only staging
     /// region; a second is a make the first call's already covered, on a consumer's thread.
     #[test]
     fn every_device_makes_one_staging_region_for_two_first_copies() {
-        let options = || DeviceOptions {
-            maker: MakerTest::Fail,
-            ..DeviceOptions::default()
-        };
-        each_device_with(Label::StagingFirstCopies, options, |name, _, device| {
+        each_device(Label::StagingFirstCopies, |name, _, device| {
             let core = Arc::clone(device.core());
             let (first, second) = (texture(name, &device), texture(name, &device));
             let park = Arc::new(Barrier::new(2));

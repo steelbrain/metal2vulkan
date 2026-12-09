@@ -1473,6 +1473,10 @@ field	metal2vulkan-runtime::Gauges.word_texture_buffers	pub word_texture_buffers
 field	metal2vulkan-runtime::HeapRange.block	pub block: BlockId
 field	metal2vulkan-runtime::HeapRange.len	pub len: u64
 field	metal2vulkan-runtime::HeapRange.offset	pub offset: u64
+field	metal2vulkan-runtime::IdleFrees.passed_over	pub passed_over: u64
+field	metal2vulkan-runtime::IdleFrees.quiet	pub quiet: u64
+field	metal2vulkan-runtime::IdleFrees.short_of_memory	pub short_of_memory: u64
+field	metal2vulkan-runtime::IdleFrees.spilled	pub spilled: u64
 field	metal2vulkan-runtime::IndexBuffer.buffer	pub buffer: &'a Buffer
 field	metal2vulkan-runtime::IndexBuffer.index_type	pub index_type: IndexType
 field	metal2vulkan-runtime::IndexBuffer.offset	pub offset: u64
@@ -1485,6 +1489,8 @@ field	metal2vulkan-runtime::IndirectCommandBufferDescriptor.inherit_pipeline_sta
 field	metal2vulkan-runtime::IndirectCommandBufferDescriptor.max_fragment_buffer_bind_count	pub max_fragment_buffer_bind_count: u32
 field	metal2vulkan-runtime::IndirectCommandBufferDescriptor.max_kernel_buffer_bind_count	pub max_kernel_buffer_bind_count: u32
 field	metal2vulkan-runtime::IndirectCommandBufferDescriptor.max_vertex_buffer_bind_count	pub max_vertex_buffer_bind_count: u32
+field	metal2vulkan-runtime::LenMakes.bytes	pub bytes: u64
+field	metal2vulkan-runtime::LenMakes.count	pub count: u64
 field	metal2vulkan-runtime::LinkedFunction.constants	pub constants: FunctionConstantValues
 field	metal2vulkan-runtime::LinkedFunction.function	pub function: Function
 field	metal2vulkan-runtime::LinkedFunction.precompiled	pub precompiled: bool
@@ -1618,6 +1624,7 @@ field	metal2vulkan-runtime::Metrics.held_state_records	pub held_state_records: u
 field	metal2vulkan-runtime::Metrics.held_state_records_at_first_draws	pub held_state_records_at_first_draws: u64
 field	metal2vulkan-runtime::Metrics.home_lock_waits	pub home_lock_waits: Timed
 field	metal2vulkan-runtime::Metrics.idle_frees_by_age	pub idle_frees_by_age: [u64; 6]
+field	metal2vulkan-runtime::Metrics.idle_frees_by_cause	pub idle_frees_by_cause: IdleFrees
 field	metal2vulkan-runtime::Metrics.idle_reuses_by_age	pub idle_reuses_by_age: [u64; 7]
 field	metal2vulkan-runtime::Metrics.image_binds	pub image_binds: Timed
 field	metal2vulkan-runtime::Metrics.image_creates	pub image_creates: Timed
@@ -1724,6 +1731,7 @@ field	metal2vulkan-runtime::Metrics.private_arena_blocks	pub private_arena_block
 field	metal2vulkan-runtime::Metrics.private_arena_dispatches	pub private_arena_dispatches: u64
 field	metal2vulkan-runtime::Metrics.private_arena_pieces	pub private_arena_pieces: u64
 field	metal2vulkan-runtime::Metrics.private_long_reuses	pub private_long_reuses: u64
+field	metal2vulkan-runtime::Metrics.private_makes_by_len	pub private_makes_by_len: [LenMakes; 6]
 field	metal2vulkan-runtime::Metrics.private_remade_after_frees	pub private_remade_after_frees: u64
 field	metal2vulkan-runtime::Metrics.private_take_allocations	pub private_take_allocations: SiteAllocations
 field	metal2vulkan-runtime::Metrics.pushes	pub pushes: u64
@@ -7139,12 +7147,14 @@ struct	metal2vulkan-runtime::FunctionHandle	#[cfg_attr(feature = "serde", derive
 struct	metal2vulkan-runtime::Gauges	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct Gauges
 struct	metal2vulkan-runtime::HeapRange	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct HeapRange
 struct	metal2vulkan-runtime::HostBytes	#[derive(Clone, Copy, Debug)] pub struct HostBytes<'a>
+struct	metal2vulkan-runtime::IdleFrees	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct IdleFrees
 struct	metal2vulkan-runtime::IndexBuffer	#[derive(Clone, Copy)] pub struct IndexBuffer<'a>
 struct	metal2vulkan-runtime::IndexGrant	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct IndexGrant
 struct	metal2vulkan-runtime::IndirectCommandBuffer	#[derive(Clone)] pub struct IndirectCommandBuffer
 struct	metal2vulkan-runtime::IndirectCommandBufferDescriptor	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct IndirectCommandBufferDescriptor
 struct	metal2vulkan-runtime::IndirectCommandType	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct IndirectCommandType(u64)
 struct	metal2vulkan-runtime::Instance	#[derive(Clone)] pub struct Instance
+struct	metal2vulkan-runtime::LenMakes	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct LenMakes
 struct	metal2vulkan-runtime::Library	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct Library(Arc<LibraryInner>)
 struct	metal2vulkan-runtime::LinkedFunction	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct LinkedFunction
 struct	metal2vulkan-runtime::MeshPipelineDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct MeshPipelineDescriptor

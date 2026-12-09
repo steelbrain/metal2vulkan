@@ -69,8 +69,9 @@ pub(crate) const PART_BYTES: u64 = 2 << 20;
 /// device) and at most one part of [`PART_BYTES`] more an execution (22 MB), with room for the
 /// regions' rounding. A region made within a second of one freed past it is counted
 /// ([`Metrics::preprocess_regions_remade`](crate::Metrics::preprocess_regions_remade)), and every
-/// idle region goes once it has been idle for the runtime's idle age
-/// ([`memory::IDLE_AGE_NANOS`]): at rest the pool holds nothing.
+/// idle region goes once the runtime's idle age and idle events have passed since it became idle
+/// ([`memory::idle_due`]), or once the device is quiet ([`memory::QUIET_NANOS`]): at rest the pool
+/// holds nothing.
 pub(crate) const IDLE_BYTES: u64 = 64 << 20;
 /// The granule a preprocess region's bytes are rounded up to.
 const REGION_GRANULE: u64 = 64 << 10;
@@ -486,8 +487,8 @@ pub(crate) struct Region {
     memory_type: u32,
     address: u64,
     size: u64,
-    /// When it last became idle, in nanoseconds of [`host_time`](crate::host_time).
-    idle_since: u64,
+    /// When it last became idle ([`memory::Pool::stamp`]).
+    idle_since: memory::Stamp,
 }
 
 impl Region {
@@ -840,12 +841,7 @@ impl Indirect {
             }
             None => {
                 let evicted = self.evicted_at.load(Ordering::Relaxed);
-                #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
-                let now = crate::host_time;
-                // The device tests' idle clock, held where they hold it.
-                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                let now = || core.pool.idle_clock(crate::host_time());
-                if evicted != 0 && memory::remade(evicted, now()) {
+                if evicted != 0 && memory::remade(evicted, core.pool.clock()) {
                     core.counters.count(Metric::PreprocessRegionsRemade);
                 }
                 let size = (need.size + need.alignment).next_multiple_of(REGION_GRANULE);
@@ -860,14 +856,14 @@ impl Indirect {
 
     /// Takes back `region` from a retired command buffer: idle from now, the oldest idle regions
     /// given to the block-maker thread to free while the idle bytes pass [`IDLE_BYTES`], and the
-    /// block-maker thread woken to free each one once it has been idle for the idle age
-    /// ([`due`](Self::due)). No driver free runs here, on the completion thread.
+    /// block-maker thread woken to free each one once it is due ([`due`](Self::due)). No driver
+    /// free runs here, on the completion thread.
     fn give_back(&self, core: &Core, mut region: Region) {
         core.counters
             .fall_by(Gauge::PreprocessUsedBytes, region.size);
         core.counters
             .rise_by(Gauge::PreprocessIdleBytes, region.size);
-        region.idle_since = crate::host_time();
+        region.idle_since = core.pool.stamp();
         let mut freed = Vec::new();
         {
             let mut idle = lock(&self.regions);
@@ -889,15 +885,19 @@ impl Indirect {
         core.pool.nudge();
     }
 
-    /// On the block-maker thread: the oldest idle region, taken out, where it has been idle for
-    /// the idle age ([`memory::IDLE_AGE_NANOS`]) at `now`; else when it will have been (`Err`).
-    /// `None` where no region is idle.
-    pub(crate) fn due(&self, now: u64) -> Option<Result<Region, u64>> {
+    /// On the idle rule's pass `pass`: the oldest idle region, taken out, where the pass finds it
+    /// due ([`memory::idle_due`]), as it finds every idle region for a call short of memory and
+    /// once the device is quiet; else when it will be (`Err`). `None` where no region is idle.
+    pub(crate) fn due(&self, pass: memory::Pass) -> Option<Result<Region, memory::Wake>> {
         let mut idle = lock(&self.regions);
         let since = idle.first()?.idle_since;
-        Some(match memory::idle_due(since, now) {
-            None => Ok(idle.remove(0)),
-            Some(at) => Err(at),
+        let due = match pass {
+            memory::Pass::At(now) => memory::idle_due(since, now),
+            memory::Pass::Short | memory::Pass::Quiet => memory::Due::Now,
+        };
+        Some(match due {
+            memory::Due::Now => Ok(idle.remove(0)),
+            due => Err(memory::Wake::of(due)),
         })
     }
 
@@ -1134,7 +1134,7 @@ unsafe fn make_region(core: &Core, size: u64, bits: u32) -> Result<Region, Error
         memory_type,
         address: 0,
         size,
-        idle_since: 0,
+        idle_since: memory::Stamp::default(),
     };
     // SAFETY: the memory is the buffer's type and size, and unbound.
     if let Err(result) = unsafe { device.bind_buffer_memory(buffer, memory, 0) } {

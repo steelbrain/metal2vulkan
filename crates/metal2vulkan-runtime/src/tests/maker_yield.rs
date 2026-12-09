@@ -168,7 +168,8 @@ fn a_thread_that_makes_nothing_ahead_waits_for_nothing() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use super::HOLD;
-    use crate::tests::command::on_device::{each_device, within};
+    use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
+    use crate::tests::command::on_device::{each_device, pass_events, within};
     use crate::tests::labels::Label;
     use crate::MemoryClass;
     use std::thread;
@@ -186,12 +187,15 @@ mod on_device {
             within("both classes stocked", || {
                 core.pool.stocked(MemoryClass::Shared) && core.pool.stocked(MemoryClass::Private)
             });
+            // The idle clock held: nothing is passed over before the test moves it on, and the
+            // device is never quiet, however late this thread runs.
+            let clock = core.pool.hold_idle_clock();
             let made = counters.metrics();
-            // Each class's first unit in the device's making, and the zero source, the ring's
-            // first block and the staging region on the block-maker thread.
+            // Each class's first unit in the device's making, and the zero source and the ring's
+            // first block on the block-maker thread.
             assert_eq!(
                 (made.maker_memory_calls, made.maker_yields),
-                (5, 0),
+                (4, 0),
                 "{name}: the memory calls made ahead of need"
             );
             let len = MemoryClass::Shared.block_len();
@@ -243,6 +247,8 @@ mod on_device {
                 yielded.maker_yield_nanos
             );
             device.release_block(first).expect("a release");
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
             within("the idle unit's free", || core.pool.frees().len() == 1);
             let freed = counters.metrics();
             assert_eq!(
@@ -256,6 +262,7 @@ mod on_device {
             );
             device.release_block(second).expect("a release");
             device.release_block(long).expect("a release");
+            drop(clock);
         });
     }
 }

@@ -209,6 +209,14 @@ pub(crate) mod on_device {
         }
     }
 
+    /// `n` of the device's events (`crate::memory::Pool::event`), as `n` command buffers committed
+    /// count them: the idle rule's count (`crate::memory::IDLE_EVENTS`).
+    pub(crate) fn pass_events(device: &Device, n: u64) {
+        for _ in 0..n {
+            device.core().pool.event();
+        }
+    }
+
     pub(crate) fn within(what: &str, mut done: impl FnMut() -> bool) {
         let deadline = Instant::now() + PATIENCE;
         while !done() {

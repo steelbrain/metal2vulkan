@@ -81,8 +81,8 @@ pub use block::Block;
 pub use buffer::{Buffer, MAX_BUFFER_LENGTH};
 pub use command::{CommandBuffer, CommandBufferError, CommandBufferStatus, DeviceLoss};
 pub use counters::{
-    Counters, Gauges, Metrics, OverCause, OverCopyKind, SiteAllocations, Timed, VariantMake,
-    VariantStart,
+    Counters, Gauges, IdleFrees, LenMakes, Metrics, OverCause, OverCopyKind, SiteAllocations,
+    Timed, VariantMake, VariantStart,
 };
 #[cfg(windows)]
 pub use d3d11::D3d11Plane;

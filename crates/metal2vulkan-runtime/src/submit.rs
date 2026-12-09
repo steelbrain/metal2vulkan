@@ -80,7 +80,7 @@ use crate::event::EventInner;
 use crate::fault;
 use crate::fill;
 use crate::handed::{self, Hand, Handed, Owed};
-use crate::memory::{Block, BlockId, Internal};
+use crate::memory::{Block, BlockId};
 use crate::over::{self, Leans, PrivateOvers};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
@@ -276,7 +276,8 @@ pub(crate) struct WorkState {
     /// they then end a batch of their own ahead of the group's, which signals a progress value of
     /// its own ([`close`](WorkState::close)).
     awaited: bool,
-    /// The staging region, from the first copy on.
+    /// The staging region, from the first copy on until the device is quiet
+    /// ([`Work::idle_region`]).
     region: Option<Region>,
     /// A call is making the staging region ([`Work::make_staging_region`]), with the lock
     /// dropped: no other call makes one meanwhile.
@@ -1306,11 +1307,11 @@ impl Work {
         Ok(())
     }
 
-    /// Staging for a copy of `len` bytes: a span of the device's staging region, which the
-    /// block-maker thread makes as its first work, so a copy before then waits for that make
-    /// ([`Pool::await_made`](crate::memory::Pool::await_made)), and where that thread made none,
-    /// the copy makes it ([`make_staging_region`](Self::make_staging_region)); a staging buffer
-    /// of its own for a copy larger than the region. Where the region has
+    /// Staging for a copy of `len` bytes: a span of the device's staging region, which the first
+    /// copy that needs it makes ([`make_staging_region`](Self::make_staging_region)), the first
+    /// after the device was quiet too ([`idle_region`](Self::idle_region)); a staging buffer of
+    /// its own for a copy larger than the region. The call is one of the device's events
+    /// ([`Pool::event`](crate::memory::Pool::event)). Where the region has
     /// no room, the call waits, without the lock, for what frees its oldest span: the submission
     /// that carries it, after submitting the uploads not yet submitted where it is in one. Where
     /// another call holds that span, still writing its bytes or reading them, the call sleeps on
@@ -1323,6 +1324,8 @@ impl Work {
     /// [`Error::Vulkan`] with `VK_ERROR_DEVICE_LOST` where the device is lost while the call
     /// waits.
     pub(crate) fn stage(&self, core: &Arc<Core>, len: u64, read: bool) -> Result<Stage, Error> {
+        // Counted before the work lock, which the pool's lock may be taken under, is taken.
+        core.pool.event();
         if len > REGION_LEN {
             if self.lock().closed {
                 return Err(Error::Quiesced);
@@ -1335,7 +1338,6 @@ impl Work {
         }
         if state.region.is_none() {
             drop(state);
-            core.pool.await_made(Internal::StagingRegion);
             self.make_staging_region(core)?;
             state = self.lock();
         }
@@ -1346,9 +1348,14 @@ impl Work {
             if state.closed {
                 return Err(Error::Quiesced);
             }
-            // Made above, and taken only at teardown.
+            // Made above; taken at teardown, and where the device was quiet while this call
+            // waited with the lock dropped, which no live span of the region lets happen: this
+            // call holds none.
             let Some(region) = &mut state.region else {
-                return Err(Error::Quiesced);
+                drop(state);
+                self.make_staging_region(core)?;
+                state = self.lock();
+                continue;
             };
             region.ring.reclaim(completed.max(core.done.completed()));
             if let Some((number, offset)) = region.ring.take(len, read) {
@@ -1423,9 +1430,8 @@ impl Work {
         }
     }
 
-    /// Makes the staging region where none is made yet: on the block-maker thread, its first work
-    /// (`crate::memory::Internal::StagingRegion`), or on a copy's own thread where that thread
-    /// made none, counted in
+    /// Makes the staging region where none is made: on the thread of the copy that needs it,
+    /// counted in
     /// [`Metrics::staging_region_allocations`](crate::Metrics::staging_region_allocations). One
     /// make runs at a time ([`WorkState::region_making`]): a call that finds another's in flight
     /// waits, without the lock, for it to end, and makes the region itself only where that make
@@ -1473,6 +1479,27 @@ impl Work {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn region_waiters(&self) -> usize {
         self.lock().region_waiters
+    }
+
+    /// On the idle rule's pass once the device is quiet (`crate::memory::QUIET_NANOS`): the
+    /// staging region, taken out for the pass to free, where no span of it is live, every
+    /// submission that carried one complete and no host reading one, and no make of it runs.
+    /// `None` otherwise: a copy uses it, and the next quiet pass looks again. The next copy makes
+    /// it again ([`make_staging_region`](Self::make_staging_region)).
+    pub(crate) fn idle_region(&self, core: &Core) -> Option<Region> {
+        let mut state = self.lock();
+        if state.region_making || state.closed {
+            return None;
+        }
+        let region = state.region.as_mut()?;
+        region.ring.reclaim(core.done.completed());
+        if region.ring.oldest().is_some() {
+            return None;
+        }
+        let region = state.region.take();
+        drop(state);
+        core.counters.fall_by(Gauge::StagingBytes, REGION_LEN);
+        region
     }
 
     /// At teardown: the staging region, for the core to free.

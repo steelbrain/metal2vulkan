@@ -20,6 +20,10 @@ const FREE_AGES_MS: [u64; 5] = [250, 275, 350, 500, 1000];
 /// The upper bounds, in milliseconds, of [`Metrics::idle_reuses_by_age`]'s buckets but the last.
 const REUSE_AGES_MS: [u64; 6] = [50, 100, 250, 500, 1000, 2000];
 
+/// The upper bounds, in MiB, of [`Metrics::private_makes_by_len`]'s buckets past the first, the
+/// unit's, but the last.
+const MAKE_LENS_MIB: [u64; 4] = [32, 64, 128, 256];
+
 /// The bucket of `nanos` under `bounds`, upper bounds in milliseconds: the first bound past it,
 /// else the last bucket.
 fn bucket(bounds: &[u64], nanos: u64) -> usize {
@@ -1059,7 +1063,9 @@ struct Atomics {
     shared_remade_after_frees: AtomicU64,
     private_remade_after_frees: AtomicU64,
     idle_frees_by_age: [AtomicU64; FREE_AGES_MS.len() + 1],
+    idle_frees_by_cause: [AtomicU64; 4],
     idle_reuses_by_age: [AtomicU64; REUSE_AGES_MS.len() + 1],
+    private_makes_by_len: [[AtomicU64; 2]; MAKE_LENS_MIB.len() + 2],
     managed_bytes_captured: AtomicU64,
     held_releases: AtomicU64,
     held_release_bytes: AtomicU64,
@@ -1695,10 +1701,36 @@ impl Counters {
         self.atomics.block_bytes_made.fetch_add(bytes, Relaxed);
     }
 
-    /// An idle allocation whose free began after `nanos` nanoseconds idle
-    /// ([`Metrics::idle_frees_by_age`]).
-    pub(crate) fn freed_idle(&self, nanos: u64) {
-        self.atomics.idle_frees_by_age[bucket(&FREE_AGES_MS, nanos)].fetch_add(1, Relaxed);
+    /// An idle allocation whose free began after `nanos` nanoseconds idle, freed for `cause`
+    /// ([`Metrics::idle_frees_by_age`], [`Metrics::idle_frees_by_cause`]).
+    pub(crate) fn freed_idle(&self, nanos: u64, cause: crate::memory::Cause) {
+        use crate::memory::Cause;
+        let a = &self.atomics;
+        a.idle_frees_by_age[bucket(&FREE_AGES_MS, nanos)].fetch_add(1, Relaxed);
+        let at = match cause {
+            Cause::PassedOver => 0,
+            Cause::Quiet => 1,
+            Cause::Short => 2,
+            Cause::Spilled => 3,
+        };
+        a.idle_frees_by_cause[at].fetch_add(1, Relaxed);
+    }
+
+    /// An allocation of the pool's Private class of `len` bytes made
+    /// ([`Metrics::private_makes_by_len`]): the unit's ([`crate::memory::ALLOCATION_LEN`]) or
+    /// shorter in the first bucket, a long one in the bucket of its length.
+    pub(crate) fn made_private(&self, len: u64) {
+        let at = match len <= crate::memory::ALLOCATION_LEN {
+            true => 0,
+            false => {
+                1 + (MAKE_LENS_MIB.iter())
+                    .position(|&mib| len <= mib << 20)
+                    .unwrap_or(MAKE_LENS_MIB.len())
+            }
+        };
+        let [count, bytes] = &self.atomics.private_makes_by_len[at];
+        count.fetch_add(1, Relaxed);
+        bytes.fetch_add(len, Relaxed);
     }
 
     /// An idle allocation taken again after `nanos` nanoseconds idle
@@ -2611,7 +2643,24 @@ impl Counters {
             shared_remade_after_frees: a.shared_remade_after_frees.load(Relaxed),
             private_remade_after_frees: a.private_remade_after_frees.load(Relaxed),
             idle_frees_by_age: std::array::from_fn(|at| a.idle_frees_by_age[at].load(Relaxed)),
+            idle_frees_by_cause: {
+                let [passed_over, quiet, short_of_memory, spilled] =
+                    std::array::from_fn(|at| a.idle_frees_by_cause[at].load(Relaxed));
+                IdleFrees {
+                    passed_over,
+                    quiet,
+                    short_of_memory,
+                    spilled,
+                }
+            },
             idle_reuses_by_age: std::array::from_fn(|at| a.idle_reuses_by_age[at].load(Relaxed)),
+            private_makes_by_len: std::array::from_fn(|at| {
+                let [count, bytes] = &a.private_makes_by_len[at];
+                LenMakes {
+                    count: count.load(Relaxed),
+                    bytes: bytes.load(Relaxed),
+                }
+            }),
             managed_bytes_captured: a.managed_bytes_captured.load(Relaxed),
             held_releases: a.held_releases.load(Relaxed),
             held_release_bytes: a.held_release_bytes.load(Relaxed),
@@ -3278,10 +3327,9 @@ pub struct Metrics {
     /// frame allocated.
     pub block_bytes_made: u64,
     /// `vkAllocateMemory` calls made on the consumer's threads, inside its calls: takes that no
-    /// free range fits, textures' allocations of their own and copies' staging buffers of their
-    /// own; and the runtime's fixed-size internals (the zero source, the
-    /// parameter ring's blocks and the staging region) only where the block-maker thread's make
-    /// of one failed. A driver may hold the device's other calls for an allocation's whole length.
+    /// free range fits, textures' allocations of their own, copies' staging buffers of their own
+    /// and the staging region; and the runtime's other fixed-size internals (the zero source and
+    /// the parameter ring's blocks) only where the block-maker thread's make of one failed. A driver may hold the device's other calls for an allocation's whole length.
     pub consumer_allocations: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) those calls took, in total.
     pub consumer_allocation_nanos: u64,
@@ -3311,9 +3359,10 @@ pub struct Metrics {
     /// where the block-maker thread, which makes each block ahead of need, made none (its make
     /// failed, or it had stopped).
     pub ring_block_allocations: SiteAllocations,
-    /// Those of the staging region, which the block-maker thread makes as its first work: made
-    /// by the device's first `replace_region` or `get_bytes` copy of 16 MiB or less only where
-    /// that make failed.
+    /// Those of the staging region: made by the device's first `replace_region` or `get_bytes`
+    /// copy of 16 MiB or less, and by the first such copy after each time the device was quiet
+    /// (nothing in flight and no take, copy or commit for a second), which gives the region
+    /// back.
     pub staging_region_allocations: SiteAllocations,
     /// Those of staging buffers of their own, one for each `replace_region` or `get_bytes` copy
     /// larger than the 16 MiB staging region.
@@ -3336,8 +3385,8 @@ pub struct Metrics {
     /// thread of the dispatch that needed one.
     pub private_arena_allocations: SiteAllocations,
     /// Calls that waited for the block-maker thread's make of one of the runtime's fixed-size
-    /// internals they need, which it makes off every caller's thread: the zero source, a
-    /// parameter ring block or the staging region (the sites above). Such a
+    /// internals they need, which it makes off every caller's thread: the zero source or a
+    /// parameter ring block (the sites above). Such a
     /// wait is a stall of the call as an allocation on its thread would be, made only while the
     /// make runs: in the first moments of the device's life, or where the ring's writes outrun
     /// its next block.
@@ -3882,9 +3931,12 @@ pub struct Metrics {
     /// [`OverCause::ImageMemory`]: they count in [`over_copies_image_memory`](Self::over_copies_image_memory) too.
     pub over_copies_unkept_kind_image_memory: u64,
     /// Idle allocations freed: by the block-maker thread one at a time, each once it had been
-    /// idle, holding no live block, for 250 ms, whatever the device's queues were doing; and,
-    /// whatever their age, by an allocation whose first call failed for want of memory, in its own
-    /// pass ([`allocation_retries`](Self::allocation_retries)).
+    /// idle, holding no live block, for 250 ms and for 1,024 of the device's events (its takes of
+    /// blocks, its copies' spans of the staging region and its command buffers committed), or
+    /// once the device was quiet, nothing in flight and no event for a second, each class's
+    /// reserve included; and, whatever their age, by an allocation whose first call failed for
+    /// want of memory, in its own pass ([`allocation_retries`](Self::allocation_retries)). By
+    /// cause in [`idle_frees_by_cause`](Self::idle_frees_by_cause).
     pub allocations_freed: u64,
     /// `vkQueueSubmit2` calls that met one of the block-maker thread's `vkFreeMemory` calls, or one
     /// of an allocation's own pass of idle memory on another thread
@@ -3908,13 +3960,25 @@ pub struct Metrics {
     pub private_remade_after_frees: u64,
     /// The frees of [`allocations_freed`](Self::allocations_freed) by how long each allocation had
     /// been idle when its free began, in buckets of under 250 ms (a spilled allocation that
-    /// emptied, freed at once), 250 to 275 ms, 275 to 350 ms, 350 to 500 ms, 500 ms to 1 s, and
-    /// 1 s or more.
+    /// emptied, freed at once, or one freed for an allocation short of memory), 250 to 275 ms,
+    /// 275 to 350 ms, 350 to 500 ms, 500 ms to 1 s, and 1 s or more.
     pub idle_frees_by_age: [u64; 6],
+    /// The frees of [`allocations_freed`](Self::allocations_freed) by why each allocation was
+    /// freed.
+    pub idle_frees_by_cause: IdleFrees,
     /// Idle allocations taken again, by how long each had been idle: in buckets of under 50 ms,
-    /// 50 to 100 ms, 100 to 250 ms, 250 to 500 ms, 500 ms to 1 s, 1 to 2 s, and 2 s or more. Only
-    /// a class's reserve, which the idle rule does not free, is taken again past 250 ms.
+    /// 50 to 100 ms, 100 to 250 ms, 250 to 500 ms, 500 ms to 1 s, 1 to 2 s, and 2 s or more. An
+    /// allocation idle past 250 ms is taken again where fewer than 1,024 of the device's events
+    /// came since it went idle ([`allocations_freed`](Self::allocations_freed)), and a class's
+    /// reserve while the device is in use.
     pub idle_reuses_by_age: [u64; 7],
+    /// The allocations of the pool's Private class made, on any thread, by length: the 16 MiB
+    /// unit, then a long allocation, which a take longer than the unit makes for itself, of up to
+    /// 32 MiB, 32 to 64 MiB, 64 to 128 MiB, 128 to 256 MiB, and over 256 MiB. Each bucket's
+    /// [`count`](LenMakes::count) less the same bucket's at an earlier read is the makes between,
+    /// and a long allocation is freed and made again where the idle rule frees it before its next
+    /// take of the length.
+    pub private_makes_by_len: [LenMakes; 6],
     /// Bytes the commits' copy-ins copy on the GPU from Managed buffers' bytes into their device
     /// copies: each range `didModifyRange:` named, once, at the first commit that names its buffer,
     /// on a device whose Managed buffers have device copies
@@ -4471,6 +4535,36 @@ pub struct SiteAllocations {
     pub takes_ahead_bytes: u64,
 }
 
+/// The idle allocations of the pool freed, by why ([`Metrics::idle_frees_by_cause`]). Metal has
+/// no counterpart: it says nothing of the memory its device keeps.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IdleFrees {
+    /// Passed over: idle for 250 ms and for 1,024 of the device's events, both, with the
+    /// device in use.
+    pub passed_over: u64,
+    /// Freed once the device was quiet: nothing in flight and no event for a second. A class's
+    /// reserve, which the rule keeps while the device is in use, is among them.
+    pub quiet: u64,
+    /// Freed whatever their age by an allocation whose first call failed for want of memory, in
+    /// its own pass or the block-maker thread's ([`Metrics::allocation_retries`]).
+    pub short_of_memory: u64,
+    /// A spilled allocation, out of device-local memory, that emptied, freed at once so the next
+    /// allocation of its class tries device-local memory again.
+    pub spilled: u64,
+}
+
+/// Allocations of one length bucket made ([`Metrics::private_makes_by_len`]). Metal has no
+/// counterpart.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LenMakes {
+    /// The allocations made.
+    pub count: u64,
+    /// Their bytes.
+    pub bytes: u64,
+}
+
 /// A thread's slot in [`Gauges::threads`], given back as it drops.
 pub(crate) struct ThreadSlot {
     atomics: Arc<Atomics>,
@@ -4623,21 +4717,24 @@ pub struct Gauges {
     pub shared_allocation_bytes: u64,
     /// As [`shared_allocation_bytes`](Self::shared_allocation_bytes), of Private allocations.
     pub private_allocation_bytes: u64,
-    /// Bytes of idle Shared allocations, which hold no block anyone holds: those idle for less
-    /// than 250 ms, which the idle rule frees at that age, and the reserve made ahead of need,
-    /// the class's wholly free unit (one allocation of 16 MiB, at most).
+    /// Bytes of idle Shared allocations, which hold no block anyone holds: those the idle rule has
+    /// not yet freed, which it frees once 250 ms and 1,024 of the device's events have passed
+    /// since each went idle, and the reserve made ahead of need, the class's wholly free unit (one
+    /// allocation of 16 MiB, at most). Once the device is quiet, none.
     pub shared_idle_bytes: u64,
     /// Bytes of idle Private allocations, as [`shared_idle_bytes`](Self::shared_idle_bytes) for
     /// Shared ones.
     pub private_idle_bytes: u64,
     /// How long the oldest idle Shared allocation the idle rule weighs (not the reserve) has been
-    /// idle, in nanoseconds; 0 where none is. The rule frees it at 250 ms, so this stays under
-    /// that plus the frees ahead of it.
+    /// idle, in nanoseconds; 0 where none is. The rule frees it once 250 ms and 1,024 of the
+    /// device's events have passed, or once the device is quiet, so on a device that runs fewer
+    /// than 1,024 events in 250 ms this passes 250 ms.
     pub shared_idle_age_nanos: u64,
     /// As [`shared_idle_age_nanos`](Self::shared_idle_age_nanos), of Private allocations.
     pub private_idle_age_nanos: u64,
     /// Bytes of the Shared reserve: the idle allocation made ahead of need that the idle rule does
-    /// not free, the class's wholly free unit, the last idle one of 16 MiB in the order made.
+    /// not free while the device is in use, the class's wholly free unit, the last idle one of
+    /// 16 MiB in the order made.
     /// Counted in [`shared_idle_bytes`](Self::shared_idle_bytes) too.
     pub shared_reserve_bytes: u64,
     /// As [`shared_reserve_bytes`](Self::shared_reserve_bytes), of Private allocations.
@@ -4649,8 +4746,9 @@ pub struct Gauges {
     /// As [`shared_long_reused_bytes`](Self::shared_long_reused_bytes), of Private allocations.
     pub private_long_reused_bytes: u64,
     /// Bytes of staging for copies between textures and the CPU (`replace_region`, `get_bytes`):
-    /// the staging region, once made, and the staging buffers of their own that copies
-    /// larger than the region hold until the upload that copies through them is gone.
+    /// the staging region, from the first copy until the device is quiet, and the staging buffers
+    /// of their own that copies larger than the region hold until the upload that copies through
+    /// them is gone.
     pub staging_bytes: u64,
     /// The translator's specialized entries and module decodes the device keeps for its pipeline
     /// creations: at most 32 entries and 4 decodes, the least recently used going past them.
@@ -4874,7 +4972,8 @@ pub struct Gauges {
     /// at an execution's record and given back when its command buffer completes.
     pub preprocess_used_bytes: u64,
     /// Bytes of the preprocess regions no execution holds, kept for the next ones, at most 64 MiB.
-    /// A region idle for a quarter of a second is freed, so this falls to zero at rest; zero once
-    /// the device is dropped.
+    /// A region idle for 250 ms and 1,024 of the device's events is freed, and every idle one once
+    /// the device is quiet, nothing in flight and no event for a second, so this falls to zero at
+    /// rest; zero once the device is dropped.
     pub preprocess_idle_bytes: u64,
 }
