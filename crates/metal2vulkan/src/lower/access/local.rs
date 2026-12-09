@@ -68,8 +68,10 @@
 //! `if_` that drops it; a constant object's are each clamped to the level's last element. A typed
 //! threadgroup object some access indexes dynamically is **flat** (`memory::plan::FlatShared`):
 //! its variable is its leaves and one sink leaf after them, and each access's one index is its
-//! leaf, the pointer's offset over the leaf's size (Metal's flat memory inside the object: an
-//! index past an inner level reaches the next row's leaf), which takes `umin(leaf, leaves)`, a
+//! leaf (Metal's flat memory inside the object: an index past an inner level reaches the next
+//! row's leaf): the defining GEP's one dynamic operand plus a constant leaf where it is one, the
+//! constant-stride sum of its operands where it has several, and the pointer's offset over the
+//! leaf's size only where no GEP's operands give it ([`FlatIndex`]); it takes `umin(leaf, leaves)`, a
 //! load's as a store's, with no compare, select or branch ([`TypedAccess::sunk`]): a load past the
 //! object reads the sink leaf, whose value is unspecified. A constant index
 //! is in range by construction. Each other dynamic index is the defining `getelementptr`'s own
@@ -184,6 +186,17 @@ impl LocalAccess {
     }
 }
 
+/// A flat threadgroup object's leaf index (`memory::plan::FlatShared`) from the defining
+/// `getelementptr`'s own operands: the constant leaf `leaf` (the bytes of the GEP's base in the
+/// object and of its constant indices, over the leaf's size) plus each dynamic operand, in its
+/// index form, times the leaves its byte stride spans. One operand of a one-leaf stride is that
+/// operand plus the constant; several are the constant-stride sum.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlatIndex {
+    pub leaf: u32,
+    pub terms: Vec<(ValueId, IndexForm, u32)>,
+}
+
 /// A load or store of a typed object's subobject (`memory::alloca`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TypedAccess {
@@ -196,6 +209,9 @@ pub struct TypedAccess {
     /// where its dynamic indices line up one to one with the path's dynamic levels
     /// (`lined_up`); `None` recovers each from the pointer's offset.
     pub indices: Option<Vec<(ValueId, IndexForm)>>,
+    /// A flat threadgroup object's leaf index from the defining `getelementptr`'s own operands
+    /// ([`FlatIndex`], `flat_lined_up`); `None` recovers it from the pointer's offset.
+    pub flat_index: Option<FlatIndex>,
     /// Each dynamic index is bounded: checked against its level's length where the access is
     /// [`checked`](Self::checked), sunk past a flat threadgroup object's leaves where it is
     /// [`sunk`](Self::sunk), clamped to its level's last element otherwise.
@@ -1659,6 +1675,71 @@ fn lined_up(
     Ok(Some(out))
 }
 
+/// The leaf index of an access through `ptr` into flat threadgroup object `f` from the defining
+/// `getelementptr`'s own operands ([`FlatIndex`]): where the GEP's base lies at a constant offset
+/// in the object, its constant bytes are a whole number of leaves, and each dynamic index is an
+/// array or pointer index whose byte stride is a whole number of leaves. Where the access's leaf
+/// is one such operand plus a constant leaf, that operand plus the constant is the index;
+/// otherwise the constant-stride sum. `None` where the pointer is no such GEP, whose leaf is
+/// recovered from the pointer's byte offset. As in [`lined_up`], `at` reads the operands where it
+/// stands (`AccessPlan::typed_indices`).
+fn flat_lined_up(
+    cx: &mut SelectCx<'_>,
+    at: InstId,
+    ptr: Value,
+    f: FlatShared,
+    m: &mut Meter,
+) -> Result<Option<FlatIndex>, Error> {
+    m.tick(1)?;
+    let Value::Inst(i) = ptr else {
+        return Ok(None);
+    };
+    let Some(inst) = cx.body.insts.get(i) else {
+        return Err(cx.invariant("a pointer without a definition"));
+    };
+    let InstKind::Gep {
+        base,
+        src_ty,
+        indices,
+        ..
+    } = &inst.kind
+    else {
+        return Ok(None);
+    };
+    let (base, src_ty) = (*base, *src_ty);
+    let Sh::Is(Shape::Exact(start)) = shape_of(cx, base, m)? else {
+        return Ok(None);
+    };
+    let (konst, terms) = super::gep_offset_indexed(cx, src_ty, indices)?;
+    let leaf = u64::from(f.leaf_bytes);
+    let Some(bytes) = u64::try_from(start).ok().and_then(|s| s.checked_add(konst)) else {
+        return Ok(None);
+    };
+    let Ok(first) = u32::try_from(bytes / leaf) else {
+        return Ok(None);
+    };
+    if terms.is_empty() || bytes % leaf != 0 {
+        return Ok(None);
+    }
+    let mut out = Vec::with_capacity(terms.len());
+    for t in &terms {
+        let whole = matches!(t.over, Indexed::Array(_) | Indexed::Pointer) && t.stride % leaf == 0;
+        let Some(per) = u32::try_from(t.stride / leaf)
+            .ok()
+            .filter(|p| whole && *p > 0)
+        else {
+            return Ok(None);
+        };
+        out.push((t.index, t.form, per));
+    }
+    let reads: Vec<Value> = terms.iter().map(|t| t.operand).collect();
+    cx.families.access.typed_indices.insert(at, reads);
+    Ok(Some(FlatIndex {
+        leaf: first,
+        terms: out,
+    }))
+}
+
 /// A load or store of type `ty` through `ptr` into typed object `home`, by instruction `reader`
 /// where it is one (an intrinsic's store has none, and recovers its indices from the offset).
 fn typed_access(
@@ -1738,9 +1819,12 @@ fn typed_access(
     };
     // Every dynamic index stays inside its object (`TypedAccess::clamped`).
     let clamped = path.dynamic().next().is_some();
-    let indices = match (reader, flat) {
-        (Some(at), None) => lined_up(cx, at, ptr, &path, (obj, count), m)?,
-        _ => None,
+    // A flat object's leaf is the GEP's own operands where it has them, and is recovered from the
+    // pointer's byte offset only where it does not.
+    let (indices, flat_index) = match (reader, flat) {
+        (Some(at), None) => (lined_up(cx, at, ptr, &path, (obj, count), m)?, None),
+        (Some(at), Some(f)) if clamped => (None, flat_lined_up(cx, at, ptr, f, m)?),
+        _ => (None, None),
     };
     let ptr = local_ptr(cx, ptr, home)?;
     let value = stored_value(cx, value)?;
@@ -1750,6 +1834,7 @@ fn typed_access(
         value,
         path,
         indices,
+        flat_index,
         clamped,
         volatile: false,
         fragment,
@@ -2358,6 +2443,37 @@ fn float_words(
     }
 }
 
+/// The leaf `fi` indexes: its constant leaf plus each operand, in its index form, times the
+/// leaves its stride spans (no multiply for one leaf, no addition for a constant leaf of 0).
+fn flat_leaf(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, fi: &FlatIndex) -> BResult<SValue> {
+    let mut sum: Option<SValue> = None;
+    for &(v, form, per) in &fi.terms {
+        let x = cx.operand(fb, v)?;
+        let x = index_u32(fb, x, form)?;
+        let x = match per {
+            1 => x,
+            p => {
+                let k = k32(fb, p)?;
+                fb.binary(BinOp::IMul, x, k)?
+            }
+        };
+        sum = Some(match sum {
+            None => x,
+            Some(s) => fb.binary(BinOp::IAdd, s, x)?,
+        });
+    }
+    let Some(sum) = sum else {
+        return Err(cx.fail("a flat index without a dynamic operand"));
+    };
+    match fi.leaf {
+        0 => Ok(sum),
+        c => {
+            let k = k32(fb, c)?;
+            fb.binary(BinOp::IAdd, sum, k)
+        }
+    }
+}
+
 /// The access-chain indices of `a`'s path, and the check's condition where `a` is checked
 /// ([`TypedAccess::checked`]). Each dynamic index is the defining GEP's operand where they line up
 /// (`TypedAccess::indices`), or is recovered from the pointer's offset level by level (`(rem -
@@ -2374,8 +2490,8 @@ fn chain_indices(
     load: bool,
 ) -> BResult<(Vec<SValue>, Option<SValue>)> {
     let levels = a.path.dynamic().count();
-    let mut rem = match (levels, &a.indices) {
-        (0, _) | (_, Some(_)) => None,
+    let mut rem = match (levels, &a.indices, &a.flat_index) {
+        (0, _, _) | (_, Some(_), _) | (_, _, Some(_)) => None,
         _ => Some(ptr_value(cx, fb, a.ptr)?),
     };
     let mut seen = 0;
@@ -2390,8 +2506,12 @@ fn chain_indices(
             }
             Step::Dyn(d) => *d,
         };
-        let idx = match &a.indices {
-            Some(indices) => {
+        let idx = match (&a.flat_index, &a.indices) {
+            (Some(fi), _) => {
+                seen += 1;
+                flat_leaf(cx, fb, fi)?
+            }
+            (None, Some(indices)) => {
                 let Some(&(v, form)) = indices.get(seen) else {
                     return Err(cx.fail("a dynamic level without its GEP index"));
                 };
@@ -2399,7 +2519,7 @@ fn chain_indices(
                 let x = cx.operand(fb, v)?;
                 index_u32(fb, x, form)?
             }
-            None => {
+            (None, None) => {
                 let Some(off) = rem else {
                     return Err(cx.fail("a dynamic level without an offset"));
                 };

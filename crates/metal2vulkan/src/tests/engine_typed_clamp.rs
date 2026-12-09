@@ -5,8 +5,9 @@
 //!   moves as its bits whichever way the pointer is formed: through a `getelementptr` that indexes
 //!   each level itself (its own operands are the chain's indices), a pointer to a row indexed
 //!   again, a `float *` carried across the rows (a flattened index), or the pointer's own index
-//!   over the rows. The first and the last line up; the other two recover their indices from the
-//!   offset, and every enclosing array level is recovered with them.
+//!   over the rows. The object is flat: each access's one index is its GEP's own operands where
+//!   the GEP's base lies at a constant offset, and the row pointer indexed again recovers it from
+//!   the offset.
 //! - An out-of-range dynamic index, from a buffer (past the end, and -1), on a load of a constant
 //!   object reaches its level's last element. On a typed alloca the access is checked: the load
 //!   reads zero and the store is dropped. The neighbouring object is untouched, and an in-range
@@ -228,8 +229,9 @@ define void @{name}(ptr addrspace(1) %out, ptr addrspace(1) %inp, i32 %t) {{
 /// Every in-range element of a `float[8][8]` threadgroup object moves as its bits whichever way
 /// the read's pointer is formed: the GEP indexing each level itself (its own levels, or the
 /// pointer's index over the rows), a row pointer indexed again, or a flattened `float *` index
-/// that crosses the rows. The object is flat, so each access is one index over its 64 leaves,
-/// recovered from the pointer's offset.
+/// that crosses the rows. The object is flat, so each access is one index over its 64 leaves: the
+/// GEP's own operands where its base lies at a constant offset (the constant-stride sum, or the
+/// one operand), and recovered from the pointer's offset for the row pointer indexed again.
 #[test]
 fn every_in_range_element_moves_as_its_bits_however_the_pointer_is_formed() {
     // (name, the read's pointer `%q` to a[x][y])
@@ -272,7 +274,20 @@ fn every_in_range_element_moves_as_its_bits_however_the_pointer_is_formed() {
             for (op, a) in accesses {
                 assert!(a.sunk(), "{what}: {op}");
                 assert_eq!(a.path.dynamic().count(), 1, "{what}: {op}: the leaves");
-                assert!(a.indices.is_none(), "{what}: {op}: from the offset");
+                assert!(
+                    a.indices.is_none(),
+                    "{what}: {op}: one level, not the nested ones"
+                );
+                // The row pointer's read is indexed again from a GEP whose base is not at a
+                // constant offset: its leaf is recovered from the offset. Every other access's
+                // leaf is its GEP's own operands.
+                let recovered = name == "row_pointer" && op == "load";
+                assert_eq!(
+                    a.flat_index.is_none(),
+                    recovered,
+                    "{what}: {op}: {:?}",
+                    a.flat_index
+                );
             }
             let res = resources(&plan, (64, 1), &[vec![0; 64], inp.clone()]);
             assert_eq!(run_both(&m, &res, 0), want, "{what}");
