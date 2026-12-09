@@ -1482,8 +1482,9 @@ pub enum PrecisionNote {
     /// whose first two operands are NaNs beside a `+0`). Also recorded by every float
     /// `simd_min`, `simd_max`, `quad_min` and `quad_max` on every device: a simdgroup one on the
     /// subgroup tiers is the device's `OpGroupNonUniformFMin` or `OpGroupNonUniformFMax` over the
-    /// active lanes, and a quad one, or a simdgroup one on the emulated tier, a fold of the device's
-    /// `NMin` or `NMax`. Its result is an active lane's operand, Metal's but at the same three ties:
+    /// active lanes, each NaN lane's operand replaced by the reduction's identity (`+inf` for the
+    /// minimum, `-inf` for the maximum) where the call does not carry `nnan`, and a quad one, or a
+    /// simdgroup one on the emulated tier, a fold of the device's `NMin` or `NMax`. Its result is an active lane's operand, Metal's but at the same three ties:
     /// a NaN's bits, `+0` beside `-0`, and an `f32` denormal compared by its value. Where every
     /// active lane holds a NaN, SPIR-V makes the subgroup reduction poison, so the lanes vote on
     /// their NaN operands and each answers its own NaN (one whose call carries `nnan` takes no vote:

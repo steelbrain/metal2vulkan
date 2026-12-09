@@ -2845,8 +2845,9 @@ category, and says what makes an operation carry the note and what may differ. E
   math undefined (section 8.1). Also recorded by every float `simd_min`, `simd_max`, `quad_min` and
   `quad_max` (`half` or `float`, the float types AIR spells them for), on every device: a simdgroup
   one on the subgroup tiers is the device's `OpGroupNonUniformFMin` or `OpGroupNonUniformFMax` over
-  the active lanes, and a quad one, or a simdgroup one on the emulated tier, a fold of the device's
-  `NMin` or `NMax`. The result is an active lane's operand, Metal's but at the same three ties: a
+  the active lanes, each NaN lane's operand replaced by the reduction's identity (`+inf` for the
+  minimum, `-inf` for the maximum) where the call does not carry `nnan`, and a quad one, or a
+  simdgroup one on the emulated tier, a fold of the device's `NMin` or `NMax`. The result is an active lane's operand, Metal's but at the same three ties: a
   NaN's bits, `+0` beside `-0` (either zero), and an `f32` denormal compared by its value. Where
   every active lane holds a NaN, SPIR-V makes the device's subgroup reduction poison, so the lanes
   vote on their NaN operands and each lane answers its own NaN; the quad and emulated folds answer
