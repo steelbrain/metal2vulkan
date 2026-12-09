@@ -5,11 +5,14 @@
 //! is called. The pool frees its idle allocations whose work completed, at once, and the
 //! allocation is made in its first type once more where that free gave memory back. Each take in
 //! (a) to (e) is longer than a unit, so it makes an allocation of its own on the test's thread
-//! (the taker's path: an ask of the block-maker thread), and the block-maker thread, whose reserve
-//! stays wholly free, makes nothing beside it. (f) is the block-maker thread's own make. Each test
-//! that leaves an allocation idle holds the idle clock first (`Pool::hold_idle_clock`), so the
+//! (the taker's path: an ask of the block-maker thread), and (a) to (e) hold the block-maker
+//! thread's makes ahead of need (`Pool::hold_ahead`), so it makes nothing beside the take and no
+//! make of its own meets the stand-in. (f) is the block-maker thread's own make. Each test that
+//! leaves an allocation idle holds the idle clock first (`Pool::hold_idle_clock`), so the
 //! block-maker thread's idle rule never frees it by its age while the test needs it, however late
-//! the test's thread runs; a call that failed for want of memory still has it freed at once.
+//! the test's thread runs; a call that failed for want of memory still has it freed at once. A
+//! take that fails where it should go names what it met: its retry counts and whether the idle
+//! allocation was still in the pool (`met`).
 //!
 //! - (a) A Private take whose first call fails once, with an idle allocation present: the idle one
 //!   is freed, the retry goes and nothing spills.
@@ -86,6 +89,23 @@ fn report(name: &str, device: &Device, before: &Metrics, saw: &str) {
     );
 }
 
+/// What a take that failed met, for its panic: its arm (no retry, as the pool freed nothing
+/// before the take went on, or a retry whose call failed too), the counts from `before` to now,
+/// and whether the pool still holds the idle allocation `allocation` of `class`.
+fn met(device: &Device, before: &Metrics, class: MemoryClass, allocation: AllocationId) -> String {
+    let (retries, made, freed) = counted(device, before);
+    let arm = match (retries, made) {
+        (0, _) => "no retry: the pool freed nothing before the take went on",
+        (_, 0) => "a retry, whose call failed too",
+        _ => "a retry that went",
+    };
+    format!(
+        "{arm}; allocation_retries +{retries}, allocation_retries_made +{made}, \
+         allocations_freed +{freed}; the idle allocation still in the pool: {}",
+        holds(device, class, allocation)
+    )
+}
+
 /// Whether `error` is the Shared stand-in's: `vkAllocateMemory` out of host memory.
 fn shared_error(error: &Error) -> bool {
     matches!(
@@ -111,6 +131,8 @@ fn a_private_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() 
         let core = device.core();
         settle(&device);
         let unit = MemoryClass::Private.block_len();
+        // The makes ahead of need held: the take alone meets the stand-in.
+        let _ahead = core.pool.hold_ahead();
         // The idle clock held: the idle allocation stays idle until the take, however late.
         let _clock = core.pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
@@ -122,7 +144,10 @@ fn a_private_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() 
             0,
             "{name}: the first call failed"
         );
-        let block = taken.unwrap_or_else(|error| panic!("{name}: the take: {error}"));
+        let block = taken.unwrap_or_else(|error| {
+            let met = met(&device, &before, MemoryClass::Private, allocation);
+            panic!("{name}: the take: {error}; {met}")
+        });
         assert!(block.device_local, "{name}: in the Private type");
         assert_eq!(
             device.counters().gauges().spilled_bytes,
@@ -156,6 +181,8 @@ fn an_allocation_out_of_memory_with_nothing_idle_spills_or_fails_as_before() {
     each_device(Label::AllocationRetryNoneIdle, |name, _, device| {
         let core = device.core();
         settle(&device);
+        // The makes ahead of need held: the takes alone meet the stand-ins.
+        let _ahead = core.pool.hold_ahead();
         let before = device.counters().metrics();
         core.fail_shared.store(1, Relaxed);
         let shared = device.take_block(MemoryClass::Shared, 2 * MemoryClass::Shared.block_len());
@@ -212,6 +239,8 @@ fn a_shared_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() {
         let core = device.core();
         settle(&device);
         let unit = MemoryClass::Shared.block_len();
+        // The makes ahead of need held: the take alone meets the stand-in.
+        let _ahead = core.pool.hold_ahead();
         // The idle clock held: the idle allocation stays idle until the take, however late.
         let _clock = core.pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
@@ -230,7 +259,10 @@ fn a_shared_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() {
             0,
             "{name}: the first call failed"
         );
-        let block = taken.unwrap_or_else(|error| panic!("{name}: the take: {error}"));
+        let block = taken.unwrap_or_else(|error| {
+            let met = met(&device, &before, MemoryClass::Shared, allocation);
+            panic!("{name}: the take: {error}; {met}")
+        });
         assert!(block.contents.is_some(), "{name}: a Shared block, mapped");
         assert!(
             !holds(&device, MemoryClass::Shared, allocation),
@@ -261,6 +293,8 @@ fn a_fill_past_capacity_ends_in_the_allocations_error() {
         let core = device.core();
         settle(&device);
         let unit = MemoryClass::Shared.block_len();
+        // The makes ahead of need held: the fill alone meets the stand-in.
+        let _ahead = core.pool.hold_ahead();
         // The idle clock held: both idle allocations stay idle until the fill, however late.
         let _clock = core.pool.hold_idle_clock();
         idle(name, &device, MemoryClass::Shared, 4 * unit);
@@ -316,13 +350,18 @@ fn an_allocation_at_the_device_s_count_goes_once_an_idle_one_is_freed() {
             let blocks = device.counters().gauges().blocks;
             u32::try_from(blocks).expect("a count of allocations")
         };
+        // The makes ahead of need held: the take alone meets the count.
+        let _ahead = core.pool.hold_ahead();
         // The idle clock held: the idle allocation stays idle until the take, however late.
         let _clock = core.pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
         let before = device.counters().metrics();
         core.allocation_cap.store(live(), Relaxed);
         let taken = device.take_block(MemoryClass::Private, 3 * unit);
-        let block = taken.unwrap_or_else(|error| panic!("{name}: the take at the count: {error}"));
+        let block = taken.unwrap_or_else(|error| {
+            let met = met(&device, &before, MemoryClass::Private, allocation);
+            panic!("{name}: the take at the count: {error}; {met}")
+        });
         assert!(
             !holds(&device, MemoryClass::Private, allocation),
             "{name}: the idle allocation freed"
