@@ -38,6 +38,9 @@
 //! - (i) As (c), while the block-maker thread's free of the idle allocation is in flight, out of
 //!   the pool and held inside its `vkFreeMemory` (`SubmitCalls::hold_frees`): the take's own pass
 //!   finds nothing to free, waits for that free to end, and its retry goes.
+//! - (j) As (i), with nothing idle, while the block-maker thread's free of memory given back to it
+//!   (`Pool::give_back_loose`) is in flight, held so: the take waits for that free, and its retry
+//!   goes.
 
 use crate::memory::IDLE_AGE_NANOS;
 use crate::submit_calls::SubmitCalls;
@@ -681,4 +684,104 @@ fn a_shared_allocation_out_of_memory_waits_for_a_free_in_flight_and_goes_on_its_
             release(name, &device, block);
         });
     });
+}
+
+/// (j) A Shared take whose first call fails once out of host memory, with nothing idle, while the
+/// block-maker thread's free of memory given back to it is in flight: a buffer and its own
+/// allocation, given back as a staging buffer of a copy's own (`Pool::give_back_loose`), which the
+/// thread took from its queue and is held inside the free of (`SubmitCalls::hold_frees`). The
+/// take's own pass finds nothing to free; it waits for that free to end, which the test lets go
+/// once the take waits for it (`Pool::idle_free_waiters`) or has returned, and its second call
+/// goes in the Shared type.
+#[test]
+fn a_shared_allocation_out_of_memory_waits_for_a_given_back_free_in_flight() {
+    each_device(
+        Label::AllocationRetryGivenBackInFlight,
+        |name, _, device| {
+            let core = device.core();
+            let pool = &core.pool;
+            settle(&device);
+            let unit = MemoryClass::Shared.block_len();
+            // The makes ahead of need held: the take alone meets the stand-in.
+            let _ahead = pool.hold_ahead();
+            let before = device.counters().metrics();
+            let frees = HeldFrees::new(&core.submit_calls);
+            let vk_device = &core.device;
+            let info = vk::BufferCreateInfo::default()
+                .size(4096)
+                .usage(vk::BufferUsageFlags::TRANSFER_SRC)
+                .sharing_mode(vk::SharingMode::EXCLUSIVE);
+            // SAFETY: the device is live, and the create info valid.
+            let buffer = unsafe { vk_device.create_buffer(&info, None) }.expect("a buffer");
+            // SAFETY: the buffer is the device's.
+            let needs = unsafe { vk_device.get_buffer_memory_requirements(buffer) };
+            let allocate = vk::MemoryAllocateInfo::default()
+                .allocation_size(needs.size)
+                .memory_type_index(core.memory_type(MemoryClass::Shared));
+            // SAFETY: the Shared type serves a buffer of every usage.
+            let memory = unsafe {
+                crate::memory::allocate(
+                    vk_device,
+                    &core.counters,
+                    core.max_allocations,
+                    &allocate,
+                    None,
+                )
+            }
+            .expect("its memory");
+            // SAFETY: the memory is the buffer's own, of its length.
+            unsafe { vk_device.bind_buffer_memory(buffer, memory, 0) }.expect("a bind");
+            let loose = crate::memory::Loose::Staging {
+                buffer,
+                memory,
+                bytes: needs.size,
+            };
+            // SAFETY: nothing uses the buffer or its memory.
+            unsafe { pool.give_back_loose(loose) };
+            let returned = AtomicBool::new(false);
+            let returned = &returned;
+            thread::scope(|scope| {
+                within("the block-maker thread's free in flight", || {
+                    core.submit_calls.freeing()
+                });
+                // The free goes on once the take waits for it, or has returned.
+                let letgo = scope.spawn(move || {
+                    within(
+                        "the take waiting for the free in flight, or returned",
+                        || pool.idle_free_waiters() > 0 || returned.load(SeqCst),
+                    );
+                    drop(frees);
+                });
+                core.fail_shared.store(1, Relaxed);
+                let taken = device.take_block(MemoryClass::Shared, 3 * unit);
+                returned.store(true, SeqCst);
+                letgo.join().expect("the free let go");
+                assert_eq!(
+                    core.fail_shared.load(Relaxed),
+                    0,
+                    "{name}: the first call failed"
+                );
+                let block = taken.unwrap_or_else(|error| {
+                    let (retries, made, freed) = counted(&device, &before);
+                    panic!(
+                    "{name}: the take, a given-back free in flight: {error}; allocation_retries \
+                     +{retries}, allocation_retries_made +{made}, allocations_freed +{freed}"
+                )
+                });
+                assert!(block.contents.is_some(), "{name}: a Shared block, mapped");
+                assert_eq!(
+                    counted(&device, &before),
+                    (1, 1, 0),
+                    "{name}: (retries, retries made, allocations freed)"
+                );
+                report(
+                    name,
+                    &device,
+                    &before,
+                    "a given-back free in flight waited for, and the retry went",
+                );
+                release(name, &device, block);
+            });
+        },
+    );
 }
