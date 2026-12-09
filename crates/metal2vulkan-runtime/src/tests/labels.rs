@@ -283,6 +283,8 @@ labels! {
     ComputeWpsPartialSimdgroupsRacing = "compute_wps_partial_simdgroups_racing",
     ComputeWpsRagged = "compute_wps_ragged",
     ConstantViews = "constant_views",
+    ConstantViewsManagedChunk = "constant_views_managed_chunk",
+    ConstantViewsManagedChunkUniform = "constant_views_managed_chunk_uniform",
     ConstantViewsMoved = "constant_views_moved",
     ConstantViewsOffAlignment = "constant_views_off_alignment",
     ConstantViewsRefused = "constant_views_refused",
