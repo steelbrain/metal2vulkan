@@ -519,8 +519,9 @@ mod on_device {
     /// its bytes from its `zero_from`, counted as the buffer's bytes and not the block's, the
     /// refusals are Metal's, each block's allocation was mapped through the hook before the block
     /// went out, a block longer than an allocation has an allocation of its own, a released block
-    /// lives until its last buffer is gone and its allocation is then idle, its bytes as written,
-    /// and freed at its idle age after the hook's unmap on the block-maker thread, still mapped;
+    /// lives until its last buffer is gone and its allocation is then idle, not unmapped while the
+    /// test holds the idle clock, its bytes as written, and freed at its idle age after the hook's
+    /// unmap on the block-maker thread, still mapped;
     /// and teardown unmaps and frees the rest on the dropping thread, with every gauge at zero.
     #[test]
     fn every_device_hands_out_blocks_and_buffers_and_frees_them_through_the_hook() {
@@ -743,6 +744,9 @@ mod on_device {
             // SAFETY: the buffer keeps the block mapped.
             let first = unsafe { last_view.contents().unwrap().as_ptr().read_volatile() };
             assert_eq!(first, 0x5A);
+            // The idle clock held until the allocation is seen idle and not unmapped, however late
+            // this thread runs; then it goes on to the idle age.
+            let clock = core.pool.hold_idle_clock();
             drop(last_view);
             wait_until("the long block given back", || core.pool.holds(long_id));
             // The red arm (temporary): this thread late past the idle age.
@@ -751,6 +755,7 @@ mod on_device {
                 hook.unmapped().is_empty(),
                 "{name}: unmapped as it went idle"
             );
+            drop(clock);
 
             // At its idle age, the block-maker thread frees its allocation through the hook,
             // still mapped, its bytes as written.
@@ -930,6 +935,9 @@ mod on_device {
                 core.pool.allocations(MemoryClass::Shared).len() == 2
             });
             let next = core.pool.allocations(MemoryClass::Shared)[1].0;
+            // The idle clock held until both given-back blocks are taken again: neither allocation
+            // reaches the idle age before, however late this thread runs.
+            let clock = core.pool.hold_idle_clock();
             device.release_block(first).expect("a release");
             wait_until("the block given back", || core.pool.holds(info.id));
             // The red arm (temporary): this thread late past the idle age.
@@ -993,6 +1001,7 @@ mod on_device {
                 (private_info.allocation, private_info.gpu_address),
                 "{name}: the given-back Private bytes, the first fit"
             );
+            drop(clock);
             let zeroed = (device.new_buffer(back.id, 4096, 4096, Some(0)))
                 .unwrap_or_else(|error| panic!("{name}: a zeroed Private buffer: {error}"));
             host[..3 * 4096].fill(0x11);
@@ -1319,7 +1328,9 @@ mod on_device {
     /// A long block given back is a free range of its long allocation at once, which the next take
     /// of its length lands in: a Shared block of 64 MiB, which takes an allocation of its own, is
     /// taken, given a zeroed buffer, and given back 20 times in a row, each take straight after
-    /// the give-back before. Only the first take allocates; the other 19 are long reuses, the
+    /// the give-back before, with the idle clock held, so the long allocation does not reach its
+    /// idle age between them however late the test's thread runs. Only the first take allocates;
+    /// the other 19 are long reuses, the
     /// allocation's bytes counted as long reused while a block of a later take is in it, and
     /// nothing is freed.
     #[test]
@@ -1334,6 +1345,7 @@ mod on_device {
             let counters = device.counters();
             let before = counters.metrics();
             let mut made = Vec::new();
+            let clock = device.core().pool.hold_idle_clock();
             for round in 0..20 {
                 let allocations = counters.metrics().consumer_allocations;
                 let block = (device.take_block(MemoryClass::Shared, LEN))
@@ -1354,6 +1366,7 @@ mod on_device {
                     thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
                 }
             }
+            drop(clock);
             let after = counters.metrics();
             assert_eq!(
                 (made[0], made.iter().skip(1).sum::<u64>()),
@@ -1404,8 +1417,9 @@ mod on_device {
     /// taken beside a small block once the block-maker thread made each one's allocation ahead,
     /// and given back, leave their allocations idle beside the one made ahead after them, the
     /// class's reserve, the oldest idle age gauge no older than the first give-back. A take of
-    /// their length right then lands in the oldest, the first fit, counted in the bucket of its
-    /// idle time, and holds it for 300 ms: the other three are freed at their idle age, one at a
+    /// their length, the idle clock held from before the give-back, lands in the oldest, the first
+    /// fit, counted in the bucket of its idle time, and holds it for 300 ms: once the clock goes
+    /// on, the other three are freed at their idle age, one at a
     /// time, after the hook's unmap of each, on the block-maker thread. Given back again, the
     /// first is freed at its idle age from then, and so is the small block's allocation once its
     /// block is given back. The reserve, the last made, stays past the idle age, unweighed: the
@@ -1439,6 +1453,9 @@ mod on_device {
             let ids: Vec<BlockId> = taken.iter().map(|block| block.id).collect();
             let small_id = small.id;
             let before = counters.metrics();
+            // The idle clock held until the take below: none of the four reaches the idle age
+            // before it, however late this thread runs.
+            let clock = core.pool.hold_idle_clock();
             let releasing = crate::host_time();
             for block in taken {
                 device.release_block(block).expect("a release");
@@ -1463,18 +1480,11 @@ mod on_device {
                 (read - releasing) / 1000
             );
 
-            // The oldest taken again: its idle time ends, counted by how long it was idle. The
-            // take must come within the idle age of the give-back, which the test's own clock
-            // reads state: past it, the block-maker may have freed the allocation.
+            // The oldest taken again: its idle time ends, counted by how long it was idle.
             let again = (device.take_block(MemoryClass::Shared, len))
                 .unwrap_or_else(|error| panic!("{name}: a block: {error}"));
             let taken = crate::host_time();
-            assert!(
-                taken - releasing < IDLE_AGE_NANOS,
-                "{name}: this test's thread took the block {} us after the give-back, past the \
-                 idle age: the test, not the runtime, was late",
-                (taken - releasing) / 1000
-            );
+            drop(clock);
             assert_eq!(
                 (again.allocation, again.offset),
                 (four[0], 0),
@@ -1616,6 +1626,9 @@ mod on_device {
             }
             let made = counters.metrics().blocks_made;
             let ids: Vec<BlockId> = blocks.iter().map(|block| block.id).collect();
+            // The idle clock held until the units are counted: none reaches the idle age before,
+            // however late this thread runs.
+            let clock = core.pool.hold_idle_clock();
             for block in blocks {
                 device.release_block(block).expect("a release");
             }
@@ -1627,6 +1640,7 @@ mod on_device {
             for class in CLASSES {
                 assert_eq!(whole(class), 4, "{name}: {class:?}: four wholly free units");
             }
+            drop(clock);
             wait_until("six idle allocations freed", || {
                 core.pool.frees().len() == 6 && !core.submit_calls.freeing()
             });
@@ -2475,6 +2489,9 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: a Private buffer: {error}"));
             add_into(name, &queue, &state, [&ones, &zero, &target]);
             drop(target);
+            // The idle clock held until the block is taken again: its allocation does not reach
+            // the idle age before, however late this thread runs.
+            let clock = core.pool.hold_idle_clock();
             device.release_block(private).expect("a release");
             wait_until("the Private block given back", || core.pool.holds(first.id));
             // The red arm (temporary): this thread late past the idle age.
@@ -2485,6 +2502,7 @@ mod on_device {
                 again.gpu_address, first.gpu_address,
                 "{name}: the given-back bytes, the first fit"
             );
+            drop(clock);
             let id = again.id;
 
             let before = counters.metrics();

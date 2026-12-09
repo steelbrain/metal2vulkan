@@ -238,6 +238,9 @@ mod on_device {
                 joined("a take past the ring's chunks", take_one(core)),
             ];
             assert_eq!(settled(core).0, blocks + 1, "{name}: one block past");
+            // The idle clock held until the chunks are taken again: the block past does not reach
+            // the idle age before, however late this thread runs.
+            let clock = core.pool.hold_idle_clock();
             for writes in past {
                 writes.give_back(core);
             }
@@ -249,6 +252,7 @@ mod on_device {
                 (blocks + 1, 0),
                 "{name}: chunks given back are taken before a block is made"
             );
+            drop(clock);
             again.give_back(core);
             let site = device.counters().metrics().ring_block_allocations;
             assert_eq!(

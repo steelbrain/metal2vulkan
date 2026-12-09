@@ -2738,6 +2738,10 @@ mod on_device {
                     held.push(ok(name, indirect.executed(core, &shapes, parts)).0);
                 }
                 let regions = held.len();
+                // The idle clock held until the regions are taken again: those kept do not reach
+                // the idle age, nor the evictions pass the second a region made again is counted
+                // in, however late this thread runs.
+                let clock = core.pool.hold_idle_clock();
                 drop(held);
                 // The red arm (temporary): this thread late past the idle age and past a second.
                 std::thread::sleep(Duration::from_nanos(5 * crate::memory::IDLE_AGE_NANOS));
@@ -2770,6 +2774,7 @@ mod on_device {
                     .collect();
                 let remade = counters.metrics().preprocess_regions_remade - before;
                 assert!(remade > 0, "{name}: regions made again past the bound");
+                drop(clock);
                 drop(again);
                 let since = Instant::now();
                 let rest = settled(&|idle| idle == 0);
@@ -2793,6 +2798,9 @@ mod on_device {
                 )
             };
             let mut at = Vec::new();
+            // The idle clock held over the executions: no region reaches the idle age between
+            // them, however late this thread runs.
+            let clock = device.core().pool.hold_idle_clock();
             for iteration in 1..=200 {
                 drawn(name, &device, &state, |e| {
                     ok(name, e.execute_commands_in_buffer(&commands, 0..N))
@@ -2803,6 +2811,7 @@ mod on_device {
                     at.push(regions());
                 }
             }
+            drop(clock);
             assert_eq!(
                 at[0], at[1],
                 "{name}: the regions' bytes and the buffers, flat"
