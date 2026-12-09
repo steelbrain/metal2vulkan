@@ -378,18 +378,20 @@ pub(crate) mod on_device {
     /// device opened without the validation layer, its count the runtime's and the driver's, in an
     /// optimised build: the most measured, an RTX 5080 Laptop GPU's 6 197 (NVIDIA 615.71.09), plus
     /// a tenth (`copy_over`'s bound of a draw past kept textures). The rest measured fewer: an RTX
-    /// 2080 5 556 (NVIDIA 620.70.06), an Iris Xe 4 404 (ANV on Mesa 26.2.6), a Radeon 780M 3 625
-    /// (RADV on Mesa 26.2.6) and lavapipe 3 155 (Mesa 26.2.4). It is the bar on the work every
-    /// dispatch pays whatever its slots, which the difference the next two hold cancels.
+    /// 3090 6 156 and an RTX 2080 at most 5 721 (NVIDIA 620.70.06), an Iris Xe 4 404 (ANV on Mesa
+    /// 26.2.6), a Radeon 780M, an RX 7900 XTX and an RX 550 3 625 each (RADV on Mesa 26.2.6) and
+    /// lavapipe 3 155 (Mesa 26.2.4). It is the bar on the work every dispatch pays whatever its
+    /// slots, which the difference the next two hold cancels.
     const DISPATCH_INSTRUCTIONS: u64 = 6_816;
 
     /// The most user-space instructions a dispatch of four textures and eight buffers may retire
     /// past a dispatch of one buffer, each with its slots set once, on a device that binds a
     /// kernel's buffers (`DeviceProfile::binds_kernel_buffers`), in an optimised build: the most
-    /// measured, the RTX 5080 Laptop GPU's 1 774 (6 197 less 4 423), plus a tenth. The rest of the
-    /// form measured less: an RTX 2080 1 763 (5 556 less 3 793), an Iris Xe 1 565 (4 404 less
-    /// 2 839) and a Radeon 780M 1 543 (3 625 less 2 082).
-    const BOUND_SLOTS_INSTRUCTIONS: u64 = 1_951;
+    /// measured, an RTX 2080's 1 843 (5 721 less 3 878, NVIDIA 620.70.06), plus a tenth. The rest
+    /// of the form measured less: the RTX 5080 Laptop GPU 1 775 (6 197 less 4 422), an RTX 3090
+    /// 1 763 (6 156 less 4 393), an Iris Xe 1 565 (4 403 less 2 838), and a Radeon 780M, an RX
+    /// 7900 XTX and an RX 550 1 543 each (3 625 less 2 082).
+    const BOUND_SLOTS_INSTRUCTIONS: u64 = 2_027;
 
     /// The same on a device that reaches a kernel's buffers at their addresses, in an optimised
     /// build: lavapipe's 1 423 on Mesa 26.2.4 (3 155 less 1 732), plus a tenth.
@@ -410,10 +412,11 @@ pub(crate) mod on_device {
     /// (Linux; `crate::tests::budget`).
     ///
     /// The three bars are counts of an optimised build on the dated nightly
-    /// `rust-toolchain.toml` pins. Each device measured the same in two runs, within one
-    /// instruction, and lavapipe the same in two fresh builds whose locks held serde 1.0.229 and
-    /// 1.0.230. A toolchain bump measures the bars again, on lavapipe and on a card of the bound
-    /// form, in the commit that moves the pin.
+    /// `rust-toolchain.toml` pins. Lavapipe, RADV and ANV measured the same in every run, within
+    /// two instructions, and lavapipe the same in two fresh builds whose locks held serde 1.0.229
+    /// and 1.0.230. NVIDIA's drivers did too but for one run of an RTX 2080's four, which read
+    /// 5 721 and 1 843 against 5 555 to 5 558 and 1 762 to 1 765. A toolchain bump measures the
+    /// bars again, on lavapipe and on a card of the bound form, in the commit that moves the pin.
     #[test]
     fn every_device_dispatches_twelve_slots_within_the_instruction_budget() {
         use crate::{
