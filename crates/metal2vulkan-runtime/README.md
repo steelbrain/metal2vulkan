@@ -505,7 +505,10 @@ in its memory.
   imports, preprocess regions past the idle bound, and imported and exported blocks given back),
   from the give-back to its `vkFreeMemory`: the thread frees one at a time, so give-backs it does
   not keep up with show there, a staging buffer's among them after `staging_bytes` fell at its
-  give-back. The texture blocks
+  give-back. `unsubmitted_command_buffers` counts the command buffers committed and not yet
+  scheduled (held at an event's wait, behind one, or for room), `releases_behind_unsubmitted` the
+  releases waiting behind such a one that may reach past what it keeps, and
+  `Metrics::longest_unsubmitted_nanos` the longest such wait from a commit. The texture blocks
   and the allocations holding the consumer's Private blocks are counted apart, as nothing moves
   a live texture or block and a block or allocation goes back only once it holds nothing:
   `texture_block_held_bytes` counts the texture blocks whole (the one kept empty among them) and

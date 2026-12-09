@@ -99,6 +99,7 @@ labels! {
     ArgumentTierSlotAddress = "argument_tier_slot_address",
     ArgumentTierStoredAddress = "argument_tier_stored_address",
     ArgumentTierUnreachedRelease = "argument_tier_unreached_release",
+    ArgumentTierUnsubmitted = "argument_tier_unsubmitted",
     ArgumentTierWritable = "argument_tier_writable",
     AttachmentClear = "attachment_clear",
     AttachmentLevels = "attachment_levels",

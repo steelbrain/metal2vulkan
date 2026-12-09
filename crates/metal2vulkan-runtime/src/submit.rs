@@ -2041,6 +2041,23 @@ impl WorkState {
         entry.error = error;
     }
 
+    /// Notes the command buffers committed and not yet scheduled, each in its queue's list
+    /// ([`Gauges::unsubmitted_command_buffers`](crate::Gauges::unsubmitted_command_buffers)), and
+    /// the oldest one's time since its commit
+    /// ([`Metrics::longest_unsubmitted_nanos`](crate::Metrics::longest_unsubmitted_nanos)).
+    fn count_unsubmitted(&self, counters: &Counters) {
+        let committed = (self.fifos.iter().flat_map(|fifo| &fifo.entries))
+            .filter_map(|entry| entry.pending.as_ref())
+            .map(|pending| pending.committed);
+        let (count, oldest) = committed.fold((0, u64::MAX), |(count, oldest), at| {
+            (count + 1, oldest.min(at))
+        });
+        counters.set(Gauge::UnsubmittedCommandBuffers, count);
+        if count > 0 {
+            counters.unsubmitted_for(crate::host_time().saturating_sub(oldest));
+        }
+    }
+
     /// With nothing left to stage at `now`: each queue's head whose next segment waits for an
     /// event's value neither set nor promised by a submitted signal is held from `now`, where it
     /// was not held already ([`Metrics::event_holds`](crate::Metrics::event_holds)).
@@ -2838,6 +2855,7 @@ pub(crate) fn run(core: Arc<Core>) {
                 }
                 ended.extend(end(fifo.entries, error));
             }
+            state.count_unsubmitted(&core.counters);
             // Nothing more runs: the textures awaiting their home layout need none.
             let uploads = state.drop_uploads();
             drop(state);
@@ -2853,6 +2871,7 @@ pub(crate) fn run(core: Arc<Core>) {
             let ended: Vec<Ended> = (state.fifos.drain(..))
                 .flat_map(|fifo| end(fifo.entries, |_| CommandBufferError::NotRun))
                 .collect();
+            state.count_unsubmitted(&core.counters);
             let uploads = state.drop_uploads();
             // The copy-ins not taken hold device copies, which hold the core.
             let captured = state.changes.clear();
@@ -2968,6 +2987,7 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
         .min()
         .unwrap_or(u64::MAX);
     work.wake_at.store(wake_at, Ordering::SeqCst);
+    state.count_unsubmitted(&core.counters);
     if !joined.is_empty() || !ended.is_empty() {
         drop(state);
         scheduled(&mut joined);

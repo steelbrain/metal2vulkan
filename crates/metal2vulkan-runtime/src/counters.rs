@@ -692,6 +692,10 @@ pub(crate) enum Gauge {
     ManagedOversReleased,
     /// [`Gauges::unfreed_bytes`].
     UnfreedBytes,
+    /// [`Gauges::unsubmitted_command_buffers`].
+    UnsubmittedCommandBuffers,
+    /// [`Gauges::releases_behind_unsubmitted`].
+    ReleasesBehindUnsubmitted,
     /// [`Gauges::indirect_command_buffers`].
     IndirectCommandBuffers,
     /// [`Gauges::preprocess_used_bytes`].
@@ -976,6 +980,7 @@ struct Atomics {
     synchronizations: AtomicU64,
     commit_lock_wait_nanos: AtomicU64,
     commit_lock_wait_max_nanos: AtomicU64,
+    longest_unsubmitted_nanos: AtomicU64,
     over_copies: AtomicU64,
     over_copy_bytes: AtomicU64,
     over_copies_imported: AtomicU64,
@@ -1159,6 +1164,8 @@ struct Atomics {
     releases_waiting: AtomicU64,
     managed_overs_released: AtomicU64,
     unfreed_bytes: AtomicU64,
+    unsubmitted_command_buffers: AtomicU64,
+    releases_behind_unsubmitted: AtomicU64,
     indirect_command_buffers: AtomicU64,
     preprocess_used_bytes: AtomicU64,
     preprocess_idle_bytes: AtomicU64,
@@ -1431,6 +1438,12 @@ impl Counters {
         let a = &self.atomics;
         a.commit_lock_wait_nanos.fetch_add(nanos, Relaxed);
         a.commit_lock_wait_max_nanos.fetch_max(nanos, Relaxed);
+    }
+
+    /// A command buffer committed `nanos` nanoseconds ago and not yet scheduled, or scheduled
+    /// that long after its commit ([`Metrics::longest_unsubmitted_nanos`]).
+    pub(crate) fn unsubmitted_for(&self, nanos: u64) {
+        (self.atomics.longest_unsubmitted_nanos).fetch_max(nanos, Relaxed);
     }
 
     /// A look of the reaper's at the pipeline cache skipped
@@ -2195,6 +2208,8 @@ impl Counters {
             Gauge::ReleasesWaiting => &a.releases_waiting,
             Gauge::ManagedOversReleased => &a.managed_overs_released,
             Gauge::UnfreedBytes => &a.unfreed_bytes,
+            Gauge::UnsubmittedCommandBuffers => &a.unsubmitted_command_buffers,
+            Gauge::ReleasesBehindUnsubmitted => &a.releases_behind_unsubmitted,
             Gauge::IndirectCommandBuffers => &a.indirect_command_buffers,
             Gauge::PreprocessUsedBytes => &a.preprocess_used_bytes,
             Gauge::PreprocessIdleBytes => &a.preprocess_idle_bytes,
@@ -2440,6 +2455,7 @@ impl Counters {
             synchronizations: a.synchronizations.load(Relaxed),
             commit_lock_wait_nanos: a.commit_lock_wait_nanos.load(Relaxed),
             commit_lock_wait_max_nanos: a.commit_lock_wait_max_nanos.load(Relaxed),
+            longest_unsubmitted_nanos: a.longest_unsubmitted_nanos.load(Relaxed),
             over_copies: a.over_copies.load(Relaxed),
             over_copy_bytes: a.over_copy_bytes.load(Relaxed),
             over_copies_imported: a.over_copies_imported.load(Relaxed),
@@ -2701,6 +2717,8 @@ impl Counters {
             releases_waiting: a.releases_waiting.load(Relaxed),
             managed_overs_released: a.managed_overs_released.load(Relaxed),
             unfreed_bytes: a.unfreed_bytes.load(Relaxed),
+            unsubmitted_command_buffers: a.unsubmitted_command_buffers.load(Relaxed),
+            releases_behind_unsubmitted: a.releases_behind_unsubmitted.load(Relaxed),
             indirect_command_buffers: a.indirect_command_buffers.load(Relaxed),
             preprocess_used_bytes: a.preprocess_used_bytes.load(Relaxed),
             preprocess_idle_bytes: a.preprocess_idle_bytes.load(Relaxed),
@@ -3482,6 +3500,12 @@ pub struct Metrics {
     /// The longest such wait, in nanoseconds; a maximum since the device was made, so the
     /// difference of two reads does not apply to it.
     pub commit_lock_wait_max_nanos: u64,
+    /// The longest a command buffer stayed committed and not yet scheduled
+    /// ([`Gauges::unsubmitted_command_buffers`](crate::Gauges::unsubmitted_command_buffers)), in
+    /// nanoseconds of [`host_time`](crate::host_time): from its commit to its scheduling, and, for
+    /// one still waiting, to the submit thread's last look. A maximum since the device was made,
+    /// so the difference of two reads does not apply to it. Metal has no counterpart.
+    pub longest_unsubmitted_nanos: u64,
     /// Copies a draw that reads an attachment of its own pass through a texture makes into the
     /// image's shadow first, which Metal does not make: on a device without the attachment feedback
     /// loop, and on every device for a surface plane or a texture in place over a buffer whose
@@ -4653,6 +4677,22 @@ pub struct Gauges {
     /// only from then, and in [`texture_own_bytes`](Self::texture_own_bytes) until its free. Metal
     /// has no counterpart.
     pub unfreed_bytes: u64,
+    /// Command buffers committed and not yet scheduled, as the submit thread last looked: each
+    /// waits in its queue's list, its last segment not yet joined to a submission, held at an
+    /// event's wait no one has met yet, behind such a one or an enqueued command buffer not yet
+    /// committed, or for room. A command buffer that may reach past what it keeps
+    /// (an argument buffer, a resource ID, a stored address) holds every release made after its
+    /// commit while it waits so ([`releases_behind_unsubmitted`](Self::releases_behind_unsubmitted)).
+    /// [`Metrics::longest_unsubmitted_nanos`](crate::Metrics::longest_unsubmitted_nanos) has the
+    /// longest such wait. Metal has no counterpart.
+    pub unsubmitted_command_buffers: u64,
+    /// Releases waiting behind a command buffer committed, not yet submitted, that may reach past
+    /// what it keeps, as the block-maker thread last looked: where the oldest release waiting
+    /// (a texture's or a sampler state's index, views, image or sampler, or an imported or
+    /// exported block given back) still waits for such a command buffer's submission, every
+    /// release behind it counts. They go once it is submitted and has completed. Of
+    /// [`releases_waiting`](Self::releases_waiting). Metal has no counterpart.
+    pub releases_behind_unsubmitted: u64,
     /// Indirect command buffers alive, each with its records' block
     /// ([`Device::new_indirect_command_buffer`](crate::Device::new_indirect_command_buffer)).
     pub indirect_command_buffers: u64,

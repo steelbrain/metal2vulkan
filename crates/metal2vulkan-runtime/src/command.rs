@@ -546,6 +546,8 @@ pub(crate) struct Pending {
     pub(crate) handlers: Handlers,
     /// It took a pair of timestamp queries.
     pub(crate) timed: bool,
+    /// The host time at its commit ([`host_time`](crate::host_time)).
+    pub(crate) committed: u64,
 }
 
 impl Pending {
@@ -924,6 +926,7 @@ impl CommandBuffer {
             gpu,
             handlers,
             timed: stamps.is_some(),
+            committed: state.times.kernel_start,
         };
         state.status = CommandBufferStatus::Committed;
         if state.waiters > 0 {
@@ -2264,6 +2267,7 @@ impl CbInner {
         // Its kernel start is still the host time at its commit.
         let committed = state.times.kernel_start;
         (self.queue.counters).stage(Stage::CommitToScheduled, now.saturating_sub(committed));
+        (self.queue.counters).unsubmitted_for(now.saturating_sub(committed));
         let before = self.queue.last_scheduled.fetch_max(now, Relaxed);
         state.times.kernel_start = state.times.kernel_start.max(before);
         state.times.kernel_end = now;

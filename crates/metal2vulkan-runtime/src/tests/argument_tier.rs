@@ -16,7 +16,8 @@
 //!   integer, which is the slot's `gpuAddress` plus its offsets.
 //!
 //! A buffer read by address alone stays readable past its block's release until the read retires
-//! (a GPU hazard), and a release under work committed before it waits for that work.
+//! (a GPU hazard), and a release under work committed before it waits for that work, which the
+//! gauges of command buffers held unsubmitted and of the releases behind them count meanwhile.
 //!
 //! The program writes each texture member itself, as the texture's `gpuResourceID`, and each
 //! pointer member as the buffer's `gpu_address` plus the offset an encoder's `setBuffer:offset:`
@@ -717,6 +718,60 @@ pub(crate) mod on_device {
                 counters.gauges().releases_waiting == 0
             });
             println!("{name}: {waiting} releases held under the work, then gone");
+        });
+    }
+
+    /// A command buffer committed and held unsubmitted, and the releases behind it, are counted:
+    /// one that waits on an event no one has set and then reads a buffer through a stored address
+    /// ([`reaching`]) is committed, and `Gauges::unsubmitted_command_buffers` reads 1 while it
+    /// waits. The last handles of a texture at an index and of a 17 MiB Shared block then drop:
+    /// the texture's releases wait behind it, which `Gauges::releases_behind_unsubmitted` counts.
+    /// After 100 ms the event is set; once the command buffer retires, both gauges read 0, and
+    /// `Metrics::longest_unsubmitted_nanos` is at least those 100 ms.
+    #[test]
+    fn every_device_counts_a_command_buffer_held_unsubmitted_and_the_releases_behind_it() {
+        use crate::tests::command::on_device::{shared_event, within};
+        let Some(library) = library("ab_pointers") else {
+            return;
+        };
+        each_device(Label::ArgumentTierUnsubmitted, |name, _, device| {
+            let counters = device.counters();
+            let read = state(name, &device, &library, "ab_address");
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(2).expect("a queue");
+            let (texture, block, ..) = released(name, &device, &queue);
+            let event = shared_event(&device);
+            let (command_buffer, out) = reaching(name, &device, &read, &queue, &event);
+            within("nothing unsubmitted before the commit", || {
+                counters.gauges().unsubmitted_command_buffers == 0
+            });
+            command_buffer.commit().expect("a commit");
+            within("the command buffer held unsubmitted", || {
+                counters.gauges().unsubmitted_command_buffers == 1
+            });
+            drop((texture, block));
+            within("the releases behind it", || {
+                counters.gauges().releases_behind_unsubmitted >= 1
+            });
+            let behind = counters.gauges().releases_behind_unsubmitted;
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            event.set_signaled_value(1);
+            finished(name, &command_buffer);
+            read_by_address(name, &command_buffer, &out);
+            within("none held unsubmitted and none behind", || {
+                let gauges = counters.gauges();
+                gauges.unsubmitted_command_buffers == 0 && gauges.releases_behind_unsubmitted == 0
+            });
+            let longest = counters.metrics().longest_unsubmitted_nanos;
+            println!(
+                "{name}: 1 command buffer held unsubmitted, {behind} releases behind it, the \
+                 longest held {longest} ns"
+            );
+            assert!(
+                longest >= 100_000_000,
+                "{name}: the longest held unsubmitted {longest} ns, under the 100 ms it waited"
+            );
         });
     }
 

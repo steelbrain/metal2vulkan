@@ -971,6 +971,11 @@ struct State {
     unmapped: bool,
     /// Per class, the idle allocations' bytes the class's gauge shows.
     idle_bytes: [u64; 2],
+    /// Of [`held`](Self::held) and [`owned`](Self::owned), in that order, the entries waiting
+    /// behind a command buffer committed and not yet submitted as the block-maker thread last
+    /// looked ([`ripe`]), which
+    /// [`Gauges::releases_behind_unsubmitted`](crate::Gauges::releases_behind_unsubmitted) sums.
+    behind: [u64; 2],
     /// The bytes of the consumer's blocks in the Private units, the pool's share of
     /// [`Gauges::private_unit_used_bytes`](crate::Gauges::private_unit_used_bytes).
     unit_take_bytes: u64,
@@ -1098,6 +1103,7 @@ impl Pool {
                 mapped: HashSet::new(),
                 unmapped: false,
                 idle_bytes: [0, 0],
+                behind: [0, 0],
                 unit_take_bytes: 0,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 returned: HashSet::new(),
@@ -1816,6 +1822,17 @@ impl Pool {
 }
 
 impl State {
+    /// Notes `behind` entries of the queue at `slot` ([`HELD`], [`OWNED`]) waiting behind a
+    /// command buffer committed and not yet submitted, moving the gauge by the difference.
+    fn set_behind(&mut self, counters: &Counters, slot: usize, behind: u64) {
+        let was = self.behind[slot];
+        self.behind[slot] = behind;
+        match behind > was {
+            true => counters.rise_by(Gauge::ReleasesBehindUnsubmitted, behind - was),
+            false => counters.fall_by(Gauge::ReleasesBehindUnsubmitted, was - behind),
+        }
+    }
+
     /// Whether `internal` is asked of the block-maker thread or being made there.
     fn pending(&self, internal: Internal) -> bool {
         self.asked[internal.index()] || self.making == Some(internal)
@@ -2064,7 +2081,7 @@ pub(crate) fn run(core: Arc<Core>) {
             continue;
         }
         let own;
-        (state, own) = ripe(&core, state, |state| &mut state.owned, &mut held);
+        (state, own) = ripe(&core, state, |state| &mut state.owned, OWNED, &mut held);
         if let Some((memory, release)) = own {
             drop(state);
             free_own(&core, &memory, release);
@@ -2084,7 +2101,7 @@ pub(crate) fn run(core: Arc<Core>) {
             continue;
         }
         let object;
-        (state, object) = ripe(&core, state, |state| &mut state.held, &mut held);
+        (state, object) = ripe(&core, state, |state| &mut state.held, HELD, &mut held);
         if let Some((object, _)) = object {
             drop(state);
             // An index goes here, before the gauge falls, so every released index is vacated once
@@ -2167,18 +2184,29 @@ impl Drop for Ends<'_> {
     }
 }
 
+/// [`State::behind`]'s place of the releases held for work in flight.
+const HELD: usize = 0;
+
+/// [`State::behind`]'s place of the imported and exported blocks given back.
+const OWNED: usize = 1;
+
 /// The oldest entry of a queue of memory given back, taken out where its [`Wait`] is over; where
 /// it is not, it stays first, and `held` is set. The pool's lock is dropped for the check. The
 /// waits are in the order they were noted in, by their marks' commits for the releases
 /// ([`Mark`]), and a later one waits for no less, so no entry behind one that holds is over: the
-/// thread, taking one after another, hands on each that is in one round.
+/// thread, taking one after another, hands on each that is in one round. Where the oldest still
+/// waits for a command buffer to be submitted ([`Wait::Commits`]), every entry of the queue waits
+/// behind it: their count goes to [`State::behind`] at `slot`, and 0 where the queue is empty or
+/// its oldest waits for no submission.
 fn ripe<'a, T>(
     core: &'a Core,
     mut state: MutexGuard<'a, State>,
     queue: fn(&mut State) -> &mut VecDeque<(T, Wait)>,
+    slot: usize,
     held: &mut bool,
 ) -> (MutexGuard<'a, State>, Option<T>) {
     let Some((item, mut wait)) = queue(&mut state).pop_front() else {
+        state.set_behind(&core.counters, slot, 0);
         return (state, None);
     };
     core.pool.awaiting.store(true, Ordering::SeqCst);
@@ -2188,7 +2216,13 @@ fn ripe<'a, T>(
     if over {
         return (state, Some(item));
     }
+    let unsubmitted = matches!(wait, Wait::Commits(_));
     queue(&mut state).push_front((item, wait));
+    let behind = match unsubmitted {
+        true => queue(&mut state).len() as u64,
+        false => 0,
+    };
+    state.set_behind(&core.counters, slot, behind);
     *held = true;
     (state, None)
 }
@@ -3335,6 +3369,10 @@ pub(crate) fn free_all(core: &mut Core) {
     // memory and places come back here.
     let held: Vec<Free> = {
         let state = (core.pool.state.get_mut()).unwrap_or_else(PoisonError::into_inner);
+        let behind = state.behind[HELD] + state.behind[OWNED];
+        core.counters
+            .fall_by(Gauge::ReleasesBehindUnsubmitted, behind);
+        state.behind = [0; 2];
         state
             .held
             .drain(..)
