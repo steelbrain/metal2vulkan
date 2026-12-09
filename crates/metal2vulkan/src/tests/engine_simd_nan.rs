@@ -8,9 +8,9 @@
 //! value. The cases: every lane NaN; every lane but one; NaN active lanes beside inactive lanes
 //! holding numbers (which are no value of the tangle); and one simdgroup NaN beside one of
 //! numbers, which on `Cluster32` is one 32-lane cluster of a 64-lane subgroup beside the other.
-//! Each runs for `float`, `half` and `double`, minimum and maximum, on the `Direct` profiles, the
-//! `Cluster32` one, and the emulated one, at every width the tier allows, in both scheduling
-//! orders. A call that carries `nnan` takes no vote: LLVM makes its NaN operand poison already.
+//! Each runs for `float` and `half`, minimum and maximum (AIR spells no simdgroup function of
+//! `double`), on the `Direct` profiles, the `Cluster32` one, and the emulated one, at every width
+//! the tier allows, in both scheduling orders. A call that carries `nnan` takes no vote: LLVM makes its NaN operand poison already.
 //!
 //! `llvm-as` assembles the kernels; a missing tool skips visibly.
 
@@ -43,8 +43,6 @@ const N: usize = 64;
 enum Ty {
     F32,
     F16,
-    /// `double`, from the word's `float` widened and narrowed back.
-    F64,
 }
 
 impl Ty {
@@ -52,14 +50,13 @@ impl Ty {
         match self {
             Ty::F32 => "f32",
             Ty::F16 => "f16",
-            Ty::F64 => "f64",
         }
     }
 
     /// The word of `x` (one of [`NUMBERS`], or NaN).
     fn word(self, x: f32) -> u32 {
         match self {
-            Ty::F32 | Ty::F64 => x.to_bits(),
+            Ty::F32 => x.to_bits(),
             Ty::F16 if x.is_nan() => 0x7E00,
             Ty::F16 => NUMBERS
                 .iter()
@@ -71,7 +68,7 @@ impl Ty {
 
     fn is_nan(self, w: u32) -> bool {
         match self {
-            Ty::F32 | Ty::F64 => f32::from_bits(w).is_nan(),
+            Ty::F32 => f32::from_bits(w).is_nan(),
             Ty::F16 => w < 0x1_0000 && w & 0x7C00 == 0x7C00 && w & 0x3FF != 0,
         }
     }
@@ -86,9 +83,6 @@ impl Ty {
             Ty::F16 => format!(
                 "  %xh = trunc i32 %xw to i16\n  %x = bitcast i16 %xh to half\n  %s = tail call {flags}half @air.{call}.{s}(half %x) #1\n  %sh = bitcast half %s to i16\n  %rw = zext i16 %sh to i32"
             ),
-            Ty::F64 => format!(
-                "  %xf = bitcast i32 %xw to float\n  %x = fpext float %xf to double\n  %s = tail call {flags}double @air.{call}.{s}(double %x) #1\n  %sf = fptrunc double %s to float\n  %rw = bitcast float %sf to i32"
-            ),
         }
     }
 
@@ -96,7 +90,6 @@ impl Ty {
         let (s, t) = match self {
             Ty::F32 => ("f32", "float"),
             Ty::F16 => ("f16", "half"),
-            Ty::F64 => ("f64", "double"),
         };
         format!("declare {t} @air.{call}.{s}({t}) #1")
     }
@@ -285,39 +278,36 @@ const W32: &[SubgroupSize] = &[SubgroupSize::W32];
 const W64: &[SubgroupSize] = &[SubgroupSize::W64];
 const EMULATED_WIDTHS: &[SubgroupSize] = &[SubgroupSize::W8, SubgroupSize::W32];
 
-/// A profile the cases run on: its tier, the widths it runs at, and whether it lowers `double`.
+/// A profile the cases run on: its tier and the widths it runs at.
 struct Venue {
     stem: &'static str,
     p: DeviceProfile,
     tier: Tier,
     widths: &'static [SubgroupSize],
-    double: bool,
 }
 
-fn venue(stem: &'static str, tier: Tier, widths: &'static [SubgroupSize], double: bool) -> Venue {
+fn venue(stem: &'static str, tier: Tier, widths: &'static [SubgroupSize]) -> Venue {
     Venue {
         stem,
         p: profile(stem).expect("profile"),
         tier,
         widths,
-        double,
     }
 }
 
 /// The `Direct` profiles, the `Cluster32` one, and the emulating one.
 fn venues() -> Vec<Venue> {
     vec![
-        venue("moltenvk-m3", Tier::Direct, W32, false),
-        venue("amd-780m-radv", Tier::Direct, W32, true),
-        venue("nvidia-rtx50-linux", Tier::Direct, W32, true),
+        venue("moltenvk-m3", Tier::Direct, W32),
+        venue("amd-780m-radv", Tier::Direct, W32),
+        venue("nvidia-rtx50-linux", Tier::Direct, W32),
         Venue {
             stem: "wave64",
             p: super::engine_simd::wave64(),
             tier: Tier::Cluster32,
             widths: W64,
-            double: true,
         },
-        venue("lavapipe", Tier::Emulated, EMULATED_WIDTHS, true),
+        venue("lavapipe", Tier::Emulated, EMULATED_WIDTHS),
     ]
 }
 
@@ -359,13 +349,9 @@ fn a_float_simd_min_or_max_of_nan_lanes_alone_answers_nan() {
         p,
         tier,
         widths,
-        double,
     } in venues()
     {
-        for ty in [Ty::F32, Ty::F16, Ty::F64] {
-            if ty == Ty::F64 && !double {
-                continue;
-            }
+        for ty in [Ty::F32, Ty::F16] {
             for (call, max) in [("simd_min", false), ("simd_max", true)] {
                 let name = format!("nan_{call}_{}_k", ty.suffix());
                 let Some(bc) = kernel(&name, ty, call, "") else {
@@ -443,7 +429,7 @@ fn only_a_float_simd_min_without_nnan_votes() {
 #[test]
 fn float_simd_and_quad_min_and_max_record_native_min_max() {
     let mut all = venues();
-    all.push(venue("runtime-floor", Tier::Emulated, &[], false));
+    all.push(venue("runtime-floor", Tier::Emulated, &[]));
     for Venue { stem, p, .. } in all {
         for call in ["simd_min", "simd_max", "quad_min", "quad_max"] {
             for ty in [Ty::F32, Ty::F16] {

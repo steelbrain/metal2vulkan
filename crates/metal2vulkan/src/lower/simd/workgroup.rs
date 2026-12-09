@@ -1598,6 +1598,7 @@ mod tests {
             quad_instructions: true,
             quad_swaps: true,
             helpers: false,
+            nans: true,
         };
         let half4 = Held::Float(FloatFmt::Half);
         let u32_ = Held::Int {

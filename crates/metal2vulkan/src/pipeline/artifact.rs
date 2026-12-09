@@ -457,7 +457,10 @@ pub enum PrecisionNote {
     DeviceArithmetic,
     /// Float operations LLVM requires to keep signed zeros, infinities, and NaNs run without
     /// `SignedZeroInfNanPreserve`, which the device does not support at their width. Without the
-    /// mode the device may answer such a zero with either sign.
+    /// mode the device may answer such a zero with either sign, and Vulkan lets it assume that no
+    /// operand or result is a NaN or an infinity: a NaN test and a NaN or infinite result are the
+    /// device's own there, among them the NaN vote of a float `simd_min` or `simd_max`
+    /// ([`PrecisionNote::NativeMinMax`]).
     DeviceSignedZeroInfNan,
     /// A ray intersection traversed by the device's ray query. The hit distance and the
     /// barycentrics are the device's arithmetic. The conventions no Metal reading has settled yet
@@ -1476,7 +1479,16 @@ pub enum PrecisionNote {
     /// precise `median3`'s answer there on Metal and on the device, and MSL leaves a NaN operand
     /// under fast math undefined (section 8.1), so the fast form's NaN is one reading of an
     /// undefined answer (the M3 Max's under macOS 27.0.1: the eight lanes of `nan_minmax_fast`
-    /// whose first two operands are NaNs beside a `+0`). Validation derives no tolerance from it.
+    /// whose first two operands are NaNs beside a `+0`). Also recorded by every float
+    /// `simd_min`, `simd_max`, `quad_min` and `quad_max` on every device: a simdgroup one on the
+    /// subgroup tiers is the device's `OpGroupNonUniformFMin` or `OpGroupNonUniformFMax` over the
+    /// active lanes, and a quad one, or a simdgroup one on the emulated tier, a fold of the device's
+    /// `NMin` or `NMax`. Its result is an active lane's operand, Metal's but at the same three ties:
+    /// a NaN's bits, `+0` beside `-0`, and an `f32` denormal compared by its value. Where every
+    /// active lane holds a NaN, SPIR-V makes the subgroup reduction poison, so the lanes vote on
+    /// their NaN operands and each answers its own NaN (one whose call carries `nnan` takes no vote:
+    /// MSL leaves the operand undefined); the folds answer the device's pick of two NaNs; Metal's
+    /// NaN there is not measured. Validation derives no tolerance from it.
     NativeMinMax,
     /// Native device maths: Metal's `dot` on `float` and `half` is the device's `OpDot` (a `half`
     /// one summed in `float` and rounded once to `half`, or the device's 16-bit `OpDot` where the
