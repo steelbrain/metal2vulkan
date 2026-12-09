@@ -42,17 +42,20 @@
 //! there uncounted). The windows' edges, the counters' own switching, lie outside the innermost
 //! window, so a loss within them alone is not seen.
 //!
-//! [`InstructionCounter`] and [`ThreadInstructions`] pin their events: the kernel schedules a
-//! pinned event before every flexible one and never multiplexes it, and where it cannot place it
-//! on a CPU of its unit it puts it in an error state, where it counts nothing and a read gives
-//! end-of-file (perf_event_open(2), `pinned`); such a count is refused as "counter could not be
-//! scheduled". A unit's pinned event waits, enabled and not in error, while its thread runs on
-//! another core type, the filter above returning before the pinned check. [`ProcessInstructions`]
-//! and [`ProcessEvent`] do not pin: their events are inherited, and a thread's inherited event in
-//! the error state counts nothing with its times stopped while the read of the event the program
-//! opened neither ends early nor shows it (`__perf_read` checks that event's state alone,
-//! `__perf_update_times` adds no time to an event in error, and `inherit_event` makes a new
-//! thread's event off where the parent's is in error). Their times alone refuse a short count.
+//! [`InstructionCounter`] pins its events: the kernel schedules a pinned event before every
+//! flexible one and never multiplexes it, and where it cannot place it on a CPU of its unit it puts
+//! it in an error state, where it counts nothing and a read gives end-of-file (perf_event_open(2),
+//! `pinned`); such a count is refused as "counter could not be scheduled". A unit's pinned event
+//! waits, enabled and not in error, while its thread runs on another core type, the filter above
+//! returning before the pinned check. The other counters do not pin, since their events can leave
+//! the error state unseen, and their times alone refuse a short count: an event in error gains no
+//! time (`__perf_update_times`), and when its thread ends the kernel puts it in the exit state in
+//! the error state's place (`__event_disable` keeps the lower of the two), after which a read gives
+//! the count and the times as they stood at the error, short and consistent, which a counter of
+//! threads that may end ([`ThreadInstructions`]) would take; an inherited event in error is not
+//! seen even while its thread runs, since the read of the event the program opened checks that
+//! event's state alone (`__perf_read`), and `inherit_event` makes a new thread's event off where
+//! the parent's is in error ([`ProcessInstructions`], [`ProcessEvent`]).
 //!
 //! Only Linux offers the counters (read here on its little-endian targets): elsewhere
 //! [`InstructionCounter::new`], [`ProcessInstructions::new`], [`ThreadInstructions::new`] and
@@ -204,9 +207,9 @@ pub struct ThreadInstructions {
 
 impl ThreadInstructions {
     /// Opens the counters on threads `ids` (Linux thread ids, as [`this_thread`] gives), counting
-    /// from now, their events pinned (the module's documentation). A thread that already ended, or
-    /// ended before its counters were all open, is skipped: it retires nothing more. An error is
-    /// the kernel's refusal, or [`io::ErrorKind::Unsupported`] off Linux.
+    /// from now. A thread that already ended, or ended before its counters were all open, is
+    /// skipped: it retires nothing more. An error is the kernel's refusal, or
+    /// [`io::ErrorKind::Unsupported`] off Linux.
     pub fn new(ids: &[u64]) -> io::Result<Self> {
         #[cfg(all(target_os = "linux", target_endian = "little"))]
         {
@@ -473,15 +476,15 @@ mod linux {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
     /// `PERF_TYPE_HARDWARE` and its `PERF_COUNT_HW_INSTRUCTIONS`.
-    const TYPE_HARDWARE: u32 = 0;
+    pub(super) const TYPE_HARDWARE: u32 = 0;
     const HW_INSTRUCTIONS: u64 = 1;
     /// `perf_event_attr`'s bit fields `disabled`, `inherit`, `pinned`, `exclude_kernel` and
     /// `exclude_hv`, in a little-endian target's bit order.
     const DISABLED: u64 = 1 << 0;
     const INHERIT: u64 = 1 << 1;
-    const PINNED: u64 = 1 << 2;
-    const EXCLUDE_KERNEL: u64 = 1 << 5;
-    const EXCLUDE_HV: u64 = 1 << 6;
+    pub(super) const PINNED: u64 = 1 << 2;
+    pub(super) const EXCLUDE_KERNEL: u64 = 1 << 5;
+    pub(super) const EXCLUDE_HV: u64 = 1 << 6;
     /// `PERF_FORMAT_TOTAL_TIME_ENABLED | PERF_FORMAT_TOTAL_TIME_RUNNING`: a read gives the count,
     /// then the event's enabled time and its running time, three `u64`s.
     const READ_TIMES: u64 = (1 << 0) | (1 << 1);
@@ -567,15 +570,9 @@ mod linux {
         open_with(config, INHERIT | EXCLUDE_KERNEL | EXCLUDE_HV)
     }
 
-    /// Thread `thread`'s (0: the calling thread's) own user-space instructions event of
-    /// `config`, pinned, counting from now.
+    /// Thread `thread`'s own user-space instructions event of `config`, counting from now.
     pub(super) fn open_thread(thread: libc::pid_t, config: u64) -> io::Result<File> {
-        open_on(
-            thread,
-            TYPE_HARDWARE,
-            config,
-            PINNED | EXCLUDE_KERNEL | EXCLUDE_HV,
-        )
+        open_on(thread, TYPE_HARDWARE, config, EXCLUDE_KERNEL | EXCLUDE_HV)
     }
 
     /// The calling thread's user-space instructions event of `config` with the bit fields `flags`.
@@ -585,7 +582,12 @@ mod linux {
 
     /// Thread `thread`'s (0: the calling thread's) event of `config` on the unit of `type` `kind`,
     /// with the bit fields `flags`, each read giving its times.
-    fn open_on(thread: libc::pid_t, kind: u32, config: u64, flags: u64) -> io::Result<File> {
+    pub(super) fn open_on(
+        thread: libc::pid_t,
+        kind: u32,
+        config: u64,
+        flags: u64,
+    ) -> io::Result<File> {
         let mut attr = [0u8; ATTR_SIZE];
         attr[ATTR_TYPE..ATTR_TYPE + 4].copy_from_slice(&kind.to_ne_bytes());
         attr[ATTR_SIZE_FIELD..ATTR_SIZE_FIELD + 4]
@@ -970,12 +972,14 @@ mod tests {
     /// before every flexible one and every pinned one opened after it, so these take every
     /// counter of the thread's unit wherever it runs.
     fn crowd(thread: libc::pid_t) -> Vec<std::fs::File> {
+        use super::linux::{open_on, EXCLUDE_HV, EXCLUDE_KERNEL, PINNED, TYPE_HARDWARE};
         let units = super::linux::core_events().expect("the units");
         let mut events = Vec::with_capacity(units.len() * CROWD);
         for config in units {
             for _ in 0..CROWD {
+                let flags = PINNED | EXCLUDE_KERNEL | EXCLUDE_HV;
                 events.push(
-                    (super::linux::open_thread(thread, config))
+                    open_on(thread, TYPE_HARDWARE, config, flags)
                         .unwrap_or_else(|error| panic!("a crowding event: {error}")),
                 );
             }
