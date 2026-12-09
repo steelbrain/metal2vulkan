@@ -23,6 +23,7 @@ set -uo pipefail
 
 tests=(
   every_device_dispatches_twelve_slots_within_the_instruction_budget
+  every_device_dispatches_after_its_own_set_bytes_within_the_instruction_budget
   every_device_counts_no_instructions_for_a_stage_in_region_a_kernel_does_not_read
   every_device_counts_a_patch_draw_s_instructions
   every_device_draws_and_dispatches_past_kept_textures_over_buffers_at_no_cost
