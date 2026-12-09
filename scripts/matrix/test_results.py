@@ -212,9 +212,16 @@ class RuleTests(unittest.TestCase):
     # A play's barriers in two parts: those recorded at the program's calls (encode_barriers) and the
     # submit thread's (submit_barriers). One barrier can land in either by timing: the RTX 3090 read
     # 510,600 and 10,004 on one stream at one round, 510,601 and 10,003 at the next, the sum
-    # 520,604 at both. The sum is held exact, each part within the 0.1% band of its base's.
+    # 520,604 at both. And the submit thread's own count follows how its barriers group by
+    # submission: the RTX 5080 read submit_barriers 25,916, 25,917 and 25,909 on one stream at one
+    # commit, encode_barriers 684,962 at each. The sum is held within 0.01% of its base's, each part
+    # within the 0.1% band of its base's.
     ENCODE, SUBMIT = "replay-rt/s/whole/encode_barriers", "replay-rt/s/whole/submit_barriers"
     SUM = "replay-rt/s/whole/encode_barriers + submit_barriers"
+    # The RTX 5080's base: the sum 710,878, its band 71.
+    RTX_5080 = (684_962, 25_916)
+    # The Iris's sum, 313,181, its band 31.
+    IRIS = (300_000, 13_181)
 
     def barrier_problems(self, encode, submit, base=(510_600, 10_004)):
         return self.problems(recs(metric={self.ENCODE: encode, self.SUBMIT: submit}),
@@ -226,26 +233,50 @@ class RuleTests(unittest.TestCase):
         # Up to each part's band: 10 of the submit thread's 10,004.
         self.assertEqual(self.barrier_problems(510_610, 9_994), [])
 
-    # The end of a sum's line where it is one from its base's: the site a timing can move one
-    # barrier at, so a reader of the failed leg need not search for it.
-    SITE = ("; a sum off by 1 can be timing: a new texture's move home, recorded alone at the program's upload "
-            "call (submit.rs's record_upload) or merged into the submit thread's take (take_uploads)")
+    # The end of a sum's failure line: the submit thread's sites whose barriers group by
+    # submission, so a reader of the failed leg need not search for them.
+    SITES = ("; five submit-thread sites group their barriers by submission, which timing decides (submit.rs): "
+             "take_uploads' moves home, each submission's upload end, order_fills, the over copies' sides and the "
+             "hand-overs")
 
-    def test_a_barrier_added_or_dropped_in_either_part_fails_the_play_s_sum(self):
-        for encode, submit in ((510_601, 10_004), (510_600, 10_005), (510_599, 10_004), (510_600, 10_003),
-                               (510_602, 10_004), (510_600, 10_002), (510_601, 10_005)):
-            site = self.SITE if abs(encode + submit - 520_604) == 1 else ""
-            self.assertEqual(self.barrier_problems(encode, submit),
-                             [f"metric {self.SUM}: 520604 -> {encode + submit} (encode_barriers 510600 -> "
-                              f"{encode}, submit_barriers 10004 -> {submit}): the sum differs from the base's{site}"],
-                             (encode, submit))
+    def sum_line(self, base, now, band):
+        """The failure line of a sum that moved from BASE's to NOW's parts, BAND barriers its band."""
+        was, total = sum(base), sum(now)
+        return (f"metric {self.SUM}: {was} -> {total} ({total - was:+d}, {(total / was - 1) * 100:+.3f}%; "
+                f"encode_barriers {base[0]} -> {now[0]}, submit_barriers {base[1]} -> {now[1]}): past the 0.01% "
+                f"band ({band}) either way{self.SITES}")
 
-    def test_a_sum_one_from_its_base_s_names_the_site_and_one_two_from_it_does_not(self):
-        for encode, submit, named in ((510_601, 10_004, True), (510_600, 10_003, True),
-                                      (510_602, 10_004, False), (510_600, 10_002, False)):
-            (line,) = self.barrier_problems(encode, submit)
-            self.assertEqual(line.endswith(self.SITE), named, line)
-            self.assertEqual("record_upload" in line and "take_uploads" in line, named, line)
+    def test_a_play_s_barrier_sum_passes_within_a_hundredth_of_a_percent_of_its_base_s(self):
+        encode, submit = self.RTX_5080
+        # The RTX 5080's 25,909 beside its base's 25,916, and moves of up to 71 of 710,878 either way.
+        for now in ((encode, 25_909), (encode, submit + 7), (encode + 71, submit), (encode - 71, submit),
+                    (encode + 60, submit + 11), (encode - 60, submit - 11)):
+            self.assertEqual(self.barrier_problems(*now, base=self.RTX_5080), [], now)
+        # 31 of the Iris's 313,181.
+        for now in ((300_031, 13_181), (299_969, 13_181)):
+            self.assertEqual(self.barrier_problems(*now, base=self.IRIS), [], now)
+
+    def test_a_play_s_barrier_sum_past_its_band_fails_and_names_the_sites(self):
+        encode, submit = self.RTX_5080
+        # 72 of 710,878, either way, through either part.
+        for now in ((encode + 72, submit), (encode - 72, submit), (encode + 50, submit + 22),
+                    (encode - 50, submit - 22)):
+            self.assertEqual(self.barrier_problems(*now, base=self.RTX_5080),
+                             [self.sum_line(self.RTX_5080, now, 71)], now)
+        # 32 of the Iris's 313,181.
+        self.assertEqual(self.barrier_problems(300_032, 13_181, base=self.IRIS),
+                         [self.sum_line(self.IRIS, (300_032, 13_181), 31)])
+        # The Iris's move at one pin, 1,105 of 313,181 (0.35%), fails on the sum and on its part.
+        self.assertEqual(self.barrier_problems(301_105, 13_181, base=self.IRIS),
+                         [f"metric {self.ENCODE}: 300000 -> 301105 (+0.368%): past the 0.1% band either way",
+                          self.sum_line(self.IRIS, (301_105, 13_181), 31)])
+        # 0.35% of the RTX 5080's 710,878.
+        self.assertEqual(self.barrier_problems(encode + 2_488, submit, base=self.RTX_5080),
+                         [f"metric {self.ENCODE}: 684962 -> 687450 (+0.363%): past the 0.1% band either way",
+                          self.sum_line(self.RTX_5080, (encode + 2_488, submit), 71)])
+        # A sum below 10,000 has a band of 0: any barrier added or dropped fails it.
+        self.assertEqual(self.barrier_problems(4_001, 5_000, base=(4_000, 5_000)),
+                         [self.sum_line((4_000, 5_000), (4_001, 5_000), 0)])
 
     def test_a_part_that_moves_past_the_band_fails_the_play_though_its_sum_holds(self):
         # 11 of the submit thread's 10,004 is past its 0.1% band; 11 of the 510,600 is inside.
@@ -272,10 +303,17 @@ class RuleTests(unittest.TestCase):
 
     def test_the_round_shows_a_play_s_barrier_sum_and_both_parts_beside_the_base_s(self):
         now = {self.ENCODE: 510_601, self.SUBMIT: 10_003}
+        # The sum's delta from its base's, every time, in barriers and in percent, and its band.
         self.assertEqual(results.play_band_lines(now, {self.ENCODE: 510_600, self.SUBMIT: 10_004}),
-                         [f"{self.SUM} 520604, base 520604 (+0.000%), held exact; encode_barriers 510601, base "
-                          "510600 (+0.000%); submit_barriers 10003, base 10004 (-0.010%); each part band 0.1% "
-                          "either way"])
+                         [f"{self.SUM} 520604, base 520604 (+0, +0.000%), band 0.01% (52) either way; "
+                          "encode_barriers 510601, base 510600 (+0.000%); submit_barriers 10003, base 10004 "
+                          "(-0.010%); each part band 0.1% either way"])
+        encode, submit = self.RTX_5080
+        self.assertEqual(results.play_band_lines({self.ENCODE: encode, self.SUBMIT: 25_909},
+                                                 {self.ENCODE: encode, self.SUBMIT: submit}),
+                         [f"{self.SUM} 710871, base 710878 (-7, -0.001%), band 0.01% (71) either way; "
+                          "encode_barriers 684962, base 684962 (+0.000%); submit_barriers 25909, base 25916 "
+                          "(-0.027%); each part band 0.1% either way"])
         self.assertEqual(results.play_band_lines(now, {self.ENCODE: 510_600}),
                          [f"{self.SUM} 520604, no base of the sum; encode_barriers 510601, base 510600 (+0.000%), "
                           "held exact; submit_barriers 10003, no base, band 0.1% either way"])
