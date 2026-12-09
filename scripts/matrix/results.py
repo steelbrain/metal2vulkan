@@ -259,14 +259,21 @@ HARNESS_SUITES = ("harness", "harness-again", "harness-retime")
 
 def suite_bases(leg_id, suites, ancestors, key, any_key=False):
     """Each of SUITES' base for LEG_ID, {suite: (sha, document)}, from ANCESTORS, the stored
-    documents of the commit's first-parent ancestors as (sha, document), nearest first: the
-    nearest document holding LEG_ID, each suite against the same suite there (a suite it does not
-    hold has none). KEY and ANY_KEY are the harness key and whether any key serves."""
+    documents of the commit's first-parent ancestors as (sha, document), nearest first: for each
+    suite, the nearest document holding LEG_ID in that suite, so a later document without it hides
+    nothing; for a harness suite (HARNESS_SUITES), the nearest under the harness KEY (HARNESS_KEY;
+    a KEY of None has none), or under any key where ANY_KEY. A suite with no such document has no
+    base."""
+    found = {}
     for sha, doc in ancestors:
-        held = doc.get("legs", {}).get(leg_id)
-        if held is not None:
-            return {name: (sha, doc) for name in suites if name in held.get("suites", {})}
-    return {}
+        held = doc.get("legs", {}).get(leg_id, {}).get("suites", {})
+        same_key = any_key or (key is not None and doc.get(HARNESS_KEY) == key)
+        for name in suites:
+            if name not in found and name in held and (same_key or name not in HARNESS_SUITES):
+                found[name] = (sha, doc)
+        if len(found) == len(suites):
+            break
+    return found
 
 
 #: The kinds a base measured on another node does not compare: a count of instructions follows the
@@ -727,7 +734,8 @@ def harness_rows(records):
 
 
 def verdict_line(leg_id, leg):
-    """A judged leg's one line: its verdict, device, node, suites, records, base (`no base` where it
+    """A judged leg's one line: its verdict, device, node, suites, records, base (its suites' bases,
+    `{suite: sha}`: one sha where they share it, each with its suite where not, `no base` where it
     has none), jobs, its first problems, the records it did not count and its parked lines."""
     tests = ", ".join(f"{name} {s['passed']}/{s['run']}" if s["run"] else f"{name} exit {s['exit']}"
                       for name, s in leg.get("suites", {}).items())
@@ -735,7 +743,9 @@ def verdict_line(leg_id, leg):
     where = " ".join(part for part in (leg.get("device"), leg.get("driver")) if part)
     verdict = {"pass": "PASS", "unstable": "UNSTABLE"}.get(leg["verdict"], "FAIL")
     head = f"{verdict} {leg_id:10} {where or '?'} on {leg.get('node', '?')}"
-    base = f"base {leg['base'][:10]}" if leg.get("base") else "no base"
+    shas = leg.get("base") or {}
+    base = ("no base" if not shas else f"base {next(iter(shas.values()))[:10]}" if len(set(shas.values())) == 1
+            else "base " + ", ".join(f"{sha[:10]} ({name})" for name, sha in shas.items()))
     tail = f"{tests or 'no suite ran'}; {counted} records; {base}; jobs {' '.join(leg.get('jobs', [])) or '-'}"
     if leg["problems"]:
         tail += " | " + " | ".join(leg["problems"][:4]) + (" ..." if len(leg["problems"]) > 4 else "")

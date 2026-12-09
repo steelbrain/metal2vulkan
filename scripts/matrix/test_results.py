@@ -673,15 +673,19 @@ class HarnessBudgetTests(unittest.TestCase):
     def test_the_verdict_line_names_the_suites_records_base_and_problems(self):
         leg = dict(verdict="fail", device="AMD Radeon RX 7900 XTX", driver="radv", node="n",
                    suites={"harness": dict(exit=0, run=0, passed=0)}, records={"time": {"harness-new/frame": 1.0}},
-                   base="0123456789abc", jobs=["m3-max-1"], problems=["harness budget frame: past"],
+                   base={"harness": "0123456789abc"}, jobs=["m3-max-1"], problems=["harness budget frame: past"],
                    parked=["a parked line"])
         self.assertEqual(results.verdict_line("1002:744c", leg),
                          "FAIL 1002:744c  AMD Radeon RX 7900 XTX radv on n: harness exit 0; 1 records; base "
                          "0123456789; jobs m3-max-1 | harness budget frame: past | parked: 1 (a parked line)")
-        leg.update(verdict="pass", base=None, problems=[], parked=[])
+        leg.update(verdict="pass", base={}, problems=[], parked=[])
         self.assertEqual(results.verdict_line("1002:744c", leg),
                          "PASS 1002:744c  AMD Radeon RX 7900 XTX radv on n: harness exit 0; 1 records; no base; "
                          "jobs m3-max-1")
+        leg.update(base={"rt": "aaaaaaaaaaaa", "harness": "aaaaaaaaaaaa"})
+        self.assertIn("; base aaaaaaaaaa; ", results.verdict_line("1002:744c", leg))
+        leg.update(base={"rt": "bbbbbbbbbbbb", "harness": "aaaaaaaaaaaa"})
+        self.assertIn("; base bbbbbbbbbb (rt), aaaaaaaaaa (harness); ", results.verdict_line("1002:744c", leg))
 
 
 if __name__ == "__main__":
