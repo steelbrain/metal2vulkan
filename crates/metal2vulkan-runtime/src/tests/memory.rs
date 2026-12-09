@@ -1545,6 +1545,115 @@ mod on_device {
         }
     }
 
+    /// A buffer of 4 KiB in an allocation of its own, given back to the block-maker thread to free
+    /// as a copy's staging buffer of its own is (`Pool::give_back_loose`): one release waiting.
+    fn give_back_loose(core: &crate::device::Core) {
+        let vk_device = &core.device;
+        let info = vk::BufferCreateInfo::default()
+            .size(4096)
+            .usage(vk::BufferUsageFlags::TRANSFER_SRC)
+            .sharing_mode(vk::SharingMode::EXCLUSIVE);
+        // SAFETY: the device is live, and the create info valid.
+        let buffer = unsafe { vk_device.create_buffer(&info, None) }.expect("a buffer");
+        // SAFETY: the buffer is the device's.
+        let needs = unsafe { vk_device.get_buffer_memory_requirements(buffer) };
+        let allocate = vk::MemoryAllocateInfo::default()
+            .allocation_size(needs.size)
+            .memory_type_index(core.memory_type(MemoryClass::Shared));
+        // SAFETY: the Shared type serves a buffer of every usage.
+        let memory = unsafe {
+            crate::memory::allocate(
+                vk_device,
+                &core.counters,
+                core.max_allocations,
+                &allocate,
+                None,
+            )
+        }
+        .expect("its memory");
+        // SAFETY: the memory is the buffer's own, of its length.
+        unsafe { vk_device.bind_buffer_memory(buffer, memory, 0) }.expect("a bind");
+        let loose = crate::memory::Loose::Staging {
+            buffer,
+            memory,
+            bytes: needs.size,
+        };
+        // SAFETY: nothing uses the buffer or its memory.
+        unsafe { core.pool.give_back_loose(loose) };
+    }
+
+    /// The idle rule takes its turn while memory given back keeps the block-maker thread's queue
+    /// busy. A long Shared allocation is left idle; the thread is held inside its free of one
+    /// buffer given back (`SubmitCalls::hold_frees`) while `QUEUED` more are given back behind
+    /// it, and the idle allocation is moved past due by both measures, the idle age on the held
+    /// idle clock and the idle events. Let go, the thread frees the idle allocation within `TURNS`
+    /// of its frees of what was given back: its unmap, parked in the consumer's hook, finds at
+    /// least `QUEUED + 1 - TURNS` of them still waiting. A thread that frees everything given
+    /// back before it weighs the idle rule keeps idle memory for as long as releases keep coming,
+    /// an active program's whole life.
+    #[test]
+    fn every_device_frees_an_idle_allocation_past_due_while_releases_keep_coming() {
+        const QUEUED: u64 = 16;
+        const TURNS: u64 = 2;
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let hook = Arc::new(Hook::default());
+            let device = device_with(&hook, physical, name);
+            let (core, counters) = (device.core(), device.counters());
+            core.pool.await_internals();
+            wait_until("a wholly free unit in each class", || {
+                core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
+            });
+            let ahead = core.pool.hold_ahead();
+            let clock = core.pool.hold_idle_clock();
+            let len = MemoryClass::Shared.block_len() + 1;
+            let block = (device.take_block(MemoryClass::Shared, len))
+                .unwrap_or_else(|error| panic!("{name}: a long Shared block: {error}"));
+            let (id, long) = (block.id, block.allocation);
+            device.release_block(block).expect("a release");
+            wait_until("the block given back", || core.pool.holds(id));
+            core.pool.await_pass();
+            let waiting = counters.gauges().releases_waiting;
+            core.submit_calls.hold_frees(true);
+            give_back_loose(core);
+            wait_until("the block-maker thread inside the first free", || {
+                core.submit_calls.freeing()
+            });
+            for _ in 0..QUEUED {
+                give_back_loose(core);
+            }
+            let (inside, at) = mpsc::channel();
+            let (word, waits) = mpsc::channel();
+            *lock(&hook.park) = Some(Park {
+                inside,
+                word: waits,
+            });
+            clock.advance(IDLE_AGE_NANOS);
+            pass_events(&device, IDLE_EVENTS);
+            core.submit_calls.hold_frees(false);
+            let parked = at.recv_timeout(PATIENCE);
+            let left = counters.gauges().releases_waiting - waiting;
+            word.send(()).ok();
+            let parked = parked.unwrap_or_else(|_| panic!("{name}: no idle free began"));
+            assert_eq!(parked, long, "{name}: the idle allocation's free");
+            assert!(
+                left > QUEUED - TURNS,
+                "{name}: the idle allocation past due freed with {left} of the {} given back still \
+                 waiting, at least {} expected",
+                QUEUED + 1,
+                QUEUED + 1 - TURNS
+            );
+            wait_until("everything given back freed", || {
+                counters.gauges().releases_waiting == waiting
+            });
+            drop((ahead, clock));
+            drop(device);
+            assert_each_unmapped_once(name, &hook);
+        }
+    }
+
     /// Checks each free of `frees` (when its allocation became idle, when its free began and
     /// ended, on the idle clock) began at its idle age or after, and after the free before it
     /// ended: one at a time. The idle events are counted by the tests that pass them. How long past
