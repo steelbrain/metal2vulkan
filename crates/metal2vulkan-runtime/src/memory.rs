@@ -1170,6 +1170,9 @@ struct State {
     unmapped: bool,
     /// Per class, the idle allocations' bytes the class's gauge shows.
     idle_bytes: [u64; 2],
+    /// Per class, the allocations that hold a block in use, which
+    /// [`Gauges::allocations_in_use`](crate::Gauges::allocations_in_use) sums.
+    in_use: [u64; 2],
     /// Of [`held`](Self::held) and [`owned`](Self::owned), in that order, the entries waiting
     /// behind a command buffer committed and not yet submitted as the block-maker thread last
     /// looked ([`ripe`]), which
@@ -1364,6 +1367,7 @@ impl Pool {
                 mapped: HashSet::new(),
                 unmapped: false,
                 idle_bytes: [0, 0],
+                in_use: [0, 0],
                 behind: [0, 0],
                 unit_take_bytes: 0,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2039,7 +2043,8 @@ impl Pool {
 
     /// Sets the class's idle gauges: its idle allocations' bytes, when the oldest idle one the
     /// idle rule weighs became idle, its reserve's bytes, and the bytes of its long allocations
-    /// that hold a block of a later take.
+    /// that hold a block of a later take; and the allocations that hold a block in use, with the
+    /// other class's.
     fn settle(&self, state: &mut State, class: MemoryClass) {
         let index = class.index();
         let idle: u64 = (state.allocations[index].iter())
@@ -2053,6 +2058,10 @@ impl Pool {
             self.counters.fall_by(class.idle_gauge(), was - idle);
         }
         state.idle_bytes[index] = idle;
+        state.in_use[index] = (state.allocations[index].iter())
+            .filter(|allocation| allocation.live > 0)
+            .count() as u64;
+        (self.counters).set(Gauge::AllocationsInUse, state.in_use.iter().sum());
         let (weighed, reserve) = state.aging(class, false);
         let oldest = weighed.first().map_or(0, |&(since, _)| since.at);
         let shared = class == MemoryClass::Shared;
@@ -2844,6 +2853,8 @@ fn idle_step<'a>(
     }
     match core.ring.due(pass) {
         Some(Ok(block)) => {
+            // Out of the ring: its gauge falls with the ring's blocks, before the free.
+            core.counters.fall(Gauge::RingBlocks);
             let free = Freeing::begin(pool, &mut state);
             drop(state);
             // SAFETY: every chunk of the block is free, so no pending work reads it.
@@ -4037,6 +4048,7 @@ pub(crate) fn free_all(core: &mut Core) {
             allocations.append(&mut state.allocations[index]);
             idle[index] = state.idle_bytes[index];
             state.idle_bytes[index] = 0;
+            state.in_use[index] = 0;
         }
         state.unit_take_bytes = 0;
     }
@@ -4044,16 +4056,15 @@ pub(crate) fn free_all(core: &mut Core) {
         let shared = class == MemoryClass::Shared;
         core.counters
             .fall_by(class.idle_gauge(), idle[class.index()]);
-        // The blocks still taken (the texture set's empty block kept for its next place among
-        // them) go with their allocations.
+        // The blocks still taken go with their allocations.
         core.counters.set(class.placed_gauge(), 0);
         (core.counters).idle_since(shared, 0);
         (core.counters).reserve_bytes(shared, 0);
         (core.counters).long_reused_bytes(shared, 0);
     }
-    // The texture block kept for the next place and the blocks still taken go with their
-    // allocations.
+    // The blocks still taken, texture blocks among them, go with their allocations.
     for gauge in [
+        Gauge::AllocationsInUse,
         Gauge::TextureBlockHeldBytes,
         Gauge::PrivateTakeHeldBytes,
         Gauge::PrivateTakeBytes,

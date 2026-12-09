@@ -2320,5 +2320,6 @@ impl Drop for Core {
         for _ in 0..ring_blocks + usize::from(zero_source) {
             self.counters.fall(Gauge::Blocks);
         }
+        self.counters.fall_by(Gauge::RingBlocks, ring_blocks as u64);
     }
 }

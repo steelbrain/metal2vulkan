@@ -1410,6 +1410,62 @@ mod on_device {
         }
     }
 
+    /// The pool's allocations that hold a block in use, as `Gauges::allocations_in_use` counts
+    /// them, are those the pool keeps so (`Pool::in_use`): a Shared unit block, a Private unit
+    /// block and a long Private block, each taken in an allocation no other block is in, add one
+    /// each, and each given back takes its one away, with the idle clock held so no allocation is
+    /// freed between.
+    #[test]
+    fn every_device_counts_its_allocations_in_use_as_the_pool_keeps_them() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let hook = Arc::new(Hook::default());
+            let device = device_with(&hook, physical, name);
+            let (core, counters) = (device.core(), device.counters());
+            let clock = core.pool.hold_idle_clock();
+            let counted = || {
+                (
+                    counters.gauges().allocations_in_use,
+                    core.pool.in_use() as u64,
+                )
+            };
+            let (base, kept) = counted();
+            assert_eq!(base, kept, "{name}: at the start");
+            let (shared, private) = (MemoryClass::Shared, MemoryClass::Private);
+            let takes = [
+                (shared, shared.block_len()),
+                (private, private.block_len()),
+                (private, private.block_len() + 1),
+            ];
+            let mut blocks = Vec::new();
+            for (class, len) in takes {
+                let block = (device.take_block(class, len))
+                    .unwrap_or_else(|error| panic!("{name}: a {class:?} block of {len}: {error}"));
+                blocks.push(block);
+                let at = base + blocks.len() as u64;
+                assert_eq!(counted(), (at, at), "{name}: after {} takes", blocks.len());
+            }
+            while !blocks.is_empty() {
+                let block = blocks.remove(0);
+                let id = block.id;
+                device.release_block(block).expect("a release");
+                wait_until("the block given back", || core.pool.holds(id));
+                let at = base + blocks.len() as u64;
+                assert_eq!(
+                    counted(),
+                    (at, at),
+                    "{name}: {} blocks still taken",
+                    blocks.len()
+                );
+            }
+            drop(clock);
+            drop(device);
+            assert_each_unmapped_once(name, &hook);
+        }
+    }
+
     /// Checks each free of `frees` (when its allocation became idle, when its free began and
     /// ended, on the idle clock) began at its idle age or after, and after the free before it
     /// ended: one at a time. The idle events are counted by the tests that pass them. How long past

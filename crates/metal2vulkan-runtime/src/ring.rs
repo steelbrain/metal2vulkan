@@ -234,6 +234,7 @@ impl Ring {
         self.changed.notify_all();
         let (block, address, host) = made?;
         let chunk = state.add(block, address, host, self.chunk_align);
+        core.counters.rise(Gauge::RingBlocks);
         state.taken();
         Ok(chunk)
     }
@@ -248,6 +249,7 @@ impl Ring {
         self.changed.notify_all();
         let (block, address, host) = made?;
         let first = state.add(block, address, host, self.chunk_align);
+        core.counters.rise(Gauge::RingBlocks);
         state.give(vec![first], core.pool.stamp());
         Ok(())
     }

@@ -622,6 +622,10 @@ pub(crate) enum Gauge {
     AttachmentViews,
     /// [`Gauges::blocks`].
     Blocks,
+    /// [`Gauges::allocations_in_use`].
+    AllocationsInUse,
+    /// [`Gauges::ring_blocks`].
+    RingBlocks,
     /// [`Gauges::command_buffers`].
     CommandBuffers,
     /// [`Gauges::events`].
@@ -1145,6 +1149,8 @@ struct Atomics {
     command_buffers: AtomicU64,
     descriptor_slots: AtomicU64,
     blocks: AtomicU64,
+    allocations_in_use: AtomicU64,
+    ring_blocks: AtomicU64,
     events: AtomicU64,
     device_samplers: AtomicU64,
     spilled_bytes: AtomicU64,
@@ -2243,6 +2249,8 @@ impl Counters {
             Gauge::RenderContents => &a.render_contents,
             Gauge::AttachmentViews => &a.attachment_views,
             Gauge::Blocks => &a.blocks,
+            Gauge::AllocationsInUse => &a.allocations_in_use,
+            Gauge::RingBlocks => &a.ring_blocks,
             Gauge::CommandBuffers => &a.command_buffers,
             Gauge::Events => &a.events,
             Gauge::DeviceSamplers => &a.device_samplers,
@@ -2774,6 +2782,8 @@ impl Counters {
             command_buffers: a.command_buffers.load(Relaxed),
             descriptor_slots: a.descriptor_slots.load(Relaxed),
             blocks: a.blocks.load(Relaxed),
+            allocations_in_use: a.allocations_in_use.load(Relaxed),
+            ring_blocks: a.ring_blocks.load(Relaxed),
             events: a.events.load(Relaxed),
             device_samplers: a.device_samplers.load(Relaxed),
             spilled_bytes: a.spilled_bytes.load(Relaxed),
@@ -4665,6 +4675,18 @@ pub struct Gauges {
     /// each import's (one for each dma-buf of a block over several), and the runtime's own. Each counts against the device's
     /// `maxMemoryAllocationCount` ([`Limit::MemoryAllocations`](crate::Limit::MemoryAllocations)).
     pub blocks: u64,
+    /// The pool's allocations, of both classes, that hold a block in use: a block the consumer
+    /// took, a texture block, or one of the runtime's own. Counted where the pool keeps them, so an
+    /// allocation the block-maker thread is making or freeing is not among them, where
+    /// [`blocks`](Self::blocks) counts it; nor an idle one, the reserves among them, nor an
+    /// import's or an export's allocation. Metal has no counterpart.
+    pub allocations_in_use: u64,
+    /// The parameter ring's 2 MiB blocks, each its own allocation, counted in
+    /// [`blocks`](Self::blocks): the first, kept for the device's life, a block that holds one of
+    /// the chunks the ring keeps for the device's life (the nil buffer, the zero range and the whole
+    /// execution range), and each block made ahead of the ring's takes or by a take, until the idle
+    /// rule frees it. Metal has no counterpart.
+    pub ring_blocks: u64,
     /// Events and shared events (timeline semaphores).
     pub events: u64,
     /// `VkSampler`s the runtime holds: the default samplers of the sampler arrays, and the
@@ -4818,9 +4840,8 @@ pub struct Gauges {
     /// blocks are Private blocks, counted in [`private_placed_bytes`](Self::private_placed_bytes)
     /// whole.
     pub texture_block_bytes: u64,
-    /// Bytes of the texture blocks the device holds, each whole: the 16 MiB ones, the one kept
-    /// empty for the next place among them, and each texture's of its own length where it is
-    /// longer. Against [`texture_block_bytes`](Self::texture_block_bytes), the rest is the free
+    /// Bytes of the texture blocks the device holds, each whole: the 16 MiB ones, and each
+    /// texture's of its own length where it is longer. A block that empties goes back to the pool. Against [`texture_block_bytes`](Self::texture_block_bytes), the rest is the free
     /// bytes between places, which no place ever moves out of.
     pub texture_block_held_bytes: u64,
     /// Bytes of the sparse texture blocks: those holding a place whose places' bytes are less
@@ -4849,9 +4870,9 @@ pub struct Gauges {
     pub private_take_sparse_allocations: u64,
     /// The pool's Private units, its allocations of 16 MiB
     /// ([`MemoryClass::block_len`](crate::MemoryClass::block_len)), that hold a block: blocks the
-    /// consumer took, or a texture block, which fills its unit (the one kept empty for the next
-    /// place among them). An idle unit is not one, nor a long allocation. A unit goes back only
-    /// once it holds nothing, and nothing moves out of one, so against
+    /// consumer took, or a texture block, which fills its unit. An idle unit is not one, nor a
+    /// long allocation. A unit goes back only once it holds nothing, and nothing moves out of one,
+    /// so against
     /// [`private_unit_used_bytes`](Self::private_unit_used_bytes) the rest of their 16 MiB each
     /// is free bytes that only takes and places that fit them use.
     pub private_units: u64,

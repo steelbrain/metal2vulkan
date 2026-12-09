@@ -1388,6 +1388,7 @@ field	metal2vulkan-runtime::FunctionDescriptor.function	pub function: Function
 field	metal2vulkan-runtime::FunctionDescriptor.libraries	pub libraries: DynamicLibraries
 field	metal2vulkan-runtime::FunctionDescriptor.linked	pub linked: LinkedFunctions
 field	metal2vulkan-runtime::FunctionDescriptor.specialized	pub specialized: bool
+field	metal2vulkan-runtime::Gauges.allocations_in_use	pub allocations_in_use: u64
 field	metal2vulkan-runtime::Gauges.attachment_views	pub attachment_views: u64
 field	metal2vulkan-runtime::Gauges.blocks	pub blocks: u64
 field	metal2vulkan-runtime::Gauges.buffer_set_pools	pub buffer_set_pools: u64
@@ -1438,6 +1439,7 @@ field	metal2vulkan-runtime::Gauges.render_contents	pub render_contents: u64
 field	metal2vulkan-runtime::Gauges.render_passes	pub render_passes: u64
 field	metal2vulkan-runtime::Gauges.resolve_image_bytes	pub resolve_image_bytes: u64
 field	metal2vulkan-runtime::Gauges.resolve_images	pub resolve_images: u64
+field	metal2vulkan-runtime::Gauges.ring_blocks	pub ring_blocks: u64
 field	metal2vulkan-runtime::Gauges.samplers	pub samplers: u64
 field	metal2vulkan-runtime::Gauges.second_plane_sets	pub second_plane_sets: u64
 field	metal2vulkan-runtime::Gauges.shadow_bytes	pub shadow_bytes: u64

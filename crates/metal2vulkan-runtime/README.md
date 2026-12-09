@@ -515,7 +515,8 @@ in its memory.
   allocation the rule will free; `Gauges::shared_reserve_bytes` and `Gauges::private_reserve_bytes`
   count the reserve's bytes, and `Gauges::shared_allocation_bytes` and
   `Gauges::private_allocation_bytes` the bytes of each class's live allocations, idle ones
-  included. `Gauges::shared_placed_bytes` and `private_placed_bytes` count the bytes of the blocks
+  included; `Gauges::allocations_in_use` counts the allocations of both classes that hold a block,
+  and `Gauges::ring_blocks` the parameter ring's blocks. `Gauges::shared_placed_bytes` and `private_placed_bytes` count the bytes of the blocks
   taken and not given back, so a class's allocation bytes less its placed and idle bytes are the
   free ranges between blocks; `shared_buffer_bytes` and `private_buffer_bytes` count live buffers'
   lengths by their block's class, `texture_block_bytes` the placed textures' image sizes and

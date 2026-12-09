@@ -313,6 +313,7 @@ mod on_device {
     /// more than a block's chunks free without them: back to the first block, which keeps the nil
     /// buffer, and the one ahead of it, which stay past both again. The blocks gauge falls with
     /// them, and the next take makes no block. Once the device is quiet, the one ahead goes too.
+    /// The ring blocks gauge reads the ring's blocks at each step.
     #[test]
     fn the_ring_frees_a_burst_s_blocks_past_the_first_once_passed_over() {
         each_device(Label::RingIdleFree, |name, _, device| {
@@ -324,6 +325,8 @@ mod on_device {
             let burst = taken(core, 4 * SPARE);
             let (peak, _) = settled(core);
             assert!(peak > 4, "{name}: the burst made {peak} blocks");
+            let ring_blocks = || counters.gauges().ring_blocks;
+            assert_eq!(ring_blocks(), peak as u64, "{name}: the ring blocks gauge");
             let gauge = counters.gauges().blocks;
             burst.give_back(core);
             clock.advance(2 * IDLE_AGE_NANOS);
@@ -351,6 +354,11 @@ mod on_device {
                 "{name}: the blocks gauge"
             );
             assert_eq!(
+                ring_blocks(),
+                2,
+                "{name}: the ring blocks gauge once passed over"
+            );
+            assert_eq!(
                 core.ring.nil(core).ok(),
                 Some(nil),
                 "{name}: the nil buffer"
@@ -367,6 +375,8 @@ mod on_device {
                 (1, Some(nil)),
                 "{name}: the ring's blocks once the device is quiet"
             );
+            core.pool.await_pass();
+            assert_eq!(ring_blocks(), 1, "{name}: the ring blocks gauge once quiet");
             drop(clock);
             println!(
                 "ring idle free: {name}: {peak} blocks after the burst, 2 once passed over, 1 once \
