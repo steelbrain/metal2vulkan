@@ -23,8 +23,10 @@
 //! of the device's events have passed since it went idle, which a row's hundred iterations may
 //! not reach, and frees all of it, the staging region included, once the device is quiet, nothing
 //! in flight and no event for a second. So the leak reads, after the 100th and the 200th, wait for
-//! no idle memory too, past that second: the memory pool's allocations they read (`blocks`) are
-//! those its caches hold. Each also prints what the device holds then, by state, as the row's
+//! no idle memory too, past that second, and for no free of the pool's in flight
+//! (`Gauges::frees_in_flight`), since an idle allocation leaves the idle bytes as its free begins
+//! and `blocks` only as it ends: the memory pool's allocations they read (`blocks`) are those its
+//! caches hold. Each also prints what the device holds then, by state, as the row's
 //! diagnostics. The busy reads do not wait for idle memory to go. They hold the allocations in
 //! use, which no time moves, and leave out `blocks`: an idle allocation goes once 250 ms and the
 //! events have both passed, so whether one is still idle at a read is a matter of time; the most
@@ -347,8 +349,10 @@ fn churn(
 }
 
 /// The device's recorded gauges once it settled (the module's docs), and, where `quiet`, went
-/// quiet, its idle memory freed; and whether it did within [`SETTLE`]; past it, the last read. A
-/// read that is not `quiet` leaves `blocks` out, so it waits on no idle allocation's free.
+/// quiet, its idle memory freed: no idle bytes, and no free in flight, whose allocation has left
+/// the idle bytes while `blocks` still counts it; and whether it did within [`SETTLE`]; past it,
+/// the last read. A read that is not `quiet` leaves `blocks` out, so it waits on no idle
+/// allocation's free.
 fn settled(device: &rt::Device, quiet: bool) -> (Vec<(&'static str, u64)>, bool) {
     let counters = device.counters();
     let since = Instant::now();
@@ -362,7 +366,7 @@ fn settled(device: &rt::Device, quiet: bool) -> (Vec<(&'static str, u64)>, bool)
         let ready = gauges.releases_waiting == 0
             && gauges.command_buffers == 0
             && gauges.unfreed_bytes == 0
-            && (!quiet || idle == 0);
+            && (!quiet || (idle == 0 && gauges.frees_in_flight == 0));
         let read: Vec<(&'static str, u64)> = (recorded(gauges).into_iter())
             .filter(|&(gauge, _)| quiet || gauge != "blocks")
             .collect();
@@ -390,8 +394,8 @@ fn holding(device: &rt::Device, at: u32) -> String {
          ring blocks {}, imports {}, exports {}, surface imports {}; texture blocks {} bytes \
          held and {} placed, Private units {}, textures' own {} bytes, preprocess {} bytes used \
          and {} idle, staging {} bytes; in flight: command buffers {}, unsubmitted {}, releases \
-         waiting {}, unfreed {} bytes; idle frees passed over {}, quiet {}, short of memory {}, \
-         spilled {}",
+         waiting {}, unfreed {} bytes, frees {}; idle frees passed over {}, quiet {}, short of \
+         memory {}, spilled {}",
         g.blocks,
         g.allocations_in_use,
         g.shared_allocation_bytes,
@@ -415,6 +419,7 @@ fn holding(device: &rt::Device, at: u32) -> String {
         g.unsubmitted_command_buffers,
         g.releases_waiting,
         g.unfreed_bytes,
+        g.frees_in_flight,
         frees.passed_over,
         frees.quiet,
         frees.short_of_memory,

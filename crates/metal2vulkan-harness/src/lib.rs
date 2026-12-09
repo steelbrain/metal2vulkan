@@ -190,8 +190,8 @@
 //! that every command buffer completes, each waiter after its signaller.
 //! `churn_all_day` and `churn_rest` make and release every object kind of their group together
 //! in each iteration, 1,200 or more, and record no time: they print the device's gauges, read
-//! once it settled and went quiet, its idle memory freed, after the 100th and the 200th
-//! iterations, with what it holds then by state; once it settled with no quiet wait at two busy
+//! once it settled and went quiet, its idle memory freed and no free in flight, after the 100th
+//! and the 200th iterations, with what it holds then by state; once it settled with no quiet wait at two busy
 //! reads, the first after the first iteration past 1,280 of the device's events since the quiet
 //! read after the 200th (its 1,024 idle events and a margin of 256), the second as many
 //! iterations past the first or after the 1,200th, the later; and after their device dropped, as
