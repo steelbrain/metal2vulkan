@@ -2743,8 +2743,6 @@ mod on_device {
                 // in, however late this thread runs.
                 let clock = core.pool.hold_idle_clock();
                 drop(held);
-                // The red arm (temporary): this thread late past the idle age and past a second.
-                std::thread::sleep(Duration::from_nanos(5 * crate::memory::IDLE_AGE_NANOS));
                 // The regions past the bound go on the block-maker thread, their bytes idle until
                 // then.
                 let settled = |done: &dyn Fn(u64) -> bool| {
@@ -2806,8 +2804,6 @@ mod on_device {
                     ok(name, e.execute_commands_in_buffer(&commands, 0..N))
                 });
                 if iteration == 100 || iteration == 200 {
-                    // The green arm (temporary): this thread late past the idle age.
-                    std::thread::sleep(Duration::from_nanos(2 * crate::memory::IDLE_AGE_NANOS));
                     at.push(regions());
                 }
             }

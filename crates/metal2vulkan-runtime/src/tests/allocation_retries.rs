@@ -114,8 +114,6 @@ fn a_private_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() 
         // The idle clock held: the idle allocation stays idle until the take, however late.
         let _clock = core.pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
-        // The red arm (temporary): this thread late past the idle age.
-        late();
         let before = device.counters().metrics();
         core.fail_private.store(1, Relaxed);
         let taken = device.take_block(MemoryClass::Private, 3 * unit);
@@ -267,8 +265,6 @@ fn a_fill_past_capacity_ends_in_the_allocations_error() {
         let _clock = core.pool.hold_idle_clock();
         idle(name, &device, MemoryClass::Shared, 4 * unit);
         let fit = idle(name, &device, MemoryClass::Shared, 2 * unit);
-        // The red arm (temporary): this thread late past the idle age.
-        late();
         let before = device.counters().metrics();
         core.fail_shared.store(u32::MAX, Relaxed);
         let mut taken = Vec::new();
@@ -323,8 +319,6 @@ fn an_allocation_at_the_device_s_count_goes_once_an_idle_one_is_freed() {
         // The idle clock held: the idle allocation stays idle until the take, however late.
         let _clock = core.pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
-        // The red arm (temporary): this thread late past the idle age.
-        late();
         let before = device.counters().metrics();
         core.allocation_cap.store(live(), Relaxed);
         let taken = device.take_block(MemoryClass::Private, 3 * unit);
@@ -386,8 +380,6 @@ fn the_block_maker_s_make_out_of_memory_frees_an_idle_one_in_its_own_pass() {
         // however late.
         let _clock = core.pool.hold_idle_clock();
         let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
-        // The red arm (temporary): this thread late past the idle age.
-        late();
         let before = device.counters().metrics();
         core.fail_private.store(1, Relaxed);
         let taken = device.take_block(MemoryClass::Private, unit);

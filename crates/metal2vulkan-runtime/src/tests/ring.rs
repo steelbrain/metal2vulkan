@@ -244,8 +244,6 @@ mod on_device {
             for writes in past {
                 writes.give_back(core);
             }
-            // The red arm (temporary): this thread late past the idle age.
-            thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
             let again = taken(core, settled(core).1);
             assert_eq!(
                 settled(core),

@@ -749,8 +749,6 @@ mod on_device {
             let clock = core.pool.hold_idle_clock();
             drop(last_view);
             wait_until("the long block given back", || core.pool.holds(long_id));
-            // The red arm (temporary): this thread late past the idle age.
-            thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
             assert!(
                 hook.unmapped().is_empty(),
                 "{name}: unmapped as it went idle"
@@ -940,8 +938,6 @@ mod on_device {
             let clock = core.pool.hold_idle_clock();
             device.release_block(first).expect("a release");
             wait_until("the block given back", || core.pool.holds(info.id));
-            // The red arm (temporary): this thread late past the idle age.
-            thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
             let before = counters.metrics();
             let again = (device.take_block(MemoryClass::Shared, len))
                 .unwrap_or_else(|error| panic!("{name}: a block: {error}"));
@@ -1361,10 +1357,6 @@ mod on_device {
                 drop(buffer);
                 device.release_block(block).expect("a release");
                 made.push(counters.metrics().consumer_allocations - allocations);
-                if round == 10 {
-                    // The red arm (temporary): this thread late past the idle age.
-                    thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
-                }
             }
             drop(clock);
             let after = counters.metrics();
@@ -1463,8 +1455,6 @@ mod on_device {
             wait_until("the four given back", || {
                 ids.iter().all(|&id| core.pool.holds(id))
             });
-            // The red arm (temporary): this thread late past the idle age.
-            thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
             let gauges = counters.gauges();
             let read = crate::host_time();
             assert_eq!(
@@ -1635,8 +1625,6 @@ mod on_device {
             wait_until("the six given back", || {
                 ids.iter().all(|&id| core.pool.holds(id))
             });
-            // The red arm (temporary): this thread late past the idle age.
-            thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
             for class in CLASSES {
                 assert_eq!(whole(class), 4, "{name}: {class:?}: four wholly free units");
             }
@@ -1691,9 +1679,10 @@ mod on_device {
 
     /// An allocation a take longer than the unit made for itself is never the reserve: a Shared
     /// block of 64 MiB, given back, leaves its allocation idle with free bytes, newer than the
-    /// class's first one, and nothing else of the class live. The long allocation is freed at its
-    /// idle age, and the class keeps its unit allocation as its reserve, unweighed. Nothing
-    /// commits.
+    /// class's first one, and nothing else of the class live. The long allocation is freed by the
+    /// block-maker thread on its own, the idle clock running, at its idle age and not before
+    /// (waited for, with no bound on how late), and the class keeps its unit allocation as its
+    /// reserve, unweighed. Nothing commits.
     #[test]
     fn every_device_frees_a_long_allocation_whose_block_s_bytes_are_free_at_its_idle_age() {
         const MIB: u64 = 1 << 20;
@@ -1713,6 +1702,7 @@ mod on_device {
             wait_until("the long allocation freed", || {
                 core.pool.frees().len() == 1 && !core.submit_calls.freeing()
             });
+            assert_freed_at_the_idle_age(name, &core.pool.frees());
             let unmapped = hook.unmapped();
             assert_eq!(
                 unmapped.iter().map(|u| u.allocation).collect::<Vec<_>>(),
@@ -2494,8 +2484,6 @@ mod on_device {
             let clock = core.pool.hold_idle_clock();
             device.release_block(private).expect("a release");
             wait_until("the Private block given back", || core.pool.holds(first.id));
-            // The red arm (temporary): this thread late past the idle age.
-            thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
             let again = (device.take_block(MemoryClass::Private, len))
                 .unwrap_or_else(|error| panic!("{name}: the Private bytes again: {error}"));
             assert_eq!(
