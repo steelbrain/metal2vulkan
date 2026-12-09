@@ -11,14 +11,44 @@
 //! counted once in every stage histogram. Without a device: a push whose bytes the command buffer
 //! holds is not recorded again; a queue's expected run rises to a longer run at once and halves
 //! toward a shorter one; the join and send decisions of the group bound; the stage histograms'
-//! bucket edges; the part of a span under the latest GPU spans, and the completion round's steps.
+//! bucket edges; the part of a span under the latest GPU spans, and the completion round's steps;
+//! what every encoder's open and close moves held within its bound.
 
-use crate::command::Pushed;
+use crate::command::{Building, Pushed};
 use crate::complete::Round;
 use crate::counters::{stage_bucket, STAGE_BUCKETS};
 use crate::queue::next_run;
 use crate::submit::{apart, joins, GROUP_RUN, UNSEEN_JOINS};
 use crate::times::{Spans, SPANS_KEPT};
+
+/// What a command buffer records into moves by value out of the command buffer at every
+/// encoder's open, into the encoder, and back at its close (`CommandBuffer::open_encoder` and
+/// `close_encoder`): a compute or blit encoder's as much as a render encoder's. It is held,
+/// where the command buffer keeps it and as an encoder's open returns it, within 1,600 bytes:
+/// its 1,536 bytes on a 64-bit target, and 64 for room, which also takes the 32 of the two
+/// fields only device tests read. Raising the bound needs the harness's burst rows measured
+/// first, whose many short encoders each move it twice.
+#[test]
+fn every_encoder_moves_what_its_command_buffer_records_into_within_its_bound() {
+    const BOUND: usize = 1600;
+    let sizes = [
+        (
+            "what a command buffer records into, as the command buffer keeps it",
+            std::mem::size_of::<Option<Building>>(),
+        ),
+        (
+            "what a command buffer records into, as an encoder's open returns it",
+            std::mem::size_of::<Result<Building, crate::Error>>(),
+        ),
+    ];
+    for (name, size) in sizes {
+        println!("{name}: {size} bytes, within {BOUND}");
+        assert!(
+            size <= BOUND,
+            "{name}: {size} bytes, moved at every encoder's open and close, past {BOUND}"
+        );
+    }
+}
 
 /// A span from a scheduling to a GPU start lies under the GPU spans kept as their union clipped
 /// to it: overlapping spans count once, one outside it not at all, one of no length is not kept,
