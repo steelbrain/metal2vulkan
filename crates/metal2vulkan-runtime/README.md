@@ -499,7 +499,13 @@ in its memory.
   counts the releases not yet done: those of textures and sampler states that wait for work in
   flight (Set 1 and index grants), then each object until the reaper thread has freed it, and
   each imported or exported block given back until the block-maker thread has freed it. So once
-  it reads 0 with no command buffer live, every release made before is done. The texture blocks
+  it reads 0 with no command buffer live, every release made before is done. `unfreed_bytes`
+  counts the bytes of what that thread has been handed to free and has not yet freed (textures'
+  and shadows' allocations of their own, staging buffers past the staging region, surface plane
+  imports, preprocess regions past the idle bound, and imported and exported blocks given back),
+  from the give-back to its `vkFreeMemory`: the thread frees one at a time, so give-backs it does
+  not keep up with show there, a staging buffer's among them after `staging_bytes` fell at its
+  give-back. The texture blocks
   and the allocations holding the consumer's Private blocks are counted apart, as nothing moves
   a live texture or block and a block or allocation goes back only once it holds nothing:
   `texture_block_held_bytes` counts the texture blocks whole (the one kept empty among them) and

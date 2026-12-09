@@ -690,6 +690,8 @@ pub(crate) enum Gauge {
     ReleasesWaiting,
     /// [`Gauges::managed_overs_released`].
     ManagedOversReleased,
+    /// [`Gauges::unfreed_bytes`].
+    UnfreedBytes,
     /// [`Gauges::indirect_command_buffers`].
     IndirectCommandBuffers,
     /// [`Gauges::preprocess_used_bytes`].
@@ -1156,6 +1158,7 @@ struct Atomics {
     surface_import_bytes: AtomicU64,
     releases_waiting: AtomicU64,
     managed_overs_released: AtomicU64,
+    unfreed_bytes: AtomicU64,
     indirect_command_buffers: AtomicU64,
     preprocess_used_bytes: AtomicU64,
     preprocess_idle_bytes: AtomicU64,
@@ -2191,6 +2194,7 @@ impl Counters {
             Gauge::SurfaceImportBytes => &a.surface_import_bytes,
             Gauge::ReleasesWaiting => &a.releases_waiting,
             Gauge::ManagedOversReleased => &a.managed_overs_released,
+            Gauge::UnfreedBytes => &a.unfreed_bytes,
             Gauge::IndirectCommandBuffers => &a.indirect_command_buffers,
             Gauge::PreprocessUsedBytes => &a.preprocess_used_bytes,
             Gauge::PreprocessIdleBytes => &a.preprocess_idle_bytes,
@@ -2696,6 +2700,7 @@ impl Counters {
             surface_import_bytes: a.surface_import_bytes.load(Relaxed),
             releases_waiting: a.releases_waiting.load(Relaxed),
             managed_overs_released: a.managed_overs_released.load(Relaxed),
+            unfreed_bytes: a.unfreed_bytes.load(Relaxed),
             indirect_command_buffers: a.indirect_command_buffers.load(Relaxed),
             preprocess_used_bytes: a.preprocess_used_bytes.load(Relaxed),
             preprocess_idle_bytes: a.preprocess_idle_bytes.load(Relaxed),
@@ -4636,6 +4641,18 @@ pub struct Gauges {
     /// since the last submission count here. Metal has no counterpart: its texture over a buffer
     /// shares the buffer's storage.
     pub managed_overs_released: u64,
+    /// Bytes of memory the runtime let go of and handed to its block-maker thread to free, not yet
+    /// freed: textures' and shadows' allocations of their own, staging buffers past the staging
+    /// region, surface plane imports, preprocess regions past the idle bound, and the imported
+    /// and exported blocks the consumer released, which first wait for the work committed before
+    /// their release. Each counts from its give-back to its `vkFreeMemory`, which that thread
+    /// makes one at a time, so give-backs the thread does not keep up with show here. A staging
+    /// buffer counts its allocation's size, past
+    /// [`staging_bytes`](Self::staging_bytes), which falls at the give-back. A released texture's
+    /// allocation of its own that waits for work in flight before it is handed over counts here
+    /// only from then, and in [`texture_own_bytes`](Self::texture_own_bytes) until its free. Metal
+    /// has no counterpart.
+    pub unfreed_bytes: u64,
     /// Indirect command buffers alive, each with its records' block
     /// ([`Device::new_indirect_command_buffer`](crate::Device::new_indirect_command_buffer)).
     pub indirect_command_buffers: u64,

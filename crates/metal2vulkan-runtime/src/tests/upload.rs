@@ -13,6 +13,8 @@
 //! - zero fills past [`UPLOAD_ENTRIES`] submit it;
 //! - the staging gauge counts the region once a copy made it, and a copy larger than the region's
 //!   staging buffer of its own until the upload that copies through it is gone;
+//! - that staging buffer, given back, counts in the given-back gauge until the block-maker thread
+//!   frees it, which holding the thread's frees delays;
 //! - a copy that finds the region full behind a `get_bytes`'s span sleeps until the read ends:
 //!   once, with no spin, waking at the read's end, and a quiesce ends the sleep;
 //! - a quiesce past its deadline, a `get_bytes`'s copy in flight behind busy work, leaves the
@@ -522,6 +524,71 @@ mod on_device {
             drop(device);
             wait_until("the teardown", || counters.gauges() == Gauges::default());
         }
+    }
+
+    /// Memory given back to the block-maker thread counts in `Gauges::unfreed_bytes` until its
+    /// free: with the thread's frees held, a copy larger than the staging region, then a read
+    /// whose wait takes the upload that copies through it, gives its staging buffer back as that
+    /// upload retires. `staging_bytes` falls at the give-back, and `unfreed_bytes` holds the
+    /// buffer's allocation, at least the copy's bytes, until the frees go on; then it reads 0.
+    #[test]
+    fn every_device_counts_given_back_memory_until_its_free() {
+        each_device(Label::UnfreedStaging, |name, _, device| {
+            let counters = device.counters();
+            let core = device.core();
+            device
+                .grant_indices(IndexClass::Texture, 4096, 1)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            core.pool.await_internals();
+            let unfreed = || counters.gauges().unfreed_bytes;
+            wait_until("nothing given back", || unfreed() == 0);
+            let large = 2304;
+            let big = (device.new_texture(&square(large), Some(4096)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let bytes: Vec<u8> = (0..large * large * 4).map(|i| (i % 251) as u8).collect();
+            let len = bytes.len() as u64;
+            // The frees go on again however the test ends, so the device's teardown never waits on
+            // a held one.
+            struct Held<'a>(&'a crate::submit_calls::SubmitCalls);
+            impl Drop for Held<'_> {
+                fn drop(&mut self) {
+                    self.0.hold_frees(false);
+                }
+            }
+            core.submit_calls.hold_frees(true);
+            let held_frees = Held(&core.submit_calls);
+            big.replace_region(
+                whole(large),
+                0,
+                0,
+                crate::HostBytes::from(&bytes[..]),
+                u64::from(large * 4),
+                len,
+            )
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut texel = [0u8; 4];
+            let one = Region {
+                origin: [0; 3],
+                size: [1, 1, 1],
+            };
+            big.get_bytes(&mut texel, 4, 4, one, 0, 0)
+                .unwrap_or_else(|error| panic!("{name}: get_bytes: {error}"));
+            assert_eq!(texel, bytes[..4], "{name}: the copy's first texel");
+            wait_until("the staging buffer given back", || {
+                counters.gauges().staging_bytes == REGION_LEN
+            });
+            let held = unfreed();
+            println!(
+                "unfreed staging: {name}: {held} bytes given back and held for a {len}-byte copy"
+            );
+            assert!(
+                held >= len,
+                "{name}: {held} bytes given back, under the {len} of the staging buffer"
+            );
+            drop(held_frees);
+            wait_until("the given-back memory freed", || unfreed() == 0);
+            drop(big);
+        });
     }
 
     /// The uploads are cut at commits: a `replace_region` and a new texture made after a commit

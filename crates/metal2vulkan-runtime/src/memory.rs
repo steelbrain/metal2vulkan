@@ -898,10 +898,11 @@ pub(crate) enum Loose {
         memory: vk::DeviceMemory,
         bytes: u64,
     },
-    /// A copy's staging buffer of its own and its memory (`crate::staging::Staging`).
+    /// A copy's staging buffer of its own and its memory of `bytes` (`crate::staging::Staging`).
     Staging {
         buffer: vk::Buffer,
         memory: vk::DeviceMemory,
+        bytes: u64,
     },
     /// An idle preprocess region of `bytes`, its buffer and memory (`crate::indirect::Region`).
     Preprocess {
@@ -914,6 +915,20 @@ pub(crate) enum Loose {
         buffer: vk::Buffer,
         memory: vk::DeviceMemory,
     },
+}
+
+impl Loose {
+    /// Its memory's bytes, which count in
+    /// [`Gauges::unfreed_bytes`](crate::Gauges::unfreed_bytes) from its give-back to its free.
+    fn bytes(&self) -> u64 {
+        match self {
+            Loose::Texture { bytes, .. }
+            | Loose::SurfaceImport { bytes, .. }
+            | Loose::Staging { bytes, .. }
+            | Loose::Preprocess { bytes, .. } => *bytes,
+            Loose::RingBlock { .. } => crate::ring::BLOCK,
+        }
+    }
 }
 
 struct State {
@@ -1688,6 +1703,7 @@ impl Pool {
         let wait = self.noted();
         // Counted under the lock, before the block-maker thread can take it.
         self.counters.rise(Gauge::ReleasesWaiting);
+        self.counters.rise_by(Gauge::UnfreedBytes, memory.len);
         state.owned.push_back(((memory, release), wait));
         drop(state);
         self.changed.notify_all();
@@ -1701,8 +1717,9 @@ impl Pool {
     /// Nothing uses the memory or the buffer, and nothing will: no GPU work that used them is
     /// pending, and what was bound to the memory but the buffer is destroyed.
     pub(crate) unsafe fn give_back_loose(&self, loose: Loose) {
-        // Counted before the block-maker thread can take it, so the gauge never falls first.
+        // Counted before the block-maker thread can take it, so the gauges never fall first.
         self.counters.rise(Gauge::ReleasesWaiting);
+        self.counters.rise_by(Gauge::UnfreedBytes, loose.bytes());
         self.lock().loose.push_back(loose);
         self.changed.notify_all();
     }
@@ -2052,14 +2069,17 @@ pub(crate) fn run(core: Arc<Core>) {
             drop(state);
             free_own(&core, &memory, release);
             core.counters.fall(Gauge::ReleasesWaiting);
+            core.counters.fall_by(Gauge::UnfreedBytes, memory.len);
             state = pool.lock();
             continue;
         }
         if let Some(loose) = state.loose.pop_front() {
             drop(state);
+            let bytes = loose.bytes();
             // SAFETY: as given back.
             unsafe { free_loose(&core, loose) };
             core.counters.fall(Gauge::ReleasesWaiting);
+            core.counters.fall_by(Gauge::UnfreedBytes, bytes);
             state = pool.lock();
             continue;
         }
@@ -3224,7 +3244,7 @@ unsafe fn free_loose(core: &Core, loose: Loose) {
             counters.fall(Gauge::Blocks);
             counters.surface_import_freed(bytes);
         }
-        Loose::Staging { buffer, memory } => {
+        Loose::Staging { buffer, memory, .. } => {
             // SAFETY: the caller's; freeing the memory unmaps it.
             unsafe {
                 core.device.destroy_buffer(buffer, None);
@@ -3335,11 +3355,14 @@ pub(crate) fn free_all(core: &mut Core) {
     for (memory, release) in owned {
         free_own(core, &memory, release);
         core.counters.fall(Gauge::ReleasesWaiting);
+        core.counters.fall_by(Gauge::UnfreedBytes, memory.len);
     }
     for loose in loose {
+        let bytes = loose.bytes();
         // SAFETY: as given back.
         unsafe { free_loose(core, loose) };
         core.counters.fall(Gauge::ReleasesWaiting);
+        core.counters.fall_by(Gauge::UnfreedBytes, bytes);
     }
     {
         let state = (core.pool.state.get_mut()).unwrap_or_else(PoisonError::into_inner);

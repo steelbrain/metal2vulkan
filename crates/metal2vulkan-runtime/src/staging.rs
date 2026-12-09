@@ -295,7 +295,8 @@ impl Stage {
 /// A host-visible buffer of a copy's bytes, in memory of its own of the Shared type, mapped for
 /// its life, for a copy larger than the region, counted in `Gauges::staging_bytes` while it lives.
 /// The block-maker thread frees it once its last holder, the upload that copies through it among
-/// them, is gone (`crate::memory::Loose::Staging`).
+/// them, is gone (`crate::memory::Loose::Staging`); from then until that free its allocation's
+/// bytes count in `Gauges::unfreed_bytes`.
 pub(crate) struct Staging {
     core: Arc<Core>,
     buffer: vk::Buffer,
@@ -409,6 +410,7 @@ impl Drop for Staging {
         let loose = Loose::Staging {
             buffer: self.buffer,
             memory: self.memory,
+            bytes: self.size,
         };
         // SAFETY: its last holder is gone: the upload that copied through it retired, and no
         // reader holds its mapping.

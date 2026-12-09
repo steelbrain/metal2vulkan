@@ -858,6 +858,7 @@ labels! {
     TwoPlaneTexelPitch = "two_plane_texel_pitch",
     UnaliasedOvers = "unaliased_overs",
     UnattachedColors = "unattached_colors",
+    UnfreedStaging = "unfreed_staging",
     UnknownUsageViews = "unknown_usage_views",
     UploadCopyAfterCopy = "upload_copy_after_copy",
     UploadCut = "upload_cut",
