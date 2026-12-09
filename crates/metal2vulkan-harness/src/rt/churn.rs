@@ -9,7 +9,9 @@
 //! everything it made before the next begins, so a settled read sees only what the device keeps
 //! of its own: its caches, bounded, which the first iterations fill. A read waits, at most
 //! [`SETTLE`], for no release waiting, no command buffer unretired, no memory given back and not
-//! yet freed, and two reads [`STILL`] apart that agree.
+//! yet freed, and two reads [`STILL`] apart that agree. Memory given back and still not freed when
+//! the wait runs out fails the row, naming the gauge and its value; another wait that runs out is
+//! named on the row's line and the read taken as it stood.
 //!
 //! A kind the device does not make (an import, an export or a route it does not offer, a draw it
 //! refuses) is left out from the first iteration on, and the row names it with the reason; its
@@ -179,6 +181,16 @@ fn churn(
         if READ_AFTER.contains(&at) {
             let (read, still) = settled(device);
             if !still {
+                // Memory given back and still not freed once the wait ran out fails the row: its
+                // read is no settled one.
+                let unfreed = device.counters().gauges().unfreed_bytes;
+                if unfreed != 0 {
+                    return Err(format!(
+                        "unfreed_bytes {unfreed} after iteration {at}: memory given back and not \
+                         freed in {SETTLE:?}"
+                    )
+                    .into());
+                }
                 unsettled.push(at);
             }
             reads.push(read);

@@ -162,8 +162,9 @@
 //! `frees_1000_up`, in milliseconds), which the matrix holds equal to the base's.
 //! `returns_to_fixed` releases at once the textures and Private blocks of the runtime's own test
 //! of an idle device's return to its fixed Private memory, and holds as its check that the device
-//! comes back within a minute; it records how soon (`took`), and the Private allocations' bytes
-//! before the release (`most_bytes`), both recorded and not judged until their bound is ruled.
+//! comes back within a minute, a guard against a device that never comes back and no bound on how
+//! soon; it records how soon (`took`), and the Private allocations' bytes before the release
+//! (`most_bytes`), both recorded and judged by nothing until a bound for them is ruled.
 //! `export_submit_cost` records a submission's median time with no export and with 64 live
 //! (`none` and `exports_64`), which the matrix judges as it judges a time of one runtime: as a
 //! cross-GPU outlier against the leg's base. `releases_under_work` holds its check alone, and
@@ -186,7 +187,7 @@
 //! occlusion pools and indirect command buffers; the bytes of the preprocess regions executions
 //! of indirect command buffers hold, 0 once their command buffers completed; and what the device
 //! holds back for later: memory given back and not yet freed (`unfreed_bytes`, which a read
-//! waits to see 0), command buffers committed and not yet scheduled
+//! waits to see 0, the row failing where it does not within the wait), command buffers committed and not yet scheduled
 //! (`unsubmitted_command_buffers`), the releases behind such a one
 //! (`releases_behind_unsubmitted`), and released textures over a Managed buffer whose images wait
 //! for their copy back (`managed_overs_released`).

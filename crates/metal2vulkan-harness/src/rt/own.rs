@@ -81,7 +81,8 @@ const WAIT: Duration = Duration::from_secs(10);
 const RETURN_TEXTURES: u32 = 160;
 const RETURN_BLOCKS: u32 = 64;
 
-/// The longest the return row waits for the device to come back to its fixed Private memory.
+/// The longest the return row waits for the device to come back to its fixed Private memory: the
+/// guard of its check against a device that never comes back, no bound on how soon.
 const PATIENCE: Duration = Duration::from_secs(60);
 
 /// The exports live in the export row's second kind of round: the consumer's cap of surface
