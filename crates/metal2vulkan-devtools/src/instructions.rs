@@ -20,8 +20,8 @@
 //! the threads a runtime says it started, apart from the threads a driver starts for itself.
 //!
 //! [`ProcessEvent`] counts the whole process in user space as [`ProcessInstructions`] does, for a
-//! raw event of one unit named the way `perf` names it: what the runtime's lock budget counts
-//! locked instructions with.
+//! raw event named the way `perf` names it, on one unit or on each core type's of a hybrid CPU,
+//! summed: what the runtime's lock budget counts locked instructions with.
 //!
 //! A count the kernel may have cut short is refused, never returned. The kernel multiplexes an
 //! event off its unit's counter when more events want counters than the unit has, and the event
@@ -268,41 +268,59 @@ impl ThreadInstructions {
     }
 }
 
-/// A raw event the whole process retires in user space, on one performance-monitoring unit: the
-/// thread that opens it and every thread started after it, as [`ProcessInstructions`] counts
-/// instructions.
+/// A raw event the whole process retires in user space, on one performance-monitoring unit or on
+/// several, summed: the thread that opens it and every thread started after it, as
+/// [`ProcessInstructions`] counts instructions.
 ///
 /// [`ProcessEvent::new`] takes the event as `perf` names a raw one: `<unit>/r<hex>`, the raw
 /// `config` `<hex>` on the unit the kernel lists as `<unit>` (`cpu_core/r21d0`: an Intel
 /// performance core's `MEM_INST_RETIRED.LOCK_LOADS`, one per locked instruction), or `r<hex>` on
 /// the unit `cpu` (`r1e25`: a Zen 4 core's locked instructions, event 0x25 with unit mask 0x1e). A
-/// trailing `/`, `/u` or `:u` changes nothing: the count is user space's alone. The unit of one
-/// core type of a hybrid CPU counts on that type's CPUs alone ([`ProcessEvent::cpus`]), so a
-/// program pins itself to them ([`pin_this_thread`]) before it opens the counter and starts its
-/// threads.
+/// trailing `/`, `/u` or `:u` changes nothing: the count is user space's alone. Several such
+/// names joined by commas, each on a unit of its own, count each on its unit, and their counts and
+/// their running times are summed as [`InstructionCounter`] sums its core types':
+/// `cpu_core/r21d0,cpu_atom/r21d0` counts an Intel hybrid CPU's locked loads on both its core
+/// types, its efficient cores' `MEM_UOPS_RETIRED.LOCK_LOADS` being event 0xd0 with unit mask 0x21
+/// as well (`perf list --details` of perf 7.3 on the Core Ultra 9 275HX and the i9-13900H). The
+/// unit of one core type of a hybrid CPU counts on that type's CPUs alone
+/// ([`ProcessEvent::cpus`]), so a program that names one alone pins itself to them
+/// ([`pin_this_thread`]) before it opens the counter and starts its threads.
 pub struct ProcessEvent {
+    /// One event per unit, in the order the name gives them.
     #[cfg(all(target_os = "linux", target_endian = "little"))]
-    event: std::fs::File,
+    events: Vec<std::fs::File>,
     #[cfg(not(all(target_os = "linux", target_endian = "little")))]
     never: std::convert::Infallible,
     cpus: Vec<usize>,
 }
 
 impl ProcessEvent {
-    /// Opens the event `name`, counting from now. An error is a name of another form
-    /// ([`io::ErrorKind::InvalidInput`]), a unit the kernel does not list, the kernel's refusal, or
-    /// [`io::ErrorKind::Unsupported`] off Linux.
+    /// Opens the event `name`, counting from now. An error is a name of another form, or one that
+    /// names a unit twice ([`io::ErrorKind::InvalidInput`]), a unit the kernel does not list, the
+    /// kernel's refusal, or [`io::ErrorKind::Unsupported`] off Linux.
     pub fn new(name: &str) -> io::Result<Self> {
-        let (unit, config) = raw_event(name)?;
+        let units = raw_events(name)?;
         #[cfg(all(target_os = "linux", target_endian = "little"))]
         {
-            let (kind, cpus) = linux::unit(unit)?;
-            let event = linux::open_raw_inherited(kind, config)?;
-            Ok(Self { event, cpus })
+            let mut events = Vec::with_capacity(units.len());
+            let (mut cpus, mut every_cpu) = (Vec::new(), false);
+            for (unit, config) in units {
+                let (kind, unit_cpus) = linux::unit(unit)?;
+                events.push(linux::open_raw_inherited(kind, config)?);
+                // A unit the kernel lists no CPUs for counts on every CPU.
+                every_cpu |= unit_cpus.is_empty();
+                cpus.extend(unit_cpus);
+            }
+            if every_cpu {
+                cpus.clear();
+            }
+            cpus.sort_unstable();
+            cpus.dedup();
+            Ok(Self { events, cpus })
         }
         #[cfg(not(all(target_os = "linux", target_endian = "little")))]
         {
-            let _ = (unit, config);
+            let _ = units;
             Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "user-space event counters are read through Linux's perf_event_open alone",
@@ -310,15 +328,18 @@ impl ProcessEvent {
         }
     }
 
-    /// The events the process retired since the open: its threads still running and those that
-    /// ended. An error is the kernel's, or the count's refusal where, at any time since the open,
-    /// the event was not on the unit's counter while one of the process's threads ran (multiplexed,
-    /// or on a CPU the unit does not count on; the module's documentation): that count would be
-    /// short.
+    /// The events the process retired since the open, summed over its units: its threads still
+    /// running and those that ended. An error is the kernel's, or the count's refusal where, at
+    /// any time since the open, no unit's event was on its counter while one of the process's
+    /// threads ran (multiplexed, or on a CPU no unit named counts on; the module's documentation):
+    /// that count would be short.
     pub fn read(&self) -> io::Result<u64> {
         #[cfg(all(target_os = "linux", target_endian = "little"))]
         {
-            covered(&[linux::read(&self.event)?])
+            let units = (self.events.iter().rev())
+                .map(linux::read)
+                .collect::<io::Result<Vec<_>>>()?;
+            covered(&units)
         }
         #[cfg(not(all(target_os = "linux", target_endian = "little")))]
         {
@@ -326,8 +347,8 @@ impl ProcessEvent {
         }
     }
 
-    /// The CPUs the unit counts on, where the kernel lists them (a hybrid CPU's core type); empty
-    /// where it counts on every CPU.
+    /// The CPUs the units count on, where the kernel lists them (a hybrid CPU's core types), in
+    /// order; empty where one counts on every CPU.
     pub fn cpus(&self) -> &[usize] {
         &self.cpus
     }
@@ -375,6 +396,23 @@ fn covered(units: &[Reading]) -> io::Result<u64> {
         )));
     }
     Ok(units.iter().map(|unit| unit.count).sum())
+}
+
+/// The unit and raw `config` of each event of `name`, raw events joined by commas, each on a unit
+/// no other names ([`raw_event`]).
+fn raw_events(name: &str) -> io::Result<Vec<(&str, u64)>> {
+    let mut units: Vec<(&str, u64)> = Vec::new();
+    for part in name.split(',') {
+        let (unit, config) = raw_event(part)?;
+        if units.iter().any(|&(named, _)| named == unit) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{name:?} names the unit {unit} twice"),
+            ));
+        }
+        units.push((unit, config));
+    }
+    Ok(units)
 }
 
 /// The unit and raw `config` of an event named `<unit>/r<hex>` or `r<hex>` (on the unit `cpu`),
@@ -749,6 +787,35 @@ mod names {
         }
     }
 
+    /// Raw events joined by commas give each unit and config in order, one alone its own; an empty
+    /// part, a part of another form or a unit named twice is refused.
+    #[test]
+    fn raw_events_joined_by_commas_give_each_unit_and_config() {
+        use super::raw_events;
+        for (name, want) in [
+            (
+                "cpu_core/r21d0,cpu_atom/r21d0",
+                vec![("cpu_core", 0x21d0), ("cpu_atom", 0x21d0)],
+            ),
+            (
+                "cpu_core/r21d0/u,cpu_atom/r21d0:u",
+                vec![("cpu_core", 0x21d0), ("cpu_atom", 0x21d0)],
+            ),
+            ("r1e25", vec![("cpu", 0x1e25)]),
+        ] {
+            assert_eq!(raw_events(name).expect(name), want, "{name}");
+        }
+        for name in [
+            "cpu_core/r21d0,",
+            ",r1e25",
+            "cpu_core/r21d0,cpu_core/r21d0",
+            "r1e25,cpu/r1e25",
+            "cpu_core/r21d0,cpu_atom/lock_loads",
+        ] {
+            assert!(raw_events(name).is_err(), "{name:?} was taken");
+        }
+    }
+
     /// A kernel CPU list gives its CPUs in order; a list of another form is refused.
     #[cfg(all(target_os = "linux", target_endian = "little"))]
     #[test]
@@ -1084,6 +1151,75 @@ mod tests {
         pin(&cpus);
         refused(name, count, 2 * ITERATIONS * unit_cpus.len() as u64);
         drop((event, taken));
+    }
+
+    /// Exactly one locked instruction per iteration, beside a decrement and a branch.
+    fn locked_loop(iterations: u64) {
+        let mut word = 0u64;
+        // SAFETY: the loop touches only its own register and `word`, which outlives it.
+        unsafe {
+            std::arch::asm!(
+                "2:",
+                "lock inc qword ptr [{word}]",
+                "dec {n}",
+                "jnz 2b",
+                word = in(reg) &mut word as *mut u64,
+                n = inout(reg) iterations => _,
+                options(nostack),
+            );
+        }
+    }
+
+    /// The node's locked-instruction event, as the runtime's lock budget reads it
+    /// (`M2V_LOCK_EVENT`), counts a locked loop on a thread started after it opened, on every CPU
+    /// its units count on: one per iteration. Opened after this thread is pinned to those CPUs, so
+    /// that no thread of the process runs where its units do not count.
+    #[test]
+    fn the_lock_event_counts_a_locked_loop_on_every_cpu_its_units_count_on() {
+        let Ok(name) = std::env::var("M2V_LOCK_EVENT") else {
+            println!("LOCKS locked_loop: not counted, the node names no M2V_LOCK_EVENT");
+            return;
+        };
+        let allowed = allowed_cpus();
+        let units = ProcessEvent::new(&name)
+            .unwrap_or_else(|error| panic!("{name}: {error}"))
+            .cpus()
+            .to_vec();
+        let cpus = match units.is_empty() {
+            true => allowed.clone(),
+            false => (allowed.iter().copied())
+                .filter(|cpu| units.contains(cpu))
+                .collect(),
+        };
+        pin(&cpus);
+        let event = ProcessEvent::new(&name).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let expected = ITERATIONS * cpus.len() as u64;
+        let before = event
+            .read()
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let loop_cpus = cpus.clone();
+        let worker = std::thread::spawn(move || {
+            for &cpu in &loop_cpus {
+                pin(&[cpu]);
+                locked_loop(ITERATIONS);
+            }
+        });
+        worker.join().expect("the loop's thread");
+        let counted = event
+            .read()
+            .unwrap_or_else(|error| panic!("{name}: {error}"))
+            - before;
+        pin(&allowed);
+        println!(
+            "LOCKS locked_loop: {counted} counted for {expected} locked instructions on {} CPUs \
+             ({name})",
+            cpus.len()
+        );
+        // Starting and ending the thread and the pinning add their own locked instructions.
+        assert!(
+            (expected..expected + expected / 20).contains(&counted),
+            "{name}: {counted} counted for {expected} locked instructions"
+        );
     }
 
     /// The process counter counts a thread started after it opened: the fixed loop on every CPU
