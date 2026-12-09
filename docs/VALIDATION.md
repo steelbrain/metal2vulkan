@@ -354,7 +354,9 @@ budget's records, the harness rows' own checks (a row whose check fails prints
 `M2V-FAILED harness-<runtime>/<row>` and fails its leg: the idle rows' is that each free began
 within 25 ms of its idle age), and the cross-GPU outliers of the harness rows' times. The
 instructions gate holds a frame or burst row to its stored count where `instructions.tsv` has one
-for the card.
+for the card. The return row's most Private bytes (`harness-new/returns_to_fixed/most_bytes`) fail
+past 535,625,728 on any card, or where they move more than one 16 MiB unit from the card's base
+either way, and the round prints each card's value beside its base's (`most_bytes_line`).
 
 What the matrix does not judge yet:
 
@@ -371,10 +373,9 @@ What the matrix does not judge yet:
   - GeForce RTX 5080 Laptop GPU `10de:2c19`: `burst_160` 3.56%, `burst_160_shared` 3.07%;
   - Iris Xe Graphics (Raptor Lake-P) `8086:a7a0`: `frame` 5.54%;
   - Radeon RX 550 `1002:699f`: none;
-- the return row's time and count (`harness-new/returns_to_fixed/took`, `.../most_bytes`): how soon
-  an idle device is back at its fixed Private memory, held by the row's check to a minute and
-  recorded until a bound for it is ruled, the minute being the check's guard against a device that
-  never comes back, no bound on how soon;
+- the return row's time (`harness-new/returns_to_fixed/took`): how soon an idle device is back at
+  its fixed Private memory, held by the row's check to a minute, the minute being the check's guard
+  against a device that never comes back, no bound on how soon;
 - the time of a harness row whose ratio to the base cannot be read on at least 3 GPUs, which the
   matrix item names with its reason;
 - lavapipe and the Windows host's and the Mac's legs, which run no harness suite.
@@ -387,7 +388,7 @@ Every cache has a test that fills it past its capacity and records its gauge.
 
 Five kinds of harness record are parked (`PARKED_RECORDS` in `scripts/matrix/results.py`): the
 rows' GPU times and their median runs (below), a second process's records (`harness-again-`), the
-return row's, and a re-timed row's first reading (`harness-first/`). A
+return row's time, and a re-timed row's first reading (`harness-first/`). A
 parked gauge's change between `@100` and `@200`, a parked count's change against the base, or a
 parked time's cross-GPU outlier, is named on the leg's line and fails no leg, and a parked time's
 outlier is never timed once more; a parked gauge's `@drop` still fails.

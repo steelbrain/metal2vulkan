@@ -59,10 +59,16 @@ FIRST_READING = "harness-first/"
 #: rows' GPU times (harness-gpu-<runtime>/, HARNESS_GPU), which harness_rows shows; the rows'
 #: median runs (harness-p50-<runtime>/, HARNESS_P50), which two_level_rows reads; a second
 #: process's records on the same card at the same commit (HARNESS_AGAIN), which measure the spread
-#: between processes; the return row's (`harness-new/returns_to_fixed/`), recorded until a bound
-#: for it is ruled; and a re-timed row's first reading (FIRST_READING).
-PARKED_RECORDS = ("harness-gpu-", "harness-p50-", HARNESS_AGAIN, "harness-new/returns_to_fixed/",
+#: between processes; the return row's time (`harness-new/returns_to_fixed/took`), recorded and
+#: bounded by nothing; and a re-timed row's first reading (FIRST_READING).
+PARKED_RECORDS = ("harness-gpu-", "harness-p50-", HARNESS_AGAIN, "harness-new/returns_to_fixed/took",
                   FIRST_READING)
+#: The return row's most Private bytes (RETURN_MOST): at most RETURN_BOUND on every card, the
+#: highest H1 and H2 read (518,848,512) and one unit more, and within one unit, RETURN_UNIT (the
+#: Private class's block, 16 MiB), of the card's own base either way.
+RETURN_MOST = "harness-new/returns_to_fixed/most_bytes"
+RETURN_BOUND = 535_625_728
+RETURN_UNIT = 16 << 20
 
 #: The phrase that opens the subject of a commit allowed to change the golden table's output: the
 #: translator's output through `Device::from_queries` moves only in such a commit. Only the
@@ -365,11 +371,18 @@ def record_problems(leg, records, base):
                 and value != gauges[f"{name}@100"]
                 and (name.rpartition("/")[2] not in POOL_GAUGES or value > gauges[f"{name}@100"])):
             problems.append(f"gauge {name}: {gauges[f'{name}@100']} at iteration 100, {value} at 200")
+    most = records["metric"].get(RETURN_MOST)
+    if most is not None and most > RETURN_BOUND:
+        problems.append(f"metric {RETURN_MOST}: {most} past its bound {RETURN_BOUND}")
     if base is not None:
         for key, value in sorted(records["metric"].items()):
             was = base["metric"].get(key)
-            if (was is not None and not key.startswith(PARKED_RECORDS)
-                    and (value != was if key.startswith(EQUAL_METRICS) else value > was)):
+            if was is None or key.startswith(PARKED_RECORDS):
+                continue
+            if key == RETURN_MOST:
+                if abs(value - was) > RETURN_UNIT:
+                    problems.append(f"metric {key}: {was} -> {value}: moved more than one 16 MiB unit")
+            elif value != was if key.startswith(EQUAL_METRICS) else value > was:
                 problems.append(f"metric {key}: {was} -> {value}")
         for key, was in sorted(base["metric"].items()):
             if key.startswith(EQUAL_METRICS) and key not in records["metric"]:
@@ -381,6 +394,17 @@ def record_problems(leg, records, base):
                     and value > was * (1 + INSTRUCTIONS_BAND)):
                 problems.append(f"instructions {key}: {was} -> {value} (+{(value / was - 1) * 100:.1f}%)")
     return problems
+
+
+def most_bytes_line(metrics, base, sha):
+    """The round's line of a card's return-row most bytes (RETURN_MOST) beside its base's: METRICS
+    and BASE the leg's and its base's `metric` records, SHA the harness suite's base commit."""
+    most = metrics.get(RETURN_MOST)
+    if most is None:
+        return "returns_to_fixed most_bytes: not recorded"
+    was = base.get(RETURN_MOST)
+    against = f"base {was} at {sha[:10]}" if was is not None and sha else "no base"
+    return f"returns_to_fixed most_bytes {most}, {against} (bound {RETURN_BOUND})"
 
 
 def records_missing(leg):
