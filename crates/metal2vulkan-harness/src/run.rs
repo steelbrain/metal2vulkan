@@ -215,6 +215,9 @@ pub struct Report {
     /// runtime names no thread or the kernel refused the counter. The rest of
     /// [`instructions`](Self::instructions) is the threads a driver started for itself.
     pub own_instructions: Vec<u64>,
+    /// What counted [`own_instructions`](Self::own_instructions): its events, threads and units
+    /// (`ThreadInstructions`' `Display`); `None` where nothing did.
+    pub own_counter: Option<String>,
     /// Each timed command buffer's time from just before its `commit` until its completed
     /// handler ran, in microseconds, by its place in its run: one list per place, the first
     /// committed first, each in the order the handlers ran. Empty unless the plan asks for it
@@ -659,8 +662,11 @@ impl<D: ComputeDevice> Harness<D> {
     }
 
     /// The counter of the runtime's own work: the harness's thread and the threads the runtime
-    /// started ([`Device::threads`]); none where the runtime names no thread or the kernel
-    /// refuses the counter.
+    /// started ([`Device::threads`]), a thread that may end before the last read among them (the
+    /// runtime's cache directory's removal thread); none where the runtime names no thread or the
+    /// kernel refuses the counter. Its events are pinned, so no flexible event, the thread's or a
+    /// CPU's, takes their counters, and each thread's count is held to its task clock, so one
+    /// that ended cannot hide a short count (`ThreadInstructions`).
     fn own_threads(&self) -> Option<ThreadInstructions> {
         let runtime = self.device.threads();
         if runtime.is_empty() {
@@ -1198,6 +1204,7 @@ impl<D: ComputeDevice> Session for Harness<D> {
         let completions = (plan.commit_to_complete).then(|| Arc::new(Completions::new()));
         let (submitted, infos) = (self.device.submissions(), self.device.submit_infos());
         let own = self.own_threads();
+        report.own_counter = own.as_ref().map(ThreadInstructions::to_string);
         // A counter that refuses its count fails the run: the count would be short.
         let own_count = || own.as_ref().map(ThreadInstructions::read).transpose();
         for run in 1..=runs.timed {

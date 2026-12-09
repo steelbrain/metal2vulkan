@@ -438,13 +438,17 @@ unit, since the generic event counts on one of them only.
 `metal2vulkan_devtools::instructions::ProcessInstructions` measures the harness's: one counter per
 core type opened with `inherit` before the harness makes a device, so it counts every thread the
 runtimes and their drivers start. `metal2vulkan_devtools::instructions::ThreadInstructions`
-measures the runtime's own: one counter per core type on each thread it names, opened by its OS
-id before a row's timed runs. Off Linux none opens, so the Windows leg records no
-`instructions`; a node that refuses them records none either. Each read carries its events'
-enabled and running times, and a count whose events ran on their units' counters for less of the
-time than their threads ran (the kernel multiplexed one, or could not place a pinned one) is
-refused, never returned: the budget test fails with "counter multiplexed" or "counter could not
-be scheduled", and the harness's run fails.
+measures the runtime's own: one pinned counter per core type on each thread it names, opened by
+its OS id before a row's timed runs, beside that thread's task clock, and the harness names it on
+each row it counted (`<row> new own instructions: pinned instructions events of N threads, ...`).
+Off Linux none opens, so the Windows leg records no `instructions`; a node that refuses them
+records none either. Each read carries its events' enabled and running times, and a count whose
+events ran on their units' counters for less of the time than their threads ran (the kernel
+multiplexed one, or could not place a pinned one) is refused, never returned: the budget test
+fails with "counter multiplexed" or "counter could not be scheduled", and the harness's run
+fails. The runtime's own threads' count refuses only as "counter could not be scheduled": its
+events are pinned, so nothing multiplexes them, and only a pinned event of a CPU's, or of the
+thread's opened before it, can keep one off its counter.
 
 The rules have their own tests, which need no cluster:
 

@@ -746,7 +746,11 @@ fn print(runtime: &str, name: &str, report: &Report) {
     // User-space instructions per timed run at the 50th percentile, where the kernel offered the
     // counter: the whole process's, the runtime's own threads' with the harness's where the
     // runtime names its threads, and the rest, the threads a driver started for itself. None for a
-    // row the device sizes, whose work follows the size.
+    // row the device sizes, whose work follows the size. What counted the runtime's own is named
+    // for every row it counted.
+    if let Some(counter) = &report.own_counter {
+        println!("{name:<17} {runtime:<8} own instructions: {counter}");
+    }
     if report.scaled_to.is_none() {
         let p50 = |mut values: Vec<u64>| {
             values.sort_unstable();

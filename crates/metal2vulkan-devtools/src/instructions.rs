@@ -42,20 +42,30 @@
 //! there uncounted). The windows' edges, the counters' own switching, lie outside the innermost
 //! window, so a loss within them alone is not seen.
 //!
-//! [`InstructionCounter`] pins its events. The kernel schedules a pinned event before every
-//! flexible one and never multiplexes it; where it cannot place one on a CPU of its unit, it puts
-//! it in an error state, where it counts nothing and a read gives end-of-file (perf_event_open(2),
-//! `pinned`). That read is refused as "counter could not be scheduled". While its thread runs on
-//! another core type, a unit's pinned event waits, not in error: the filter above returns before
-//! `merge_sched_in`'s pinned check.
+//! [`InstructionCounter`] and [`ThreadInstructions`] pin their events. The kernel schedules a
+//! thread's pinned events before every flexible one, the thread's own and those that count a whole
+//! CPU (`perf_event_sched_in`: a CPU's pinned events, then the thread's, then a CPU's flexible
+//! ones, then the thread's), and never multiplexes them; where it cannot place one on a CPU of its
+//! unit, it puts it in an error state, where it counts nothing and a read gives end-of-file
+//! (perf_event_open(2), `pinned`). That read is refused as "counter could not be scheduled". While
+//! its thread runs on another core type, a unit's pinned event waits, not in error: the filter
+//! above returns before `merge_sched_in`'s pinned check.
 //!
-//! The other counters do not pin, because their events can leave the error state unseen. An event
-//! in error gains no time. When its thread ends, the kernel puts it in the exit state in the error
-//! state's place (`__event_disable` keeps the lower of the two), and a read then gives the count
-//! and the times as they stood at the error: short, but consistent. A counter of threads that may
-//! end ([`ThreadInstructions`]) would take that count. An inherited event in error is not seen at
-//! all: the read of the event the program opened checks that event's state alone (`__perf_read`),
-//! and `inherit_event` starts a new thread's event off where the parent's is in error
+//! An event in error gains no time, and when its thread ends, the kernel puts it in the exit state
+//! in the error state's place (`__event_disable` keeps the lower of the two): a read then gives the
+//! count and the times as they stood at the error, short, but consistent. A thread
+//! [`ThreadInstructions`] counts may end (the runtime's cache directory's removal thread ends while
+//! its device lives), so it opens each thread's task clock after the thread's events and reads it
+//! before them: a software event, which always goes on (`group_can_go_on`), so it is enabled and
+//! running for all the time its thread runs, on the same context clock, and its window is the
+//! innermost. An event in error runs no more while its thread runs and the clock does, so a count
+//! whose events' running times, summed, fall short of the clock's enabled time is refused, as
+//! "counter could not be scheduled" too, whether its thread ended or not. Here too the windows'
+//! edges, the opens and the reads between them, lie outside the clock's window.
+//!
+//! The process counters do not pin, because an inherited event in error is not seen at all: the
+//! read of the event the program opened checks that event's state alone (`__perf_read`), and
+//! `inherit_event` starts a new thread's event off where the parent's is in error
 //! ([`ProcessInstructions`], [`ProcessEvent`]). Unpinned, an event kept off its counter goes on
 //! gaining enabled time and no running time, and the times refuse the count.
 //!
@@ -199,10 +209,16 @@ impl ProcessInstructions {
 /// User-space instructions retired by the threads of this process whose OS ids were given to
 /// [`ThreadInstructions::new`], each alone (not the threads it starts), summed over every core
 /// type, since the open.
+///
+/// Its events are pinned, each thread's beside its task clock (the module's documentation). Its
+/// [`Display`](std::fmt::Display) names how many threads it counts and on how many units each.
 pub struct ThreadInstructions {
-    /// Each thread's events, one per core type, in the order they were opened.
+    /// Each thread's events, in the order they were opened.
     #[cfg(all(target_os = "linux", target_endian = "little"))]
-    threads: Vec<Vec<std::fs::File>>,
+    threads: Vec<linux::Thread>,
+    /// The units each thread's events count on, one per core type.
+    #[cfg(all(target_os = "linux", target_endian = "little"))]
+    units: usize,
     #[cfg(not(all(target_os = "linux", target_endian = "little")))]
     never: std::convert::Infallible,
 }
@@ -217,23 +233,20 @@ impl ThreadInstructions {
         {
             let configs = linux::core_events()?;
             let mut threads = Vec::with_capacity(ids.len());
-            'threads: for &id in ids {
+            for &id in ids {
                 let thread = libc::pid_t::try_from(id).map_err(|_| {
                     io::Error::new(io::ErrorKind::InvalidInput, format!("thread id {id}"))
                 })?;
-                let mut events = Vec::with_capacity(configs.len());
-                for &config in &configs {
-                    match linux::open_thread(thread, config) {
-                        Ok(event) => events.push(event),
-                        Err(error) if error.raw_os_error() == Some(libc::ESRCH) => {
-                            continue 'threads
-                        }
-                        Err(error) => return Err(error),
-                    }
+                match linux::Thread::open(thread, &configs) {
+                    Ok(events) => threads.push(events),
+                    Err(error) if error.raw_os_error() == Some(libc::ESRCH) => {}
+                    Err(error) => return Err(error),
                 }
-                threads.push(events);
             }
-            Ok(Self { threads })
+            Ok(Self {
+                threads,
+                units: configs.len(),
+            })
         }
         #[cfg(not(all(target_os = "linux", target_endian = "little")))]
         {
@@ -253,16 +266,35 @@ impl ThreadInstructions {
         #[cfg(all(target_os = "linux", target_endian = "little"))]
         {
             let mut retired = 0;
-            for events in &self.threads {
-                let units = (events.iter().rev())
-                    .map(linux::read)
-                    .collect::<io::Result<Vec<_>>>()?;
-                retired += covered(&units)?;
+            for thread in &self.threads {
+                retired += thread.read()?;
             }
             Ok(retired)
         }
         #[cfg(not(all(target_os = "linux", target_endian = "little")))]
         {
+            match self.never {}
+        }
+    }
+}
+
+/// "pinned instructions events of N threads, on U units each, each thread's beside its task
+/// clock".
+impl std::fmt::Display for ThreadInstructions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        #[cfg(all(target_os = "linux", target_endian = "little"))]
+        {
+            write!(
+                f,
+                "pinned instructions events of {} threads, on {} units each, each thread's \
+                 beside its task clock",
+                self.threads.len(),
+                self.units
+            )
+        }
+        #[cfg(not(all(target_os = "linux", target_endian = "little")))]
+        {
+            let _ = f;
             match self.never {}
         }
     }
@@ -385,17 +417,42 @@ fn covered(units: &[Reading]) -> io::Result<u64> {
     let enabled = units.iter().map(|unit| unit.enabled).min().unwrap_or(0);
     let running: u64 = units.iter().map(|unit| unit.running).sum();
     if running < enabled {
-        let summed = match units.len() {
-            1 => String::new(),
-            n => format!(", summed over {n} core types' units"),
-        };
         return Err(io::Error::other(format!(
-            "counter multiplexed: enabled {enabled} ns, running {running} ns{summed}: the kernel \
+            "counter multiplexed: enabled {enabled} ns, running {running} ns{}: the kernel \
              kept an event off its counter for part of the time its thread ran, so the count \
-             would be short"
+             would be short",
+            summed(units)
         )));
     }
     Ok(units.iter().map(|unit| unit.count).sum())
+}
+
+/// The count of one thread's pinned events, one per core type's unit, opened before the thread's
+/// task clock and read after it, so that each one's window holds the clock's (the module's
+/// documentation): their counts summed, or a refusal where their running times, summed, fall
+/// short of the clock's enabled time, all the time the thread ran in its window.
+#[cfg(any(test, all(target_os = "linux", target_endian = "little")))]
+fn clocked(units: &[Reading], clock: Reading) -> io::Result<u64> {
+    let running: u64 = units.iter().map(|unit| unit.running).sum();
+    if running < clock.enabled {
+        return Err(io::Error::other(format!(
+            "counter could not be scheduled: its thread ran {} ns by its clock, its events ran \
+             {running} ns{}: the kernel kept a pinned event off its counter for the rest (in the \
+             error state, which the thread's end hides from a read), so the count would be short",
+            clock.enabled,
+            summed(units)
+        )));
+    }
+    Ok(units.iter().map(|unit| unit.count).sum())
+}
+
+/// How a refusal names the units whose running times it summed: nothing for one.
+#[cfg(any(test, all(target_os = "linux", target_endian = "little")))]
+fn summed(units: &[Reading]) -> String {
+    match units.len() {
+        1 => String::new(),
+        n => format!(", summed over {n} core types' units"),
+    }
 }
 
 /// The unit and raw `config` of each event of `name`, raw events joined by commas, each on a unit
@@ -518,6 +575,9 @@ mod linux {
     /// `PERF_TYPE_HARDWARE` and its `PERF_COUNT_HW_INSTRUCTIONS`.
     pub(super) const TYPE_HARDWARE: u32 = 0;
     const HW_INSTRUCTIONS: u64 = 1;
+    /// `PERF_TYPE_SOFTWARE` and its `PERF_COUNT_SW_TASK_CLOCK`.
+    const TYPE_SOFTWARE: u32 = 1;
+    const SW_TASK_CLOCK: u64 = 1;
     /// `perf_event_attr`'s bit fields `disabled`, `inherit`, `pinned`, `exclude_kernel` and
     /// `exclude_hv`, in a little-endian target's bit order.
     const DISABLED: u64 = 1 << 0;
@@ -610,9 +670,47 @@ mod linux {
         open_with(config, INHERIT | EXCLUDE_KERNEL | EXCLUDE_HV)
     }
 
-    /// Thread `thread`'s own user-space instructions event of `config`, counting from now.
-    pub(super) fn open_thread(thread: libc::pid_t, config: u64) -> io::Result<File> {
-        open_on(thread, TYPE_HARDWARE, config, EXCLUDE_KERNEL | EXCLUDE_HV)
+    /// One thread's own user-space instructions events, one per core type's unit, pinned, and its
+    /// task clock, opened after them, all counting from their open.
+    pub(super) struct Thread {
+        units: Vec<File>,
+        clock: File,
+    }
+
+    impl Thread {
+        /// Opens the events of `configs` (as [`core_events`] gives them) on thread `thread`, then
+        /// its task clock. An error is the kernel's: `ESRCH` where the thread ended first.
+        pub(super) fn open(thread: libc::pid_t, configs: &[u64]) -> io::Result<Self> {
+            let units = (configs.iter())
+                .map(|&config| {
+                    let flags = PINNED | EXCLUDE_KERNEL | EXCLUDE_HV;
+                    open_on(thread, TYPE_HARDWARE, config, flags)
+                })
+                .collect::<io::Result<Vec<_>>>()?;
+            // A software event goes on whatever holds the counters, so its enabled time is all
+            // the time the thread ran. User space alone, as an unprivileged process may open it;
+            // the clock's times do not follow the exclusion.
+            let clock = open_on(
+                thread,
+                TYPE_SOFTWARE,
+                SW_TASK_CLOCK,
+                EXCLUDE_KERNEL | EXCLUDE_HV,
+            )?;
+            Ok(Self { units, clock })
+        }
+
+        /// The user-space instructions the thread retired since the open: the clock read first,
+        /// then the events in the reverse order of their open, so that each one's window holds
+        /// the clock's. A refusal where an event is in the error state (end-of-file, [`read`]),
+        /// or where their running times fall short of the clock's enabled time
+        /// ([`super::clocked`]).
+        pub(super) fn read(&self) -> io::Result<u64> {
+            let clock = read(&self.clock)?;
+            let units = (self.units.iter().rev())
+                .map(read)
+                .collect::<io::Result<Vec<_>>>()?;
+            super::clocked(&units, clock)
+        }
     }
 
     /// The calling thread's user-space instructions event of `config` with the bit fields `flags`.
@@ -758,6 +856,55 @@ mod names {
             ),
         ] {
             let refusal = covered(&units).expect_err("a refusal").to_string();
+            assert!(refusal.starts_with(message), "{units:?}: {refusal}");
+        }
+    }
+
+    /// A thread's pinned events' running times, summed, must cover its task clock's enabled time:
+    /// a thread's time split over two core types' units, their windows wider than the clock's by
+    /// the reads between, is counted; a count whose events went into the error state and lost
+    /// part of the thread's time, as a read gives it once the thread ended, is refused, the second
+    /// one although its units' times alone are consistent ([`covered`] takes it).
+    #[test]
+    fn a_thread_count_is_refused_where_its_units_ran_less_than_its_clock() {
+        use super::clocked;
+        let unit = |count, enabled, running| Reading {
+            count,
+            enabled,
+            running,
+        };
+        let clock = |time| Reading {
+            count: time,
+            enabled: time,
+            running: time,
+        };
+        for (units, ran, want) in [
+            (
+                vec![unit(600, 1_003, 601), unit(400, 1_001, 400)],
+                1_000,
+                1_000,
+            ),
+            (vec![unit(1_000, 1_002, 1_002)], 1_000, 1_000),
+            (vec![unit(0, 0, 0), unit(0, 0, 0)], 0, 0),
+        ] {
+            let count = clocked(&units, clock(ran)).expect("a count");
+            assert_eq!(count, want, "{units:?}, {ran} ns");
+        }
+        let short = vec![unit(0, 400, 0), unit(400, 1_000, 400)];
+        assert_eq!(covered(&short).expect("consistent times"), 400);
+        for (units, message) in [
+            (
+                vec![unit(300, 300, 300)],
+                "counter could not be scheduled: its thread ran 1000 ns by its clock, its events \
+                 ran 300 ns:",
+            ),
+            (
+                short,
+                "counter could not be scheduled: its thread ran 1000 ns by its clock, its events \
+                 ran 400 ns, summed over 2 core types' units:",
+            ),
+        ] {
+            let refusal = (clocked(&units, clock(1_000)).expect_err("a refusal")).to_string();
             assert!(refusal.starts_with(message), "{units:?}: {refusal}");
         }
     }
