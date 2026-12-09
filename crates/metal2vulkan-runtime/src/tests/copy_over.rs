@@ -22,6 +22,11 @@
 //!   kernel wrote such a texture, a didModifyRange over its whole range, committed alone in its
 //!   submission, copies it in alone (no copy back, whose bytes the capture overwrites); one over
 //!   part of its range copies it back first, its texels standing around that part.
+//! - The images a Managed buffer keeps for its released textures stay bounded: 200 textures over
+//!   ranges no two of which meet, each written and released with no reader of the device copy,
+//!   leave the device's live textures the same at rounds 100 and 200; a texture written only by a
+//!   command buffer dropped uncommitted owes nothing, and its release frees its image while the
+//!   buffer lives.
 //! - A kernel that declares a Managed buffer read-write and never touches it owes the texture over
 //!   its device copy no copy: the compiled interface's uses decide, not the declaration.
 //! - Over a Shared buffer, what a draw or a dispatch reaches decides, read at the command, the
@@ -497,6 +502,120 @@ mod on_device {
 
             drop((texture, second, scratch, written, target, synced, first));
             drop((buffer, kept, zero, out, arena, state, sum, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// The images a Managed buffer keeps for its released textures over its device copy stay
+    /// bounded under a steady churn with no reader of the device copy: 200 rounds, each making a
+    /// texture over a range of the buffer no other round's meets, writing it by a blit in a
+    /// command buffer that runs to completion, and releasing it. The device's live textures are
+    /// the same at rounds 100 and 200, once the frees in flight have run.
+    #[test]
+    fn every_device_bounds_the_released_textures_a_managed_buffer_keeps() {
+        each_device_in_both_forms(Label::OverManagedReleased, |name, _, device| {
+            if device.core().unified_memory() {
+                println!("over managed released: {name}: no device copy, the Shared rule");
+                return;
+            }
+            const ROUNDS: u32 = 200;
+            let pitch = pitch(&device);
+            let stride = (pitch * u64::from(HEIGHT)).next_multiple_of(256);
+            let len = stride * u64::from(ROUNDS);
+            let cpu = (device.take_block(MemoryClass::Shared, len))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let buffer =
+                (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, len, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+            (device.grant_indices(IndexClass::Texture, 4096, ROUNDS)).expect("a grant");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let written = plain(name, &device, &texels(0x5A));
+            let textures = || device.counters().gauges().textures;
+            let base = textures();
+            let mut at = Vec::new();
+            for round in 1..=ROUNDS {
+                let offset = u64::from(round - 1) * stride;
+                let texture =
+                    (buffer.new_texture(&descriptor(), Some(4095 + round), offset, pitch))
+                        .unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert!(
+                    texture.managed_over().is_some(),
+                    "{name}: over the device copy"
+                );
+                run(name, &queue, |cb| blit(cb, &written, &texture));
+                drop(texture);
+                if round == 100 || round == ROUNDS {
+                    // The frees of the images let go of so far run off the test's thread.
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    while textures() > base + 1 && Instant::now() < deadline {
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    at.push(textures());
+                }
+            }
+            println!("over managed released: {name}: live textures at rounds 100 and 200 {at:?}");
+            assert_eq!(
+                at[0], at[1],
+                "{name}: the live textures at rounds 100 and 200"
+            );
+            assert!(
+                at[1] <= base + 1,
+                "{name}: {} live textures past the {base} before the rounds",
+                at[1]
+            );
+            drop((written, buffer, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// A texture over a Managed buffer's device copy in an image of its own, written by a blit of
+    /// a command buffer dropped uncommitted, then released while the buffer lives: the write
+    /// never runs, so nothing is owed, nothing is copied back and the image goes.
+    #[test]
+    fn every_device_frees_a_released_texture_whose_writer_was_never_committed() {
+        each_device_in_both_forms(Label::OverManagedUncommitted, |name, _, device| {
+            if device.core().unified_memory() {
+                println!("over managed uncommitted: {name}: no device copy, the Shared rule");
+                return;
+            }
+            let pitch = pitch(&device);
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let buffer =
+                (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, LEN, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let written = plain(name, &device, &texels(0x6B));
+            let scratch = plain(name, &device, &texels(0));
+            let texture = (buffer.new_texture(&descriptor(), Some(4096), 0, pitch))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                texture.managed_over().is_some(),
+                "{name}: over the device copy"
+            );
+            // Its first use copies it in; the frees of what that left run first.
+            run(name, &queue, |cb| blit(cb, &texture, &written));
+            let (before, live) = (copies(&device), device.counters().gauges().textures);
+            let uncommitted = queue.command_buffer().expect("a command buffer");
+            blit(&uncommitted, &written, &texture);
+            drop(uncommitted);
+            drop(texture);
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while device.counters().gauges().textures >= live && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(1));
+            }
+            let after = device.counters().gauges().textures;
+            println!(
+                "over managed uncommitted: {name}: live textures {live} before, {after} after"
+            );
+            assert!(
+                after < live,
+                "{name}: the released texture's image freed while its buffer lives"
+            );
+            run(name, &queue, |cb| blit(cb, &written, &scratch));
+            assert_eq!(copies(&device), before, "{name}: nothing copied back");
+            drop((written, scratch, buffer, queue));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
         });
     }
