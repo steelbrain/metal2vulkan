@@ -770,6 +770,45 @@ class RuleTests(unittest.TestCase):
                          "its lowest of 4 processes, 79.9 us, over the base's lowest of 2, 10.0 us, is 7.99x "
                          "(samples 81.4, 81.2, 79.9, 80.6 us): high in every process")
 
+    def test_a_row_whose_two_sides_count_different_processes_is_not_compared(self):
+        # The RTX 5080, round 12dc61d746-1210-0516: high in the four processes the judge reads at the tip (its first
+        # pass, the re-time and two alone) over a base timed in one, "1.33x ... high in every process"; an alternated
+        # job then read the base's build as high in four processes too. The second process's reading (HARNESS_AGAIN)
+        # is parked on both sides and counts on neither.
+        row = "sampling_deep_512x512x16"
+        key, mark, again = results.HARNESS_NEW + row, results.FIRST_READING + row, f"{results.HARNESS_AGAIN}new/{row}"
+        alone = [f"{results.HARNESS_ALONE}{row}/{pair}/new" for pair in (1, 2)]
+
+        def judged(bases, first_pass, retime):
+            """time_outliers over four legs at BASES, d's first pass FIRST_PASS, its re-time RETIME folded in."""
+            times = {leg: {key: bases[leg][key]} for leg in "abc"}
+            times["d"] = dict(first_pass)
+            first = results.outliers_to_retime(results.outlier_keys(times, bases))
+            if retime:
+                times["d"] = results.fold_retime(times["d"], retime, first["d"])
+            return results.time_outliers(times, bases, first)
+
+        one = {leg: {key: 67.1, again: 88.4} for leg in "abcd"}
+        retime = {key: 94.2, alone[0]: 90.3, alone[1]: 89.3}
+        # Four processes over one, the tip high: not compared, and no problem.
+        self.assertEqual(judged(one, {key: 91.5, again: 65.2}, retime), ({}, {"d": [
+            f"time {key}: 1.40x its base, against a median of 1.00x over 4 GPUs, and 1.36x against 1.00x in the "
+            "first pass: both passes agree; not compared: 4 against 1 processes (samples 91.5, 94.2, 90.3, 89.3 us; "
+            "the base's 67.1 us)"]}))
+        # Four over four, the base's first reading among them, the tip high: a problem, as before.
+        four = {leg: {key: 70.0, mark: 66.0, alone[0]: 68.0, alone[1]: 71.0, again: 88.4} for leg in "abcd"}
+        self.assertEqual(judged(four, {key: 91.5, again: 65.2}, retime), ({"d": [
+            f"time {key}: 1.35x its base, against a median of 1.00x over 4 GPUs, and 1.31x against 1.00x in the "
+            "first pass: both passes agree; its lowest of 4 processes, 89.3 us, over the base's lowest of 4, 66.0 us, "
+            "is 1.35x (samples 91.5, 94.2, 90.3, 89.3 us): high in every process"]}, {}))
+        # One pass over four (the re-time printed no reading of the row): not compared either.
+        self.assertEqual(judged(four, {key: 91.5}, {}), ({}, {"d": [
+            f"time {key}: 1.31x its base, against a median of 1.00x over 4 GPUs; not compared: 1 against 4 processes "
+            "(samples 91.5 us; the base's 66.0, 70.0, 68.0, 71.0 us)"]}))
+        # The tip not high: no line, where the counts are equal and where they differ.
+        self.assertEqual(judged(one, {key: 68.5, again: 88.0}, None), ({}, {}))
+        self.assertEqual(judged(four, {key: 71.0}, None), ({}, {}))
+
     def test_the_golden_table_moving_fails_unless_a_commit_since_the_bless_is_its_fix(self):
         # The golden test's two panics, as its captured output prints them.
         changed = ("    tests/golden_hashes.tsv: output changed under an unchanged key: 333 cell(s) "
