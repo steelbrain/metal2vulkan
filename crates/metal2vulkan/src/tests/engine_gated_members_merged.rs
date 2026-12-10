@@ -15,10 +15,14 @@
 //!   with the texture argument `plain` (whose select takes the round trip of `scene`'s member);
 //! - `gmm_samplers`: a select of the two sampler members' addresses, the sampler loaded through it.
 //!
-//! Each kernel compiles and validates on every committed profile with `has_scene` false and true:
-//! with it true, `gmm_textures` and `gmm_samplers` merge the members of two present argument
-//! buffers (roots of two parameters). `gmm_pointers` computes, on the CPU interpreter, what a null
-//! `scene` gives and what a present one gives. A fourth kernel of our own, `gmm_sampler_merges`,
+//! Each kernel compiles and validates on every committed profile with `has_scene` false, and
+//! `gmm_pointers` and `gmm_samplers` with it true too: with it true, `gmm_samplers` merges the
+//! members of two present argument buffers (roots of two parameters). With it true,
+//! `gmm_textures`'s third merge mixes the bound texture `plain` with a texture `scene` holds, a
+//! static candidate with a heap handle, which `memory::handles::domain` does not take: that
+//! refusal, at the use of the merge, is pinned. `gmm_pointers` computes, on the CPU interpreter,
+//! what a null `scene` gives and what a present one gives. A fourth kernel of our own,
+//! `gmm_sampler_merges`,
 //! added to the fixture's text, loads each sampler member in its own block and merges the two by a
 //! phi, and loads both again and merges them by a select: a sampler loaded through the null `scene`
 //! meets an argument buffer's sampler, held as its resource ID, in both.
@@ -179,8 +183,9 @@ fn compile(
     )
 }
 
-/// Every kernel compiles and validates on every committed profile with `has_scene` false and
-/// true. Each outcome is printed before any is judged, so one run names every refusal.
+/// Every kernel compiles and validates on every committed profile with `has_scene` false, and
+/// `gmm_pointers` and `gmm_samplers` with it true. Each outcome is printed before any is judged,
+/// so one run names every refusal.
 #[test]
 fn gated_off_members_merged_with_present_ones_compile_on_every_profile() {
     let Some(bc) = assemble() else {
@@ -192,7 +197,6 @@ fn gated_off_members_merged_with_present_ones_compile_on_every_profile() {
             ("gmm_pointers", false),
             ("gmm_pointers", true),
             ("gmm_textures", false),
-            ("gmm_textures", true),
             ("gmm_samplers", false),
             ("gmm_samplers", true),
         ] {
@@ -207,6 +211,49 @@ fn gated_off_members_merged_with_present_ones_compile_on_every_profile() {
         }
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// With `has_scene` true, `gmm_textures`'s `c` merges the bound texture `plain`, a static
+/// candidate, with a texture member of `scene`, a heap handle: `memory::handles::domain` takes a
+/// handle of the one domain or the other, so the first use of `c`, its `is_null_texture`
+/// (instruction 23 of block 0), is refused as `ArgumentBufferTextures`, not implemented, on every
+/// committed profile. The uses of `a` (a member of either argument buffer) and of `b` (either
+/// member of `scene`) before it are taken.
+#[test]
+fn a_bound_texture_merged_with_an_argument_buffers_texture_is_refused_at_its_use() {
+    let Some(bc) = assemble() else {
+        return;
+    };
+    for (stem, p) in committed_profiles().expect("profiles") {
+        let Err(e) = compile(&bc, "gmm_textures", true, &p) else {
+            panic!("{stem}: gmm_textures, has_scene true: compiled");
+        };
+        eprintln!("{stem}: gmm_textures, has_scene true: {e}");
+        let crate::error::Error::Unsupported(u) = &e else {
+            panic!("{stem}: {e}");
+        };
+        assert_eq!(
+            (u.feature, &u.needs),
+            (
+                crate::error::Feature::ArgumentBufferTextures,
+                &crate::error::Needs::NotImplemented
+            ),
+            "{stem}: {e}"
+        );
+        assert_eq!(
+            u.symbol.as_ref().map(|s| s.to_string()).as_deref(),
+            Some("air.is_null_texture_2d"),
+            "{stem}: {e}"
+        );
+        assert_eq!(
+            u.location
+                .as_ref()
+                .and_then(|l| l.in_function())
+                .map(|(_, b, i)| (b, i)),
+            Some((Some(0), Some(23))),
+            "{stem}: {e}"
+        );
+    }
 }
 
 /// The address `bind` gives the `Detail` that `fallback`'s nested member points at: outside
