@@ -1330,12 +1330,6 @@ impl Device {
         &self.shared.core.extensions
     }
 
-    /// No Metal counterpart: whether this device can try to place GPU timestamps on the host clock.
-    /// Individual calibration reads can still fail.
-    pub fn has_calibrated_timestamps(&self) -> bool {
-        self.shared.core.calibrated.is_some()
-    }
-
     /// No Metal counterpart: the consumer's features enabled, each of
     /// [`DeviceOptions::features`] the device reports, in the consumer's order.
     pub fn features(&self) -> &[ConsumerFeature] {
