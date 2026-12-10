@@ -98,12 +98,14 @@ fn simple_commands(line: &str) -> Vec<Vec<String>> {
     let mut quote: Option<char> = None;
     let end_word = |word: &mut String, words: &mut Vec<String>| {
         if !word.is_empty() {
-            words.push(word.drain(..).collect());
+            words.push(word.clone());
+            word.clear();
         }
     };
     let end_command = |words: &mut Vec<String>, commands: &mut Vec<Vec<String>>| {
         if !words.is_empty() {
-            commands.push(words.drain(..).collect());
+            commands.push(words.clone());
+            words.clear();
         }
     };
     let mut at = 0;
