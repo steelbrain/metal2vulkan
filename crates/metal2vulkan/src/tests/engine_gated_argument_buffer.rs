@@ -9,6 +9,7 @@
 //! through it is the null pointer, and a texture or sampler loaded through it, or through that
 //! pointer, is the null handle: `is_null_texture` is true and a sample is zero. With `has_scene`
 //! true, a `scene` whose nested address is null skips the nested read, as the gated-off one does.
+//! The null forms read no memory, which the lowering plan's census shows.
 //!
 //! `llvm-as` assembles the fixture; without it the tests skip visibly. No GPU is used.
 
@@ -166,4 +167,35 @@ fn a_present_argument_buffers_null_nested_address_skips_the_nested_read() {
     let seven = [7.0; 4];
     assert_eq!(run_gated(true, 0), vec![seven; 3]);
     assert_eq!(run_gated(true, 2), vec![seven; 3]);
+}
+
+/// The lowering plan's census of the kernel with `has_scene` `on`, for `gate-lavapipe`.
+fn census(bc: &[u8], on: bool) -> BTreeMap<String, (u32, u64)> {
+    let p = profile("gate-lavapipe").expect("profile");
+    let (plan, _) = typed_module_specialized(bc, STEM, &p, &constants(on))
+        .unwrap_or_else(|e| panic!("has_scene {on}: {e}"));
+    plan.census()
+}
+
+/// With `has_scene` false, the texture and sampler members and the nested address loaded through
+/// `scene`, and the nested buffer's texture loaded through that address, take the null forms, which
+/// read no memory: the plan holds `access.handle.null_load` and `access.pointer_null_load` and no
+/// resource-ID lookup. With `has_scene` true the same loads read `scene` and the nested buffer:
+/// lookups, and no null form.
+#[test]
+fn a_gated_off_argument_buffers_loads_read_no_memory() {
+    let Some(bc) = assemble() else {
+        return;
+    };
+    let lookup = |k: &String| {
+        k.starts_with("access.handle.lookup") || k.starts_with("access.handle.sampler_lookup")
+    };
+    let off = census(&bc, false);
+    assert!(off.contains_key("access.handle.null_load"), "{off:?}");
+    assert!(off.contains_key("access.pointer_null_load"), "{off:?}");
+    assert!(!off.keys().any(lookup), "{off:?}");
+    let on = census(&bc, true);
+    assert!(on.keys().any(lookup), "{on:?}");
+    assert!(!on.contains_key("access.handle.null_load"), "{on:?}");
+    assert!(!on.contains_key("access.pointer_null_load"), "{on:?}");
 }
