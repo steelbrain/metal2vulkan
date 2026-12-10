@@ -224,9 +224,10 @@ pool's allocations made within a second after a free of an idle allocation of th
 four histograms of each command buffer's stages, in 23 power-of-two buckets from under 2 us to
 2^22 us (about 4.19 s) or more, filled from the times the command buffer already reports: commit
 to scheduled (`commit_to_scheduled`, counted as it is scheduled), scheduled to GPU start, the GPU
-run, and GPU end to the host time its handlers begin (counted as it retires, for one that
-completes with GPU times, but not one with nothing for the GPU whose submission is a Managed
-buffer's copy-in, which is the runtime's own GPU run), each beside its spans' sum in nanoseconds
+run, and GPU end to the host time its handlers begin (counted as it retires, for one with GPU
+times, one that ended with an error after the GPU ran it included, but not one with nothing for
+the GPU whose submission is a Managed buffer's copy-in, which is the runtime's own GPU run), each
+beside its spans' sum in nanoseconds
 (`commit_to_scheduled_nanos` and the three like it); of scheduled to GPU start, the part under the
 GPU spans of other command buffers retired before it, the runtime's own included
 (`scheduled_to_gpu_start_behind_nanos`); GPU end to handlers split at the completion thread's six
@@ -3544,7 +3545,15 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   is made (`hostQueryReset`), and a pair as its command buffer retires, those of the two its
   submissions wrote, so no command buffer the GPU runs resets a query. A command buffer with no
   commands, or whose last segment has none, records a `VkCommandBuffer` for its timestamps. One
-  that ends with an error has GPU times of 0. The runtime's own command buffers, which no Metal
+  that ends with an error after the GPU ran it (a command of it used a memoryless texture) has the
+  times its timestamps place, as Metal reports the run of a command buffer that ended with an
+  error: observed on an Apple M3 Max under macOS 27.0.1, and on a Radeon Pro 5300M and a UHD
+  Graphics 630 under macOS 26.7.1, for command buffers that ended with an error (a protection
+  violation, or an invalid input) after the GPU ran some or all of their encoders, whose
+  `GPUStartTime` and `GPUEndTime` were positive and spanned the work that ran (`MTLCommandBuffer.h`:
+  `GPUStartTime` "Returns zero if it has not started"). One that ends with an error before its
+  timestamps are read (the device lost, or ended before its work was submitted) has GPU times of 0.
+  The runtime's own command buffers, which no Metal
   command buffer is (the uploads that lead a submission or go alone, and the Managed buffers'
   copy-ins), take a pair each from the same pools, written as their first command and their
   last, and read as they retire: `Metrics::runtime_command_buffers` counts them and

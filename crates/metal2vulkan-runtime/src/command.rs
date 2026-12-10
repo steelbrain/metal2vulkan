@@ -1130,7 +1130,9 @@ impl CommandBuffer {
     /// device reports one later by up to the time the runtime took to see a completion, and two
     /// command buffers of one queue can be reported overlapping, or a later one starting before
     /// an earlier one's end, by up to the difference of two completions' latencies (the runtime's
-    /// known gaps). 0 until it completes, and for one that ended with an error. One whose segments
+    /// known gaps). 0 until it completes; for one that ended with an error, its run's times where
+    /// the GPU ran it, as Metal reports them for such a command buffer, and 0 where no timestamp
+    /// was read (the device lost, or it ended before its work was submitted). One whose segments
     /// hold no commands, no event wait and no event signal writes no timestamp: its start and end
     /// are one time, the latest GPU end of its queue's command buffers before it, or its kernel
     /// end where that is later, as Metal reports for a command buffer that does no work.
@@ -1148,8 +1150,9 @@ impl CommandBuffer {
     /// own span on every device. The uploads and copy-ins the runtime submits ahead of it are not
     /// in it
     /// ([`Metrics::runtime_command_buffer_gpu_nanos`](crate::Metrics::runtime_command_buffer_gpu_nanos)).
-    /// 0 until it completes, and for one that ended with an error; its start time for one that
-    /// writes no timestamp.
+    /// 0 until it completes; for one that ended with an error, its run's end where the GPU ran
+    /// it, and 0 where no timestamp was read, as [`gpu_start_time`](Self::gpu_start_time); its
+    /// start time for one that writes no timestamp.
     pub fn gpu_end_time(&self) -> u64 {
         self.state().times.gpu_end
     }
@@ -2411,26 +2414,27 @@ pub(crate) fn retire(
     core.pool.ended(gpu.unbound.is_some());
     let (stamps, stages) = {
         let mut state = lock(&inner.state);
-        // One that ends with an error has GPU times of 0, though its timestamps were read. One
-        // with nothing for the GPU, as Metal reports it: its start and end equal, at its queue's
-        // previous command buffer's end or its own kernel end, whichever is later.
-        let gpu_times = match error {
-            Some(_) => None,
-            None => gpu_times.or_else(|| {
-                nothing_for_the_gpu(&gpu.segments).then(|| {
-                    let at = (inner.queue.last_end.load(Relaxed)).max(state.times.kernel_end);
-                    (at, at)
-                })
-            }),
-        };
+        // One whose timestamps were read has the times they place, as Metal reports the run of a
+        // command buffer that ended with an error after the GPU ran it as well as one that
+        // completed. One that completed with nothing for the GPU, as Metal reports it: its start
+        // and end equal, at its queue's previous command buffer's end or its own kernel end,
+        // whichever is later. Any other ended with an error with no timestamp read, and has GPU
+        // times of 0.
+        let gpu_times = gpu_times.or_else(|| {
+            (error.is_none() && nothing_for_the_gpu(&gpu.segments)).then(|| {
+                let at = (inner.queue.last_end.load(Relaxed)).max(state.times.kernel_end);
+                (at, at)
+            })
+        });
         if let Some((start, end)) = gpu_times {
             state.times.gpu_start = start;
             state.times.gpu_end = end;
             inner.queue.last_end.fetch_max(end, Relaxed);
         }
-        // One whose submission was a copy-in it took counts no stages: the copy's GPU run is the
-        // runtime's own (`Metrics::runtime_command_buffer_gpu_nanos`), and its handlers wait for
-        // that run, not for a GPU end of its own.
+        // Its stages are those of the times it reports, an error's included. One whose
+        // submission was a copy-in it took counts no stages: the copy's GPU run is the runtime's
+        // own (`Metrics::runtime_command_buffer_gpu_nanos`), and its handlers wait for that run,
+        // not for a GPU end of its own.
         let stages = (gpu_times.filter(|_| !gpu.copy_in_only))
             .map(|(start, end)| (state.times.kernel_end, start, end));
         state.status = match error {

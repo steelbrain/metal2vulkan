@@ -2980,15 +2980,15 @@ pub struct Metrics {
     /// The spans [`commit_to_scheduled`](Self::commit_to_scheduled) counts, summed, in
     /// nanoseconds.
     pub commit_to_scheduled_nanos: u64,
-    /// Command buffers that completed with GPU times by the span from their
+    /// Command buffers with GPU times, those that completed and those that ended with an error
+    /// after the GPU ran them, by the span from their
     /// [`kernel_end_time`](crate::CommandBuffer::kernel_end_time) to their
     /// [`gpu_start_time`](crate::CommandBuffer::gpu_start_time), in the buckets of
     /// [`commit_to_scheduled`](Self::commit_to_scheduled); 0 where the GPU start is placed before
     /// the kernel end, as for one that presents, scheduled once its call returned. Counted on the
-    /// completion thread as each retires, before its handlers run; one that ends with an error,
-    /// or completes without GPU times, counts none here or in the two below, and nor does one
-    /// with nothing for the GPU whose submission is a Managed buffer's copy-in: the copy's GPU run
-    /// is the runtime's own
+    /// completion thread as each retires, before its handlers run; one without GPU times counts
+    /// none here or in the two below, and nor does one with nothing for the GPU whose submission
+    /// is a Managed buffer's copy-in: the copy's GPU run is the runtime's own
     /// ([`runtime_command_buffer_gpu_nanos`](Self::runtime_command_buffer_gpu_nanos)), and its
     /// handlers wait for it.
     pub scheduled_to_gpu_start: [u64; STAGE_BUCKETS],
