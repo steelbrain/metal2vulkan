@@ -141,10 +141,10 @@ step "Package the published crates" \
     cargo package --workspace --exclude metal2vulkan-validation --exclude metal2vulkan-conformance \
     --exclude metal2vulkan-devtools --exclude metal2vulkan-harness -j "$jobs"
 step "Test metal2vulkan" \
-    cargo nextest run -p metal2vulkan -p metal2vulkan-air -p metal2vulkan-runtime \
-    -p metal2vulkan-devtools --all-features --build-jobs "$jobs"
+    cargo nextest run --no-fail-fast -p metal2vulkan -p metal2vulkan-air -p metal2vulkan-runtime \
+    -p metal2vulkan-devtools -p metal2vulkan-harness --all-features --build-jobs "$jobs"
 step "Test validation suite" \
-    cargo nextest run -p metal2vulkan-validation --all-features --build-jobs "$jobs"
+    cargo nextest run --no-fail-fast -p metal2vulkan-validation --all-features --build-jobs "$jobs"
 step "Doc tests" cargo test --workspace --all-features --doc -j "$jobs"
 step "Build what the device steps run (in the lavapipe image, on the host, next)" device_builds
 echo "::: linux-gate: the container's steps passed ($((SECONDS - gate_start)) s); the device steps follow"

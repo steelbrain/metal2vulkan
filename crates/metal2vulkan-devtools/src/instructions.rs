@@ -610,8 +610,8 @@ mod linux {
     pub(super) const TYPE_HARDWARE: u32 = 0;
     const HW_INSTRUCTIONS: u64 = 1;
     /// `PERF_TYPE_SOFTWARE` and its `PERF_COUNT_SW_TASK_CLOCK`.
-    const TYPE_SOFTWARE: u32 = 1;
-    const SW_TASK_CLOCK: u64 = 1;
+    pub(super) const TYPE_SOFTWARE: u32 = 1;
+    pub(super) const SW_TASK_CLOCK: u64 = 1;
     /// `perf_event_attr`'s bit fields `disabled`, `inherit`, `pinned`, `exclude_kernel` and
     /// `exclude_hv`, in a little-endian target's bit order.
     const DISABLED: u64 = 1 << 0;
@@ -1093,7 +1093,8 @@ mod tests {
     const ITERATIONS: u64 = 200_000;
 
     /// Whether this host lets an unprivileged process count its own user-space instructions: a
-    /// hardware unit the kernel lists, and `perf_event_paranoid` at 2 or below.
+    /// hardware unit the kernel lists, `perf_event_paranoid` at 2 or below, and no sandbox that
+    /// refuses the system call itself ([`perf_refused`]).
     fn counters_offered() -> bool {
         let paranoid = std::fs::read_to_string("/proc/sys/kernel/perf_event_paranoid")
             .ok()
@@ -1105,7 +1106,18 @@ mod tests {
                     .flatten()
                     .any(|entry| entry.file_name().to_string_lossy().starts_with("cpu_"))
             });
-        unit && paranoid.is_some_and(|level| level <= 2)
+        unit && paranoid.is_some_and(|level| level <= 2) && !perf_refused()
+    }
+
+    /// Whether a sandbox refuses `perf_event_open` itself, as Docker's default seccomp profile does
+    /// in the local gate's container (`scripts/linux-gate`): there every event is refused with
+    /// `EPERM`, the calling thread's own user-space task clock among them, which
+    /// `perf_event_paranoid` 2 lets any process open. Any other refusal of that clock is not a
+    /// sandbox's, so a fault of the opening code fails the tests rather than skip them.
+    fn perf_refused() -> bool {
+        use super::linux::{open_on, EXCLUDE_HV, EXCLUDE_KERNEL, SW_TASK_CLOCK, TYPE_SOFTWARE};
+        open_on(0, TYPE_SOFTWARE, SW_TASK_CLOCK, EXCLUDE_KERNEL | EXCLUDE_HV)
+            .is_err_and(|error| error.raw_os_error() == Some(libc::EPERM))
     }
 
     /// The CPUs this thread may run on.
