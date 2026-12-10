@@ -117,6 +117,7 @@ enum Made {
     },
     Texture(rt::Texture),
     Fence(rt::Fence),
+    SharedEvent(rt::SharedEvent),
     /// The resource a [`Step::Release`] dropped, an explicit state so that a step naming it is
     /// refused as one naming a resource never made is, and a [`Step::Make`] fills the slot again.
     Released,
@@ -289,6 +290,7 @@ fn make(on: &RtDevice, made: &[Made], resource: &Resource) -> Answer<Made> {
             })
         }
         Resource::Fence => Ok(Made::Fence(device.new_fence())),
+        Resource::SharedEvent => Ok(Made::SharedEvent(device.new_shared_event().map_err(of_rt)?)),
         Resource::Heap { size, storage } => heap(on, *size, *storage),
         Resource::HeapForTexture { spec, storage } => {
             let sized = (device.heap_texture_size_and_align(&descriptor(spec)?)).map_err(of_rt)?;
@@ -448,6 +450,16 @@ impl Run<'_> {
         match self.made.get(at) {
             Some(Made::Fence(fence)) => Ok(fence.clone()),
             _ => Err(Failure::named("NoSuchResource", format!("fence {at}"))),
+        }
+    }
+
+    fn shared_event(&self, at: usize) -> Answer<rt::SharedEvent> {
+        match self.made.get(at) {
+            Some(Made::SharedEvent(event)) => Ok(event.clone()),
+            _ => Err(Failure::named(
+                "NoSuchResource",
+                format!("shared event {at}"),
+            )),
         }
     }
 
@@ -824,6 +836,19 @@ impl Run<'_> {
             Step::WaitForFence { fence } => {
                 let fence = self.fence(*fence)?;
                 self.encoder()?.wait_for_fence(&fence).map_err(of_rt)
+            }
+            Step::SignalEvent { event, value } => {
+                let event = self.shared_event(*event)?;
+                self.end_encoding();
+                (self.command_buffer()?)
+                    .encode_signal_event(event.as_event(), *value)
+                    .map_err(of_rt)
+            }
+            Step::ReadEvent { event } => {
+                let value = self.shared_event(*event)?.signaled_value();
+                let slot = self.slot();
+                self.reads[slot] = Some(value.to_le_bytes().to_vec());
+                Ok(())
             }
             Step::Commit => self.close(),
         }

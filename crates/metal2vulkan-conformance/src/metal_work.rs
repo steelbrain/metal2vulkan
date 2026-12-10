@@ -63,10 +63,10 @@ use objc2::sel;
 use objc2_metal::{
     MTLBlitCommandEncoder, MTLBlitOption, MTLBuffer, MTLClearColor, MTLCommandBuffer,
     MTLCommandEncoder, MTLCommandQueue, MTLComputeCommandEncoder, MTLComputePipelineState,
-    MTLDevice, MTLFence, MTLHeap, MTLHeapDescriptor, MTLHeapType, MTLLoadAction, MTLOrigin,
-    MTLPixelFormat, MTLRegion, MTLRenderPassDescriptor, MTLResource, MTLResourceOptions, MTLSize,
-    MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureType,
-    MTLTextureUsage,
+    MTLDevice, MTLEvent, MTLFence, MTLHeap, MTLHeapDescriptor, MTLHeapType, MTLLoadAction,
+    MTLOrigin, MTLPixelFormat, MTLRegion, MTLRenderPassDescriptor, MTLResource, MTLResourceOptions,
+    MTLSharedEvent, MTLSize, MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureDescriptor,
+    MTLTextureType, MTLTextureUsage,
 };
 
 /// A per-sample read-back's compute pipeline state, by the kernel it runs.
@@ -138,6 +138,7 @@ enum Made {
     Heap(Retained<ProtocolObject<dyn MTLHeap>>),
     Texture(Retained<ProtocolObject<dyn MTLTexture>>),
     Fence(Retained<ProtocolObject<dyn MTLFence>>),
+    SharedEvent(Retained<ProtocolObject<dyn MTLSharedEvent>>),
     /// The resource a [`Step::Release`] dropped, as the runtime's side's interpreter keeps one.
     Released,
 }
@@ -348,6 +349,11 @@ fn make(
                 Failure::named("NewFence", "returned nil")
             })?))
         }
+        Resource::SharedEvent => {
+            Ok(Made::SharedEvent(device.newSharedEvent().ok_or_else(
+                || Failure::named("NewSharedEvent", "returned nil"),
+            )?))
+        }
         Resource::Heap { size, storage } => heap_of(*size, *storage),
         Resource::HeapForTexture { spec, storage } => {
             let descriptor = descriptor(spec)?;
@@ -504,6 +510,17 @@ impl Run<'_> {
         match self.made.get(at) {
             Some(Made::Fence(fence)) => Ok(fence.clone()),
             _ => Err(Failure::named("NoSuchResource", format!("fence {at}"))),
+        }
+    }
+
+    /// The shared event resource `at`.
+    fn shared_event(&self, at: usize) -> Answer<Retained<ProtocolObject<dyn MTLSharedEvent>>> {
+        match self.made.get(at) {
+            Some(Made::SharedEvent(event)) => Ok(event.clone()),
+            _ => Err(Failure::named(
+                "NoSuchResource",
+                format!("shared event {at}"),
+            )),
         }
     }
 
@@ -990,6 +1007,20 @@ impl Run<'_> {
             Step::WaitForFence { fence } => {
                 let fence = self.fence(*fence)?;
                 self.encoder()?.waitForFence(&fence);
+                Ok(())
+            }
+            Step::SignalEvent { event, value } => {
+                let event = self.shared_event(*event)?;
+                self.end_encoding();
+                let as_event: &ProtocolObject<dyn MTLEvent> = ProtocolObject::from_ref(&*event);
+                self.command_buffer()?
+                    .encodeSignalEvent_value(as_event, *value);
+                Ok(())
+            }
+            Step::ReadEvent { event } => {
+                let value = self.shared_event(*event)?.signaledValue();
+                let slot = self.slot();
+                self.reads[slot] = Some(value.to_le_bytes().to_vec());
                 Ok(())
             }
             Step::Commit => self.close(),

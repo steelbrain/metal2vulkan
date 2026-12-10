@@ -151,6 +151,14 @@
                   }
                 },
                 {
+                  "name": "gpu-times/0/span-is-zero",
+                  "observed": {
+                    "value": {
+                      "bool": false
+                    }
+                  }
+                },
+                {
                   "name": "gpu-times/1/positive/GPUStartTime",
                   "observed": {
                     "value": {
@@ -171,6 +179,14 @@
                   "observed": {
                     "value": {
                       "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "gpu-times/1/span-is-zero",
+                  "observed": {
+                    "value": {
+                      "bool": false
                     }
                   }
                 },
@@ -217,31 +233,31 @@
       "chip": "apple-m3-max",
       "os_build": "26A434",
       "rounds": 8,
-      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 2.46",
-      "instrument": 257,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 2.98",
+      "instrument": 284,
       "times": {
         "case": "command-buffer-error-times",
         "calls": 1,
-        "in_calls": 3666042,
-        "on_cpu": 221875,
-        "blocked": 3453584,
-        "elsewhere": 3323875,
-        "spend": 6989917,
-        "spend_least": 6774166,
-        "spend_most": 8262666,
+        "in_calls": 4705958,
+        "on_cpu": 330666,
+        "blocked": 4347417,
+        "elsewhere": 3992333,
+        "spend": 8685917,
+        "spend_least": 8337250,
+        "spend_most": 9840833,
         "per_call": [
           {
             "call": "work",
             "least_calls": 1,
             "most_calls": 1,
-            "wall": 3666042,
-            "on_cpu": 221875,
-            "blocked": 3453584,
-            "wall_least": 3572458,
-            "wall_most": 4782083,
-            "wall_total": 3666042,
-            "on_cpu_total": 221875,
-            "blocked_total": 3453584
+            "wall": 4705958,
+            "on_cpu": 330666,
+            "blocked": 4347417,
+            "wall_least": 4538541,
+            "wall_most": 5472916,
+            "wall_total": 4705958,
+            "on_cpu_total": 330666,
+            "blocked_total": 4347417
           }
         ]
       }

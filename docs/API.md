@@ -3560,6 +3560,22 @@ named states the rule in full.
   `Committed` until the signal is staged, which the M3 Max's hold covers. The GPU's order and
   when each command buffer completes are the same either way; what moves is when the program's
   threads and handlers see `Scheduled`.
+- **A command buffer that ends with `InvalidResource` runs its other commands**
+  (`metal2vulkan-runtime`'s `CommandBufferError::InvalidResource`). Which of such a command
+  buffer's other commands take effect is undefined in Metal's documents: `MTLCommandBuffer.h`
+  says of `MTLCommandBufferStatusError` only "Execution of the command buffer was aborted due to
+  an error during execution", and of `MTLCommandBufferErrorInvalidResource` "The command buffer
+  referenced an invalid resource." The runtime records nothing for the command that fails it (a
+  blit of a `Memoryless` texture among them, the runtime's README, Textures) and runs every
+  other command of it, its event signals included, as it runs a command buffer that completes.
+  An Apple M3 Max with macOS 27.0.1 keeps the work and the signals up to the command buffer's
+  last event signal before the failing encoder and drops the rest: with no signal before it, a
+  fill in an earlier encoder leaves its buffer as it was; with a signal between that fill's
+  encoder and the failing one, the fill lands and the event reaches the signal's value; a fill
+  and a signal after the failing encoder do not land (the conformance cases
+  `command-buffer-error-times` and `command-buffer-error-work`). Both report `Error` with
+  `InvalidResource` and positive, ordered `GPUStartTime` and `GPUEndTime`, and the queue's next
+  command buffer runs and completes as usual on both.
 
 **Command queues**
 

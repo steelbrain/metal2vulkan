@@ -321,6 +321,9 @@ pub enum Resource {
     /// It holds no memory, reaches no GPU on its own and is never read, so a program that makes
     /// one allocates nothing a device can fault on.
     Fence,
+    /// `newSharedEvent`: an event a command buffer signals ([`Step::SignalEvent`]) and the host
+    /// reads ([`Step::ReadEvent`]). It holds no memory a command reaches.
+    SharedEvent,
     /// A view of `texture` in `format`, over `level_count` levels from `level` and `slice_count`
     /// slices from `slice`, as a 2D multisample texture where `flatten`.
     ///
@@ -604,6 +607,13 @@ pub enum Step {
     /// `waitForFence:` of the blit encoder: this encoder's commands wait for the fence's last
     /// update before them in the queue's commit order.
     WaitForFence { fence: usize },
+    /// `encodeSignalEvent:value:` of the command buffer, after its blit encoder is closed, as Metal
+    /// takes the call only with no encoder open: the event takes `value` once the commands before
+    /// it complete.
+    SignalEvent { event: usize, value: u64 },
+    /// The host's read of a shared event's `signaledValue` at this step, which answers a read: the
+    /// value as eight little-endian bytes.
+    ReadEvent { event: usize },
     /// Close the blit encoder, commit the command buffer and wait for it: its status is recorded
     /// and every read-back the steps before it asked for is answered.
     Commit,
@@ -666,7 +676,10 @@ impl Step {
     pub fn reads(&self) -> bool {
         matches!(
             self,
-            Step::GetBytes { .. } | Step::ReadBuffer { .. } | Step::ReadSamples { .. }
+            Step::GetBytes { .. }
+                | Step::ReadBuffer { .. }
+                | Step::ReadSamples { .. }
+                | Step::ReadEvent { .. }
         )
     }
 }
