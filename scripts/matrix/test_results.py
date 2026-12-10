@@ -781,6 +781,45 @@ class RuleTests(unittest.TestCase):
             self.assertEqual(results.time_outliers(times, bases, first, {"d"}), ({"d": [
                 f"{head}; base harness not carried: no like-for-like"]}, {}))
 
+    def test_a_pair_within_its_own_base_passes_where_the_other_gpus_moved_and_notes_the_spread(self):
+        # Round 3426d2fd04-1210-1046 (base 12dc61d746): create_private_16MiB got faster on the other cards and stood
+        # still on the RTX 5080, out on its first pass at 1.06x against a median of 0.71x. Its pair, alternated with
+        # the base's build, is 1.00x: within TIME_OUTLIER times its own base it passes, its line noting the cross-card
+        # spread. A pair past TIME_OUTLIER times both the median and its own base still fails, and a median at or
+        # above 1 decides as before.
+        row = "create_private_16MiB"
+        key = results.HARNESS_NEW + row
+        shown = ("; alternated with its base's build on this card, its lowest of 2 processes, {} us, over the base "
+                 "build's lowest of 2, {} us, is {}x (tip {} us; base {} us)")
+
+        def judged(first_pass, tip, base):
+            """time_outliers over the legs of FIRST_PASS, {leg: its first pass's time over a base of 100 us}, where
+            d's re-time holds TIP, its tip's processes, and BASE, its base build's, by pair."""
+            bases = {leg: {key: 100.0} for leg in first_pass}
+            times = {leg: {key: 100.0 * ratio} for leg, ratio in first_pass.items()}
+            first = results.outliers_to_retime(results.outlier_keys(times, bases))
+            self.assertEqual(results.alone_rows(first["d"]), [row])
+            for prefix, values in ((results.HARNESS_ALONE, tip), (results.HARNESS_ALONE_BASE, base)):
+                times["d"].update({f"{prefix}{row}/{n}/new": value for n, value in enumerate(values, 1)})
+            return results.time_outliers(times, bases, first)
+
+        moved = {"a": 0.50, "b": 0.71, "d": 1.06}
+        head = f"time {key}: 1.06x its base, against a median of 0.71x over 3 GPUs in the first pass"
+        with self.subTest("the round's pair, 1.00x against a median of 0.71x, passes with the spread noted"):
+            self.assertEqual(judged(moved, [58.8, 62.3], [69.4, 58.8]), ({}, {"d": [
+                head + shown.format("58.8", "58.8", "1.00", "58.8, 62.3", "69.4, 58.8") + ": within 1.25 times its "
+                "own base, so it passes; note: on this row the GPUs moved 0.71x (the first pass's median) and this "
+                "card 1.00x (its pair), a cross-card spread past 1.25 times that median"]}))
+        with self.subTest("a pair at 1.40x against a median of 0.71x, past both, fails"):
+            self.assertEqual(judged(moved, [70.0, 72.0], [50.0, 51.0]), ({"d": [
+                head + shown.format("70.0", "50.0", "1.40", "70.0, 72.0", "50.0, 51.0") + ": high in every "
+                f"process{results.PAIR_CONFIRM}"]}, {}))
+        with self.subTest("a pair at 1.40x against a median of 1.20x passes on the median, as before"):
+            self.assertEqual(judged({"a": 1.10, "b": 1.20, "d": 1.60}, [70.0, 72.0], [50.0, 51.0]), ({}, {"d": [
+                f"time {key}: 1.60x its base, against a median of 1.20x over 3 GPUs in the first pass"
+                + shown.format("70.0", "50.0", "1.40", "70.0, 72.0", "50.0, 51.0") + ": within 1.25 times the "
+                "median, so it passes"]}))
+
     def test_the_golden_table_moving_fails_unless_a_commit_since_the_bless_is_its_fix(self):
         # The golden test's two panics, as its captured output prints them.
         changed = ("    tests/golden_hashes.tsv: output changed under an unchanged key: 333 cell(s) "
