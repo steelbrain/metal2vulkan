@@ -8,11 +8,12 @@ use crate::floor::{
     choose, decide, flag_names, limits, vulkan_name, BelowFloor, Features, IndirectCommandLimits,
     MemoryTypes, Missing, Queried, ALPHA_TO_ONE, ATTACHMENT_READS, ATTACHMENT_READ_EXTENSIONS,
     BARYCENTRICS, BARYCENTRIC_EXTENSIONS, BORDER_SWIZZLE, BORDER_SWIZZLE_EXTENSIONS,
-    DEVICE_EXTENSIONS, EXTENDED_DYNAMIC_STATE, FAULT_REPORTS, FILL_MODES, INDIRECT_COMMANDS,
-    INSTANCE_EXTENSIONS, LINEAR_ATTACHMENTS, MEMORY_FLAG_NAMES, MIN_LOD_CLAMPS, OPTIONAL,
-    OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_ROBUSTNESS, PIXEL_INTERLOCK,
-    PORTABILITY, PORTABILITY_STATED, PRIVATE_MEMORY, QUAD_CONTROL, REQUIRED, RING_MEMORY,
-    SHARED_MEMORY, STEP_RATES, TIMESTAMP_BITS, TIME_DOMAINS, VERSION,
+    CALIBRATED_TIMESTAMP_EXTENSIONS, DEVICE_EXTENSIONS, EXTENDED_DYNAMIC_STATE, FAULT_REPORTS,
+    FILL_MODES, INDIRECT_COMMANDS, INSTANCE_EXTENSIONS, LINEAR_ATTACHMENTS, MEMORY_FLAG_NAMES,
+    MIN_LOD_CLAMPS, OPTIONAL, OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS,
+    PIPELINE_ROBUSTNESS, PIXEL_INTERLOCK, PORTABILITY, PORTABILITY_STATED, PRIVATE_MEMORY,
+    QUAD_CONTROL, REQUIRED, RING_MEMORY, SHARED_MEMORY, STEP_RATES, TIMESTAMP_BITS, TIME_DOMAINS,
+    VERSION,
 };
 use ash::vk;
 use std::collections::BTreeSet;
@@ -160,7 +161,7 @@ pub(super) fn at_the_floor() -> Queried {
             ..Default::default()
         }],
         memory: memory(&[DEVICE_LOCAL, SHARED_MEMORY, RING_MEMORY]),
-        time_domains: TIME_DOMAINS.to_vec(),
+        time_domains: Default::default(),
         generated_commands: crate::dgc::DgcProperties::default(),
     }
 }
@@ -1311,7 +1312,6 @@ fn every_missing_item_is_named_at_once() {
         [
             Missing::Extension(ash::khr::swapchain::NAME),
             Missing::Extension(ash::ext::robustness2::NAME),
-            Missing::Extension(ash::ext::calibrated_timestamps::NAME),
             Missing::Extension(ash::ext::line_rasterization::NAME),
             feature("VkPhysicalDeviceFeatures", "shaderInt64"),
             feature("VkPhysicalDeviceVulkan13Features", "dynamicRendering"),
@@ -1334,7 +1334,7 @@ fn every_missing_item_is_named_at_once() {
     assert_eq!(
         below.to_string(),
         "the device is below the runtime's floor: it lacks VK_KHR_swapchain; \
-         VK_EXT_robustness2; VK_EXT_calibrated_timestamps; VK_EXT_line_rasterization; VkPhysicalDeviceFeatures.shaderInt64; VkPhysicalDeviceVulkan13Features.dynamicRendering; \
+         VK_EXT_robustness2; VK_EXT_line_rasterization; VkPhysicalDeviceFeatures.shaderInt64; VkPhysicalDeviceVulkan13Features.dynamicRendering; \
          maxColorAttachments 4, below 8; a queue family with graphics and compute; a memory \
          type with VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | \
          VK_MEMORY_PROPERTY_HOST_COHERENT_BIT for buffers (the device offers buffers: type 0 \
@@ -2154,6 +2154,11 @@ fn the_readme_states_the_floor() {
         )
         .chain(DEVICE_EXTENSIONS.iter().map(|name| (name, "device")))
         .chain(
+            CALIBRATED_TIMESTAMP_EXTENSIONS
+                .iter()
+                .map(|name| (name, "device, optional with both time domains")),
+        )
+        .chain(
             OPTIONAL_EXTENSIONS
                 .iter()
                 .map(|name| (name, "device, where listed")),
@@ -2644,29 +2649,40 @@ fn a_device_with_no_cached_coherent_type_opens_where_the_floor_chooses_its_types
     });
 }
 
-/// A device that does not calibrate the host clock's time domain with its own is below the floor,
-/// named for the domain; one that calibrates neither is named for both, its own first.
+/// Plain Vulkan timestamp queries are sufficient for the floor.
 #[test]
-fn a_device_that_does_not_calibrate_the_host_clock_is_below_the_floor() {
+fn calibrated_timestamps_are_optional() {
+    let capabilities = decide(&at_the_floor()).expect("ordinary timestamp queries");
+    for extension in CALIBRATED_TIMESTAMP_EXTENSIONS {
+        assert!(!capabilities.extensions.contains(&extension));
+    }
+}
+
+#[test]
+fn calibration_uses_the_extension_that_reports_both_domains() {
     let mut device = at_the_floor();
-    device.time_domains = vec![vk::TimeDomainKHR::DEVICE];
-    let host = crate::floor::time_domain_name(crate::HOST_DOMAIN);
-    let missing = only_missing(&device);
-    assert_eq!(missing, Missing::TimeDomain(host));
-    assert_eq!(
-        missing.to_string(),
-        format!("the calibrateable time domain {host}")
-    );
-    device.time_domains.clear();
-    let Err(below) = decide(&device) else {
-        panic!("the device is above the floor");
+    let [ext, khr] = CALIBRATED_TIMESTAMP_EXTENSIONS;
+    let selected = |device: &Queried| {
+        decide(device)
+            .expect("calibration is optional")
+            .extensions
+            .into_iter()
+            .find(|name| CALIBRATED_TIMESTAMP_EXTENSIONS.contains(name))
     };
-    assert_eq!(
-        below.missing,
-        [
-            Missing::TimeDomain("VK_TIME_DOMAIN_DEVICE_EXT"),
-            Missing::TimeDomain(host)
-        ]
-    );
-    assert!(TIME_DOMAINS[1] == crate::HOST_DOMAIN);
+
+    // The domains for different extensions cannot be combined into a pair.
+    device.extensions.extend([ext.to_owned(), khr.to_owned()]);
+    device.time_domains = [vec![vk::TimeDomainKHR::DEVICE], vec![crate::HOST_DOMAIN]];
+    assert_eq!(selected(&device), None);
+
+    device.time_domains[1] = TIME_DOMAINS.to_vec();
+    assert_eq!(selected(&device), Some(khr));
+
+    // Keep EXT as before when both extensions work.
+    device.time_domains[0] = TIME_DOMAINS.to_vec();
+    assert_eq!(selected(&device), Some(ext));
+    device.extensions.retain(|name| name.as_c_str() != khr);
+    assert_eq!(selected(&device), Some(ext));
+    device.time_domains[0].clear();
+    assert_eq!(selected(&device), None);
 }

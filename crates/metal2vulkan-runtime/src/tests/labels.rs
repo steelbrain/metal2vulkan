@@ -199,6 +199,7 @@ labels! {
     CommandStageHistograms = "command_stage_histograms",
     CommandStates = "command_states",
     CommandTimes = "command_times",
+    CommandTimesUncalibrated = "command_times_uncalibrated",
     CommandTimesLate = "command_times_late",
     CommandTwoQueues = "command_two_queues",
     CommandTwoQueuesEvent = "command_two_queues_event",

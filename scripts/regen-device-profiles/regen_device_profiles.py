@@ -104,7 +104,6 @@ RUNTIME_FLOOR = {
     "extensions": {
         "VK_KHR_swapchain": 1,
         "VK_EXT_robustness2": 1,
-        "VK_EXT_calibrated_timestamps": 1,
         "VK_EXT_line_rasterization": 1,
     },
     "features": {

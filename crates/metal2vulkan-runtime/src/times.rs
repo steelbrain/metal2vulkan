@@ -10,11 +10,12 @@
 //! and last ([`begin_own`], [`end_own`]), and their spans are summed as they retire
 //! (`Metrics::runtime_command_buffer_gpu_nanos`).
 //! The GPU times are the two timestamps placed on the host clock by the device's last calibration
-//! (`VK_EXT_calibrated_timestamps`, one reading of the GPU's clock and the host's together): one
+//! (one reading of the GPU's clock and the host's together with the EXT or KHR extension): one
 //! as the device starts, then one at a completion once [`CALIBRATION_PERIOD`] has passed since
 //! the last, the calibration moved earlier where it would place a command buffer's end after the
 //! host time the completion thread saw it complete. The kernel times are the host time at commit
-//! and when the submit call that passed the last segment returned.
+//! and when the submit call that passed the last segment returned. Without correlation, the
+//! queries still measure elapsed GPU time, but no GPU times on the host clock are reported.
 
 use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};
@@ -95,16 +96,16 @@ fn host_nanos(value: u64) -> Option<u64> {
     }
 }
 
-/// No Metal counterpart: the host time domain of [`host_time`]'s clock, which the floor requires
-/// the device to calibrate with its own (`VK_TIME_DOMAIN_DEVICE_EXT`).
+/// No Metal counterpart: the host time domain of [`host_time`]'s clock, which optional calibration reads
+/// together with the device clock (`VK_TIME_DOMAIN_DEVICE_EXT`).
 #[cfg(all(unix, not(target_os = "macos")))]
 pub const HOST_DOMAIN: vk::TimeDomainKHR = vk::TimeDomainKHR::CLOCK_MONOTONIC;
-/// No Metal counterpart: the host time domain of [`host_time`]'s clock, which the floor requires
-/// the device to calibrate with its own (`VK_TIME_DOMAIN_DEVICE_EXT`).
+/// No Metal counterpart: the host time domain of [`host_time`]'s clock, which optional calibration reads
+/// together with the device clock (`VK_TIME_DOMAIN_DEVICE_EXT`).
 #[cfg(target_os = "macos")]
 pub const HOST_DOMAIN: vk::TimeDomainKHR = vk::TimeDomainKHR::CLOCK_MONOTONIC_RAW;
-/// No Metal counterpart: the host time domain of [`host_time`]'s clock, which the floor requires
-/// the device to calibrate with its own (`VK_TIME_DOMAIN_DEVICE_EXT`).
+/// No Metal counterpart: the host time domain of [`host_time`]'s clock, which optional calibration reads
+/// together with the device clock (`VK_TIME_DOMAIN_DEVICE_EXT`).
 #[cfg(windows)]
 pub const HOST_DOMAIN: vk::TimeDomainKHR = vk::TimeDomainKHR::QUERY_PERFORMANCE_COUNTER;
 
@@ -169,7 +170,56 @@ pub(crate) struct Stamped {
     pub(crate) end: u64,
 }
 
-/// One reading of the GPU's clock and the host's together (`vkGetCalibratedTimestampsEXT`): the
+/// Dispatch for the extension selected by the floor. EXT and KHR use distinct entry points.
+pub(crate) enum CalibratedTimestamps {
+    Ext(ash::ext::calibrated_timestamps::Device),
+    Khr(ash::khr::calibrated_timestamps::Device),
+}
+
+impl CalibratedTimestamps {
+    pub(crate) fn load(
+        instance: &ash::Instance,
+        device: &ash::Device,
+        enabled: &[&std::ffi::CStr],
+    ) -> Option<Self> {
+        // SAFETY: this live device was created from the instance with the supplied extensions.
+        let has_command = |name: &std::ffi::CStr| unsafe {
+            instance
+                .get_device_proc_addr(device.handle(), name.as_ptr())
+                .is_some()
+        };
+        if enabled.contains(&ash::ext::calibrated_timestamps::NAME)
+            && has_command(c"vkGetCalibratedTimestampsEXT")
+        {
+            Some(Self::Ext(ash::ext::calibrated_timestamps::Device::new(
+                instance, device,
+            )))
+        } else if enabled.contains(&ash::khr::calibrated_timestamps::NAME)
+            && has_command(c"vkGetCalibratedTimestampsKHR")
+        {
+            Some(Self::Khr(ash::khr::calibrated_timestamps::Device::new(
+                instance, device,
+            )))
+        } else {
+            None
+        }
+    }
+
+    /// SAFETY: `infos` must name domains supported by this device.
+    unsafe fn read(
+        &self,
+        infos: &[vk::CalibratedTimestampInfoKHR<'_>],
+    ) -> ash::prelude::VkResult<(Vec<u64>, u64)> {
+        unsafe {
+            match self {
+                Self::Ext(ext) => ext.get_calibrated_timestamps(infos),
+                Self::Khr(khr) => khr.get_calibrated_timestamps(infos),
+            }
+        }
+    }
+}
+
+/// One reading of the GPU's clock and the host's together (`vkGetCalibratedTimestamps*`): the
 /// device's tick and the host nanoseconds of the same moment.
 #[derive(Clone, Copy)]
 pub(crate) struct Calibration {
@@ -180,6 +230,7 @@ pub(crate) struct Calibration {
 impl Calibration {
     /// Reads the two clocks in one call, or None where the call fails.
     pub(crate) fn read(core: &Core) -> Option<Calibration> {
+        let calibrated = core.calibrated.as_ref()?;
         let infos = [
             vk::CalibratedTimestampInfoKHR::default().time_domain(vk::TimeDomainKHR::DEVICE),
             vk::CalibratedTimestampInfoKHR::default().time_domain(HOST_DOMAIN),
@@ -187,7 +238,7 @@ impl Calibration {
         // The call's own time, counted with it (`Metrics::calibrations`): two clock reads.
         let began = host_time();
         // SAFETY: the device enables the extension (the floor's), and calibrates both domains.
-        let read = unsafe { core.calibrated.get_calibrated_timestamps(&infos) };
+        let read = unsafe { calibrated.read(&infos) };
         core.counters.calibrated(host_time().saturating_sub(began));
         let (values, _) = read.ok()?;
         let host = host_nanos(values[1])?;

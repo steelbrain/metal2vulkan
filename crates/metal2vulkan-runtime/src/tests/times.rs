@@ -20,6 +20,9 @@ fn durations_count_ticks_of_the_period_across_a_wrap() {
     assert_eq!(ticks.span(before, 5), 781);
     // An end before the start is no duration.
     assert_eq!(ticks.span(1_096, 1_000), 0);
+    // A 48-bit queue can return undefined high bits. They do not affect a relative duration.
+    let adreno = Ticks::new(2.5, 48);
+    assert_eq!(adreno.span(u64::MAX - 4, (1 << 60) | 3), 20);
     let full = Ticks::new(1.0, 64);
     assert_eq!(full.span(u64::MAX - 1, 3), 5);
 }
