@@ -1,7 +1,7 @@
 //! A command buffer's times (`times.rs`) without a device: the durations of the GPU's ticks across
 //! the wrap of their valid bits; timestamps placed on the host clock by a calibration either side
 //! of its reading, and by the completion seen where the calibration would place them after it;
-//! and the host clock they are placed on rising.
+//! the overlap pairings taken at completions allow; and the host clock they are placed on rising.
 
 use crate::times::{Calibration, Ticks};
 
@@ -20,9 +20,10 @@ fn durations_count_ticks_of_the_period_across_a_wrap() {
     assert_eq!(ticks.span(before, 5), 781);
     // An end before the start is no duration.
     assert_eq!(ticks.span(1_096, 1_000), 0);
-    // A 48-bit queue can return undefined high bits. They do not affect a relative duration.
-    let adreno = Ticks::new(2.5, 48);
-    assert_eq!(adreno.span(u64::MAX - 4, (1 << 60) | 3), 20);
+    // Only the valid bits count: values with bits set past a queue's 48 span as their low 48
+    // bits do, across the wrap (8 ticks of 2.5 ns).
+    let bits48 = Ticks::new(2.5, 48);
+    assert_eq!(bits48.span(u64::MAX - 4, (1 << 60) | 3), 20);
     let full = Ticks::new(1.0, 64);
     assert_eq!(full.span(u64::MAX - 1, 3), 5);
 }
@@ -65,6 +66,50 @@ fn a_calibration_65_s_ahead_places_times_by_the_completion() {
         off.place(&ticks, (start + ahead, end + ahead), seen),
         (2_001_000, 2_002_000)
     );
+}
+
+/// A device without clock calibration pairs its clocks at completions (`Calibration::seen`): the
+/// round's latest end timestamp at the host time the round was seen. A later round seen sooner
+/// after its end moves the pairing earlier, and a command buffer placed before the move keeps its
+/// times, so two command buffers of one queue are placed overlapping by the difference of the two
+/// completions' latencies less the gap between them on the GPU, never more; each span stays
+/// exact, and no time is earlier than the GPU's own (the runtime's known gaps).
+#[test]
+fn completion_pairings_overlap_two_command_buffers_by_at_most_their_latencies_difference() {
+    let ticks = Ticks::new(1.0, 64);
+    // The GPU's tick `t` is host nanosecond `t + TRUE`.
+    const TRUE: u64 = 10_000_000;
+    // The first command buffer ran ticks 1_000 to 2_000 and its round was seen 200 us after its
+    // end; the round's pairing is its end at that host time.
+    let (first, first_late) = ((1_000, 2_000), 200_000);
+    let first_seen = first.1 + TRUE + first_late;
+    let mut pairing = calibration(first.1, first_seen);
+    let placed_first = pairing.place(&ticks, first, first_seen);
+    assert_eq!(placed_first, (first.0 + TRUE + first_late, first_seen));
+    for gap in [0, 50_000, 180_000, 300_000] {
+        let mut pairing = pairing;
+        // The second starts `gap` ticks after the first ends, runs 3_000, and its round is seen
+        // 20 us after its end.
+        let second = (first.1 + gap, first.1 + gap + 3_000);
+        let second_late = 20_000;
+        let second_seen = second.1 + TRUE + second_late;
+        let (start, end) = pairing.place(&ticks, second, second_seen);
+        assert_eq!(end - start, 3_000, "gap {gap}: the span");
+        assert!(
+            end <= second_seen,
+            "gap {gap}: no end after its completion was seen"
+        );
+        assert!(
+            start >= second.0 + TRUE,
+            "gap {gap}: no time before the GPU's own"
+        );
+        let overlap = placed_first.1.saturating_sub(start);
+        assert_eq!(
+            overlap,
+            (first_late - second_late).saturating_sub(gap),
+            "gap {gap}: the overlap is the latencies' difference less the gap"
+        );
+    }
 }
 
 #[test]

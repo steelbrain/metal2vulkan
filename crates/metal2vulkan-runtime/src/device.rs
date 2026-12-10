@@ -277,7 +277,9 @@ pub(crate) struct Core {
     pub(crate) counters: Counters,
     /// What the device's timestamps count.
     pub(crate) ticks: Ticks,
-    /// The optional Vulkan device commands for reading the GPU's clock with the host's.
+    /// The clock calibration extension's commands, which read the GPU's clock with the host's,
+    /// where the floor chose one (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`); none on a device
+    /// without clock calibration, which pairs the clocks at completions (`times::Calibration`).
     pub(crate) calibrated: Option<crate::times::CalibratedTimestamps>,
     /// Device creation enabled the attachment feedback loop (`floor::Capabilities::feedback_loop`):
     /// a draw reads an attachment of its pass with the image in the feedback layout, through a
@@ -641,7 +643,11 @@ pub struct DeviceOptions {
     /// both. The Vulkan device, its memory types and every other answer are the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) two_copies: bool,
-    /// For device tests, open without enabling either timestamp calibration extension.
+    /// For the device tests: the view of a device without clock calibration. Where true, device
+    /// creation enables neither of the floor's calibration extensions
+    /// (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`), as on a device whose query offers neither, and
+    /// the completion thread pairs the clocks at completions; where false, the floor's query
+    /// decides. The Vulkan device and every other answer are the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) without_calibration: bool,
     /// For the device tests: the physical device's queue families as the device's making reads

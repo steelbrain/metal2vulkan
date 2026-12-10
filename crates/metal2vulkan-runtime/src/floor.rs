@@ -33,16 +33,19 @@ pub const DEVICE_EXTENSIONS: &[&CStr] = &[
     ash::ext::line_rasterization::NAME,
 ];
 
-/// The time domains needed for optional GPU clock calibration: the device's
-/// own clock, and the host clock of [`host_time`](crate::host_time)
-/// ([`HOST_DOMAIN`](crate::HOST_DOMAIN)).
+/// No Metal counterpart: the time domains a device with clock calibration reads together, by
+/// which a device's calibration extension qualifies: its own clock, and the host clock of
+/// [`host_time`](crate::host_time) ([`HOST_DOMAIN`](crate::HOST_DOMAIN)).
 pub const TIME_DOMAINS: [vk::TimeDomainKHR; 2] =
     [vk::TimeDomainKHR::DEVICE, crate::times::HOST_DOMAIN];
 
-/// Alternatives for host-clock GPU times. Prefer the existing EXT path when both work.
+/// The clock calibration extensions, in the order the floor takes them: device creation enables
+/// the first the device lists whose own time-domain query holds both of [`TIME_DOMAINS`], the KHR
+/// before the EXT it was promoted from, whose commands and structures are the same. A device with
+/// neither places GPU times by its completions (`times::Calibration`).
 pub(crate) const CALIBRATED_TIMESTAMP_EXTENSIONS: [&CStr; 2] = [
-    ash::ext::calibrated_timestamps::NAME,
     ash::khr::calibrated_timestamps::NAME,
+    ash::ext::calibrated_timestamps::NAME,
 ];
 
 /// The device extensions device creation enables where the device lists them: the SIMD groups'
@@ -1023,7 +1026,8 @@ pub(crate) struct Queried {
     pub(crate) extensions: Vec<CString>,
     pub(crate) families: Vec<vk::QueueFamilyProperties>,
     pub(crate) memory: vk::PhysicalDeviceMemoryProperties,
-    /// The domains reported by each of [`CALIBRATED_TIMESTAMP_EXTENSIONS`], in the same order.
+    /// The time domains each of [`CALIBRATED_TIMESTAMP_EXTENSIONS`] reports by its own query, in
+    /// that order, read where the device lists it.
     pub(crate) time_domains: [Vec<vk::TimeDomainKHR>; 2],
     /// The generated commands' properties, read where the device lists
     /// `VK_EXT_device_generated_commands`.
@@ -1470,30 +1474,18 @@ unsafe fn query(
 
         queried.families = instance.get_physical_device_queue_family_properties(physical);
         queried.memory = instance.get_physical_device_memory_properties(physical);
-        // An unavailable domain query leaves that extension unusable for calibration.
-        if listed(ash::ext::calibrated_timestamps::NAME)
-            && entry
-                .get_instance_proc_addr(
-                    instance.handle(),
-                    c"vkGetPhysicalDeviceCalibrateableTimeDomainsEXT".as_ptr(),
-                )
-                .is_some()
-        {
+        // Each calibration extension's own query, where the device lists it (Vulkan resolves a
+        // listed device extension's instance commands); a device whose domains cannot be listed
+        // calibrates none.
+        if listed(ash::khr::calibrated_timestamps::NAME) {
             queried.time_domains[0] =
-                ash::ext::calibrated_timestamps::Instance::new(entry, instance)
+                ash::khr::calibrated_timestamps::Instance::new(entry, instance)
                     .get_physical_device_calibrateable_time_domains(physical)
                     .unwrap_or_default();
         }
-        if listed(ash::khr::calibrated_timestamps::NAME)
-            && entry
-                .get_instance_proc_addr(
-                    instance.handle(),
-                    c"vkGetPhysicalDeviceCalibrateableTimeDomainsKHR".as_ptr(),
-                )
-                .is_some()
-        {
+        if listed(ash::ext::calibrated_timestamps::NAME) {
             queried.time_domains[1] =
-                ash::khr::calibrated_timestamps::Instance::new(entry, instance)
+                ash::ext::calibrated_timestamps::Instance::new(entry, instance)
                     .get_physical_device_calibrateable_time_domains(physical)
                     .unwrap_or_default();
         }

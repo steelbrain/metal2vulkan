@@ -393,6 +393,44 @@ pub(crate) mod on_device {
         }
     }
 
+    /// [`each_device`], for a test of the GPU times, which a device places in one of two forms
+    /// (`times::Calibration`): each device runs `body` in its own form, then, where its floor took
+    /// a clock calibration extension, once more opened through the view of a device without one
+    /// (`DeviceOptions::without_calibration`), which pairs its clocks at completions. The second
+    /// run's name is the device's with ", without calibration" after it, and its label the test's
+    /// with [`UNCALIBRATED`](crate::tests::labels::UNCALIBRATED) after it.
+    pub(crate) fn each_device_in_both_time_forms(
+        test: Label,
+        mut body: impl FnMut(&str, &Instance, Device),
+    ) {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let device = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let calibrated = device.core().calibrated.is_some();
+            first_run(test.name(), name);
+            run_settled(test.name(), &instance, name, device, &mut body);
+            if !calibrated {
+                continue;
+            }
+            let view = DeviceOptions {
+                without_calibration: true,
+                ..DeviceOptions::default()
+            };
+            let device =
+                Device::new(physical, view).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert!(
+                device.core().calibrated.is_none(),
+                "{name}: without calibration"
+            );
+            first_run(&test.uncalibrated(), name);
+            let name = format!("{name}, without calibration");
+            run_settled(&test.uncalibrated(), &instance, &name, device, &mut body);
+        }
+    }
+
     /// What a test opens each device with ([`each_device_with`]).
     pub(crate) type Options = fn() -> DeviceOptions;
 
@@ -545,6 +583,12 @@ pub(crate) mod on_device {
         // compares the gauges across its work starts from settled ones.
         within("the seed", || device.core().caches.is_seeded());
         let counters = device.counters();
+        // The form the device places GPU times in, for a leg that names which clock calibration
+        // extension each card's device took.
+        let clock = match &device.core().calibrated {
+            Some(calibrated) => calibrated.name().to_string_lossy().into_owned(),
+            None => "completion pairings".to_owned(),
+        };
         body(name, instance, device);
         within("the teardown", || counters.gauges() == Gauges::default());
         print_gauges_at_drop(test, counters.gauges());
@@ -558,6 +602,11 @@ pub(crate) mod on_device {
         // ran the bound form on its card.
         let (bound, address) = (metrics.bound_dispatches, metrics.address_dispatches);
         println!("M2V-FORM {test} {name}: {bound} dispatches bound, {address} at their addresses");
+        let (calibrations, pairings) = (metrics.calibrations, metrics.completion_pairings);
+        println!(
+            "M2V-TIMES {test} {name}: GPU times by {clock}: {calibrations} calibrations, \
+             {pairings} completion pairings"
+        );
     }
 
     /// Buffers of 256 bytes in one Shared block, each zeroed.
@@ -1708,59 +1757,21 @@ pub(crate) mod on_device {
         });
     }
 
-    /// Vulkan work and handlers complete even when the device opens without clock correlation.
-    #[test]
-    fn commands_complete_without_calibration_and_keep_elapsed_gpu_time() {
-        let options = || DeviceOptions {
-            without_calibration: true,
-            ..Default::default()
-        };
-        each_device_with(
-            Label::CommandTimesUncalibrated,
-            options,
-            |name, _, device| {
-                assert!(!device.has_calibrated_timestamps(), "{name}");
-                let mut arena = Arena::new(&device);
-                let buffer = arena.buffer();
-                let queue = device.new_command_queue(4).expect("a queue");
-                let log = Log::default();
-
-                let work = queue.command_buffer().expect("a command buffer");
-                fill(&work, &buffer, 0x1234);
-                log.handlers("work", &work);
-                work.commit().expect("commit GPU work");
-                finished(name, &work);
-                assert_eq!(work.status(), CommandBufferStatus::Completed);
-                assert_eq!(word(&buffer), 0x1234);
-                assert_eq!(
-                    log.lines(),
-                    ["work scheduled Scheduled", "work completed Completed None"]
-                );
-                assert!(work.kernel_end_time() != 0);
-
-                let empty = queue.command_buffer().expect("an empty command buffer");
-                empty.commit().expect("commit empty buffer");
-                finished(name, &empty);
-                assert_eq!(empty.status(), CommandBufferStatus::Completed);
-                for cb in [work, empty] {
-                    assert_eq!((cb.gpu_start_time(), cb.gpu_end_time()), (0, 0));
-                }
-                let metrics = device.counters().metrics();
-                assert_eq!(metrics.calibrations, 0);
-                assert_eq!(metrics.gpu_run.iter().sum::<u64>(), 1, "{name}");
-                assert!(metrics.gpu_run_nanos > 0, "{name}");
-            },
-        );
-    }
-
-    /// Times, on the host clock: the kernel start at commit precedes the kernel end at scheduling;
-    /// each GPU start and end fall between `host_time` read before its commit and the host time
-    /// its completed handler reads, through pairs of timestamp queries its command buffers reuse,
-    /// with or without commands. (Each command buffer of one submission starting no earlier than
-    /// the one before ends is the group test's.)
+    /// Times, on the host clock, in both of the device's forms of GPU times (with its clock
+    /// calibration and without it): the kernel start at commit precedes the kernel end at
+    /// scheduling; each GPU start and end are positive, fall between `host_time` read before its
+    /// commit and the host time its completed handler reads, and lie no earlier than its kernel
+    /// start and kernel end, as Metal's do; one with commands spans its two timestamps' own span,
+    /// one without is one time; through pairs of timestamp queries its command buffers reuse.
+    /// The device's form shows in its counts: calibrations with clock calibration, pairings at
+    /// completions without. (Each command buffer of one submission starting no earlier than the
+    /// one before ends is the group test's.)
     #[test]
     fn every_device_times_command_buffers_on_the_host_clock() {
-        each_device(Label::CommandTimes, |name, _, device| {
+        each_device_in_both_time_forms(Label::CommandTimes, |name, _, device| {
+            let core = device.core();
+            let calibrated = core.calibrated.is_some();
+            lock(&core.stamped).clear();
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             // Fewer places than command buffers, so pairs of queries are reused.
@@ -1799,7 +1810,13 @@ pub(crate) mod on_device {
                 (0..24).collect::<Vec<_>>(),
                 "{name}: completion order"
             );
-            for (((_, start, end, handled), command_buffer), before) in
+            // The two timestamps of each command buffer with commands, in retirement order.
+            let mut spans = (lock(&core.stamped).iter())
+                .filter(|pair| !pair.own)
+                .map(|pair| core.ticks.span(pair.start, pair.end))
+                .collect::<Vec<_>>()
+                .into_iter();
+            for (((index, start, end, handled), command_buffer), before) in
                 ends.iter().zip(&committed).zip(&before)
             {
                 let (kernel_start, kernel_end) = (
@@ -1811,8 +1828,21 @@ pub(crate) mod on_device {
                     "{name}"
                 );
                 assert!(
-                    before <= start && start <= end && end <= handled,
+                    0 < *before && before <= start && start <= end && end <= handled,
                     "{name}: {before} {start} {end} {handled}"
+                );
+                assert!(
+                    kernel_start <= *start && kernel_end <= *end,
+                    "{name}: {index}: kernel {kernel_start}..{kernel_end}, GPU {start}..{end}"
+                );
+                let span = match index % 3 != 2 {
+                    true => spans.next().expect("its timestamps read"),
+                    false => 0,
+                };
+                assert_eq!(
+                    end - start,
+                    span,
+                    "{name}: {index}: the span of {start} {end}"
                 );
                 assert_eq!(
                     (
@@ -1823,23 +1853,94 @@ pub(crate) mod on_device {
                     "{name}"
                 );
             }
+            assert_eq!(
+                spans.next(),
+                None,
+                "{name}: one span for each with commands"
+            );
+            let metrics = device.counters().metrics();
+            let (calibrations, pairings) = (metrics.calibrations, metrics.completion_pairings);
+            println!("{name}: {calibrations} calibrations, {pairings} completion pairings");
+            match calibrated {
+                true => assert!(calibrations >= 1 && pairings == 0, "{name}"),
+                false => assert!(calibrations == 0 && pairings >= 1, "{name}"),
+            }
+        });
+    }
+
+    /// On a device without clock calibration, the first pairing of its clocks is taken at its
+    /// first completion, and the command buffers that completion retires are placed by it: the
+    /// device's first command buffer has positive GPU times, no earlier than its kernel times and
+    /// no later than its completed handler, apart by its timestamps' own span, and one pairing
+    /// has been taken.
+    #[test]
+    fn every_device_without_calibration_places_its_first_command_buffer_by_its_first_completion() {
+        let options = || DeviceOptions {
+            without_calibration: true,
+            ..DeviceOptions::default()
+        };
+        each_device_with(Label::CommandFirstPairing, options, |name, _, device| {
+            let core = device.core();
+            assert!(core.calibrated.is_none(), "{name}: without calibration");
+            let counters = device.counters();
+            assert_eq!(counters.completion_pairings(), 0, "{name}: no pairing yet");
+            let mut arena = Arena::new(&device);
+            let buffer = arena.buffer();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            fill(&command_buffer, &buffer, 7);
+            let handled: Arc<Mutex<Option<(u64, u64, u64)>>> = Arc::default();
+            let read = Arc::clone(&handled);
+            command_buffer
+                .add_completed_handler(move |cb| {
+                    let at = host_time();
+                    *lock(&read) = Some((cb.gpu_start_time(), cb.gpu_end_time(), at));
+                })
+                .expect("a completed handler");
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(word(&buffer), 7, "{name}");
+            let (start, end, at) = lock(&handled).expect("its completed handler ran");
+            let (kernel_start, kernel_end) = (
+                command_buffer.kernel_start_time(),
+                command_buffer.kernel_end_time(),
+            );
+            println!(
+                "{name}: the first command buffer: kernel {kernel_start}..{kernel_end}, GPU \
+                 {start}..{end}, handler at {at}"
+            );
+            assert!(
+                0 < kernel_start && kernel_start <= start && kernel_end <= end && end <= at,
+                "{name}: kernel {kernel_start}..{kernel_end}, GPU {start}..{end}, handler {at}"
+            );
+            let stamped = lock(&core.stamped).clone();
+            let pairs: Vec<_> = stamped.iter().filter(|pair| !pair.own).collect();
+            let [pair] = pairs.as_slice() else {
+                panic!("{name}: one command buffer's pair of timestamps: {stamped:?}");
+            };
+            assert_eq!(end - start, core.ticks.span(pair.start, pair.end), "{name}");
+            assert_eq!(counters.completion_pairings(), 1, "{name}: one pairing");
+            assert_eq!(device.counters().metrics().calibrations, 0, "{name}");
+            drop((command_buffer, queue, buffer, arena, device));
         });
     }
 
     /// A command buffer's GPU times are never later than the completion the runtime saw, by
-    /// however much a calibration's host time trails its GPU tick, and stay apart by their
-    /// timestamps' own span: here each calibration read a second late, whose placed times would
-    /// fall after the completed handler ran.
+    /// however much a pairing's host time trails its GPU tick, and stay apart by their
+    /// timestamps' own span: on a device with clock calibration, each calibration here read a
+    /// second late, whose placed times would fall after the completed handler ran; on one
+    /// without, whose pairing is a completion seen after its end, as the device's clocks give it.
     #[test]
     fn every_device_places_gpu_times_by_the_completion_seen_and_keeps_their_span() {
-        each_device(Label::CommandTimesLate, |name, _, device| {
+        each_device_in_both_time_forms(Label::CommandTimesLate, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = device.new_command_queue(4).expect("a queue");
             let core = device.core();
+            // Read by a calibration alone: a device without one pairs at completions.
             core.calibration_lateness
                 .store(1_000_000_000, Ordering::Relaxed);
-            // The first completion calibrates again, a period after the device's own reading.
+            // The first completion takes a pairing, a period after the device's own reading.
             thread::sleep(Duration::from_nanos(
                 crate::times::CALIBRATION_PERIOD * 3 / 2,
             ));
@@ -1887,24 +1988,39 @@ pub(crate) mod on_device {
         });
     }
 
-    /// The GPU's clock is calibrated against the host's as the device starts, then at a
-    /// completion once 100 ms have passed since the last calibration, never for each command
-    /// buffer: none while the device idles, and for a burst of 32 command buffers one at its first
-    /// completion and at most one more for each 100 ms it ran.
+    /// The GPU's clock is paired with the host's at a completion once 100 ms have passed since the
+    /// last pairing, never for each command buffer: none while the device idles, and for a burst
+    /// of 32 command buffers one at its first completion and at most one more for each 100 ms it
+    /// ran. A device with clock calibration also calibrates as it starts and never pairs at a
+    /// completion; one without takes its first pairing at its first completion and never
+    /// calibrates.
     #[test]
     fn every_device_calibrates_its_clock_once_a_period_at_a_completion() {
-        each_device(Label::CommandCalibration, |name, _, device| {
+        each_device_in_both_time_forms(Label::CommandCalibration, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
             let counters = &device.core().counters;
-            within(name, || counters.calibrations() >= 1);
-            let at_start = counters.calibrations();
+            let calibrated = device.core().calibrated.is_some();
+            // The pairings of the device's form, and the other form's, which stay 0.
+            let pairings = |counters: &crate::counters::Counters| match calibrated {
+                true => counters.calibrations(),
+                false => counters.completion_pairings(),
+            };
+            let others = |counters: &crate::counters::Counters| match calibrated {
+                true => counters.completion_pairings(),
+                false => counters.calibrations(),
+            };
+            match calibrated {
+                true => within(name, || pairings(counters) >= 1),
+                false => assert_eq!(pairings(counters), 0, "{name}: no completion yet"),
+            }
+            let at_start = pairings(counters);
             thread::sleep(Duration::from_millis(150));
             assert_eq!(
-                counters.calibrations(),
+                pairings(counters),
                 at_start,
-                "{name}: no calibration without a completion"
+                "{name}: no pairing without a completion"
             );
             let started = Instant::now();
             let burst: Vec<CommandBuffer> = (0..32)
@@ -1919,12 +2035,13 @@ pub(crate) mod on_device {
                 finished(name, command_buffer);
             }
             let elapsed = started.elapsed();
-            let added = counters.calibrations() - at_start;
+            let added = pairings(counters) - at_start;
             let periods = elapsed.as_millis() as u64 / 100 + 1;
             assert!(
                 (1..=periods).contains(&added),
-                "{name}: {added} calibrations for 32 command buffers in {elapsed:?}"
+                "{name}: {added} pairings for 32 command buffers in {elapsed:?}"
             );
+            assert_eq!(others(counters), 0, "{name}: the other form's pairings");
             assert_eq!(word(&buffer), 31, "{name}");
             drop((burst, buffer, arena, queue, device));
         });
@@ -2798,9 +2915,12 @@ pub(crate) mod on_device {
     /// and its span in each stage's sum: three committed in turn, each finished before the next,
     /// add three to each histogram, and to the sums the spans their own times give (from its
     /// commit, its kernel start, to its handlers' start, which lies before it is seen finished).
+    /// In both of the device's forms of GPU times: the completion thread's steps add up to each
+    /// span from a GPU end to its handlers only where that end is no later than the host time the
+    /// thread saw it complete.
     #[test]
     fn every_device_counts_each_command_buffer_once_in_every_stage_histogram() {
-        each_device(Label::CommandStageHistograms, |name, _, device| {
+        each_device_in_both_time_forms(Label::CommandStageHistograms, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = queue(&device);
@@ -2840,12 +2960,19 @@ pub(crate) mod on_device {
                 handled_by += host_time() - end;
             }
             let after = counters.metrics();
-            // The completion thread reads its first calibration as it starts, before it sees any
-            // completion, so three completions seen mean it has.
-            assert!(
-                after.calibrations >= 1,
-                "{name}: the completion thread's starting calibration"
-            );
+            // With clock calibration, the completion thread reads its first calibration as it
+            // starts, before it sees any completion, so three completions seen mean it has;
+            // without, the first completion took the first pairing.
+            match device.core().calibrated.is_some() {
+                true => assert!(
+                    after.calibrations >= 1 && after.completion_pairings == 0,
+                    "{name}: the completion thread's starting calibration"
+                ),
+                false => assert!(
+                    after.calibrations == 0 && after.completion_pairings >= 1,
+                    "{name}: the first completion's pairing"
+                ),
+            }
             let added: Vec<u64> = (sums(after).iter().zip(sums(before)))
                 .map(|(a, b)| a - b)
                 .collect();
@@ -4843,10 +4970,11 @@ pub(crate) mod on_device {
     /// A command buffer with nothing for the GPU takes no submission. Committed behind busy work
     /// on its queue and before more, it completes between them, its completed handler between
     /// theirs, its GPU start and end equal and at the busy one's end; committed alone, it
-    /// completes at once, its times equal and not before its commit. Metal reports both so.
+    /// completes at once, its times equal and not before its commit. Metal reports both so. In
+    /// both of the device's forms of GPU times.
     #[test]
     fn every_device_completes_an_empty_command_buffer_without_a_submission() {
-        each_device(Label::CommandEmpty, |name, _, device| {
+        each_device_in_both_time_forms(Label::CommandEmpty, |name, _, device| {
             let work = private(&device);
             let queue = queue(&device);
             let log = Log::default();

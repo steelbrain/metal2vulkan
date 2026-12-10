@@ -58,7 +58,7 @@ order, and a lower one never overrides a higher one.
    limit and memory-type queries. Product code holds no vendor, device or driver ID, and no
    runtime policy switch. A test enforces this for `metal2vulkan-runtime`. One form means one form per
    Vulkan capability: where the floor cannot require a feature, that feature's query may choose a
-   second form, for seventeen only: 16-bit floats, storage-image reads without a format, 64-bit
+   second form, for eighteen only: 16-bit floats, storage-image reads without a format, 64-bit
    atomics, 64-bit floats, SIMD groups (the subgroup size range with its stages and operations,
    and maximal reconvergence), unified memory (decided by
    Vulkan's physical device type alone: one copy of a Managed buffer on an integrated or CPU
@@ -170,7 +170,19 @@ order, and a lower one never overrides a higher one.
    neighbour, one whose neighbour is not active, not at the next 16 bytes or not in range, stores
    its words by themselves; a device without those classes keeps the four word stores; the ballot,
    the two shuffles and the tests each such quad adds, 192 of the stage bound's weight among them,
-   are recorded as a known gap, as is the word stores' cost on a device without those classes), and
+   are recorded as a known gap, as is the word stores' cost on a device without those classes), clock
+   calibration (ruled 12-10; a device that lists `VK_KHR_calibrated_timestamps` or
+   `VK_EXT_calibrated_timestamps`, the KHR first, whose time domains by that extension's query hold
+   both the device's domain and the host clock's (`floor::TIME_DOMAINS`), places a command
+   buffer's two timestamps on the host clock by one reading of both clocks together, taken as the
+   device starts and again at a completion once 100 ms have passed since the last; a device
+   without it places them by the completion it observed: the round's latest end timestamp at the
+   host time the completion thread saw the round complete, taken again at a completion once 100 ms
+   have passed, so on both forms no end is later than that host time and every span is the
+   timestamps' own; that the second form's times trail the GPU's by up to the completion thread's
+   latency, tightened by each later completion, and may cross by that much where the pairing is
+   taken again or where a later completion is seen sooner after its end, are recorded as a known
+   gap), and
    Shared memory's host
    coherence (decided by the host-coherent flag of the memory type
    Shared takes, the first host-visible, host-cached type a buffer can use, a host-coherent one

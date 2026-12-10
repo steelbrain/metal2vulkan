@@ -326,6 +326,8 @@ pub(crate) enum Metric {
     SamplerElementWrites,
     /// [`Metrics::stamps_not_available`].
     StampsNotAvailable,
+    /// [`Metrics::completion_pairings`].
+    CompletionPairings,
     /// [`Metrics::waits_behind_counter`].
     WaitsBehindCounter,
     /// [`Metrics::external_acquires`].
@@ -484,6 +486,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::UntimedCommandBuffers,
     Metric::SamplerElementWrites,
     Metric::StampsNotAvailable,
+    Metric::CompletionPairings,
     Metric::WaitsBehindCounter,
     Metric::ExternalAcquires,
     Metric::ExternalReleases,
@@ -911,6 +914,7 @@ struct Atomics {
     handler_tail_steps_nanos: [AtomicU64; HANDLER_STEPS],
     calibrations: AtomicU64,
     calibration_nanos: AtomicU64,
+    completion_pairings: AtomicU64,
     event_holds: [AtomicU64; STAGE_BUCKETS],
     held_starts: AtomicU64,
     held_start_gap_nanos: AtomicU64,
@@ -1341,6 +1345,7 @@ impl Counters {
             Metric::UntimedCommandBuffers => &a.untimed_command_buffers,
             Metric::SamplerElementWrites => &a.sampler_element_writes,
             Metric::StampsNotAvailable => &a.stamps_not_available,
+            Metric::CompletionPairings => &a.completion_pairings,
             Metric::WaitsBehindCounter => &a.waits_behind_counter,
             Metric::ExternalAcquires => &a.external_acquires,
             Metric::ExternalReleases => &a.external_releases,
@@ -2147,6 +2152,12 @@ impl Counters {
         self.atomics.calibrations.load(Relaxed)
     }
 
+    /// The pairings taken at completions ([`Metrics::completion_pairings`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn completion_pairings(&self) -> u64 {
+        self.atomics.completion_pairings.load(Relaxed)
+    }
+
     /// One more barrier that ended a blit of an image, holding `globals` global memory barriers.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn closed(&self, globals: u32) {
@@ -2438,6 +2449,7 @@ impl Counters {
                 .map(|n| n.load(Relaxed)),
             calibrations: a.calibrations.load(Relaxed),
             calibration_nanos: a.calibration_nanos.load(Relaxed),
+            completion_pairings: a.completion_pairings.load(Relaxed),
             event_holds: (a.event_holds.each_ref()).map(|n| n.load(Relaxed)),
             held_starts: a.held_starts.load(Relaxed),
             held_start_gap_nanos: a.held_start_gap_nanos.load(Relaxed),
@@ -3024,11 +3036,19 @@ pub struct Metrics {
     /// [`gpu_end_to_handler_steps_nanos`](Self::gpu_end_to_handler_steps_nanos), summed, in
     /// nanoseconds.
     pub gpu_end_to_handler_tail_steps_nanos: [u64; HANDLER_STEPS],
-    /// Calibrations of the GPU's clock against the host's (`vkGetCalibratedTimestampsKHR` calls):
-    /// one as the device starts, then one at a completion once 100 ms have passed since the last.
+    /// Calibrations of the GPU's clock against the host's, on a device with clock calibration
+    /// (`vkGetCalibratedTimestampsKHR` calls, or the EXT's): one as the device starts, then one
+    /// at a completion once 100 ms have passed since the last. 0 on a device without it.
     pub calibrations: u64,
     /// Those calls' time, summed, in nanoseconds of [`host_time`](crate::host_time).
     pub calibration_nanos: u64,
+    /// Pairings of the GPU's clock with the host's taken at a completion, on a device without
+    /// clock calibration: the latest end timestamp of the command buffers the completion thread
+    /// saw complete together, with the host time it saw them, taken at the first completion, then
+    /// at a completion once 100 ms have passed since the last
+    /// ([`CommandBuffer::gpu_start_time`](crate::CommandBuffer::gpu_start_time)). 0 on a device
+    /// with it.
+    pub completion_pairings: u64,
     /// Segments the submit thread held for an event's value that neither the host had set nor a
     /// signal submitted to the driver promised: a value the host sets later, or one a command
     /// buffer not yet submitted signals. A wait whose signal is submitted is not held: it goes to

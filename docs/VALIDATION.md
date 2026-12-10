@@ -74,7 +74,15 @@ through the two-copy view (`DeviceOptions`'s test-only `two_copies`, read where 
 its form; `tests::command::on_device::each_device_in_both_forms`). Through the view the device
 keeps a Private device copy of every Managed buffer, as a discrete GPU does, and
 `has_unified_memory` answers false; its Vulkan device, memory types and every other answer are its
-own. So lavapipe runs both forms.
+own. So lavapipe runs both forms. The tests of the GPU times that `tests::command` holds (the times
+on the host clock, their placement by the completion seen, the pairings' period, the stage
+histograms and the empty command buffer) run the same way in the device's two forms of GPU times:
+each device in its own and, where its floor took a clock calibration extension, once more through
+the view without one (`DeviceOptions`'s test-only `without_calibration`;
+`tests::command::on_device::each_device_in_both_time_forms`), which places GPU times by its
+completions. No device the tests run on lacks clock calibration, so that view is the second form's
+only venue. Each device test prints the form it ran in: `M2V-TIMES <label> <device>: GPU times by
+<extension or completion pairings>: <n> calibrations, <n> completion pairings`.
 
 The bound form of a compute function's buffer arguments (`DeviceProfile::binds_kernel_buffers`) has
 its evidence in the device tests on real cards whose query takes it, where each test prints the form
@@ -321,7 +329,8 @@ per leg. A line that opens with `M2V-MATRIX ` and is not a record (a key with a 
 `/`) fails its leg, as a key recorded twice does. The runtime's device tests print under the labels
 of one table (`crates/metal2vulkan-runtime/src/tests/labels.rs`): each name is lower-case letters,
 digits and `_`, each row is named by one test, and a both-forms test's second run, through the
-two-copy view, prints under its label with `_two_copies` after it; the table's own tests fail
+two-copy view, prints under its label with `_two_copies` after it, and a both-time-forms test's,
+through the view without clock calibration, with `_uncalibrated`; the table's own tests fail
 where two tests could print one key, and a test that runs one label twice on a device fails.
 
 Each suite of a leg is judged against its base: the same suite's records at the nearest first-parent

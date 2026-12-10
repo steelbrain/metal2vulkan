@@ -2153,11 +2153,12 @@ fn the_readme_states_the_floor() {
                 .map(|name| (name, "instance, where offered")),
         )
         .chain(DEVICE_EXTENSIONS.iter().map(|name| (name, "device")))
-        .chain(
-            CALIBRATED_TIMESTAMP_EXTENSIONS
-                .iter()
-                .map(|name| (name, "device, optional with both time domains")),
-        )
+        .chain(CALIBRATED_TIMESTAMP_EXTENSIONS.iter().map(|name| {
+            (
+                name,
+                "device, the first listed whose query holds both time domains",
+            )
+        }))
         .chain(
             OPTIONAL_EXTENSIONS
                 .iter()
@@ -2649,40 +2650,51 @@ fn a_device_with_no_cached_coherent_type_opens_where_the_floor_chooses_its_types
     });
 }
 
-/// Plain Vulkan timestamp queries are sufficient for the floor.
+/// Clock calibration is no item of the floor: a device that lists neither calibration extension
+/// opens, and device creation enables neither.
 #[test]
-fn calibrated_timestamps_are_optional() {
-    let capabilities = decide(&at_the_floor()).expect("ordinary timestamp queries");
+fn a_device_without_clock_calibration_is_above_the_floor() {
+    let capabilities = decide(&at_the_floor()).expect("a device without clock calibration");
     for extension in CALIBRATED_TIMESTAMP_EXTENSIONS {
         assert!(!capabilities.extensions.contains(&extension));
     }
 }
 
+/// Device creation enables the first calibration extension the device lists whose own query
+/// reports both of the floor's time domains: the KHR before the EXT; never one whose query
+/// misses a domain, and never two queries' domains joined into a pair.
 #[test]
-fn calibration_uses_the_extension_that_reports_both_domains() {
+fn clock_calibration_takes_the_khr_then_the_ext_whose_query_reports_both_domains() {
     let mut device = at_the_floor();
-    let [ext, khr] = CALIBRATED_TIMESTAMP_EXTENSIONS;
-    let selected = |device: &Queried| {
+    let [khr, ext] = CALIBRATED_TIMESTAMP_EXTENSIONS;
+    assert_eq!(
+        [khr, ext],
+        [
+            ash::khr::calibrated_timestamps::NAME,
+            ash::ext::calibrated_timestamps::NAME
+        ]
+    );
+    let chosen = |device: &Queried| {
         decide(device)
-            .expect("calibration is optional")
+            .expect("a device with or without clock calibration")
             .extensions
             .into_iter()
-            .find(|name| CALIBRATED_TIMESTAMP_EXTENSIONS.contains(name))
+            .filter(|name| CALIBRATED_TIMESTAMP_EXTENSIONS.contains(name))
+            .collect::<Vec<_>>()
     };
-
-    // The domains for different extensions cannot be combined into a pair.
-    device.extensions.extend([ext.to_owned(), khr.to_owned()]);
+    device.extensions.extend([khr.to_owned(), ext.to_owned()]);
+    // Each query reports one domain: no pair.
     device.time_domains = [vec![vk::TimeDomainKHR::DEVICE], vec![crate::HOST_DOMAIN]];
-    assert_eq!(selected(&device), None);
-
+    assert_eq!(chosen(&device), []);
+    // The EXT's reports both.
     device.time_domains[1] = TIME_DOMAINS.to_vec();
-    assert_eq!(selected(&device), Some(khr));
-
-    // Keep EXT as before when both extensions work.
+    assert_eq!(chosen(&device), [ext]);
+    // Both report both: the KHR alone.
     device.time_domains[0] = TIME_DOMAINS.to_vec();
-    assert_eq!(selected(&device), Some(ext));
+    assert_eq!(chosen(&device), [khr]);
+    // A device that lists only the EXT takes it.
     device.extensions.retain(|name| name.as_c_str() != khr);
-    assert_eq!(selected(&device), Some(ext));
-    device.time_domains[0].clear();
-    assert_eq!(selected(&device), None);
+    assert_eq!(chosen(&device), [ext]);
+    device.time_domains[1].clear();
+    assert_eq!(chosen(&device), []);
 }

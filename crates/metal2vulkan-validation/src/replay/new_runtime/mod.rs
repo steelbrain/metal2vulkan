@@ -3701,6 +3701,7 @@ impl Backend for NewRuntime {
             ("gpu_end_to_handler_tail", metrics.gpu_end_to_handler_tail),
             ("calibrations", metrics.calibrations),
             ("calibration_nanos", metrics.calibration_nanos),
+            ("completion_pairings", metrics.completion_pairings),
             ("held_starts", metrics.held_starts),
             ("held_start_gap_nanos", metrics.held_start_gap_nanos),
             ("runtime_command_buffers", metrics.runtime_command_buffers),

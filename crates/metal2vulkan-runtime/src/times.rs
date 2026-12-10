@@ -9,13 +9,17 @@
 //! buffer is (the uploads and the Managed buffers' copy-ins), take a pair each too, written first
 //! and last ([`begin_own`], [`end_own`]), and their spans are summed as they retire
 //! (`Metrics::runtime_command_buffer_gpu_nanos`).
-//! The GPU times are the two timestamps placed on the host clock by the device's last calibration
-//! (one reading of the GPU's clock and the host's together with the EXT or KHR extension): one
-//! as the device starts, then one at a completion once [`CALIBRATION_PERIOD`] has passed since
-//! the last, the calibration moved earlier where it would place a command buffer's end after the
-//! host time the completion thread saw it complete. The kernel times are the host time at commit
-//! and when the submit call that passed the last segment returned. Without correlation, the
-//! queries still measure elapsed GPU time, but no GPU times on the host clock are reported.
+//! The GPU times are the two timestamps placed on the host clock by the device's last pairing of a
+//! GPU tick with a host time ([`Calibration`]), the pairing moved earlier where it would place a
+//! command buffer's end after the host time the completion thread saw it complete. A device with
+//! clock calibration (`VK_KHR_calibrated_timestamps`, else `VK_EXT_calibrated_timestamps`, whose
+//! time domains hold both of [`TIME_DOMAINS`](crate::floor::TIME_DOMAINS)) pairs by reading both
+//! clocks together: as the device starts, then at a completion once [`CALIBRATION_PERIOD`] has
+//! passed since the last. A device without it pairs by the completion itself: the latest end
+//! timestamp of the completion thread's round with the host time the thread saw the round
+//! complete, taken at its first completion, then at a completion once [`CALIBRATION_PERIOD`] has
+//! passed since the last. The kernel times are the host time at commit and when the submit call
+//! that passed the last segment returned.
 
 use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};
@@ -26,7 +30,7 @@ use std::sync::{Mutex, PoisonError};
 /// No Metal counterpart: the host clock every time of a command buffer counts, its GPU times
 /// included, in nanoseconds: `CLOCK_MONOTONIC` on Linux and other Unix systems,
 /// `CLOCK_MONOTONIC_RAW` on macOS, and the performance counter (`QueryPerformanceCounter`) on
-/// Windows, each the host time domain the device calibrates its GPU clock against
+/// Windows, each the host time domain a device with clock calibration reads with its GPU clock
 /// ([`HOST_DOMAIN`]). On macOS it counts while the system sleeps, where Metal's times
 /// (`mach_absolute_time`) do not. 0 where the clock cannot be read.
 pub fn host_time() -> u64 {
@@ -96,21 +100,21 @@ fn host_nanos(value: u64) -> Option<u64> {
     }
 }
 
-/// No Metal counterpart: the host time domain of [`host_time`]'s clock, which optional calibration reads
-/// together with the device clock (`VK_TIME_DOMAIN_DEVICE_EXT`).
+/// No Metal counterpart: the host time domain of [`host_time`]'s clock, which a device with clock
+/// calibration reads together with its own (`VK_TIME_DOMAIN_DEVICE_KHR`).
 #[cfg(all(unix, not(target_os = "macos")))]
 pub const HOST_DOMAIN: vk::TimeDomainKHR = vk::TimeDomainKHR::CLOCK_MONOTONIC;
-/// No Metal counterpart: the host time domain of [`host_time`]'s clock, which optional calibration reads
-/// together with the device clock (`VK_TIME_DOMAIN_DEVICE_EXT`).
+/// No Metal counterpart: the host time domain of [`host_time`]'s clock, which a device with clock
+/// calibration reads together with its own (`VK_TIME_DOMAIN_DEVICE_KHR`).
 #[cfg(target_os = "macos")]
 pub const HOST_DOMAIN: vk::TimeDomainKHR = vk::TimeDomainKHR::CLOCK_MONOTONIC_RAW;
-/// No Metal counterpart: the host time domain of [`host_time`]'s clock, which optional calibration reads
-/// together with the device clock (`VK_TIME_DOMAIN_DEVICE_EXT`).
+/// No Metal counterpart: the host time domain of [`host_time`]'s clock, which a device with clock
+/// calibration reads together with its own (`VK_TIME_DOMAIN_DEVICE_KHR`).
 #[cfg(windows)]
 pub const HOST_DOMAIN: vk::TimeDomainKHR = vk::TimeDomainKHR::QUERY_PERFORMANCE_COUNTER;
 
-/// How long the completion thread places GPU times by one calibration: once this much has passed
-/// since the last, the next completion calibrates again before it places them.
+/// How long the completion thread places GPU times by one pairing ([`Calibration`]): once this
+/// much has passed since the last, the next completion takes another before it places them.
 pub(crate) const CALIBRATION_PERIOD: u64 = 100_000_000;
 
 /// A command buffer's times in nanoseconds of [`host_time`], each 0 until known.
@@ -170,57 +174,70 @@ pub(crate) struct Stamped {
     pub(crate) end: u64,
 }
 
-/// Dispatch for the extension selected by the floor. EXT and KHR use distinct entry points.
+/// The device's commands of the clock calibration extension the floor chose
+/// (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`): the KHR, else the EXT it was promoted from, whose
+/// commands and structures are the KHR's.
 pub(crate) enum CalibratedTimestamps {
-    Ext(ash::ext::calibrated_timestamps::Device),
     Khr(ash::khr::calibrated_timestamps::Device),
+    Ext(ash::ext::calibrated_timestamps::Device),
 }
 
 impl CalibratedTimestamps {
+    /// The commands of the calibration extension among `enabled`, the extensions `device` was
+    /// made with, or none where it holds neither.
     pub(crate) fn load(
         instance: &ash::Instance,
         device: &ash::Device,
         enabled: &[&std::ffi::CStr],
-    ) -> Option<Self> {
-        // SAFETY: this live device was created from the instance with the supplied extensions.
-        let has_command = |name: &std::ffi::CStr| unsafe {
-            instance
-                .get_device_proc_addr(device.handle(), name.as_ptr())
-                .is_some()
-        };
-        if enabled.contains(&ash::ext::calibrated_timestamps::NAME)
-            && has_command(c"vkGetCalibratedTimestampsEXT")
-        {
-            Some(Self::Ext(ash::ext::calibrated_timestamps::Device::new(
-                instance, device,
-            )))
-        } else if enabled.contains(&ash::khr::calibrated_timestamps::NAME)
-            && has_command(c"vkGetCalibratedTimestampsKHR")
-        {
-            Some(Self::Khr(ash::khr::calibrated_timestamps::Device::new(
-                instance, device,
-            )))
+    ) -> Option<CalibratedTimestamps> {
+        if enabled.contains(&ash::khr::calibrated_timestamps::NAME) {
+            let khr = ash::khr::calibrated_timestamps::Device::new(instance, device);
+            Some(CalibratedTimestamps::Khr(khr))
+        } else if enabled.contains(&ash::ext::calibrated_timestamps::NAME) {
+            let ext = ash::ext::calibrated_timestamps::Device::new(instance, device);
+            Some(CalibratedTimestamps::Ext(ext))
         } else {
             None
         }
     }
 
-    /// SAFETY: `infos` must name domains supported by this device.
+    /// For the device tests: the extension's name.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn name(&self) -> &'static std::ffi::CStr {
+        match self {
+            CalibratedTimestamps::Khr(_) => ash::khr::calibrated_timestamps::NAME,
+            CalibratedTimestamps::Ext(_) => ash::ext::calibrated_timestamps::NAME,
+        }
+    }
+
+    /// Reads the clocks `infos` name in one call.
+    ///
+    /// # Safety
+    ///
+    /// The device calibrates every domain `infos` names.
     unsafe fn read(
         &self,
         infos: &[vk::CalibratedTimestampInfoKHR<'_>],
     ) -> ash::prelude::VkResult<(Vec<u64>, u64)> {
+        // SAFETY: by the caller.
         unsafe {
             match self {
-                Self::Ext(ext) => ext.get_calibrated_timestamps(infos),
-                Self::Khr(khr) => khr.get_calibrated_timestamps(infos),
+                CalibratedTimestamps::Khr(khr) => khr.get_calibrated_timestamps(infos),
+                CalibratedTimestamps::Ext(ext) => ext.get_calibrated_timestamps(infos),
             }
         }
     }
 }
 
-/// One reading of the GPU's clock and the host's together (`vkGetCalibratedTimestamps*`): the
-/// device's tick and the host nanoseconds of the same moment.
+/// A pairing of the GPU's clock with the host's: a device tick and the host nanoseconds taken for
+/// the same moment. A device with clock calibration reads both clocks together ([`read`]); one
+/// without pairs a completion's latest end timestamp with the host time the completion thread saw
+/// it ([`seen`]), which is no earlier than the tick's moment. Either moves earlier as it places
+/// ([`place`]).
+///
+/// [`read`]: Calibration::read
+/// [`seen`]: Calibration::seen
+/// [`place`]: Calibration::place
 #[derive(Clone, Copy)]
 pub(crate) struct Calibration {
     pub(crate) tick: u64,
@@ -228,7 +245,10 @@ pub(crate) struct Calibration {
 }
 
 impl Calibration {
-    /// Reads the two clocks in one call, or None where the call fails.
+    /// Reads the two clocks in one call, counted ([`Metrics::calibrations`]), or none where the
+    /// device has no clock calibration or the call fails.
+    ///
+    /// [`Metrics::calibrations`]: crate::Metrics::calibrations
     pub(crate) fn read(core: &Core) -> Option<Calibration> {
         let calibrated = core.calibrated.as_ref()?;
         let infos = [
@@ -237,7 +257,8 @@ impl Calibration {
         ];
         // The call's own time, counted with it (`Metrics::calibrations`): two clock reads.
         let began = host_time();
-        // SAFETY: the device enables the extension (the floor's), and calibrates both domains.
+        // SAFETY: the device was made with the extension, which the floor chose where its time
+        // domains hold both (`floor::TIME_DOMAINS`).
         let read = unsafe { calibrated.read(&infos) };
         core.counters.calibrated(host_time().saturating_sub(began));
         let (values, _) = read.ok()?;
@@ -253,19 +274,42 @@ impl Calibration {
         })
     }
 
-    /// The host time it read.
+    /// The pairing of a device without clock calibration, taken at a completion: the latest of
+    /// `ends`, the end timestamps of the command buffers the completion thread's round retires,
+    /// with `seen`, the host time the thread saw the round complete, which no end of the round
+    /// passes. Counted ([`Metrics::completion_pairings`]); none where the round holds no end.
+    ///
+    /// [`Metrics::completion_pairings`]: crate::Metrics::completion_pairings
+    pub(crate) fn seen(
+        core: &Core,
+        ends: impl IntoIterator<Item = u64>,
+        seen: u64,
+    ) -> Option<Calibration> {
+        let tick =
+            ends.into_iter()
+                .reduce(|latest, end| match core.ticks.nanos(latest, end) > 0.0 {
+                    true => end,
+                    false => latest,
+                })?;
+        core.counters.count(Metric::CompletionPairings);
+        Some(Calibration { tick, host: seen })
+    }
+
+    /// The host time it holds.
     pub(crate) fn host(&self) -> u64 {
         self.host
     }
 
     /// The host times of a command buffer's two timestamps, apart by the ticks' own span
     /// ([`Ticks::span`]). Where its end would fall after `seen`, the host time the completion
-    /// thread saw it complete, the calibration's host time moves earlier by that excess first,
-    /// for this placement and every later one, so the two move together and later command
-    /// buffers keep their order against this one. A calibration's host time is late where the
-    /// driver reads it after the GPU's tick (Mesa's drivers read the domains in turn, in the
-    /// order asked, the GPU's first), and each completion bounds it from above, so the move only
-    /// takes it toward the moment of the tick. A float-to-integer cast saturates at 0.
+    /// thread saw it complete, the pairing's host time moves earlier by that excess first, for
+    /// this placement and every later one, so the two move together. A pairing's host time is
+    /// late where the driver reads it after the GPU's tick (Mesa's drivers read the domains in
+    /// turn, in the order asked, the GPU's first) or where it is a completion seen after its end
+    /// ([`seen`](Self::seen)), and each completion bounds it from above, so the move only takes
+    /// it toward the moment of the tick. A command buffer placed before a move keeps its times:
+    /// one placed after a move of more than the gap between the two starts before the earlier
+    /// one's end. A float-to-integer cast saturates at 0.
     pub(crate) fn place(
         &mut self,
         ticks: &Ticks,

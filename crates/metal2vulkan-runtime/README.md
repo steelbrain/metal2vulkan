@@ -232,7 +232,8 @@ GPU spans of other command buffers retired before it, the runtime's own included
 (`scheduled_to_gpu_start_behind_nanos`); GPU end to handlers split at the completion thread's six
 steps, for all and for those of 1,024 us or more (`gpu_end_to_handler_steps_nanos`,
 `gpu_end_to_handler_tail` and its steps); the clock
-calibrations and their calls' time (`calibrations`, `calibration_nanos`); the segments the submit thread held for an event's value that neither
+calibrations and their calls' time (`calibrations`, `calibration_nanos`), or on a device without
+clock calibration the pairings taken at completions (`completion_pairings`); the segments the submit thread held for an event's value that neither
 the host had set nor a submitted signal promised, by the length of each hold (`event_holds`, in
 the same buckets); the groups a queue held without room that went once a completion left room
 (`held_starts`), and the GPU's time behind them, from the latest
@@ -3499,8 +3500,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   place; the group goes at once.
 - A command buffer's times, its GPU times included, are nanoseconds of one host clock,
   `host_time()`: `CLOCK_MONOTONIC` on Linux and other Unix systems, `CLOCK_MONOTONIC_RAW` on
-  macOS and the performance counter on Windows, each the host time domain the device calibrates
-  its own clock against (`HOST_DOMAIN`). On macOS that clock counts while the system sleeps, where
+  macOS and the performance counter on Windows, each the host time domain a device with clock
+  calibration reads with its own clock (`HOST_DOMAIN`). On macOS that clock counts while the system sleeps, where
   Metal's (`mach_absolute_time`) does not. Metal gives seconds. `kernel_start_time` is the commit, or
   once it is scheduled, the `kernel_end_time` of its queue's command buffer before it where that
   is later, as Metal schedules a queue's command buffers in order; `kernel_end_time` is the time
@@ -3508,24 +3509,33 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   timestamp queries, one written where its first commands begin and one as the last command of
   its last segment, after the copies back of the images its commands wrote and its end barrier,
   so the two span all the GPU work done for it, read once it completes with no wait, and placed
-  on the host clock by the device's last
-  calibration: one calibrated timestamps call reading the GPU's clock and the host's
-  together, made as the device starts and again at a completion once 100 ms have passed since
-  the last, never for each command buffer. Neither is ever later than the host time the
-  completion thread observed the command buffer complete: where the calibration would place the
-  end after it, the calibration's host time moves earlier by the excess, for that command buffer
-  and every later one, so the two times move together, `gpu_end_time - gpu_start_time` stays the
-  two timestamps' own span, and later command buffers keep their order. Mesa's drivers read the
-  two clocks in turn, in the order asked, the GPU's first, so a calibration's host time trails
-  its GPU tick by the time between the reads, and each completion bounds it from above. A command
+  on the host clock by the device's last pairing of a GPU tick with a host time. A device with
+  clock calibration (`VK_KHR_calibrated_timestamps`, else `VK_EXT_calibrated_timestamps`, whose
+  query holds both time domains: Floor, Chosen by a query) pairs by one calibrated timestamps call
+  reading the GPU's clock and the host's together, made as the device starts and again at a
+  completion once 100 ms have passed since the last, never for each command buffer. A device
+  without it pairs by the completion itself: the latest end timestamp of the command buffers the
+  completion thread saw complete together, at the host time it saw them, taken at its first
+  completion, whose command buffers it places, and again at a completion once 100 ms have passed;
+  the tests run the GPU times' tests on each device a second time through a view without it
+  (`DeviceOptions`'s test-only `without_calibration`). Neither time is ever later than the host
+  time the completion thread observed the command buffer complete: where the pairing would place
+  the end after it, the pairing's host time moves earlier by the excess, for that command buffer
+  and every later one, so the two times move together and `gpu_end_time - gpu_start_time` stays
+  the two timestamps' own span. Mesa's drivers read the two clocks of a calibration in turn, in
+  the order asked, the GPU's first, so a calibration's host time trails its GPU tick by the time
+  between the reads; a pairing by a completion trails it by the time the thread took to see the
+  completion; and each completion bounds either from above. A command buffer placed before a move
+  keeps its times, so a later one keeps its order against it only where the move is no larger
+  than the gap between them on the GPU: with clock calibration a move needs a calibration that
+  trails its tick by more than a completion's latency, and without it each later completion seen
+  sooner after its end than the pairing's makes one (Known gaps). A command
   buffer with nothing for the GPU, whether it took no submission or a Managed copy-in's, writes no
   query: its `gpu_start_time` and `gpu_end_time` are one time, never 0: the latest `gpu_end_time`
   of its queue's command buffers before it, or its `kernel_end_time` where that is later, the shape Metal
   reports for a command buffer that does no work. A command buffer's GPU times so fall between
   `host_time()` before its commit, within the calibration's deviation and the clocks' drift over
-  100 ms, and `host_time()` in its completed handlers. On a device without clock calibration, both
-  GPU endpoints are zero. The query pairs still measure elapsed GPU time for runtime metrics
-  and submission grouping. The two queries are a pair from the device's timestamp
+  100 ms where the device calibrates, and `host_time()` in its completed handlers. The two queries are a pair from the device's timestamp
   pools, which a command buffer takes as it records its first commands and gives back as they are
   read at its completion, or as it is dropped uncommitted. A pool holds 4,096 queries, the pairs
   of 2,048 command buffers; the device makes one only once every pair of its pools is taken, and
@@ -3777,6 +3787,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   runtime does not cut a command buffer's work into shorter jobs, and joins none to it (the
   grouping bound above). Linux's amdgpu ends a job past its timeout, 2 s by default (Linux 7.3.3),
   and resets the ring, where Metal runs the command buffer within its own watchdog's longer bound.
+- On a device without clock calibration, GPU times are placed by its completions, each later than
+  the GPU's own by up to the time the completion thread took to see a completion, and earlier by
+  no more than the clocks' drift over 100 ms. Two command buffers of one queue can then be reported overlapping, or a later one starting
+  before an earlier one's end, by up to the difference of two completions' latencies; each span is
+  exact (`gpu_end_time - gpu_start_time`).
 - A command buffer whose timestamps are not available when its submission signals reports no GPU
   times: its `gpu_start_time` and `gpu_end_time` are 0, and `Metrics::stamps_not_available`
   counts it, where Metal reports the times of every command buffer that completes. A signal says
@@ -7509,17 +7524,14 @@ of descriptors alone, refuses set 1 (`Missing::SetLayout`; MoltenVK 1.4.2).
 ### Extensions
 
 Presenting runs on the runtime's own device; nothing is exported or imported.
-Clock calibration is optional: `Device::has_calibrated_timestamps` reports whether its
-extension and both domains are available. Without them, command-buffer GPU endpoints
-are zero; ordinary timestamp queries still supply elapsed GPU metrics and submission grouping.
 
 | Extension | Where | Used for |
 |---|---|---|
 | `VK_KHR_surface` | instance | presenting |
 | `VK_KHR_swapchain` | device | presenting |
 | `VK_EXT_robustness2` | device | null descriptors, and image reads out of range answered by the device |
-| `VK_EXT_calibrated_timestamps` | device, optional with both time domains | GPU times on the host clock: the device calibrates its own clock with the host's (`floor::TIME_DOMAINS`) |
-| `VK_KHR_calibrated_timestamps` | device, optional with both time domains | the same, when the EXT path is unavailable |
+| `VK_KHR_calibrated_timestamps` | device, the first listed whose query holds both time domains | GPU times on the host clock: the device reads its own clock (`VK_TIME_DOMAIN_DEVICE_KHR`) and the host's (`floor::TIME_DOMAINS`) together; a device whose query qualifies neither extension places them by its completions (Chosen by a query) |
+| `VK_EXT_calibrated_timestamps` | device, the first listed whose query holds both time domains | the same, where the KHR, which was promoted from it with the same commands and structures, does not qualify |
 | `VK_EXT_line_rasterization` | device | lines drawn by Bresenham's rule, through `bresenhamLines` below; every venue's driver lists this name (RADV, ANV, lavapipe, NVIDIA's, KosmicKrisp, and the UHD 630's Windows driver, a Vulkan 1.3 device) |
 | `VK_KHR_shader_maximal_reconvergence` | device, where listed | SIMD groups that reconverge as Metal's do |
 | `VK_KHR_shader_subgroup_uniform_control_flow` | device, where listed | SIMD groups' reconvergence where maximal reconvergence is not offered |
@@ -7849,9 +7861,9 @@ apart from 1.8 to 3% Private, so the host link's rate above is not on their path
 
 ### Chosen by a query
 
-Six features choose between two forms by the device's answer: 16-bit floats, storage-image reads
-without a format, 64-bit atomics, 64-bit floats, SIMD groups and run-time texel offsets. Beside
-them, a device without the
+Seven features choose between two forms by the device's answer: 16-bit floats, storage-image reads
+without a format, 64-bit atomics, 64-bit floats, SIMD groups, run-time texel offsets and clock
+calibration. Beside them, a device without the
 attachment feedback loop reads attachments through a copy, the one form left there, which is a
 known gap (Known gaps of render encoders), and a kernel reaches its buffers through storage
 buffers of set 0 where the device answers that form's query and at their addresses elsewhere
@@ -7861,6 +7873,7 @@ has.
 
 | Feature | Queries | Used for |
 |---|---|---|
+| Clock calibration | `VK_KHR_calibrated_timestamps`, else `VK_EXT_calibrated_timestamps`, listed, with its own `vkGetPhysicalDeviceCalibrateableTimeDomainsKHR` (or the EXT's) holding both of `floor::TIME_DOMAINS` | GPU times placed by a calibration read as the device starts and again at a completion once 100 ms have passed; on a device whose query qualifies neither, by its completions, whose times may trail the GPU's and cross (Queues, command buffers and events: Known gaps) |
 | SIMD groups | `minSubgroupSize`, `maxSubgroupSize` and `requiredSubgroupSizeStages` (`VkPhysicalDeviceVulkan13Properties`); `subgroupSupportedStages` and `subgroupSupportedOperations` (`VkPhysicalDeviceVulkan11Properties`); `shaderMaximalReconvergence` (`VK_KHR_shader_maximal_reconvergence`) and `shaderSubgroupUniformControlFlow` (`VK_KHR_shader_subgroup_uniform_control_flow`) | the translator's choice of how a kernel's SIMD groups run (its tier), and their reconvergence mode: maximal where offered, else subgroup-uniform control flow where offered |
 
 The other six are one feature each:

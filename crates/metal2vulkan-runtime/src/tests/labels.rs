@@ -6,14 +6,20 @@
 //! (`command::on_device::each_device` and the rest) take one. The table's tests hold the rest:
 //! each name is a key's first part that `scripts/matrix/results.py` reads (lower-case letters,
 //! digits and `_`) and is no other row's; a both-forms test's second run, on a device that keeps
-//! one copy of a Managed buffer, prints under its label with [`TWO_COPIES`] after it, which ends
-//! no row's name; and the tests' sources name each row once, in one test. Within a test, a label
+//! one copy of a Managed buffer, prints under its label with [`TWO_COPIES`] after it, and a
+//! both-time-forms test's second run, on a device with clock calibration, with [`UNCALIBRATED`]
+//! after it, each of which ends no row's name; and the tests' sources name each row once, in one
+//! test. Within a test, a label
 //! runs once on each device (`command::on_device::first_run`), so a loop or a second helper
 //! call under one label fails there.
 
 /// What a both-forms test's second run, through the two-copy view, appends to its label
 /// ([`Label::two_copies`]).
 pub(crate) const TWO_COPIES: &str = "_two_copies";
+
+/// What a both-time-forms test's second run, through the view without clock calibration, appends
+/// to its label ([`Label::uncalibrated`]).
+pub(crate) const UNCALIBRATED: &str = "_uncalibrated";
 
 /// The table: each row a variant and the name its records' keys start with.
 macro_rules! labels {
@@ -44,6 +50,12 @@ impl Label {
     /// [`TWO_COPIES`] after it.
     pub(crate) fn two_copies(self) -> String {
         format!("{}{TWO_COPIES}", self.name())
+    }
+
+    /// The label of a both-time-forms test's second run, through the view without clock
+    /// calibration: its name with [`UNCALIBRATED`] after it.
+    pub(crate) fn uncalibrated(self) -> String {
+        format!("{}{UNCALIBRATED}", self.name())
     }
 }
 
@@ -171,6 +183,7 @@ labels! {
     CommandEmpty = "command_empty",
     CommandEmptyStream = "command_empty_stream",
     CommandEnqueueThreads = "command_enqueue_threads",
+    CommandFirstPairing = "command_first_pairing",
     CommandFloor = "command_floor",
     CommandGroupApart = "command_group_apart",
     CommandGroupApartFeedsLate = "command_group_apart_feeds_late",
@@ -199,7 +212,6 @@ labels! {
     CommandStageHistograms = "command_stage_histograms",
     CommandStates = "command_states",
     CommandTimes = "command_times",
-    CommandTimesUncalibrated = "command_times_uncalibrated",
     CommandTimesLate = "command_times_late",
     CommandTwoQueues = "command_two_queues",
     CommandTwoQueuesEvent = "command_two_queues_event",
@@ -957,9 +969,9 @@ fn is_key_part(name: &str) -> bool {
         && (name.bytes()).all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-/// Each name is a key part ([`is_key_part`]), no name ends in [`TWO_COPIES`], and the names and
-/// the second runs' labels ([`Label::two_copies`]) are all different: no two runs of a leg print
-/// under one label, whichever tests the leg runs.
+/// Each name is a key part ([`is_key_part`]), no name ends in [`TWO_COPIES`] or [`UNCALIBRATED`],
+/// and the names and the second runs' labels ([`Label::two_copies`], [`Label::uncalibrated`]) are
+/// all different: no two runs of a leg print under one label, whichever tests the leg runs.
 #[test]
 fn every_label_is_a_key_part_of_its_own() {
     let mut problems = Vec::new();
@@ -972,13 +984,15 @@ fn every_label_is_a_key_part_of_its_own() {
                  labels.rs to lower-case letters, digits and _"
             ));
         }
-        if name.ends_with(TWO_COPIES) {
-            problems.push(format!(
-                "{label:?}: {name:?} ends in {TWO_COPIES}, as a second run's label does: rename \
-                 its row in labels.rs"
-            ));
+        for suffix in [TWO_COPIES, UNCALIBRATED] {
+            if name.ends_with(suffix) {
+                problems.push(format!(
+                    "{label:?}: {name:?} ends in {suffix}, as a second run's label does: rename \
+                     its row in labels.rs"
+                ));
+            }
         }
-        for printed in [name.to_owned(), label.two_copies()] {
+        for printed in [name.to_owned(), label.two_copies(), label.uncalibrated()] {
             if let Some(other) = seen.insert(printed.clone(), label) {
                 problems.push(format!(
                     "{label:?} and {other:?} both print under {printed:?}: give one of them a \

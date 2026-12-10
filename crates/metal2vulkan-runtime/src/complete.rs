@@ -675,7 +675,8 @@ impl Round {
 /// times where they were read, its round, and the GPU spans retired before it.
 pub(crate) struct Completion<'a> {
     pub(crate) gpu_times: Option<(u64, u64)>,
-    /// Elapsed GPU time from the query pair, independent of host clock calibration.
+    /// Its GPU run, by its two timestamps' own span (`Ticks::span`), where
+    /// both were read.
     pub(crate) gpu_run: Option<u64>,
     pub(crate) round: &'a Round,
     pub(crate) spans: &'a Spans,
@@ -719,8 +720,10 @@ pub(crate) fn reached_by_wait(
 pub(crate) fn run(core: Arc<Core>) {
     let done = &core.done;
     let device = &core.device;
-    // The GPU clock on the host's: read as the device starts, and again at a completion once the
-    // period has passed since the last reading.
+    // The pairing of the GPU's clock with the host's (`Calibration`): on a device with clock
+    // calibration, read as the device starts and again at a completion once the period has
+    // passed since the last; on one without, taken at its first completion and again at a
+    // completion once the period has passed.
     let mut calibration = Calibration::read(&core);
     // The latest end timestamp of a command buffer retired, and the value of the last held
     // group's submission whose gap was counted (`Metrics::held_start_gap_nanos`).
@@ -859,10 +862,12 @@ pub(crate) fn run(core: Arc<Core>) {
             core.pool.retired();
             // Handlers and listeners run with no lock held.
             // Each completed command buffer's timestamps are placed on the host clock by the
-            // last calibration, read again first where the period has passed since it, and moved
+            // last pairing, taken again first where the period has passed since it, and moved
             // earlier where it would place an end after the host time the thread saw it complete.
-            // The round's steps are timed by clock reads around them (`Round`): two, and a third
-            // where it calibrates.
+            // A device with clock calibration reads both clocks; one without pairs the round's
+            // latest end with that host time, so the round's own command buffers are placed by
+            // it, the device's first included. The round's steps are timed by clock reads around
+            // them (`Round`): two, and a third where it reads a calibration.
             let seen = seen_at.unwrap_or_else(times::host_time);
             let read = times::host_time();
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -871,16 +876,22 @@ pub(crate) fn run(core: Arc<Core>) {
                 retire.iter().map(|retiree| retiree.stamps(&core)).collect();
             let stamped = times::host_time();
             let mut calibrated = stamped;
-            if core.calibrated.is_some()
-                && stamps.iter().any(Option::is_some)
+            if stamps.iter().any(Option::is_some)
                 && calibration.is_none_or(|last| {
                     stamped.saturating_sub(last.host()) >= times::CALIBRATION_PERIOD
                 })
             {
-                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                done.enter("reading the GPU clock's calibration".to_owned());
-                calibration = Calibration::read(&core).or(calibration);
-                calibrated = times::host_time();
+                let taken = match core.calibrated {
+                    Some(_) => {
+                        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                        done.enter("reading the GPU clock's calibration".to_owned());
+                        let read = Calibration::read(&core);
+                        calibrated = times::host_time();
+                        read
+                    }
+                    None => Calibration::seen(&core, stamps.iter().flatten().map(|s| s.1), seen),
+                };
+                calibration = taken.or(calibration);
             }
             let round = Round::at(seen, read, stamped, calibrated);
             for (retiree, stamps) in retire.into_iter().zip(stamps) {
