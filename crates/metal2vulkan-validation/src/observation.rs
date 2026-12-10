@@ -410,8 +410,9 @@ impl CandidateObservation {
             || run.is_some_and(OutOfBoundsRun::tolerates_differences);
         // A noted difference is one that may be noted, and only such a difference is held open by
         // a gap the list holds; a gap a row's words decide holds differing bytes of a run that
-        // recorded its note. A mismatch under notes without a gap is a row of an executor before
-        // the noted status, stale by its executor ABI.
+        // recorded its note. A mismatch under notes that may explain a difference is a word they do
+        // not reach, a word a note for review reaches beside them, or a row of an executor before
+        // the noted status, stale by its executor ABI; `status_holds` re-judges the words.
         let explains = self
             .census
             .as_ref()

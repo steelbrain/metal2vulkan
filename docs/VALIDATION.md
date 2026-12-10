@@ -824,10 +824,12 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   target another stage or an imageblock writes, a depth or stencil attachment, a texture). A note
   with a bound (a lane table, the
   reassociation bound, the denormal boundary, two NaNs, a `half` texel's ulp) makes a word within
-  it a match; a note with no bound makes it a noted word. A row whose differing words are all
-  within bounds is a `Match`; one with a noted word and no unexcused word is a `NotedDifference`,
-  counted in its own `noted_difference` column; a word no reaching note excuses makes it a
-  `Mismatch`. A difference of a case the C3 reviewed list holds under an answer gap its structure meets stays a
+  it a match; a note with no bound makes it a noted word, unless a note whose documentation keeps
+  its difference a mismatch for review reaches the word too, which leaves the word unexcused
+  (`UnorderedFetchWithinDraw` beside a `half` conversion's `NativeHalfConversion`, for one). A
+  row whose differing words are all within bounds is a `Match`; one with a noted word and no
+  unexcused word is a `NotedDifference`, counted in its own `noted_difference` column; a word no
+  reaching note excuses makes it a `Mismatch`. A difference of a case the C3 reviewed list holds under an answer gap its structure meets stays a
   `Mismatch`, its row and batch line naming the gap (`held_open_by`): the user's decision of
   2026-10-06 keeps answer gaps open until an exact emulation exists. Two gaps are decided by a
   row's words, never listed by case: a mismatch whose every unexcused word is reached by
