@@ -114,7 +114,7 @@ impl RtDevice {
         candidates.sort_by_key(|(rank, _)| *rank);
         let mut refused = Vec::new();
         for (_, physical) in candidates {
-            let named = venue(&instance, &physical, true);
+            let named = venue(&instance, &physical, true, true);
             // SAFETY: the physical device is the instance's, which the runtime made at its
             // floor's version.
             let offered = unsafe {
@@ -129,7 +129,9 @@ impl RtDevice {
                 Ok(device) => {
                     let looped = (device.translator().profile().enabled().features)
                         .contains(&VkFeature::AttachmentFeedbackLoopLayout);
-                    let venue = venue(&instance, &physical, looped);
+                    let modifiers = (device.extensions().iter())
+                        .any(|name| name.as_c_str() == ash::ext::image_drm_format_modifier::NAME);
+                    let venue = venue(&instance, &physical, looped, modifiers);
                     for class in [rt::IndexClass::Texture, rt::IndexClass::Sampler] {
                         let range = class.range();
                         (device.grant_indices(class, range.start, range.end - range.start))
@@ -289,20 +291,37 @@ impl Indices {
 /// device whose creation did not enable the attachment feedback loop (the translator profile's
 /// enabled features lack it), the runtime reads attachments through copies and renders every pass
 /// through render pass objects, and a case whose translation needs the loop lacks the feature
-/// there, so the venue says so. A ledger row of an answer only the loop gives names
-/// `metal2vulkan-runtime on <driver>`, which covers the device with the loop and not without it.
-pub(crate) fn runtime_form(looped: bool) -> &'static str {
-    match looped {
-        true => "metal2vulkan-runtime",
-        false => "metal2vulkan-runtime without the attachment feedback loop",
+/// there, so the venue says so; on a device whose creation did not enable
+/// `VK_EXT_image_drm_format_modifier` (the device's enabled extensions lack it), a dma-buf
+/// surface takes the copy form for the missing modifier (`SurfaceCopy::NoModifier`), whose planes
+/// the CPU does not reach, so the venue says that too. Each absence is a phrase of its own, joined
+/// by "and", so a ledger row can name either. A ledger row of an answer only the loop gives names
+/// `metal2vulkan-runtime on <driver>`, which covers the device with the loop and format modifiers
+/// and not the same device without either.
+pub(crate) fn runtime_form(looped: bool, modifiers: bool) -> String {
+    let lacks: Vec<&str> = [
+        (looped, "without the attachment feedback loop"),
+        (modifiers, "without format modifiers"),
+    ]
+    .into_iter()
+    .filter_map(|(has, lacks)| (!has).then_some(lacks))
+    .collect();
+    match lacks.is_empty() {
+        true => "metal2vulkan-runtime".to_owned(),
+        false => format!("metal2vulkan-runtime {}", lacks.join(" and ")),
     }
 }
 
 /// The venue of `physical`, a device of `instance`: its name, the runtime's form
-/// ([`runtime_form`], `looped`: the device takes the attachment feedback loop) and the driver,
-/// and the API version as Vulkan reports them, and the host's vector instruction set for a CPU
-/// implementation.
-fn venue(instance: &rt::Instance, physical: &rt::PhysicalDevice, looped: bool) -> Venue {
+/// ([`runtime_form`], `looped`: the device takes the attachment feedback loop; `modifiers`: its
+/// creation enabled `VK_EXT_image_drm_format_modifier`) and the driver, and the API version as
+/// Vulkan reports them, and the host's vector instruction set for a CPU implementation.
+fn venue(
+    instance: &rt::Instance,
+    physical: &rt::PhysicalDevice,
+    looped: bool,
+    modifiers: bool,
+) -> Venue {
     let (_, raw) = instance.raw();
     let mut driver = vk::PhysicalDeviceDriverProperties::default();
     let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
@@ -321,7 +340,7 @@ fn venue(instance: &rt::Instance, physical: &rt::PhysicalDevice, looped: bool) -
         device: text(&properties.device_name),
         driver: format!(
             "{} on {} {}",
-            runtime_form(looped),
+            runtime_form(looped, modifiers),
             text(&driver.driver_name),
             text(&driver.driver_info)
         ),

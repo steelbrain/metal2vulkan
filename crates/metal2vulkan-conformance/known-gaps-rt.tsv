@@ -17,6 +17,12 @@
 # ...`): there a case whose translation needs the loop lacks the feature. A row of an answer only
 # the loop gives names the venue `metal2vulkan-runtime on <driver>`, which covers the device with
 # the loop and not the same device without it (lavapipe through devtools' no_feedback_loop_icd).
+# A runtime venue whose device creation did not enable VK_EXT_image_drm_format_modifier says so in
+# the same place (`metal2vulkan-runtime without format modifiers on ...`, and `metal2vulkan-runtime
+# without the attachment feedback loop and without format modifiers on ...` where the device lacks
+# both, as lavapipe through no_feedback_loop_icd does): there a dma-buf surface takes the copy form
+# for the missing modifier, whose planes the CPU does not reach. A row of an answer only that form
+# gives names `without format modifiers on <driver>`, which covers every such venue.
 #
 # case	venue	expects	site	our answer	waiting on
 a2c-on-1-alpha-50	llvmpipe	divergent	case/drawn/texel	4 elements differ (U8), the largest difference 191	The device's own answer (rule 1): alpha-to-coverage at one sample. Metal's covers the pixel only above an alpha of 1/2, so the draw's 0.5 covers nothing and the destination stays (Metal 255); lavapipe's covers it, by a 2x2 ordered dither, and stores the fragment (ours 64, its 0.25 as a code). Vulkan specifies no algorithm for converting alpha to coverage. Note `device-alpha-coverage`.

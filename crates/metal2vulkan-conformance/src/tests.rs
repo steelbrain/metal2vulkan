@@ -3908,7 +3908,7 @@ fn a_row_of_the_loops_answer_covers_the_device_with_the_loop_alone() {
         device: "llvmpipe (LLVM 23.1.1, 256 bits)".to_owned(),
         driver: format!(
             "{} on llvmpipe Mesa 26.2.4",
-            crate::rt_side::runtime_form(looped)
+            crate::rt_side::runtime_form(looped, true)
         ),
         api: "1.4".to_owned(),
         lossless_compression: false,
@@ -3927,6 +3927,61 @@ fn a_row_of_the_loops_answer_covers_the_device_with_the_loop_alone() {
     assert!(!looped.covers_venue(&venue(false)), "{}", venue(false));
     let device = row("llvmpipe");
     assert!(device.covers_venue(&venue(true)) && device.covers_venue(&venue(false)));
+}
+
+/// A runtime venue names each form the device lacks as a phrase of its own
+/// (`rt_side::runtime_form`): the attachment feedback loop and `VK_EXT_image_drm_format_modifier`
+/// (the copy form of a dma-buf surface), so a row naming one absence covers every device that lacks
+/// it, whatever else it lacks, and no device that has it; a device with both is named as before.
+#[test]
+fn a_venue_names_each_form_its_device_lacks() {
+    use crate::known_gaps::{Expects, KnownGap};
+    use crate::rt_side::runtime_form;
+    assert_eq!(runtime_form(true, true), "metal2vulkan-runtime");
+    assert_eq!(
+        runtime_form(false, true),
+        "metal2vulkan-runtime without the attachment feedback loop"
+    );
+    assert_eq!(
+        runtime_form(true, false),
+        "metal2vulkan-runtime without format modifiers"
+    );
+    assert_eq!(
+        runtime_form(false, false),
+        "metal2vulkan-runtime without the attachment feedback loop and without format modifiers"
+    );
+    let venue = |looped, modifiers| Venue {
+        device: "llvmpipe (LLVM 23.1.1, 256 bits)".to_owned(),
+        driver: format!(
+            "{} on llvmpipe Mesa 26.2.4",
+            runtime_form(looped, modifiers)
+        ),
+        api: "1.4".to_owned(),
+        lossless_compression: false,
+        host: Some("x86-64 AVX2".to_owned()),
+    };
+    let row = |venue: &str| KnownGap {
+        case: "surface-textures-420v-luma-r8".to_owned(),
+        venue: venue.to_owned(),
+        expects: Expects::Refused,
+        site: "case/replace-region".to_owned(),
+        answer: "the CPU reaches no Private or Memoryless texture".to_owned(),
+        waiting_on: "the copy form's planes".to_owned(),
+    };
+    let all = [(true, true), (false, true), (true, false), (false, false)];
+    let covered = |row: &KnownGap| all.map(|(l, m)| row.covers_venue(&venue(l, m)));
+    assert_eq!(
+        covered(&row("without format modifiers on llvmpipe")),
+        [false, false, true, true]
+    );
+    assert_eq!(
+        covered(&row("without the attachment feedback loop")),
+        [false, true, false, true]
+    );
+    assert_eq!(
+        covered(&row("metal2vulkan-runtime on llvmpipe")),
+        [true, false, false, false]
+    );
 }
 
 /// A refused row covers the refusal it names and no other: the same case refused at the same site
