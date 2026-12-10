@@ -639,6 +639,12 @@ pub struct DeviceOptions {
     /// For device tests, open without enabling either timestamp calibration extension.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) without_calibration: bool,
+    /// For the device tests: the physical device's queue families as the device's making reads
+    /// them, in place of the device's own answers (a family that offers more queues); the floor's
+    /// check of the physical device, which chooses the family, reads the device's own. The Vulkan
+    /// device is the same.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) queue_families: Option<fn(&mut [vk::QueueFamilyProperties])>,
 }
 
 /// Takes a lock. A panic while another thread held it leaves what it guards usable (a queue, the
@@ -722,6 +728,15 @@ impl Device {
         let family = capabilities.queue_family;
         // SAFETY: as above.
         let families = unsafe { vk_instance.get_physical_device_queue_family_properties(raw) };
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let families = match options.queue_families {
+            Some(view) => {
+                let mut families = families;
+                view(&mut families);
+                families
+            }
+            None => families,
+        };
         // One queue on every device, however many the family offers: the consumer presents on
         // the queue the runtime renders on.
         let priorities = [1.0_f32];

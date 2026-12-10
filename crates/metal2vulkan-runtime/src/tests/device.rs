@@ -314,103 +314,127 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
     drop(watch);
 }
 
-/// Every device of the cfg's kind is made with one queue, however many its family offers: the
-/// create info it was made with names one queue create info, of the device's family, with a queue
-/// count of 1 and no flags (`crate::tests::layouts::queues_asked`). Presenting on a second queue
-/// of the family lost the device on GTX 10-series cards (the crate's README, "Presenting").
+/// The view the one-queue tests open each device through (`DeviceOptions::queue_families`): each
+/// queue family offers at least 16 queues, as the first family of an RTX 2080 under NVIDIA's
+/// driver does. The device's making reads its family so, while the Vulkan device is the same: a
+/// making that took a second queue where the family offers one would take it on every device under
+/// the view, lavapipe, whose family offers one, included.
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+fn sixteen_queues_a_family() -> DeviceOptions {
+    fn view(families: &mut [ash::vk::QueueFamilyProperties]) {
+        for family in families {
+            family.queue_count = family.queue_count.max(16);
+        }
+    }
+    DeviceOptions {
+        queue_families: Some(view),
+        ..DeviceOptions::default()
+    }
+}
+
+/// Every device of the cfg's kind is made with one queue, however many its family offers: opened
+/// through a view in which its family offers 16 ([`sixteen_queues_a_family`]), the create info it
+/// was made with names one queue create info, of the device's family, with a queue count of 1 and
+/// no flags (`crate::tests::layouts::queues_asked`). Presenting on a second queue of the family
+/// lost the device on GTX 10-series cards (the crate's README, "Presenting").
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
 fn every_device_is_made_with_one_queue_however_many_its_family_offers() {
-    use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::each_device_with;
     use crate::tests::labels::Label;
     use crate::tests::layouts::{queues_asked, QueueAsked, Recording};
     use ash::vk;
     let _recording = Recording::start();
-    each_device(Label::OneQueueMade, |name, _, device| {
-        let raw = device.raw();
-        // SAFETY: the physical device is the instance's.
-        let families = unsafe {
-            (raw.instance).get_physical_device_queue_family_properties(raw.physical_device)
-        };
-        let offered = families[raw.queue_family_index as usize].queue_count;
-        let asked = queues_asked(raw.device.handle())
-            .unwrap_or_else(|| panic!("{name}: the device was made while recording"));
-        println!(
-            "{name}: queue family {} offers {offered} queues; the device was made with {asked:?}",
-            raw.queue_family_index
-        );
-        let one = QueueAsked {
-            family: raw.queue_family_index,
-            count: 1,
-            flags: vk::DeviceQueueCreateFlags::empty(),
-        };
-        assert_eq!(
-            asked,
-            [one],
-            "{name}: the device is made with one queue of its family, of the {offered} it offers"
-        );
-    });
+    each_device_with(
+        Label::OneQueueMade,
+        sixteen_queues_a_family,
+        |name, _, device| {
+            let raw = device.raw();
+            // SAFETY: the physical device is the instance's.
+            let families = unsafe {
+                (raw.instance).get_physical_device_queue_family_properties(raw.physical_device)
+            };
+            let own = families[raw.queue_family_index as usize].queue_count;
+            let offered = own.max(16);
+            let asked = queues_asked(raw.device.handle())
+                .unwrap_or_else(|| panic!("{name}: the device was made while recording"));
+            let family = raw.queue_family_index;
+            println!("{name}: queue family {family} offers {own} queues, {offered} under the view");
+            println!("{name}: the device was made with {asked:?}");
+            let one = QueueAsked {
+                family,
+                count: 1,
+                flags: vk::DeviceQueueCreateFlags::empty(),
+            };
+            assert_eq!(asked, [one], "{name}: one queue, of the {offered} offered");
+        },
+    );
 }
 
-/// Every device of the cfg's kind gets its one queue once, and presents and submits on it: its
-/// making calls `vkGetDeviceQueue` once, for the first queue of its family, and
-/// `vkGetDeviceQueue2` never (`crate::tests::layouts::queues_gotten`); `Device::with_present_queue`
-/// hands that queue; and every `vkQueueSubmit2` call of the device, a command buffer's fill among
-/// them, names that queue and no other (`crate::tests::layouts::submitted_on`).
+/// Every device of the cfg's kind gets its one queue once, and presents and submits on it, opened
+/// through a view in which its family offers 16 queues ([`sixteen_queues_a_family`]): its making
+/// calls `vkGetDeviceQueue` once, for the first queue of its family, and `vkGetDeviceQueue2` never
+/// (`crate::tests::layouts::queues_gotten`); `Device::with_present_queue` hands that queue; and
+/// every `vkQueueSubmit2` call of the device, a command buffer's fill among them, names that queue
+/// and no other (`crate::tests::layouts::submitted_on`).
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
 fn every_device_gets_one_queue_and_presents_and_submits_on_it() {
-    use crate::tests::command::on_device::{each_device, fill, finished, word, Arena};
+    use crate::tests::command::on_device::{each_device_with, fill, finished, word, Arena};
     use crate::tests::labels::Label;
     use crate::tests::layouts::{queues_gotten, submitted_on, Recording};
     use ash::vk;
     let _recording = Recording::start();
-    each_device(Label::OneQueueUsed, |name, _, device| {
-        let raw = device.raw();
-        let handle = raw.device.handle();
-        // Read before the test gets a queue of its own.
-        let gotten = queues_gotten(handle);
-        println!("{name}: the device's making got {gotten:?}");
-        assert_eq!(
-            gotten.len(),
-            1,
-            "{name}: the device's making gets one queue: {gotten:?}"
-        );
-        let queue = gotten[0].queue;
-        assert_eq!(
-            (gotten[0].family, gotten[0].index, gotten[0].flags),
-            (
-                raw.queue_family_index,
-                0,
-                vk::DeviceQueueCreateFlags::empty()
-            ),
-            "{name}: the queue the device gets is its family's first"
-        );
-        let presenting = device.with_present_queue(|presenting| presenting);
-        assert_eq!(
-            presenting, queue,
-            "{name}: the presenting queue is the queue the device got"
-        );
-        let mut arena = Arena::new(&device);
-        let buffer = arena.buffer();
-        let command_queue = device.new_command_queue(1).expect("a queue");
-        let command_buffer = command_queue.command_buffer().expect("a command buffer");
-        fill(&command_buffer, &buffer, 7);
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
-        assert_eq!(word(&buffer), 7, "{name}: the fill");
-        assert_eq!(
-            submitted_on(handle),
-            [queue],
-            "{name}: every vkQueueSubmit2 call of the device names its one queue"
-        );
-        assert_eq!(
-            queues_gotten(handle),
-            gotten,
-            "{name}: the device gets no queue after its making"
-        );
-    });
+    each_device_with(
+        Label::OneQueueUsed,
+        sixteen_queues_a_family,
+        |name, _, device| {
+            let raw = device.raw();
+            let handle = raw.device.handle();
+            // Read before the test gets a queue of its own.
+            let gotten = queues_gotten(handle);
+            println!("{name}: the device's making got {gotten:?}");
+            assert_eq!(
+                gotten.len(),
+                1,
+                "{name}: the device's making gets one queue: {gotten:?}"
+            );
+            let queue = gotten[0].queue;
+            assert_eq!(
+                (gotten[0].family, gotten[0].index, gotten[0].flags),
+                (
+                    raw.queue_family_index,
+                    0,
+                    vk::DeviceQueueCreateFlags::empty()
+                ),
+                "{name}: the queue the device gets is its family's first"
+            );
+            let presenting = device.with_present_queue(|presenting| presenting);
+            assert_eq!(
+                presenting, queue,
+                "{name}: the presenting queue is the queue the device got"
+            );
+            let mut arena = Arena::new(&device);
+            let buffer = arena.buffer();
+            let command_queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = command_queue.command_buffer().expect("a command buffer");
+            fill(&command_buffer, &buffer, 7);
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            assert_eq!(word(&buffer), 7, "{name}: the fill");
+            assert_eq!(
+                submitted_on(handle),
+                [queue],
+                "{name}: every vkQueueSubmit2 call of the device names its one queue"
+            );
+            assert_eq!(
+                queues_gotten(handle),
+                gotten,
+                "{name}: the device gets no queue after its making"
+            );
+        },
+    );
 }
 
 /// A device that places the pool's allocations off a multiple of 16 (4 bytes past the address
