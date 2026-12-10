@@ -239,8 +239,8 @@ pub enum PtrOp {
         f: PtrSide,
     },
     /// A pointer loaded through a pointer that can only be null (a gated-off buffer argument,
-    /// or a pointer loaded through one): the null pointer `uvec2(0, 0)`, as the zero a load there
-    /// reads; no memory is read.
+    /// or a pointer loaded through one), or the `inttoptr` of an integer so loaded: the null
+    /// pointer `uvec2(0, 0)`, as the zero a load there reads; no memory is read.
     NullLoad,
 }
 
@@ -2217,14 +2217,17 @@ pub fn select(
         return Ok(AccessStrategy::Table(s));
     }
     match &inst.kind {
-        // A buffer pointer loaded through one that can only be null: provenance makes it the null
-        // pointer alone.
+        // A buffer pointer loaded through one that can only be null, or the integer round trip of
+        // such a load: provenance makes it the null pointer alone.
         InstKind::Load {
-            ptr,
             volatile: false,
             atomic: None,
             ..
-        } if pointer::only_null(cx, *ptr) && pointer::only_null(cx, Value::Inst(at)) => {
+        }
+        | InstKind::Cast {
+            op: CastOp::IntToPtr,
+            ..
+        } if pointer::null_load(cx, Value::Inst(at)) => {
             Ok(AccessStrategy::Pointer(PtrOp::NullLoad))
         }
         InstKind::Load {

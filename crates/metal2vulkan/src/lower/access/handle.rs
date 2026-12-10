@@ -218,8 +218,9 @@ pub enum HandleStrategy {
     /// searched in the sampler table.
     SamplerLookup(Box<IdLoad>),
     /// A texture or sampler handle loaded through a buffer pointer that can only be null (a
-    /// gated-off argument buffer, or a pointer loaded through one): the null handle, as the zero a
-    /// load there reads; no memory is read.
+    /// gated-off argument buffer, or a pointer loaded through one), or the `inttoptr` of an
+    /// integer so loaded: the null handle, as the zero a load there reads; no memory is read.
+    /// Where it meets an argument buffer's sampler, held as its resource ID, it is the nil ID.
     NullLoad,
 }
 
@@ -813,7 +814,9 @@ fn plan_phi_constants(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error>
 /// The value phi `phi` (a handle phi, or a handle word's) takes on its incoming edge from constant
 /// `src`, as [`plan_phi_constants`] and [`plan_webs`] planned it: the null handle (the nil
 /// resource ID for an argument buffer's sampler under the identity domains), or a constant
-/// handle's index. `None` for any other phi or incoming value.
+/// handle's index; and from a sampler loaded through the null pointer
+/// ([`HandleStrategy::NullLoad`]) into an argument buffer's sampler's phi, the nil ID. `None` for
+/// any other phi or incoming value.
 pub fn phi_constant(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -821,9 +824,6 @@ pub fn phi_constant(
     src: ValueId,
 ) -> BResult<Option<SValue>> {
     use crate::air::ir::Const;
-    let Some(Value::Const(c)) = cx.plan.values.value(src) else {
-        return Ok(None);
-    };
     let ty = cx
         .plan
         .phis
@@ -831,6 +831,20 @@ pub fn phi_constant(
         .ok()
         .and_then(|i| cx.plan.phis.get(i))
         .map(|(_, t)| t.clone());
+    if matches!(
+        cx.plan.strategy(src),
+        Some(crate::lower::strategy::Strategy::Access(
+            super::AccessStrategy::Handle(HandleStrategy::NullLoad)
+        ))
+    ) {
+        return match ty {
+            Some(t) if t == IDENTITY_SAMPLER_ID => Ok(Some(HandleOperand::NullId.emit(cx, fb)?)),
+            _ => Ok(None),
+        };
+    }
+    let Some(Value::Const(c)) = cx.plan.values.value(src) else {
+        return Ok(None);
+    };
     let null = matches!(
         cx.entry.module.consts().get(c).map(|k| &k.value),
         Some(Const::Null | Const::Undef | Const::Poison)
@@ -971,6 +985,8 @@ pub fn select(
                 // its null operand is the nil ID.
                 (Some(class), _) if identity_sampler(cx, here) => {
                     let id = |v: Value| match handle_operand(cx, v, class)? {
+                        // A sampler loaded through the null pointer: the nil ID.
+                        _ if super::pointer::null_load(cx, v) => Ok(HandleOperand::NullId),
                         HandleOperand::Const(NULL_HANDLE) => Ok(HandleOperand::NullId),
                         HandleOperand::Const(_) => Err(refuse(AccessCause::ConstantOperand)),
                         op => Ok(op),
@@ -1055,14 +1071,17 @@ pub fn select(
         {
             HandleStrategy::SamplerLookup(Box::new(lookup(cx, *ptr, *align, Table::Samplers, m)?))
         }
-        // A handle loaded through a buffer pointer that can only be null: provenance makes it
-        // the null handle alone.
+        // A handle loaded through a buffer pointer that can only be null, or the integer round
+        // trip of such a load: provenance makes it the null handle alone.
         InstKind::Load {
-            ptr,
             volatile: false,
             atomic: None,
             ..
-        } if result.is_some() && super::pointer::only_null(cx, *ptr) => HandleStrategy::NullLoad,
+        }
+        | InstKind::Cast {
+            op: CastOp::IntToPtr,
+            ..
+        } if result.is_some() && super::pointer::null_load(cx, here) => HandleStrategy::NullLoad,
         InstKind::Load { ptr, .. } if result.is_some() => {
             // A handle loaded from memory otherwise: an atomic load of an argument-buffer
             // member, or a handle kept in a private or threadgroup object, a pointer cell. A

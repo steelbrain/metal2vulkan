@@ -708,7 +708,11 @@ fn located<'e>(
 /// Where buffer pointer `ptr` points ([`Within`]), `depth` argument buffers inside the
 /// parameter's:
 /// - into the argument buffer an entry parameter binds (a static root: the parameter, or an
-///   element of its buffer table), at the offsets the memory plan knows;
+///   element of its buffer table, with or without the null root beside it), at the offsets the
+///   memory plan knows. A load through the null root beside it reads that slot at the null
+///   pointer's offset, as every access through one candidate slot and the null root does
+///   (`lower::access::emit`): Metal leaves that dereference undefined, and containment keeps it
+///   inside the slot;
 /// - or into a **nested argument buffer**: `ptr` is the address loaded from an argument-buffer
 ///   member whose role is itself an argument buffer with a layout (`constant Sub *sub [[id(n)]]`,
 ///   its struct's `air.struct_type_info`), displaced by `getelementptr`s (constant indices, and at
@@ -728,7 +732,15 @@ fn within(
         return Err(unknown_member());
     };
     match (mp.roots(roots), wide) {
-        ([Root::Param(param)] | [Root::BufferElement { param, .. }], false) => {
+        // With the null root beside it (a select of a gated-off argument buffer's member's
+        // address and a present one's): the slot's members are the members a load may read.
+        (
+            [Root::Param(param)]
+            | [Root::BufferElement { param, .. }]
+            | [Root::Null, Root::Param(param)]
+            | [Root::Null, Root::BufferElement { param, .. }],
+            false,
+        ) => {
             let binding = mp.abi.binding(e, *param);
             let Some(ParamRole::ArgumentBuffer(arg)) = binding.map(|b| &b.role) else {
                 return Err(unknown_member());

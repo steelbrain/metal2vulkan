@@ -1689,6 +1689,29 @@ impl<'a> Cx<'a> {
         Ok(true)
     }
 
+    /// The fact of a pointer loaded through device or constant pointer `ptr` of fact `f` when `f`'s
+    /// only root is null: the null pointer, at offset 0. Such a load reads zero (a buffer or
+    /// argument buffer a function constant removes is the null reference, `canon::interface`), so
+    /// the pointer it reads is null, and a texture or sampler it reads is the null handle. `None`
+    /// for any other pointer.
+    fn loaded_through_null(
+        &mut self,
+        ptr: Value,
+        f: PtrFact,
+        m: &mut Meter,
+    ) -> Result<Option<PtrFact>, Error> {
+        if self.sets.get(f.roots) != [Root::Null]
+            || !matches!(
+                self.space_of_value(ptr),
+                Some(AddrSpace::Device | AddrSpace::Constant)
+            )
+        {
+            return Ok(None);
+        }
+        let s = self.sets.single(Root::Null, m)?;
+        Ok(Some(PtrFact::at(s, 0)))
+    }
+
     /// The transfer function of pointer-typed instruction `id`.
     fn transfer(&mut self, id: InstId, inst: &Inst, m: &mut Meter) -> Result<PtrFact, Error> {
         // An element of a handle-array parameter is one of that parameter's handles: the
@@ -1701,17 +1724,8 @@ impl<'a> Cx<'a> {
             if f == PtrFact::BOTTOM {
                 return Ok(f);
             }
-            // A load through a buffer pointer that can only be null reads zero (a gated-off
-            // buffer or argument buffer is the null reference, `canon::interface`): the pointer it
-            // reads is the null pointer, and a texture or sampler it reads the null handle.
-            if self.sets.get(f.roots) == [Root::Null]
-                && matches!(
-                    self.space_of_value(*ptr),
-                    Some(AddrSpace::Device | AddrSpace::Constant)
-                )
-            {
-                let s = self.sets.single(Root::Null, m)?;
-                return Ok(PtrFact::at(s, 0));
+            if let Some(null) = self.loaded_through_null(*ptr, f, m)? {
+                return Ok(null);
             }
             if let [Root::Param(p)] = self.sets.get(f.roots) {
                 let p = *p;
@@ -1743,6 +1757,10 @@ impl<'a> Cx<'a> {
                 // As for a load: revisited through the flow edge once the operand is reached.
                 if f == PtrFact::BOTTOM {
                     return Ok(f);
+                }
+                // The integer a load through the null pointer reads is zero, as a pointer load's.
+                if let Some(null) = self.loaded_through_null(ptr, f, m)? {
+                    return Ok(null);
                 }
                 if let [Root::Param(p)] = self.sets.get(f.roots) {
                     if self.abi.handle_array(*p).is_some() {

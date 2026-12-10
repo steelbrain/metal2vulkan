@@ -232,6 +232,62 @@ pub(super) fn only_null(cx: &SelectCx<'_>, v: Value) -> bool {
         )
 }
 
+/// Whether `v` is the null pointer, Metal address 0: the null constant, or a device or constant
+/// pointer whose only root is null at offset 0 (a pointer loaded through the null pointer, or a
+/// merge of such pointers). A wide pointer's `select` or compare takes it as its null side.
+pub(super) fn null_pointer(cx: &SelectCx<'_>, v: Value) -> bool {
+    null_constant(cx, v)
+        || (only_null(cx, v) && cx.memory.offset(v) == Some(OffsetRange::Span { lo: 0, hi: 0 }))
+}
+
+/// Whether instruction value `v` reads a pointer through one that can only be null: a load
+/// through such a pointer, or the `inttoptr` of an integer so loaded (the integer round trip of a
+/// pointer, `memory::provenance::round_trip`). Such a load reads zero, so provenance makes the
+/// pointer it reads null alone (a texture or sampler the null handle), and its value is the null
+/// pointer of its form, read from no memory (`PtrOp::NullLoad`, `HandleStrategy::NullLoad`).
+pub(super) fn null_load(cx: &SelectCx<'_>, v: Value) -> bool {
+    let Value::Inst(id) = v else { return false };
+    let address = match cx.body.insts.get(id).map(|i| &i.kind) {
+        Some(InstKind::Load {
+            ptr, atomic: None, ..
+        }) => *ptr,
+        Some(InstKind::Cast {
+            op: CastOp::IntToPtr,
+            v: Value::Inst(l),
+        }) => match cx.body.insts.get(*l).map(|i| &i.kind) {
+            Some(InstKind::Load {
+                ptr,
+                volatile: false,
+                atomic: None,
+                ..
+            }) => *ptr,
+            _ => return false,
+        },
+        _ => return false,
+    };
+    let null_only = |roots: &[crate::memory::provenance::Root]| {
+        roots == [crate::memory::provenance::Root::Null]
+    };
+    only_null(cx, address)
+        && match cx.memory.repr(v) {
+            Some(Repr::BufPtr { roots, .. } | Repr::Handle { cands: roots, .. }) => {
+                null_only(cx.memory.roots(roots))
+            }
+            _ => false,
+        }
+}
+
+/// Whether AIR value `src` is a pointer loaded through the null pointer, as selection lowered it
+/// (`PtrOp::NullLoad`): the null pointer, whatever the phi it enters holds.
+fn null_load_source(cx: &EmitCx<'_>, src: ValueId) -> bool {
+    matches!(
+        cx.plan.strategy(src),
+        Some(crate::lower::strategy::Strategy::Access(
+            super::AccessStrategy::Pointer(super::PtrOp::NullLoad)
+        ))
+    )
+}
+
 /// The feature a handle of `class` is refused as, when no lowering here owns it: as its family
 /// is for a parameter of that role (`lower::select::param_family`).
 fn unlowered(class: HandleClass) -> Option<Feature> {
@@ -623,7 +679,7 @@ pub fn phi_incoming(
     if null_thread_source(cx, src) && phi_ty(cx, phi) == Some(DemoteTy::ArenaOffset) {
         return k32(fb, 0);
     }
-    if null_source(cx, src) {
+    if null_source(cx, src) || null_load_source(cx, src) {
         let ty = cx
             .plan
             .phis

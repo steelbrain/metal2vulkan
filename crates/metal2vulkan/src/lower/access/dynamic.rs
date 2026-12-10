@@ -589,7 +589,7 @@ pub fn select(
                 c => operand(cx, *c)?,
             };
             let side = |v: Value| -> Result<Side, Error> {
-                if super::pointer::null_constant(cx, v) {
+                if super::pointer::null_pointer(cx, v) {
                     return Ok(Side::Null);
                 }
                 wide_operand(cx, v).map(Side::Ptr)
@@ -954,9 +954,10 @@ fn cell(cx: &mut SelectCx<'_>, ptr: Value, leaf: Leaf, write: bool) -> Result<Lo
     })
 }
 
-/// Whether `v` is a null pointer constant (`null`, `undef`, or `poison`).
+/// Whether `v` is the null pointer: a null pointer constant (`null`, `undef`, or `poison`), or a
+/// pointer whose only root is null at offset 0 (`pointer::null_pointer`).
 fn is_null(cx: &SelectCx<'_>, v: Value) -> bool {
-    super::pointer::null_constant(cx, v)
+    super::pointer::null_pointer(cx, v)
 }
 
 fn align_of(a: Option<Align>) -> u64 {
