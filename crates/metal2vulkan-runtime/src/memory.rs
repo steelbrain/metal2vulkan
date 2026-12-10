@@ -2819,6 +2819,10 @@ pub(crate) fn run(core: Arc<Core>) {
         if state.wakes != wakes {
             continue;
         }
+        // A pass that holds a free sleeps through no retirement round it has not seen: `held` is
+        // set only after `ripe` or `idle_step` stored `awaiting` true and before their `Wait::over`
+        // read, so a round before that store is seen by that read, and a round after it takes the
+        // lock in `Pool::retired` and wakes the thread, counted.
         pool.awaiting.store(held, Ordering::SeqCst);
         state = match wake.at {
             Some(at) => {
