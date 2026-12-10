@@ -370,6 +370,68 @@ mod on_device {
         });
     }
 
+    /// A command buffer whose one command is a memoryless texture's blit, which fails it
+    /// (`InvalidResource`) and records nothing, has nothing for the GPU: it takes no submission
+    /// and has no timestamp read. It reports the GPU times of a command buffer that does no work,
+    /// as Metal reports positive, ordered GPU times for every command buffer measured to end with
+    /// an error (`MTLCommandBuffer.h`: `GPUStartTime` "Returns zero if it has not started"): its
+    /// start and end one time, positive, no earlier than the GPU end of its queue's command buffer
+    /// before it and no earlier than its own kernel end. In both of the device's forms of GPU
+    /// times.
+    #[test]
+    fn every_device_times_a_command_buffer_failed_with_nothing_for_the_gpu_as_an_empty_one() {
+        each_device_in_both_time_forms(Label::MemorylessEmptyErrorTimes, |name, _, device| {
+            let make = |d: &TextureDescriptor| {
+                (device.new_texture_for_views(d))
+                    .unwrap_or_else(|error| panic!("{name}: {d:?}: {error}"))
+            };
+            let memoryless = make(&target(StorageMode::Memoryless, 1));
+            let private = make(&target(StorageMode::Private, 1));
+            let len = (SIDE * SIDE * 4) as usize;
+            let mut buffers = Buffers::new(&device);
+            let filled = buffers.of(&device, &vec![0u8; len]);
+            let (whole, at) = ([SIDE, SIDE, 1], TexturePlace::default());
+            let queue = device.new_command_queue(4).expect("a queue");
+            let core = device.core();
+            // The queue's command buffer before it runs a fill, so it has a GPU end to follow.
+            let first = queue.command_buffer().expect("a command buffer");
+            let mut blit =
+                (first.blit_command_encoder()).unwrap_or_else(|error| panic!("{name}: {error}"));
+            (blit.fill_buffer(&filled, 0..len as u64, 0x41))
+                .unwrap_or_else(|error| panic!("{name}: the fill: {error}"));
+            blit.end_encoding();
+            ended(name, "the one before it", &first, false);
+            lock(&core.stamped).clear();
+            let before = device.counters().metrics().submissions;
+            let failed = queue.command_buffer().expect("a command buffer");
+            let mut blit =
+                (failed.blit_command_encoder()).unwrap_or_else(|error| panic!("{name}: {error}"));
+            (blit.copy_from_texture(&memoryless, at, whole, &private, at))
+                .unwrap_or_else(|error| panic!("{name}: the blit: {error}"));
+            blit.end_encoding();
+            ended(name, "the failed one", &failed, true);
+            let submissions = device.counters().metrics().submissions - before;
+            assert_eq!(submissions, 0, "{name}: it took no submission");
+            let stamped = lock(&core.stamped).clone();
+            assert!(
+                stamped.iter().all(|pair| pair.own),
+                "{name}: it had no timestamp read: {stamped:?}"
+            );
+            let (start, end) = (failed.gpu_start_time(), failed.gpu_end_time());
+            let (previous, kernel_end) = (first.gpu_end_time(), failed.kernel_end_time());
+            println!(
+                "{name}: the failed command buffer's GPU times: {start} {end}, the one before it \
+                 ended at {previous}, its kernel end {kernel_end}"
+            );
+            assert_eq!(start, end, "{name}: one time");
+            assert!(
+                0 < start && previous <= start && kernel_end <= start,
+                "{name}: GPU time {start}, the one before it ended at {previous}, its kernel end \
+                 {kernel_end}"
+            );
+        });
+    }
+
     #[test]
     fn every_device_fails_a_command_buffer_whose_draw_dispatch_or_use_reaches_a_memoryless_texture()
     {
