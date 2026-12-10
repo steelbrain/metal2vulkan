@@ -211,6 +211,18 @@ impl Dispatch {
             Dispatch::Indirect => None,
         }
     }
+
+    /// No Metal counterpart: whether this dispatch at threadgroup size `threads_per_threadgroup`
+    /// ends in a partial threadgroup along some axis, as its encoder call forms its grid and
+    /// [`ComputePipelineState::prepare_dispatch`] decides it: a `dispatchThreads` grid whose
+    /// threads along an axis are not a multiple of the threadgroup's, which Metal runs with
+    /// partial threadgroups at the grid's edge. A kernel that observes its threadgroup partition
+    /// runs such a grid on its partial-threadgroups variant, and every other grid on its whole
+    /// module. A threadgroup dispatch, and an indirect one, never ends in one.
+    pub fn partial_threadgroups(self, threads_per_threadgroup: [u32; 3]) -> bool {
+        self.direct(threads_per_threadgroup)
+            .is_some_and(|direct| direct.ragged)
+    }
 }
 
 impl Direct {

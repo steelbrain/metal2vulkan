@@ -6288,6 +6288,7 @@ method	metal2vulkan-runtime::Device::zero_block_range	pub fn zero_block_range(&s
 method	metal2vulkan-runtime::DeviceExtension::name	pub fn name(&self) -> &CStr
 method	metal2vulkan-runtime::DeviceExtension::new	pub fn new(name: &CStr) -> DeviceExtension
 method	metal2vulkan-runtime::DeviceExtension::with_features	pub fn with_features<T>(name: &CStr, wanted: T, needs: fn(&T) -> bool) -> DeviceExtension where T: vk::ExtendsPhysicalDeviceFeatures2 + vk::ExtendsDeviceCreateInfo + Copy + Default + Send + Sync + 'static,
+method	metal2vulkan-runtime::Dispatch::partial_threadgroups	pub fn partial_threadgroups(self, threads_per_threadgroup: [u32; 3]) -> bool
 method	metal2vulkan-runtime::Error::basis	pub fn basis(&self) -> Option<RefusalBasis>
 method	metal2vulkan-runtime::Event::device	pub fn device(&self) -> &Device
 method	metal2vulkan-runtime::Event::restore_signaled_value	pub fn restore_signaled_value(&self, value: u64)

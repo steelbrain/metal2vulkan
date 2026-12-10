@@ -497,7 +497,7 @@ fn the_cases_own_function_links_and_its_libraries_follow_the_stages() {
 
     let kernel = map_kernel(&kernel_case()).unwrap();
     // The authored compile census's: the kernel as the runtime compiles it for the dispatch.
-    let (request, given) = kernel_request(&case, &linked, &kernel);
+    let (request, given) = kernel_request(&case, &linked, &kernel).unwrap();
     assert_eq!(
         request,
         PipelineRequest::Kernel {
@@ -651,7 +651,7 @@ fn an_observing_kernel_cases_row_compiles_the_module_its_own_dispatch_runs() {
                 threads,
                 threads_per_group,
             };
-            let (request, _) = kernel_request(&retained(&bitcode), &[], &case);
+            let (request, _) = kernel_request(&retained(&bitcode), &[], &case).unwrap();
             let (plain, partial) = (
                 digest(&over(&request, KernelGrid::Whole)),
                 digest(&over(&request, KernelGrid::Ragged)),

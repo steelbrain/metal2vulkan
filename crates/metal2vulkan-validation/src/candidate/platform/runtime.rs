@@ -66,7 +66,6 @@ use crate::gpu::DeviceType;
 use crate::hash::sha256_bytes;
 use crate::observation::TRANSLATOR_FINGERPRINT;
 use ash::vk;
-use metal2vulkan::bind::Dispatch;
 use metal2vulkan::library::Library;
 use metal2vulkan::pipeline::{
     ComputePipelineDescriptor, FunctionDescriptor, LinkedFunction, NumberedSampler, StageSource,
@@ -467,21 +466,7 @@ fn run(
     // How the modules the state may dispatch contain each out-of-bounds target, decided before
     // anything is made or submitted.
     let out_of_bounds = runtime_bounds::contained(device, case, &descriptor)?;
-    let (threads_per_group, dispatch) = match case.dispatch {
-        Dispatch::Threads {
-            threads,
-            threads_per_group,
-        } => (threads_per_group, rt::Dispatch::Threads(threads)),
-        Dispatch::Threadgroups {
-            groups,
-            threads_per_group,
-        } => (threads_per_group, rt::Dispatch::Threadgroups(groups)),
-        other => {
-            return Err(ExecutorError::Failed(format!(
-                "a run through the runtime dispatches by threads or threadgroups, not {other:?}"
-            )))
-        }
-    };
+    let (dispatch, threads_per_group) = case.runtime_dispatch()?;
     let lengths: Vec<(u32, u32)> = case
         .threadgroup_lengths
         .iter()

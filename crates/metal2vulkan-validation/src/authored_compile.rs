@@ -13,25 +13,29 @@
 //!   function declares threadgroup memory, whose state the runtime refuses at its creation, is
 //!   prepared to compile it), and the one pipeline a run compiles before it reads device output,
 //!   the case's own, comes from `engine::case_compile`, compiled as the runtime compiles it: a
-//!   kernel for its dispatch's threadgroup size under its stage-input descriptor (a kernel that
-//!   does not observe its threadgroup partition as its partial-threadgroups variant, which the
-//!   runtime runs alone for every dispatch), a draw through no binding plan's variant. A kernel
-//!   lowers under the inputs the runtime's state makes it under (`variants::compile_kernel`): its
-//!   descriptor's, its constant-space arguments read through uniform buffers on a profile that
-//!   binds them so (`DeviceProfile::binds_constant_buffers`), narrowed to the stage-input
-//!   attributes it reads. The inputs a dispatch's bindings add (an sRGB texture's twin, a buffer
-//!   bound below its argument's alignment, a 4:2:2 or two-plane texture, a constant-space slot no
-//!   uniform range holds), at which the state lowers a variant, are not covered: they stay at a
-//!   state's defaults, as `candidate::engine::variants` lists. A kernel
-//!   case also compiles its partial-threadgroups variant
+//!   kernel for its dispatch's threadgroup size under its stage-input descriptor, as the module
+//!   the runtime runs for the case's own dispatch (a kernel that does not observe its threadgroup
+//!   partition as its partial-threadgroups variant, which the runtime runs alone for every
+//!   dispatch; one that does as its plain module for a whole grid, and as that variant for a
+//!   `dispatchThreads` grid that is not a whole number of threadgroups, as the runtime's
+//!   `Dispatch::partial_threadgroups` decides it), a draw through no binding plan's variant. A
+//!   kernel lowers under the inputs the runtime's state makes it under
+//!   (`variants::compile_kernel`): its descriptor's, its constant-space arguments read through
+//!   uniform buffers on a profile that binds them so (`DeviceProfile::binds_constant_buffers`),
+//!   narrowed to the stage-input attributes it reads. The inputs a dispatch's bindings add (an
+//!   sRGB texture's twin, a buffer bound below its argument's alignment, a 4:2:2 or two-plane
+//!   texture, a constant-space slot no uniform range holds), at which the state lowers a variant,
+//!   are not covered: they stay at a state's defaults, as `candidate::engine::variants` lists. A
+//!   kernel case also compiles its partial-threadgroups variant
 //!   (`CaseCompile::compile_partial_threadgroups`), which the runtime makes with every kernel's
 //!   state, whatever the case dispatches, and runs for a `dispatchThreads` grid that is not a
 //!   whole number of threadgroups: for a kernel that observes its partition, on emulated
 //!   simdgroups where the case's threadgroup ends in a partial simdgroup of the variant, as the
-//!   runtime chooses; for one that does not, the module its case row compiles, compiled again
-//!   (two compiles of one module, one outcome and digest on both rows). Its outcome is a row of
-//!   its own ([`Form::PartialThreadgroups`]), so a variant the translator refuses as
-//!   `PartialThreadgroups` never changes the case's own cell.
+//!   runtime chooses; for one that does not, or a case whose own grid is ragged, the module its
+//!   case row compiles, compiled again (two compiles of one module, one outcome and digest on both
+//!   rows). Its outcome is a row of its own ([`Form::PartialThreadgroups`]), so a variant the
+//!   translator refuses as `PartialThreadgroups` never changes the cell of a case whose own grid
+//!   is whole.
 //!   Each compile runs in a compile worker (the 20-s and 500-MiB per-attempt ceilings, a
 //!   process-group kill).
 //! - **The bounds.** Each case is admitted, prepared, and compiled in its own case worker
@@ -135,7 +139,12 @@ mod tests;
 ///    profile that binds them so (`LoweringInputs::uniform_constant_buffers`), where it read them
 ///    through storage buffers, and its stage-input descriptor narrowed to the attributes it reads
 ///    (`Device::kernel_inputs_read`), where it lowered under the whole descriptor.
-pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 14;
+/// 15: a kernel case's own row compiles the module the runtime runs for the case's own dispatch:
+///    for a kernel that observes its threadgroup partition and a `dispatchThreads` grid that is
+///    not a whole number of threadgroups (`metal2vulkan_runtime::Dispatch::partial_threadgroups`),
+///    its partial-threadgroups variant, the module its variant row compiles, where the case row
+///    compiled the plain module the case's run never executes (`engine::kernel_request`).
+pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 15;
 
 /// The expectation file's name under the corpus root (`validation/corpus`).
 pub const EXPECTATIONS: &str = "authored-compile.tsv";

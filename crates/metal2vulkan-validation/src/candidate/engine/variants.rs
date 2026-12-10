@@ -59,6 +59,16 @@ pub enum KernelGrid {
 }
 
 impl KernelGrid {
+    /// The grid of `dispatch` at threadgroup size `threads_per_threadgroup`, decided as the
+    /// runtime's encoder decides it (`metal2vulkan_runtime::Dispatch::partial_threadgroups`):
+    /// ragged where it ends in a partial threadgroup along some axis, else whole.
+    pub fn of(dispatch: metal2vulkan_runtime::Dispatch, threads_per_threadgroup: [u32; 3]) -> Self {
+        match dispatch.partial_threadgroups(threads_per_threadgroup) {
+            true => KernelGrid::Ragged,
+            false => KernelGrid::Whole,
+        }
+    }
+
     /// The variant this grid runs at a threadgroup of whole simdgroups, and the one it runs at a
     /// threadgroup that ends in a partial simdgroup its flattened simd tier cannot run.
     fn variants(self) -> (KernelVariant, KernelVariant) {
