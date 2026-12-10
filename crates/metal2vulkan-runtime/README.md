@@ -225,7 +225,7 @@ four histograms of each command buffer's stages, in 23 power-of-two buckets from
 2^22 us (about 4.19 s) or more, filled from the times the command buffer already reports: commit
 to scheduled (`commit_to_scheduled`, counted as it is scheduled), scheduled to GPU start, the GPU
 run, and GPU end to the host time its handlers begin (counted as it retires, for one with GPU
-times, one that ended with an error after the GPU ran it included, but not one with nothing for
+times, one that ended with an error included, but not one with nothing for
 the GPU whose submission is a Managed buffer's copy-in, which is the runtime's own GPU run), each
 beside its spans' sum in nanoseconds
 (`commit_to_scheduled_nanos` and the three like it); of scheduled to GPU start, the part under the
@@ -3551,8 +3551,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   Graphics 630 under macOS 26.7.1, for command buffers that ended with an error (a protection
   violation, or an invalid input) after the GPU ran some or all of their encoders, whose
   `GPUStartTime` and `GPUEndTime` were positive and spanned the work that ran (`MTLCommandBuffer.h`:
-  `GPUStartTime` "Returns zero if it has not started"). One that ends with an error before its
-  timestamps are read (the device lost, or ended before its work was submitted) has GPU times of 0.
+  `GPUStartTime` "Returns zero if it has not started"). One that ends with
+  `CommandBufferError::InvalidResource` with nothing else for the GPU has the times of a command
+  buffer that does no work (above). One that ends with any other error before its timestamps are
+  read (the device lost, out of memory, or ended before its work was submitted) has GPU times of 0.
   The runtime's own command buffers, which no Metal
   command buffer is (the uploads that lead a submission or go alone, and the Managed buffers'
   copy-ins), take a pair each from the same pools, written as their first command and their
@@ -3801,10 +3803,15 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   no more than the clocks' drift over 100 ms. Two command buffers of one queue can then be reported overlapping, or a later one starting
   before an earlier one's end, by up to the difference of two completions' latencies; each span is
   exact (`gpu_end_time - gpu_start_time`).
-- A command buffer that ends with an error and has nothing for the GPU (no commands, no event wait
-  and no event signal) reports GPU times of 0. Metal's answer for such a command buffer is not
-  measured: every command buffer measured to end with an error (a protection violation, an invalid
-  input) had run some or all of its encoders, and reported their run.
+- A command buffer that ends with `CommandBufferError::InvalidResource` and has nothing for the
+  GPU (its commands are those the runtime records nothing for, with no event wait and no event
+  signal) reports the GPU times of a command buffer that does no work: its start and end one time,
+  the later of its queue's last GPU end and its kernel end. Metal's answer for such a command
+  buffer is not measured: every command buffer measured to end with an error reported positive,
+  ordered GPU times (a protection violation and an invalid input, after the GPU ran some or all of
+  their encoders; a memoryless texture's blit, none of whose command buffer's fills landed, in the
+  conformance case `command-buffer-error-times`), and `MTLCommandBuffer.h` gives 0 for one that
+  "has not started".
 - A command buffer whose timestamps are not available when its submission signals reports no GPU
   times: its `gpu_start_time` and `gpu_end_time` are 0, and `Metrics::stamps_not_available`
   counts it, where Metal reports the times of every command buffer that completes. A signal says

@@ -2980,8 +2980,8 @@ pub struct Metrics {
     /// The spans [`commit_to_scheduled`](Self::commit_to_scheduled) counts, summed, in
     /// nanoseconds.
     pub commit_to_scheduled_nanos: u64,
-    /// Command buffers with GPU times, those that completed and those that ended with an error
-    /// after the GPU ran them, by the span from their
+    /// Command buffers with GPU times, those that completed and those that ended with an error,
+    /// by the span from their
     /// [`kernel_end_time`](crate::CommandBuffer::kernel_end_time) to their
     /// [`gpu_start_time`](crate::CommandBuffer::gpu_start_time), in the buckets of
     /// [`commit_to_scheduled`](Self::commit_to_scheduled); 0 where the GPU start is placed before

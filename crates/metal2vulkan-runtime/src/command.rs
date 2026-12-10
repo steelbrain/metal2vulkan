@@ -1132,10 +1132,12 @@ impl CommandBuffer {
     /// an earlier one's end, by up to the difference of two completions' latencies (the runtime's
     /// known gaps). 0 until it completes; for one that ended with an error, its run's times where
     /// the GPU ran it, as Metal reports them for such a command buffer, and 0 where no timestamp
-    /// was read (the device lost, or it ended before its work was submitted). One whose segments
-    /// hold no commands, no event wait and no event signal writes no timestamp: its start and end
-    /// are one time, the latest GPU end of its queue's command buffers before it, or its kernel
-    /// end where that is later, as Metal reports for a command buffer that does no work.
+    /// was read (the device lost, out of memory, or it ended before its work was submitted). One
+    /// whose segments hold no commands, no event wait and no event signal writes no timestamp:
+    /// where it completed or ended [`InvalidResource`](CommandBufferError::InvalidResource), its
+    /// start and end are one time, the latest GPU end of its queue's command buffers before it,
+    /// or its kernel end where that is later, as Metal reports for a command buffer that does no
+    /// work.
     pub fn gpu_start_time(&self) -> u64 {
         self.state().times.gpu_start
     }
@@ -2416,12 +2418,17 @@ pub(crate) fn retire(
         let mut state = lock(&inner.state);
         // One whose timestamps were read has the times they place, as Metal reports the run of a
         // command buffer that ended with an error after the GPU ran it as well as one that
-        // completed. One that completed with nothing for the GPU, as Metal reports it: its start
+        // completed. One with nothing for the GPU that completed, or that ended
+        // `InvalidResource`, an error decided as it was encoded that leaves it to its queue's
+        // order, has the times Metal reports for a command buffer that does no work: its start
         // and end equal, at its queue's previous command buffer's end or its own kernel end,
-        // whichever is later. Any other ended with an error with no timestamp read, and has GPU
-        // times of 0.
+        // whichever is later; Metal reported positive, ordered times for every command buffer
+        // measured to end with an error. Any other that ended with an error with no timestamp
+        // read (`NotRun`, `DeviceLost`, `OutOfMemory`) has GPU times of 0, `MTLCommandBuffer.h`'s
+        // answer for one that "has not started".
+        let placed = matches!(error, None | Some(CommandBufferError::InvalidResource));
         let gpu_times = gpu_times.or_else(|| {
-            (error.is_none() && nothing_for_the_gpu(&gpu.segments)).then(|| {
+            (placed && nothing_for_the_gpu(&gpu.segments)).then(|| {
                 let at = (inner.queue.last_end.load(Relaxed)).max(state.times.kernel_end);
                 (at, at)
             })
