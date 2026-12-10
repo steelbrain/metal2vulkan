@@ -1,0 +1,144 @@
+//! An argument buffer a function constant removes, read under a run-time branch.
+//!
+//! The owned fixture `engine/gab_gated_argument_buffer` gates its argument buffer `scene` on the
+//! boolean constant `has_scene` and reads it where the run-time word `mode` asks: its texture
+//! member (`is_null_texture`, and a sample through its sampler member), the address of its nested
+//! argument buffer, and, through that address where it is not null, the nested buffer's texture.
+//! With `has_scene` false the argument is not declared (MSL 5.8.1.2), and specialization reads it
+//! as the null reference (`canon::interface`), a load through which reads zero. So a pointer loaded
+//! through it is the null pointer, and a texture or sampler loaded through it, or through that
+//! pointer, is the null handle: `is_null_texture` is true and a sample is zero.
+//!
+//! `llvm-as` assembles the fixture; without it the tests skip visibly. No GPU is used.
+
+use std::collections::BTreeMap;
+
+use crate::budget::SPIRV_WORDS;
+use crate::library::{FunctionConstantValue, FunctionConstantValues};
+use crate::metal::DataType;
+use crate::pipeline::compile::{compile_bitcode, EntryRef};
+use crate::pipeline::lower_inputs::LoweringInputs;
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::testing::{
+    engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_specialized,
+    AssembleError,
+};
+use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
+use crate::spirv::testing::committed_profiles;
+
+const STEM: &str = "gab_gated_argument_buffer";
+
+fn assemble() -> Option<Vec<u8>> {
+    match llvm_assemble(&engine_dir().join(format!("{STEM}.ll"))) {
+        Ok(b) => Some(b),
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            None
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {STEM}.ll: {why}"),
+    }
+}
+
+/// `has_scene` (constant 0) set to `on`.
+fn constants(on: bool) -> FunctionConstantValues {
+    FunctionConstantValues::defaults().with_index(
+        0,
+        FunctionConstantValue::new(DataType::Bool, [u8::from(on)]),
+    )
+}
+
+/// The kernel compiles and validates on every committed profile with `has_scene` false, where the
+/// argument buffer is the null reference, and with it true.
+#[test]
+fn a_gated_off_argument_buffer_compiles_on_every_profile() {
+    let Some(bc) = assemble() else {
+        return;
+    };
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for on in [false, true] {
+            let a = compile_bitcode(
+                &bc,
+                EntryRef::Name(STEM),
+                &constants(on),
+                &p,
+                &LoweringInputs::new(),
+                &mut meter(),
+                SPIRV_WORDS,
+            )
+            .unwrap_or_else(|e| panic!("{stem}, has_scene {on}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}, has_scene {on}: {e}"));
+        }
+    }
+}
+
+/// `out` (three `float4`s, each 7 to start) after one thread ran the kernel with `has_scene`
+/// false and `mode`, on the CPU interpreter, in both scheduling orders.
+fn run_gated_off(mode: u32) -> Vec<[f32; 4]> {
+    let bc = assemble().expect("llvm-as");
+    let p = profile("gate-lavapipe").expect("profile");
+    let (plan, m) = typed_module_specialized(&bc, STEM, &p, &constants(false))
+        .unwrap_or_else(|e| panic!("has_scene false: {e}"));
+    let slot = |index| {
+        Some(ResourceSlot {
+            stage: Stage::Kernel,
+            kind: ResourceKind::Buffer,
+            index,
+        })
+    };
+    let res = Resources {
+        buffers: vec![
+            Buffer {
+                slot: slot(0),
+                address: None,
+                bytes: mode.to_le_bytes().to_vec(),
+            },
+            Buffer {
+                slot: slot(2),
+                address: None,
+                bytes: vec![0; 48],
+            },
+        ],
+        push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
+        spec: crate::pipeline::threadgroup_constants([1, 1, 1])
+            .into_iter()
+            .collect(),
+    };
+    let res = super::identity_harness::bind_plan(&plan, res, &BTreeMap::new());
+    let res = super::identity_harness::with_zero(&plan, res);
+    let mut outs = Vec::new();
+    for order in [Order::Forward, Order::Reverse] {
+        let cfg = Config {
+            order,
+            ..Config::default()
+        };
+        let out = run(&m, &cfg, res.clone()).unwrap_or_else(|e| panic!("{order:?}: {e:?}"));
+        outs.push(out.buffers[1].bytes.clone());
+    }
+    assert_eq!(outs[0], outs[1], "scheduling orders disagree");
+    outs[0]
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .map(|v| {
+            let lane = |i: usize| f32::from_le_bytes([v[i], v[i + 1], v[i + 2], v[i + 3]]);
+            [lane(0), lane(4), lane(8), lane(12)]
+        })
+        .collect()
+}
+
+/// With `has_scene` false, the texture member is the null texture and the nested address is
+/// null (`out[0]` is `(1, 1, 0, 0)`), a sample of the texture member through the sampler member is
+/// zero (`out[1]`), and the nested buffer's sample does not run (`out[2]` keeps 7). With `mode` 0
+/// no read runs.
+#[test]
+fn a_gated_off_argument_buffer_holds_null_handles() {
+    if assemble().is_none() {
+        return;
+    }
+    let seven = [7.0; 4];
+    assert_eq!(run_gated_off(0), vec![seven; 3]);
+    assert_eq!(
+        run_gated_off(3),
+        vec![[1.0, 1.0, 0.0, 0.0], [0.0; 4], seven],
+    );
+}
