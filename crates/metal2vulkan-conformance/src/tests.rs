@@ -3908,7 +3908,7 @@ fn a_row_of_the_loops_answer_covers_the_device_with_the_loop_alone() {
         device: "llvmpipe (LLVM 23.1.1, 256 bits)".to_owned(),
         driver: format!(
             "{} on llvmpipe Mesa 26.2.4",
-            crate::rt_side::runtime_form(looped, true)
+            crate::rt_side::runtime_form(looped, true, true)
         ),
         api: "1.4".to_owned(),
         lossless_compression: false,
@@ -3930,31 +3930,75 @@ fn a_row_of_the_loops_answer_covers_the_device_with_the_loop_alone() {
 }
 
 /// A runtime venue names each form the device lacks as a phrase of its own
-/// (`rt_side::runtime_form`): the attachment feedback loop and `VK_EXT_image_drm_format_modifier`
-/// (the copy form of a dma-buf surface), so a row naming one absence covers every device that lacks
-/// it, whatever else it lacks, and no device that has it; a device with both is named as before.
+/// (`rt_side::runtime_form`): the attachment feedback loop, and, on a device whose surfaces are
+/// dma-bufs (`rt_side::dma_buf_surfaces`), `VK_EXT_image_drm_format_modifier` (the copy form of a
+/// dma-buf surface), so a row naming one absence covers every device that lacks it, whatever else
+/// it lacks, and no device that has it. Linux's lavapipe is named as before, with modifiers and
+/// through the shim that hides them and the loop; a macOS-shaped device (a Unix host whose driver
+/// enables no `VK_EXT_external_memory_dma_buf`) and a Windows-shaped one (no Unix host), each
+/// without modifiers, name no modifier, and their buffers' export is never asked.
 #[test]
 fn a_venue_names_each_form_its_device_lacks() {
     use crate::known_gaps::{Expects, KnownGap};
-    use crate::rt_side::runtime_form;
-    assert_eq!(runtime_form(true, true), "metal2vulkan-runtime");
+    use crate::rt_side::{dma_buf_surfaces, runtime_form};
+    use std::ffi::CStr;
+    let unasked = || -> bool { panic!("the dma-buf export asked without the handle's extensions") };
+    let lavapipe: [&CStr; 3] = [
+        ash::khr::external_memory_fd::NAME,
+        ash::ext::external_memory_dma_buf::NAME,
+        ash::ext::queue_family_foreign::NAME,
+    ];
+    let linux = dma_buf_surfaces(true, &lavapipe, || true);
+    assert!(linux, "lavapipe's dma-buf export");
+    assert!(
+        !dma_buf_surfaces(true, &lavapipe, || false),
+        "no export, no dma-buf surface"
+    );
+    let macos: [&CStr; 2] = [
+        ash::khr::portability_subset::NAME,
+        ash::ext::external_memory_host::NAME,
+    ];
+    let windows: [&CStr; 2] = [
+        ash::khr::external_memory_win32::NAME,
+        ash::ext::image_drm_format_modifier::NAME,
+    ];
+    let (macos, windows) = (
+        dma_buf_surfaces(true, &macos, unasked),
+        dma_buf_surfaces(false, &windows, unasked),
+    );
+    assert!(!macos && !windows, "macOS {macos}, Windows {windows}");
+    // Linux: the default lavapipe venue and the shim's, exactly as before.
+    assert_eq!(runtime_form(true, linux, true), "metal2vulkan-runtime");
     assert_eq!(
-        runtime_form(false, true),
+        runtime_form(false, linux, false),
+        "metal2vulkan-runtime without the attachment feedback loop and without format modifiers"
+    );
+    assert_eq!(
+        runtime_form(false, linux, true),
         "metal2vulkan-runtime without the attachment feedback loop"
     );
     assert_eq!(
-        runtime_form(true, false),
+        runtime_form(true, linux, false),
         "metal2vulkan-runtime without format modifiers"
     );
-    assert_eq!(
-        runtime_form(false, false),
-        "metal2vulkan-runtime without the attachment feedback loop and without format modifiers"
-    );
+    // macOS and Windows, neither with modifiers: no modifier named.
+    for (shape, dma_bufs) in [("macOS", macos), ("Windows", windows)] {
+        assert_eq!(
+            runtime_form(true, dma_bufs, false),
+            "metal2vulkan-runtime",
+            "{shape}"
+        );
+        assert_eq!(
+            runtime_form(false, dma_bufs, false),
+            "metal2vulkan-runtime without the attachment feedback loop",
+            "{shape}"
+        );
+    }
     let venue = |looped, modifiers| Venue {
         device: "llvmpipe (LLVM 23.1.1, 256 bits)".to_owned(),
         driver: format!(
             "{} on llvmpipe Mesa 26.2.4",
-            runtime_form(looped, modifiers)
+            runtime_form(looped, linux, modifiers)
         ),
         api: "1.4".to_owned(),
         lossless_compression: false,
