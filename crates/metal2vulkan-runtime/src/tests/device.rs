@@ -92,9 +92,9 @@ fn no_device_enables_capture_replay_and_no_allocation_carries_its_flags() {
 /// others under `m2v_gpu`; the legs pick one with `VK_DRIVER_FILES` and `MESA_VK_DEVICE_SELECT`).
 /// Its queue family does graphics and compute, its memory types have the flags the floor asks of
 /// each, and a block of each class and the ring's nil buffer and zero range lie at multiples of 16
-/// in the device address space; the presenting queue is the family's second queue where it has one and the runtime's
-/// own where it has one, and it runs a submission from another thread. Dropped before its instance
-/// or after, the device is torn down with every gauge at zero.
+/// in the device address space; the presenting queue is the runtime's own, the family's first,
+/// however many queues the family offers, and it runs a submission from another thread. Dropped
+/// before its instance or after, the device is torn down with every gauge at zero.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
 fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
@@ -136,12 +136,14 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
             raw.queue_family_index,
             family.queue_flags.as_raw()
         );
-        let own = family.queue_count >= 2;
-        // SAFETY: the device was made with this family's first queue, and its second where `own`.
-        let expected = unsafe {
-            raw.device
-                .get_device_queue(raw.queue_family_index, u32::from(own))
-        };
+        // How many queues the family offers, for the leg's log: the presenting queue is the
+        // family's first wherever it offers one or more.
+        println!(
+            "{name}: queue family {} offers {} queues",
+            raw.queue_family_index, family.queue_count
+        );
+        // SAFETY: the device was made with this family's first queue.
+        let expected = unsafe { raw.device.get_device_queue(raw.queue_family_index, 0) };
         // The memory types are the device's, with the flags the floor asks of each.
         let memory_types = device.memory_types();
         // SAFETY: as above.
@@ -257,7 +259,11 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
         })
         .join()
         .expect("the presenting thread");
-        assert_eq!(submitted, expected, "{name}: the presenting queue");
+        assert_eq!(
+            submitted, expected,
+            "{name}: the presenting queue is the runtime's, the family's first of {}",
+            family.queue_count
+        );
         // Set 1's two default samplers, and nothing else.
         assert_eq!(counters.gauges().device_samplers, 2, "{name}");
 

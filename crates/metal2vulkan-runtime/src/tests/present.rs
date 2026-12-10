@@ -33,6 +33,9 @@
 //!   until each is acquired twice, each image's drawable acquired after a fenced acquire and
 //!   presented with `vkQueuePresentKHR`, from the test's thread or the scheduled handler; the
 //!   swapchain destroyed as the guide says, and a second made on the surface.
+//! - The presenting queue is the runtime's, under its lock: a command buffer committed while a
+//!   stand-in present holds the queue is submitted only once the present lets the queue go, and
+//!   the present's own wait, for a signal already submitted, ends meanwhile.
 //! - One command buffer presents two drawables, each signalling a semaphore of its own; the same
 //!   semaphore for both, and the same drawable twice, are refused.
 //! - What a drawable's texture is not is refused: another descriptor, format or usage than the
@@ -46,16 +49,17 @@ mod on_device {
     use crate::buffer::BufferObject;
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{
-        each_device, finished, on_each_device, within, Arena, PATIENCE,
+        each_device, fill, finished, on_each_device, within, word, Arena, PATIENCE,
     };
     use crate::tests::labels::Label;
     use crate::{
-        Buffer, ClearColor, CommandBuffer, CommandBufferStatus, Device, Error, IndexClass,
-        Instance, LoadAction, PixelFormat, Refusal, RenderPassDescriptor, StorageMode, StoreAction,
-        Texture, TextureDescriptor, TextureType, TextureUsage,
+        host_time, Buffer, ClearColor, CommandBuffer, CommandBufferStatus, Device, Error,
+        IndexClass, Instance, LoadAction, PixelFormat, Refusal, RenderPassDescriptor, StorageMode,
+        StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use ash::prelude::VkResult;
     use ash::vk;
+    use std::sync::atomic::Ordering;
     use std::sync::{Arc, Mutex, PoisonError};
     use std::thread;
     use std::time::Duration;
@@ -493,6 +497,143 @@ mod on_device {
             // SAFETY: every submission that signalled or waited on it has completed.
             unsafe { device.raw().device.destroy_semaphore(ready, None) };
             println!("{name}: three frames presented from each drawable, one from a handler");
+        });
+    }
+
+    /// The presenting queue is the runtime's own, under the lock of the runtime's submissions, on
+    /// every device. Inside `Device::with_present_queue`, a stand-in present, a batch that waits
+    /// on the semaphore of a presenting command buffer already scheduled, is submitted, and its
+    /// fence, waited for inside the call, signals: a wait the call's contract allows ends while a
+    /// submission of the runtime waits for the lock. A command buffer committed from another
+    /// thread inside the call is held there: its submission asks for the lock, and 20 ms later
+    /// the runtime has made no `vkQueueSubmit2` call since the commit. Once the call returns, the
+    /// command buffer is submitted, its wait for the lock counted at least as long as the call
+    /// held it after the ask, and completes within the tests' patience, its fill written.
+    #[test]
+    fn every_device_holds_its_submissions_behind_a_present_and_runs_them_after_it() {
+        each_device(Label::PresentHoldsSubmissions, |name, _, device| {
+            let counters = device.counters();
+            let info = swapchain(USAGE);
+            let mut arena = Arena::new(&device);
+            let buffer = arena.buffer();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let stand_in = StandIn::new(&device, &info);
+            let ready = semaphore(&device);
+            // A colour render target, at an index of its own.
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+            // SAFETY: the stand-in is made with `info` on the device, in the undefined layout,
+            // and is destroyed as a swapchain may be, below.
+            let drawable = unsafe {
+                device.new_drawable_texture(
+                    &descriptor(TextureUsage::RENDER_TARGET),
+                    Some(4096),
+                    stand_in.image,
+                    &info,
+                )
+            }
+            .unwrap_or_else(|error| panic!("{name}: a drawable's texture: {error}"));
+            // SAFETY: the stand-in is the test's, in the undefined layout, and nothing reads it.
+            unsafe { drawable.drawable_acquired() }.expect("an acquire");
+            let presenting = queue.command_buffer().expect("a command buffer");
+            pass(
+                &presenting,
+                &drawable,
+                Some(ClearColor::new(0.2, 0.6, 0.0, 1.0)),
+            );
+            // SAFETY: `ready` is a binary semaphore of the device, unsignalled with no signal or
+            // wait pending, and lives past the command buffer.
+            unsafe { presenting.present_drawable(&drawable, ready) }
+                .unwrap_or_else(|error| panic!("{name}: a present: {error}"));
+            presenting.commit().expect("a commit");
+            presenting
+                .wait_until_scheduled()
+                .expect("a wait outside a handler");
+            assert_ne!(
+                presenting.status(),
+                CommandBufferStatus::Error,
+                "{name}: the presenting command buffer is scheduled"
+            );
+            settled(&device);
+            let held = queue.command_buffer().expect("a command buffer");
+            fill(&held, &buffer, 7);
+            let raw = device.raw();
+            // SAFETY: the device is live; the fence is destroyed below, once waited for.
+            let fence = unsafe {
+                raw.device
+                    .create_fence(&vk::FenceCreateInfo::default(), None)
+            }
+            .expect("a fence");
+            let waits = [vk::SemaphoreSubmitInfo::default()
+                .semaphore(ready)
+                .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
+            let shown = [vk::SubmitInfo2::default().wait_semaphore_infos(&waits)];
+            let asking = || (device.core().work.asking).load(Ordering::SeqCst);
+            let (before, asked, during, released) = device.with_present_queue(|presents| {
+                // SAFETY: the queue is held for the call; the batch waits on a signal already
+                // submitted, as the presenting command buffer is scheduled; the fence is
+                // unsignalled with nothing pending.
+                unsafe { raw.device.queue_submit2(presents, &shown, fence) }
+                    .expect("the stand-in present");
+                (device.core().work.asking).store(false, Ordering::SeqCst);
+                let before = counters.metrics();
+                let committing = {
+                    let held = held.clone();
+                    thread::spawn(move || held.commit())
+                };
+                within("the commit from another thread to return", || {
+                    committing.is_finished()
+                });
+                (committing.join())
+                    .expect("the committing thread")
+                    .expect("a commit");
+                within(
+                    "the held command buffer's submission to ask for the lock",
+                    asking,
+                );
+                let asked = host_time();
+                thread::sleep(Duration::from_millis(20));
+                // SAFETY: the fence was submitted.
+                unsafe {
+                    raw.device
+                        .wait_for_fences(&[fence], true, PATIENCE.as_nanos() as u64)
+                }
+                .expect("the stand-in present's fence signals inside the call");
+                let during = counters.metrics();
+                (before, asked, during, host_time())
+            });
+            assert_eq!(
+                during.submissions, before.submissions,
+                "{name}: no vkQueueSubmit2 call of the runtime's while a present holds the queue"
+            );
+            finished(name, &held);
+            assert_eq!(held.error(), None, "{name}");
+            assert_eq!(word(&buffer), 7, "{name}: the held command buffer's fill");
+            let after = counters.metrics();
+            assert!(
+                after.submissions > during.submissions,
+                "{name}: the held command buffer is submitted once the present lets the queue go"
+            );
+            assert!(
+                after.queue_lock_wait_max_nanos >= released - asked,
+                "{name}: {} counted, the present held the queue {} past the submission's ask",
+                after.queue_lock_wait_max_nanos,
+                released - asked
+            );
+            finished(name, &presenting);
+            assert_eq!(presenting.error(), None, "{name}");
+            // The swapchain's end, as the guide orders it.
+            drop((drawable, presenting, held));
+            // SAFETY: every submission that used the image, the stand-in present's included, has
+            // completed, and nothing uses it again; the fence was waited for.
+            unsafe {
+                stand_in.destroy(&device);
+                raw.device.destroy_fence(fence, None);
+                raw.device.destroy_semaphore(ready, None);
+            }
+            println!(
+                "{name}: a submission held {} ns behind a present, then run",
+                released - asked
+            );
         });
     }
 
