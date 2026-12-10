@@ -44,12 +44,23 @@
 //! - (k) As (i), with the block-maker thread's free let go and ended after the take's first call
 //!   failed and before its own pass (`Pool::gate_failed`): nothing is in flight or idle when the
 //!   pass runs, and the retry goes, as that free came after the first call.
+//!
+//! The block-maker thread's wakes given while its pass has the pool's lock dropped, as in (h),
+//! each counted under the lock (`Pool::wake`):
+//!
+//! - (l) A stop, as a quiesce makes it: the thread ends as the pass does, and the quiesce answers
+//!   true, with no wake after it.
+//! - (m) An ask for an internal, as the parameter ring's take makes it: the next pass makes it.
+//! - (n) A quiet device's thread sleeps: the count turns no pass into a busy loop.
 
-use crate::memory::IDLE_AGE_NANOS;
+use crate::memory::{Internal, Pool, IDLE_AGE_NANOS};
 use crate::submit_calls::SubmitCalls;
-use crate::tests::command::on_device::{each_device, within, PATIENCE};
+use crate::tests::command::on_device::{each_device, finished, within, PATIENCE};
 use crate::tests::labels::Label;
-use crate::{AllocationId, Block, Device, Error, Limit, MemoryClass, Metrics};
+use crate::{
+    AllocationId, Block, CommandBuffer, CommandBufferStatus, Device, Error, Limit, MemoryClass,
+    Metrics, SharedEvent,
+};
 use ash::vk;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::{Relaxed, SeqCst};
@@ -852,5 +863,175 @@ fn a_shared_allocation_out_of_memory_retries_after_a_free_ended_before_its_pass(
             );
             release(name, &device, block);
         });
+    });
+}
+
+/// Wakes the block-maker thread as it drops (`Pool::nudge`): a test that ends in a panic with the
+/// thread asleep through a wake it missed lets the thread go on, so the device's teardown, which
+/// joins it, returns.
+struct Nudge<'a>(&'a Pool);
+
+impl Drop for Nudge<'_> {
+    fn drop(&mut self) {
+        self.0.nudge();
+    }
+}
+
+/// A command buffer committed on `device` that waits for `event`'s value 1, which nothing
+/// signals yet: the submit side holds it, and it stays in flight (`Pool::in_flight`), so the
+/// block-maker thread's passes find the device in use with no quiet time ahead, and the thread
+/// sleeps between them with no timeout.
+fn held(name: &str, device: &Device, event: &SharedEvent) -> CommandBuffer {
+    let queue = device.new_command_queue(1).expect("a queue");
+    let command_buffer = queue.command_buffer().expect("a command buffer");
+    (command_buffer.encode_wait_for_event(event.as_event(), 1))
+        .unwrap_or_else(|error| panic!("{name}: a wait: {error}"));
+    command_buffer.commit().expect("a commit");
+    within("the held command buffer in flight", || {
+        device.core().pool.in_flight() == 1
+    });
+    command_buffer
+}
+
+/// (l) A stop of the block-maker thread, as a quiesce or the device's teardown makes it
+/// (`device::halt`), made while the thread's pass has the pool's lock dropped to learn whether an
+/// idle allocation's wait is over (held there by the test's gate, `Pool::gate_window`). A take
+/// lands in that allocation meanwhile, so the pass frees nothing, and a command buffer was in
+/// flight as the pass began ([`held`]), so the thread would sleep with no timeout; the quiesce
+/// ends that command buffer before the gate lets go, so its end's wake comes in the window too.
+/// The thread ends as the pass does, and the quiesce answers true within the tests' patience,
+/// not false at its deadline with the thread asleep through the stop.
+#[test]
+fn a_stop_made_while_the_block_maker_s_pass_has_the_lock_dropped_ends_the_thread() {
+    each_device(Label::MakerStopInWindow, |name, _, device| {
+        let core = device.core();
+        let pool = &core.pool;
+        settle(&device);
+        let unit = MemoryClass::Shared.block_len();
+        let _ahead = pool.hold_ahead();
+        let _clock = pool.hold_idle_clock();
+        let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
+        let event = device.new_shared_event().expect("a shared event");
+        let command_buffer = held(name, &device, &event);
+        let (arrived, at_gate) = mpsc::channel();
+        let (go, gate) = mpsc::channel::<()>();
+        pool.gate_window((arrived, gate));
+        let _nudge = Nudge(pool);
+        let block = thread::scope(|scope| {
+            let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
+            (at_gate.recv_timeout(PATIENCE))
+                .unwrap_or_else(|_| panic!("{name}: the ask's pass at the gate"));
+            let block = (device.take_block(MemoryClass::Shared, 2 * unit))
+                .unwrap_or_else(|error| panic!("{name}: a take in the idle allocation: {error}"));
+            assert_eq!(
+                block.allocation, allocation,
+                "{name}: the take in the idle allocation"
+            );
+            let quiesce = scope.spawn(|| {
+                let began = Instant::now();
+                (device.quiesce(PATIENCE), began.elapsed())
+            });
+            within("the block-maker thread stopped", || pool.stopped());
+            within("the held command buffer ended", || pool.in_flight() == 0);
+            drop(go);
+            let _ = ask.join().expect("the ask");
+            let (idle, took) = quiesce.join().expect("the quiesce");
+            println!(
+                "maker wakes: {name}: a stop made in the pass's window: the quiesce answered \
+                 {idle} after {} us",
+                took.as_micros()
+            );
+            assert!(
+                idle,
+                "{name}: a stop made in the pass's window: the quiesce answered false after {} ms",
+                took.as_millis()
+            );
+            block
+        });
+        assert_eq!(
+            command_buffer.status(),
+            CommandBufferStatus::Error,
+            "{name}: the held command buffer ended by the quiesce"
+        );
+        drop(block);
+    });
+}
+
+/// (m) An ask of the block-maker thread for an internal, as a running program's take of the
+/// parameter ring makes it for the ring's next block (`Pool::ask`, `crate::ring`), made while the
+/// thread's pass has the pool's lock dropped as in (l), with a command buffer in flight as the
+/// pass began: the thread's next pass makes the block, at once, not at a wake that nothing here
+/// brings. The ring's blocks rise by one within the tests' patience.
+#[test]
+fn an_internal_asked_while_the_block_maker_s_pass_has_the_lock_dropped_is_made() {
+    each_device(Label::MakerAskInWindow, |name, _, device| {
+        let core = device.core();
+        let pool = &core.pool;
+        let counters = device.counters();
+        settle(&device);
+        let unit = MemoryClass::Shared.block_len();
+        let _ahead = pool.hold_ahead();
+        let _clock = pool.hold_idle_clock();
+        let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
+        let event = device.new_shared_event().expect("a shared event");
+        let command_buffer = held(name, &device, &event);
+        let (arrived, at_gate) = mpsc::channel();
+        let (go, gate) = mpsc::channel::<()>();
+        pool.gate_window((arrived, gate));
+        let _nudge = Nudge(pool);
+        let block = thread::scope(|scope| {
+            let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
+            (at_gate.recv_timeout(PATIENCE))
+                .unwrap_or_else(|_| panic!("{name}: the ask's pass at the gate"));
+            let block = (device.take_block(MemoryClass::Shared, 2 * unit))
+                .unwrap_or_else(|error| panic!("{name}: a take in the idle allocation: {error}"));
+            assert_eq!(
+                block.allocation, allocation,
+                "{name}: the take in the idle allocation"
+            );
+            let rings = counters.gauges().ring_blocks;
+            assert!(
+                pool.ask(Internal::RingBlock),
+                "{name}: the ring's next block asked"
+            );
+            drop(go);
+            assert!(
+                ask.join().expect("the ask"),
+                "{name}: the free ask answered"
+            );
+            let began = Instant::now();
+            within("the ring's next block made", || {
+                counters.gauges().ring_blocks > rings
+            });
+            println!(
+                "maker wakes: {name}: an internal asked in the pass's window: made after {} us",
+                began.elapsed().as_micros()
+            );
+            block
+        });
+        event.set_signaled_value(1);
+        finished(name, &command_buffer);
+        drop(block);
+    });
+}
+
+/// (n) A quiet device's block-maker thread sleeps: once its passes have freed what quiet frees
+/// (`Pool::await_pass`), it begins at most one more in half a second, so no wake it counts for
+/// itself turns its loop into a busy one.
+#[test]
+fn a_quiet_device_s_block_maker_thread_sleeps() {
+    each_device(Label::MakerSleepsQuiet, |name, _, device| {
+        let pool = &device.core().pool;
+        settle(&device);
+        within("the device quiet", || pool.is_quiet());
+        pool.await_pass();
+        let before = pool.passes_begun();
+        thread::sleep(Duration::from_millis(500));
+        let passes = pool.passes_begun() - before;
+        println!("maker wakes: {name}: quiet, {passes} passes begun in 500 ms");
+        assert!(
+            passes <= 1,
+            "{name}: quiet, the block-maker thread began {passes} passes in 500 ms"
+        );
     });
 }

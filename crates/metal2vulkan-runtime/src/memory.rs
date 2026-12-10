@@ -1208,6 +1208,9 @@ struct State {
     passes_asked: u64,
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     passes_answered: u64,
+    /// For the device tests: the passes the block-maker thread began ([`Pool::passes_begun`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    passes_begun: u64,
 }
 
 thread_local! {
@@ -1390,6 +1393,8 @@ impl Pool {
                 passes_asked: 0,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 passes_answered: 0,
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                passes_begun: 0,
             }),
             changed: Condvar::new(),
             in_flight: AtomicU64::new(0),
@@ -1659,6 +1664,12 @@ impl Pool {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn rounds(&self) -> u64 {
         self.rounds.load(Ordering::SeqCst)
+    }
+
+    /// For the device tests: the passes the block-maker thread has begun ([`run`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn passes_begun(&self) -> u64 {
+        self.lock().passes_begun
     }
 
     fn wait<'a>(&self, state: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
@@ -2589,6 +2600,10 @@ pub(crate) fn run(core: Arc<Core>) {
         let mut held = false;
         if state.stop {
             return;
+        }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        {
+            state.passes_begun += 1;
         }
         // An ask to free every idle allocation now ([`Pool::free_idle_now`]) made before this
         // pass, which the pass answers where it finds nothing to do.
