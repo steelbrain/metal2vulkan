@@ -22,7 +22,6 @@
 use crate::bind::state::{TextureFacts, TextureShape};
 use crate::device::requirements::FormatUsage;
 use crate::device::DeviceProfile;
-use crate::error::{BindError, Error, Feature, InternalError, InternalKind, Unsupported};
 use crate::metal::format::{
     is_depth_stencil, sampled_type, storage_choice, vk_format, without_format_gaps, writes_dropped,
     StorageUse,
@@ -31,22 +30,6 @@ use crate::metal::{self, TextureType};
 use crate::pipeline::lower_inputs::StorageImageClass;
 use crate::pipeline::sym::{ImageAccess, ImageDim, ImageHandleClass, SampledType};
 use crate::vk;
-
-/// An invariant failure of the view derivation.
-fn internal(detail: impl Into<String>) -> BindError {
-    BindError::Internal(InternalError::new(InternalKind::Invariant, detail))
-}
-
-/// A `metal`/`device` error as a [`BindError`]: capability refusals stay typed, a descriptor
-/// error stays the descriptor's, anything else is an invariant failure.
-fn bind_error(e: Error) -> BindError {
-    match e {
-        Error::Unsupported(u) => BindError::Unsupported(u),
-        Error::InvalidDescriptor(d) => BindError::InvalidDescriptor(d),
-        Error::Internal(i) => BindError::Internal(i),
-        other => internal(format!("{other:?}")),
-    }
-}
 
 /// How a member fits a heap class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,31 +153,27 @@ fn buffer_fit(
 /// texture buffer of `pixel_format` and `swizzle` that fits it ([`buffer_fit`]): its direct
 /// format, which a uniform class's view takes as a slot's does and a storage class's formatless
 /// declaration serves for every access the device lets a heap make (`heap_storage_use`). A texel
-/// buffer view has no component mapping, so `Unsupported` for a swizzled texture buffer (a slot's
-/// read applies the swizzle in its function, a heap read does not), for a format the device views
-/// only through a converting or swizzled stand-in, and for one it cannot view for the class's
-/// usage or access without a format.
+/// buffer view has no component mapping, so `None` for a swizzled texture buffer (a slot's read
+/// applies the swizzle in its function, a heap read does not), for a format the device views only
+/// through a converting or swizzled stand-in, and for one it cannot view for the class's usage or
+/// access without a format.
 fn member_texel_view(
     profile: &DeviceProfile,
     pixel_format: metal::PixelFormat,
     swizzle: metal::TextureSwizzleChannels,
     class: &ImageHandleClass,
-) -> Result<vk::Format, BindError> {
+) -> Option<vk::Format> {
     if !swizzle.is_default() {
-        return Err(BindError::Unsupported(Unsupported::not_implemented(
-            Feature::TextureSwizzle,
-        )));
+        return None;
     }
     let storage = class.access == ImageAccess::Storage;
     let usage = match storage {
         true => FormatUsage::StorageTexelBuffer,
         false => FormatUsage::UniformTexelBuffer,
     };
-    let m = vk_format(pixel_format, &[usage].into(), profile).map_err(bind_error)?;
+    let m = vk_format(pixel_format, &[usage].into(), profile).ok()?;
     if m.emulation != crate::metal::format::FormatEmulation::Direct {
-        return Err(BindError::Unsupported(Unsupported::not_implemented(
-            Feature::ArgumentBufferTextures,
-        )));
+        return None;
     }
     if storage {
         let images = &profile.fields().images;
@@ -202,15 +181,11 @@ fn member_texel_view(
             images.storage_read_without_format,
             images.storage_write_without_format,
         );
-        let gaps = without_format_gaps(m.format, use_, profile);
-        if !gaps.is_empty() {
-            return Err(BindError::Unsupported(Unsupported::needs_any_of(
-                Feature::ArgumentBufferTextures,
-                vec![gaps],
-            )));
+        if !without_format_gaps(m.format, use_, profile).is_empty() {
+            return None;
         }
     }
-    Ok(m.format)
+    Some(m.format)
 }
 
 /// Whether a member of facts `shape` is a texture a heap reads by its raw texels: an unswizzled
@@ -231,27 +206,22 @@ pub(crate) fn raw_held(shape: &TextureShape) -> bool {
 
 /// The format of the view through which the storage heap array of `class` holds a member of
 /// facts `shape` on `profile`: the direct format (an `A8Unorm` texture held in red its
-/// `R8_UNORM` image), which the class's formatless declaration must serve.
-/// `Unsupported` where the array cannot view it: an extended-range format (its raw texels need
-/// its function's decode), a member whose storage choice or format the formatless declaration
-/// cannot serve (any alias: no heap access converts a member's texels), or an `A8Unorm` one held
-/// in red whose swizzle moves its alpha (its handle's class is not `A8Unorm`'s).
-fn member_storage_format(
-    profile: &DeviceProfile,
-    shape: &TextureShape,
-) -> Result<vk::Format, BindError> {
+/// `R8_UNORM` image), which the class's formatless declaration must serve. `None` where the
+/// array cannot view it: an extended-range format (its raw texels need its function's decode), a
+/// member whose storage choice or format the formatless declaration cannot serve (any alias: no
+/// heap access converts a member's texels), or an `A8Unorm` one held in red whose swizzle moves
+/// its alpha (its handle's class is not `A8Unorm`'s).
+fn member_storage_format(profile: &DeviceProfile, shape: &TextureShape) -> Option<vk::Format> {
     let TextureShape::Texture { pixel_format, .. } = *shape;
     if crate::metal::format::ExtendedRange::of(pixel_format).is_some()
         || crate::metal::format::extended_unorm(pixel_format)
     {
-        return Err(BindError::Unsupported(Unsupported::not_implemented(
-            Feature::ArgumentBufferTextures,
-        )));
+        return None;
     }
     // The class does not say which accesses the function makes, so the member serves
     // every access the device lets a heap make.
     let use_ = heap_storage_use(profile);
-    let c = storage_choice(pixel_format, use_, profile).map_err(bind_error)?;
+    let c = storage_choice(pixel_format, use_, profile).ok()?;
     // The class's one formatless declaration cannot convert per element: a member is viewed
     // through its own format.
     let per_element = c.class == StorageImageClass::Identity;
@@ -265,31 +235,22 @@ fn member_storage_format(
         && crate::metal::texel_format::heap_class_index(pixel_format, shape.swizzle())
             != crate::metal::texel_format::heap_alpha_in_red_index()
     {
-        return Err(BindError::Unsupported(Unsupported::not_implemented(
-            Feature::ArgumentBufferTextures,
-        )));
+        return None;
     }
     if !(per_element || alpha_in_red) || aliased || c.x_channel {
-        return Err(BindError::Unsupported(Unsupported::not_implemented(
-            Feature::ArgumentBufferTextures,
-        )));
+        return None;
     }
     let format = match alpha_in_red {
         true => c.vk_format,
-        false => crate::metal::format::direct_format(pixel_format)
-            .ok_or_else(|| internal("a storage heap member without a format"))?,
+        false => crate::metal::format::direct_format(pixel_format)?,
     };
     // The declaration names no format, so the member's format must serve those accesses
     // without one. Where the formats' own bits alone grant a read, a member whose view's
     // format lacks the read bit is held for its writes.
-    let gaps = without_format_gaps(format, use_, profile);
-    if !gaps.is_empty() {
-        return Err(BindError::Unsupported(Unsupported::needs_any_of(
-            Feature::ArgumentBufferTextures,
-            vec![gaps],
-        )));
+    if !without_format_gaps(format, use_, profile).is_empty() {
+        return None;
     }
-    Ok(format)
+    Some(format)
 }
 
 /// What a storage view of `format` (`texel_buffer`: a texel buffer view) lacks for a read without a
@@ -358,7 +319,7 @@ pub(crate) fn tier_read_gaps(
             _ => member_storage_format(profile, &member).map(|f| (f, false)),
         };
         // A tier format the array cannot hold at all is not held for its writes either.
-        let Ok((format, texel_buffer)) = view else {
+        let Some((format, texel_buffer)) = view else {
             continue;
         };
         for gap in storage_read_gaps(profile, format, texel_buffer) {
