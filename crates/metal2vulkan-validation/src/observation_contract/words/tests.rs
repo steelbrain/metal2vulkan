@@ -460,6 +460,45 @@ fn a_recorded_note_excuses_no_word_it_reaches() {
     );
 }
 
+/// A recorded note keeps a word it reaches a mismatch for review where a note with no bound reaches
+/// the word too: a colour a `half` conversion feeds, read and written in one draw, differs by far
+/// more than a `half` rounds (Metal's -2.0 against the device's -2.5). `NativeHalfConversion` reaches
+/// it and `UnorderedFetchWithinDraw` reaches every word, so the word stays unexcused and is counted on
+/// the fetch-order note, as the answer gap reads it. Without that note the word is a noted
+/// difference. A bounded note within its bound still makes a word a match beside a recorded note.
+#[test]
+fn a_recorded_note_keeps_a_word_a_note_with_no_bound_reaches_unexcused() {
+    let output = words(
+        WordShape::Float,
+        &[Family::FloatArithmetic, Family::HalfArithmetic],
+    );
+    let notes = writer(&[N::NativeHalfConversion, N::UnorderedFetchWithinDraw]);
+    let (metal, device) = (floats(&[0xc000_0000]), floats(&[0xc020_0000]));
+    let judgement = judge(&notes, None, &output, &metal, &device);
+    assert_eq!(judgement.verdict(), Verdict::Mismatch);
+    assert_eq!(judgement.unexcused, 1);
+    assert!(judgement.noted.is_empty());
+    assert_eq!(
+        judgement.recorded,
+        BTreeMap::from([(N::UnorderedFetchWithinDraw, 1)])
+    );
+    assert_eq!(
+        judge(&notes[..1], None, &output, &metal, &device).verdict(),
+        Verdict::Noted
+    );
+    // A kept denormal against Metal's flush is within `DeviceDenormals`' bound.
+    assert_eq!(
+        verdict(
+            &[N::DeviceDenormals, N::UnorderedFetchWithinDraw],
+            WordShape::Float,
+            &[Family::FloatArithmetic],
+            0,
+            1
+        ),
+        Verdict::Match
+    );
+}
+
 /// For each only-recorded note, the judgement counts the unexcused words it reaches, once per
 /// word whatever module recorded it: a note of the writing module only the words its operations
 /// feed, a note of another module and a word the scan could not follow every one. A word equal to
